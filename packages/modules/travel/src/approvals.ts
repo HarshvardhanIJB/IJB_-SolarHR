@@ -2,7 +2,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { travelTrips } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
 import { orgToday } from '@solarhr/module-expenses';
-import { AUDIT, TRIP_ENTITY } from './constants';
+import { ACTUALS_ENTITY, AUDIT, TRIP_ENTITY } from './constants';
 import { now as clockNow } from './clock';
 import type { TripStage } from './events';
 import { tellTraveller } from './notify';
@@ -56,7 +56,52 @@ async function change(
   await tellTraveller(s, trip, stage);
 }
 
+/** Actuals the manager agreed to, or did not: sent back or refused, the traveller hands them in again. */
+async function actualsDecided(
+  s: ScopedSession,
+  tripId: string,
+  agreed: boolean,
+  comment: string | null,
+): Promise<void> {
+  const trip = await lock(s, tripId);
+  if (trip.settledOn) throw new ConflictError('errors.travel.notDecidable');
+  await s.tx
+    .update(travelTrips)
+    .set(
+      agreed
+        ? { actualsApprovedOn: await orgToday(s, clockNow()), updatedBy: s.actor.userId }
+        : {
+            actualsSubmittedOn: null,
+            actualsApprovedOn: null,
+            actualsReview: [],
+            updatedBy: s.actor.userId,
+          },
+    )
+    .where(eq(travelTrips.id, trip.id));
+  const action = agreed ? 'actuals_approved' : 'actuals_sent_back';
+  await s.audit({ action: `travel.actuals.${action}`, entityType: AUDIT.trip, entityId: trip.id });
+  await recordEvent(s, trip, { action, note: comment });
+  await tellTraveller(s, trip, action);
+}
+
 export function registerTripApprovals(): void {
+  defineApprovalEntity({
+    entityType: ACTUALS_ENTITY,
+    subject: 'person',
+    readPermission: p['travel.trip.read'],
+    onApproved: async ({ session, request, comment }: ApprovalHandlerInput) => {
+      await actualsDecided(session, request.entityId, true, comment ?? null);
+    },
+    onRejected: async ({ session, request, comment }: ApprovalHandlerInput) => {
+      await actualsDecided(session, request.entityId, false, comment ?? null);
+    },
+    onSentBack: async ({ session, request, comment }: ApprovalHandlerInput) => {
+      await actualsDecided(session, request.entityId, false, comment ?? null);
+    },
+    onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
+      await actualsDecided(session, request.entityId, false, null);
+    },
+  });
   defineApprovalEntity({
     entityType: TRIP_ENTITY,
     subject: 'person',

@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   expenseBills,
+  approvalRequests,
   expenseClaims,
   payrollRuns,
   travelBillFacts,
@@ -17,6 +18,8 @@ import {
   NotFoundError,
   ValidationError,
   hasPermission,
+  resubmitRequest,
+  submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
 import {
@@ -33,10 +36,13 @@ import {
   type BillInput,
 } from '@solarhr/module-expenses';
 import {
+  ACTUALS_ENTITY,
   AUDIT,
   MODES,
   PURPOSE_MAX,
+  REASON_MIN,
   TRAVEL_MODES,
+  type ActualsTrigger,
   type BillKind,
   type LineResult,
   type PaymentMode,
@@ -56,9 +62,11 @@ import {
   policyBook,
   readCityClass,
   readEntitlement,
+  readTolerance,
   resolvePolicy,
 } from './policy';
 import {
+  actualsTriggers,
   nightsBetween,
   nightsIn,
   positionOf,
@@ -289,12 +297,64 @@ export async function removeActualBill(
 }
 
 /**
+ * Sends actuals that are not what was approved back to the approving manager (the engine refuses the
+ * traveller). Finance can confirm nothing until that is decided.
+ */
+async function requestActualsApproval(
+  s: ScopedSession,
+  trip: TripRow,
+  triggers: ActualsTrigger[],
+  actualsPaise: bigint,
+  at: Date,
+): Promise<void> {
+  const facts = {
+    subjectId: trip.personId,
+    legalEntityId: trip.legalEntityId,
+    ...(trip.departmentId ? { departmentId: trip.departmentId } : {}),
+    amountPaise: actualsPaise,
+  };
+  const title = `Trip ${trip.serial}: actuals`;
+  const [open] = trip.actualsRequestId
+    ? await s.tx
+        .select({ status: approvalRequests.status })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, trip.actualsRequestId))
+    : [];
+  let requestId = trip.actualsRequestId;
+  if (requestId && open?.status === 'sent_back') {
+    await resubmitRequest(s, requestId, { facts, title }, { now: at });
+  } else {
+    const request = await submitForApproval(
+      s,
+      {
+        entityType: ACTUALS_ENTITY,
+        entityId: trip.id,
+        makerId: trip.claimantUserId ?? s.actor.userId!,
+        title,
+        facts,
+      },
+      { now: at },
+    );
+    requestId = request.id;
+  }
+  await s.tx
+    .update(travelTrips)
+    .set({ actualsReview: triggers, actualsRequestId: requestId, actualsApprovedOn: null })
+    .where(eq(travelTrips.id, trip.id));
+  await recordEvent(s, trip, {
+    action: 'actuals_to_approver',
+    detail: { why: triggers.join(','), actuals: actualsPaise.toString() },
+  });
+}
+
+/**
  * The traveller hands in the actuals: the claim goes to the verifier (every fare and hotel bill must say
  * what it is first), or, with nothing to claim, the trip goes to settlement on the allowance alone.
  */
 export async function submitActuals(
   s: ScopedSession,
   tripId: string,
+  input: { reason?: string | null | undefined } = {},
   options: { now?: Date } = {},
 ): Promise<TripRow> {
   const at = options.now ?? clockNow();
@@ -304,10 +364,12 @@ export async function submitActuals(
   const bills = claim
     ? await s.tx.select().from(expenseBills).where(eq(expenseBills.claimId, claim.id))
     : [];
+  const editable = claim !== null && ['draft', 'sent_back'].includes(claim.status);
+  // Handed in once, unless the desk sent the bills back.
+  if (trip.actualsSubmittedOn && claim?.status !== 'sent_back')
+    throw new ConflictError('errors.travel.actualsAlready');
   const today = await orgToday(s, at);
-  if (claim && bills.length > 0) {
-    if (!['draft', 'sent_back'].includes(claim.status))
-      throw new ConflictError('errors.travel.actualsAlready');
+  if (claim && editable && bills.length > 0) {
     const facts = await s.tx
       .select()
       .from(travelBillFacts)
@@ -319,15 +381,20 @@ export async function submitActuals(
         throw new ValidationError('errors.travel.factsMissing');
     }
     await submitClaim(s, claim.id, { now: at, fromTrip: true });
-  } else {
-    if (trip.actualsSubmittedOn) throw new ConflictError('errors.travel.actualsAlready');
+  } else if (claim && editable) {
     // Nothing to claim: a claim started and left empty is withdrawn so it does not wait for anyone.
-    if (claim && ['draft', 'sent_back'].includes(claim.status))
-      await withdrawClaim(s, claim.id, { fromTrip: true });
+    await withdrawClaim(s, claim.id, { fromTrip: true });
   }
+  const reason = input.reason?.trim() || trip.actualsReason;
   const [row] = await s.tx
     .update(travelTrips)
-    .set({ actualsSubmittedOn: today, updatedBy: s.actor.userId })
+    .set({
+      actualsSubmittedOn: today,
+      actualsReason: reason ?? null,
+      actualsReview: [],
+      actualsApprovedOn: null,
+      updatedBy: s.actor.userId,
+    })
     .where(eq(travelTrips.id, trip.id))
     .returning();
   await s.audit({
@@ -340,6 +407,12 @@ export async function submitActuals(
     action: bills.length > 0 ? 'actuals_submitted' : 'actuals_none',
     detail: { bills: bills.length },
   });
+  const g = await gatherSettlement(s, row!);
+  if (g.triggers.length > 0) {
+    if (g.triggers.some((t) => t !== 'allowance_only') && (reason?.length ?? 0) < REASON_MIN)
+      throw new ValidationError('errors.travel.actualsReasonRequired');
+    await requestActualsApproval(s, row!, g.triggers, g.settlement.actualsPaise, at);
+  }
   return row!;
 }
 
@@ -350,9 +423,13 @@ export interface Gathered {
   trip: TripRow;
   claim: ClaimRow | null;
   settlement: Settlement;
-  /** The figures can be confirmed now: the actuals are in and the claim, if any, is decided. */
+  /** The actuals are in and the claim, if any, is decided. */
   final: boolean;
-  waiting: 'actuals' | 'claim' | null;
+  waiting: 'actuals' | 'claim' | 'approval' | null;
+  /** Why the approving manager has to agree first (empty when the actuals are what was approved). */
+  triggers: ActualsTrigger[];
+  needsApproval: boolean;
+  approvalPending: boolean;
   bills: Map<string, BillRow>;
   facts: Map<string, FactsRow>;
   versionIds: string[];
@@ -439,13 +516,42 @@ export async function gatherSettlement(s: ScopedSession, trip: TripRow): Promise
     cancelled: trip.status === 'cancelled',
   });
   const final = trip.actualsSubmittedOn !== null && decided;
-  const waiting = trip.actualsSubmittedOn === null ? 'actuals' : decided ? null : 'claim';
+  const triggers = actualsTriggers({
+    cancelled: trip.status === 'cancelled',
+    startsOn: trip.startsOn,
+    endsOn: trip.endsOn,
+    startOn: trip.actualStartOn,
+    returnOn: trip.actualReturnOn,
+    billsPaise: settlement.billsPaise,
+    allowancePaise: settlement.allowancePaise,
+    estimatePaise: trip.estimatePaise,
+    tolerancePercent: readTolerance(resolution),
+  });
+  const needsApproval = triggers.length > 0 && trip.actualsApprovedOn === null;
+  const [request] = trip.actualsRequestId
+    ? await s.tx
+        .select({ status: approvalRequests.status })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, trip.actualsRequestId))
+    : [];
+  const approvalPending = needsApproval && request?.status === 'pending';
+  const waiting =
+    trip.actualsSubmittedOn === null
+      ? 'actuals'
+      : !decided
+        ? 'claim'
+        : approvalPending
+          ? 'approval'
+          : null;
   return {
     trip,
     claim,
     settlement,
     final,
     waiting,
+    triggers,
+    needsApproval,
+    approvalPending,
     bills: new Map(billRows.map((b) => [b.id, b])),
     facts: new Map(factRows.map((f) => [f.billId, f])),
     versionIds: resolution ? [resolution.versionId] : [],
@@ -507,6 +613,12 @@ export async function confirmSettlement(
   if (done) throw new ConflictError('errors.travel.alreadyConfirmed');
   const g = await gatherSettlement(s, trip);
   if (!g.final) throw new ConflictError('errors.travel.notFinal');
+  if (g.needsApproval) {
+    if (g.approvalPending) throw new ConflictError('errors.travel.actualsNotApproved');
+    // What the desk decided made the actuals something the manager has not agreed to: ask first.
+    await requestActualsApproval(s, trip, g.triggers, g.settlement.actualsPaise, at);
+    return { settlementId: null, balancePaise: null, sentForApproval: true };
+  }
   const today = await orgToday(s, at);
   const z = g.settlement;
   const [row] = await s.tx
@@ -569,7 +681,11 @@ export async function confirmSettlement(
   if (!(await settleIfZero(s, trip, z.balancePaise, [], today))) {
     await tellTraveller(s, trip, 'settlement_ready');
   }
-  return { settlementId: row!.id, balancePaise: z.balancePaise.toString() };
+  return {
+    settlementId: row!.id,
+    balancePaise: z.balancePaise.toString(),
+    sentForApproval: false,
+  };
 }
 
 export interface PaymentInput {
@@ -740,7 +856,9 @@ export interface SettlementView {
   /** `preview`: worked out now from the bills as they stand; `confirmed`: fixed by finance. */
   state: 'preview' | 'confirmed';
   final: boolean;
-  waiting: 'actuals' | 'claim' | null;
+  waiting: 'actuals' | 'claim' | 'approval' | null;
+  /** Handing in needs a reason: other dates than approved, or more than the estimate. */
+  needsReason: boolean;
   claim: { id: string; serial: string | null; status: string; billCount: number } | null;
   lines: LineView[];
   billsPaise: string;
@@ -879,8 +997,9 @@ export async function settlementView(
   const position = positionOf(figures.balancePaise, paymentRows);
   return {
     state: confirmed ? 'confirmed' : 'preview',
-    final: confirmed ? true : g.final,
+    final: confirmed ? true : g.final && !g.approvalPending,
     waiting: confirmed ? null : g.waiting,
+    needsReason: !confirmed && g.triggers.some((t) => t !== 'allowance_only'),
     claim,
     lines,
     billsPaise: figures.billsPaise.toString(),

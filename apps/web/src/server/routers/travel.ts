@@ -183,13 +183,13 @@ const trips = router({
     }),
   ),
   travelled: create
-    .input(z.object({ id, startOn: date, returnOn: date }))
+    .input(z.object({ id, startOn: date, returnOn: date, reason: optionalText(400) }))
     .mutation(({ ctx, input }) =>
       ctx.scope(async (s) => {
         const t = await markTravelled(
           s,
           input.id,
-          { startOn: input.startOn, returnOn: input.returnOn },
+          { startOn: input.startOn, returnOn: input.returnOn, reason: input.reason },
           { now: travelNow() },
         );
         return { id: t.id, status: t.status };
@@ -229,12 +229,19 @@ const settlement = router({
         removeActualBill(s, input.tripId, input.billId).then(() => ({ ok: true as const })),
       ),
     ),
-  submit: create.input(z.object({ tripId: id })).mutation(({ ctx, input }) =>
-    ctx.scope(async (s) => {
-      const t = await submitActuals(s, input.tripId, { now: travelNow() });
-      return { id: t.id, status: t.status };
-    }),
-  ),
+  submit: create
+    .input(z.object({ tripId: id, reason: optionalText(400) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope(async (s) => {
+        const t = await submitActuals(
+          s,
+          input.tripId,
+          { reason: input.reason },
+          { now: travelNow() },
+        );
+        return { id: t.id, status: t.status };
+      }),
+    ),
   confirm: record
     .input(z.object({ tripId: id }))
     .mutation(({ ctx, input }) =>

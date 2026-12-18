@@ -106,6 +106,16 @@ export function readAdvancePolicy(resolution: Resolution | null): AdvancePolicy 
   return { maxPercent: count('advance_max_percent'), staleDays: count('advance_stale_days') };
 }
 
+/** How far above the approved estimate the actuals may go without going back to the manager. */
+export function readTolerance(resolution: Resolution | null): number {
+  if (!resolution) return 0;
+  try {
+    return whole(resolution.count('actuals_tolerance_percent'));
+  } catch {
+    return 0;
+  }
+}
+
 const codes = (resolution: Resolution | null, field: string): string[] => {
   if (!resolution) return [];
   try {

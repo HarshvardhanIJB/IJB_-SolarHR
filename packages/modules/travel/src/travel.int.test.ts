@@ -585,7 +585,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     });
 
     it('is handed in, verified and approved by the expense workflow; it waits until then', async () => {
-      await as(asha, (s) => submitActuals(s, tripA, { now: clock }));
+      await as(asha, (s) => submitActuals(s, tripA, {}, { now: clock }));
       expect((await lineOf(tripA)).status).toBe('submitted');
       expect(
         (await rejection(as(payer, (s) => confirmSettlement(s, tripA, { now: clock }))))?.message,
@@ -771,7 +771,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         },
         { kind: 'other' },
       );
-      await as(asha, (s) => submitActuals(s, tripB, { now: clock }));
+      await as(asha, (s) => submitActuals(s, tripB, {}, { now: clock }));
       expect(await approveClaim(tripB, false)).toBe('approved');
       const done = await as(payer, (s) => confirmSettlement(s, tripB, { now: clock }));
       // Bills 1,650 + allowance 3 days x 500 = 3,150; advance 7,000.
@@ -1084,7 +1084,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect(
         await as(payer, (s) => unsettledAdvances(s, team.fx.persons.asha, '2026-12-08')),
       ).toMatchObject([{ tripId: id, exposurePaise: '100000' }]);
-      await as(asha, (s) => submitActuals(s, id, { now: clock }));
+      await as(asha, (s) => submitActuals(s, id, {}, { now: clock }));
       const done = await as(finance, (s) => confirmSettlement(s, id, { now: clock }));
       expect(done.balancePaise).toBe('-100000');
       await as(finance, (s) =>
@@ -1332,6 +1332,53 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       );
       await as(payer, (s) => recordAdvance(s, id, advance));
       expect((await tripRow(id)).status).toBe('advance_paid');
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('actuals that are not what was approved go back to the manager before finance', () => {
+    it('asks for a reason, refuses finance until the manager agrees, and then settles', async () => {
+      clock = at('2026-12-11');
+      const input = trip({
+        purpose: 'One day at the Indore site',
+        advanceRequestedPaise: 0n,
+        legs: trip().legs.map((l) => ({
+          ...l,
+          departOn: l.isReturn ? '2026-12-15' : '2026-12-14',
+          fromCity: l.isReturn ? 'Indore' : 'Pune',
+          toCity: l.isReturn ? 'Pune' : 'Indore',
+          hotelPerNightPaise: 0n,
+        })),
+      });
+      const id = (await as(asha, (s) => saveTrip(s, null, input))).id;
+      await as(asha, (s) => submitTrip(s, id, { now: clock }));
+      await decide(lead, 'travel.trip', id);
+      clock = at('2026-12-20');
+      // Days never approved: a reason first, then the manager.
+      const days = { startOn: '2026-12-01', returnOn: '2026-12-20' };
+      expect(
+        (await rejection(as(asha, (s) => markTravelled(s, id, days, { now: clock }))))?.message,
+      ).toBe('errors.travel.actualsReasonRequired');
+      await as(asha, (s) =>
+        markTravelled(s, id, { ...days, reason: 'The client kept us on site.' }, { now: clock }),
+      );
+      await as(asha, (s) => submitActuals(s, id, {}, { now: clock }));
+      expect((await tripRow(id)).actualsReview).toEqual([
+        'dates',
+        'over_estimate',
+        'allowance_only',
+      ]);
+      expect(
+        (await rejection(as(payer, (s) => confirmSettlement(s, id, { now: clock }))))?.message,
+      ).toBe('errors.travel.actualsNotApproved');
+      expect(
+        await rejection(decide(asha, 'travel.actuals', id)),
+        'the traveller cannot agree to it',
+      ).not.toBeNull();
+      await decide(lead, 'travel.actuals', id);
+      expect((await tripRow(id)).actualsApprovedOn).toBe('2026-12-20');
+      const done = await as(payer, (s) => confirmSettlement(s, id, { now: clock }));
+      expect(done.sentForApproval).toBe(false);
     });
   });
 

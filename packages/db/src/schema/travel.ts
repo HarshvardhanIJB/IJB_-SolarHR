@@ -104,6 +104,15 @@ export const travelTrips = pgTable(
     cancelReason: text('cancel_reason'),
     /** The traveller finished entering what was spent (bills submitted, or none to claim). */
     actualsSubmittedOn: date('actuals_submitted_on'),
+    /** Why the actuals are not what was approved (other dates, or more than the estimate). */
+    actualsReason: text('actuals_reason'),
+    /** What sent the actuals back to the approving manager: dates, over_estimate, allowance_only. */
+    actualsReview: text('actuals_review')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    actualsRequestId: uuid('actuals_request_id'),
+    actualsApprovedOn: date('actuals_approved_on'),
     settledOn: date('settled_on'),
     policyVersionIds: text('policy_version_ids')
       .array()

@@ -224,6 +224,8 @@ export interface TripDetail {
     cancelledOn: string | null;
     cancelReason: string | null;
     actualsSubmittedOn: string | null;
+    actualsReason: string | null;
+    actualsReview: string[];
     advancePaidOn: string | null;
     approvalRequestId: string | null;
   };
@@ -235,6 +237,8 @@ export interface TripDetail {
   >;
   events: TrailEvent[];
   approval: ApprovalView | null;
+  /** The manager's say on actuals that are not what was approved. */
+  actualsApproval: ApprovalView | null;
   payments: PaymentView[];
   settlement: SettlementView | null;
   can: {
@@ -249,6 +253,39 @@ export interface TripDetail {
     repay: boolean;
     chooseRecovery: boolean;
   };
+}
+
+/** The steps of one approval request, or null when there is none or the caller may not read it. */
+async function approvalViewOf(
+  s: ScopedSession,
+  requestId: string | null,
+  at: Date,
+): Promise<ApprovalView | null> {
+  if (!requestId) return null;
+  try {
+    const detail = await getRequestDetail(s, requestId, at);
+    const round = Math.max(...detail.steps.map((x) => x.round), 1);
+    return {
+      id: detail.request.id,
+      status: detail.request.status,
+      steps: detail.steps
+        .filter((x) => x.round === round && x.status !== 'skipped')
+        .map((x) => ({
+          name: x.name,
+          status: x.status,
+          approvers: [
+            ...new Set(
+              detail.assignments
+                .filter((a) => a.requestStepId === x.id)
+                .map((a) => a.actedByName ?? a.approverName ?? ''),
+            ),
+          ].filter(Boolean),
+        })),
+      canDecide: detail.can.decide,
+    };
+  } catch {
+    return null; // the trip's own trail still shows the steps
+  }
 }
 
 /** One trip with its legs, trail, approval, payments and settlement, for the traveller and for staff in scope. */
@@ -314,33 +351,8 @@ export async function getTrip(
     .orderBy(asc(travelEvents.at));
   const lines = await personLines(s, [trip.personId]);
   const departments = await departmentNames(s, [trip.departmentId]);
-  let approval: ApprovalView | null = null;
-  if (trip.approvalRequestId) {
-    try {
-      const detail = await getRequestDetail(s, trip.approvalRequestId, at);
-      const round = Math.max(...detail.steps.map((x) => x.round), 1);
-      approval = {
-        id: detail.request.id,
-        status: detail.request.status,
-        steps: detail.steps
-          .filter((x) => x.round === round && x.status !== 'skipped')
-          .map((x) => ({
-            name: x.name,
-            status: x.status,
-            approvers: [
-              ...new Set(
-                detail.assignments
-                  .filter((a) => a.requestStepId === x.id)
-                  .map((a) => a.actedByName ?? a.approverName ?? ''),
-              ),
-            ].filter(Boolean),
-          })),
-        canDecide: detail.can.decide,
-      };
-    } catch {
-      approval = null; // the caller may not read the approval: the trip's own trail still shows the steps
-    }
-  }
+  const approval = await approvalViewOf(s, trip.approvalRequestId, at);
+  const actualsApproval = await approvalViewOf(s, trip.actualsRequestId, at);
   const zone = await orgTimeZone(s);
   const timeFormat = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -397,6 +409,8 @@ export async function getTrip(
       cancelledOn: trip.cancelledOn,
       cancelReason: trip.cancelReason,
       actualsSubmittedOn: trip.actualsSubmittedOn,
+      actualsReason: trip.actualsReason,
+      actualsReview: trip.actualsReview,
       advancePaidOn: trip.advancePaidOn,
       approvalRequestId: trip.approvalRequestId,
     },
@@ -421,6 +435,7 @@ export async function getTrip(
       detail: e.detail,
     })),
     approval,
+    actualsApproval,
     payments,
     settlement,
     can: {
@@ -430,7 +445,9 @@ export async function getTrip(
         ['draft', 'sent_back', 'submitted', 'approved', 'advance_paid'].includes(trip.status),
       travel:
         mine &&
-        ['approved', 'advance_paid'].includes(trip.status) &&
+        (['approved', 'advance_paid'].includes(trip.status) ||
+          // The days may be said again while the actuals are with the traveller.
+          (trip.status === 'travelled' && trip.actualsSubmittedOn === null && !confirmed)) &&
         !(trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null) &&
         // Offered from the day of departure: nobody is back from a trip that has not started.
         (trip.startsOn === null || trip.startsOn <= today),
@@ -444,7 +461,6 @@ export async function getTrip(
         mine &&
         open &&
         !confirmed &&
-        claimEditable &&
         (trip.actualsSubmittedOn === null || claimStatus === 'sent_back'),
       confirm: payerOk && open && !confirmed && (settlement?.final ?? false),
       payBalance: payerOk && confirmed && outstanding > 0n,

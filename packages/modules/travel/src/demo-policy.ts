@@ -131,6 +131,7 @@ export function demoPolicyVersion(gradeCodes: readonly string[]): RuleVersion {
       },
       advance_max_percent: { kind: 'count', value: '80' },
       advance_stale_days: { kind: 'count', value: '30' },
+      actuals_tolerance_percent: { kind: 'count', value: '10' },
       fare_categories: { kind: 'text', value: 'FARE' },
       stay_categories: { kind: 'text', value: 'LODGING' },
     },

@@ -67,6 +67,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
   const [reason, setReason] = useState('');
   const [startOn, setStartOn] = useState<string | null>(null);
   const [returnOn, setReturnOn] = useState<string | null>(null);
+  const [otherDates, setOtherDates] = useState('');
 
   const refresh = () => {
     void utils.travel.trips.get.invalidate({ id: tripId });
@@ -139,7 +140,13 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
   const c = data.trip;
   const can = data.can;
   const listHref = base === 'me' ? '/staff/me/trips' : '/staff/travel';
-  const deciding = data.approval?.canDecide ?? false;
+  // The request waiting for this person: the trip's own, or the one about its actuals.
+  const toDecide = data.approval?.canDecide
+    ? data.approval
+    : data.actualsApproval?.canDecide
+      ? data.actualsApproval
+      : null;
+  const deciding = toDecide !== null;
   const lastNote = (action: string) =>
     data.events.filter((e) => e.action === action).at(-1)?.note ?? null;
   const showSettlement = data.settlement !== null;
@@ -217,22 +224,21 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
     ...(c.settledOn ? [{ label: t('settledOn'), value: day(c.settledOn) }] : []),
   ];
 
-  const approvalSteps = data.approval
-    ? data.approval.steps.map((s, i) => ({
-        id: String(i),
-        approver: s.approvers.join(', ') || t('approverTbd'),
-        role: s.name,
-        state:
-          s.status === 'approved'
-            ? ('approved' as const)
-            : s.status === 'rejected'
-              ? ('rejected' as const)
-              : s.status === 'active'
-                ? ('pending' as const)
-                : ('waiting' as const),
-        stateLabel: t(`stepState.${s.status}` as never),
-      }))
-    : [];
+  const stepsOf = (approval: TripDetail['approval']) =>
+    (approval?.steps ?? []).map((s, i) => ({
+      id: String(i),
+      approver: s.approvers.join(', ') || t('approverTbd'),
+      role: s.name,
+      state:
+        s.status === 'approved'
+          ? ('approved' as const)
+          : s.status === 'rejected'
+            ? ('rejected' as const)
+            : s.status === 'active'
+              ? ('pending' as const)
+              : ('waiting' as const),
+      stateLabel: t(`stepState.${s.status}` as never),
+    }));
 
   const legCards = data.legs.map((leg) => (
     <Card key={leg.legNo} padding="md" data-testid="record-leg" data-leg={leg.legNo}>
@@ -304,7 +310,13 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
           {data.approval && (
             <Card padding="md">
               <h2 className="mb-3 text-headline">{t('approval')}</h2>
-              <ApprovalTrail steps={approvalSteps} label={t('approval')} />
+              <ApprovalTrail steps={stepsOf(data.approval)} label={t('approval')} />
+            </Card>
+          )}
+          {data.actualsApproval && (
+            <Card padding="md">
+              <h2 className="mb-3 text-headline">{t('actualsApproval')}</h2>
+              <ApprovalTrail steps={stepsOf(data.actualsApproval)} label={t('actualsApproval')} />
             </Card>
           )}
           <Card padding="md" data-testid="trip-trail">
@@ -329,8 +341,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               leading={<Check />}
               loading={approve.isPending}
               onClick={() =>
-                data.approval &&
-                approve.mutate({ id: data.approval.id, ...(comment ? { comment } : {}) })
+                toDecide && approve.mutate({ id: toDecide.id, ...(comment ? { comment } : {}) })
               }
               data-testid="approve-trip"
             >
@@ -340,7 +351,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               leading={<Undo2 />}
               disabled={comment.trim().length < 3}
               loading={sendBack.isPending}
-              onClick={() => data.approval && sendBack.mutate({ id: data.approval.id, comment })}
+              onClick={() => toDecide && sendBack.mutate({ id: toDecide.id, comment })}
             >
               {t('sendBack')}
             </Button>
@@ -349,7 +360,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               leading={<X />}
               disabled={comment.trim().length < 3}
               loading={reject.isPending}
-              onClick={() => data.approval && reject.mutate({ id: data.approval.id, comment })}
+              onClick={() => toDecide && reject.mutate({ id: toDecide.id, comment })}
             >
               {t('reject')}
             </Button>
@@ -447,11 +458,32 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
                   />
                 </Field>
               </div>
+              {((c.startsOn !== null && startOn < c.startsOn) ||
+                (c.endsOn !== null && returnOn > c.endsOn)) && (
+                <div className="mt-3">
+                  <Field label={t('otherDates')} required>
+                    <Textarea
+                      value={otherDates}
+                      rows={2}
+                      maxLength={400}
+                      onChange={(e) => setOtherDates(e.target.value)}
+                      data-testid="other-dates-reason"
+                    />
+                  </Field>
+                </div>
+              )}
               <div className="mt-3">
                 <Button
                   variant="primary"
                   loading={travelled.isPending}
-                  onClick={() => travelled.mutate({ id: tripId, startOn, returnOn })}
+                  onClick={() =>
+                    travelled.mutate({
+                      id: tripId,
+                      startOn,
+                      returnOn,
+                      reason: otherDates.trim() || null,
+                    })
+                  }
                   data-testid="mark-travelled"
                 >
                   {t('markTravelled')}

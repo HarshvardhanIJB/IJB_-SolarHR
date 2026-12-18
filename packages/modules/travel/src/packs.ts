@@ -64,6 +64,12 @@ export const travelPolicyPack: PackDefinition = {
         'An advance unsettled for more than this many days warns its holder, and a new advance needs an exception (0 = never)',
     },
     {
+      name: 'actuals_tolerance_percent',
+      kind: 'count',
+      label:
+        'Actuals above the approved estimate by more than this percent go back to the approving manager',
+    },
+    {
       name: 'fare_categories',
       kind: 'text',
       label: 'Expense category codes that are fares (separated by commas)',

@@ -1,5 +1,5 @@
 {
-  "id": "e2bd1d79-345f-4ae8-84b8-2c0919a9f91d",
+  "id": "106f64d8-aaeb-4431-baa0-22397e279d77",
   "prevId": "529fdd68-1b13-49ea-8073-b68da912b1b3",
   "version": "7",
   "dialect": "postgresql",
@@ -50798,6 +50798,31 @@
         },
         "actuals_submitted_on": {
           "name": "actuals_submitted_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actuals_reason": {
+          "name": "actuals_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actuals_review": {
+          "name": "actuals_review",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "actuals_request_id": {
+          "name": "actuals_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actuals_approved_on": {
+          "name": "actuals_approved_on",
           "type": "date",
           "primaryKey": false,
           "notNull": false

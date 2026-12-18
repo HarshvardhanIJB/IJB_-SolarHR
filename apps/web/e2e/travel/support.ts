@@ -380,7 +380,7 @@ export async function handInActuals(
   tripId: string,
 ): Promise<void> {
   const who = await actorOf(ids.logins[traveller]);
-  await as(who, (s) => submitActuals(s, tripId, { now: current }));
+  await as(who, (s) => submitActuals(s, tripId, {}, { now: current }));
 }
 
 /** The claim of actuals goes through the expense desk and approval like any other. */

@@ -9,6 +9,7 @@ import {
   Field,
   SegmentedControl,
   Select,
+  Textarea,
   toast,
 } from '@solarhr/ui';
 import { MODES, TRAVEL_MODES } from '@solarhr/module-travel/client';
@@ -91,6 +92,7 @@ export function SettlementPanel({
   });
   const [facts, setFacts] = useState<FactsDraft>(blankFacts);
   const [uploading, setUploading] = useState(false);
+  const [why, setWhy] = useState(data.trip.actualsReason ?? '');
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const entitlement = trpc.travel.trips.entitlement.useQuery(undefined, {
@@ -134,8 +136,8 @@ export function SettlementPanel({
     onError: fail,
   });
   const confirm = trpc.travel.settlement.confirm.useMutation({
-    onSuccess: () => {
-      toast({ title: t('confirmed'), tone: 'positive' });
+    onSuccess: (done) => {
+      toast({ title: t(done.sentForApproval ? 'sentForApproval' : 'confirmed'), tone: 'positive' });
       refresh();
     },
     onError: fail,
@@ -290,6 +292,21 @@ export function SettlementPanel({
           })}
         </Banner>
       )}
+      {view.state === 'preview' && view.waiting === 'approval' && (
+        <Banner tone="info" title={t('approvalTitle')}>
+          {t('approvalText')}
+        </Banner>
+      )}
+      {view.state === 'preview' && data.trip.actualsReview.length > 0 && (
+        <Banner tone="warning" title={t('reviewTitle')}>
+          <ul className="list-disc pl-5" data-testid="actuals-review">
+            {data.trip.actualsReview.map((code) => (
+              <li key={code}>{t(`review.${code}` as never)}</li>
+            ))}
+          </ul>
+          {data.trip.actualsReason && <p className="mt-1">{data.trip.actualsReason}</p>}
+        </Banner>
+      )}
       {view.claim?.status === 'sent_back' && (
         <Banner tone="warning" title={t('sentBackTitle')}>
           {t('sentBackText')}
@@ -417,6 +434,18 @@ export function SettlementPanel({
         ))}
       </ul>
 
+      {editable && editing === null && can.submitActuals && view.needsReason && (
+        <Field label={t('whyMore')} hint={t('whyMoreHint')} required>
+          <Textarea
+            value={why}
+            rows={2}
+            maxLength={400}
+            onChange={(e) => setWhy(e.target.value)}
+            data-testid="actuals-reason"
+          />
+        </Field>
+      )}
+
       {editable && editing === null && (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -432,7 +461,7 @@ export function SettlementPanel({
               variant="primary"
               leading={<Check />}
               loading={submit.isPending}
-              onClick={() => submit.mutate({ tripId })}
+              onClick={() => submit.mutate({ tripId, reason: why.trim() || null })}
               data-testid="hand-in"
             >
               {view.lines.some((l) => l.kind === 'bill') ? t('handIn') : t('handInNone')}

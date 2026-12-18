@@ -45,6 +45,16 @@ export const tripEvents = {
     'The balance of your trip was paid',
     'A payment was recorded for the balance of your trip {{serial}}.',
   ),
+  actuals_approved: stage(
+    'actuals_approved',
+    'Your trip’s actuals were approved',
+    'The actuals of your trip {{serial}} were approved.',
+  ),
+  actuals_sent_back: stage(
+    'actuals_sent_back',
+    'Your trip’s actuals were sent back',
+    'The actuals of your trip {{serial}} were sent back. Open it to see why and hand them in again.',
+  ),
   settlement_ready: stage(
     'settlement_ready',
     'The settlement of your trip is ready',

@@ -97,6 +97,35 @@ export async function seedTravel(
     );
   }
 
+  // Actuals that are not what was approved go back to the reporting manager.
+  const actualsId = demoId(`workflow:${ACTUALS_ENTITY}:v1`);
+  const [actuals] = await db
+    .select({ id: approvalWorkflows.id })
+    .from(approvalWorkflows)
+    .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, actualsId)));
+  if (!actuals) {
+    await insertWorkflowVersion(
+      db,
+      orgId,
+      {
+        entityType: ACTUALS_ENTITY,
+        name: 'Trip actuals not as approved (reporting manager)',
+        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+        fallbackRoleKey: 'hr_admin',
+        steps: [
+          {
+            name: 'Reporting manager',
+            approver: { kind: 'resolver', ref: 'reporting_manager' },
+            slaHours: 72,
+            escalateAfterHours: 72,
+            escalateTo: { kind: 'role', ref: 'hr_admin' },
+          },
+        ],
+      } as Parameters<typeof insertWorkflowVersion>[2],
+      { id: actualsId },
+    );
+  }
+
   // Trip serials: e.g. DHE-TRP-26-27-00001, gapless per legal entity and financial year.
   const [format] = await db
     .select({ id: sequenceFormats.id })

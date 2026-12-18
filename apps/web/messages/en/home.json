@@ -648,6 +648,10 @@
         "name": "Trip",
         "needs": "{count, plural, one {# trip} other {# trips}} to decide"
       },
+      "travel_actuals": {
+        "name": "Trip actuals",
+        "needs": "{count, plural, one {# trip’s actuals} other {# trips’ actuals}} to decide"
+      },
       "people_profile_change": {
         "name": "Record change",
         "needs": "{count, plural, one {# record change} other {# record changes}} to decide"

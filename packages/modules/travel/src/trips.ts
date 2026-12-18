@@ -329,13 +329,15 @@ export async function cancelTrip(
 export async function markTravelled(
   s: ScopedSession,
   id: string,
-  input: { startOn: string; returnOn: string },
+  input: { startOn: string; returnOn: string; reason?: string | null | undefined },
   options: { now?: Date } = {},
 ): Promise<TripRow> {
   assertTraveller(s);
   const at = options.now ?? clockNow();
   const trip = await ownTrip(s, id);
-  if (!['approved', 'advance_paid'].includes(trip.status))
+  // Said again only while the actuals are still with the traveller (not handed in, or sent back).
+  const again = trip.status === 'travelled' && trip.actualsSubmittedOn === null;
+  if (!['approved', 'advance_paid'].includes(trip.status) && !again)
     throw new ConflictError('errors.travel.notTravelable');
   if (trip.advanceRequestedPaise > 0n && trip.advancePaidPaise === null)
     throw new ConflictError('errors.travel.advanceNotPaid');
@@ -347,12 +349,21 @@ export async function markTravelled(
     input.returnOn > today
   )
     throw new ValidationError('errors.travel.badDates');
+  // Days outside what was approved need a reason now; the manager sees it with the actuals.
+  const outside =
+    (trip.startsOn !== null && input.startOn < trip.startsOn) ||
+    (trip.endsOn !== null && input.returnOn > trip.endsOn);
+  const reason = reasonOf(input.reason);
+  if (outside && (reason === null || reason.length < REASON_MIN))
+    throw new ValidationError('errors.travel.actualsReasonRequired');
+  if (reason && reason.length > REASON_MAX) throw new ValidationError('errors.travel.reasonLength');
   const [row] = await s.tx
     .update(travelTrips)
     .set({
       status: 'travelled',
       actualStartOn: input.startOn,
       actualReturnOn: input.returnOn,
+      actualsReason: reason,
       updatedBy: s.actor.userId,
     })
     .where(eq(travelTrips.id, trip.id))

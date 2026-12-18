@@ -13,6 +13,11 @@ export const CITY_DIMENSION = 'city';
 /** The approval entity of a trip request. */
 export const TRIP_ENTITY = 'travel.trip';
 
+/** The approval of actuals that are not what was approved: other dates, more than the estimate, or no bill at all. */
+export const ACTUALS_ENTITY = 'travel.actuals';
+export const ACTUALS_TRIGGERS = ['dates', 'over_estimate', 'allowance_only'] as const;
+export type ActualsTrigger = (typeof ACTUALS_TRIGGERS)[number];
+
 export const AUDIT = {
   trip: 'travel.trip',
   leg: 'travel.leg',

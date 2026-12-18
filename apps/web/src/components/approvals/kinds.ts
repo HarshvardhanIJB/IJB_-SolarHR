@@ -122,6 +122,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/travel/${id}`,
   },
+  // Actuals that are not what was approved (other dates, more money, no bill) go back to the manager.
+  'travel.actuals': {
+    key: 'travel_actuals',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
     module: 'payroll',

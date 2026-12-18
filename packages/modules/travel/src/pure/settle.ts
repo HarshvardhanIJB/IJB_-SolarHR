@@ -1,4 +1,4 @@
-import type { BillKind, LineResult } from '../constants';
+import type { ActualsTrigger, BillKind, LineResult } from '../constants';
 import {
   allowanceLines,
   nightsBetween,
@@ -252,6 +252,33 @@ export function settle(input: SettlementInput): Settlement {
     balancePaise: actualsPaise - input.advancePaise,
     allowance,
   };
+}
+
+/**
+ * Why actuals go back to the approving manager before finance sees them: the days travelled fall outside
+ * the approved dates, the actuals pass the approved estimate by more than the tolerance, or nothing but
+ * the daily allowance is claimed (no bill shows the trip happened, so a person has to say so).
+ */
+export function actualsTriggers(input: {
+  cancelled: boolean;
+  startsOn: string | null;
+  endsOn: string | null;
+  startOn: string | null;
+  returnOn: string | null;
+  billsPaise: bigint;
+  allowancePaise: bigint;
+  estimatePaise: bigint;
+  tolerancePercent: number;
+}): ActualsTrigger[] {
+  const out: ActualsTrigger[] = [];
+  const early = Boolean(input.startOn && input.startsOn && input.startOn < input.startsOn);
+  const late = Boolean(input.returnOn && input.endsOn && input.returnOn > input.endsOn);
+  if (!input.cancelled && (early || late)) out.push('dates');
+  const percent = BigInt(Math.max(0, Math.trunc(input.tolerancePercent)));
+  const limit = input.estimatePaise + (input.estimatePaise * percent) / 100n;
+  if (input.billsPaise + input.allowancePaise > limit) out.push('over_estimate');
+  if (input.billsPaise === 0n && input.allowancePaise > 0n) out.push('allowance_only');
+  return out;
 }
 
 export interface Position {
