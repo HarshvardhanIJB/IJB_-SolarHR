@@ -51,6 +51,7 @@
     "noAdvance": "This trip asked for no advance.",
     "noHotelOnReturn": "The way back has no hotel night.",
     "noLegs": "Add at least one leg to the route.",
+    "noPolicy": "There is no readable travel policy for the trip’s date, so this cannot be done. Ask the person who keeps the rules.",
     "noSeat": "You have no job record on this date, so the trip cannot be made.",
     "notApproved": "This trip is not waiting for its advance.",
     "notDecidable": "This trip is no longer with its approvers.",

@@ -1413,6 +1413,27 @@ describe.skipIf(!gate.available)('travel (database)', () => {
   });
 
   // ---------------------------------------------------------------------------------------------
+  describe('without a policy for the date of the trip nothing about money is decided', () => {
+    it('refuses to submit a trip dated before the pack starts, rather than allowing all of it', async () => {
+      clock = at('2026-03-02');
+      const input = trip({
+        purpose: 'A visit before the travel policy starts',
+        advanceRequestedPaise: 0n,
+        exceptionReason: 'Asked for before the policy was written down.',
+        legs: trip().legs.map((l) => ({
+          ...l,
+          departOn: l.isReturn ? '2026-03-12' : '2026-03-10',
+        })),
+      });
+      const id = (await as(asha, (s) => saveTrip(s, null, input))).id;
+      expect((await rejection(as(asha, (s) => submitTrip(s, id, { now: clock }))))?.message).toBe(
+        'errors.travel.noPolicy',
+      );
+      expect((await tripRow(id)).status).toBe('draft');
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
   describe('the database keeps the rules even for the owner', () => {
     it('moves a trip forward only and never backwards', async () => {
       expect(

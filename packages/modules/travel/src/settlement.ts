@@ -63,6 +63,7 @@ import {
   readCityClass,
   readEntitlement,
   readTolerance,
+  requirePolicy,
   resolvePolicy,
 } from './policy';
 import {
@@ -153,7 +154,7 @@ async function categoryKindOn(
   categoryCode: string,
 ): Promise<BillKind> {
   const book = await policyBook(s);
-  const resolution = resolvePolicy(book, trip.startsOn ?? (await orgToday(s, clockNow())));
+  const resolution = requirePolicy(book, trip.startsOn ?? (await orgToday(s, clockNow())));
   return kindOfCategory(resolution, categoryCode);
 }
 
@@ -382,6 +383,7 @@ export async function submitActuals(
   if (trip.actualsSubmittedOn && claim?.status !== 'sent_back')
     throw new ConflictError('errors.travel.actualsAlready');
   const today = await orgToday(s, at);
+  requirePolicy(await policyBook(s), trip.startsOn ?? today);
   if (claim && editable && bills.length > 0) {
     const facts = await s.tx
       .select()
@@ -624,6 +626,7 @@ export async function confirmSettlement(
     .from(travelSettlements)
     .where(eq(travelSettlements.tripId, trip.id));
   if (done) throw new ConflictError('errors.travel.alreadyConfirmed');
+  requirePolicy(await policyBook(s), trip.startsOn ?? (await orgToday(s, at)));
   const g = await gatherSettlement(s, trip);
   if (!g.final) throw new ConflictError('errors.travel.notFinal');
   if (g.needsApproval) {

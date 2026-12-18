@@ -24,6 +24,7 @@ import {
   type TripInput,
 } from './compute';
 import { travelPermissions as p } from './permissions';
+import { policyBook, requirePolicy } from './policy';
 import { recordEvent, type TripRow } from './trail';
 
 /*
@@ -194,6 +195,7 @@ export async function submitTrip(
   };
   const today = await orgToday(s, at);
   const c = await computeTrip(s, trip.personId, input, today, trip.gradeCode);
+  requirePolicy(await policyBook(s), c.date);
   assertFits(c);
   if (!c.startsOn || c.startsOn < today) throw new ValidationError('errors.travel.pastTrip');
   const reason = reasonOf(trip.exceptionReason);

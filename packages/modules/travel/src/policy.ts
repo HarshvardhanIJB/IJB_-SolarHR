@@ -1,4 +1,4 @@
-import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
+import { ScopedSession, ValidationError, getFieldCipher, systemActor } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
 import { evaluateLookup, type Resolution, type RuleBook } from '@solarhr/rules';
 import { COUNTRY, POLICY_PACK, type BillKind } from './constants';
@@ -25,6 +25,34 @@ export function resolvePolicy(book: RuleBook, date: string): Resolution | null {
 }
 
 const whole = (r: { n: bigint; d: bigint }): number => Number(r.n / r.d);
+
+/**
+ * The policy money is decided by, or a refusal. Everywhere a trip is submitted, its bills are classed or
+ * its settlement is confirmed, a policy that cannot be read must stop the step: without it a hotel bill
+ * would have no category that marks it as one and would be paid in full. (The readers below fall back to
+ * "nothing allowed" for the screens; none of them may decide money by itself.)
+ */
+export function requirePolicy(book: RuleBook, date: string): Resolution {
+  const resolution = resolvePolicy(book, date);
+  if (!resolution) throw new ValidationError('errors.travel.noPolicy');
+  try {
+    for (const field of ['fare_categories', 'stay_categories'])
+      if (
+        !resolution
+          .text(field)
+          .split(',')
+          .some((code) => code.trim())
+      )
+        throw new Error(`${field} is empty`);
+    for (const field of ['advance_max_percent', 'advance_stale_days', 'actuals_tolerance_percent'])
+      resolution.count(field);
+    for (const field of ['class_allowed', 'hotel_cap_per_night', 'daily_allowance', 'city_class'])
+      resolution.lookup(field);
+  } catch {
+    throw new ValidationError('errors.travel.noPolicy');
+  }
+  return resolution;
+}
 
 function lookupValue(resolution: Resolution, field: string, keys: string[]) {
   return evaluateLookup(resolution.lookup(field), keys);
