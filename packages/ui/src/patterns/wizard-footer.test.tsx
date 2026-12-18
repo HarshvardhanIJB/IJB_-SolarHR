@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MENU_SHORTCUT_CLASS } from '../components/menu';
 import { WIZARD_FOOTER_CLASS } from './layouts';
@@ -41,8 +43,23 @@ describe('shortcut hint in menus', () => {
   it('uses full-strength text, never a faded copy, on the key background', () => {
     expect(MENU_SHORTCUT_CLASS).toContain('text-text');
     expect(MENU_SHORTCUT_CLASS).not.toContain('opacity');
-    const source = readFileSync(new URL('../components/menu.tsx', import.meta.url), 'utf8');
-    expect(source).not.toMatch(/<Kbd[^>]*opacity/);
+    // No key hint anywhere is a faded copy: a key has its own background, so opacity breaks 4.5:1.
+    const here = fileURLToPath(new URL('..', import.meta.url));
+    const showcase = fileURLToPath(
+      new URL('../../../../apps/web/src/components/showcase', import.meta.url),
+    );
+    const faded: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx'))
+          if (/<Kbd[^>]*?opacity[^>]*?\/>/.test(readFileSync(path, 'utf8'))) faded.push(path);
+      }
+    };
+    walk(here);
+    walk(showcase);
+    expect(faded).toEqual([]);
   });
 
   it('reaches 4.5:1 on the key background in light and dark', () => {
