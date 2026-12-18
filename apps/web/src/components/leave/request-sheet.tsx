@@ -9,6 +9,7 @@ import {
   Input,
   Sheet,
   SheetContent,
+  SkeletonText,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -215,6 +216,8 @@ export function RequestSheet({
             </h3>
             {docs.isLoadingError ? (
               <LoadError query={docs} />
+            ) : docs.isPending ? (
+              <SkeletonText lines={2} />
             ) : (docs.data ?? []).length === 0 ? (
               <p className="text-callout text-text-2">{t('noDocuments')}</p>
             ) : (
