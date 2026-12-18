@@ -7,11 +7,11 @@ import {
   Card,
   CardHeader,
   ConfirmDialog,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
   Field,
-  Input,
   Page,
   PageHeader,
   Select,
@@ -36,6 +36,7 @@ import {
 } from './hooks';
 import { PayrollRunLinks } from '../payroll-run/period-link';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -496,6 +497,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
 function LateLopDialog({ periodId, onClose }: { periodId: string; onClose: () => void }) {
   const t = useTranslations('periodClose.close');
   const errorText = useErrorText();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const register = trpc.periodClose.register.get.useQuery({ periodId }, { retry: false });
   const [person, setPerson] = useState('');
@@ -551,7 +553,11 @@ function LateLopDialog({ periodId, onClose }: { periodId: string; onClose: () =>
             />
           </Field>
           <Field label={t('lateDate')} hint={t('lateDateHint')}>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker
+              value={date || null}
+              onValueChange={(d) => setDate(d ?? '')}
+              today={orgToday}
+            />
           </Field>
           <Field label={t('lateDays')}>
             <Select

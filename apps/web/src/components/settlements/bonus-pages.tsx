@@ -13,6 +13,7 @@ import {
   EmptyState,
   Field,
   Input,
+  MonthPicker,
   Page,
   PageHeader,
   Select,
@@ -41,6 +42,7 @@ import {
 import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 
 const rateOk = (v: string) => /^\d{1,2}(\.\d{1,2})?$/.test(v);
 const nextMonth = (date: string) => {
@@ -127,6 +129,7 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
   const t = useTranslations('settlements.bonus.new');
   const errorText = useErrorText();
   const router = useRouter();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const options = trpc.settlements.bonus.options.useQuery(undefined, { retry: false });
   const year = options.data?.lastYear;
@@ -208,7 +211,11 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
             />
           </Field>
           <Field label={t('payMonth')} hint={t('payMonthHint')}>
-            <Input type="month" value={payValue} onChange={(e) => setPayMonth(e.target.value)} />
+            <MonthPicker
+              value={payValue || null}
+              onValueChange={(m) => setPayMonth(m ?? '')}
+              today={orgToday}
+            />
           </Field>
           <Checkbox
             checked={exGratia}
@@ -528,6 +535,7 @@ function ChoicesForm({ run }: { run: BonusRunView }) {
   const t = useTranslations('settlements.bonus.run');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
+  const orgToday = useOrgToday();
   const [rate, setRate] = useState(run.ratePercent);
   const [exGratia, setExGratia] = useState(run.exGratia);
   const [payMonth, setPayMonth] = useState(run.payMonth.slice(0, 7));
@@ -549,7 +557,11 @@ function ChoicesForm({ run }: { run: BonusRunView }) {
         />
       </Field>
       <Field label={t('payWith')}>
-        <Input type="month" value={payMonth} onChange={(e) => setPayMonth(e.target.value)} />
+        <MonthPicker
+          value={payMonth || null}
+          onValueChange={(m) => setPayMonth(m ?? '')}
+          today={orgToday}
+        />
       </Field>
       <div className="flex flex-col gap-2">
         <Checkbox

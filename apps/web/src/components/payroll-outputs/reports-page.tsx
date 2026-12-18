@@ -7,7 +7,7 @@ import {
   Card,
   EmptyState,
   Field,
-  Input,
+  MonthPicker,
   Page,
   PageHeader,
   SegmentedControl,
@@ -124,14 +124,18 @@ export function ReportsPage() {
               {mode === 'range' ? (
                 <>
                   <Field label={t('from')}>
-                    <Input
-                      type="month"
-                      value={fromValue}
-                      onChange={(e) => setFrom(e.target.value)}
+                    <MonthPicker
+                      value={fromValue || null}
+                      onValueChange={(m) => setFrom(m ?? '')}
+                      today={today}
                     />
                   </Field>
                   <Field label={t('to')}>
-                    <Input type="month" value={toValue} onChange={(e) => setTo(e.target.value)} />
+                    <MonthPicker
+                      value={toValue || null}
+                      onValueChange={(m) => setTo(m ?? '')}
+                      today={today}
+                    />
                   </Field>
                 </>
               ) : (

@@ -120,6 +120,7 @@ export function PersonalSection({ onDone }: { onDone?: () => void }) {
         label={f('dateOfBirth')}
         type="date"
         max={flow.today}
+        today={flow.today}
         value={v.dateOfBirth}
         onChange={(x) => form.patch({ dateOfBirth: x })}
         testId="dob"
@@ -146,6 +147,7 @@ export function PersonalSection({ onDone }: { onDone?: () => void }) {
           label={f('dateOfMarriage')}
           type="date"
           max={flow.today}
+          today={flow.today}
           value={v.dateOfMarriage}
           onChange={(x) => form.patch({ dateOfMarriage: x })}
           testId="date-of-marriage"
@@ -496,6 +498,7 @@ export function FamilySection({ onDone }: { onDone?: () => void }) {
               label={f('dateOfBirth')}
               type="date"
               max={flow.today}
+              today={flow.today}
               value={row.dateOfBirth}
               onChange={(x) => set({ dateOfBirth: x })}
             />
@@ -720,6 +723,7 @@ export function ExperienceSection({ onDone }: { onDone?: () => void }) {
               label={t('from')}
               type="date"
               max={flow.today}
+              today={flow.today}
               value={row.fromDate}
               onChange={(x) => set({ fromDate: x })}
             />
@@ -727,6 +731,7 @@ export function ExperienceSection({ onDone }: { onDone?: () => void }) {
               label={t('to')}
               type="date"
               max={flow.today}
+              today={flow.today}
               value={row.toDate}
               onChange={(x) => set({ toDate: x })}
               optional

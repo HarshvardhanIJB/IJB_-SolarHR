@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   CardHeader,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
@@ -24,6 +25,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { AttendanceSectionNav } from '../attendance/section-nav';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { formatDay, useCloseAccess, useErrorText, usePeriodLabel, type SettingsRow } from './hooks';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -227,6 +229,7 @@ function CycleDialog({
 }) {
   const t = useTranslations('periodClose.periods');
   const errorText = useErrorText();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const [from, setFrom] = useState('');
   const [startDay, setStartDay] = useState(current ? String(current.startDay) : '');
@@ -280,7 +283,11 @@ function CycleDialog({
       >
         <div className="flex flex-col gap-4">
           <Field label={t('fromLabel')} hint={t('fromHint')}>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <DatePicker
+              value={from || null}
+              onValueChange={(d) => setFrom(d ?? '')}
+              today={orgToday}
+            />
           </Field>
           <Field label={t('startDayLabel')} hint={t('startDayHint')}>
             <Input

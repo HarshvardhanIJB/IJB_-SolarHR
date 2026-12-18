@@ -171,6 +171,7 @@ function NomineeEditor({
                     label={f('dateOfBirth')}
                     type="date"
                     max={today}
+                    today={today}
                     value={row.dateOfBirth}
                     onChange={(x) => set({ dateOfBirth: x })}
                   />
@@ -465,6 +466,7 @@ export function PfDeclarationSection() {
             label={t('dateOfLeaving')}
             type="date"
             max={flow.today}
+            today={flow.today}
             value={v.dateOfLeaving}
             onChange={(x) => form.patch({ dateOfLeaving: x })}
           />
@@ -505,6 +507,7 @@ export function PfDeclarationSection() {
             label={t('passportExpiry')}
             type="date"
             min={flow.today}
+            today={flow.today}
             value={v.passportExpiry}
             onChange={(x) => form.patch({ passportExpiry: x })}
           />

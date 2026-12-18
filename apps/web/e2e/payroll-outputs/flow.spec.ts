@@ -13,6 +13,7 @@ import {
   RELEASER_STATE,
   VIEWER_STATE,
 } from './env';
+import { pickDateAnywhere } from '../shared/pick-date';
 import { open, session } from './helpers';
 import { closeOutputsDb, correctBankAccount, referencesOf, runWorkerOnce, slipId } from './support';
 
@@ -159,7 +160,11 @@ test('the maker makes the August file, a second person releases it, the bank ans
   );
   await expect(latest).toHaveCount(1);
   await latest.getByRole('button', { name: `Record the payment of ${PEOPLE.bala}` }).click();
-  await releaser.page.getByRole('dialog').locator('input[type=date]').fill('2026-10-28');
+  await pickDateAnywhere(
+    releaser.page,
+    releaser.page.getByRole('dialog').locator('button:has([data-date-value])'),
+    '2026-10-28',
+  );
   await releaser.page.getByTestId('record-confirm').click();
   await expect(releaser.page.getByTestId('settle-paid')).toHaveText('6');
   await expect(releaser.page.getByTestId('run-recorded-paid')).toBeVisible();
@@ -218,10 +223,12 @@ test('the cost report by department matches the register', async ({ browser, bas
   // The default range is the financial year so far, April of last year from January to March.
   const today = businessDate('Asia/Kolkata');
   const year = financialYear(today);
-  await expect(viewer.page.getByRole('textbox', { name: 'From' })).toHaveValue(
-    year.from.slice(0, 7),
-  );
-  await expect(viewer.page.getByRole('textbox', { name: 'To' })).toHaveValue(today.slice(0, 7));
+  await expect(
+    viewer.page.getByLabel('From', { exact: true }).locator('[data-month-value]'),
+  ).toHaveAttribute('data-month-value', year.from.slice(0, 7));
+  await expect(
+    viewer.page.getByLabel('To', { exact: true }).locator('[data-month-value]'),
+  ).toHaveAttribute('data-month-value', today.slice(0, 7));
   // The story's runs are of 2026-27: the default range holds them while today is in that year.
   if (year.label === '2026-27') await expect(viewer.page.getByTestId('cost-table')).toBeVisible();
   await viewer.page.getByText('One run', { exact: true }).click();
@@ -297,7 +304,11 @@ test('the supplementary run pays the released person and the worker makes their 
   for (let i = 0; i < 2; i += 1) {
     const sent = releaser.page.locator('[data-testid=payment-row][data-status=sent]');
     await sent.first().getByRole('button').click();
-    await releaser.page.getByRole('dialog').locator('input[type=date]').fill('2026-10-28');
+    await pickDateAnywhere(
+      releaser.page,
+      releaser.page.getByRole('dialog').locator('button:has([data-date-value])'),
+      '2026-10-28',
+    );
     await releaser.page.getByTestId('record-confirm').click();
     await expect(releaser.page.getByRole('dialog')).toHaveCount(0);
     await expect(releaser.page.getByTestId('settle-paid')).toHaveText(String(i + 1));

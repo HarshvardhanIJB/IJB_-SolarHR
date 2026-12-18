@@ -6,11 +6,13 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
   Field,
   Input,
+  MonthPicker,
   Page,
   PageHeader,
   Select,
@@ -34,6 +36,7 @@ import {
   type RunListItem,
 } from './hooks';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { PayrollSectionNav } from './section-nav';
 
 /** The pay runs: each month's pay for each pay group, newest first, with where each one stands. */
@@ -195,6 +198,7 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
   const [groupId, setGroupId] = useState(preset?.groupId ?? '');
   const [kind, setKind] = useState<(typeof KINDS)[number]>(preset?.kind ?? 'regular');
   const today = clock.data?.today ?? '';
+  const orgToday = useOrgToday();
   const [month, setMonth] = useState(preset?.month ?? '');
   const [payDate, setPayDate] = useState('');
   const [label, setLabel] = useState('');
@@ -279,7 +283,11 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
           </Field>
           {kind !== 'off_cycle' && (
             <Field label={t('month')} hint={t('monthHint')}>
-              <Input type="month" value={monthValue} onChange={(e) => setMonth(e.target.value)} />
+              <MonthPicker
+                value={monthValue || null}
+                onValueChange={(m) => setMonth(m ?? '')}
+                today={today || orgToday}
+              />
             </Field>
           )}
           {kind !== 'regular' && (
@@ -288,10 +296,10 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
                 <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
               </Field>
               <Field label={t('payDate')}>
-                <Input
-                  type="date"
-                  value={payDateValue}
-                  onChange={(e) => setPayDate(e.target.value)}
+                <DatePicker
+                  value={payDateValue || null}
+                  onValueChange={(d) => setPayDate(d ?? '')}
+                  today={today || orgToday}
                 />
               </Field>
             </>

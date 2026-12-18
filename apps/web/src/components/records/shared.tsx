@@ -1,12 +1,21 @@
 'use client';
 
-import { cn, FileUploader, formatDate, formatMoney, Input, SearchField, toast } from '@solarhr/ui';
+import {
+  cn,
+  DatePicker,
+  FileUploader,
+  formatDate,
+  formatMoney,
+  SearchField,
+  toast,
+} from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { putToSignedUrl } from '../documents';
+import { useOrgToday } from '../org-today';
 
 /* Small pieces the WP-55 screens (assets, moves, record changes) share. */
 
@@ -224,7 +233,7 @@ export const openLink = (link: { url: string }) => {
   window.open(link.url, '_blank', 'noopener');
 };
 
-/** A plain date field that keeps ISO text: works with the keyboard everywhere. */
+/** A date field that keeps ISO text and shows it day-first; "today" is the organisation's. */
 export function DateField({
   value,
   onChange,
@@ -238,14 +247,15 @@ export function DateField({
   max?: string;
   testId?: string;
 }) {
-  return (
-    <Input
-      type="date"
-      value={value}
+  const today = useOrgToday();
+  const picker = (
+    <DatePicker
+      value={value || null}
+      onValueChange={(d) => onChange(d ?? '')}
+      today={today}
       {...(min ? { min } : {})}
       {...(max ? { max } : {})}
-      onChange={(e) => onChange(e.target.value)}
-      data-testid={testId}
     />
   );
+  return testId ? <div data-testid={testId}>{picker}</div> : picker;
 }

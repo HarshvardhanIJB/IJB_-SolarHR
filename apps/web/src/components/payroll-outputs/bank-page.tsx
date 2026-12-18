@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
@@ -605,7 +606,11 @@ function MakeFileDialog({
             />
           </Field>
           <Field label={t('valueDate')} hint={t('valueDateHint')}>
-            <Input type="date" value={valueDate} onChange={(e) => setValueDate(e.target.value)} />
+            <DatePicker
+              value={valueDate || null}
+              onValueChange={(d) => setValueDate(d ?? '')}
+              today={today}
+            />
           </Field>
           <Field label={t('account')}>
             <Select
@@ -717,7 +722,12 @@ function RecordDialog({
             />
           </Field>
           <Field label={t('date')}>
-            <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker
+              value={date || null}
+              onValueChange={(d) => setDate(d ?? '')}
+              max={today}
+              today={today}
+            />
           </Field>
           {needsReason && (
             <Field label={t('reason')} hint={t('reasonHint')}>

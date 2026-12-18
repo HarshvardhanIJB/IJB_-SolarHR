@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Field,
   Input,
   SegmentedControl,
@@ -37,6 +38,7 @@ export function TextField({
   inputMode,
   max,
   min,
+  today,
   error,
   autoComplete,
   testId,
@@ -50,11 +52,34 @@ export function TextField({
   inputMode?: 'numeric' | 'text' | 'tel' | 'email' | 'decimal' | undefined;
   max?: string | undefined;
   min?: string | undefined;
+  /** The organisation's today; the date picker opens on it (type "date" only). */
+  today?: string | undefined;
   error?: string | undefined;
   autoComplete?: string | undefined;
   testId?: string | undefined;
 }) {
   const t = useT('common');
+  if (type === 'date') {
+    return (
+      <Field
+        label={label}
+        hint={hint}
+        error={error}
+        {...(optional ? { optionalLabel: t('optional') } : {})}
+      >
+        <div data-testid={testId}>
+          <DatePicker
+            value={value || null}
+            onValueChange={(d) => onChange(d ?? '')}
+            {...(min ? { min } : {})}
+            {...(max ? { max } : {})}
+            {...(today ? { today } : {})}
+            className={BOX}
+          />
+        </div>
+      </Field>
+    );
+  }
   return (
     <Field
       label={label}

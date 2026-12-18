@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
@@ -315,7 +316,11 @@ function MappingDialog({
             label={t('byCostCentre')}
           />
           <Field label={t('from')} hint={t('fromHint')}>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <DatePicker
+              value={from || null}
+              onValueChange={(d) => setFrom(d ?? '')}
+              today={today}
+            />
           </Field>
           <Badge tone="neutral" icon={false}>
             {t('effective')}

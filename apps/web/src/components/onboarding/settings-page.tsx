@@ -7,6 +7,7 @@ import {
   Card,
   CardHeader,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
@@ -468,11 +469,11 @@ function ChecklistDialog({
             label={t('toFollowLabel')}
           />
           <Field label={t('effectiveFrom')} hint={t('effectiveFromHint')}>
-            <Input
-              type="date"
-              value={form.effectiveFrom}
-              onChange={(e) => set({ effectiveFrom: e.target.value })}
-              boxClassName={BOX}
+            <DatePicker
+              value={form.effectiveFrom || null}
+              onValueChange={(d) => set({ effectiveFrom: d ?? '' })}
+              today={today}
+              className={BOX}
             />
           </Field>
           <div className="flex flex-col gap-3">
@@ -650,11 +651,11 @@ function WordingsCard({ config, canEdit }: { config: Configuration; canEdit: boo
               <Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
             </Field>
             <Field label={t('effectiveFrom')}>
-              <Input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                boxClassName={BOX}
+              <DatePicker
+                value={from || null}
+                onValueChange={(d) => setFrom(d ?? '')}
+                today={today}
+                className={BOX}
               />
             </Field>
           </div>

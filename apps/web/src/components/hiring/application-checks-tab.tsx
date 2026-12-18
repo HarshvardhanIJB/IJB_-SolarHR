@@ -7,6 +7,7 @@ import {
   Card,
   CardHeader,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
@@ -303,11 +304,11 @@ function SendAssessmentDialog({
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('deadlineDate')} required>
-              <Input
-                type="date"
+              <DatePicker
                 min={today}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                value={date || null}
+                onValueChange={(d) => setDate(d ?? '')}
+                today={today}
               />
             </Field>
             <Field label={t('deadlineTime')} required>

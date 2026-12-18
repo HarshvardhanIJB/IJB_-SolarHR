@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
+import { pickDateAnywhere } from '../shared/pick-date';
 import { ONB_APPROVER_STATE, ONB_HR_STATE, onbCandidateState } from './env';
 import { account, aadhaar, IFSC, pan, uan } from '@solarhr/module-onboarding/test-support';
 import { closeOnboardingDb, makeForms, query, readEnv, tinyPdf, tinyPng } from './support';
@@ -86,10 +87,15 @@ test.describe('the main story', () => {
 
     await test.step('about you: married asks for the date of marriage; the first-job answer shapes the documents', async () => {
       await expect(page.getByTestId('date-of-marriage')).toHaveCount(0);
-      await page.getByTestId('dob').fill('1995-04-12');
+      await pickDateAnywhere(page, page.getByTestId('dob').getByRole('button'), '1995-04-12');
+      await expect(page.getByTestId('dob').locator('[data-date-value]')).toHaveText('12 Apr 1995');
       await choose(page, 'Gender', 'Female');
       await choose(page, 'Marital status', 'Married');
-      await page.getByTestId('date-of-marriage').fill('2021-02-14');
+      await pickDateAnywhere(
+        page,
+        page.getByTestId('date-of-marriage').getByRole('button'),
+        '2021-02-14',
+      );
       await page.getByTestId('first-job').getByRole('radio', { name: 'No' }).click();
       await send('personal');
     });
@@ -134,11 +140,12 @@ test.describe('the main story', () => {
       await send('education');
       await page.getByLabel('Employer').first().fill('Earlier Works Demo');
       await page.getByLabel('Your designation').fill('Technician');
-      await page.getByLabel('From').fill('2017-07-01');
-      await page
-        .getByTestId('section-experience')
-        .getByLabel(/^To(Optional)?$/)
-        .fill('2026-06-30');
+      await pickDateAnywhere(page, page.getByLabel('From'), '2017-07-01');
+      await pickDateAnywhere(
+        page,
+        page.getByTestId('section-experience').getByLabel(/^To(Optional)?$/),
+        '2026-06-30',
+      );
       await send('experience');
       const refs = page.getByTestId('section-references');
       const cards = refs.locator('> fieldset > div > div, fieldset > div');
