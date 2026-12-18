@@ -654,14 +654,14 @@ const EXPECTED_NOT_FOUND: { procedure: string; screens: string[]; who?: string[]
         '/staff/joining/settings',
         '/staff/joining/tasks',
       ],
-      // The joining pages' section menu asks it of every viewer; /staff/welcome is not here: the
-      // Company page links staff there by mistake (a product fault on the allow-list).
-      why: 'The joining menu asks whether the viewer is a recent joiner; staff of a year are not.',
+      // Product fault: the joining pages' section menu asks it of every viewer. Comes off when
+      // claude/policy-acknowledge lands.
+      why: 'Product fault (claude/policy-acknowledge): the joining menu asks every viewer for a joiner’s welcome.',
     },
     {
       procedure: 'joining.me.welcome',
       screens: ['/staff/welcome'],
-      why: 'Product fault (on the allow-list): the Company page links staff to the joiner’s welcome page.',
+      why: 'Product fault (claude/policy-acknowledge): Acknowledge on the Company page leads staff here.',
     },
     ...[
       'attendance.me.month',

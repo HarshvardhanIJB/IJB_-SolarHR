@@ -596,7 +596,7 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'Product fault: the Company page’s “Acknowledge” on a policy links all staff to the joiner’s welcome page (organisation-page.tsx:208), which is “not found” for anyone not a recent joiner.',
     fault: true,
-    branch: 'to be raised with the links session',
+    branch: 'claude/policy-acknowledge',
   },
   {
     screen: '/staff/settings/rules/[packKey]',
