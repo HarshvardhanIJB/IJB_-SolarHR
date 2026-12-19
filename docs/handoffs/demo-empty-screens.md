@@ -47,6 +47,7 @@
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
 - After two working days: "who is out" (two days of leave from the release day; nobody on a weekly off or a holiday).
+- Once a period that began after the release has ended: overtime ("not worked out yet", until HR or the next release works it out).
 - About a week: the coming interview has passed.
 - About two to three weeks: the director's delegation and the leave planned on the Team page.
 - The next month: this month's claim paid, loss of pay, the PF return, the registers and "joiners this month".
