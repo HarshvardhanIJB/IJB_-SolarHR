@@ -177,7 +177,6 @@ export function AskSheet({
                 min={thisMonth.slice(0, 7)}
                 max={addMonths(thisMonth, 11).slice(0, 7)}
                 clearable={false}
-                aria-label={t('start')}
               />
             </Field>
           </div>
