@@ -12,12 +12,13 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
-import { MODES, TRAVEL_MODES } from '@solarhr/module-travel/client';
+import { MODES, TRAVEL_MODES, addDays } from '@solarhr/module-travel/client';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
+import { LoadError } from '../load-error';
 import { BillForm, blankDraft, draftFromBill, type BillDraft } from '../expenses/bill-form';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { LegView, LineView, TripDetail } from './hooks';
@@ -154,6 +155,8 @@ export function SettlementPanel({
     onError: fail,
   });
 
+  // What the bill form could not read is said, with a way to ask again.
+  const failed = [entitlement, claim, categories, projects, centres].find((q) => q.isError);
   const fareCodes = ent?.fareCategories ?? [];
   const stayCodes = ent?.stayCategories ?? [];
   const categoryRows = (categories.data ?? []).filter((c) =>
@@ -488,6 +491,8 @@ export function SettlementPanel({
         </Field>
       )}
 
+      {editable && failed && <LoadError query={failed} title={errorText(failed.error)} />}
+
       {editable && editing === null && (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -576,18 +581,27 @@ export function SettlementPanel({
                   <DatePicker
                     value={facts.checkIn}
                     min={travelled.from}
-                    max={travelled.to}
+                    max={addDays(travelled.to, -1)}
                     today={today}
-                    onValueChange={(d) => setFacts((f) => ({ ...f, checkIn: d ?? f.checkIn }))}
+                    clearable={false}
+                    onValueChange={(d) =>
+                      d &&
+                      setFacts((f) => ({
+                        ...f,
+                        checkIn: d,
+                        checkOut: f.checkOut > d ? f.checkOut : addDays(d, 1),
+                      }))
+                    }
                   />
                 </Field>
                 <Field label={t('checkOut')} required hint={t('nightsHint')}>
                   <DatePicker
                     value={facts.checkOut}
-                    min={travelled.from}
+                    min={addDays(facts.checkIn, 1)}
                     max={travelled.to}
                     today={today}
-                    onValueChange={(d) => setFacts((f) => ({ ...f, checkOut: d ?? f.checkOut }))}
+                    clearable={false}
+                    onValueChange={(d) => d && setFacts((f) => ({ ...f, checkOut: d }))}
                   />
                 </Field>
               </div>

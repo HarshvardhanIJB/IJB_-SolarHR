@@ -3,6 +3,7 @@
  */
 export * from './constants';
 export {
+  addDays,
   advanceLimit,
   estimateTrip,
   entitlementFlags,

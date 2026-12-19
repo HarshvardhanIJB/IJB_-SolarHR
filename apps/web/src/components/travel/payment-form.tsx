@@ -19,6 +19,7 @@ export interface PaymentDraft {
  */
 export function PaymentForm({
   today,
+  earliest,
   maxPaise,
   submitLabel,
   busy,
@@ -26,6 +27,8 @@ export function PaymentForm({
   onSubmit,
 }: {
   today: string;
+  /** The first day this money can have moved (an advance: the day the trip was asked for). */
+  earliest?: string | undefined;
   maxPaise: bigint;
   submitLabel: string;
   busy: boolean;
@@ -36,19 +39,18 @@ export function PaymentForm({
   const mode = useTranslations('travel.payMode');
   const money = useMoney();
   const [amount, setAmount] = useState<bigint | null>(maxPaise);
-  const [paidOn, setPaidOn] = useState<string | null>(today);
+  const [paidOn, setPaidOn] = useState(today);
   const [how, setHow] = useState<(typeof PAYMENT_MODES)[number]>('bank_transfer');
   const [reference, setReference] = useState('');
   const tooMuch = amount !== null && amount > maxPaise;
-  const ready =
-    amount !== null && amount > 0n && !tooMuch && paidOn !== null && reference.trim().length >= 3;
+  const ready = amount !== null && amount > 0n && !tooMuch && reference.trim().length >= 3;
   return (
     <form
       className="grid gap-4 sm:grid-cols-2"
       data-testid={testId}
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready && amount !== null && paidOn !== null)
+        if (ready && amount !== null)
           onSubmit({
             amountPaise: amount.toString(),
             paidOn,
@@ -71,7 +73,14 @@ export function PaymentForm({
         />
       </Field>
       <Field label={t('paidOn')} required>
-        <DatePicker value={paidOn} max={today} today={today} onValueChange={setPaidOn} />
+        <DatePicker
+          value={paidOn}
+          {...(earliest ? { min: earliest } : {})}
+          max={today}
+          today={today}
+          clearable={false}
+          onValueChange={(d) => d && setPaidOn(d)}
+        />
       </Field>
       <Field label={t('mode')} required>
         <Select

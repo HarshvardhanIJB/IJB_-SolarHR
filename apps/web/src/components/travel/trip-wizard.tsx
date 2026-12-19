@@ -22,6 +22,7 @@ import { MODES, TRAVEL_MODES, normCity } from '@solarhr/module-travel/client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDay, useErrorText, useMoney } from './hooks';
 
 const STEPS = ['trip', 'route', 'review'] as const;
@@ -169,6 +170,11 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
     setDirection(to > step ? 1 : -1);
     setStep(to);
   };
+  // A leg leaves no earlier than the one before it, and no leg before today.
+  const earliest = (index: number) => {
+    const before = legs[index - 1]?.departOn;
+    return before && before > today ? before : today;
+  };
   const setLeg = (index: number, change: Partial<LegDraft>) =>
     setLegs((list) => list.map((l, i) => (i === index ? { ...l, ...change } : l)));
   const addLeg = (isReturn: boolean) =>
@@ -182,10 +188,10 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
     });
 
   if (existing && !loaded) {
-    if (trip.isError) {
+    if (trip.isLoadingError) {
       return (
         <div className="p-6">
-          <Banner tone="negative" title={errorText(trip.error)} />
+          <LoadError query={trip} title={errorText(trip.error)} />
         </div>
       );
     }
@@ -198,6 +204,14 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
       </div>
     );
   }
+
+  // What the screen could not read is said, with a way to ask again.
+  const failed = [todayQuery, entitlement, preview].find((q) => q.isError);
+  const loadNotice = failed ? (
+    <div className="mb-4">
+      <LoadError query={failed} title={errorText(failed.error)} />
+    </div>
+  ) : null;
 
   const flags = p?.flags ?? [];
   const needsReason = flags.length > 0;
@@ -380,6 +394,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
         </>
       }
     >
+      {loadNotice}
       {step === 0 && (
         <div className="flex flex-col gap-5" data-testid="wizard-trip">
           <Field label={t('purpose')} required hint={t('purposeHint')}>
@@ -469,9 +484,11 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                       <Field label={t('departOn')} required>
                         <DatePicker
                           value={leg.departOn || null}
-                          min={today}
-                          today={today}
-                          onValueChange={(d) => setLeg(i, { departOn: d ?? '' })}
+                          min={earliest(i)}
+                          // While an edited trip opens before the date has arrived, the app's own applies.
+                          {...(today ? { today } : {})}
+                          clearable={false}
+                          onValueChange={(d) => d && setLeg(i, { departOn: d })}
                         />
                       </Field>
                       <Field label={t('mode')} required>

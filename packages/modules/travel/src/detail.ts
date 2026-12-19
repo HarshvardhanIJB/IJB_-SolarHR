@@ -229,6 +229,7 @@ export interface TripDetail {
     actualsReason: string | null;
     actualsReview: string[];
     advancePaidOn: string | null;
+    submittedOn: string | null;
     approvalRequestId: string | null;
   };
   legs: LegView[];
@@ -446,6 +447,7 @@ export async function getTrip(
       actualsReason: trip.actualsReason,
       actualsReview: trip.actualsReview,
       advancePaidOn: trip.advancePaidOn,
+      submittedOn: trip.submittedOn,
       approvalRequestId: trip.approvalRequestId,
     },
     legs,

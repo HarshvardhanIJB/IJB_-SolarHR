@@ -55,15 +55,22 @@ export function BehalfCard({
               value={startOn}
               max={data.today}
               today={data.today}
-              onValueChange={(d) => setStartOn(d ?? startOn)}
+              clearable={false}
+              onValueChange={(d) => {
+                if (!d) return;
+                setStartOn(d);
+                if (returnOn < d) setReturnOn(d);
+              }}
             />
           </Field>
           <Field label={t('returnedOn')} required>
             <DatePicker
               value={returnOn}
+              min={startOn}
               max={data.today}
               today={data.today}
-              onValueChange={(d) => setReturnOn(d ?? returnOn)}
+              clearable={false}
+              onValueChange={(d) => d && setReturnOn(d)}
             />
           </Field>
         </div>

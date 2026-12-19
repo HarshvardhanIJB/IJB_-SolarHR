@@ -23,6 +23,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { BehalfCard } from './behalf-card';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { TripDetail } from './hooks';
@@ -131,10 +132,10 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
   }, [trip.data, startOn]);
 
   if (trip.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (trip.isError || !trip.data) {
+  if (trip.isLoadingError || !trip.data) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(trip.error)} />
+        <LoadError query={trip} title={errorText(trip.error)} />
       </div>
     );
   }
@@ -301,6 +302,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
           </Button>
         ) : undefined,
       }}
+      notice={trip.isError ? <LoadError query={trip} title={errorText(trip.error)} /> : undefined}
       defaultTab={showSettlement ? 'settlement' : 'route'}
       tabs={[
         { value: 'route', label: t('tabRoute'), count: data.legs.length },
@@ -430,6 +432,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
                 <PaymentForm
                   testId="advance-form"
                   today={data.today}
+                  earliest={c.submittedOn ?? undefined}
                   maxPaise={BigInt(c.advanceRequestedPaise)}
                   submitLabel={t('recordAdvance')}
                   busy={advance.isPending}
@@ -448,15 +451,22 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
                     value={startOn}
                     max={data.today}
                     today={data.today}
-                    onValueChange={(d) => setStartOn(d ?? startOn)}
+                    clearable={false}
+                    onValueChange={(d) => {
+                      if (!d) return;
+                      setStartOn(d);
+                      if (returnOn < d) setReturnOn(d);
+                    }}
                   />
                 </Field>
                 <Field label={t('returnedOn')} required>
                   <DatePicker
                     value={returnOn}
+                    min={startOn}
                     max={data.today}
                     today={data.today}
-                    onValueChange={(d) => setReturnOn(d ?? returnOn)}
+                    clearable={false}
+                    onValueChange={(d) => d && setReturnOn(d)}
                   />
                 </Field>
               </div>
