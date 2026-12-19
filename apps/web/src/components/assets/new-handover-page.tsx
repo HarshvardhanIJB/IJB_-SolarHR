@@ -157,9 +157,13 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
   return (
     <Page width="reading">
       <PageHeader
-        back={{ href: '/staff/assets/handovers', label: t('back') }}
-        title={t('title')}
-        subtitle={t('subtitle')}
+        back={
+          leftOn
+            ? { href: `/staff/assets/clearance/${personId}`, label: t('backToClearance') }
+            : { href: '/staff/assets/handovers', label: t('back') }
+        }
+        title={leftOn ? t('missingTitle') : t('title')}
+        subtitle={leftOn ? t('missingSubtitle') : t('subtitle')}
       />
       <div className="flex flex-col gap-6">
         <Card>
