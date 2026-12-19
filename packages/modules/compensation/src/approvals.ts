@@ -5,24 +5,28 @@ import {
   gradeStructureMaps,
   grades,
   payAssignments,
+  payRevisions,
   salaryStructureVersions,
 } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
-import { closeCurrent } from './common';
+import { closeCurrent, orgToday } from './common';
 import {
   ALLOWANCE_EXCEPTION,
   AUDIT,
   CONTRIBUTION_SETTING,
   GRADE_STRUCTURE,
+  INCREMENT_ITEM,
   PAY_ASSIGNMENT,
   STRUCTURE_VERSION,
   compensationPermissions as p,
 } from './permissions';
 import { annualPayOf } from './assignments';
-import { policyBook } from './policy';
+import { bandPosition, policyBook, salaryBand } from './policy';
+import { assertTaxYearOpen } from './revisions';
 import { StructureInvalidError, validateForGrade, validateVersionContent } from './structures';
 import { validateAtPay } from './validate';
 import { employmentFacts } from './common';
+import { onIncrementApproved, onIncrementRejected, onIncrementWithdrawn } from './increments';
 
 /*
  * What an approval decision does to the record. Every handler runs in the decision's transaction
@@ -176,6 +180,7 @@ async function onPayApproved(context: ApprovalOutcomeContext) {
     state: facts.stateCode,
   });
   if (!report.ok) throw new StructureInvalidError(report);
+  await recheckRevision(context, row, facts.gradeCode);
   await closeCurrent(
     trusted.tx,
     'pay_assignments',
@@ -186,6 +191,13 @@ async function onPayApproved(context: ApprovalOutcomeContext) {
     row.orgId,
   );
   await activate(context, payAssignments, row.id);
+  // A revision's letter is made once its pay is approved (WP-38).
+  await trusted.tx
+    .update(payRevisions)
+    .set({ letterStatus: 'queued' })
+    .where(
+      and(eq(payRevisions.assignmentId, row.id), eq(payRevisions.letterStatus, 'waiting_approval')),
+    );
   await session.audit({
     action: 'compensation.pay.approve',
     entityType: AUDIT.pay,
@@ -227,6 +239,44 @@ async function onExceptionApproved(context: ApprovalOutcomeContext) {
   });
 }
 
+/**
+ * What a revision was judged on when it was proposed is judged again when it takes effect: the tax
+ * year may have closed, and the grade or its band may have moved.
+ */
+async function recheckRevision(
+  { trusted, request }: ApprovalOutcomeContext,
+  assignment: typeof payAssignments.$inferSelect,
+  gradeCode: string,
+) {
+  const [revision] = await trusted.tx
+    .select({ bandState: payRevisions.bandState })
+    .from(payRevisions)
+    .where(
+      and(eq(payRevisions.orgId, request.orgId), eq(payRevisions.assignmentId, assignment.id)),
+    );
+  if (!revision) return;
+  await assertTaxYearOpen(
+    trusted,
+    assignment.effectiveFrom,
+    await orgToday(trusted.tx, request.orgId),
+  );
+  const band = salaryBand(await policyBook(trusted), gradeCode, assignment.effectiveFrom);
+  if (!band) return;
+  const outside = bandPosition(band, await annualPayOf(trusted, assignment)).state !== 'within';
+  if (outside && revision.bandState !== 'below' && revision.bandState !== 'above')
+    throw new ConflictError('errors.revisions.bandChanged');
+}
+
+/** A revision that never took effect has no letter. */
+async function noLetter({ trusted, request }: ApprovalOutcomeContext) {
+  await trusted.tx
+    .update(payRevisions)
+    .set({ letterStatus: 'none' })
+    .where(
+      and(eq(payRevisions.orgId, request.orgId), eq(payRevisions.assignmentId, request.entityId)),
+    );
+}
+
 let registered = false;
 
 /** Declares the approval entities of this module with the engine (idempotent). */
@@ -258,10 +308,29 @@ export function registerCompensationApprovals(): void {
   defineApprovalEntity({
     entityType: PAY_ASSIGNMENT,
     subject: 'person',
+    // A rise that waits, or was refused, does not reach the person it is about.
+    hiddenFromSubject: true,
     readPermission: p['compensation.pay.read'],
     onApproved: onPayApproved,
-    onRejected: (c) => settle(c, payAssignments, 'rejected', 'pay', AUDIT.pay),
-    onWithdrawn: (c) => settle(c, payAssignments, 'withdrawn', 'pay', AUDIT.pay),
+    onRejected: async (c) => {
+      await settle(c, payAssignments, 'rejected', 'pay', AUDIT.pay);
+      await noLetter(c);
+    },
+    onWithdrawn: async (c) => {
+      await settle(c, payAssignments, 'withdrawn', 'pay', AUDIT.pay);
+      await noLetter(c);
+    },
+  });
+  defineApprovalEntity({
+    entityType: INCREMENT_ITEM,
+    subject: 'person',
+    // A proposed rise, or a refused one, is not shown to the person it is about.
+    hiddenFromSubject: true,
+    // The request is about one person's rise: reading it takes the pay permission.
+    readPermission: p['compensation.pay.read'],
+    onApproved: onIncrementApproved,
+    onRejected: onIncrementRejected,
+    onWithdrawn: onIncrementWithdrawn,
   });
   defineApprovalEntity({
     entityType: CONTRIBUTION_SETTING,

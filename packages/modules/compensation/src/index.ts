@@ -1,6 +1,7 @@
 import { registerCompensationApprovals } from './approvals';
 import { registerCompensationTimeline } from './timeline';
 
+export { setCompensationClockOverride } from './clock';
 export * from './permissions';
 export * from './constants';
 export {
@@ -48,7 +49,7 @@ export {
   type PreviewLine,
   type PreviewView,
 } from './breakdown';
-export { employmentFactsList, orgToday, type EmploymentFacts } from './common';
+export { employmentFactsList, orgToday, ownPersonId, type EmploymentFacts } from './common';
 export * from './structures';
 export {
   PAY_PURPOSE,
@@ -65,6 +66,47 @@ export {
   type PayOverview,
   type RevealedPay,
 } from './assignments';
+export {
+  REVISION_REASONS,
+  assertTaxYearOpen,
+  getRevision,
+  hasApprovedPay,
+  listRevisions,
+  previewRevision,
+  proposeRevision,
+  revisionInput,
+  taxYearStartOn,
+  type BandVerdict,
+  type RevisionInput,
+  type RevisionPreview,
+  type RevisionRow,
+} from './revisions';
+export {
+  rupees,
+  myRevisionLetters,
+  revisionLetterLink,
+  runRevisionLetters,
+  signRevisionLetter,
+  type MyRevisionLetter,
+  type RevisionLetterDeps,
+} from './revision-letters';
+export {
+  closeCycle,
+  createCycle,
+  cycleDetail,
+  cycleInput,
+  decideIncrements,
+  eligibleForCycle,
+  incrementInput,
+  listCycles,
+  MIN_UNIT_PEOPLE,
+  proposeIncrement,
+  type CycleDetail,
+  type CycleRow,
+  type EligiblePerson,
+  type ItemRow,
+  type UnitTotal,
+} from './increments';
 export * from './contributions';
 export * from './exceptions';
 export * from './payroll-input';

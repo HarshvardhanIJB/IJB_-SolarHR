@@ -44,6 +44,10 @@ export async function resetCompensationData(): Promise<void> {
     }
     await c.query(`delete from approval_requests where ${mine}`);
     for (const table of [
+      // WP-38: revisions, increment proposals and cycles point at pay assignments.
+      'increment_items',
+      'increment_cycles',
+      'pay_revisions',
       'pay_assignments',
       'contribution_settings',
       'allowance_exceptions',

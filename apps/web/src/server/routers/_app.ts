@@ -21,6 +21,7 @@ import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
 import { leave } from './leave';
+import { loansRouter } from './loans';
 import { me } from './me';
 import { movementsRouter } from './movements';
 import { offboardingRouter } from './offboarding';
@@ -32,6 +33,7 @@ import { org } from './org';
 import { peopleRouter } from './people';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
+import { performanceRouter } from './performance';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
@@ -76,6 +78,7 @@ export const appRouter = router({
   statutory,
   expenses,
   travel,
+  loans: loansRouter,
   settlements,
   demo,
   home,
@@ -83,6 +86,7 @@ export const appRouter = router({
   movements: movementsRouter,
   offboarding: offboardingRouter,
   records: recordsRouter,
+  performance: performanceRouter,
 });
 
 export type AppRouter = typeof appRouter;

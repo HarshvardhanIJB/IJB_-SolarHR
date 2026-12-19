@@ -14,7 +14,9 @@
     "policy": "Grade policy",
     "assignments": "Pay assignments",
     "exceptions": "Exceptions",
-    "compensation": "Compensation"
+    "compensation": "Compensation",
+    "revisions": "Revisions",
+    "increments": "Increments"
   },
   "errors": {
     "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
@@ -54,6 +56,33 @@
       "budgetBelowBand": "The lowest budget is below the salary band of the grade.",
       "budgetAboveBand": "The highest budget is above the salary band of the grade.",
       "invalidPreview": "The sample could not be calculated."
+    },
+    "revisions": {
+      "invalid": "The revision is not complete: check the amount, the date and the reason.",
+      "noTaxYear": "The tax year of today could not be found, so the date cannot be checked. Ask an administrator to check the income tax rules.",
+      "closedYear": "That date is in a tax year that is already closed. Pick a date in the current tax year.",
+      "own": "You cannot revise your own pay. Ask someone else to propose it.",
+      "noCurrentPay": "This person has no approved pay on that date, so there is nothing to revise. Assign pay first.",
+      "correctionDate": "A correction has to start after the revision it corrects.",
+      "needsException": "This pay is outside the band of the grade. Say why in the exception note.",
+      "nothingToSign": "There is nothing to sign on this letter.",
+      "notPending": "This revision is no longer waiting for a decision.",
+      "useRevision": "This person already has approved pay. Change it with a pay revision.",
+      "bandChanged": "The grade band changed since this was proposed. Reject it and propose again."
+    },
+    "increments": {
+      "invalid": "The details are not complete: check the name, the date, the amount or the percentage.",
+      "nameTaken": "A cycle with that name already exists.",
+      "pendingItems": "Some proposals are still waiting for a decision. Decide them before closing the cycle.",
+      "closed": "This cycle is closed.",
+      "own": "You cannot propose an increment for yourself.",
+      "alreadyProposed": "This person already has a proposal in this cycle.",
+      "notPending": "One of the proposals is no longer waiting for a decision.",
+      "overBudget": "Approving this would take the cycle over its budget. Raise the budget or approve fewer.",
+      "payChanged": "This person’s pay changed after the increment was proposed. Reject it and propose again.",
+      "needsException": "The new pay is outside the grade band: give a reason of at least 5 characters.",
+      "outOfBandOneByOne": "Pay outside the grade band is decided one person at a time.",
+      "bandChanged": "The grade band for this person changed since the proposal. Reject it and propose again."
     }
   },
   "issues": {
@@ -690,5 +719,183 @@
     "PT_ANNUAL_CAP_REACHED": "The professional tax cap is reached.",
     "RULE_EVALUATION_FAILED": "A rule could not be evaluated ({pack}).",
     "NEGATIVE_NET": "Net pay would be negative."
+  },
+  "revisions": {
+    "title": "Pay revisions",
+    "subtitle": "A change of pay from a date. A second person approves it. If the date has already been paid, the difference follows as arrears in the next payroll run. Amounts stay masked.",
+    "search": "Search people",
+    "emptyTitle": "No revisions yet",
+    "emptyBody": "Revisions appear here once someone proposes one.",
+    "new": "New revision",
+    "openApproval": "Open approval",
+    "none": "Not applicable",
+    "cols": {
+      "person": "Person",
+      "effective": "From",
+      "reason": "Reason",
+      "status": "Status",
+      "band": "Band",
+      "letter": "Letter",
+      "approval": "Approval"
+    },
+    "status": {
+      "pending": "Waiting for approval",
+      "active": "Approved",
+      "superseded": "Approved, since replaced",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn"
+    },
+    "reasons": {
+      "revision": "Revision",
+      "promotion": "Promotion",
+      "correction": "Correction"
+    },
+    "band": {
+      "within": "Within the band",
+      "below": "Below the band",
+      "above": "Above the band",
+      "none": "No band"
+    },
+    "exception": "Exception",
+    "corrects": "Corrects an earlier revision",
+    "letterStatus": {
+      "waiting_approval": "After approval",
+      "queued": "Being made",
+      "waiting_for_template": "Waiting for a letter template",
+      "ready": "Ready to sign",
+      "acknowledged": "Signed",
+      "failed": "Failed",
+      "none": "No letter"
+    },
+    "sheet": {
+      "title": "Propose a pay revision",
+      "titleFor": "Propose a pay revision for {name}",
+      "body": "A second person approves it before it takes effect. A wrong revision is never edited: propose a correction with a later date.",
+      "bandHint": "The band for this grade on that date: {min} to {max} a year.",
+      "propose": "Propose revision",
+      "proposed": "Revision proposed. It waits for approval.",
+      "incomplete": "Choose the person and enter the new annual pay and the date.",
+      "fields": {
+        "person": "Person",
+        "pickPerson": "Choose a person",
+        "searchPerson": "Search by name or code",
+        "annualPay": "New annual pay",
+        "annualPayHint": "Per year, in rupees. Stored encrypted.",
+        "effective": "Effective from",
+        "reason": "Reason",
+        "note": "Note",
+        "exceptionNote": "Why outside the band",
+        "exceptionHint": "Shown to the person who approves.",
+        "corrects": "Corrects",
+        "correctsNone": "Not a correction"
+      },
+      "notices": {
+        "closedTitle": "That date is in a closed tax year",
+        "closedBody": "A revision cannot start before the current tax year began ({date}).",
+        "retroTitle": "The date is in a month already paid",
+        "retroBody": "Once approved, the next payroll run pays the difference for the earlier months as arrears, and the letter says so.",
+        "outsideTitle": "This pay is {side, select, below {below} other {above}} the band of the grade",
+        "outsideBody": "It can still be proposed as an exception. Say why below."
+      }
+    },
+    "outsideWaiting": "{count, plural, one {# revision waiting for approval is outside the band} other {# revisions waiting for approval are outside the band}}"
+  },
+  "letters": {
+    "title": "My pay letters",
+    "subtitle": "Letters about changes to your pay. Only your own letters are shown here.",
+    "emptyTitle": "No pay letters yet",
+    "emptyBody": "When a change to your pay is approved, its letter appears here to read and sign.",
+    "cardTitle": "Pay revision letter",
+    "effective": "Effective from {date}",
+    "status": {
+      "ready": "Ready to sign",
+      "acknowledged": "Signed"
+    },
+    "open": "Open letter",
+    "signTitle": "Sign this letter",
+    "signed": "Letter signed."
+  },
+  "increments": {
+    "title": "Increment cycles",
+    "subtitle": "A cycle has a date and a budget. Managers propose a percentage for their people, HR approves many at once, and each approval makes the pay revision and its letter.",
+    "search": "Search cycles",
+    "emptyTitle": "No increment cycles",
+    "emptyBody": "HR opens a cycle with a date and a budget. Managers then propose increments in it.",
+    "openCycle": "Open a cycle",
+    "openTitle": "Open an increment cycle",
+    "openBody": "Every revision of the cycle takes effect on the date given.",
+    "opened": "Cycle opened.",
+    "cols": {
+      "name": "Cycle",
+      "effective": "Effective from",
+      "status": "Status",
+      "waiting": "Waiting",
+      "approved": "Approved",
+      "budget": "Budget",
+      "used": "Used"
+    },
+    "status": {
+      "open": "Open",
+      "closed": "Closed"
+    },
+    "fields": {
+      "name": "Name",
+      "effective": "Effective from",
+      "budget": "Budget for the rise",
+      "budgetHint": "The most the cycle may add to annual pay, in rupees."
+    },
+    "incomplete": "Enter a name, the date and the budget.",
+    "back": "All cycles",
+    "cycleSubtitle": "Effective from {date}",
+    "close": "Close cycle",
+    "closed": "Cycle closed.",
+    "budgetTitle": "Budget",
+    "budgetBody": "Used {used} of {budget}. Waiting for a decision: {waiting}.",
+    "budgetLabel": "Share of the budget used",
+    "itemsTitle": "Proposals",
+    "itemsSearch": "Search people",
+    "itemsEmptyTitle": "No proposals yet",
+    "itemsEmptyBody": "Managers propose increments for their people; they appear here.",
+    "itemCols": {
+      "person": "Person",
+      "grade": "Grade",
+      "rise": "Proposed rise",
+      "status": "Status",
+      "note": "Note"
+    },
+    "itemStatus": {
+      "pending": "Waiting for approval",
+      "applied": "Approved",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn"
+    },
+    "rise": "{percent} %",
+    "propose": "Propose an increment",
+    "proposeTitle": "Propose an increment",
+    "proposeBody": "The new pay is worked out from the pay in force on the cycle date. You never see the amounts.",
+    "proposed": "Increment proposed. It waits for HR.",
+    "noneEligible": "Everyone in your scope already has a proposal in this cycle.",
+    "pickPerson": "Choose a person",
+    "searchPerson": "Search by name or code",
+    "proposeFields": {
+      "person": "Person",
+      "percent": "Rise in percent",
+      "percentHint": "For example 8 or 7.5. Between 0 and 100.",
+      "note": "Note",
+      "exception": "Reason, if the new pay is outside the grade band"
+    },
+    "proposeIncomplete": "Choose the person and enter the percentage.",
+    "bulk": {
+      "approve": "Approve {count}",
+      "reject": "Reject {count}",
+      "approved": "{count, plural, one {# increment approved} other {# increments approved}}.",
+      "rejected": "{count, plural, one {# increment rejected} other {# increments rejected}}."
+    },
+    "pendingNote": "Only proposals that are waiting can be decided.",
+    "unitsTitle": "By department",
+    "unitsBody": "You see totals. Each person’s percentage is shown to those who see pay.",
+    "unitLine": "{count} proposed, {rise}",
+    "unitHidden": "total not shown for so few people",
+    "outOfBandTitle": "Outside the grade band: one by one"
   }
 }

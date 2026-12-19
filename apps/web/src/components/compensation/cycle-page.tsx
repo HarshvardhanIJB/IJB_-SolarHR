@@ -1,0 +1,410 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Combobox,
+  CollectionPage,
+  createDataTableColumns,
+  DataTable,
+  Field,
+  FirstRun,
+  GradePill,
+  Input,
+  ProgressBar,
+  Sheet,
+  SheetContent,
+  Skeleton,
+  Textarea,
+  formatDate,
+  toast,
+} from '@solarhr/ui';
+import { Plus } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useMemo, useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { ApprovalPanel } from '../org/approval-panel';
+import { LoadError } from '../load-error';
+import { NoAccess } from './no-access';
+import { rupees, useCompError, type CompOutputs } from './hooks';
+
+type Item = CompOutputs['increments']['cycle']['items'][number];
+const helper = createDataTableColumns<Item>();
+const ITEM_TONE = {
+  pending: 'warning',
+  applied: 'positive',
+  rejected: 'negative',
+  withdrawn: 'neutral',
+} as const;
+const ITEM_STATUSES = ['pending', 'applied', 'rejected', 'withdrawn'] as const;
+
+/** `800` basis points as `8`, `750` as `7.5`. */
+export const percentOf = (basisPoints: number): string => String(basisPoints / 100);
+
+/** One increment cycle: its budget, the proposals as a Collection, and the bulk bar that decides many at once. */
+export function CyclePage({ cycleId }: { cycleId: string }) {
+  const t = useTranslations('compensation.increments');
+  const errorText = useCompError();
+  const utils = trpc.useUtils();
+  const q = trpc.compensation.increments.cycle.useQuery({ cycleId }, { retry: false });
+  const [proposing, setProposing] = useState(false);
+  const refresh = () => void utils.compensation.increments.invalidate();
+  const decide = trpc.compensation.increments.decide.useMutation({
+    onSuccess: (r, vars) => {
+      toast({
+        title: t(vars.decision === 'approve' ? 'bulk.approved' : 'bulk.rejected', {
+          count: r.decided,
+        }),
+        tone: 'positive',
+      });
+      refresh();
+      void utils.compensation.revisions.invalidate();
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
+  const close = trpc.compensation.increments.close.useMutation({
+    onSuccess: () => {
+      toast({ title: t('closed'), tone: 'positive' });
+      refresh();
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
+
+  const columns = useMemo(
+    () => [
+      helper.accessor('personName', {
+        header: t('itemCols.person'),
+        cell: (c) => (
+          <span className="flex flex-col">
+            <span className="font-medium">{c.getValue()}</span>
+            <span className="text-caption text-text-2">
+              {[c.row.original.employeeCode, c.row.original.title].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+        ),
+        meta: { label: t('itemCols.person') },
+      }),
+      helper.accessor('gradeCode', {
+        header: t('itemCols.grade'),
+        cell: (c) => <GradePill grade={c.getValue()} />,
+        meta: { label: t('itemCols.grade') },
+      }),
+      helper.accessor('basisPoints', {
+        header: t('itemCols.rise'),
+        cell: (c) => <span className="num">{t('rise', { percent: percentOf(c.getValue()) })}</span>,
+        meta: { label: t('itemCols.rise') },
+      }),
+      helper.accessor('status', {
+        header: t('itemCols.status'),
+        filterFn: 'inSet',
+        cell: (c) => (
+          <Badge tone={ITEM_TONE[c.getValue() as keyof typeof ITEM_TONE]}>
+            {t(`itemStatus.${c.getValue() as 'pending'}` as never)}
+          </Badge>
+        ),
+        meta: {
+          label: t('itemCols.status'),
+          filter: {
+            options: ITEM_STATUSES.map((s) => ({ value: s, label: t(`itemStatus.${s}`) })),
+          },
+        },
+      }),
+      helper.accessor((r) => r.note ?? '', {
+        id: 'note',
+        header: t('itemCols.note'),
+        cell: (c) => c.getValue() || <span className="text-text-2">—</span>,
+        meta: { label: t('itemCols.note') },
+      }),
+    ],
+    [t],
+  );
+
+  if (q.isLoadingError && q.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  if (q.isLoadingError) return <LoadError query={q} />;
+  if (!q.data) return <Skeleton className="h-64 w-full" />;
+  const { cycle, items, canManage, canPropose, units } = q.data;
+  const open = cycle.status === 'open';
+  const pendingIds = new Set(items.filter((i) => i.status === 'pending').map((i) => i.id));
+  const budget = cycle.budgetPaise ? BigInt(cycle.budgetPaise) : 0n;
+  const used = cycle.usedPaise ? BigInt(cycle.usedPaise) : 0n;
+  const share = budget > 0n ? Number((used * 1000n) / budget) / 1000 : 0;
+  return (
+    <>
+      <CollectionPage
+        header={{
+          title: cycle.name,
+          subtitle: t('cycleSubtitle', { date: formatDate(cycle.effectiveFrom) }),
+          back: { href: '/staff/compensation/increments', label: t('back') },
+          meta: (
+            <Badge tone={open ? 'accent' : 'neutral'}>
+              {t(`status.${cycle.status as 'open'}` as never)}
+            </Badge>
+          ),
+          actions: (
+            <>
+              {canManage && open && (
+                <Button loading={close.isPending} onClick={() => close.mutate({ cycleId })}>
+                  {t('close')}
+                </Button>
+              )}
+              {canPropose && open && (
+                <Button
+                  variant="primary"
+                  leading={<Plus />}
+                  onClick={() => setProposing(true)}
+                  data-testid="propose-increment"
+                >
+                  {t('propose')}
+                </Button>
+              )}
+            </>
+          ),
+        }}
+        above={
+          <>
+            {q.isError && <LoadError query={q} />}
+            {items
+              .filter((i) => i.outOfBand && i.status === 'pending' && i.approvalRequestId)
+              .map((i) => (
+                <Card key={i.id}>
+                  <CardHeader
+                    title={`${t('outOfBandTitle')}: ${i.personName}`}
+                    subtitle={`${t('rise', { percent: percentOf(i.basisPoints) })} · ${i.exceptionNote ?? ''}`}
+                  />
+                  <ApprovalPanel
+                    requestId={i.approvalRequestId!}
+                    onDecided={() => void utils.compensation.invalidate()}
+                  />
+                </Card>
+              ))}
+            {canManage && cycle.budgetPaise ? (
+              <Card>
+                <CardHeader
+                  title={t('budgetTitle')}
+                  subtitle={t('budgetBody', {
+                    used: rupees(cycle.usedPaise),
+                    budget: rupees(cycle.budgetPaise),
+                    waiting: rupees(cycle.waitingPaise),
+                  })}
+                />
+                <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
+              </Card>
+            ) : null}
+          </>
+        }
+        table={
+          units.length > 0 && items.length === 0 ? (
+            <Card>
+              <CardHeader title={t('unitsTitle')} subtitle={t('unitsBody')} />
+              <ul className="flex flex-col" data-testid="unit-totals">
+                {units.map((u) => (
+                  <li
+                    key={u.departmentId ?? u.department}
+                    className="flex justify-between gap-3 border-b border-border py-2 text-callout"
+                  >
+                    <span>{u.department}</span>
+                    <span className="num text-right">
+                      {t('unitLine', {
+                        count: u.proposals,
+                        rise: u.risePaise === null ? t('unitHidden') : rupees(u.risePaise),
+                      })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : items.length === 0 ? (
+            <FirstRun
+              illustration="inbox"
+              title={t('itemsEmptyTitle')}
+              description={t('itemsEmptyBody')}
+            />
+          ) : (
+            <DataTable
+              label={t('itemsTitle')}
+              data={items}
+              columns={columns}
+              getRowId={(r) => r.id}
+              searchPlaceholder={t('itemsSearch')}
+              selectable={canManage && open}
+              renderMobileRow={(r) => (
+                <span className="flex items-center gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body font-medium">{r.personName}</span>
+                    <span className="block truncate text-callout text-text-2">
+                      {`${t('rise', { percent: percentOf(r.basisPoints) })} · ${t(`itemStatus.${r.status as 'pending'}` as never)}`}
+                    </span>
+                  </span>
+                  <GradePill grade={r.gradeCode} />
+                </span>
+              )}
+              {...(canManage && open
+                ? {
+                    bulkActions: (ids, clear) => {
+                      const waiting = ids.filter((id) => pendingIds.has(id));
+                      return (
+                        <>
+                          <Button
+                            disabled={waiting.length === 0}
+                            loading={decide.isPending}
+                            onClick={() => {
+                              decide.mutate({ cycleId, itemIds: waiting, decision: 'reject' });
+                              clear();
+                            }}
+                            data-testid="reject-selected"
+                          >
+                            {t('bulk.reject', { count: waiting.length })}
+                          </Button>
+                          <Button
+                            variant="primary"
+                            disabled={waiting.length === 0}
+                            loading={decide.isPending}
+                            onClick={() => {
+                              decide.mutate({ cycleId, itemIds: waiting, decision: 'approve' });
+                              clear();
+                            }}
+                            data-testid="approve-selected"
+                          >
+                            {t('bulk.approve', { count: waiting.length })}
+                          </Button>
+                        </>
+                      );
+                    },
+                  }
+                : {})}
+            />
+          )
+        }
+      />
+      {proposing && (
+        <ProposeSheet cycleId={cycleId} onClose={() => setProposing(false)} onDone={refresh} />
+      )}
+    </>
+  );
+}
+
+function ProposeSheet({
+  cycleId,
+  onClose,
+  onDone,
+}: {
+  cycleId: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('compensation.increments');
+  const tp = useTranslations('compensation.increments.proposeFields');
+  const tc = useTranslations('compensation.common');
+  const errorText = useCompError();
+  const eligible = trpc.compensation.increments.eligible.useQuery({ cycleId }, { retry: false });
+  const [who, setWho] = useState<string | null>(null);
+  const [percent, setPercent] = useState('');
+  const [note, setNote] = useState('');
+  const [exception, setException] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const points = Math.round(Number(percent.replace(',', '.')) * 100);
+  const valid = percent.trim() !== '' && Number.isFinite(points) && points >= 0 && points <= 10000;
+  const propose = trpc.compensation.increments.propose.useMutation({
+    onSuccess: () => {
+      toast({ title: t('proposed'), tone: 'positive' });
+      onDone();
+      onClose();
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  const submit = () => {
+    setError(null);
+    setAttempted(true);
+    if (!who || !valid) return;
+    propose.mutate({
+      cycleId,
+      employmentId: who,
+      increment: {
+        basisPoints: points,
+        note: note.trim() ? note : null,
+        exceptionNote: exception.trim() ? exception : null,
+      },
+    });
+  };
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        title={t('proposeTitle')}
+        description={t('proposeBody')}
+        footer={
+          <>
+            <Button onClick={onClose}>{tc('cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={propose.isPending}
+              onClick={submit}
+              data-testid="increment-submit"
+            >
+              {t('propose')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {eligible.isError && <LoadError query={eligible} />}
+          {eligible.data && eligible.data.length === 0 && (
+            <Banner tone="info" title={t('noneEligible')} />
+          )}
+          <Field label={tp('person')} required>
+            <Combobox
+              value={who}
+              onValueChange={setWho}
+              options={(eligible.data ?? []).map((p) => ({
+                value: p.employmentId,
+                label: p.personName,
+                hint: `${p.gradeCode}${p.employeeCode ? ` · ${p.employeeCode}` : ''}`,
+              }))}
+              placeholder={t('pickPerson')}
+              searchPlaceholder={t('searchPerson')}
+              aria-label={tp('person')}
+            />
+          </Field>
+          <Field label={tp('percent')} hint={tp('percentHint')} required>
+            <Input
+              inputMode="decimal"
+              value={percent}
+              onChange={(e) => setPercent(e.target.value)}
+              aria-label={tp('percent')}
+            />
+          </Field>
+          <Field label={tp('note')} optionalLabel={tc('optional')}>
+            <Textarea
+              rows={2}
+              value={note}
+              maxLength={300}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+          <Field label={tp('exception')} optionalLabel={tc('optional')}>
+            <Textarea
+              rows={2}
+              value={exception}
+              maxLength={300}
+              onChange={(e) => setException(e.target.value)}
+              aria-label={tp('exception')}
+            />
+          </Field>
+          {attempted && (!who || !valid) && (
+            <Banner tone="negative" title={t('proposeIncomplete')} />
+          )}
+          {error && <Banner tone="negative" title={error} />}
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}

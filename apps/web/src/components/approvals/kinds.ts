@@ -28,7 +28,8 @@ export type ModuleKey =
   | 'templates'
   | 'assets'
   | 'movements'
-  | 'offboarding';
+  | 'offboarding'
+  | 'performance';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -127,6 +128,23 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'travel_actuals',
     module: 'expenses',
     screen: (id) => `/staff/travel/${id}`,
+  },
+  // A loan is decided in the inbox or on its Record; a change to a loan on the list of loans.
+  'loans.loan': {
+    key: 'loans_loan',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/${id}`,
+  },
+  'loans.change': {
+    key: 'loans_change',
+    module: 'payroll',
+    screen: to('/staff/loans'),
+  },
+  // A change to a goal after its lock date: decided on its own screen, where the before and after are.
+  'performance.goal_change': {
+    key: 'performance_goal_change',
+    module: 'performance',
+    screen: (id) => `/staff/performance/goals/changes/${id}`,
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
@@ -261,6 +279,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'compensation_pay_assignment',
     module: 'compensation',
     screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.increment_item': {
+    key: 'compensation_increment_item',
+    module: 'compensation',
+    screen: to('/staff/compensation/increments'),
   },
   'compensation.contribution_setting': {
     key: 'compensation_contribution_setting',

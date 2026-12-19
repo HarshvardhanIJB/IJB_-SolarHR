@@ -19,6 +19,7 @@ import {
   employmentFacts,
   employmentFactsList,
   orgToday,
+  ownPersonId,
   parsePaise,
   personFacts,
   requireDate,
@@ -161,7 +162,10 @@ export async function payOverview(s: ScopedSession, employmentId: string): Promi
     rows.map((r) => r.a.id),
   );
   const views: AssignmentView[] = [];
+  // One's own pay shows what was approved: nothing that waits or was refused.
+  const own = (await ownPersonId(s)) === facts.personId;
   for (const { a, code, name, versionNo } of rows) {
+    if (own && a.status !== 'active' && a.status !== 'superseded') continue;
     const atDate = await employmentFacts(
       s,
       employmentId,
@@ -212,16 +216,63 @@ export async function proposePayAssignment(
   employmentId: string,
   raw: AssignmentInput,
 ): Promise<{ id: string; approvalRequestId: string }> {
-  requirePermission(s, p['compensation.pay.manage']);
+  return proposeAssignmentAs(s, employmentId, raw, p['compensation.pay.manage'], 'Pay assignment');
+}
+
+/** Pay starts only while the person is employed. */
+export function assertEmployedOn(
+  facts: Pick<EmploymentFacts, 'startDate' | 'endDate'>,
+  effectiveFrom: string,
+): void {
+  if (effectiveFrom < facts.startDate) throw new ValidationError('errors.compensation.beforeStart');
+  if (facts.endDate && effectiveFrom > facts.endDate)
+    throw new ValidationError('errors.compensation.afterEnd');
+}
+
+/** New pay from a date needs no other change waiting and no approved pay from that date or later. */
+export async function assertPayLineFree(
+  s: ScopedSession,
+  employmentId: string,
+  effectiveFrom: string,
+): Promise<void> {
+  const [pending] = await s.tx
+    .select({ id: payAssignments.id })
+    .from(payAssignments)
+    .where(
+      and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')),
+    );
+  if (pending) throw new ConflictError('errors.compensation.changePending');
+  const [latest] = await s.tx
+    .select({ from: payAssignments.effectiveFrom })
+    .from(payAssignments)
+    .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'active')))
+    .orderBy(desc(payAssignments.effectiveFrom))
+    .limit(1);
+  if (latest && latest.from >= effectiveFrom)
+    throw new ConflictError('errors.compensation.overlap');
+}
+
+/**
+ * The one way a pending pay assignment is made. `permission` is what the caller holds and what
+ * scopes the employment (pay management, or WP-38's revision proposal); `verb` titles the approval.
+ */
+export async function proposeAssignmentAs(
+  s: ScopedSession,
+  employmentId: string,
+  raw: AssignmentInput,
+  permission: string,
+  verb: string,
+  /** WP-38: a revision outside its grade band takes one more approval step (workflow data). */
+  options: { outOfBand?: boolean } = {},
+): Promise<{ id: string; approvalRequestId: string }> {
+  requirePermission(s, permission);
   const parsed = assignmentInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.compensation.invalidAssignment');
   const input = parsed.data;
   const effectiveFrom = requireDate(input.effectiveFrom);
   const annual = parsePaise(input.annualPay);
-  const facts = await employmentFacts(s, employmentId, effectiveFrom, p['compensation.pay.manage']);
-  if (effectiveFrom < facts.startDate) throw new ValidationError('errors.compensation.beforeStart');
-  if (facts.endDate && effectiveFrom > facts.endDate)
-    throw new ValidationError('errors.compensation.afterEnd');
+  const facts = await employmentFacts(s, employmentId, effectiveFrom, permission);
+  assertEmployedOn(facts, effectiveFrom);
 
   let version;
   if (input.structureVersionId) {
@@ -245,21 +296,7 @@ export async function proposePayAssignment(
     version = def.version;
   }
 
-  const [pending] = await s.tx
-    .select({ id: payAssignments.id })
-    .from(payAssignments)
-    .where(
-      and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'pending')),
-    );
-  if (pending) throw new ConflictError('errors.compensation.changePending');
-  const [latest] = await s.tx
-    .select({ from: payAssignments.effectiveFrom })
-    .from(payAssignments)
-    .where(and(eq(payAssignments.employmentId, employmentId), eq(payAssignments.status, 'active')))
-    .orderBy(desc(payAssignments.effectiveFrom))
-    .limit(1);
-  if (latest && latest.from >= effectiveFrom)
-    throw new ConflictError('errors.compensation.overlap');
+  await assertPayLineFree(s, employmentId, effectiveFrom);
 
   // The wage rule at this pay: the structure must be valid for this amount, grade and state.
   const report = validateAtPay(await policyBook(s), {
@@ -307,9 +344,10 @@ export async function proposePayAssignment(
   const approval = await submitChange(s, {
     entityType: PAY_ASSIGNMENT,
     entityId: row!.id,
-    verb: 'Pay assignment',
+    verb,
     name: facts.personName,
-    facts: personFacts(facts),
+    // Always stated: a step conditioned on a missing fact would apply to everything.
+    facts: { ...personFacts(facts), outOfBand: options.outOfBand ? 'yes' : 'no' },
   });
   return { id: row!.id, approvalRequestId: approval.id };
 }
@@ -346,6 +384,8 @@ export async function revealPayAssignment(
     p['compensation.pay.read'],
   );
   await employmentFacts(s, row.employmentId, today, revealPermission('salary'));
+  if (!['active', 'superseded'].includes(row.status) && (await ownPersonId(s)) === facts.personId)
+    throw new NotFoundError();
   await s.audit({
     action: 'reveal',
     entityType: AUDIT.pay,
@@ -415,6 +455,7 @@ export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRo
     rows.filter((r) => r.a.status === 'pending').map((r) => r.a.id),
   );
   const out: AssignmentRow[] = [];
+  const me = await ownPersonId(s);
   for (const f of facts) {
     const mine = rows.filter((r) => r.a.employmentId === f.employmentId);
     const current = mine.find(
@@ -423,7 +464,7 @@ export async function listAssignmentRows(s: ScopedSession): Promise<AssignmentRo
         r.a.effectiveFrom <= today &&
         (r.a.effectiveTo === null || r.a.effectiveTo >= today),
     );
-    const pending = mine.find((r) => r.a.status === 'pending');
+    const pending = f.personId === me ? undefined : mine.find((r) => r.a.status === 'pending');
     out.push({
       employmentId: f.employmentId,
       personId: f.personId,

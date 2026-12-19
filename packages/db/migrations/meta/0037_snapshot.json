@@ -1,5 +1,5 @@
 {
-  "id": "7ed8d6f6-f40f-4797-baad-69e0e45f529a",
+  "id": "c7ab4b3f-c020-4b06-95ef-a395f9ffdb10",
   "prevId": "728de101-be87-44ce-af9c-03288ff2c2ed",
   "version": "7",
   "dialect": "postgresql",
@@ -41861,12 +41861,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "trip_id": {
-          "name": "trip_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "originals_required": {
           "name": "originals_required",
           "type": "boolean",
@@ -41985,28 +41979,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "expense_claims_trip_uq": {
-          "name": "expense_claims_trip_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"expense_claims\".\"trip_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -49378,8 +49350,8 @@
       },
       "isRLSEnabled": false
     },
-    "public.travel_bill_facts": {
-      "name": "travel_bill_facts",
+    "public.performance_amendments": {
+      "name": "performance_amendments",
       "schema": "",
       "columns": {
         "id": {
@@ -49395,57 +49367,428 @@
           "primaryKey": false,
           "notNull": true
         },
-        "trip_id": {
-          "name": "trip_id",
+        "review_id": {
+          "name": "review_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "bill_id": {
-          "name": "bill_id",
+        "subject_person_id": {
+          "name": "subject_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "person_id": {
-          "name": "person_id",
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "before": {
+          "name": "before",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after": {
+          "name": "after",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "by_user_id": {
+          "name": "by_user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_amendments_review_idx": {
+          "name": "performance_amendments_review_idx",
+          "columns": [
+            {
+              "expression": "review_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_amendments_org_id_orgs_id_fk": {
+          "name": "performance_amendments_org_id_orgs_id_fk",
+          "tableFrom": "performance_amendments",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_amendments_review_id_performance_reviews_id_fk": {
+          "name": "performance_amendments_review_id_performance_reviews_id_fk",
+          "tableFrom": "performance_amendments",
+          "tableTo": "performance_reviews",
+          "columnsFrom": [
+            "review_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_amendments_subject_person_id_people_id_fk": {
+          "name": "performance_amendments_subject_person_id_people_id_fk",
+          "tableFrom": "performance_amendments",
+          "tableTo": "people",
+          "columnsFrom": [
+            "subject_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_amendments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_amendments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_amendments_reason_ck": {
+          "name": "performance_amendments_reason_ck",
+          "value": "char_length(btrim(\"performance_amendments\".\"reason\")) >= 5"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_calibrations": {
+      "name": "performance_calibrations",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "review_id": {
+          "name": "review_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_person_id": {
+          "name": "subject_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_rating": {
+          "name": "from_rating",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_rating": {
+          "name": "to_rating",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "mode": {
-          "name": "mode",
+        "by_user_id": {
+          "name": "by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_calibrations_review_idx": {
+          "name": "performance_calibrations_review_idx",
+          "columns": [
+            {
+              "expression": "review_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_calibrations_org_id_orgs_id_fk": {
+          "name": "performance_calibrations_org_id_orgs_id_fk",
+          "tableFrom": "performance_calibrations",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_calibrations_review_id_performance_reviews_id_fk": {
+          "name": "performance_calibrations_review_id_performance_reviews_id_fk",
+          "tableFrom": "performance_calibrations",
+          "tableTo": "performance_reviews",
+          "columnsFrom": [
+            "review_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_calibrations_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_calibrations_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_calibrations",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_calibrations_subject_person_id_people_id_fk": {
+          "name": "performance_calibrations_subject_person_id_people_id_fk",
+          "tableFrom": "performance_calibrations",
+          "tableTo": "people",
+          "columnsFrom": [
+            "subject_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_calibrations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_calibrations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_calibrations_reason_ck": {
+          "name": "performance_calibrations_reason_ck",
+          "value": "char_length(btrim(\"performance_calibrations\".\"reason\")) >= 5"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_cycles": {
+      "name": "performance_cycles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "travel_class": {
-          "name": "travel_class",
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'draft'"
         },
-        "city": {
-          "name": "city",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stay_from": {
-          "name": "stay_from",
+        "period_start": {
+          "name": "period_start",
           "type": "date",
           "primaryKey": false,
+          "notNull": true
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "population_filter": {
+          "name": "population_filter",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{\"departmentIds\":[],\"gradeIds\":[],\"legalEntityIds\":[]}'::jsonb"
+        },
+        "cutoff_date": {
+          "name": "cutoff_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "goal_lock_date": {
+          "name": "goal_lock_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "self_due_on": {
+          "name": "self_due_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peer_due_on": {
+          "name": "peer_due_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "manager_due_on": {
+          "name": "manager_due_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calibration_due_on": {
+          "name": "calibration_due_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "planned_release_on": {
+          "name": "planned_release_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reminder_days": {
+          "name": "reminder_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 3
+        },
+        "reminders_sent": {
+          "name": "reminders_sent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
           "notNull": false
         },
-        "stay_to": {
-          "name": "stay_to",
-          "type": "date",
+        "opened_by": {
+          "name": "opened_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_by": {
+          "name": "released_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -49476,75 +49819,14 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "travel_bill_facts_trip_idx": {
-          "name": "travel_bill_facts_trip_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "travel_bill_facts_org_id_orgs_id_fk": {
-          "name": "travel_bill_facts_org_id_orgs_id_fk",
-          "tableFrom": "travel_bill_facts",
+        "performance_cycles_org_id_orgs_id_fk": {
+          "name": "performance_cycles_org_id_orgs_id_fk",
+          "tableFrom": "performance_cycles",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_bill_facts_trip_id_travel_trips_id_fk": {
-          "name": "travel_bill_facts_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_bill_facts",
-          "tableTo": "travel_trips",
-          "columnsFrom": [
-            "trip_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_bill_facts_bill_id_expense_bills_id_fk": {
-          "name": "travel_bill_facts_bill_id_expense_bills_id_fk",
-          "tableFrom": "travel_bill_facts",
-          "tableTo": "expense_bills",
-          "columnsFrom": [
-            "bill_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_bill_facts_person_id_people_id_fk": {
-          "name": "travel_bill_facts_person_id_people_id_fk",
-          "tableFrom": "travel_bill_facts",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -49555,11 +49837,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "travel_bill_facts_bill_uq": {
-          "name": "travel_bill_facts_bill_uq",
+        "performance_cycles_name_uq": {
+          "name": "performance_cycles_name_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "bill_id"
+            "org_id",
+            "name"
           ]
         }
       },
@@ -49571,24 +49854,32 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"travel_bill_facts\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_bill_facts\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"performance_cycles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_cycles\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "travel_bill_facts_kind_ck": {
-          "name": "travel_bill_facts_kind_ck",
-          "value": "\"travel_bill_facts\".\"kind\" in ('fare', 'stay', 'other')"
+        "performance_cycles_status_ck": {
+          "name": "performance_cycles_status_ck",
+          "value": "\"performance_cycles\".\"status\" in ('draft', 'open', 'calibration', 'released', 'closed')"
         },
-        "travel_bill_facts_shape_ck": {
-          "name": "travel_bill_facts_shape_ck",
-          "value": "(\"travel_bill_facts\".\"kind\" = 'fare' and \"travel_bill_facts\".\"mode\" is not null and \"travel_bill_facts\".\"travel_class\" is not null)\n        or (\"travel_bill_facts\".\"kind\" = 'stay' and \"travel_bill_facts\".\"city\" is not null and \"travel_bill_facts\".\"stay_from\" is not null and \"travel_bill_facts\".\"stay_to\" > \"travel_bill_facts\".\"stay_from\")\n        or \"travel_bill_facts\".\"kind\" = 'other'"
+        "performance_cycles_period_ck": {
+          "name": "performance_cycles_period_ck",
+          "value": "\"performance_cycles\".\"period_end\" >= \"performance_cycles\".\"period_start\""
+        },
+        "performance_cycles_stages_ck": {
+          "name": "performance_cycles_stages_ck",
+          "value": "\"performance_cycles\".\"self_due_on\" <= \"performance_cycles\".\"peer_due_on\" and \"performance_cycles\".\"peer_due_on\" <= \"performance_cycles\".\"manager_due_on\" and \"performance_cycles\".\"manager_due_on\" <= \"performance_cycles\".\"calibration_due_on\" and \"performance_cycles\".\"calibration_due_on\" <= \"performance_cycles\".\"planned_release_on\""
+        },
+        "performance_cycles_reminder_ck": {
+          "name": "performance_cycles_reminder_ck",
+          "value": "\"performance_cycles\".\"reminder_days\" between 0 and 30"
         }
       },
       "isRLSEnabled": false
     },
-    "public.travel_events": {
-      "name": "travel_events",
+    "public.performance_feedback": {
+      "name": "performance_feedback",
       "schema": "",
       "columns": {
         "id": {
@@ -49604,47 +49895,390 @@
           "primaryKey": false,
           "notNull": true
         },
-        "trip_id": {
-          "name": "trip_id",
+        "from_person_id": {
+          "name": "from_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "person_id": {
-          "name": "person_id",
+        "to_person_id": {
+          "name": "to_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "action": {
-          "name": "action",
+        "kind": {
+          "name": "kind",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "from_status": {
-          "name": "from_status",
+        "body": {
+          "name": "body",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "to_status": {
-          "name": "to_status",
-          "type": "text",
+        "share_with_manager": {
+          "name": "share_with_manager",
+          "type": "boolean",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": false
         },
-        "actor_user_id": {
-          "name": "actor_user_id",
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_feedback_to_idx": {
+          "name": "performance_feedback_to_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "to_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_feedback_from_idx": {
+          "name": "performance_feedback_from_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_feedback_org_id_orgs_id_fk": {
+          "name": "performance_feedback_org_id_orgs_id_fk",
+          "tableFrom": "performance_feedback",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_feedback_from_person_id_people_id_fk": {
+          "name": "performance_feedback_from_person_id_people_id_fk",
+          "tableFrom": "performance_feedback",
+          "tableTo": "people",
+          "columnsFrom": [
+            "from_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_feedback_to_person_id_people_id_fk": {
+          "name": "performance_feedback_to_person_id_people_id_fk",
+          "tableFrom": "performance_feedback",
+          "tableTo": "people",
+          "columnsFrom": [
+            "to_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_feedback\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_feedback\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_feedback_kind_ck": {
+          "name": "performance_feedback_kind_ck",
+          "value": "\"performance_feedback\".\"kind\" in ('praise', 'suggestion')"
+        },
+        "performance_feedback_self_ck": {
+          "name": "performance_feedback_self_ck",
+          "value": "\"performance_feedback\".\"from_person_id\" <> \"performance_feedback\".\"to_person_id\""
+        },
+        "performance_feedback_body_ck": {
+          "name": "performance_feedback_body_ck",
+          "value": "char_length(btrim(\"performance_feedback\".\"body\")) >= 3"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_goal_changes": {
+      "name": "performance_goal_changes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "goal_id": {
+          "name": "goal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_person_id": {
+          "name": "subject_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "actor_name": {
-          "name": "actor_name",
+        "patch": {
+          "name": "patch",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "before": {
+          "name": "before",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decision_comment": {
+          "name": "decision_comment",
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_goal_changes_goal_idx": {
+          "name": "performance_goal_changes_goal_idx",
+          "columns": [
+            {
+              "expression": "goal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_goal_changes_org_id_orgs_id_fk": {
+          "name": "performance_goal_changes_org_id_orgs_id_fk",
+          "tableFrom": "performance_goal_changes",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_goal_changes_goal_id_performance_goals_id_fk": {
+          "name": "performance_goal_changes_goal_id_performance_goals_id_fk",
+          "tableFrom": "performance_goal_changes",
+          "tableTo": "performance_goals",
+          "columnsFrom": [
+            "goal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_goal_changes_subject_person_id_people_id_fk": {
+          "name": "performance_goal_changes_subject_person_id_people_id_fk",
+          "tableFrom": "performance_goal_changes",
+          "tableTo": "people",
+          "columnsFrom": [
+            "subject_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_goal_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_goal_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_goal_changes_status_ck": {
+          "name": "performance_goal_changes_status_ck",
+          "value": "\"performance_goal_changes\".\"status\" in ('pending', 'approved', 'rejected', 'sent_back', 'withdrawn')"
+        },
+        "performance_goal_changes_reason_ck": {
+          "name": "performance_goal_changes_reason_ck",
+          "value": "char_length(btrim(\"performance_goal_changes\".\"reason\")) >= 5"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_goal_checkins": {
+      "name": "performance_goal_checkins",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "goal_id": {
+          "name": "goal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "progress_pct": {
+          "name": "progress_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'on_track'"
         },
         "note": {
           "name": "note",
@@ -49652,15 +50286,20 @@
           "primaryKey": false,
           "notNull": false
         },
-        "detail": {
-          "name": "detail",
-          "type": "jsonb",
+        "checked_on": {
+          "name": "checked_on",
+          "type": "date",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
+          "notNull": true
         },
-        "at": {
-          "name": "at",
+        "author_user_id": {
+          "name": "author_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -49668,23 +50307,17 @@
         }
       },
       "indexes": {
-        "travel_events_trip_idx": {
-          "name": "travel_events_trip_idx",
+        "performance_goal_checkins_goal_idx": {
+          "name": "performance_goal_checkins_goal_idx",
           "columns": [
             {
-              "expression": "org_id",
+              "expression": "goal_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
+              "expression": "checked_on",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -49697,9 +50330,9 @@
         }
       },
       "foreignKeys": {
-        "travel_events_org_id_orgs_id_fk": {
-          "name": "travel_events_org_id_orgs_id_fk",
-          "tableFrom": "travel_events",
+        "performance_goal_checkins_org_id_orgs_id_fk": {
+          "name": "performance_goal_checkins_org_id_orgs_id_fk",
+          "tableFrom": "performance_goal_checkins",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -49710,25 +50343,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_events_trip_id_travel_trips_id_fk": {
-          "name": "travel_events_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_events",
-          "tableTo": "travel_trips",
+        "performance_goal_checkins_goal_id_performance_goals_id_fk": {
+          "name": "performance_goal_checkins_goal_id_performance_goals_id_fk",
+          "tableFrom": "performance_goal_checkins",
+          "tableTo": "performance_goals",
           "columnsFrom": [
-            "trip_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_events_person_id_people_id_fk": {
-          "name": "travel_events_person_id_people_id_fk",
-          "tableFrom": "travel_events",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
+            "goal_id"
           ],
           "columnsTo": [
             "id"
@@ -49747,15 +50367,24 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"travel_events\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_events\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"performance_goal_checkins\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_goal_checkins\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "performance_goal_checkins_progress_ck": {
+          "name": "performance_goal_checkins_progress_ck",
+          "value": "\"performance_goal_checkins\".\"progress_pct\" between 0 and 100"
+        },
+        "performance_goal_checkins_confidence_ck": {
+          "name": "performance_goal_checkins_confidence_ck",
+          "value": "\"performance_goal_checkins\".\"confidence\" in ('on_track', 'at_risk', 'off_track')"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.travel_legs": {
-      "name": "travel_legs",
+    "public.performance_goals": {
+      "name": "performance_goals",
       "schema": "",
       "columns": {
         "id": {
@@ -49771,23 +50400,41 @@
           "primaryKey": false,
           "notNull": true
         },
-        "trip_id": {
-          "name": "trip_id",
-          "type": "uuid",
+        "level": {
+          "name": "level",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "person_id": {
-          "name": "person_id",
+        "parent_goal_id": {
+          "name": "parent_goal_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "legal_entity_id": {
-          "name": "legal_entity_id",
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "owner_person_id": {
+          "name": "owner_person_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "department_id": {
           "name": "department_id",
@@ -49795,68 +50442,77 @@
           "primaryKey": false,
           "notNull": false
         },
-        "leg_no": {
-          "name": "leg_no",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unit": {
+          "name": "unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'percent'"
+        },
+        "start_value": {
+          "name": "start_value",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "target_value": {
+          "name": "target_value",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_value": {
+          "name": "current_value",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "weight": {
+          "name": "weight",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 10
         },
-        "from_city": {
-          "name": "from_city",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_city": {
-          "name": "to_city",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "depart_on": {
-          "name": "depart_on",
+        "due_date": {
+          "name": "due_date",
           "type": "date",
           "primaryKey": false,
           "notNull": true
         },
-        "mode": {
-          "name": "mode",
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "'active'"
         },
-        "travel_class": {
-          "name": "travel_class",
+        "progress_pct": {
+          "name": "progress_pct",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "confidence": {
+          "name": "confidence",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
-        "is_return": {
-          "name": "is_return",
-          "type": "boolean",
+        "last_checkin_on": {
+          "name": "last_checkin_on",
+          "type": "date",
           "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "fare_estimate_paise": {
-          "name": "fare_estimate_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "hotel_per_night_paise": {
-          "name": "hotel_per_night_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "city_class": {
-          "name": "city_class",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",
@@ -49886,8 +50542,8 @@
         }
       },
       "indexes": {
-        "travel_legs_trip_idx": {
-          "name": "travel_legs_trip_idx",
+        "performance_goals_owner_idx": {
+          "name": "performance_goals_owner_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -49896,7 +50552,43 @@
               "nulls": "last"
             },
             {
-              "expression": "trip_id",
+              "expression": "owner_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_goals_parent_idx": {
+          "name": "performance_goals_parent_idx",
+          "columns": [
+            {
+              "expression": "parent_goal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_goals_department_idx": {
+          "name": "performance_goals_department_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "department_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -49909,9 +50601,9 @@
         }
       },
       "foreignKeys": {
-        "travel_legs_org_id_orgs_id_fk": {
-          "name": "travel_legs_org_id_orgs_id_fk",
-          "tableFrom": "travel_legs",
+        "performance_goals_org_id_orgs_id_fk": {
+          "name": "performance_goals_org_id_orgs_id_fk",
+          "tableFrom": "performance_goals",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -49922,12 +50614,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_legs_trip_id_travel_trips_id_fk": {
-          "name": "travel_legs_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_legs",
-          "tableTo": "travel_trips",
+        "performance_goals_parent_goal_id_performance_goals_id_fk": {
+          "name": "performance_goals_parent_goal_id_performance_goals_id_fk",
+          "tableFrom": "performance_goals",
+          "tableTo": "performance_goals",
           "columnsFrom": [
-            "trip_id"
+            "parent_goal_id"
           ],
           "columnsTo": [
             "id"
@@ -49935,250 +50627,25 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_legs_person_id_people_id_fk": {
-          "name": "travel_legs_person_id_people_id_fk",
-          "tableFrom": "travel_legs",
+        "performance_goals_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_goals_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_goals",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_goals_owner_person_id_people_id_fk": {
+          "name": "performance_goals_owner_person_id_people_id_fk",
+          "tableFrom": "performance_goals",
           "tableTo": "people",
           "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "travel_legs_no_uq": {
-          "name": "travel_legs_no_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "trip_id",
-            "leg_no"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"travel_legs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_legs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "travel_legs_amounts_ck": {
-          "name": "travel_legs_amounts_ck",
-          "value": "\"travel_legs\".\"fare_estimate_paise\" >= 0 and \"travel_legs\".\"hotel_per_night_paise\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.travel_payments": {
-      "name": "travel_payments",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trip_id": {
-          "name": "trip_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "legal_entity_id": {
-          "name": "legal_entity_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "department_id": {
-          "name": "department_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mode": {
-          "name": "mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reference": {
-          "name": "reference",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "paid_on": {
-          "name": "paid_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_paise": {
-          "name": "amount_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payroll_run_id": {
-          "name": "payroll_run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "voucher_number": {
-          "name": "voucher_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "travel_payments_run_uq": {
-          "name": "travel_payments_run_uq",
-          "columns": [
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "payroll_run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"travel_payments\".\"kind\" = 'payroll'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "travel_payments_voucher_uq": {
-          "name": "travel_payments_voucher_uq",
-          "columns": [
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "voucher_number",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "travel_payments_advance_uq": {
-          "name": "travel_payments_advance_uq",
-          "columns": [
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"travel_payments\".\"kind\" = 'advance'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "travel_payments_trip_idx": {
-          "name": "travel_payments_trip_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "paid_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "travel_payments_org_id_orgs_id_fk": {
-          "name": "travel_payments_org_id_orgs_id_fk",
-          "tableFrom": "travel_payments",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
+            "owner_person_id"
           ],
           "columnsTo": [
             "id"
@@ -50186,12 +50653,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_payments_trip_id_travel_trips_id_fk": {
-          "name": "travel_payments_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_payments",
-          "tableTo": "travel_trips",
+        "performance_goals_department_id_departments_id_fk": {
+          "name": "performance_goals_department_id_departments_id_fk",
+          "tableFrom": "performance_goals",
+          "tableTo": "departments",
           "columnsFrom": [
-            "trip_id"
+            "department_id"
           ],
           "columnsTo": [
             "id"
@@ -50199,12 +50666,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_payments_person_id_people_id_fk": {
-          "name": "travel_payments_person_id_people_id_fk",
-          "tableFrom": "travel_payments",
-          "tableTo": "people",
+        "performance_goals_legal_entity_id_legal_entities_id_fk": {
+          "name": "performance_goals_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "performance_goals",
+          "tableTo": "legal_entities",
           "columnsFrom": [
-            "person_id"
+            "legal_entity_id"
           ],
           "columnsTo": [
             "id"
@@ -50223,28 +50690,52 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"travel_payments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_payments\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"performance_goals\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_goals\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "travel_payments_kind_ck": {
-          "name": "travel_payments_kind_ck",
-          "value": "\"travel_payments\".\"kind\" in ('advance', 'balance', 'repayment', 'payroll')"
+        "performance_goals_level_ck": {
+          "name": "performance_goals_level_ck",
+          "value": "\"performance_goals\".\"level\" in ('company', 'department', 'individual')"
         },
-        "travel_payments_mode_ck": {
-          "name": "travel_payments_mode_ck",
-          "value": "\"travel_payments\".\"mode\" in ('bank_transfer', 'upi', 'cheque', 'cash', 'salary')"
+        "performance_goals_status_ck": {
+          "name": "performance_goals_status_ck",
+          "value": "\"performance_goals\".\"status\" in ('active', 'achieved', 'dropped')"
         },
-        "travel_payments_amount_ck": {
-          "name": "travel_payments_amount_ck",
-          "value": "\"travel_payments\".\"amount_paise\" > 0"
+        "performance_goals_unit_ck": {
+          "name": "performance_goals_unit_ck",
+          "value": "\"performance_goals\".\"unit\" in ('percent', 'count', 'amount')"
+        },
+        "performance_goals_weight_ck": {
+          "name": "performance_goals_weight_ck",
+          "value": "\"performance_goals\".\"weight\" between 1 and 100"
+        },
+        "performance_goals_progress_ck": {
+          "name": "performance_goals_progress_ck",
+          "value": "\"performance_goals\".\"progress_pct\" between 0 and 100"
+        },
+        "performance_goals_target_ck": {
+          "name": "performance_goals_target_ck",
+          "value": "\"performance_goals\".\"target_value\" <> \"performance_goals\".\"start_value\""
+        },
+        "performance_goals_confidence_ck": {
+          "name": "performance_goals_confidence_ck",
+          "value": "\"performance_goals\".\"confidence\" is null or \"performance_goals\".\"confidence\" in ('on_track', 'at_risk', 'off_track')"
+        },
+        "performance_goals_owner_ck": {
+          "name": "performance_goals_owner_ck",
+          "value": "\"performance_goals\".\"level\" <> 'individual' or \"performance_goals\".\"owner_person_id\" is not null"
+        },
+        "performance_goals_department_ck": {
+          "name": "performance_goals_department_ck",
+          "value": "\"performance_goals\".\"level\" <> 'department' or \"performance_goals\".\"department_id\" is not null"
         }
       },
       "isRLSEnabled": false
     },
-    "public.travel_payroll_links": {
-      "name": "travel_payroll_links",
+    "public.performance_one_on_one_notes": {
+      "name": "performance_one_on_one_notes",
       "schema": "",
       "columns": {
         "id": {
@@ -50260,36 +50751,180 @@
           "primaryKey": false,
           "notNull": true
         },
-        "trip_id": {
-          "name": "trip_id",
+        "meeting_id": {
+          "name": "meeting_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "run_id": {
-          "name": "run_id",
+        "author_user_id": {
+          "name": "author_user_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "person_id": {
-          "name": "person_id",
+        "author_person_id": {
+          "name": "author_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "amount_paise": {
-          "name": "amount_paise",
-          "type": "bigint",
+        "kind": {
+          "name": "kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "done": {
-          "name": "done",
-          "type": "boolean",
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": false
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_one_on_one_notes_meeting_idx": {
+          "name": "performance_one_on_one_notes_meeting_idx",
+          "columns": [
+            {
+              "expression": "meeting_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_one_on_one_notes_org_id_orgs_id_fk": {
+          "name": "performance_one_on_one_notes_org_id_orgs_id_fk",
+          "tableFrom": "performance_one_on_one_notes",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_one_on_one_notes_meeting_id_performance_one_on_ones_id_fk": {
+          "name": "performance_one_on_one_notes_meeting_id_performance_one_on_ones_id_fk",
+          "tableFrom": "performance_one_on_one_notes",
+          "tableTo": "performance_one_on_ones",
+          "columnsFrom": [
+            "meeting_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_one_on_one_notes_author_person_id_people_id_fk": {
+          "name": "performance_one_on_one_notes_author_person_id_people_id_fk",
+          "tableFrom": "performance_one_on_one_notes",
+          "tableTo": "people",
+          "columnsFrom": [
+            "author_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_one_on_one_notes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_one_on_one_notes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_one_on_one_notes_kind_ck": {
+          "name": "performance_one_on_one_notes_kind_ck",
+          "value": "\"performance_one_on_one_notes\".\"kind\" in ('shared', 'private')"
+        },
+        "performance_one_on_one_notes_body_ck": {
+          "name": "performance_one_on_one_notes_body_ck",
+          "value": "char_length(btrim(\"performance_one_on_one_notes\".\"body\")) >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_one_on_ones": {
+      "name": "performance_one_on_ones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "manager_person_id": {
+          "name": "manager_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "report_person_id": {
+          "name": "report_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "held_on": {
+          "name": "held_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "topic": {
+          "name": "topic",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -50307,24 +50942,8 @@
         }
       },
       "indexes": {
-        "travel_payroll_links_open_uq": {
-          "name": "travel_payroll_links_open_uq",
-          "columns": [
-            {
-              "expression": "trip_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "not \"travel_payroll_links\".\"done\"",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "travel_payroll_links_run_idx": {
-          "name": "travel_payroll_links_run_idx",
+        "performance_one_on_ones_report_idx": {
+          "name": "performance_one_on_ones_report_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -50333,7 +50952,40 @@
               "nulls": "last"
             },
             {
-              "expression": "run_id",
+              "expression": "report_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "held_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_one_on_ones_manager_idx": {
+          "name": "performance_one_on_ones_manager_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "manager_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "held_on",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -50346,9 +50998,9 @@
         }
       },
       "foreignKeys": {
-        "travel_payroll_links_org_id_orgs_id_fk": {
-          "name": "travel_payroll_links_org_id_orgs_id_fk",
-          "tableFrom": "travel_payroll_links",
+        "performance_one_on_ones_org_id_orgs_id_fk": {
+          "name": "performance_one_on_ones_org_id_orgs_id_fk",
+          "tableFrom": "performance_one_on_ones",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -50359,12 +51011,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_payroll_links_trip_id_travel_trips_id_fk": {
-          "name": "travel_payroll_links_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_payroll_links",
-          "tableTo": "travel_trips",
+        "performance_one_on_ones_manager_person_id_people_id_fk": {
+          "name": "performance_one_on_ones_manager_person_id_people_id_fk",
+          "tableFrom": "performance_one_on_ones",
+          "tableTo": "people",
           "columnsFrom": [
-            "trip_id"
+            "manager_person_id"
           ],
           "columnsTo": [
             "id"
@@ -50372,12 +51024,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_payroll_links_person_id_people_id_fk": {
-          "name": "travel_payroll_links_person_id_people_id_fk",
-          "tableFrom": "travel_payroll_links",
+        "performance_one_on_ones_report_person_id_people_id_fk": {
+          "name": "performance_one_on_ones_report_person_id_people_id_fk",
+          "tableFrom": "performance_one_on_ones",
           "tableTo": "people",
           "columnsFrom": [
-            "person_id"
+            "report_person_id"
           ],
           "columnsTo": [
             "id"
@@ -50387,16 +51039,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "travel_payroll_links_run_uq": {
-          "name": "travel_payroll_links_run_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "trip_id",
-            "run_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -50405,20 +51048,20 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"travel_payroll_links\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_payroll_links\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"performance_one_on_ones\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_one_on_ones\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "travel_payroll_links_amount_ck": {
-          "name": "travel_payroll_links_amount_ck",
-          "value": "\"travel_payroll_links\".\"amount_paise\" > 0"
+        "performance_one_on_ones_people_ck": {
+          "name": "performance_one_on_ones_people_ck",
+          "value": "\"performance_one_on_ones\".\"manager_person_id\" <> \"performance_one_on_ones\".\"report_person_id\""
         }
       },
       "isRLSEnabled": false
     },
-    "public.travel_settlement_lines": {
-      "name": "travel_settlement_lines",
+    "public.performance_peer_nominations": {
+      "name": "performance_peer_nominations",
       "schema": "",
       "columns": {
         "id": {
@@ -50434,21 +51077,233 @@
           "primaryKey": false,
           "notNull": true
         },
-        "trip_id": {
-          "name": "trip_id",
+        "review_id": {
+          "name": "review_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "settlement_id": {
-          "name": "settlement_id",
+        "cycle_id": {
+          "name": "cycle_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "line_no": {
-          "name": "line_no",
-          "type": "integer",
+        "subject_person_id": {
+          "name": "subject_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peer_person_id": {
+          "name": "peer_person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nominated_by": {
+          "name": "nominated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'nominated'"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_peer_nominations_peer_idx": {
+          "name": "performance_peer_nominations_peer_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "peer_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_peer_nominations_org_id_orgs_id_fk": {
+          "name": "performance_peer_nominations_org_id_orgs_id_fk",
+          "tableFrom": "performance_peer_nominations",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_peer_nominations_review_id_performance_reviews_id_fk": {
+          "name": "performance_peer_nominations_review_id_performance_reviews_id_fk",
+          "tableFrom": "performance_peer_nominations",
+          "tableTo": "performance_reviews",
+          "columnsFrom": [
+            "review_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_peer_nominations_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_peer_nominations_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_peer_nominations",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_peer_nominations_subject_person_id_people_id_fk": {
+          "name": "performance_peer_nominations_subject_person_id_people_id_fk",
+          "tableFrom": "performance_peer_nominations",
+          "tableTo": "people",
+          "columnsFrom": [
+            "subject_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_peer_nominations_peer_person_id_people_id_fk": {
+          "name": "performance_peer_nominations_peer_person_id_people_id_fk",
+          "tableFrom": "performance_peer_nominations",
+          "tableTo": "people",
+          "columnsFrom": [
+            "peer_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "performance_peer_nominations_uq": {
+          "name": "performance_peer_nominations_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "review_id",
+            "peer_person_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_peer_nominations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_peer_nominations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_peer_nominations_status_ck": {
+          "name": "performance_peer_nominations_status_ck",
+          "value": "\"performance_peer_nominations\".\"status\" in ('nominated', 'approved', 'declined')"
+        },
+        "performance_peer_nominations_self_ck": {
+          "name": "performance_peer_nominations_self_ck",
+          "value": "\"performance_peer_nominations\".\"peer_person_id\" <> \"performance_peer_nominations\".\"subject_person_id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_review_inputs": {
+      "name": "performance_review_inputs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "review_id": {
+          "name": "review_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_person_id": {
+          "name": "subject_person_id",
+          "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
@@ -50458,391 +51313,22 @@
           "primaryKey": false,
           "notNull": true
         },
-        "bill_id": {
-          "name": "bill_id",
+        "author_person_id": {
+          "name": "author_person_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "result": {
-          "name": "result",
-          "type": "text",
-          "primaryKey": false,
           "notNull": true
         },
-        "claimed_paise": {
-          "name": "claimed_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "accepted_paise": {
-          "name": "accepted_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "limit_paise": {
-          "name": "limit_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payable_paise": {
-          "name": "payable_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "detail": {
-          "name": "detail",
+        "answers": {
+          "name": "answers",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "travel_settlement_lines_org_id_orgs_id_fk": {
-          "name": "travel_settlement_lines_org_id_orgs_id_fk",
-          "tableFrom": "travel_settlement_lines",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_settlement_lines_trip_id_travel_trips_id_fk": {
-          "name": "travel_settlement_lines_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_settlement_lines",
-          "tableTo": "travel_trips",
-          "columnsFrom": [
-            "trip_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_settlement_lines_settlement_id_travel_settlements_id_fk": {
-          "name": "travel_settlement_lines_settlement_id_travel_settlements_id_fk",
-          "tableFrom": "travel_settlement_lines",
-          "tableTo": "travel_settlements",
-          "columnsFrom": [
-            "settlement_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "travel_settlement_lines_no_uq": {
-          "name": "travel_settlement_lines_no_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "settlement_id",
-            "line_no"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"travel_settlement_lines\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_settlement_lines\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "travel_settlement_lines_kind_ck": {
-          "name": "travel_settlement_lines_kind_ck",
-          "value": "\"travel_settlement_lines\".\"kind\" in ('bill', 'allowance')"
-        },
-        "travel_settlement_lines_amount_ck": {
-          "name": "travel_settlement_lines_amount_ck",
-          "value": "\"travel_settlement_lines\".\"payable_paise\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.travel_settlements": {
-      "name": "travel_settlements",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trip_id": {
-          "name": "trip_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "legal_entity_id": {
-          "name": "legal_entity_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "department_id": {
-          "name": "department_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bills_paise": {
-          "name": "bills_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "allowance_paise": {
-          "name": "allowance_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actuals_paise": {
-          "name": "actuals_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "advance_paise": {
-          "name": "advance_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "balance_paise": {
-          "name": "balance_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "recovery_route": {
-          "name": "recovery_route",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "payroll_carried_paise": {
-          "name": "payroll_carried_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "claim_id": {
-          "name": "claim_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmed_by": {
-          "name": "confirmed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "confirmed_on": {
-          "name": "confirmed_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "policy_version_ids": {
-          "name": "policy_version_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "travel_settlements_org_id_orgs_id_fk": {
-          "name": "travel_settlements_org_id_orgs_id_fk",
-          "tableFrom": "travel_settlements",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_settlements_trip_id_travel_trips_id_fk": {
-          "name": "travel_settlements_trip_id_travel_trips_id_fk",
-          "tableFrom": "travel_settlements",
-          "tableTo": "travel_trips",
-          "columnsFrom": [
-            "trip_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "travel_settlements_person_id_people_id_fk": {
-          "name": "travel_settlements_person_id_people_id_fk",
-          "tableFrom": "travel_settlements",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "travel_settlements_trip_uq": {
-          "name": "travel_settlements_trip_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "trip_id"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"travel_settlements\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_settlements\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "travel_settlements_sum_ck": {
-          "name": "travel_settlements_sum_ck",
-          "value": "\"travel_settlements\".\"actuals_paise\" = \"travel_settlements\".\"bills_paise\" + \"travel_settlements\".\"allowance_paise\" and \"travel_settlements\".\"balance_paise\" = \"travel_settlements\".\"actuals_paise\" - \"travel_settlements\".\"advance_paise\""
-        },
-        "travel_settlements_carried_ck": {
-          "name": "travel_settlements_carried_ck",
-          "value": "\"travel_settlements\".\"payroll_carried_paise\" >= 0"
-        },
-        "travel_settlements_route_ck": {
-          "name": "travel_settlements_route_ck",
-          "value": "\"travel_settlements\".\"recovery_route\" is null or \"travel_settlements\".\"recovery_route\" in ('salary', 'repayment')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.travel_trips": {
-      "name": "travel_trips",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claimant_user_id": {
-          "name": "claimant_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "legal_entity_id": {
-          "name": "legal_entity_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "department_id": {
-          "name": "department_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "grade_code": {
-          "name": "grade_code",
-          "type": "text",
+        "rating": {
+          "name": "rating",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -50853,180 +51339,324 @@
           "notNull": true,
           "default": "'draft'"
         },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "visit_kind": {
-          "name": "visit_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'site'"
-        },
-        "serial": {
-          "name": "serial",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "starts_on": {
-          "name": "starts_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ends_on": {
-          "name": "ends_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "estimate_paise": {
-          "name": "estimate_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "advance_requested_paise": {
-          "name": "advance_requested_paise",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "flags": {
-          "name": "flags",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "has_exception": {
-          "name": "has_exception",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "exception_reason": {
-          "name": "exception_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "submitted_at": {
           "name": "submitted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "submitted_on": {
-          "name": "submitted_on",
-          "type": "date",
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "now()"
         },
-        "approval_request_id": {
-          "name": "approval_request_id",
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_review_inputs_review_idx": {
+          "name": "performance_review_inputs_review_idx",
+          "columns": [
+            {
+              "expression": "review_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_review_inputs_manager_uq": {
+          "name": "performance_review_inputs_manager_uq",
+          "columns": [
+            {
+              "expression": "review_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"performance_review_inputs\".\"kind\" = 'manager'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "performance_review_inputs_author_idx": {
+          "name": "performance_review_inputs_author_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author_person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_review_inputs_org_id_orgs_id_fk": {
+          "name": "performance_review_inputs_org_id_orgs_id_fk",
+          "tableFrom": "performance_review_inputs",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_review_inputs_review_id_performance_reviews_id_fk": {
+          "name": "performance_review_inputs_review_id_performance_reviews_id_fk",
+          "tableFrom": "performance_review_inputs",
+          "tableTo": "performance_reviews",
+          "columnsFrom": [
+            "review_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_review_inputs_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_review_inputs_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_review_inputs",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_review_inputs_subject_person_id_people_id_fk": {
+          "name": "performance_review_inputs_subject_person_id_people_id_fk",
+          "tableFrom": "performance_review_inputs",
+          "tableTo": "people",
+          "columnsFrom": [
+            "subject_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_review_inputs_author_person_id_people_id_fk": {
+          "name": "performance_review_inputs_author_person_id_people_id_fk",
+          "tableFrom": "performance_review_inputs",
+          "tableTo": "people",
+          "columnsFrom": [
+            "author_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "performance_review_inputs_uq": {
+          "name": "performance_review_inputs_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "review_id",
+            "kind",
+            "author_person_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_review_inputs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_review_inputs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_review_inputs_kind_ck": {
+          "name": "performance_review_inputs_kind_ck",
+          "value": "\"performance_review_inputs\".\"kind\" in ('self', 'manager', 'peer')"
+        },
+        "performance_review_inputs_status_ck": {
+          "name": "performance_review_inputs_status_ck",
+          "value": "\"performance_review_inputs\".\"status\" in ('draft', 'submitted')"
+        },
+        "performance_review_inputs_author_ck": {
+          "name": "performance_review_inputs_author_ck",
+          "value": "(\"performance_review_inputs\".\"kind\" = 'self' and \"performance_review_inputs\".\"author_person_id\" = \"performance_review_inputs\".\"subject_person_id\") or (\"performance_review_inputs\".\"kind\" <> 'self' and \"performance_review_inputs\".\"author_person_id\" <> \"performance_review_inputs\".\"subject_person_id\")"
+        },
+        "performance_review_inputs_submitted_ck": {
+          "name": "performance_review_inputs_submitted_ck",
+          "value": "\"performance_review_inputs\".\"status\" <> 'submitted' or \"performance_review_inputs\".\"submitted_at\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_reviews": {
+      "name": "performance_reviews",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "manager_person_id": {
+          "name": "manager_person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "approver_id": {
-          "name": "approver_id",
+        "department_id": {
+          "name": "department_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
         },
-        "approved_at": {
-          "name": "approved_at",
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "grade_id": {
+          "name": "grade_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "inclusion": {
+          "name": "inclusion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'population'"
+        },
+        "inclusion_reason": {
+          "name": "inclusion_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "excluded_reason": {
+          "name": "excluded_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "self_submitted_at": {
+          "name": "self_submitted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "advance_paid_paise": {
-          "name": "advance_paid_paise",
-          "type": "bigint",
+        "manager_submitted_at": {
+          "name": "manager_submitted_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "advance_paid_on": {
-          "name": "advance_paid_on",
-          "type": "date",
+        "manager_rating": {
+          "name": "manager_rating",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "actual_start_on": {
-          "name": "actual_start_on",
-          "type": "date",
+        "calibrated_rating": {
+          "name": "calibrated_rating",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "actual_return_on": {
-          "name": "actual_return_on",
-          "type": "date",
+        "final_rating": {
+          "name": "final_rating",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
-        "cancelled_on": {
-          "name": "cancelled_on",
-          "type": "date",
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "cancel_reason": {
-          "name": "cancel_reason",
+        "acknowledged_at": {
+          "name": "acknowledged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acknowledgement_note": {
+          "name": "acknowledgement_note",
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "actuals_submitted_on": {
-          "name": "actuals_submitted_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actuals_reason": {
-          "name": "actuals_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actuals_review": {
-          "name": "actuals_review",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
-        },
-        "actuals_request_id": {
-          "name": "actuals_request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actuals_approved_on": {
-          "name": "actuals_approved_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "settled_on": {
-          "name": "settled_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "policy_version_ids": {
-          "name": "policy_version_ids",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
         },
         "created_by": {
           "name": "created_by",
@@ -51056,8 +51686,8 @@
         }
       },
       "indexes": {
-        "travel_trips_person_idx": {
-          "name": "travel_trips_person_idx",
+        "performance_reviews_person_idx": {
+          "name": "performance_reviews_person_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -51070,12 +51700,6 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -51083,66 +51707,32 @@
           "method": "btree",
           "with": {}
         },
-        "travel_trips_status_idx": {
-          "name": "travel_trips_status_idx",
+        "performance_reviews_manager_idx": {
+          "name": "performance_reviews_manager_idx",
           "columns": [
             {
-              "expression": "org_id",
+              "expression": "cycle_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "submitted_on",
+              "expression": "manager_person_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "travel_trips_serial_uq": {
-          "name": "travel_trips_serial_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "legal_entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "serial",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"travel_trips\".\"serial\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "travel_trips_org_id_orgs_id_fk": {
-          "name": "travel_trips_org_id_orgs_id_fk",
-          "tableFrom": "travel_trips",
+        "performance_reviews_org_id_orgs_id_fk": {
+          "name": "performance_reviews_org_id_orgs_id_fk",
+          "tableFrom": "performance_reviews",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -51153,9 +51743,22 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "travel_trips_person_id_people_id_fk": {
-          "name": "travel_trips_person_id_people_id_fk",
-          "tableFrom": "travel_trips",
+        "performance_reviews_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_reviews_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_reviews_person_id_people_id_fk": {
+          "name": "performance_reviews_person_id_people_id_fk",
+          "tableFrom": "performance_reviews",
           "tableTo": "people",
           "columnsFrom": [
             "person_id"
@@ -51165,10 +51768,84 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "performance_reviews_template_id_performance_templates_id_fk": {
+          "name": "performance_reviews_template_id_performance_templates_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "performance_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_reviews_manager_person_id_people_id_fk": {
+          "name": "performance_reviews_manager_person_id_people_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "people",
+          "columnsFrom": [
+            "manager_person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_reviews_department_id_departments_id_fk": {
+          "name": "performance_reviews_department_id_departments_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "departments",
+          "columnsFrom": [
+            "department_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_reviews_legal_entity_id_legal_entities_id_fk": {
+          "name": "performance_reviews_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_reviews_grade_id_grades_id_fk": {
+          "name": "performance_reviews_grade_id_grades_id_fk",
+          "tableFrom": "performance_reviews",
+          "tableTo": "grades",
+          "columnsFrom": [
+            "grade_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "performance_reviews_person_uq": {
+          "name": "performance_reviews_person_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "cycle_id",
+            "person_id"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -51177,30 +51854,213 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"travel_trips\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"travel_trips\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"performance_reviews\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_reviews\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "travel_trips_status_ck": {
-          "name": "travel_trips_status_ck",
-          "value": "\"travel_trips\".\"status\" in ('draft', 'submitted', 'approved', 'advance_paid', 'travelled', 'settled', 'sent_back', 'rejected', 'cancelled')"
+        "performance_reviews_state_ck": {
+          "name": "performance_reviews_state_ck",
+          "value": "\"performance_reviews\".\"state\" in ('active', 'excluded')"
         },
-        "travel_trips_visit_ck": {
-          "name": "travel_trips_visit_ck",
-          "value": "\"travel_trips\".\"visit_kind\" in ('site', 'client', 'other')"
+        "performance_reviews_inclusion_ck": {
+          "name": "performance_reviews_inclusion_ck",
+          "value": "\"performance_reviews\".\"inclusion\" in ('population', 'added')"
         },
-        "travel_trips_advance_ck": {
-          "name": "travel_trips_advance_ck",
-          "value": "\"travel_trips\".\"advance_requested_paise\" >= 0 and \"travel_trips\".\"advance_requested_paise\" <= \"travel_trips\".\"estimate_paise\""
+        "performance_reviews_added_reason_ck": {
+          "name": "performance_reviews_added_reason_ck",
+          "value": "\"performance_reviews\".\"inclusion\" <> 'added' or \"performance_reviews\".\"inclusion_reason\" is not null"
         },
-        "travel_trips_advance_paid_ck": {
-          "name": "travel_trips_advance_paid_ck",
-          "value": "\"travel_trips\".\"advance_paid_paise\" is null or (\"travel_trips\".\"advance_paid_paise\" > 0 and \"travel_trips\".\"advance_paid_paise\" <= \"travel_trips\".\"advance_requested_paise\")"
+        "performance_reviews_excluded_reason_ck": {
+          "name": "performance_reviews_excluded_reason_ck",
+          "value": "\"performance_reviews\".\"state\" <> 'excluded' or \"performance_reviews\".\"excluded_reason\" is not null"
         },
-        "travel_trips_dates_ck": {
-          "name": "travel_trips_dates_ck",
-          "value": "\"travel_trips\".\"starts_on\" is null or \"travel_trips\".\"ends_on\" is null or \"travel_trips\".\"ends_on\" >= \"travel_trips\".\"starts_on\""
+        "performance_reviews_not_own_manager_ck": {
+          "name": "performance_reviews_not_own_manager_ck",
+          "value": "\"performance_reviews\".\"manager_person_id\" is distinct from \"performance_reviews\".\"person_id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.performance_templates": {
+      "name": "performance_templates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grade_ids": {
+          "name": "grade_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "questions": {
+          "name": "questions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rating_scale": {
+          "name": "rating_scale",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "peers_named": {
+          "name": "peers_named",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "anonymous_min": {
+          "name": "anonymous_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 3
+        },
+        "peers_min": {
+          "name": "peers_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 2
+        },
+        "peers_max": {
+          "name": "peers_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 5
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "performance_templates_cycle_idx": {
+          "name": "performance_templates_cycle_idx",
+          "columns": [
+            {
+              "expression": "cycle_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "performance_templates_org_id_orgs_id_fk": {
+          "name": "performance_templates_org_id_orgs_id_fk",
+          "tableFrom": "performance_templates",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "performance_templates_cycle_id_performance_cycles_id_fk": {
+          "name": "performance_templates_cycle_id_performance_cycles_id_fk",
+          "tableFrom": "performance_templates",
+          "tableTo": "performance_cycles",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "performance_templates_name_uq": {
+          "name": "performance_templates_name_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "cycle_id",
+            "name"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"performance_templates\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"performance_templates\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "performance_templates_anonymous_ck": {
+          "name": "performance_templates_anonymous_ck",
+          "value": "\"performance_templates\".\"anonymous_min\" between 2 and 10"
+        },
+        "performance_templates_peers_ck": {
+          "name": "performance_templates_peers_ck",
+          "value": "\"performance_templates\".\"peers_min\" >= 0 and \"performance_templates\".\"peers_max\" >= \"performance_templates\".\"peers_min\""
         }
       },
       "isRLSEnabled": false
