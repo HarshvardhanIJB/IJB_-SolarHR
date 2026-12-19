@@ -49,7 +49,7 @@ export function useMoney() {
   );
 }
 
-/** "30 Sep 2026" from "2026-09-30": day first, never through a Date. */
+/** "30 Sept 2026" from "2026-09-30": day first, never through a Date. */
 export function useDay() {
   return useCallback(
     (date: string | null | undefined): string => (date ? dayFirst(date) : '—'),

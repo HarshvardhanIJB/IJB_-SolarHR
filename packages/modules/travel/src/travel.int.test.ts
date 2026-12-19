@@ -1506,6 +1506,56 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       );
       expect((await tripRow(id)).status).toBe('draft');
     });
+
+    it('refuses to confirm when the policy of the trip’s date cannot be read, and confirms once it can', async () => {
+      const before = clock;
+      clock = at('2027-01-04');
+      const input = trip({
+        purpose: 'A visit confirmed while the policy is missing',
+        advanceRequestedPaise: 0n,
+        legs: trip().legs.map((l) => ({
+          ...l,
+          departOn: l.isReturn ? '2027-01-12' : '2027-01-11',
+          hotelPerNightPaise: 0n,
+        })),
+      });
+      const id = (await as(asha, (s) => saveTrip(s, null, input))).id;
+      await as(asha, (s) => submitTrip(s, id, { now: clock }));
+      await decide(lead, 'travel.trip', id);
+      clock = at('2027-01-13');
+      await as(asha, (s) =>
+        markTravelled(s, id, { startOn: '2027-01-11', returnOn: '2027-01-12' }, { now: clock }),
+      );
+      await as(asha, (s) => submitActuals(s, id, {}, { now: clock }));
+      await decide(lead, 'travel.actuals', id);
+      // A version is sealed once approved, so the test moves its start with the triggers off.
+      const policyStartsOn = async (date: string) => {
+        const connection = await t.client.pool.connect();
+        try {
+          await connection.query('begin');
+          await connection.query('set local session_replication_role = replica');
+          await connection.query(
+            "update rule_versions set effective_from = $1 where org_id = $2 and pack_key = 'travel_policy'",
+            [date, t.orgId],
+          );
+          await connection.query('commit');
+        } finally {
+          connection.release();
+        }
+      };
+      const confirmIt = () => as(payer, (s) => confirmSettlement(s, id, { now: clock }));
+      await policyStartsOn('2030-01-01');
+      try {
+        expect((await rejection(confirmIt()))?.message).toBe('errors.travel.noPolicy');
+        expect(
+          await db().select().from(travelSettlements).where(eq(travelSettlements.tripId, id)),
+        ).toEqual([]);
+      } finally {
+        await policyStartsOn('2026-04-01');
+      }
+      expect(await confirmIt()).toMatchObject({ sentForApproval: false });
+      clock = before;
+    });
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -1722,6 +1772,26 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       expect((await lineOf(idle)).status).toBe('submitted');
       expect(await trail(idle)).toContain('actuals_submitted');
       await approveClaim(idle, false);
+      // Past the service too: the database refuses whoever acted for the traveller.
+      const row = await tripRow(idle);
+      expect(
+        await refusedByDatabase(
+          db().insert(travelSettlements).values({
+            orgId: row.orgId,
+            tripId: row.id,
+            personId: row.personId,
+            legalEntityId: row.legalEntityId,
+            billsPaise: 0n,
+            allowancePaise: 0n,
+            actualsPaise: 0n,
+            advancePaise: 0n,
+            balancePaise: 0n,
+            confirmedBy: payer.userId!,
+            confirmedOn: '2027-03-05',
+            policyVersionIds: [],
+          }),
+        ),
+      ).toContain('Whoever acted for the traveller does not confirm');
       expect(await message(as(payer, (s) => confirmSettlement(s, idle, { now: clock })))).toBe(
         'errors.travel.behalfConfirms',
       );
