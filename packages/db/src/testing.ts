@@ -3,9 +3,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import net from 'node:net';
 import { join } from 'node:path';
 import pg from 'pg';
-import { createDb, type DbClient } from './client';
+import type { DbClient } from './client';
 import { migrateDatabase, migrationsFolder } from './migrate';
+import { createTestClient, TEST_CONNECT_TIMEOUT_MS } from './testing-client';
 import { watchOverlappingQueries } from './testing-watch';
+
+export { createTestClient, TEST_CONNECT_TIMEOUT_MS } from './testing-client';
 
 /*
  * Test isolation: every test file gets its own throwaway database on the shared Postgres server,
@@ -32,7 +35,7 @@ function withDatabase(url: string, database: string): string {
 async function adminQuery(baseUrl: string, statements: string[]): Promise<pg.QueryResult[]> {
   const client = new pg.Client({
     connectionString: withDatabase(baseUrl, 'postgres'),
-    connectionTimeoutMillis: 3000,
+    connectionTimeoutMillis: TEST_CONNECT_TIMEOUT_MS,
   });
   await client.connect();
   try {
@@ -136,7 +139,7 @@ async function buildTemplate(baseUrl: string): Promise<string> {
   const template = `${TEMPLATE_PREFIX}${migrationsHash()}`;
   const admin = new pg.Client({
     connectionString: withDatabase(baseUrl, 'postgres'),
-    connectionTimeoutMillis: 3000,
+    connectionTimeoutMillis: TEST_CONNECT_TIMEOUT_MS,
   });
   await admin.connect();
   try {
@@ -216,7 +219,7 @@ export async function createTestDatabase(
     await copyTemplate(baseUrl, name);
   }
   const url = withDatabase(baseUrl, name);
-  const client = createDb(url, { max: 20 });
+  const client = createTestClient(url, { max: 20 });
   const overlaps = watchOverlappingQueries(client.pool);
   return {
     name,
@@ -253,9 +256,13 @@ export interface WakingDatabase {
  * A database that is asleep until `wake()`: a free local port that refuses connections (ECONNREFUSED,
  * as a sleeping host's database does), then forwards every connection to the real database at
  * `targetUrl`. Lets a test see what the code does when the connection is refused first and works
- * later. Call `close()` in `afterAll`.
+ * later. With `answerAfterMs` each connection is accepted at once and answered only after that time, as
+ * on a machine too busy to open one quickly. Call `close()` in `afterAll`.
  */
-export async function createWakingDatabase(targetUrl: string): Promise<WakingDatabase> {
+export async function createWakingDatabase(
+  targetUrl: string,
+  options: { answerAfterMs?: number } = {},
+): Promise<WakingDatabase> {
   const target = new URL(targetUrl);
   // Find a free port, then release it: until the wake nothing listens there.
   const probe = net.createServer();
@@ -270,8 +277,14 @@ export async function createWakingDatabase(targetUrl: string): Promise<WakingDat
     const upstream = net.connect(Number(target.port || 5432), target.hostname);
     sockets.add(client);
     sockets.add(upstream);
-    client.pipe(upstream);
-    upstream.pipe(client);
+    // What the client sends meanwhile waits in its socket until it is read.
+    const forward = () => {
+      if (client.destroyed || upstream.destroyed) return;
+      client.pipe(upstream);
+      upstream.pipe(client);
+    };
+    if (options.answerAfterMs) setTimeout(forward, options.answerAfterMs).unref();
+    else forward();
     const end = () => {
       client.destroy();
       upstream.destroy();

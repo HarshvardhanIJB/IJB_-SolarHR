@@ -9,7 +9,7 @@ import {
   withScope,
   type Actor,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { proposeChange } from '@solarhr/module-org';
 import { proposeBankAccount } from '@solarhr/module-people';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
@@ -42,9 +42,9 @@ import { DAYS, IDS_FILE, NOW, PEOPLE, PREFIX, SUFFIX, TODAY } from './env';
 
 for (const set of [setClockOverride, setLeaveClockOverride]) set(() => new Date(NOW));
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 export async function closeHomeDb(): Promise<void> {

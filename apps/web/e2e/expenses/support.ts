@@ -11,7 +11,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, createDb, roles, users } from '@solarhr/db';
+import { approvalRequests, roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
@@ -61,9 +62,9 @@ import { pinClockFile, restoreClockFile } from '../shared/clock-files';
  * same instant for everything it does through the services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeExpensesDb(): Promise<void> {

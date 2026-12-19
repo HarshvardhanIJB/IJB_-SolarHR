@@ -9,7 +9,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb, roles, users, payrollPayments } from '@solarhr/db';
+import { roles, users, payrollPayments } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { proposeBankAccount } from '@solarhr/module-people';
 import { actorByEmail, REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
@@ -35,9 +36,9 @@ import { NOW, PREFIX } from './env';
  * uses the same instant for everything it does through the services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeOutputsDb(): Promise<void> {

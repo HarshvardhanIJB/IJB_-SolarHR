@@ -8,7 +8,7 @@ import {
   withScope,
   approveRequest,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { recomputeDays, punch } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import {
@@ -38,9 +38,9 @@ import {
  * another package's rows.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

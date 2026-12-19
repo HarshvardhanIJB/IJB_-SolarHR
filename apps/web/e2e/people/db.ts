@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 
 /*
  * Database access for the employee-records browser tests only (the e2e database, never
@@ -10,9 +10,9 @@ import { createDb } from '@solarhr/db';
  * documents that belong to them, then re-runs the idempotent demo seed.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

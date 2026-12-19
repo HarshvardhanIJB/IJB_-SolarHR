@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { findOrgIdBySlug } from '@solarhr/core';
-import { createDb, demoSuggestions } from '@solarhr/db';
+import { demoSuggestions } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 
 /** The site password the `demo` project's server is started with (see playwright.config.ts). */
 export const SITE_PASSWORD = 'e2e-site-password';
@@ -47,7 +48,7 @@ export const SCREENS_PAGE = '/staff/people';
 
 /** Three invented suggestions with fixed times, so the list looks the same on every run. */
 export async function seedScreenSuggestions(): Promise<void> {
-  const client = createDb(demoDatabaseUrl(), { max: 1 });
+  const client = createTestClient(demoDatabaseUrl(), { max: 1 });
   try {
     const orgId = await findOrgIdBySlug(client.db, 'demo');
     await client.db

@@ -8,7 +8,7 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   APPLICATION_CONSENT,
   RESUME_OWNER_TYPE,
@@ -46,8 +46,8 @@ import {
  * services, and direct reads for assertions. All people are invented.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 /** Reads with this package's own connection. */
 export async function query<T extends Record<string, unknown>>(
