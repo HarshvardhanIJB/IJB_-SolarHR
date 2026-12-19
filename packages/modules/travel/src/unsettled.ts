@@ -92,7 +92,7 @@ export async function unsettledAdvances(
     const exposure = owed < 0n ? -owed : 0n;
     let held = 0n;
     if (settlement && exposure > 0n) {
-      held = await payrollHolds(t, personId, settlement.payrollCarriedPaise, date);
+      held = await payrollHolds(t, personId, settlement, date);
       held += inRuns.filter((l) => l.tripId === trip.id).reduce((a, l) => a + l.amount, 0n);
     }
     out.push({

@@ -687,7 +687,7 @@ export function SettlementPanel({
               { value: 'salary', label: t('bySalary') },
             ]}
           />
-          {BigInt(view.payrollCarriedPaise) > 0n && (
+          {view.recoveryRoute === 'salary' && BigInt(view.payrollCarriedPaise) > 0n && (
             <p className="mt-3 text-callout" data-testid="payroll-carried">
               {t('carried', { amount: money(view.payrollCarriedPaise) })}
             </p>

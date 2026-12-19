@@ -779,15 +779,18 @@ export interface PaymentInput {
 
 /**
  * How much of what a traveller owes payroll will still take by itself: what a paid run carried forward,
- * as long as a run is still to pay them (one not yet paid, a job they still hold in any legal entity, or a
- * last month not yet run). Nothing else may collect that part, or it is paid twice.
+ * as long as a run is still to pay them. A run not yet paid may already hold it. Beyond that, once finance
+ * takes the balance as a repayment payroll is told and drops it; recovered through salary, it is taken
+ * while they hold a job in any legal entity, or their last month is not yet run. Nothing else may collect
+ * that part, or it is paid twice.
  */
 export async function payrollHolds(
   s: ScopedSession,
   personId: string,
-  carriedPaise: bigint,
+  settlement: { payrollCarriedPaise: bigint; recoveryRoute: string | null },
   today: string,
 ): Promise<bigint> {
+  const carriedPaise = settlement.payrollCarriedPaise;
   if (carriedPaise <= 0n) return 0n;
   const runs = await s.tx
     .select({ status: payrollRuns.status, periodTo: payrollRuns.periodTo })
@@ -801,6 +804,7 @@ export async function payrollHolds(
       ),
     );
   if (runs.some((r) => !['paid', 'cancelled'].includes(r.status))) return carriedPaise;
+  if (settlement.recoveryRoute !== 'salary') return 0n;
   if ((await seatOn(s, personId, today)) !== null) return carriedPaise;
   const jobs = await s.tx
     .select({ endDate: employments.endDate })
@@ -850,7 +854,7 @@ export async function recordSettlementPayment(
   let outstanding = position.outstandingPaise;
   if (input.kind === 'repayment' && outstanding < 0n) {
     // What payroll still holds is not to be repaid as well.
-    outstanding += await payrollHolds(s, trip.personId, settlement.payrollCarriedPaise, today);
+    outstanding += await payrollHolds(s, trip.personId, settlement, today);
     if (outstanding >= 0n) throw new ConflictError('errors.travel.recoveryInRun');
   }
   const why = refusePayment(input.kind, input.amountPaise, outstanding);
@@ -912,8 +916,8 @@ export async function chooseRecovery(
     throw new ConflictError('errors.travel.nothingToRecover');
   if (settlement.recoveryRoute === route) return;
   if (route === 'repayment') {
-    // A run already worked out with this recovery in it is paid first. What a paid run carried stays
-    // with payroll: repayments are limited to the rest (see `payrollHolds`).
+    // A run already worked out with this recovery in it is paid first. What a paid run carried is
+    // dropped by payroll from then on (see the carried-owed check in `payroll.ts`).
     const links = await s.tx
       .select({ status: payrollRuns.status })
       .from(travelPayrollLinks)
@@ -1127,12 +1131,7 @@ export async function settlementView(
   const position = positionOf(figures.balancePaise, paymentRows);
   const owed = confirmed && position.outstandingPaise < 0n ? -position.outstandingPaise : 0n;
   const holds = confirmed
-    ? await payrollHolds(
-        s,
-        trip.personId,
-        confirmed.payrollCarriedPaise,
-        await orgToday(s, clockNow()),
-      )
+    ? await payrollHolds(s, trip.personId, confirmed, await orgToday(s, clockNow()))
     : 0n;
   return {
     state: confirmed ? 'confirmed' : 'preview',

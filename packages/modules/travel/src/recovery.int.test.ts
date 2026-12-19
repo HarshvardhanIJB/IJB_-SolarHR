@@ -36,7 +36,6 @@ import {
 import { addEmployeeLogin, seedTravelForTest } from './testing';
 import {
   cancelTrip,
-  carriedRecoveryOwed,
   chooseRecovery,
   confirmSettlement,
   itemCode,
@@ -46,6 +45,7 @@ import {
   setTravelClockOverride,
   submitActuals,
   submitTrip,
+  unsettledAdvances,
 } from './index';
 
 /*
@@ -116,6 +116,49 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     return people.find((p) => p.personId === team.fx.persons.asha)!;
   };
 
+  /** An advance, the trip cancelled after it was paid, nothing spent: all of it is owed back by salary. */
+  const owedBack = async (purpose: string, out: string, back: string) => {
+    const fare = 2_000_000n;
+    const id = (
+      await as(asha, (s) =>
+        saveTrip(s, null, {
+          purpose,
+          visitKind: 'site',
+          legs: ['out', 'back'].map((way) => ({
+            fromCity: way === 'out' ? 'Pune' : 'Jaipur',
+            toCity: way === 'out' ? 'Jaipur' : 'Pune',
+            departOn: way === 'out' ? out : back,
+            mode: 'train',
+            travelClass: 'sleeper',
+            isReturn: way === 'back',
+            fareEstimatePaise: fare,
+            hotelPerNightPaise: 0n,
+          })),
+          advanceRequestedPaise: ADVANCE,
+        }),
+      )
+    ).id;
+    await as(asha, (s) => submitTrip(s, id, { now: clock }));
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, id));
+    await as(lead, (s) => approveRequest(s, request!.id, { comment: null }, { now: clock }));
+    await as(payer, (s) =>
+      recordAdvance(s, id, {
+        amountPaise: ADVANCE,
+        paidOn: clock.toISOString().slice(0, 10),
+        mode: 'bank_transfer',
+        reference: `UTR-ADV-${out}`,
+      }),
+    );
+    await as(asha, (s) => cancelTrip(s, id, { reason: 'The client moved the visit.' }));
+    await as(asha, (s) => submitActuals(s, id));
+    await as(payer, (s) => confirmSettlement(s, id));
+    await as(payer, (s) => chooseRecovery(s, id, 'salary'));
+    return id;
+  };
+
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedTravelForTest(t);
@@ -131,45 +174,7 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     preparer = await staff('Prema Preparer');
     runVerifier = await staff('Rohan Runverifier');
 
-    // An advance, the trip cancelled after it was paid, nothing spent: all of it is owed back.
-    const fare = 2_000_000n;
-    tripId = (
-      await as(asha, (s) =>
-        saveTrip(s, null, {
-          purpose: 'Commissioning visit that was called off',
-          visitKind: 'site',
-          legs: ['out', 'back'].map((way) => ({
-            fromCity: way === 'out' ? 'Pune' : 'Jaipur',
-            toCity: way === 'out' ? 'Jaipur' : 'Pune',
-            departOn: way === 'out' ? '2026-08-10' : '2026-08-12',
-            mode: 'train',
-            travelClass: 'sleeper',
-            isReturn: way === 'back',
-            fareEstimatePaise: fare,
-            hotelPerNightPaise: 0n,
-          })),
-          advanceRequestedPaise: ADVANCE,
-        }),
-      )
-    ).id;
-    await as(asha, (s) => submitTrip(s, tripId, { now: clock }));
-    const [request] = await db()
-      .select()
-      .from(approvalRequests)
-      .where(eq(approvalRequests.entityId, tripId));
-    await as(lead, (s) => approveRequest(s, request!.id, { comment: null }, { now: clock }));
-    await as(payer, (s) =>
-      recordAdvance(s, tripId, {
-        amountPaise: ADVANCE,
-        paidOn: '2026-08-03',
-        mode: 'bank_transfer',
-        reference: 'UTR-ADV-REC',
-      }),
-    );
-    await as(asha, (s) => cancelTrip(s, tripId, { reason: 'The client moved the visit.' }));
-    await as(asha, (s) => submitActuals(s, tripId));
-    await as(payer, (s) => confirmSettlement(s, tripId));
-    await as(payer, (s) => chooseRecovery(s, tripId, 'salary'));
+    tripId = await owedBack('Commissioning visit that was called off', '2026-08-10', '2026-08-12');
     clock = at('2026-09-28');
     await closeAttendancePeriod(t, team, {
       from: '2026-07-26',
@@ -221,31 +226,12 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     } finally {
       connection.release();
     }
-    const stillOwed = () =>
-      as(preparer, (s) =>
-        carriedRecoveryOwed(s, team.fx.persons.asha, `src.travel.${itemCode(tripId)}`),
-      );
-    expect(await stillOwed()).toBe(before);
-    // Finance switches to repayment: what payroll carries is not to be repaid as well.
-    await as(payer, (s) => chooseRecovery(s, tripId, 'repayment'));
-    expect(await stillOwed()).toBe(0n);
-    await expect(
-      as(payer, (s) =>
-        recordSettlementPayment(s, tripId, {
-          kind: 'repayment',
-          amountPaise: before,
-          paidOn: '2026-09-28',
-          mode: 'upi',
-          reference: 'UPI-TWICE',
-        }),
-      ),
-    ).rejects.toThrow('errors.travel.recoveryInRun');
     await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
     clock = at('2026-09-30');
     const september = await payMonth('2026-09', '2026-09-30');
     const code = `src.travel.${itemCode(tripId)}`;
-    // Only payroll's own carried line (travel offered nothing for the same money), counted although the
-    // route is no longer "salary".
+    // Still owed by salary, so the carried-owed check lets payroll take it; travel offered nothing for the
+    // same money, and the deduction is counted although no run of the trip's entity made it.
     const mine = september.lines.filter((l) => l.code.endsWith(code));
     expect(mine.map((l) => l.code)).toEqual([`carried.${code}`]);
     expect(BigInt(mine[0]!.amount)).toBe(before);
@@ -254,5 +240,63 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     expect(taken.reduce((acc, p) => acc + p.amountPaise, 0n)).toBe(ADVANCE);
     expect((await settlement()).payrollCarriedPaise).toBe(0n);
     expect(await tripRow()).toMatchObject({ status: 'cancelled', settledOn: '2026-09-30' });
+  }, 300_000);
+
+  it('lets go of what it carried once finance takes it as a repayment, so nothing is taken twice', async () => {
+    // As for someone leaving: the rest is collected from them directly, whatever payroll still carries.
+    clock = at('2026-10-01');
+    tripId = await owedBack('A second visit that was called off', '2026-10-12', '2026-10-14');
+    clock = at('2026-10-28');
+    await closeAttendancePeriod(t, team, {
+      from: '2026-09-26',
+      to: '2026-10-25',
+      holidays: ['2026-10-02'],
+      now: clock,
+    });
+    clock = at('2026-10-31');
+    const october = await payMonth('2026-10', '2026-10-31');
+    const code = `src.travel.${itemCode(tripId)}`;
+    const carried = (await settlement()).payrollCarriedPaise;
+    expect(carried > 0n).toBe(true);
+    expect(october.carryForwards.map((c) => c.code)).toContain(code);
+
+    clock = at('2026-11-02');
+    const held = async () =>
+      (await as(payer, (s) => unsettledAdvances(s, team.fx.persons.asha, '2026-11-02'))).find(
+        (a) => a.tripId === tripId,
+      )?.heldByPayrollPaise;
+    // While it is recovered by salary that part is payroll's, and a repayment of it is refused.
+    expect(await held()).toBe(carried.toString());
+    await as(payer, (s) => chooseRecovery(s, tripId, 'repayment'));
+    expect(await held()).toBe('0');
+    expect(
+      await as(payer, (s) =>
+        recordSettlementPayment(s, tripId, {
+          kind: 'repayment',
+          amountPaise: carried,
+          paidOn: '2026-11-02',
+          mode: 'upi',
+          reference: 'UPI-BACK',
+        }),
+      ),
+    ).toMatchObject({ outstandingPaise: '0', settled: true });
+
+    clock = at('2026-11-27');
+    await closeAttendancePeriod(t, team, {
+      from: '2026-10-26',
+      to: '2026-11-25',
+      holidays: ['2026-11-11'],
+      now: clock,
+    });
+    clock = at('2026-11-30');
+    const november = await payMonth('2026-11', '2026-11-30');
+    // The run asked travel before taking the carried line: neither taken nor carried on.
+    expect(november.lines.filter((l) => l.code.endsWith(code))).toEqual([]);
+    expect(november.carryForwards.filter((c) => c.code === code)).toEqual([]);
+    expect((await settlement()).payrollCarriedPaise).toBe(0n);
+    const paid = await db().select().from(travelPayments).where(eq(travelPayments.tripId, tripId));
+    expect(
+      paid.filter((p) => p.kind !== 'advance').reduce((acc, p) => acc + p.amountPaise, 0n),
+    ).toBe(ADVANCE);
   }, 300_000);
 });

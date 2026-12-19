@@ -9,6 +9,8 @@ import {
 import type { ScopedSession } from '@solarhr/core';
 import { trustedSession } from '@solarhr/module-expenses';
 import {
+  registerCarriedNamer,
+  registerCarriedOwedCheck,
   registerPayrollInputSource,
   registerRunPaidHook,
   runPeopleLocked,
@@ -74,7 +76,7 @@ export function registerTravelPayrollSource(): void {
           const list = out.get(row.personId) ?? [];
           list.push({
             code: itemCode(row.tripId),
-            label: `Travel advance recovery ${row.serial ?? ''}`.trim(),
+            label: recoveryLabel(row.serial),
             kind: 'recovery',
             amount: row.amount,
             recoveryType: PAYROLL_RECOVERY_TYPE,
@@ -189,33 +191,45 @@ export function registerTravelPayrollSource(): void {
   registerRunPaidHook(async (s, event) => {
     await countPaidRun(trustedSession(s), event.runId, event.payDate);
   });
+
+  // What a paid run carried is taken again only while it is still owed through salary: not once it was
+  // repaid, or once finance takes it as a repayment instead.
+  registerCarriedOwedCheck(async (s, codes) => {
+    const trips = await carriedTrips(s, codes);
+    return new Set(trips.filter((c) => !c.bySalary || c.owedPaise <= 0n).map((c) => c.code));
+  });
+  registerCarriedNamer(async (s, codes) => {
+    const trips = await carriedTrips(s, codes);
+    return new Map(trips.map((c) => [c.code, recoveryLabel(c.serial)]));
+  });
 }
 
-/**
- * What of a recovery that payroll carries is still owed through salary: the answer to "carry this line
- * into the next run?". Nothing once it has been repaid, or once finance takes it as a repayment instead.
- * `code` is the carried line's code. Not yet asked by payroll: the seam is being added in payroll-run, and
- * until it is wired, `payrollHolds` keeps a carried amount with payroll whatever finance chooses.
- */
-export async function carriedRecoveryOwed(
-  s: ScopedSession,
-  personId: string,
-  code: string,
-): Promise<bigint> {
+const recoveryLabel = (serial: string | null) => `Travel advance recovery ${serial ?? ''}`.trim();
+
+/** The trips that carried codes of this source stand for: what each traveller still owes, and how. */
+async function carriedTrips(s: ScopedSession, codes: readonly string[]) {
+  const asked = new Set(codes.filter((c) => c.startsWith(`src.${PAYROLL_SOURCE_KEY}.`)));
+  if (asked.size === 0) return [];
   const t = trustedSession(s);
   const rows = await t.tx
     .select({ trip: travelTrips, settlement: travelSettlements })
     .from(travelSettlements)
     .innerJoin(travelTrips, eq(travelTrips.id, travelSettlements.tripId))
-    .where(and(eq(travelSettlements.orgId, t.actor.orgId), eq(travelTrips.personId, personId)));
-  const row = rows.find((x) => carriedCode(x.trip.id) === code);
-  if (!row || row.settlement.recoveryRoute !== 'salary') return 0n;
-  const payments = await t.tx
-    .select()
-    .from(travelPayments)
-    .where(eq(travelPayments.tripId, row.trip.id));
-  const owed = -positionOf(row.settlement.balancePaise, payments).outstandingPaise;
-  return owed > 0n ? owed : 0n;
+    .where(and(eq(travelSettlements.orgId, t.actor.orgId), lt(travelSettlements.balancePaise, 0n)));
+  const found = rows.filter((r) => asked.has(carriedCode(r.trip.id)));
+  const ids = found.map((r) => r.trip.id);
+  const payments = ids.length
+    ? await t.tx.select().from(travelPayments).where(inArray(travelPayments.tripId, ids))
+    : [];
+  return found.map((r) => ({
+    code: carriedCode(r.trip.id),
+    serial: r.trip.serial,
+    bySalary: r.settlement.recoveryRoute === 'salary',
+    owedPaise: -positionOf(
+      r.settlement.balancePaise,
+      payments.filter((p) => p.tripId === r.trip.id),
+    ).outstandingPaise,
+  }));
 }
 
 /**
@@ -231,11 +245,19 @@ export async function countPaidRun(
   payDate: string,
 ): Promise<void> {
   const owing = await t.tx
-    .select({ id: travelTrips.id, personId: travelTrips.personId })
+    .select({
+      id: travelTrips.id,
+      personId: travelTrips.personId,
+      carriedPaise: travelSettlements.payrollCarriedPaise,
+    })
     .from(travelSettlements)
     .innerJoin(travelTrips, eq(travelTrips.id, travelSettlements.tripId))
     .where(and(eq(travelSettlements.orgId, t.actor.orgId), lt(travelSettlements.balancePaise, 0n)));
   if (owing.length === 0) return;
+  const [run] = await t.tx
+    .select({ kind: payrollRuns.kind })
+    .from(payrollRuns)
+    .where(eq(payrollRuns.id, runId));
   const cache = new Map<string, LockedPerson[]>();
   const peopleOf = async (id: string) => {
     const known = cache.get(id);
@@ -255,6 +277,26 @@ export async function countPaidRun(
       if (row) paid.push({ runId: heldRunId, row });
     }
     if (person.state === 'included') paid.push({ runId, row: person });
+    // A regular run takes up what was carried: what it neither took nor carried on, payroll has let go.
+    if (
+      run?.kind === 'regular' &&
+      person.state === 'included' &&
+      person.mode !== 'release' &&
+      !person.releasedFrom &&
+      !person.afterExit
+    ) {
+      for (const trip of mine) {
+        const code = carriedCode(trip.id);
+        const still =
+          person.lines.some((l) => l.code.endsWith(`.${code}`)) ||
+          person.carryForwards.some((c) => c.code === code);
+        if (trip.carriedPaise > 0n && !still)
+          await t.tx
+            .update(travelSettlements)
+            .set({ payrollCarriedPaise: 0n })
+            .where(eq(travelSettlements.tripId, trip.id));
+      }
+    }
     for (const { runId: of, row } of paid) {
       for (const trip of mine) {
         const code = carriedCode(trip.id);

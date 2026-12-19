@@ -49,13 +49,7 @@ export { unsettledAdvances, type UnsettledAdvance } from './unsettled';
 export { cancelOnBehalf, handInOnBehalf, travelledOnBehalf } from './behalf';
 export { travelTallySource } from './tally';
 export { tripApprovers } from './approvers';
-export {
-  countPaidRun,
-  itemCode,
-  recoverWithRun,
-  registerTravelPayrollSource,
-  carriedRecoveryOwed,
-} from './payroll';
+export { countPaidRun, itemCode, recoverWithRun, registerTravelPayrollSource } from './payroll';
 export { ensureTravelPacks } from './seed-packs';
 export { registerTravelModule };
 
