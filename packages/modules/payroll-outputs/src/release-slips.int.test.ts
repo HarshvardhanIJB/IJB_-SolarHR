@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, sql } from '@solarhr/db/orm';
 import {
+  auditLog,
   documents,
   employments,
   notifications,
@@ -209,6 +210,18 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     const row = (await slipsOf(runId, personId)).find((r) => r.releasedFromRunId !== null)!;
     return as(st, st.preparer, (s) => openPayslip(s, { slipId: row.id }));
   };
+  /** Takes a run's release slips away and asks for them again, as if it had only just been paid. */
+  const askReleaseSlipsAgain = (runId: string) =>
+    db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx
+        .delete(payrollPayslips)
+        .where(and(eq(payrollPayslips.runId, runId), isNotNull(payrollPayslips.releasedFromRunId)));
+      await tx
+        .update(payrollOutputs)
+        .set({ slipsPending: true })
+        .where(eq(payrollOutputs.runId, runId));
+    });
   const basicOf = (view: Awaited<ReturnType<typeof ownSlip>>) =>
     view.earnings.find((l) => l.key === 'earning.basic')!;
 
@@ -421,6 +434,67 @@ describe.skipIf(!gate.available)('release slips in a regular run (database)', ()
     );
     expect(await outputsOf(runId)).toMatchObject({ slipsPending: false, errorCode: null });
     await expectEveryRupeeOnASlip(d, runId);
+  }, 300_000);
+
+  it('D again: two people released from one held run, and that run is read once', async () => {
+    const runId = d.runs.sep!;
+    await paid(d, runId);
+    await sweep();
+    await askReleaseSlipsAgain(runId);
+    // Every read of a locked run's people leaves one audit entry on the run.
+    const reads = async () =>
+      (
+        await db()
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, 'payroll.result.read_locked'),
+              eq(auditLog.entityId, d.runs.aug!),
+            ),
+          )
+      ).length;
+    const before = await reads();
+    expect((await sweep()).failed).toBe(0);
+    expect((await reads()) - before).toBe(1);
+    for (const key of ['dev', 'chetan'] as const) {
+      const slip = await releaseSlip(d, runId, d.team.fx.persons[key]);
+      expect(slip.period).toEqual({ from: '2026-08-01', to: '2026-08-31' });
+    }
+  }, 300_000);
+
+  it("D later: a person who changed job since still gets the held month's job on the release slip", async () => {
+    const runId = d.runs.sep!;
+    const dev = d.team.fx.persons.dev;
+    await paid(d, runId);
+    await sweep();
+    // September's own slip was made while Dev still had August's job.
+    const { title, department, grade, location } = (await ownSlip(d, runId, dev)).employee;
+    // From 1 September the same seat has another title, department and grade.
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      const ended = await tx.execute<{ id: string }>(sql`
+        update position_versions set effective_to = '2026-08-31'
+         where effective_to is null
+           and position_id = (select position_id from employments where person_id = ${dev}::uuid)
+        returning id`);
+      expect(ended.rows).toHaveLength(1);
+      await tx.execute(sql`
+        insert into position_versions (org_id, position_id, effective_from, status, title,
+               department_id, grade_id, legal_entity_id, location_id, reports_to_position_id)
+        select v.org_id, v.position_id, '2026-09-01', v.status, 'Night Shift Planner',
+               (select x.id from departments x
+                 where x.org_id = v.org_id and x.id <> v.department_id order by x.code limit 1),
+               (select x.id from grades x
+                 where x.org_id = v.org_id and x.id <> v.grade_id order by x.code limit 1),
+               v.legal_entity_id, v.location_id, v.reports_to_position_id
+          from position_versions v where v.id = ${ended.rows[0]!.id}::uuid`);
+    });
+    await askReleaseSlipsAgain(runId);
+    expect((await sweep()).failed).toBe(0);
+    const view = await releaseSlip(d, runId, dev);
+    expect(title).not.toBeNull();
+    expect(view.employee).toMatchObject({ title, department, grade, location });
   }, 300_000);
 
   it("F: a supplementary run's one-off row that carries a release gives the release slip too", async () => {

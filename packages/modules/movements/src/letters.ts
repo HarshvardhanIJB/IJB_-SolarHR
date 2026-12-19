@@ -1,5 +1,6 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
+  documents,
   joiningSettings,
   legalEntities,
   movementLetters,
@@ -121,7 +122,10 @@ export async function runMovementLetters(
             departmentId: letter.departmentId,
             ownerEntityType: 'people.person',
             ownerEntityId: person.id,
-            subjectUserId: person.id,
+            // A letter sent to sign is not yet the person's own document: they read it through
+            // the signing request until they sign (`signMovementLetter` files it on them then).
+            // Without a sign-in nothing is asked, so the letter is issued as it is.
+            subjectUserId: person.userId ? null : person.id,
             title,
             documentTypeKey: LETTER_DOCUMENT_TYPE,
             issueDate: today,
@@ -224,10 +228,17 @@ export async function signMovementLetter(
     },
     deps,
   );
-  await trustedSession(s)
-    .tx.update(movementLetters)
+  const t = trustedSession(s);
+  await t.tx
+    .update(movementLetters)
     .set({ status: 'acknowledged', acknowledgedAt: new Date() })
     .where(eq(movementLetters.id, letter.id));
+  // Signed: now the person's own document (self scope, their documents tab).
+  if (letter.documentId)
+    await t.tx
+      .update(documents)
+      .set({ subjectUserId: letter.personId })
+      .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, letter.documentId)));
   await s.audit({
     action: 'movements.letter.acknowledge',
     entityType: AUDIT,

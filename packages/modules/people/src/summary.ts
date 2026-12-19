@@ -37,6 +37,7 @@ export interface PersonSummary {
   dateOfJoining: string | null;
   employmentType: string | null;
   confirmationDate: string | null;
+  contractEndDate: string | null;
   exitDate: string | null;
   status: PersonStatus;
   managerPersonId: string | null;
@@ -71,6 +72,7 @@ interface Row extends Record<string, unknown> {
   date_of_joining: string | null;
   employment_type: string | null;
   confirmation_date: string | null;
+  contract_end_date: string | null;
   exit_date: string | null;
 }
 
@@ -104,7 +106,8 @@ export async function loadSummaries(
            v.legal_entity_id, le.code as entity, v.location_id, l.name as location,
            v.reports_to_position_id,
            ed.employee_code, ed.date_of_joining::text as date_of_joining, ed.employment_type::text as employment_type,
-           ed.confirmation_date::text as confirmation_date, ed.exit_date::text as exit_date
+           ed.confirmation_date::text as confirmation_date,
+           ed.contract_end_date::text as contract_end_date, ed.exit_date::text as exit_date
       from people
       left join lateral (
         select * from employments x where x.person_id = people.id and x.org_id = people.org_id
@@ -158,6 +161,7 @@ export async function loadSummaries(
       dateOfJoining: row.date_of_joining,
       employmentType: row.employment_type,
       confirmationDate: row.confirmation_date,
+      contractEndDate: row.contract_end_date,
       exitDate: row.exit_date,
       status,
       managerPersonId: manager?.personId ?? null,

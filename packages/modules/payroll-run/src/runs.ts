@@ -461,15 +461,17 @@ export async function includePerson(
  * Cancels a draft run that was opened by mistake (it keeps its history). The holds it had chosen to
  * release are given back first, in the same transaction and before the status change: a held row is
  * released by one run at most (`payroll_rp_release_once_uq`), so a cancelled run must not keep it.
- * Each give-back is audited on the hold, naming the cancelled run.
+ * Each give-back is audited on the hold, naming the cancelled run. A compute still waiting for the
+ * worker is called off, so a run can be cancelled while the worker is down.
  */
 export async function cancelRun(s: ScopedSession, input: { runId: string }): Promise<void> {
   require_(s, p['payroll.run.prepare']);
   const run = await lockRunRow(s, input.runId);
   if (run.status !== 'draft') throw new ConflictError('errors.payrollRun.notDraft');
-  // Not while a compute waits or runs: the sweep would then claim a cancelled run (review of 6374923).
-  if (run.computeState === 'running' || run.computeState === 'queued')
-    throw new ConflictError('errors.payrollRun.computing');
+  // Not while a compute runs. One that only waits is called off with the run: the sweep claims a
+  // queued draft in one conditional update on this row, so it either claimed it before this lock
+  // (refused here) or finds it no longer queued.
+  if (run.computeState === 'running') throw new ConflictError('errors.payrollRun.computing');
   // The holds this run chose to release (each held row's approved hold), given back before the run
   // is cancelled.
   const chosen = await s.tx.execute<{ row_id: string; hold_id: string | null }>(
@@ -501,13 +503,17 @@ export async function cancelRun(s: ScopedSession, input: { runId: string }): Pro
         after: { reason: 'run_cancelled' },
       });
   }
-  await s.tx.update(payrollRuns).set({ status: 'cancelled' }).where(eq(payrollRuns.id, run.id));
+  const queued = run.computeState === 'queued';
+  await s.tx
+    .update(payrollRuns)
+    .set({ status: 'cancelled', ...(queued ? { computeState: 'idle', computeTotal: 0 } : {}) })
+    .where(eq(payrollRuns.id, run.id));
   await event(s, run.id, 'cancelled', { from: 'draft', to: 'cancelled' });
   await s.audit({
     action: 'payroll.run.cancelled',
     entityType: AUDIT.run,
     entityId: run.id,
-    before: { status: 'draft' },
+    before: { status: 'draft', ...(queued ? { computeState: 'queued' } : {}) },
     after: { status: 'cancelled' },
   });
 }

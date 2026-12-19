@@ -13,6 +13,7 @@ import { createDb } from '@solarhr/db';
 import { proposeChange } from '@solarhr/module-org';
 import { proposeBankAccount } from '@solarhr/module-people';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
+import { requestAcknowledgement } from '@solarhr/module-joining';
 import { ensurePeriodClosePacks } from '@solarhr/module-period-close';
 import {
   applyForLeave,
@@ -140,6 +141,10 @@ export async function removeHomeData(): Promise<void> {
     }
     await c.query(`delete from approval_requests where entity_id in (${banks})`, [`${PREFIX}-%`]);
     await c.query(`delete from person_bank_accounts where person_id in (${mine})`, [`${PREFIX}-%`]);
+    // Policies this package's people were asked to acknowledge (the story's own request, below).
+    await c.query(`delete from joining_acknowledgements where person_id in (${mine})`, [
+      `${PREFIX}-%`,
+    ]);
     await c.query('commit');
   } catch (error) {
     await c.query('rollback');
@@ -388,4 +393,20 @@ export async function createMoreWork(): Promise<void> {
       ),
     );
   }
+}
+
+/**
+ * HR asks an existing employee (who never joined through the joining module) to acknowledge the
+ * current wording of the code of conduct: the seam later packages use. Returns the policy's title.
+ */
+export async function askToAcknowledge(hrUserId: string, personId: string): Promise<string> {
+  const { pool } = database();
+  const { rows } = await pool.query<{ id: string; title: string }>(
+    `select v.id, p.title from joining_policy_versions v join joining_policies p on p.id = v.policy_id
+      where p.key = 'code_of_conduct' order by v.version_no desc limit 1`,
+  );
+  await asActor(hrUserId, (s) =>
+    requestAcknowledgement(s, { policyVersionId: rows[0]!.id, personIds: [personId] }),
+  );
+  return rows[0]!.title;
 }

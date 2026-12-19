@@ -16,6 +16,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import { CLEARANCE_OUTCOMES, type ClearanceOutcome } from '@solarhr/module-assets/pure';
+import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs } from '../org/hooks';
@@ -145,6 +146,16 @@ export function ClearancePage({ personId }: { personId: string }) {
         <Banner tone="warning" title={t('returnedTitle')} className="mb-6">
           {t('returnedBody')}
         </Banner>
+      )}
+      {can.recordMissing && (
+        <Button asChild className="mb-6">
+          <Link
+            href={`/staff/assets/handovers/new?person=${personId}`}
+            data-testid="record-missing"
+          >
+            {t('recordMissing')}
+          </Link>
+        </Button>
       )}
       {(!clearance || (clearance.status === 'approved' && outstanding.length > 0)) && (
         <Card className="mb-6">
