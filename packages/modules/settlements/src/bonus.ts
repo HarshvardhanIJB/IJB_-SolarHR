@@ -502,12 +502,18 @@ async function pending(s: ScopedSession, runId: string) {
   return r;
 }
 
+/*
+ * Deciding a bonus run takes its locks in the inbox's order: the approval request (the engine), then
+ * the run (the handlers below). The run is therefore read here without a lock, only to refuse early;
+ * whoever decided first is seen by the engine, which refuses a request that is no longer pending,
+ * and by the approval handler, which checks the locked run again.
+ */
 export async function approveBonusRun(
   s: ScopedSession,
   input: { runId: string; comment?: string | undefined },
 ): Promise<BonusRunRow> {
   require_(s, p['settlements.bonus.approve']);
-  const run = await loadRun(s, input.runId, true);
+  const run = await loadRun(s, input.runId);
   if (run.status !== 'approving') throw new ConflictError('errors.settlements.notApproving');
   if (run.preparedBy === s.actor.userId)
     throw new AccessDeniedError('errors.settlements.ownBonusRun');
@@ -522,7 +528,7 @@ export async function sendBackBonusRun(
   require_(s, p['settlements.bonus.approve']);
   const comment = input.comment.trim();
   if (comment.length < 3) throw new ValidationError('errors.settlements.commentRequired');
-  const run = await loadRun(s, input.runId, true);
+  const run = await loadRun(s, input.runId);
   if (run.status !== 'approving') throw new ConflictError('errors.settlements.notApproving');
   if (run.preparedBy === s.actor.userId)
     throw new AccessDeniedError('errors.settlements.ownBonusRun');

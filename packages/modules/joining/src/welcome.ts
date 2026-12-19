@@ -1,6 +1,12 @@
 import { and, eq } from '@solarhr/db/orm';
 import { joiningTasks, joinings, joiningLetters } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { reportsOf } from '@solarhr/module-org';
 import { onboardingStatusFor } from '@solarhr/module-onboarding';
 import { z } from 'zod';
@@ -52,6 +58,25 @@ export interface WelcomeView {
   policies: AckView[];
   report: { recorded: boolean; signed: boolean; date: string | null; place: string | null };
   letters: { id: string; kind: 'confirmation' | 'extension'; status: string }[];
+}
+
+/**
+ * Whether the staff-side welcome page has anything for this person. A question every screen of the
+ * section may ask, so "no" (not a joiner, a joiner whose first days are over, a login with no person)
+ * is an answer and not an error: the page itself still refuses them as before.
+ */
+export async function welcomeIsOpenFor(s: ScopedSession): Promise<boolean> {
+  let who;
+  try {
+    who = await joinerAccess(s);
+  } catch (error) {
+    if (error instanceof NotFoundError || error instanceof AccessDeniedError) return false;
+    throw error;
+  }
+  if (!who.joining || who.via !== 'employee') return false;
+  const today = await sessionToday(s);
+  const settings = await loadSettings(who.t.tx, s.actor.orgId);
+  return welcomeIsOpen(who.joining.joiningDate, today, settings.welcomeDaysAfterJoining);
 }
 
 export async function getWelcome(s: ScopedSession): Promise<WelcomeView> {

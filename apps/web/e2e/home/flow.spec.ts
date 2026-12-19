@@ -1,7 +1,7 @@
 import { devices, expect, test } from '@playwright/test';
 import { hydrated, settle } from '../auth/fixtures';
 import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
-import { closeAllHomeDbs } from './support';
+import { askToAcknowledge, closeAllHomeDbs, readIds } from './support';
 
 /*
  * The story, with the people of the setup and the server's clocks fixed on Friday 6 November 2026.
@@ -205,5 +205,62 @@ test('the delegate sees the work marked as delegated, and what they asked for sa
     .getByRole('button', { name: /Freeze position/ })
     .click();
   await expect(page.getByTestId('maker-cannot-approve')).toBeVisible();
+  await context.close();
+});
+
+test('an employee who never joined through the module acknowledges a policy from the Company page', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const ids = readIds();
+  const title = await askToAcknowledge(ids.logins.hr, ids.fixture.persons.asha);
+  const context = await browser.newContext({
+    storageState: EMPLOYEE_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  // The welcome page answers a non-joiner with an error: nothing here may ask it, or follow to it.
+  const welcomeCalls: string[] = [];
+  page.on('response', (response) => {
+    if (/joining\.me\.welcome\b/.test(response.url()) && !response.url().includes('welcomeOpen'))
+      welcomeCalls.push(`${response.status()} ${response.url()}`);
+  });
+  await page.goto('/staff');
+  await hydrated(page);
+  // The home carries one row for it, which leads to the Company page and not to the joiner's welcome.
+  const row = page.getByTestId('need-acknowledgement');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('1 policy to acknowledge');
+  await row.click();
+  await expect(page).toHaveURL(/\/staff\/company$/);
+  await hydrated(page);
+  const card = page.getByTestId('company-policies-card');
+  await expect(card).toContainText('1 to acknowledge');
+  const policy = card.getByTestId('policy-row').filter({ hasText: title });
+  await expect(policy).toHaveAttribute('data-status', 'requested');
+  await expect(card.getByText('Nothing to show yet')).toHaveCount(0);
+  // Read it first (it opens in its own tab), then sign.
+  await expect(policy.getByTestId('sign-policy')).toBeDisabled();
+  await expect(policy.getByText('Read it first, then sign.')).toBeVisible();
+  await policy.getByTestId('open-policy').click();
+  await expect(policy.getByTestId('sign-policy')).toBeEnabled();
+  await policy.getByTestId('sign-policy').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('typed-name').fill(PEOPLE.asha);
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByTestId('sign-submit').click();
+  await expect(dialog).toBeHidden();
+  // The row now says it was acknowledged, with the date, and nothing is left to do.
+  await expect(policy).toHaveAttribute('data-status', 'signed');
+  await expect(policy.getByText(/Signed \d{1,2} [A-Za-z]{3,4} \d{4}/)).toBeVisible();
+  await expect(card).toContainText('Nothing left to acknowledge');
+  // The home no longer has the row, and the joining section's tabs ask only a question that has an answer.
+  await page.goto('/staff');
+  await hydrated(page);
+  await expect(page.getByTestId('need-acknowledgement')).toHaveCount(0);
+  await page.goto('/staff/joining/tasks');
+  await hydrated(page);
+  expect(welcomeCalls, 'the welcome page was asked of someone who never joined').toEqual([]);
   await context.close();
 });

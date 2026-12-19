@@ -224,7 +224,7 @@ export async function requestAcknowledgement(
       joiningEvents.policyRequested,
       [await personUserId(t.tx, orgId, personId)],
       { policyTitle: policy.title, dueDate: due },
-      STAFF_LINKS.welcome,
+      STAFF_LINKS.policies,
     );
   }
   await s.audit({

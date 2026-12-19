@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from '@solarhr/db/orm';
 import {
   assetClearanceLines,
+  assetClearances,
   assetHandovers,
   assetHoldings,
   assets,
@@ -88,11 +89,61 @@ async function requireHolderInScope(
   return seat;
 }
 
+/**
+ * Whether one piece of equipment can be put on the account of someone who has left, on a day they
+ * still worked. Not when someone else has held it since (it did come back), nor when its value was
+ * already recovered from this person. The asset's row is locked by the caller, so what is read here
+ * cannot change before the handover commits.
+ */
+async function refuseLateAsset(
+  s: ScopedSession,
+  input: { assetId: string; personId: string; issuedOn: string },
+): Promise<void> {
+  const t = trustedSession(s);
+  const [since] = await t.tx
+    .select({ id: assetHoldings.id })
+    .from(assetHoldings)
+    .where(
+      and(
+        eq(assetHoldings.orgId, s.actor.orgId),
+        eq(assetHoldings.assetId, input.assetId),
+        ne(assetHoldings.personId, input.personId),
+        ne(assetHoldings.outcome, 'cancelled'),
+        or(isNull(assetHoldings.returnedOn), gt(assetHoldings.returnedOn, input.issuedOn)),
+      ),
+    )
+    .limit(1);
+  if (since) throw new ConflictError('errors.assets.heldSince');
+  const [recovered] = await t.tx
+    .select({ id: assetClearanceLines.id })
+    .from(assetClearanceLines)
+    .innerJoin(assetClearances, eq(assetClearances.id, assetClearanceLines.clearanceId))
+    .innerJoin(assetHoldings, eq(assetHoldings.id, assetClearanceLines.holdingId))
+    .where(
+      and(
+        eq(assetClearances.orgId, s.actor.orgId),
+        eq(assetClearances.personId, input.personId),
+        eq(assetClearances.status, 'approved'),
+        eq(assetHoldings.assetId, input.assetId),
+        gt(assetClearanceLines.finalPaise, 0n),
+      ),
+    )
+    .limit(1);
+  if (recovered) throw new ConflictError('errors.assets.alreadyRecovered');
+}
+
+/**
+ * Hands things to a person. Someone who has left is given nothing more, but what they already had
+ * and nobody recorded (or recorded as returned by mistake) can still be put on their account: dated
+ * on or before their last day, with a written reason. It is then held, so a clearance can be opened
+ * for it, and a second person approves what is recovered. They are not asked to sign: it is the
+ * company's own late record, not their receipt.
+ */
 export async function issueHandover(
   s: ScopedSession,
   raw: HandoverInput,
   deps: DocumentDeps = {},
-): Promise<{ id: string; acknowledgement: 'requested' | 'no_login' }> {
+): Promise<{ id: string; acknowledgement: 'requested' | 'no_login' | 'not_asked' }> {
   const parsed = handoverInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.assets.invalid');
   const input = parsed.data;
@@ -103,7 +154,12 @@ export async function issueHandover(
   if (issuedOn > today) throw new ValidationError('errors.assets.futureDate');
   const seat = await requireHolderInScope(s, input.personId, today);
   if (!seat.employmentId) throw new ConflictError('errors.assets.noEmployment');
-  if (seat.exitDate && seat.exitDate < today) throw new ConflictError('errors.assets.hasLeft');
+  const leftOn = seat.exitDate && seat.exitDate < today ? seat.exitDate : null;
+  const reason = input.note?.trim() ?? '';
+  if (leftOn) {
+    if (!input.issuedOn || issuedOn > leftOn) throw new ConflictError('errors.assets.hasLeft');
+    if (reason.length < 5) throw new ValidationError('errors.assets.reasonRequired');
+  }
   // Anything issued now would be in no line of that clearance and never be recovered.
   if (await openClearanceOf(trustedSession(s), input.personId))
     throw new ConflictError('errors.assets.clearanceOpen');
@@ -161,6 +217,8 @@ export async function issueHandover(
         .for('update');
       if (!asset || asset.typeId !== type.id) throw new NotFoundError();
       if (asset.status !== 'in_stock') throw new ConflictError('errors.assets.notInStock');
+      if (leftOn)
+        await refuseLateAsset(s, { assetId: asset.id, personId: input.personId, issuedOn });
     }
     const quantity = type.family === 'consumable' ? item.quantity : 1;
     await s.tx.insert(assetHoldings).values({
@@ -177,7 +235,9 @@ export async function issueHandover(
       issuedOn,
       issueCondition: type.family === 'access' ? 'new' : item.condition,
       issueNote: item.note ?? null,
-      replacementDueOn: type.replacementDays ? addDays(issuedOn, type.replacementDays) : null,
+      // Nothing is replaced for someone who has left.
+      replacementDueOn:
+        type.replacementDays && !leftOn ? addDays(issuedOn, type.replacementDays) : null,
       ...scope,
       createdBy: userId,
       updatedBy: userId,
@@ -197,6 +257,7 @@ export async function issueHandover(
           handoverId: handover!.id,
           fromDepartmentId: asset.departmentId,
           fromLegalEntityId: asset.legalEntityId,
+          ...(leftOn ? { recordedAfterExit: true } : {}),
         },
       });
     }
@@ -215,11 +276,17 @@ export async function issueHandover(
     );
   }
   await s.audit({
-    action: 'assets.handover.issue',
+    action: leftOn ? 'assets.handover.record_after_exit' : 'assets.handover.issue',
     entityType: AUDIT.handover,
     entityId: handover!.id,
-    after: { personId: input.personId, items: input.items.length, issuedOn },
+    after: {
+      personId: input.personId,
+      items: input.items.length,
+      issuedOn,
+      ...(leftOn ? { lastDay: leftOn, reason } : {}),
+    },
   });
+  if (leftOn) return { id: handover!.id, acknowledgement: 'not_asked' };
   const acknowledgement = seat.userId
     ? await prepareSignature(s, handover!.id, seat, lines, issuedOn, deps)
     : false;
@@ -669,6 +736,8 @@ export async function handoverCandidates(s: ScopedSession, q: string) {
 export interface SuggestedKit {
   today: string;
   person: { personId: string; name: string; title: string | null; department: string | null };
+  /** Their last day, when they have left: only what they had by then can be recorded, with a reason. */
+  leftOn: string | null;
   kits: { id: string; name: string; suggested: boolean }[];
   /** The lines of the chosen kit, with a free asset picked for each piece of equipment. */
   items: {
@@ -697,7 +766,9 @@ export async function prepareHandover(
     return (k.designationId ? 2 : 0) + (k.gradeId ? 1 : 0);
   };
   const best = [...kits].sort((a, b) => fit(b) - fit(a)).find((k) => fit(k) > 0);
-  const chosen = input.kitId ? kits.find((k) => k.id === input.kitId) : best;
+  const leftOn = seat.exitDate && seat.exitDate < today ? seat.exitDate : null;
+  // Someone who has left is not given a kit: only the missing item is recorded.
+  const chosen = input.kitId ? kits.find((k) => k.id === input.kitId) : leftOn ? undefined : best;
   const stock = await s.tx
     .select({ id: assets.id, typeId: assets.typeId, tag: assets.tag, name: assets.name })
     .from(assets)
@@ -736,7 +807,8 @@ export async function prepareHandover(
       title: seat.title,
       department: seat.departmentName,
     },
-    kits: kits.map((k) => ({ id: k.id, name: k.name, suggested: k.id === best?.id })),
+    leftOn,
+    kits: kits.map((k) => ({ id: k.id, name: k.name, suggested: !leftOn && k.id === best?.id })),
     items,
     stock,
   };

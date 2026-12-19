@@ -55,6 +55,10 @@ export function LedgerPage() {
     retry: false,
     enabled: access.cost,
   });
+  const releaseAccess = trpc.payrollOutputs.mapping.releaseAccess.useQuery(undefined, {
+    retry: false,
+    enabled: access.mapping,
+  });
   const [editing, setEditing] = useState<Draft | null>(null);
   const current = (list.data ?? []).filter((m) => m.effectiveTo === null);
   const mapped = new Set((list.data ?? []).map((m) => m.key));
@@ -173,7 +177,14 @@ export function LedgerPage() {
         </div>
       )}
       {access.cost && settings.data && (
-        <MinGroup value={settings.data.costMinGroup} canEdit={access.mapping} />
+        <NumberSetting
+          name="minGroup"
+          value={settings.data.costMinGroup}
+          canEdit={access.mapping}
+        />
+      )}
+      {access.mapping && releaseAccess.data && (
+        <NumberSetting name="releaseAccess" value={releaseAccess.data.days} canEdit />
       )}
       {editing && (
         <MappingDialog
@@ -191,28 +202,39 @@ export function LedgerPage() {
   );
 }
 
-function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
-  const t = useTranslations('payrollOutputs.ledgers.minGroup');
+const MOST = { minGroup: 50, releaseAccess: 90 } as const;
+
+function NumberSetting({
+  name,
+  value,
+  canEdit,
+}: {
+  name: keyof typeof MOST;
+  value: number;
+  canEdit: boolean;
+}) {
+  const t = useTranslations('payrollOutputs.ledgers');
+  const max = MOST[name];
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [n, setN] = useState(String(value));
   const save = trpc.payrollOutputs.cost.saveSettings.useMutation({
     onSuccess: () => {
-      toast({ title: t('saved'), tone: 'positive' });
-      void utils.payrollOutputs.cost.invalidate();
+      toast({ title: t(`${name}.saved`), tone: 'positive' });
+      void utils.payrollOutputs.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Card padding="md" className="mt-6">
-      <h2 className="text-headline">{t('title')}</h2>
-      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <h2 className="text-headline">{t(`${name}.title`)}</h2>
+      <p className="mt-1 text-callout text-text-2">{t(`${name}.text`)}</p>
       <div className="mt-3 flex items-end gap-3">
-        <Field label={t('label')}>
+        <Field label={t(`${name}.label`)}>
           <Input
             type="number"
             min={1}
-            max={50}
+            max={max}
             value={n}
             disabled={!canEdit}
             onChange={(e) => setN(e.target.value)}
@@ -222,10 +244,16 @@ function MinGroup({ value, canEdit }: { value: number; canEdit: boolean }) {
         {canEdit && (
           <Button
             loading={save.isPending}
-            disabled={!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > 50}
-            onClick={() => save.mutate({ costMinGroup: Number(n) })}
+            disabled={!/^\d+$/.test(n) || Number(n) < 1 || Number(n) > max}
+            onClick={() =>
+              save.mutate(
+                name === 'minGroup'
+                  ? { costMinGroup: Number(n) }
+                  : { releaseAccessDays: Number(n) },
+              )
+            }
           >
-            {t('save')}
+            {t(`${name}.save`)}
           </Button>
         )}
       </div>

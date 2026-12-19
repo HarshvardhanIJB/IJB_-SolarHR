@@ -11,13 +11,17 @@ export function JoiningSectionNav() {
   const t = useT('nav');
   const pathname = usePathname();
   const { can } = useCan();
-  // A new employee sees the welcome page for the first days (the server says when it is over).
-  const welcome = trpc.joining.me.welcome.useQuery(undefined, { retry: false });
+  // A new employee sees the welcome page for the first days (the server says when it is over). It
+  // answers yes or no for everyone, so a person who never joined through here gets no error.
+  const welcome = trpc.joining.me.welcomeOpen.useQuery(undefined, {
+    retry: false,
+    staleTime: 60_000,
+  });
   const items = [
     {
       id: 'welcome',
       href: JOINING_PATHS.welcome,
-      show: welcome.data?.via === 'employee' && welcome.data.open,
+      show: welcome.data === true,
     },
     { id: 'joiners', href: JOINING_PATHS.joiners, show: can('joining.record.read') },
     { id: 'tasks', href: JOINING_PATHS.tasks, show: true },

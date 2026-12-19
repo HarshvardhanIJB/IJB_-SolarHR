@@ -350,6 +350,10 @@ export async function selectRelease(
     // Added to the person's own row only while it is paid in this run: an excluded or held row would
     // let the lock mark the hold released while nothing pays it (WP-37 review 7).
     if (mine.state !== 'included') throw new ConflictError('errors.payrollRun.releaseNotIncluded');
+    // One row releases one held month. A second one is refused, never put in the first's place:
+    // the first would stay held with nobody told (it goes in another run, or is taken off first).
+    if (mine.releasesRowId === heldRow.id) return;
+    if (mine.releasesRowId !== null) throw new ConflictError('errors.payrollRun.releaseRowTaken');
     await guardRelease(() =>
       t.tx
         .update(payrollRunPeople)

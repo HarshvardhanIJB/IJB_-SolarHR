@@ -1,10 +1,9 @@
-import type { Database } from '@solarhr/db';
 import { type ScopedSession } from '@solarhr/core';
 import { holidaysOfPerson } from '@solarhr/module-leave';
 import { listMyAcknowledgements } from '@solarhr/module-joining';
 import { headcountAsOf } from '@solarhr/module-org';
 import { listDirectory } from '@solarhr/module-people';
-import { listPublicOpenings } from '@solarhr/module-recruitment';
+import { publicOpeningsOn } from '@solarhr/module-recruitment';
 import { addDays, orgDay, ownPersonOrNull, settle } from './context';
 import { canSearchPeople, visibleEntryIds } from './pure';
 
@@ -62,7 +61,7 @@ export interface OrganisationData {
 
 export async function loadOrganisation(
   s: ScopedSession,
-  options: { db: Database; now?: Date },
+  options: { now?: Date } = {},
 ): Promise<OrganisationData> {
   const day = await orgDay(s, options.now);
   const monthStart = `${day.today.slice(0, 7)}-01`;
@@ -78,7 +77,7 @@ export async function loadOrganisation(
       })
     : null;
   const acks = await settle(() => listMyAcknowledgements(s));
-  const openings = await settle(() => listPublicOpenings(options.db, s.actor.orgId));
+  const openings = await settle(() => publicOpeningsOn(s.tx, s.actor.orgId));
   const headcount = await settle(() => headcountAsOf(s, { asOf: day.today }));
   const joiners: OrgJoiner[] = (roster ?? [])
     .filter((r) => r.dateOfJoining && r.dateOfJoining >= monthStart && r.dateOfJoining <= ahead)

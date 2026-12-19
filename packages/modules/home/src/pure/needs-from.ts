@@ -69,7 +69,7 @@ export function acknowledgementRows(policies: readonly PolicyFact[], today: stri
       id: 'acknowledgement:policies',
       kind: 'acknowledgement',
       count: open.length,
-      href: '/staff/welcome',
+      href: '/staff/company',
       dueOn: due ?? null,
       overdue: open.some((p) => p.overdue) || isPast(due, today),
       detail: open.length === 1 ? open[0]!.policyTitle : null,

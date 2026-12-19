@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
-import { approvalRequests, people, periodCloseOvertime, periodClosePeriods } from '@solarhr/db';
+import {
+  approvalRequests,
+  people,
+  periodCloseOvertime,
+  periodCloseOvertimeRuns,
+  periodClosePeriods,
+} from '@solarhr/db';
 import {
   ConflictError,
   NotFoundError,
@@ -13,7 +19,7 @@ import { personCondition } from '@solarhr/module-people';
 import { AUDIT, OVERTIME_ENTITY } from './constants';
 import { lockFor } from './locks';
 import { now as clockNow } from './clock';
-import { namesOf, require_, today as orgDate, trustedSession } from './context';
+import { can, namesOf, require_, today as orgDate, trustedSession } from './context';
 import { periodClosePermissions as p } from './permissions';
 import { policyBook, readOvertimeLimit, readOvertimePolicy } from './policy';
 import { periodRow } from './periods';
@@ -21,6 +27,7 @@ import { overtimeResource } from './resources';
 import { loadPeriodPeople, loadRecords } from './state';
 import {
   computeOvertime,
+  daysWithoutShift,
   flagOvertimeLimit,
   limitWindow,
   type OvertimeDay,
@@ -64,6 +71,8 @@ export interface OvertimeRunSummary {
   unchanged: number;
   submitted: number;
   autoApproved: number;
+  /** People in scope with working days that have no shift: nothing can be counted for those days. */
+  noShiftPeople: number;
 }
 
 /**
@@ -75,6 +84,27 @@ export async function computePeriodOvertime(
   s: ScopedSession,
   input: { periodId: string; personIds?: readonly string[] },
   options: Opts = {},
+): Promise<OvertimeRunSummary> {
+  const summary = await workOutOvertime(s, input, options);
+  // Remember that it was worked out, by whom and when: a run that finds nothing leaves no rows, so
+  // without this "no overtime" and "not worked out yet" would look the same.
+  await trustedSession(s)
+    .tx.insert(periodCloseOvertimeRuns)
+    .values({
+      orgId: s.actor.orgId,
+      periodId: input.periodId,
+      ranBy: s.actor.userId,
+      ranAt: options.now ?? clockNow(),
+      peopleCount: summary.people,
+      noShiftPeople: summary.noShiftPeople,
+    });
+  return summary;
+}
+
+async function workOutOvertime(
+  s: ScopedSession,
+  input: { periodId: string; personIds?: readonly string[] },
+  options: Opts,
 ): Promise<OvertimeRunSummary> {
   require_(s, p['period.overtime.compute']);
   const at = options.now ?? clockNow();
@@ -105,10 +135,21 @@ export async function computePeriodOvertime(
     unchanged: 0,
     submitted: 0,
     autoApproved: 0,
+    noShiftPeople: 0,
   };
   if (targets.length === 0) return summary;
   const ids = targets.map((x) => x.personId);
   const records = await loadRecords(t, period, ids, today, at);
+  summary.noShiftPeople = targets.filter(
+    (x) =>
+      daysWithoutShift(
+        (records.get(x.personId) ?? []).map((r) => ({
+          date: r.workDate,
+          dayType: r.dayType,
+          noShift: r.flags.includes('no_roster'),
+        })),
+      ).length > 0,
+  ).length;
   const book = await policyBook(s);
   const directory = await loadDirectory(t, ids, period.fromDate, period.toDate);
   const existing = await t.tx
@@ -366,6 +407,68 @@ export async function listOvertime(
       (a, b) =>
         b.periodFrom.localeCompare(a.periodFrom) || a.personName.localeCompare(b.personName),
     );
+}
+
+export interface OvertimeStatus {
+  /** Somebody has worked overtime out for this period (even if it came to nothing). */
+  computed: boolean;
+  ranAt: string | null;
+  /** The organisation's date of the latest run. */
+  ranOn: string | null;
+  ranByName: string | null;
+  /** People the latest run found with working days without a shift; only shown to people who may work it out. */
+  noShiftPeople: number | null;
+  canCompute: boolean;
+}
+
+/**
+ * Whether overtime has been worked out for a period, by whom and when, and how many people had working
+ * days without a shift in the latest run. Needs `period.overtime.read`.
+ */
+export async function overtimeStatus(
+  s: ScopedSession,
+  input: { periodId: string },
+): Promise<OvertimeStatus> {
+  require_(s, p['period.overtime.read']);
+  const t = trustedSession(s);
+  const [run] = await t.tx
+    .select()
+    .from(periodCloseOvertimeRuns)
+    .where(
+      and(
+        eq(periodCloseOvertimeRuns.orgId, s.actor.orgId),
+        eq(periodCloseOvertimeRuns.periodId, input.periodId),
+      ),
+    )
+    .orderBy(desc(periodCloseOvertimeRuns.ranAt), desc(periodCloseOvertimeRuns.id))
+    .limit(1);
+  const canCompute = can(s, p['period.overtime.compute']);
+  if (!run) {
+    return {
+      computed: false,
+      ranAt: null,
+      ranOn: null,
+      ranByName: null,
+      noShiftPeople: null,
+      canCompute,
+    };
+  }
+  let ranByName: string | null = null;
+  if (run.ranBy) {
+    const [who] = await t.tx
+      .select({ name: people.fullName })
+      .from(people)
+      .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, run.ranBy)));
+    ranByName = who?.name ?? null;
+  }
+  return {
+    computed: true,
+    ranAt: run.ranAt.toISOString(),
+    ranOn: await orgDate(s, run.ranAt),
+    ranByName,
+    noShiftPeople: canCompute ? run.noShiftPeople : null,
+    canCompute,
+  };
 }
 
 /** Declares the approval entity once, at import. */
