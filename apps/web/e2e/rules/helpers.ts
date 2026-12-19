@@ -19,6 +19,8 @@ export async function pickDate(page: Page, trigger: Locator, iso: string) {
     await page.getByRole('button', { name: behind ? 'Next month' : 'Previous month' }).click();
   }
   await page.locator(`button[data-date="${iso}"]`).click();
+  // The open picker is modal: the screen behind it cannot be found by role until it has closed.
+  await expect(grid).toHaveCount(0);
 }
 
 /** An .xlsx with a header row and the rows given (numbers stay numbers, text stays text). */

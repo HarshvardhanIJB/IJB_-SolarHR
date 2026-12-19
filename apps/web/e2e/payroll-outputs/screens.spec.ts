@@ -77,7 +77,7 @@ const screens: Screen[] = [
       await expect(page.getByTestId('home-payslip')).toContainText(
         'September 2026 payslip is ready',
       );
-      await expect(page.getByTestId('home-payslip')).toContainText('Paid on 30 Sep 2026');
+      await expect(page.getByTestId('home-payslip')).toContainText('Paid on 30 Sept 2026');
       // The amount is never on the home.
       await expect(page.getByTestId('home-payslip')).not.toContainText('₹');
     },
@@ -128,7 +128,7 @@ const screens: Screen[] = [
       await expect(page.getByRole('dialog')).toContainText('Company account to debit');
     },
     // The value date defaults to today's date, which moves with the day.
-    mask: (page) => [page.getByRole('dialog').locator('input[type=date]')],
+    mask: (page) => [page.getByRole('dialog').locator('[data-date-value]')],
   },
   {
     name: 'journal',

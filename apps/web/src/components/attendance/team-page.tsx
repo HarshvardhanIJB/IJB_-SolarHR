@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Chip,
   EmptyState,
   IconButton,
@@ -19,6 +18,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useDeferredValue, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { DaySheet } from './day-sheet';
 import { formatDay, useAccess, useClock, useErrorText, type TeamGrid } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
@@ -168,7 +168,7 @@ export function TeamPage() {
           {t('onlyIssues')}
         </Chip>
       </div>
-      {grid.isError && <Banner tone="negative" title={errorText(grid.error)} />}
+      {grid.isError && <LoadError query={grid} title={errorText(grid.error)} />}
       {data && data.people.length === 0 && (
         <EmptyState illustration="people" title={t('emptyTitle')} description={t('emptyText')} />
       )}

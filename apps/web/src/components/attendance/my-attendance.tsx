@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Calendar,
   EmptyState,
@@ -19,6 +18,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { DaySheet } from './day-sheet';
 import { STATUS_TINT, monthOf, useAccess, useClock, useErrorText } from './hooks';
 import { PunchCard } from './punch-card';
@@ -95,7 +95,7 @@ export function MyAttendance() {
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
           {access.punch && <PunchCard />}
           <div className="flex min-w-0 flex-col gap-5">
-            {data.isError && <Banner tone="negative" title={errorText(data.error)} />}
+            {data.isError && <LoadError query={data} title={errorText(data.error)} />}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {data.isLoading ? (
                 Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)

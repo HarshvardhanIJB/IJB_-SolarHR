@@ -1,7 +1,8 @@
 'use client';
 
 import { Banner, Card, EmptyState, Field, Page, PageHeader, Select, Skeleton } from '@solarhr/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { useOrgToday } from '../org-today';
@@ -25,10 +26,10 @@ export function AssistPage({ caseId }: { caseId: string }) {
       </Page>
     );
   }
-  if (query.isError || !query.data) {
-    return ['FORBIDDEN', 'NOT_FOUND'].includes(query.error?.data?.code ?? '') ? (
-      <NoAccess />
-    ) : (
+  if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? ''))
+    return <NoAccess />;
+  if (query.isLoadingError || !query.data) {
+    return (
       <Page>
         <Card>
           <EmptyState illustration="inbox" title={t('loadFailed')} description="" />
@@ -36,10 +37,12 @@ export function AssistPage({ caseId }: { caseId: string }) {
       </Page>
     );
   }
-  return <Assist view={query.data} caseId={caseId} />;
+  // A refresh that failed keeps the case on screen, with the error above it.
+  const failed = query.isError ? <LoadError query={query} title={t('loadFailed')} /> : null;
+  return <Assist view={query.data} caseId={caseId} failed={failed} />;
 }
 
-function Assist({ view, caseId }: { view: DeskCase; caseId: string }) {
+function Assist({ view, caseId, failed }: { view: DeskCase; caseId: string; failed: ReactNode }) {
   const t = useT('assist');
   const ts = useT('steps');
   const today = useOrgToday();
@@ -49,6 +52,7 @@ function Assist({ view, caseId }: { view: DeskCase; caseId: string }) {
   const step = steps.find((s) => s.key === stepKey) ?? steps[0];
   return (
     <Page width="reading">
+      {failed}
       <PageHeader
         back={{ href: ONBOARDING_PATHS.case(caseId), label: t('back') }}
         title={t('title', { name: view.summary.candidateName })}

@@ -5,6 +5,7 @@ import { Download, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { saveLink } from '../payroll-outputs/hooks';
+import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText } from './hooks';
 
 /**
@@ -20,12 +21,19 @@ export function MyStatements() {
     onSuccess: (link) => saveLink(link.url, link.fileName),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (!list.data || list.data.length === 0) return null;
+  // Quiet when there is none; a failed read says so (with the statements on screen when a refresh failed).
+  const failed = list.isError ? (
+    <div className="mb-6">
+      <LoadError query={list} title={errorText(list.error)} />
+    </div>
+  ) : null;
+  if (!list.data || list.data.length === 0) return failed;
   return (
     <section aria-labelledby="my-statements-title" className="mb-6" data-testid="my-statements">
       <h2 id="my-statements-title" className="mb-3 text-title-3">
         {t('title')}
       </h2>
+      {failed}
       <ul className="flex flex-col gap-3">
         {list.data.map((st) => (
           <li key={st.id}>

@@ -130,7 +130,8 @@
     "notice": {
       "no_template": "No message template is set up for this, so the candidate was not told.",
       "no_address": "The candidate has no e-mail or phone on record, so they were not told.",
-      "refused": "The message could not be sent. Tell the candidate yourself."
+      "refused": "The message could not be sent. Tell the candidate yourself.",
+      "refusedWhy": "The message could not be sent: {reason} Tell the candidate yourself."
     }
   },
   "mine": {
@@ -305,6 +306,7 @@
     "sent": "Assessment sent",
     "candidateNotified": "The candidate has been told.",
     "notNotified": "The candidate could not be messaged. Tell them yourself.",
+    "notNotifiedWhy": "The candidate could not be messaged: {reason} Tell them yourself.",
     "recordTitle": "Record the result",
     "recordBody": "A score, your notes and, if you have it, the result file.",
     "scoreLabel": "Score",

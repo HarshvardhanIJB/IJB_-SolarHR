@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { PIPELINE_PATHS, usePipelineErrorText } from './pipeline-hooks';
 import {
   FieldEditor,
@@ -78,32 +79,42 @@ export function ExtractionPanel({
   }, [runId, applicationId]);
 
   if (query.isLoading) return <Skeleton className="h-48" rounded="card" />;
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={query} title={t('loadFailed')}>
         {errorText(query.error)}
-      </Banner>
+      </LoadError>
     );
   }
   const data = query.data!;
   const run = data.run;
 
   const header = (
-    <CardHeader
-      title={t('title')}
-      subtitle={t('subtitle')}
-      action={
-        canManage && data.availability === 'ready' && hasResume ? (
-          <Button
-            loading={request.isPending}
-            disabled={run?.status === 'queued' || run?.status === 'running'}
-            onClick={() => request.mutate({ applicationId })}
-          >
-            {run ? t('again') : t('read')}
-          </Button>
-        ) : undefined
-      }
-    />
+    <>
+      <CardHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        action={
+          canManage && data.availability === 'ready' && hasResume ? (
+            <Button
+              loading={request.isPending}
+              disabled={run?.status === 'queued' || run?.status === 'running'}
+              onClick={() => request.mutate({ applicationId })}
+            >
+              {run ? t('again') : t('read')}
+            </Button>
+          ) : undefined
+        }
+      />
+      {/* A refresh that failed keeps what is on screen, with the error above it. */}
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
+      )}
+    </>
   );
 
   if (data.availability === 'not_configured') {

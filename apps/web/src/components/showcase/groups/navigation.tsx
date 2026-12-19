@@ -66,7 +66,7 @@ export function NavigationGroup() {
           <Button
             variant="primary"
             onClick={() => shell.setPaletteOpen(true)}
-            trailing={<Kbd combo="mod+k" className="opacity-80" />}
+            trailing={<Kbd combo="mod+k" />}
           >
             {t('palette.open')}
           </Button>

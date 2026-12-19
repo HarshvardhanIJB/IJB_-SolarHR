@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   DescriptionList,
   GradePill,
@@ -16,6 +15,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { useHiringErrorText } from '../hiring/hooks';
+import { LoadError } from '../load-error';
 import { useErrorText } from '../org/hooks';
 import { useEscapeClose } from './use-escape';
 
@@ -76,9 +76,9 @@ export function RequisitionDraftSheet({
       >
         {draft.isLoading && <Skeleton className="h-64" rounded="card" />}
         {draft.isError && (
-          <Banner tone="negative" title={t('failed')}>
+          <LoadError query={draft} title={t('failed')}>
             {errorText(draft.error)}
-          </Banner>
+          </LoadError>
         )}
         {d && (
           <div

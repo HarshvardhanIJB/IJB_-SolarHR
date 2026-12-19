@@ -548,5 +548,17 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
       { closedByHr: true, comment: 'Not sent again (invented)' },
     ]);
     expect(view.trail.filter((e) => e.closedByHr)).toHaveLength(1);
+
+    // The person's own lists say the same: HR closed it, they did not take it back.
+    const mine = await as(leaver, (s) => mineView(s));
+    expect(mine.find((r) => r.id === row!.approvalRequestId)).toMatchObject({
+      status: 'withdrawn',
+      closedByHr: true,
+    });
+    const home = await as(leaver, (s) => loadHome(s, { now: NOW }));
+    expect(home.requests.find((r) => r.id === row!.approvalRequestId)).toMatchObject({
+      status: 'withdrawn',
+      closedByHr: true,
+    });
   });
 });

@@ -29,6 +29,7 @@ import {
   useFocusReturn,
   type DayDetail,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 type Step = NonNullable<DayDetail['record']>['explanation'][number];
 
@@ -114,7 +115,7 @@ export function DaySheet({
         }
       >
         {detail.isLoading && <SkeletonText lines={5} />}
-        {detail.isError && <Banner tone="negative" title={errorText(detail.error)} />}
+        {detail.isError && <LoadError query={detail} title={errorText(detail.error)} />}
         {failure && <Banner tone="negative" title={failure} />}
         {closed && (
           <div className="mb-3" data-testid="closed-day">

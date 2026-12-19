@@ -1,7 +1,7 @@
 'use client';
 
 import { TRPCClientError } from '@trpc/client';
-import { dateLocale, formatMoney } from '@solarhr/ui';
+import { formatDate, formatMoney, formatMonth } from '@solarhr/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
@@ -99,16 +99,11 @@ export function useMoney() {
   );
 }
 
-/** "Aug 2026" for a calendar date's month, never shifted by a zone. */
+/** "Aug 2026" for a calendar date's month, never shifted by a zone ("Sept" for September). */
 export function useMonthLabel() {
   const locale = useLocale();
   return useCallback(
-    (date: string, long = false): string =>
-      new Intl.DateTimeFormat(locale, {
-        month: long ? 'long' : 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }).format(new Date(`${date}T00:00:00Z`)),
+    (date: string, long = false): string => formatMonth(date, locale, long),
     [locale],
   );
 }
@@ -119,12 +114,7 @@ export function usePeriodLabel() {
   return useCallback(
     (from: string, to: string): string => {
       const part = (date: string, withYear: boolean) =>
-        new Intl.DateTimeFormat(dateLocale(locale), {
-          day: 'numeric',
-          month: 'short',
-          ...(withYear ? { year: 'numeric' } : {}),
-          timeZone: 'UTC',
-        }).format(new Date(`${date}T00:00:00Z`));
+        formatDate(date, locale, withYear ? 'medium' : 'short');
       return `${part(from, from.slice(0, 4) !== to.slice(0, 4))} – ${part(to, true)}`;
     },
     [locale],
@@ -133,16 +123,7 @@ export function usePeriodLabel() {
 
 export function useDayLabel() {
   const locale = useLocale();
-  return useCallback(
-    (date: string): string =>
-      new Intl.DateTimeFormat(dateLocale(locale), {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        timeZone: 'UTC',
-      }).format(new Date(`${date}T00:00:00Z`)),
-    [locale],
-  );
+  return useCallback((date: string): string => formatDate(date, locale), [locale]);
 }
 
 /** The name of a run in words: group and month, plus its own name for a supplementary or off-cycle run. */

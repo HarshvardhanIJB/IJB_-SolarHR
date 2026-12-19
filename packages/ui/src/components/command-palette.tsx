@@ -158,12 +158,7 @@ export function CommandPalette({
                                   {it.hint}
                                 </span>
                               )}
-                              {it.shortcut && (
-                                <Kbd
-                                  combo={it.shortcut}
-                                  className="group-data-[selected=true]:opacity-80"
-                                />
-                              )}
+                              {it.shortcut && <Kbd combo={it.shortcut} />}
                               <CornerDownLeft
                                 aria-hidden="true"
                                 className={cn('hidden size-4 group-data-[selected=true]:block')}

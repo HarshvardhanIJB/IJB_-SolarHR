@@ -4,7 +4,7 @@ import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
 
-export { todayISO, useCan, useLookups, type RouterOutputs } from '../org/hooks';
+export { useCan, useLookups, type RouterOutputs } from '../org/hooks';
 
 /**
  * Turns an API error into a translated message. Server messages are translation keys

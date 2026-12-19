@@ -15,8 +15,10 @@ import {
 } from '@solarhr/ui';
 import { Check, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { Dated, DATE_TOKEN } from './dated';
 import { SignBox } from './sign-box';
 import { PolicyList } from './policy-list';
@@ -46,7 +48,9 @@ export function WelcomePage({ side }: { side: 'candidate' | 'staff' }) {
         <Skeleton className="h-56 w-full" rounded="card" />
       </div>
     );
-  if (query.isError || !query.data)
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
+  if (query.isLoadingError || !query.data)
     return (
       <Card>
         <EmptyState illustration="inbox" title={t('noneTitle')} description={t('noneBody')} />
@@ -58,10 +62,20 @@ export function WelcomePage({ side }: { side: 'candidate' | 'staff' }) {
         <EmptyState illustration="inbox" title={t('closedTitle')} description={t('closedBody')} />
       </Card>
     );
-  return <Welcome view={query.data} side={side} />;
+  // A refresh that failed keeps the page on screen, with the error above it.
+  const failed = query.isError ? <LoadError query={query} /> : null;
+  return <Welcome view={query.data} side={side} failed={failed} />;
 }
 
-function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' }) {
+function Welcome({
+  view,
+  side,
+  failed,
+}: {
+  view: Welcome;
+  side: 'candidate' | 'staff';
+  failed: ReactNode;
+}) {
   const t = useT('welcome');
   const tp = useT('plan');
   const errorText = useJoiningError();
@@ -82,6 +96,7 @@ function Welcome({ view, side }: { view: Welcome; side: 'candidate' | 'staff' })
 
   return (
     <div className="flex flex-col gap-6" data-testid="welcome">
+      {failed}
       <header className="flex flex-col gap-2">
         <h1 className="text-title-1 md:text-display">
           {t('hello', { name: view.joiner.name.split(' ')[0] ?? '' })}

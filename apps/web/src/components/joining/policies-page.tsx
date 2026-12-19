@@ -125,9 +125,8 @@ function Tracker() {
           { value: 'all', label: t('filterAll') },
         ]}
       />
-      {query.isLoadingError ? (
-        <LoadError query={query} />
-      ) : !query.isLoading && rows.length === 0 ? (
+      {query.isError && <LoadError query={query} />}
+      {query.isLoadingError ? null : !query.isLoading && rows.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>
@@ -167,6 +166,7 @@ function Library({ canManage }: { canManage: boolean }) {
   const policies = query.data?.policies ?? [];
   return (
     <div className="flex flex-col gap-4" data-testid="library">
+      {query.isError && <LoadError query={query} />}
       {policies.map((p) => (
         <Card key={p.id} padding="md" data-testid="policy-card">
           <CardHeader

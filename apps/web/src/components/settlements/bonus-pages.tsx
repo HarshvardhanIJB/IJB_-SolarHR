@@ -13,6 +13,7 @@ import {
   EmptyState,
   Field,
   Input,
+  MonthPicker,
   Page,
   PageHeader,
   Select,
@@ -41,6 +42,7 @@ import {
 import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 
 const rateOk = (v: string) => /^\d{1,2}(\.\d{1,2})?$/.test(v);
 const nextMonth = (date: string) => {
@@ -127,6 +129,7 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
   const t = useTranslations('settlements.bonus.new');
   const errorText = useErrorText();
   const router = useRouter();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const options = trpc.settlements.bonus.options.useQuery(undefined, { retry: false });
   const year = options.data?.lastYear;
@@ -208,7 +211,12 @@ function NewRunDialog({ onClose }: { onClose: () => void }) {
             />
           </Field>
           <Field label={t('payMonth')} hint={t('payMonthHint')}>
-            <Input type="month" value={payValue} onChange={(e) => setPayMonth(e.target.value)} />
+            <MonthPicker
+              clearable={false}
+              value={payValue || null}
+              onValueChange={(m) => setPayMonth(m ?? '')}
+              today={orgToday}
+            />
           </Field>
           <Checkbox
             checked={exGratia}
@@ -270,10 +278,10 @@ export function BonusRunPage({ runId }: { runId: string }) {
         <Skeleton className="h-96" rounded="card" />
       </Page>
     );
-  if (run.isError || !run.data)
+  if (run.isLoadingError || !run.data)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(run.error)} />
+        <LoadError query={run} title={errorText(run.error)} />
       </Page>
     );
   const r = run.data;
@@ -285,6 +293,12 @@ export function BonusRunPage({ runId }: { runId: string }) {
         back={{ href: '/staff/payroll/bonus', label: t('back') }}
         meta={<Badge tone={BONUS_TONE[r.status]}>{ts(r.status)}</Badge>}
       />
+      {/* A refresh that failed leaves the run on screen with the error above it. */}
+      {run.isError && (
+        <div className="mb-6">
+          <LoadError query={run} title={errorText(run.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         {r.payLate && (
           <div data-testid="bonus-pay-late">
@@ -522,6 +536,7 @@ function ChoicesForm({ run }: { run: BonusRunView }) {
   const t = useTranslations('settlements.bonus.run');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
+  const orgToday = useOrgToday();
   const [rate, setRate] = useState(run.ratePercent);
   const [exGratia, setExGratia] = useState(run.exGratia);
   const [payMonth, setPayMonth] = useState(run.payMonth.slice(0, 7));
@@ -543,7 +558,12 @@ function ChoicesForm({ run }: { run: BonusRunView }) {
         />
       </Field>
       <Field label={t('payWith')}>
-        <Input type="month" value={payMonth} onChange={(e) => setPayMonth(e.target.value)} />
+        <MonthPicker
+          clearable={false}
+          value={payMonth || null}
+          onValueChange={(m) => setPayMonth(m ?? '')}
+          today={orgToday}
+        />
       </Field>
       <div className="flex flex-col gap-2">
         <Checkbox

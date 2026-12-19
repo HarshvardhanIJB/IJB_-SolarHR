@@ -23,13 +23,16 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
+import { failedToLoad } from '../../lib/load-error-kind';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan } from '../org/hooks';
 import { ChangeList } from './change-diff';
 import { CreateDraftDialog } from './create-draft-dialog';
 import { FieldCard } from './field-card';
 import { FormulaTestButton, type VariableDecl } from './formula-test-panel';
-import { useRulesError, todayISO } from './hooks';
+import { useRulesError } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
 import { VersionStatusBadge } from './status';
@@ -40,6 +43,7 @@ import { VersionStatusBadge } from './status';
  * so the approver sees what they are deciding.
  */
 export function VersionPage({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('rules.version');
   const ts = useTranslations('rules.states');
   const errorText = useRulesError();
@@ -50,7 +54,7 @@ export function VersionPage({ id }: { id: string }) {
   const [discarding, setDiscarding] = useState(false);
   const summary = trpc.rules.versions.summary.useQuery({ id }, { retry: false });
   const pack = trpc.rules.packs.get.useQuery(
-    { key: (summary.data?.version.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: todayISO() },
+    { key: (summary.data?.version.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: today },
     { enabled: !!summary.data, retry: false },
   );
   const refresh = () => {
@@ -75,7 +79,14 @@ export function VersionPage({ id }: { id: string }) {
   });
 
   if (summary.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (summary.isError || !summary.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(summary))
+    return (
+      <Page>
+        <LoadError query={summary} />
+      </Page>
+    );
+  if (summary.isLoadingError || !summary.data) {
     return summary.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -115,6 +126,7 @@ export function VersionPage({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={summary.isError ? <LoadError query={summary} /> : undefined}
         header={{
           title: t('title', {
             pack: packDef?.label ?? baseKey,

@@ -10,7 +10,7 @@ import {
   DialogContent,
   EmptyState,
   Field,
-  Input,
+  MonthPicker,
   Page,
   PageHeader,
   Select,
@@ -26,6 +26,7 @@ import { useErrorText, useMoney, useMonthLabel, useSettlementAccess } from './ho
 import { RevealGate } from './reveal';
 import { SettlementsSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 
 const ALL = 'all';
 const previousMonth = (date: string) => {
@@ -68,6 +69,7 @@ export function GratuityPage() {
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={t('asOf')}>
           <DatePicker
+            clearable={false}
             value={date}
             onValueChange={setAsOf}
             {...(today.data ? { today: today.data } : {})}
@@ -212,6 +214,7 @@ function Accruals({
   const errorText = useErrorText();
   const money = useMoney();
   const month = useMonthLabel();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const list = trpc.settlements.gratuity.accruals.useQuery(undefined, { retry: false });
   const [entity, setEntity] = useState('');
@@ -250,7 +253,12 @@ function Accruals({
             />
           </Field>
           <Field label={t('month')}>
-            <Input type="month" value={chosenMonth} onChange={(e) => setMonth(e.target.value)} />
+            <MonthPicker
+              clearable={false}
+              value={chosenMonth || null}
+              onValueChange={(m) => setMonth(m ?? '')}
+              today={today ?? orgToday}
+            />
           </Field>
           <Button
             disabled={!chosenEntity || !/^\d{4}-\d{2}$/.test(chosenMonth)}

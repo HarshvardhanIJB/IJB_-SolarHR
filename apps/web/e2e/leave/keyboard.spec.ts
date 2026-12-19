@@ -65,9 +65,10 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
     'Casual leave',
   );
 
-  // The date is typed into the date field (day, month, year); the last day follows it.
-  await tabTo(page, 'input[type="date"]');
-  await page.keyboard.type('20032030');
+  // The first day is typed, day month year, on the date field; the last day follows it.
+  await tabTo(page, '[role="dialog"] button[aria-haspopup="dialog"]');
+  await page.keyboard.type('20032030', { delay: 50 });
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('leave-total')).toHaveText('Total: 1 day');
 
   await tabTo(page, 'textarea');

@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { UnverifiedRulesBanner } from './unverified-banner';
 import { useErrorText, useMoney, useRunAccess, type PersonRow, type RunDetail } from './hooks';
 
@@ -53,13 +54,23 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
     );
   }, [people.data, query, sort]);
   if (people.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (people.isError) return <Banner tone="negative" title={errorText(people.error)} />;
+  if (people.isLoadingError) return <LoadError query={people} title={errorText(people.error)} />;
+  // A refresh that failed leaves the people on screen with the error above them.
+  const failed = people.isError ? (
+    <LoadError query={people} title={errorText(people.error)} />
+  ) : null;
   if ((people.data ?? []).length === 0)
-    return <EmptyState illustration="people" title={t('empty')} />;
+    return (
+      <div className="flex flex-col gap-4">
+        {failed}
+        <EmptyState illustration="people" title={t('empty')} />
+      </div>
+    );
   const figures = access.results;
   const canLeaveOut = access.prepare && run.status === 'draft';
   return (
     <div className="flex flex-col gap-4">
+      {failed}
       {run.compute.state === 'done' && <UnverifiedRulesBanner runId={run.id} />}
       <div className="flex flex-wrap items-center gap-3">
         <SearchField

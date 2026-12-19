@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText } from '../home/hooks';
+import { LoadError } from '../load-error';
 import { decidesInline, kindKey, moduleKey, screenFor } from './kinds';
 import { FactsBlock } from './facts-block';
 import { RequestStatus } from './status';
@@ -76,11 +77,11 @@ export function RequestDetail({
   });
 
   if (detail.isLoading) return <Skeleton className="h-56" rounded="card" />;
-  if (detail.isError || !detail.data) {
+  if (detail.isLoadingError || !detail.data) {
     return (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={detail} title={t('loadFailed')}>
         {errorText(detail.error)}
-      </Banner>
+      </LoadError>
     );
   }
   const { request, steps, assignments, trail, can, facts, noOtherApprover } = detail.data;
@@ -124,6 +125,12 @@ export function RequestDetail({
 
   return (
     <div className="flex flex-col gap-5" data-testid="request-detail">
+      {/* A refresh that failed keeps the request on screen, with the error above it. */}
+      {detail.isError && (
+        <LoadError query={detail} title={t('loadFailed')}>
+          {errorText(detail.error)}
+        </LoadError>
+      )}
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{tk(`${kindKey(type)}.name` as never)}</Badge>

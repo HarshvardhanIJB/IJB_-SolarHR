@@ -23,6 +23,7 @@ import {
   clock,
   shortDate,
   useInterviewErrorText,
+  useRefusalText,
   type Mode,
   type RouterOutputs,
 } from './interviews-hooks';
@@ -59,6 +60,7 @@ export function ScheduleDialog({
   const tm = useTranslations('interviews.mode');
   const tc = useTranslations('interviews.common');
   const errorText = useInterviewErrorText();
+  const refusalText = useRefusalText();
   const utils = trpc.useUtils();
   const moving = Boolean(interview);
   const today = useOrgToday();
@@ -144,20 +146,29 @@ export function ScheduleDialog({
   );
   const found = conflicts.data?.length ? conflicts.data : warned;
 
-  const done = (result: { done: boolean; conflicts: Conflicts; candidateNotice?: string }) => {
+  const done = (result: {
+    done: boolean;
+    conflicts: Conflicts;
+    candidateNotice?: string;
+    candidateReason?: string | null;
+  }) => {
     if (!result.done) {
       setWarned(result.conflicts);
       return;
     }
     const notice = result.candidateNotice;
+    // A refusal says why, in the message service's own words, when it gave a reason.
+    const why = notice === 'refused' ? refusalText(result.candidateReason) : null;
     toast({
       title: moving ? t('moved') : t('scheduled'),
       description:
         notice === 'sent'
           ? t('candidateNotified')
-          : notice && notice !== 'off'
-            ? t(`notice.${notice as 'no_template'}`)
-            : undefined,
+          : why
+            ? t('notice.refusedWhy', { reason: why })
+            : notice && notice !== 'off'
+              ? t(`notice.${notice as 'no_template'}`)
+              : undefined,
       tone: notice && notice !== 'sent' && notice !== 'off' ? 'warning' : 'positive',
     });
     void utils.interviews.invalidate();

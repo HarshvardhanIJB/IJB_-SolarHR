@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { formatDays, useHomeErrorText, type HomeOutputs } from '../home/hooks';
+import { LoadError } from '../load-error';
 import { DelegationsPanel } from './delegations';
 import { isBulkSafe, kindKey } from './kinds';
 import { RequestDetail } from './request-detail';
@@ -38,6 +39,7 @@ interface Answer<T> {
   data: T | undefined;
   isError: boolean;
   error: unknown;
+  refetch: () => unknown;
 }
 type Mine = HomeOutputs['inbox']['mine'][number];
 type Tab = 'waiting' | 'mine' | 'delegations';
@@ -217,17 +219,23 @@ function WaitingList({
     }
   };
 
-  if (query.isError) {
+  // Replaces the list only when nothing was loaded; a refresh that fails keeps the list, with the error above it.
+  if (query.isError && !query.data) {
     return (
-      <Card>
-        <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-      </Card>
+      <LoadError query={query} title={t('loadFailed')}>
+        {errorText(query.error)}
+      </LoadError>
     );
   }
   if (!query.data) return <ListSkeleton label={t('loading')} />;
 
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
+      )}
       {rows.length > 0 && (
         <div className="flex flex-wrap items-end gap-3">
           <Select
@@ -430,17 +438,22 @@ function MineList({
   const errorText = useHomeErrorText();
   const plain = usePlainTitle();
   const keys = useRowKeys();
-  if (query.isError) {
+  if (query.isError && !query.data) {
     return (
-      <Card>
-        <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-      </Card>
+      <LoadError query={query} title={t('loadFailed')}>
+        {errorText(query.error)}
+      </LoadError>
     );
   }
   if (!query.data) return <ListSkeleton label={t('loading')} />;
   const rows: Mine[] = query.data;
   return (
     <div className="flex flex-col gap-4">
+      {query.isError && (
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
+      )}
       {rows.length === 0 ? (
         <Card>
           <EmptyState
@@ -478,7 +491,7 @@ function MineList({
                       {t('mine.someoneElse')}
                     </span>
                   </span>
-                  <RequestStatus status={row.status} />
+                  <RequestStatus status={row.status} closedByHr={row.closedByHr} />
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-3" />
                 </button>
               </li>

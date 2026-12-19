@@ -160,10 +160,18 @@ export function CandidateRecord({ id }: { id: string }) {
     [],
   );
 
-  if (record.isError) {
+  if (record.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(record.error.data?.code ?? '')) {
     return (
       <Page>
         <NoAccess />
+      </Page>
+    );
+  }
+  // Any other first-load failure says what happened and offers a retry, not "no access".
+  if (record.isLoadingError) {
+    return (
+      <Page>
+        <LoadError query={record} />
       </Page>
     );
   }
@@ -206,6 +214,7 @@ export function CandidateRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={record.isError ? <LoadError query={record} /> : undefined}
         header={{
           title: c.fullName,
           subtitle: c.applications[0] ? c.applications[0].openingTitle : undefined,
