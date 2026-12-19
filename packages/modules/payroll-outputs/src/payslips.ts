@@ -42,7 +42,9 @@ import {
   unsealJson,
   type OutputDeps,
 } from './context';
-import type { GatheredRun } from './gather';
+import { seatsOf, type GatheredRun } from './gather';
+import { unitNames } from './names';
+import { keepAccessForRelease } from './release-access';
 import {
   PAYSLIP_LAYOUT_VERSION,
   assemblePayslip,
@@ -170,6 +172,8 @@ export async function createSlips(
           .orderBy(asc(payrollPayslips.lockedAt))
       : [];
   const [run] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, summary.runId));
+  // Each held run is read once, however many of its people are released here.
+  const heldRuns = new Map<string, HeldRun>();
   let count = 0;
   for (const person of todo) {
     const who = summaries.get(person.personId);
@@ -183,9 +187,15 @@ export async function createSlips(
     let releasedFromRunId: string | null = null;
     let time = person.time;
     let period = { from: summary.periodFrom, to: summary.periodTo };
+    let job: Job = {
+      title: who?.title ?? null,
+      department: who?.department ?? null,
+      grade: who?.grade ?? null,
+      location: who?.location ?? null,
+    };
     let year: { start: string | null; end: string | null } = { start: g.taxYearStart, end: null };
     if (options.release) {
-      const original = await heldRowOf(s, g, person);
+      const original = await heldRowOf(s, g, person, heldRuns);
       if (!original) {
         waiting.push(person.personId);
         continue;
@@ -198,6 +208,8 @@ export async function createSlips(
       releasedFromRunId = original.runId;
       period = { from: original.periodFrom, to: original.periodTo };
       kind = 'supplementary';
+      // The job of the held month, not today's: the slip is that month's.
+      job = original.job ?? job;
     }
     const earlier = selectEarlier(
       earlierRows
@@ -217,10 +229,7 @@ export async function createSlips(
       employee: {
         name: person.name,
         employeeCode: person.employeeCode,
-        title: who?.title ?? null,
-        department: who?.department ?? null,
-        grade: who?.grade ?? null,
-        location: who?.location ?? null,
+        ...job,
         joined: who?.dateOfJoining ?? who?.startDate ?? null,
         pan: idents?.kinds.pan.current?.masked ?? null,
         uan: idents?.kinds.uan.current?.masked ?? null,
@@ -273,8 +282,49 @@ async function unverifiedRules(s: ScopedSession, runId: string): Promise<string[
 
 type StoredTaxYear = { taxYearStart?: string; taxYearEnd?: string } | null | undefined;
 
+type Job = Pick<PayslipData['employee'], 'title' | 'department' | 'grade' | 'location'>;
+
+interface HeldRun {
+  periodTo: string;
+  /** The seat each person held in the held month: its title, department, grade and location then. */
+  jobs: Map<string, Job>;
+  /** The held month's tax year by person, as the held run's own calculation stored it (never a typed date). */
+  taxYears: Map<string, { start: string | null; end: string | null }>;
+}
+
+async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
+  const [run] = await s.tx
+    .select({ periodFrom: payrollRuns.periodFrom, periodTo: payrollRuns.periodTo })
+    .from(payrollRuns)
+    .where(eq(payrollRuns.id, runId));
+  if (!run) throw new NotFoundError();
+  const taxYears: HeldRun['taxYears'] = new Map();
+  for (const p of await runPeopleLocked(s, { runId })) {
+    const sheet = p.taxSheet as StoredTaxYear;
+    taxYears.set(p.personId, {
+      start: sheet?.taxYearStart ?? null,
+      end: sheet?.taxYearEnd ?? null,
+    });
+  }
+  const names = await unitNames(s);
+  const jobs: HeldRun['jobs'] = new Map();
+  for (const [personId, seat] of await seatsOf(s, run))
+    jobs.set(personId, {
+      title: seat.title,
+      department: names.departments.get(seat.departmentId) ?? null,
+      grade: names.grades.get(seat.gradeId) ?? null,
+      location: seat.locationId ? (names.locations.get(seat.locationId) ?? null) : null,
+    });
+  return { periodTo: run.periodTo, jobs, taxYears };
+}
+
 /** The register row made when the held month was locked (the lines of the pay being released). */
-async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerson) {
+async function heldRowOf(
+  s: ScopedSession,
+  g: GatheredRun,
+  person: RegisterPerson,
+  heldRuns: Map<string, HeldRun>,
+) {
   const locked = g.locked.get(person.personId);
   const from = locked?.releasedFrom;
   if (!from) return null;
@@ -293,17 +343,18 @@ async function heldRowOf(s: ScopedSession, g: GatheredRun, person: RegisterPerso
     SEAL.row,
     row.rowEnc,
   );
-  const [fromRun] = await s.tx.select().from(payrollRuns).where(eq(payrollRuns.id, from.runId));
-  // The held month's tax year, as the held run's own calculation stored it (never a typed date).
-  const heldPeople = await runPeopleLocked(s, { runId: from.runId });
-  const held = heldPeople.find((p) => p.personId === person.personId);
-  const heldSheet = held?.taxSheet as StoredTaxYear;
+  let held = heldRuns.get(from.runId);
+  if (!held) {
+    held = await loadHeldRun(s, from.runId);
+    heldRuns.set(from.runId, held);
+  }
   return {
     ...body,
-    taxYear: { start: heldSheet?.taxYearStart ?? null, end: heldSheet?.taxYearEnd ?? null },
+    job: held.jobs.get(person.personId) ?? null,
+    taxYear: held.taxYears.get(person.personId) ?? { start: null, end: null },
     runId: from.runId,
     periodFrom: from.periodFrom,
-    periodTo: fromRun?.periodTo ?? from.periodFrom,
+    periodTo: held.periodTo,
   };
 }
 
@@ -434,12 +485,27 @@ async function renderOne(
     metadata: { runId: row.runId, layout: PAYSLIP_LAYOUT_VERSION },
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
-    await notify(s, {
-      event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
-      recipients: [row.userId],
-      vars: { month: monthLabel(data.period.from) },
-      link: { path: '/staff/me/payslips' },
-    });
+    // Released held pay of someone who has left: their sign-in is open long enough to read it.
+    const opened =
+      row.releasedFromRunId === null
+        ? null
+        : await keepAccessForRelease(s, { personId: row.personId, runId: row.runId });
+    const link = { path: '/staff/me/payslips' };
+    if (opened)
+      await notify(s, {
+        event: EVENTS.heldReady,
+        recipients: [opened.userId],
+        vars: { until: dayLabel(opened.until) },
+        link,
+        emailTo: new Map([[opened.userId, opened.email]]),
+      });
+    else
+      await notify(s, {
+        event: data.afterExit ? EVENTS.adviceReady : EVENTS.slipReady,
+        recipients: [row.userId],
+        vars: { month: monthLabel(data.period.from) },
+        link,
+      });
     await s.tx
       .update(payrollPayslips)
       .set({ notifiedAt: new Date() })
@@ -814,5 +880,3 @@ export async function regeneratePayslip(
     metadata: { runId: row.runId },
   });
 }
-
-void dayLabel;

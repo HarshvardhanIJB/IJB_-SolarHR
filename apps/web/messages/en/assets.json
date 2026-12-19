@@ -182,7 +182,16 @@
     "issuedNoLogin": "Issued. The person has no login yet, so ask for the signature later.",
     "empty": "Add at least one item.",
     "photo": "Photo of its condition (optional)",
-    "photoAtIssue": "At issue"
+    "photoAtIssue": "At issue",
+    "leftTitle": "{name} left on {date}",
+    "leftBody": "Nothing new can be given to them, and nothing is sent to them. Open the exit clearance afterwards to decide what to recover.",
+    "missingTitle": "Record a missing item",
+    "missingSubtitle": "Something they had when they left, found missing since.",
+    "backToClearance": "Exit clearance",
+    "hadSince": "Had it since",
+    "missingReason": "Why it is recorded now",
+    "record": "Record",
+    "recorded": "Recorded. Now open the exit clearance."
   },
   "kits": {
     "title": "Standard kits",
@@ -276,6 +285,7 @@
     "approvedBody": "The final settlement picks up the amounts below.",
     "adjusted": "Changed from {amount}: {reason}",
     "issuedOn": "Issued {date}",
+    "recordMissing": "Record a missing item",
     "returnedTitle": "Sent back to you",
     "returnedBody": "What is held changed after the clearance was sent. Check the lines and send it again."
   },

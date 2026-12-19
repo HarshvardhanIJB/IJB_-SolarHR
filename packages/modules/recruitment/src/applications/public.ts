@@ -1,5 +1,12 @@
 import { and, desc, eq, or, sql } from '@solarhr/db/orm';
-import { departments, jobOpenings, orgs, requisitions, type Database } from '@solarhr/db';
+import {
+  departments,
+  jobOpenings,
+  orgs,
+  requisitions,
+  type Database,
+  type Executor,
+} from '@solarhr/db';
 import { systemActor, withScope } from '@solarhr/core';
 import { orgToday } from '../util';
 
@@ -73,37 +80,49 @@ function liveCondition(orgId: string, today: string) {
 export async function listPublicOpenings(
   db: Database,
   orgId: string,
-  filter: {
-    q?: string | undefined;
-    department?: string | undefined;
-    location?: string | undefined;
-  } = {},
+  filter: PublicFilter = {},
 ): Promise<PublicListing> {
-  return withScope(db, systemActor(orgId), async (s) => {
-    const today = await orgToday(s.tx, orgId);
-    const rows = await s.tx
-      .select({ o: jobOpenings, department: departments.name })
-      .from(jobOpenings)
-      .innerJoin(departments, eq(departments.id, jobOpenings.departmentId))
-      .where(liveCondition(orgId, today))
-      .orderBy(desc(jobOpenings.publishedAt));
-    const all = rows.map((r) => present(r.o, r.department));
-    const q = filter.q?.trim().toLowerCase();
-    const openings = all.filter(
-      (o) =>
-        (!filter.department || o.department === filter.department) &&
-        (!filter.location || o.location === filter.location) &&
-        (!q ||
-          [o.title, o.summary, o.department, o.location].some((text) =>
-            text.toLowerCase().includes(q),
-          )),
-    );
-    return {
-      openings,
-      departments: [...new Set(all.map((o) => o.department))].sort(),
-      locations: [...new Set(all.map((o) => o.location))].sort(),
-    };
-  });
+  return withScope(db, systemActor(orgId), (s) => publicOpeningsOn(s.tx, orgId, filter));
+}
+
+export interface PublicFilter {
+  q?: string | undefined;
+  department?: string | undefined;
+  location?: string | undefined;
+}
+
+/**
+ * The same list on a transaction the caller already has (the company page reads it beside its own
+ * parts). It needs no permission and gives none: only what the career page shows everyone.
+ */
+export async function publicOpeningsOn(
+  tx: Executor,
+  orgId: string,
+  filter: PublicFilter = {},
+): Promise<PublicListing> {
+  const today = await orgToday(tx, orgId);
+  const rows = await tx
+    .select({ o: jobOpenings, department: departments.name })
+    .from(jobOpenings)
+    .innerJoin(departments, eq(departments.id, jobOpenings.departmentId))
+    .where(liveCondition(orgId, today))
+    .orderBy(desc(jobOpenings.publishedAt));
+  const all = rows.map((r) => present(r.o, r.department));
+  const q = filter.q?.trim().toLowerCase();
+  const openings = all.filter(
+    (o) =>
+      (!filter.department || o.department === filter.department) &&
+      (!filter.location || o.location === filter.location) &&
+      (!q ||
+        [o.title, o.summary, o.department, o.location].some((text) =>
+          text.toLowerCase().includes(q),
+        )),
+  );
+  return {
+    openings,
+    departments: [...new Set(all.map((o) => o.department))].sort(),
+    locations: [...new Set(all.map((o) => o.location))].sort(),
+  };
 }
 
 /**

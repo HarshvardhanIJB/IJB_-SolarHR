@@ -549,6 +549,7 @@ export async function runConversion(
   await updateEmploymentDetails(w, employment.id, {
     dateOfJoining: actual,
     employmentType: conversion.employmentType,
+    ...(conversion.contractEndDate ? { contractEndDate: conversion.contractEndDate } : {}),
   });
   const issued = await issueEmployeeCode(w, employment.id);
 

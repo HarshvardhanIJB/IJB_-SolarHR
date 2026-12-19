@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, employments, exitCases, people } from '@solarhr/db';
+import { approvalRequests, employmentDetails, employments, exitCases, people } from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import { updateEmploymentDetails } from '@solarhr/module-people';
 import { clearRuleBookCache } from '@solarhr/module-rules';
 import {
   createSeededTestDatabase,
@@ -16,11 +17,9 @@ import { seedOffboardingForTest } from './testing';
 /*
  * The daily job's proposals (OFF-01): a fixed-term contract end and a retirement are proposed to HR
  * the pack's lead time ahead, once each, and never approved by themselves. The job reads the
- * contract end from the joining conversion (the only place it is stored) and the birth date from
- * the person record. Invented people of the seeded organisation.
- *
- * The conversion rows are written straight into their table: making them through recruitment,
- * offers and onboarding is that chain's own test, and the job reads only the row.
+ * contract end from the employment's details, whoever put it there (a conversion does, for someone who
+ * came through joining), and the birth date from the person record. Invented people of the seeded
+ * organisation.
  */
 
 const gate = await databaseTestGate();
@@ -40,27 +39,15 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
       .from(exitCases)
       .where(eq(exitCases.personId, person(code)));
 
-  /** A converted fixed-term joining of the person's current employment, ending on `end`. */
+  /** HR records the person's contract as fixed-term, ending on `end`. Nobody here came through joining. */
   async function contract(code: string, end: string): Promise<void> {
     const [job] = await t.client.db
       .select({ id: employments.id })
       .from(employments)
       .where(eq(employments.personId, person(code)));
-    const c = await t.client.pool.connect();
-    try {
-      await c.query('begin');
-      await c.query(`set local session_replication_role = replica`);
-      await c.query(`delete from joining_conversions where employment_id = $1`, [job!.id]);
-      await c.query(
-        `insert into joining_conversions
-           (org_id, joining_id, status, actual_joining_date, employment_type, contract_end_date, work_email, employment_id)
-         values ($1, $2, 'converted', '2025-01-01', 'fixed_term', $3, $4, $5)`,
-        [t.orgId, randomUUID(), end, `${code.toLowerCase()}@demo.solarhr.test`, job!.id],
-      );
-      await c.query('commit');
-    } finally {
-      c.release();
-    }
+    await as(hr, (s) =>
+      updateEmploymentDetails(s, job!.id, { employmentType: 'fixed_term', contractEndDate: end }),
+    );
   }
 
   /** Changes one value of the seeded policy version, as an administrator's new value would. */
@@ -148,6 +135,84 @@ describe.skipIf(!gate.available)('exit proposals (database)', { timeout: 120_000
       ['dismissed', addDays(today, 60)],
       ['proposed', addDays(today, 45)],
     ]);
+  });
+
+  it('a contract end goes with a fixed-term contract only, and never before the joining date', async () => {
+    const [job] = await t.client.db
+      .select({ id: employments.id })
+      .from(employments)
+      .where(eq(employments.personId, person('POS-0008')));
+    const save = (values: Record<string, unknown>) =>
+      as(hr, (s) => updateEmploymentDetails(s, job!.id, values));
+    const kept = async () =>
+      (
+        await t.client.db
+          .select({ end: employmentDetails.contractEndDate })
+          .from(employmentDetails)
+          .where(eq(employmentDetails.employmentId, job!.id))
+      )[0]?.end ?? null;
+    const end = addDays(today, 30);
+    await expect(save({ employmentType: 'permanent', contractEndDate: end })).rejects.toMatchObject(
+      { code: 'errors.people.contractEndFixedTerm' },
+    );
+    await expect(
+      save({ employmentType: 'fixed_term', contractEndDate: '1999-01-01' }),
+    ).rejects.toMatchObject({ code: 'errors.people.badRange' });
+    await save({ employmentType: 'fixed_term', contractEndDate: end });
+    expect(await kept()).toBe(end);
+    // Made permanent: the old end goes, and nothing is proposed.
+    await save({ employmentType: 'permanent' });
+    expect(await kept()).toBeNull();
+    expect((await run()).proposed).toBe(0);
+    expect(await casesOf('POS-0008')).toEqual([]);
+  });
+
+  it('migration 0036 copies the contract ends of people converted before it, once, over nothing', async () => {
+    const file = new URL(
+      '../../../db/migrations/0036_leaver_access_contract_end.sql',
+      import.meta.url,
+    );
+    const copy = readFileSync(file, 'utf8').split('--> statement-breakpoint').at(-1)!;
+    expect(copy).toContain('UPDATE "employment_details"');
+    const ends = async (code: string) =>
+      (
+        await t.client.db
+          .select({ end: employmentDetails.contractEndDate })
+          .from(employmentDetails)
+          .innerJoin(employments, eq(employments.id, employmentDetails.employmentId))
+          .where(eq(employments.personId, person(code)))
+      )[0]?.end ?? null;
+    const end = addDays(today, 200);
+    const kept = await ends('POS-0011');
+    expect(kept).not.toBeNull();
+    const c = await t.client.pool.connect();
+    try {
+      await c.query('begin');
+      await c.query(`set local session_replication_role = replica`);
+      // Converted before the column was there: POS-0008 has no end on the details yet.
+      await c.query(
+        `update employment_details set employment_type = 'fixed_term', contract_end_date = null
+          where employment_id = (select id from employments where person_id = $1)`,
+        [person('POS-0008')],
+      );
+      for (const code of ['POS-0008', 'POS-0011'])
+        await c.query(
+          `insert into joining_conversions
+             (org_id, joining_id, status, actual_joining_date, employment_type, contract_end_date,
+              work_email, employment_id)
+           select org_id, gen_random_uuid(), 'converted', start_date, 'fixed_term', $2, $3, id
+             from employments where person_id = $1`,
+          [person(code), end, `${code.toLowerCase()}@demo.solarhr.test`],
+        );
+      await c.query('commit');
+      expect((await c.query(copy)).rowCount).toBe(1);
+      expect((await c.query(copy)).rowCount).toBe(0);
+    } finally {
+      c.release();
+    }
+    expect(await ends('POS-0008')).toBe(end);
+    // An end HR has already recorded stays.
+    expect(await ends('POS-0011')).toBe(kept);
   });
 
   it('proposes a retirement at the pack’s age, at the end of that month, once', async () => {

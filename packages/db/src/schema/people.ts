@@ -323,6 +323,8 @@ export const employmentDetails = pgTable(
     dateOfJoining: date('date_of_joining'),
     employmentType: employmentType('employment_type').notNull().default('permanent'),
     confirmationDate: date('confirmation_date'),
+    /** When a fixed-term contract ends: what the daily job proposes the exit from. */
+    contractEndDate: date('contract_end_date'),
     exitDate: date('exit_date'),
     exitReason: text('exit_reason'),
     ...makers(),
@@ -336,6 +338,10 @@ export const employmentDetails = pgTable(
     check(
       'employment_details_exit_ck',
       sql`${t.exitDate} is null or ${t.dateOfJoining} is null or ${t.exitDate} >= ${t.dateOfJoining}`,
+    ),
+    check(
+      'employment_details_contract_ck',
+      sql`${t.contractEndDate} is null or (${t.employmentType} = 'fixed_term' and (${t.dateOfJoining} is null or ${t.contractEndDate} >= ${t.dateOfJoining}))`,
     ),
     orgIsolation(t.orgId),
   ],

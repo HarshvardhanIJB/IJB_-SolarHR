@@ -210,7 +210,9 @@
       "notDraft": "The clearance has been sent for approval.",
       "markAll": "Mark every line first.",
       "changedSince": "Something changed since this was sent. Reject it so it can be asked again.",
-      "hasLeft": "This person has left, so nothing more can be issued to them.",
+      "hasLeft": "This person has left, so nothing more can be issued to them. Something they already had can be recorded with a date on or before their last day.",
+      "heldSince": "Someone else has held this since that date, so it did come back.",
+      "alreadyRecovered": "The value of this item was already recovered from this person.",
       "clearanceOpen": "This person has an asset clearance in progress. Finish or discard it first.",
       "aboveValue": "The figure is more than the value of the item. Someone who approves recoveries has to enter it.",
       "ownDecision": "You cannot decide on something that concerns you."

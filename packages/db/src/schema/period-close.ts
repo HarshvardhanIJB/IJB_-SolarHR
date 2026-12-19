@@ -259,6 +259,30 @@ export const periodCloseOvertime = pgTable(
   ],
 );
 
+/**
+ * One run of "work out overtime" for a period: who ran it, when, for how many people, and how many of them
+ * had working days without a shift (so nothing could be counted for those days). A period with no run has
+ * not been worked out; a run that found nothing leaves no overtime rows, so this is the only record of it.
+ */
+export const periodCloseOvertimeRuns = pgTable(
+  'period_close_overtime_runs',
+  {
+    id: id(),
+    orgId: orgRef(),
+    periodId: uuid('period_id')
+      .notNull()
+      .references(() => periodClosePeriods.id),
+    ranBy: uuid('ran_by'),
+    ranAt: timestamp('ran_at', { withTimezone: true }).notNull().defaultNow(),
+    peopleCount: integer('people_count').notNull(),
+    noShiftPeople: integer('no_shift_people').notNull().default(0),
+  },
+  (t) => [
+    index('period_close_overtime_runs_period_idx').on(t.orgId, t.periodId, t.ranAt),
+    orgIsolation(t.orgId),
+  ],
+);
+
 /** Loss of pay found after a period closed: dated in the open period it is decided in. */
 export const periodCloseAdjustments = pgTable(
   'period_close_adjustments',

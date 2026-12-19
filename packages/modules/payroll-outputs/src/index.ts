@@ -20,6 +20,7 @@ export {
   type RunSlipRow,
   type SlipLineView,
 } from './payslips';
+export { registerReleaseAccess, type KeepAccess, type KeepAccessInput } from './release-access';
 export {
   OutputsError,
   generateRunOutputs,

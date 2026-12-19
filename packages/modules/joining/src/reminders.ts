@@ -141,7 +141,11 @@ export async function runJoiningReminders(
               joiningEvents.policyReminder,
               [userId],
               { policyTitle: policy.title, dueDate: ack.dueDate! },
-              joining?.status === 'preparing' ? STAFF_LINKS.candidateWelcome : STAFF_LINKS.welcome,
+              joining?.status === 'preparing'
+                ? STAFF_LINKS.candidateWelcome
+                : joining
+                  ? STAFF_LINKS.welcome
+                  : STAFF_LINKS.policies,
             );
             result.policies += 1;
           });

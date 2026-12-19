@@ -48,7 +48,7 @@ import {
  *     lock and the writer exclude each other through the run row's lock.
  *  4. outputs show held pay as released only where the run paid it (a row the CHECK forbids, forced).
  * From the review of 6374923: a hold approved beside a running compute is refused, never a deadlock;
- * a run whose compute is queued cannot be cancelled, and the sweep claims draft runs only.
+ * the sweep claims draft runs only. A run whose compute only waits can be cancelled (worker down).
  * Order: test 4 locks a run that releases Dev's August hold for good, so it is last. Every other test
  * needs that hold open and says so (`needsOpenHold`) if it is not; any test can also run alone (-t).
  * Every overlap is made, not hoped for: a participant is held at a known statement and the next one
@@ -620,12 +620,10 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
     console.info(`[release-races] hold beside compute: ${JSON.stringify(outcomes)}`);
   }, 1_800_000);
 
-  it('review: a run whose compute is queued is not cancelled, and the sweep claims draft runs only', async () => {
+  it('review: a cancelled run is never claimed by the sweep, which computes the draft beside it', async () => {
     await needsOpenHold();
     const a = await supplementary(true);
     await prep((s) => queueCompute(s, { runId: a }, { now: st.clock }));
-    expect(await code(prep((s) => cancelRun(s, { runId: a })))).toBe('errors.payrollRun.computing');
-    expect(await statusOf(a)).toBe('draft');
     // A cancelled run left queued by older code (written directly): the sweep leaves it alone and
     // still computes the draft.
     const b = await supplementary(true);
@@ -647,6 +645,133 @@ describe.skipIf(!gate.available)('payroll release races (database)', { timeout: 
       [b]: 'cancelled:queued',
     });
     await prep((s) => cancelRun(s, { runId: a }));
+  });
+
+  it('a run whose compute waits is cancelled with it; a claim at the same moment excludes it', async () => {
+    const stateOf = async (id: string) =>
+      (
+        await pool().query<{ status: string; compute_state: string }>(
+          `select status, compute_state from payroll_runs where id = $1`,
+          [id],
+        )
+      ).rows[0];
+    // The worker is down: the compute waits, and the run can still be cancelled.
+    const a = await supplementary(true);
+    await prep((s) => queueCompute(s, { runId: a }, { now: st.clock }));
+    const cancelled = deferred();
+    const hold = deferred();
+    const cancelling = participant(async (s) => {
+      await cancelRun(s, { runId: a });
+      cancelled.resolve();
+      await hold.promise;
+    });
+    await Promise.race([cancelled.promise, cancelling.done]);
+    // The worker comes back before that commits: its claim waits for the run's row, then finds
+    // nothing to claim.
+    const sweep = runComputeSweep(t.client.db, { now: st.clock });
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool().query<{ n: number }>(
+              `select count(*)::int as n from pg_stat_activity
+                where $1 = any(pg_blocking_pids(pid)) and wait_event_type = 'Lock'`,
+              [cancelling.pid()],
+            )
+          ).rows[0]!.n,
+        { timeout: 15_000, interval: 25 },
+      )
+      .toBe(1);
+    hold.resolve();
+    expect(await cancelling.done).toBe('ok');
+    expect(await sweep).toEqual({ computed: 0, failed: 0 });
+    expect(await stateOf(a)).toEqual({ status: 'cancelled', compute_state: 'idle' });
+
+    // The other way round: the worker's claim commits first, and the cancel is refused.
+    const b = await supplementary(true);
+    await prep((s) => queueCompute(s, { runId: b }, { now: st.clock }));
+    const claim = await raw();
+    await claim.query(
+      `update payroll_runs set compute_state = 'running'
+        where id = $1 and compute_state = 'queued' and status = 'draft'`,
+      [b],
+    );
+    const late = participant((s) => cancelRun(s, { runId: b }));
+    const state = await blockedOrDone(late);
+    await end(claim, 'commit');
+    expect([state, await late.done]).toEqual(['blocked', 'errors.payrollRun.computing']);
+    expect(await stateOf(b)).toEqual({ status: 'draft', compute_state: 'running' });
+    await pool().query(`update payroll_runs set compute_state = 'idle' where id = $1`, [b]);
+  });
+
+  it('one row releases one held month: a second hold chosen at the same moment is refused and said so', async () => {
+    await needsOpenHold();
+    const run = await supplementary(true);
+    const releases = async () =>
+      (
+        await pool().query<{ releases_row_id: string | null }>(
+          `select releases_row_id from payroll_run_people where run_id = $1 and person_id = $2`,
+          [run, dev()],
+        )
+      ).rows.map((r) => r.releases_row_id);
+    // Dev's September pay held too (written directly: September is locked).
+    const september = async (held: boolean): Promise<string> => {
+      const c = await raw();
+      try {
+        await c.query(`set local session_replication_role = replica`);
+        await c.query(
+          `update payroll_run_people set state = $3, reason = $4 where run_id = $1 and person_id = $2`,
+          [
+            st.runs.sep,
+            dev(),
+            held ? 'held' : 'included',
+            held ? 'Second month held for the test.' : null,
+          ],
+        );
+        const { rows } = held
+          ? await c.query<{ id: string }>(
+              `insert into payroll_holds (org_id, run_id, person_id, reason, status, decided_at)
+               values ($1, $2, $3, 'Second month held for the test.', 'approved', now()) returning id`,
+              [t.orgId, st.runs.sep, dev()],
+            )
+          : await c.query<{ id: string }>(
+              `delete from payroll_holds where run_id = $1 and person_id = $2 returning id`,
+              [st.runs.sep, dev()],
+            );
+        await end(c, 'commit');
+        return rows[0]!.id;
+      } catch (error) {
+        await end(c, 'rollback').catch(() => undefined);
+        throw error;
+      }
+    };
+    const septemberHold = await september(true);
+    try {
+      const chosen = deferred();
+      const hold = deferred();
+      const one = participant(async (s) => {
+        await selectRelease(s, { runId: run, holdId: devHold });
+        chosen.resolve();
+        await hold.promise;
+      });
+      await Promise.race([chosen.promise, one.done]);
+      const two = participant((s) => selectRelease(s, { runId: run, holdId: septemberHold }));
+      const state = await blockedOrDone(two);
+      hold.resolve();
+      expect(await one.done).toBe('ok');
+      expect([state, await two.done]).toEqual(['blocked', 'errors.payrollRun.releaseRowTaken']);
+      // August is still the one chosen; choosing it again changes nothing.
+      expect(await releases()).toEqual([augustRow]);
+      await prep((s) => selectRelease(s, { runId: run, holdId: devHold }));
+      expect(await releases()).toEqual([augustRow]);
+      // Taken off the row first, September can be chosen instead.
+      await prep((s) => unselectRelease(s, { runId: run, personId: dev() }));
+      await prep((s) => selectRelease(s, { runId: run, holdId: septemberHold }));
+      expect(await releases()).not.toEqual([augustRow]);
+    } finally {
+      await prep((s) => cancelRun(s, { runId: run }));
+      await september(false);
+    }
   });
 
   it('1: the lock refuses a hold already released elsewhere, and the compute counts nothing for it', async () => {

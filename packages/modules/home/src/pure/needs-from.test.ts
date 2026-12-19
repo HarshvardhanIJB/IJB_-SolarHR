@@ -79,6 +79,8 @@ describe('rows from other modules’ work', () => {
       '2026-11-06',
     );
     expect(two[0]).toMatchObject({ count: 2, dueOn: '2026-11-20', overdue: false, detail: null });
+    // Acknowledged on the Company page, where the person's policies are listed: not the joiner's welcome page.
+    expect(two[0]!.href).toBe('/staff/company');
   });
 
   it('onboarding: one row with the number of files, urgent when one is overdue, none when there are none', () => {
