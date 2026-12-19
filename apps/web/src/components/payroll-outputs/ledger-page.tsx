@@ -55,6 +55,10 @@ export function LedgerPage() {
     retry: false,
     enabled: access.cost,
   });
+  const releaseAccess = trpc.payrollOutputs.mapping.releaseAccess.useQuery(undefined, {
+    retry: false,
+    enabled: access.mapping,
+  });
   const [editing, setEditing] = useState<Draft | null>(null);
   const current = (list.data ?? []).filter((m) => m.effectiveTo === null);
   const mapped = new Set((list.data ?? []).map((m) => m.key));
@@ -173,18 +177,14 @@ export function LedgerPage() {
         </div>
       )}
       {access.cost && settings.data && (
-        <>
-          <NumberSetting
-            name="minGroup"
-            value={settings.data.costMinGroup}
-            canEdit={access.mapping}
-          />
-          <NumberSetting
-            name="releaseAccess"
-            value={settings.data.releaseAccessDays}
-            canEdit={access.mapping}
-          />
-        </>
+        <NumberSetting
+          name="minGroup"
+          value={settings.data.costMinGroup}
+          canEdit={access.mapping}
+        />
+      )}
+      {access.mapping && releaseAccess.data && (
+        <NumberSetting name="releaseAccess" value={releaseAccess.data.days} canEdit />
       )}
       {editing && (
         <MappingDialog
@@ -221,7 +221,7 @@ function NumberSetting({
   const save = trpc.payrollOutputs.cost.saveSettings.useMutation({
     onSuccess: () => {
       toast({ title: t(`${name}.saved`), tone: 'positive' });
-      void utils.payrollOutputs.cost.invalidate();
+      void utils.payrollOutputs.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });

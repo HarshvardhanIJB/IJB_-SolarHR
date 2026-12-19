@@ -1,5 +1,6 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
 import {
+  employments,
   payrollAdjustments,
   payrollHolds,
   payrollRunPeople,
@@ -14,7 +15,7 @@ import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
 import { afterExitBasis, currentFingerprint } from './compute';
-import { delegated, namesOf, require_ } from './context';
+import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
   compensationOf,
@@ -171,17 +172,35 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     }
   }
 
-  // Held pay released to someone with no open sign-in: it is opened again for them when the run is
-  // paid, and they are told at their own address. With no sign-in at all, or no personal email on
-  // record, the payslip reaches no one by itself.
+  // Held pay released to someone who has left and whose sign-in is closed: it is opened again for
+  // them when the run is paid, and they are told at their own address. With no sign-in at all, or no
+  // personal email on record, the payslip reaches no one by itself. Someone who still works here is
+  // not meant: their payslips go the usual way.
   const released = rows.filter(paysRelease).map((r) => r.personId);
-  const reach = released.length
+  const asOf = released.length ? await today(s) : null;
+  const reach = asOf
     ? await s.tx
         .select({ personId: people.id, status: users.status, email: personDetails.personalEmail })
         .from(people)
         .leftJoin(users, eq(users.id, people.userId))
         .leftJoin(personDetails, eq(personDetails.personId, people.id))
-        .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, released)))
+        .where(
+          and(
+            eq(people.orgId, s.actor.orgId),
+            inArray(people.id, released),
+            notExists(
+              s.tx
+                .select({ id: employments.id })
+                .from(employments)
+                .where(
+                  and(
+                    eq(employments.personId, people.id),
+                    or(isNull(employments.endDate), gte(employments.endDate, asOf)),
+                  ),
+                ),
+            ),
+          ),
+        )
     : [];
   out({
     key: 'release_reaches_no_one',

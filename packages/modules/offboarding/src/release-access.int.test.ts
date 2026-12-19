@@ -200,6 +200,21 @@ describe.skipIf(!gate.available)(
         .insert(personDetails)
         .values({ orgId: t.orgId, personId: dev(), personalEmail: OWN_EMAIL });
       expect(await warned()).toBeUndefined();
+
+      // Someone who still works here is not meant, sign-in and email or not.
+      await db().delete(personDetails).where(eq(personDetails.personId, dev()));
+      const ends = (date: string | null) =>
+        rewrite(`update employments set end_date = $2 where person_id = $1 returning id`, [
+          dev(),
+          date,
+        ]);
+      await ends(null);
+      expect(await warned()).toBeUndefined();
+      await ends('2026-08-31');
+      expect(await warned()).toBeDefined();
+      await db()
+        .insert(personDetails)
+        .values({ orgId: t.orgId, personId: dev(), personalEmail: OWN_EMAIL });
     });
 
     it('opens for 14 days from the day the payslip is ready, as a former employee only, and says so by email with no figure', async () => {

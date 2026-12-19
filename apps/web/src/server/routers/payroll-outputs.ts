@@ -196,6 +196,10 @@ const journal = router({
 });
 
 const mapping = router({
+  /** Days a leaver can sign in to read released held pay's slip: who may change it reads it. */
+  releaseAccess: mappingManage.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ days: (await getOutputSettings(s)).releaseAccessDays })),
+  ),
   list: journalRead.query(({ ctx }) => ctx.scope((s) => listMappings(s))),
   needs: mappingManage
     .input(z.object({ runId: id }))
