@@ -274,6 +274,13 @@
       "when": 1797697708582,
       "tag": "0038_pay_revisions_loans",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797700734941,
+      "tag": "0039_travel",
+      "breakpoints": true
     }
   ]
 }
