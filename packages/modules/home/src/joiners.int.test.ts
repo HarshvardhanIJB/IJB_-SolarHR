@@ -34,7 +34,7 @@ describe.skipIf(!gate.available)('new joiners on the Company page (database)', (
   let employee: Actor;
 
   const joinersFor = (actor: Actor) =>
-    withScope(t.client.db, actor, (s) => loadOrganisation(s, { db: t.client.db, now: NOW })).then(
+    withScope(t.client.db, actor, (s) => loadOrganisation(s, { now: NOW })).then(
       (data) => data.joiners,
     );
   const setEmployment = (personId: string, sql: string, values: unknown[]) =>
