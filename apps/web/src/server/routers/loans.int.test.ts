@@ -35,6 +35,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'loans.list': (c) => c.loans.list(),
   'loans.mine': (c) => c.loans.mine(),
   'loans.get': (c) => c.loans.get({ loanId: ID }),
+  'loans.locate': (c) => c.loans.locate({ changeId: ID }),
   'loans.request': (c) => c.loans.request({ loan: LOAN }),
   'loans.raise': (c) => c.loans.raise({ loan: { ...LOAN, personId: ID } }),
   'loans.people': (c) => c.loans.people(),
@@ -48,7 +49,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
 };
 
 // Everyone who works may ask for a loan and read their own.
-const own = ['loans.list', 'loans.mine', 'loans.get', 'loans.request'];
+const own = ['loans.list', 'loans.mine', 'loans.get', 'loans.locate', 'loans.request'];
 const raise = ['loans.raise', 'loans.people'];
 
 /** Who may call what: the others are FORBIDDEN. An id that is not a record is "not found", never "forbidden". */

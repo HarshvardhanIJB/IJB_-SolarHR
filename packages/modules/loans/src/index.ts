@@ -17,6 +17,7 @@ export {
   disburseLoan,
   getLoan,
   listLoans,
+  loanOfChange,
   loanInput,
   outstandingLoanBalance,
   raisablePeople,

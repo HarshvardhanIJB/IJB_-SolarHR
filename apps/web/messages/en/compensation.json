@@ -869,7 +869,7 @@
       "rejected": "Rejected",
       "withdrawn": "Withdrawn"
     },
-    "rise": "{percent} %",
+    "rise": "{percent}%",
     "propose": "Propose an increment",
     "proposeTitle": "Propose an increment",
     "proposeBody": "The new pay is worked out from the pay in force on the cycle date. You never see the amounts.",

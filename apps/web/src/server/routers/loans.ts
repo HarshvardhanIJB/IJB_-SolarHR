@@ -8,6 +8,7 @@ import {
   getLoan,
   listLoans,
   loanInput,
+  loanOfChange,
   loanPermissions as p,
   raisablePeople,
   requestChange,
@@ -45,6 +46,10 @@ export const loansRouter = router({
   get: permissionProcedure(p['loans.loan.read'])
     .input(z.object({ loanId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getLoan(s, input.loanId))),
+  /** Where the inbox lands for a change to a loan: the loan it belongs to. */
+  locate: permissionProcedure(p['loans.loan.read'])
+    .input(z.object({ changeId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => loanOfChange(s, input.changeId))),
   request: permissionProcedure(p['loans.loan.request'])
     .input(z.object({ loan: loanInput.omit({ personId: true }) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => requestLoan(s, input.loan))),

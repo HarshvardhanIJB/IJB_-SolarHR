@@ -129,7 +129,7 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/travel/${id}`,
   },
-  // A loan is decided in the inbox or on its Record; a change to a loan on the list of loans.
+  // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',
     module: 'payroll',
@@ -138,7 +138,7 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   'loans.change': {
     key: 'loans_change',
     module: 'payroll',
-    screen: to('/staff/loans'),
+    screen: (id) => `/staff/loans/changes/${id}`,
   },
   // A change to a goal after its lock date: decided on its own screen, where the before and after are.
   'performance.goal_change': {
