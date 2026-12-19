@@ -193,6 +193,16 @@ export async function createCloseData(logins: CloseLogins): Promise<CloseIds> {
     });
     await pool.query(`update people set user_id = $1 where id = $2`, [id, manager.personId]);
   }
+  // The deep line's technician has five working days with no shift (the day engine's `no_roster`): days of
+  // that kind exist only without a roster, which the shared demo organisation always has, so they are
+  // written as the engine would have written them. Overtime for that period then has something to say.
+  for (const workDate of ['2031-07-01', '2031-07-02', '2031-07-03', '2031-07-04', '2031-07-05']) {
+    await pool.query(
+      `insert into attendance_daily_records (org_id, person_id, work_date, legal_entity_id, status, day_type, expected_minutes, flags, input_hash)
+       values ($1, $2, $3, $4, 'absent', 'working', 0, '{no_roster}', 'e2e-no-shift')`,
+      [org, chain.employee.personId, workDate, chain.entityId],
+    );
+  }
   const deep = await withScope(db, hr, (s) =>
     periodsFor(s, { legalEntityId: chain.entityId, from: PERIOD.from, to: PERIOD.from }),
   );

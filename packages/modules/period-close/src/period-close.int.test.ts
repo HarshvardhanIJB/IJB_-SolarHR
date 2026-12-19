@@ -200,6 +200,17 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(view.daysToCutOff).toBe(2);
       expect(view.overdue).toBe(false);
     });
+
+    it('says HR confirms someone with nobody above them who can, and names the manager otherwise', async () => {
+      const top = await as(login.director, (s) => myTeam(s, { periodId }));
+      expect(top.confirmer).toEqual({ personId: null, name: null, hr: true });
+      const lead = await as(login.lead, (s) => myTeam(s, { periodId }));
+      expect(lead.confirmer).toEqual({
+        personId: fx.persons.head,
+        name: fx.names.head,
+        hr: false,
+      });
+    });
   });
 
   describe('scope', () => {
