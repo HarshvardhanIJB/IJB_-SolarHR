@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { useErrorText } from '../hooks';
+import { LoadError } from '../../load-error';
 
 export interface PickedOwner {
   personId: string;
@@ -77,9 +78,7 @@ export function OwnerPicker({
             />
             {ready && search.isLoading && <Skeleton className="h-10" />}
             {ready && search.isError && (
-              <p role="alert" className="text-callout text-negative-ink">
-                {errorText(search.error)}
-              </p>
+              <LoadError query={search} title={errorText(search.error)} />
             )}
             {ready && search.isSuccess && found.length === 0 && (
               <p className="text-callout text-text-2">{t('none')}</p>

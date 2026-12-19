@@ -76,7 +76,7 @@ export function FeedbackPage() {
           </div>
         }
         table={
-          mine.isError ? null : mine.isLoading ? (
+          mine.isLoadingError ? null : mine.isLoading ? (
             <div role="status" aria-label={t('loading')} className="flex flex-col gap-3">
               <Skeleton className="h-24" rounded="card" />
               <Skeleton className="h-24" rounded="card" />

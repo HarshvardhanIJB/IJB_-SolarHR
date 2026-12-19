@@ -26,6 +26,7 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { trpc } from '../../../trpc/client';
 import { useErrorText, type GoalView } from '../hooks';
 import { mainCycle, weightUsedIn } from './goal-parts';
+import { LoadError } from '../../load-error';
 import { OwnerPicker, type PickedOwner } from './owner-picker';
 import { useGoalAccess } from './use-goal-access';
 
@@ -278,7 +279,8 @@ export function GoalForm({
 
   const dateProps = {
     ...(today ? { today } : {}),
-    ...(!goal && today ? { min: today } : {}),
+    // Not into the past: an overdue goal may keep its date, or move forward.
+    ...(today ? { min: goal && goal.dueDate < today ? goal.dueDate : today } : {}),
   };
 
   return (
@@ -401,11 +403,19 @@ export function GoalForm({
         </Field>
         <Field label={t('dueDate')} required error={errors.dueDate}>
           <div data-testid="goal-due-input">
-            <DatePicker value={dueDate} onValueChange={setDueDate} {...dateProps} />
+            <DatePicker
+              value={dueDate}
+              onValueChange={setDueDate}
+              clearable={false}
+              {...dateProps}
+            />
           </div>
         </Field>
       </div>
 
+      {!goal && level !== 'company' && aboveList.isError && (
+        <LoadError query={aboveList} title={errorText(aboveList.error)} />
+      )}
       {!goal && level !== 'company' && (
         <Field
           label={t('alignsTo')}
@@ -430,8 +440,10 @@ export function GoalForm({
         <Field
           label={t('department')}
           required
-          hint={departments.isError ? undefined : t('departmentHint')}
-          error={errors.department ?? (departments.isError ? t('departmentsDenied') : undefined)}
+          hint={departments.isLoadingError ? undefined : t('departmentHint')}
+          error={
+            errors.department ?? (departments.isLoadingError ? t('departmentsDenied') : undefined)
+          }
         >
           <div data-testid="goal-department-input">
             <Combobox
@@ -441,7 +453,7 @@ export function GoalForm({
               placeholder={t('departmentPlaceholder')}
               searchPlaceholder={t('departmentSearch')}
               emptyText={t('departmentEmpty')}
-              disabled={departments.isError}
+              disabled={departments.isLoadingError}
             />
           </div>
         </Field>

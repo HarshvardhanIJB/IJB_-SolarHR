@@ -23,6 +23,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../../trpc/client';
+import { loadErrorKind } from '../../../lib/load-error-kind';
 import { LoadError } from '../../load-error';
 import { useErrorText } from '../hooks';
 import { ChangeTable } from './change-table';
@@ -92,7 +93,7 @@ export function GoalChangePage({ changeId }: { changeId: string }) {
   });
 
   if (change.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (change.isError || !change.data) {
+  if (!change.data) {
     return (
       <div className="p-6">
         <LoadError query={change} title={errorText(change.error)} />
@@ -114,6 +115,11 @@ export function GoalChangePage({ changeId }: { changeId: string }) {
           meta={<ChangeStatusBadge status={c.status} />}
         />
         <div className="flex flex-col gap-6">
+          {change.isError && <LoadError query={change} title={errorText(change.error)} />}
+          {goal.isError && <LoadError query={goal} title={errorText(goal.error)} />}
+          {approval.isError && loadErrorKind(approval.error) === 'failed' && (
+            <LoadError query={approval} title={errorText(approval.error)} />
+          )}
           <Card padding="md">
             <p className="text-callout text-text-2" data-testid="change-requested-by">
               {t(c.added ? 'addedBy' : 'requestedBy', {

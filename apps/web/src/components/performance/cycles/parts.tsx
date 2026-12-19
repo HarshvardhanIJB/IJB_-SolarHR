@@ -17,6 +17,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../../trpc/client';
 import { STATUS_TONE, type Colleague } from './model';
+import { LoadError } from '../../load-error';
+import { useErrorText } from '../hooks';
 
 /** The status of a cycle as a badge (the words are shared with the other review screens). */
 export function CycleStatusBadge({ status }: { status: CycleStatus }) {
@@ -56,6 +58,7 @@ export function DateField({
           value={value || null}
           onValueChange={(day) => onChange(day ?? '')}
           placeholder={t('pickDate')}
+          clearable={false}
           {...(today ? { today } : {})}
           {...(min ? { min } : {})}
           {...(disabled ? { disabled } : {})}
@@ -81,6 +84,7 @@ export function PersonPicker({
   testId: string;
 }) {
   const t = useTranslations('performanceCycles.picker');
+  const errorText = useErrorText();
   const [q, setQ] = useState('');
   const term = q.trim();
   const found = trpc.performance.colleagues.search.useQuery(
@@ -117,6 +121,7 @@ export function PersonPicker({
           data-testid={`${testId}-search`}
         />
       </Field>
+      {found.isError && <LoadError query={found} title={errorText(found.error)} />}
       {term.length >= 2 && found.isSuccess && found.data.length === 0 && (
         <p className="text-callout text-text-2">{t('none')}</p>
       )}

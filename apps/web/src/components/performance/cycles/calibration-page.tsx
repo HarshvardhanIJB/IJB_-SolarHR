@@ -108,13 +108,21 @@ export function CalibrationPage() {
           actions={selector}
           meta={data ? <CycleStatusBadge status={data.cycle.status} /> : undefined}
         />
+        {(cycles.isError || team.isError || view.isError) && (
+          <div className="mb-4 flex flex-col gap-3">
+            {cycles.isError && <LoadError query={cycles} title={errorText(cycles.error)} />}
+            {team.isError && <LoadError query={team} title={errorText(team.error)} />}
+            {view.isError && <LoadError query={view} title={errorText(view.error)} />}
+          </div>
+        )}
         {!access.calibrationRead ? (
           <Banner tone="info" title={t('noRight')} />
         ) : !cycleId ? (
-          <EmptyState illustration="chart" title={t('noCycle')} description={t('noCycleText')} />
-        ) : view.isError ? (
-          <LoadError query={view} title={errorText(view.error)} />
-        ) : data ? (
+          // "No cycle" only after the lists answered: a failed load says so above instead.
+          cycles.isLoadingError || team.isLoadingError ? null : (
+            <EmptyState illustration="chart" title={t('noCycle')} description={t('noCycleText')} />
+          )
+        ) : view.isLoadingError ? null : data ? (
           <Body
             data={data}
             canRecord={access.read}

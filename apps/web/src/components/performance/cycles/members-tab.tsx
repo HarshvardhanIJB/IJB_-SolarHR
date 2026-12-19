@@ -227,13 +227,14 @@ export function MembersTab({
       {editable && access.manage && (
         <Card padding="md" data-testid="drift">
           <h2 className="text-headline">{t('driftTitle')}</h2>
-          {drift.isLoading ? (
-            <Skeleton className="mt-3 h-16" rounded="card" />
-          ) : drift.isError ? (
+          {drift.isError && (
             <div className="mt-3">
               <LoadError query={drift} title={errorText(drift.error)} />
             </div>
-          ) : joiners.length === 0 && leavers.length === 0 ? (
+          )}
+          {drift.isLoading ? (
+            <Skeleton className="mt-3 h-16" rounded="card" />
+          ) : drift.isLoadingError ? null : joiners.length === 0 && leavers.length === 0 ? (
             <p className="mt-1 text-callout text-text-2" data-testid="drift-none">
               {t('driftNone')}
             </p>
@@ -304,11 +305,13 @@ export function MembersTab({
           <h2 id="members-title" className="text-headline">
             {t('title')}
           </h2>
+          {team.isError && <LoadError query={team} title={errorText(team.error)} />}
+          {calibration.isError && (
+            <LoadError query={calibration} title={errorText(calibration.error)} />
+          )}
           {team.isLoading ? (
             <Skeleton className="h-48" rounded="card" />
-          ) : team.isError ? (
-            <LoadError query={team} title={errorText(team.error)} />
-          ) : (
+          ) : team.isLoadingError ? null : (
             <RowsTable<TeamRow>
               rows={team.data?.rows ?? []}
               columns={columns}

@@ -118,6 +118,7 @@ export function NewOneOnOneSheet({
                 aria-label={t('date')}
                 value={heldOn}
                 onValueChange={setDate}
+                clearable={false}
                 {...(serverToday ? { today: serverToday } : {})}
               />
             </div>
