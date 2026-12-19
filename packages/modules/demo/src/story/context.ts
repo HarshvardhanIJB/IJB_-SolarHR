@@ -50,6 +50,17 @@ export class Tally {
   private readonly counts = new Map<string, number>();
   readonly skipped: string[] = [];
 
+  /** Where the chapter's time went, in milliseconds (its slower steps are logged on a line of their own). */
+  readonly spent = new Map<string, number>();
+  async timed<R>(step: string, work: () => Promise<R>): Promise<R> {
+    const from = performance.now();
+    try {
+      return await work();
+    } finally {
+      this.spent.set(step, (this.spent.get(step) ?? 0) + performance.now() - from);
+    }
+  }
+
   add(what: string, n = 1): void {
     this.counts.set(what, (this.counts.get(what) ?? 0) + n);
   }
@@ -79,6 +90,7 @@ export class Tally {
 
 export class StoryContext {
   private readonly actors = new Map<string, Actor>();
+  private readonly actorsById = new Map<string, Actor>();
   private readonly userIds = new Map<string, string>();
   /** Values chapters hand to later chapters within one run (ids found or made). */
   readonly shared = new Map<string, unknown>();
@@ -131,6 +143,7 @@ export class StoryContext {
   /** Forgets cached actors (after a chapter gives a login a new role). */
   forgetActors(): void {
     this.actors.clear();
+    this.actorsById.clear();
   }
 
   as<R>(key: string, work: (s: ScopedSession) => Promise<R>): Promise<R> {
@@ -139,7 +152,11 @@ export class StoryContext {
 
   /** Acts as a login known by its user id (a manager found through the reporting line). */
   async asUser<R>(userId: string, work: (s: ScopedSession) => Promise<R>): Promise<R> {
-    const actor = await loadActor(this.db, { orgId: this.orgId, userId, on: this.today });
+    let actor = this.actorsById.get(userId);
+    if (!actor) {
+      actor = await loadActor(this.db, { orgId: this.orgId, userId, on: this.today });
+      this.actorsById.set(userId, actor);
+    }
     return withScope(this.db, actor, work);
   }
 
@@ -178,47 +195,46 @@ export class StoryContext {
 
   /**
    * Approves every pending step of a record's request in turn, each by the first of `by` that may
-   * act on it (the engine refuses the maker and repeat approvers; the next name is tried).
+   * act on it (the engine refuses the maker and repeat approvers; the next name is tried). Those the
+   * engine assigned to the step are asked first: anyone else is refused, unless a delegation covers
+   * them, and a refusal costs as much time as an approval.
    */
   async approveAll(entityType: string, entityId: string, by: string[], now: Date) {
     for (let round = 0; round < 6; round += 1) {
       const request = await this.requestOf(entityType, entityId);
       if (!request || request.status !== 'pending') return request?.status ?? 'none';
+      const assigned = await this.db
+        .select({ approverId: approvalAssignments.approverId })
+        .from(approvalAssignments)
+        .where(
+          and(
+            eq(approvalAssignments.requestId, request.id),
+            eq(approvalAssignments.status, 'pending'),
+          ),
+        );
+      const named: string[] = [];
+      for (const key of by) if (await this.hasUser(key)) named.push(await this.userId(key));
+      const holds = new Set(assigned.map((a) => a.approverId));
+      const order = [...new Set([...named.filter((id) => holds.has(id)), ...holds, ...named])];
+      const refusals = new Set<string>();
       let decided = false;
-      for (const key of by) {
+      for (const userId of order) {
         try {
-          await this.approve(request.id, key, now);
+          await this.asUser(userId, (s) =>
+            approveRequest(s, request.id, { comment: null }, { now }),
+          );
           decided = true;
           break;
         } catch (error) {
           // Not this person's step (or refused as maker, subject or repeat approver): the next.
           if (!isRefusal(error)) throw error;
+          refusals.add(String((error as { code?: string }).code));
         }
       }
-      if (!decided) {
-        // Nobody named could: the approvers the engine itself assigned to the step act.
-        const assigned = await this.db
-          .select({ approverId: approvalAssignments.approverId })
-          .from(approvalAssignments)
-          .where(
-            and(
-              eq(approvalAssignments.requestId, request.id),
-              eq(approvalAssignments.status, 'pending'),
-            ),
-          );
-        for (const { approverId } of assigned) {
-          try {
-            await this.asUser(approverId, (s) =>
-              approveRequest(s, request.id, { comment: null }, { now }),
-            );
-            decided = true;
-            break;
-          } catch (error) {
-            if (!isRefusal(error)) throw error;
-          }
-        }
-      }
-      if (!decided) throw new Error(`nobody of ${by.join(', ')} could approve ${entityType}`);
+      if (!decided)
+        throw new Error(
+          `nobody of ${by.join(', ')} could approve ${entityType} (${[...refusals].join(', ')})`,
+        );
     }
     return (await this.requestOf(entityType, entityId))?.status ?? 'none';
   }

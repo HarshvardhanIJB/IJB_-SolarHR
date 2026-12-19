@@ -29,6 +29,23 @@ export interface Allowed {
 /** The sweep's later date: the site six weeks after its last release. */
 const STALE = process.env['E2E_STORY_AT_REAL_TIME'] === 'true';
 
+/** The projects company's regular runs of the months so many before the month the story ran in. */
+function projectsRunOf(...monthsBack: number[]): RegExp {
+  // Six weeks on, the tests' own clock is pinned ahead of the day the story ran.
+  const real = process.env['E2E_PIN_REAL_MS'];
+  const ran = STALE && real ? Number(real) : Date.now();
+  const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' })
+    .format(ran)
+    .split('-')
+    .map(Number) as [number, number];
+  const names = monthsBack.map((back) =>
+    new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+      Date.UTC(year, month - 1 - back, 1),
+    ),
+  );
+  return new RegExp(`Projects Private Limited monthly payroll · (${names.join('|')})$`);
+}
+
 const STAFF = [
   'hradmin',
   'hrexec',
@@ -108,17 +125,17 @@ export const ALLOWED: readonly Allowed[] = [
     screen: '/staff/payroll/runs/[id]',
     text: 'Nobody is held in this run.',
     view: /Adjustments and holds/,
-    record: /Projects Private Limited monthly payroll/,
+    record: projectsRunOf(2, 1),
     sort: 'b',
-    why: 'The projects company’s newest locked month has none: they are in the two months before it and in the current one.',
+    why: 'The story holds someone in the first of its three closed months and in the current one (VARIETY, pay.ts), not in the two between.',
   },
   {
     screen: '/staff/payroll/runs/[id]',
     text: 'None in this run.',
     view: /Adjustments and holds/,
-    record: /Projects Private Limited monthly payroll/,
+    record: projectsRunOf(3, 1),
     sort: 'b',
-    why: 'The projects company’s newest locked month has none: they are in the two months before it and in the current one.',
+    why: 'The story gives an award in the second of its three closed months and in the current one (VARIETY, pay.ts), not in the first or the third.',
   },
   {
     screen: '/staff/people/exits/[id]',
@@ -636,15 +653,6 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------ product faults (own branch)
   {
-    screen: '/staff/attendance/verification',
-    text: 'Nobody reports to you in this period',
-    who: ['hradmin'],
-    sort: 'd',
-    why: 'Product fault: the screen opens on the other company’s period; the HR administrator’s team is in Pune.',
-    fault: true,
-    branch: 'claude/overtime-screen-says-why',
-  },
-  {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',
     who: ['employee', 'interviewer', 'itsupport', 'officeadmin'],
@@ -652,22 +660,6 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Product fault: the Company page reads joiners through the viewer’s own scope (home/src/organisation.ts).',
     fault: true,
     branch: 'claude/company-joiners',
-  },
-  {
-    screen: '/staff/attendance/overtime',
-    text: 'No overtime in this period',
-    sort: 'd',
-    why: 'Product fault: the screen opens on a past period that reading created empty, not on one with people.',
-    fault: true,
-    branch: 'claude/overtime-screen-says-why',
-  },
-  {
-    screen: '/staff/welcome',
-    text: 'Nothing to show yet',
-    sort: 'd',
-    why: 'Product fault: the Company page’s “Acknowledge” on a policy links all staff to the joiner’s welcome page (organisation-page.tsx:208), which is “not found” for anyone not a recent joiner.',
-    fault: true,
-    branch: 'claude/policy-acknowledge',
   },
 ];
 

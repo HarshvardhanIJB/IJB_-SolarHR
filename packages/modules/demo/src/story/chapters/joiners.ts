@@ -636,47 +636,6 @@ function refuse(what: string, why: string): never {
   throw new Refused(what, new Error(why));
 }
 
-const reasonOf = (error: unknown) =>
-  (error as { code?: string }).code ?? (error as { message?: string }).message ?? String(error);
-
-/**
- * Every pending step of a record's approval, each decided by the first of `by` the engine lets decide
- * it (as the context's `approveAll`), keeping each refusal's reason for the report.
- */
-async function approveEach(
-  ctx: StoryContext,
-  entityType: string,
-  entityId: string,
-  by: readonly string[],
-  now: Date,
-): Promise<string> {
-  for (let round = 0; round < 6; round += 1) {
-    const request = await ctx.requestOf(entityType, entityId);
-    if (!request || request.status !== 'pending') return request?.status ?? 'none';
-    const refusals: string[] = [];
-    let decided = false;
-    for (const key of by) {
-      try {
-        await ctx.approve(request.id, key, now);
-        decided = true;
-        break;
-      } catch (error) {
-        refusals.push(`${key}: ${reasonOf(error)}`);
-      }
-    }
-    if (!decided) {
-      // Nobody named could: the approvers the engine assigned to the step act (StoryContext.approveAll).
-      try {
-        await ctx.approveAll(entityType, entityId, [], now);
-        decided = true;
-      } catch {
-        throw new Error(`nobody could approve it (${refusals.join('; ')})`);
-      }
-    }
-  }
-  return (await ctx.requestOf(entityType, entityId))?.status ?? 'none';
-}
-
 // -------------------------------------------------------------------------------------- the clock
 
 /** The day `offset` days from J: a weekend day before J moves back to Friday, after J on to Monday. */
@@ -1206,8 +1165,7 @@ async function openingFor(run: Run): Promise<string> {
   if (view.state === 'draft' || view.state === 'submitted')
     await step('the requisition approval', () =>
       at(run, -69, '15:00', (now) =>
-        approveEach(
-          ctx,
+        ctx.approveAll(
           REQUISITION_ENTITY,
           requisitionId,
           [HR_CHECKER, 'director', 'manager', 'admin'],
@@ -1507,7 +1465,7 @@ async function applied(run: Run, openingId: string) {
     const id = decisionId;
     await step('the hire decision approval', () =>
       at(run, -44, '15:00', (now) =>
-        approveEach(ctx, DECISION_ENTITY, id, [HR_CHECKER, 'director'], now),
+        ctx.approveAll(DECISION_ENTITY, id, [HR_CHECKER, 'director'], now),
       ),
     );
     tally.add('hire decisions approved');
@@ -1557,7 +1515,7 @@ async function offered(run: Run, applicationId: string, candidateUserId: string)
     const versionId = offer.version.id;
     await step('the offer approval', () =>
       at(run, -42, '16:00', (now) =>
-        approveEach(ctx, 'offers.offer_version', versionId, [HR_CHECKER, 'director'], now),
+        ctx.approveAll('offers.offer_version', versionId, [HR_CHECKER, 'director'], now),
       ),
     );
     offer = await offerOf(ctx, applicationId);
@@ -2099,7 +2057,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
     const id = conversionId;
     await step('approving the conversion', () =>
       at(run, 0, '12:00', (now) =>
-        approveEach(ctx, CONVERSION_APPROVAL, id, [HR_CHECKER, 'admin'], now),
+        ctx.approveAll(CONVERSION_APPROVAL, id, [HR_CHECKER, 'admin'], now),
       ),
     );
     joining = await joiningOf(ctx, applicationId);
@@ -2121,7 +2079,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
   for (const row of pay) {
     await step('approving the pay', () =>
       at(run, 0, '15:00', (now) =>
-        approveEach(ctx, PAY_ASSIGNMENT, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
+        ctx.approveAll(PAY_ASSIGNMENT, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
       ),
     );
     tally.add('pay approved');
@@ -2138,13 +2096,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
   for (const row of settings)
     await step('approving the contribution settings', () =>
       at(run, 0, '15:10', (now) =>
-        approveEach(
-          ctx,
-          CONTRIBUTION_SETTING,
-          row.id,
-          ['payroll', 'director', HR, HR_CHECKER],
-          now,
-        ),
+        ctx.approveAll(CONTRIBUTION_SETTING, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
       ),
     );
 

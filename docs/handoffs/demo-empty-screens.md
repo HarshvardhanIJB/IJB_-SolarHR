@@ -16,7 +16,7 @@
   - a day of earned leave given back to Divya;
   - the director's delegation of a coming week to the HR admin.
 - **Other chapters:**
-  - time: the interviewer is out sick on each release day, with a medical certificate; one unexplained absence a month becomes loss of pay; HR works out each period's overtime in both companies, and the reporting manager or a second HR person decides it; past leave for the payroll executive and the director;
+  - time: someone of the engineering team is out on each release day and the working day after it: the interviewer, sick, with a medical certificate, or the next in `OUT_PLANS` when less than two days of that leave would be left (when nobody has the days, nobody is out and the release log says so); one unexplained absence a month becomes loss of pay; HR works out each period's overtime in both companies, and the reporting manager or a second HR person decides it; past leave for the payroll executive and the director;
   - expenses: one claim a month paid within the month, and own claims for the HR admin, HR executive, director and payroll executive;
   - statutory: each closed month's PF return filed and paid (both confirmed) by the 12th, and last month's wage register;
   - hiring: HR on the coming panel, Hema in interview, Irfan referred by Divya, the candidate's onboarding step waiting for HR;
@@ -43,10 +43,10 @@
   - Hema and Irfan;
   - the history leave of the payroll executive and the director (never added to a day already recorded).
 
-**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. The product faults name their fixing branch: `claude/policy-acknowledge` (Acknowledge leads staff to the joiner's welcome page), `claude/overtime-screen-says-why` (overtime and verification open on an empty past period or the other company's) and `claude/company-joiners` (ordinary staff never see joiners on the Company page). Take an entry off when its branch lands.
+**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. One product fault is left, with its fixing branch: `claude/company-joiners` (ordinary staff never see joiners on the Company page). Take the entry off when the branch lands.
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
-- After two working days: "who is out" (a two-day sick leave from the release day; nobody on a weekly off or a holiday).
+- After two working days: "who is out" (two days of leave from the release day; nobody on a weekly off or a holiday).
 - About a week: the coming interview has passed.
 - About two to three weeks: the director's delegation and the leave planned on the Team page.
 - The next month: this month's claim paid, loss of pay, the PF return, the registers and "joiners this month".
@@ -54,6 +54,6 @@
 
 Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
 
-**Run time.** A test holds the story's first run to three minutes. The story draws no payroll PDFs: the worker does, and for the browser tests `src/draw-outputs.ts` does after the release.
+**Run time.** A test holds the story's first run to three minutes; its notice on the Check run names the slowest chapters and steps. The story draws no payroll PDFs: the worker does, and for the browser tests `src/draw-outputs.ts` does after the release.
 
 **Left open.** The bonus run fills itself from April 2027. Joiners and new-joiner celebrations are monthly and go stale six weeks after a release.

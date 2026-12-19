@@ -654,25 +654,6 @@ const EXPECTED_NOT_FOUND: { procedure: string; screens: string[]; who?: string[]
       screens: ['/staff/people'],
       why: 'The list asks for the approval of a row whose request the sign-in may not open.',
     },
-    {
-      procedure: 'joining.me.welcome',
-      screens: [
-        '/staff/people/probation',
-        '/staff/people/moves',
-        '/staff/joining',
-        '/staff/joining/policies',
-        '/staff/joining/settings',
-        '/staff/joining/tasks',
-      ],
-      // Product fault: the joining pages' section menu asks it of every viewer. Comes off when
-      // claude/policy-acknowledge lands.
-      why: 'Product fault (claude/policy-acknowledge): the joining menu asks every viewer for a joiner’s welcome.',
-    },
-    {
-      procedure: 'joining.me.welcome',
-      screens: ['/staff/welcome'],
-      why: 'Product fault (claude/policy-acknowledge): Acknowledge on the Company page leads staff here.',
-    },
     ...[
       'attendance.me.month',
       'attendance.me.status',

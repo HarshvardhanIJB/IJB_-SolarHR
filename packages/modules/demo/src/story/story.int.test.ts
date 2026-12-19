@@ -21,7 +21,9 @@ import {
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
 import { getSettlementFigures } from '@solarhr/module-settlements';
-import { addDays } from './clock';
+import { addDays, eachDay, weekday } from './clock';
+import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
+import { runStory } from './story';
 
 /*
  * The demo story on a fresh database, the way a deployment runs it: `pnpm release` with DEMO_MODE=true
@@ -239,8 +241,13 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       .sort((a, b) => b.seconds - a.seconds)
       .map((c) => `${c.key} ${c.seconds}`)
       .join(', ');
+    const steps = storyLines(first)
+      .filter((l) => l.startsWith('Demo story: steps of '))
+      .map((l) => l.slice('Demo story: steps of '.length));
     // A GitHub notice: readable on the run without its log.
-    console.info(`\n::notice title=Demo story time::${seconds} s (${slowest})`);
+    console.info(
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${steps.join('; ')}`,
+    );
     expect(seconds, slowest).toBeLessThanOrEqual(180);
   });
 
@@ -525,6 +532,52 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         expect(after['attendance_punches']).toBeGreaterThan(before['attendance_punches']!);
         expect(storyLines(later).filter((l) => /FAILED|not run/.test(l))).toEqual([]);
       }
+    },
+  );
+
+  it(
+    'a release every day for a month never uses up the leave of who is out',
+    { timeout: 900_000 },
+    async () => {
+      const HOLIDAYS = ['01-26', '08-15', '10-02', '11-11', '12-25'];
+      const reasons = OUT_PLANS.map((p) => `'${p.reason}'`).join(', ');
+      const saved = process.env['DEMO_STORY_RENDER'];
+      process.env['DEMO_STORY_RENDER'] = 'true';
+      try {
+        for (const today of eachDay(addDays(TODAY, 41), addDays(TODAY, 70))) {
+          const result = await runStory(t.client.db, {
+            orgSlug: getEnv().AUTH_ORG_SLUG,
+            today,
+            only: ['time'],
+            log: () => {},
+          });
+          const [time] = result.chapters;
+          expect(time!.outcome, `${today}: ${time!.line}`).toBe('done');
+          expect(time!.skipped, today).toEqual([]);
+          if ([0, 6].includes(weekday(today)) || HOLIDAYS.includes(today.slice(5))) continue;
+          const [out] = await one<{ n: number }>(
+            `select count(*)::int as n from leave_requests
+              where status = 'approved' and '${today}'::date between from_date and to_date`,
+          );
+          expect(out!.n, `nobody is out on ${today}: ${time!.line}`).toBeGreaterThan(0);
+        }
+      } finally {
+        if (saved === undefined) delete process.env['DEMO_STORY_RENDER'];
+        else process.env['DEMO_STORY_RENDER'] = saved;
+      }
+      // More than one kind of leave was needed, and two days of each are left.
+      const left = await one<{ person: string; code: string; milli: number }>(
+        `select p.full_name as person, lt.code, sum(e.milli_days)::int as milli
+           from leave_ledger_entries e
+           join people p on p.id = e.person_id
+           join leave_types lt on lt.id = e.leave_type_id
+          where (e.person_id, e.leave_type_id) in
+                (select person_id, leave_type_id from leave_requests where reason in (${reasons}))
+          group by 1, 2`,
+      );
+      expect(left.length).toBeGreaterThan(1);
+      for (const row of left)
+        expect(row.milli, `${row.person} ${row.code}`).toBeGreaterThanOrEqual(OUT_RESERVE_MILLI);
     },
   );
 });
