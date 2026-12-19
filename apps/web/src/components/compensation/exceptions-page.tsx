@@ -124,11 +124,16 @@ export function ExceptionsPage() {
           ) : undefined,
         }}
         above={
-          <div className="flex flex-col gap-4">
+          // No wrapper around the nav: a box here changes its spacing while there is no error.
+          <>
             <CompensationSectionNav />
             {/* A refresh that failed leaves the list on screen with the error above it. */}
-            {list.isError && !list.isLoadingError && <LoadError query={list} />}
-          </div>
+            {list.isError && !list.isLoadingError && (
+              <div className="mb-4">
+                <LoadError query={list} />
+              </div>
+            )}
+          </>
         }
         table={
           list.isLoadingError ? (
