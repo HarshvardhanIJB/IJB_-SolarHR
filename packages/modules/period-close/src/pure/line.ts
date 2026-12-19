@@ -1,10 +1,10 @@
 /*
  * The verification line, read from seats. Everyone in a period is confirmed by the nearest filled
- * seat above them whose holder can sign in (a vacant seat, or one whose holder has no login, is
- * passed over to the next seat up). People with nobody above them fall to HR. Each manager's direct
- * reports form a group; a group's own confirmer is the manager's confirmer, so the groups form a
- * tree that ends at the HR group. A manager confirms their group only after the groups below have
- * been confirmed ("in turn").
+ * seat above them whose holder can sign in and may confirm a team (a vacant seat, or one whose
+ * holder has no login or no verify permission, is passed over to the next seat up). People with
+ * nobody above them fall to HR. Each manager's direct reports form a group; a group's own
+ * confirmer is the manager's confirmer, so the groups form a tree that ends at the HR group. A
+ * manager confirms their group only after the groups below have been confirmed ("in turn").
  */
 
 export const HR_GROUP = 'hr';
@@ -14,7 +14,7 @@ export interface LineSeat {
   reportsToPositionId: string | null;
   /** The person in the seat, or null when it is vacant. */
   holderPersonId: string | null;
-  /** The holder has a login to sign in and confirm with. */
+  /** The holder has a login to sign in with and may confirm a team (`period.verify.team`). */
   holderCanSignIn: boolean;
 }
 

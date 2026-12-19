@@ -39,6 +39,11 @@ export interface NotifyInput {
   recipients: readonly string[];
   vars: NotificationVars;
   link?: NotificationLink;
+  /**
+   * Where the email goes, by user id, instead of the sign-in address: for someone who has left and
+   * can no longer read it. The caller answers for the address being the person's own.
+   */
+  emailTo?: ReadonlyMap<string, string>;
 }
 
 export interface NotifyResult {
@@ -139,7 +144,8 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
         });
         continue;
       }
-      const destination = channel === 'email' ? person.email : person.phone;
+      const destination =
+        channel === 'email' ? (input.emailTo?.get(person.id) ?? person.email) : person.phone;
       if (!destination) continue;
       deliveryRows.push({
         orgId,

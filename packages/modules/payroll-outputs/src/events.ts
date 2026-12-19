@@ -26,4 +26,15 @@ export const outputEvents = {
       body: 'Your payment advice for {{month}} is ready to open on your Payslips page.',
     },
   }),
+  // Sent to the person's own email after they left: no figure, no attachment, and always sent.
+  heldReady: defineNotificationEvent({
+    key: EVENTS.heldReady,
+    variables: ['until'],
+    defaultChannels: ['in_app', 'email'],
+    mandatory: true,
+    english: {
+      title: 'A payslip is waiting for you',
+      body: 'Pay that was held has been released. Sign in by {{until}} to read and download its payslip. Your sign-in closes again after that day.',
+    },
+  }),
 };

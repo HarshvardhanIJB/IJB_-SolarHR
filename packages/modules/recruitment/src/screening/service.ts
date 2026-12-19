@@ -52,21 +52,20 @@ export async function listScreeningQuestions(
   s: ScopedSession,
   openingId: string,
 ): Promise<QuestionView[]> {
-  if (
-    !hasPermission(s.actor, p['recruitment.interview.settings']) &&
-    !hasPermission(s.actor, p['recruitment.interview.read'])
-  ) {
+  const settings = hasPermission(s.actor, p['recruitment.interview.settings']);
+  if (!settings && !hasPermission(s.actor, p['recruitment.interview.read'])) {
     throw new NotFoundError();
   }
   await s.get(openingsResource, openingId);
   const rows = await activeQuestions(s.tx, s.actor.orgId, openingId);
+  // Which answers flag an applicant is part of the settings: only who may edit them reads them.
   return rows.map(({ key, text, kind, options, required, knockout }) => ({
     key,
     text,
     kind,
     options,
     required,
-    knockout,
+    knockout: settings ? knockout : null,
   }));
 }
 

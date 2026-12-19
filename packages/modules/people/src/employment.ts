@@ -16,7 +16,7 @@ import { employmentDetailsInput, parseInput } from './validation';
 
 /*
  * Job facts of an employment (PPL-03): employee code, date of joining, employment type,
- * confirmation and exit dates. The code is issued once from the `employee_code` number sequence
+ * confirmation, contract end and exit dates. The code is issued once from the `employee_code` number sequence
  * of the person's legal entity: it is never reused and never renumbered, because a code that
  * exists is returned as it is. The exit date and reason of an employment with an approved exit case
  * belong to the case (WP-54): only offboarding writes them then.
@@ -82,6 +82,16 @@ export async function updateEmploymentDetails(
         : (existing?.confirmationDate ?? null),
     exitDate: data.exitDate !== undefined ? data.exitDate : (existing?.exitDate ?? null),
   };
+  // Only a fixed-term contract has an end: another type given now takes the old one away.
+  const type = data.employmentType ?? existing?.employmentType ?? 'permanent';
+  if (type !== 'fixed_term') {
+    if (data.contractEndDate) throw new ValidationError('errors.people.contractEndFixedTerm');
+    if (existing?.contractEndDate) data.contractEndDate = null;
+  }
+  const contractEnd =
+    data.contractEndDate !== undefined ? data.contractEndDate : (existing?.contractEndDate ?? null);
+  if (contractEnd && merged.dateOfJoining && contractEnd < merged.dateOfJoining)
+    throw new ValidationError('errors.people.badRange');
   if (
     merged.confirmationDate &&
     merged.dateOfJoining &&

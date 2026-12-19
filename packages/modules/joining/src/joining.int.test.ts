@@ -980,11 +980,11 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     ]);
     await as(approver, (s) => approveRequest(s, prepared.approvalRequestId));
     expect(await q(`select 1 from employments where person_id = $1`, [j.personId])).toHaveLength(1);
-    const [type] = await q<{ t: string }>(
-      `select d.employment_type::text t from employment_details d join employments e on e.id = d.employment_id where e.person_id = $1`,
+    const [type] = await q<{ t: string; ends: string }>(
+      `select d.employment_type::text t, d.contract_end_date::text ends from employment_details d join employments e on e.id = d.employment_id where e.person_id = $1`,
       [j.personId],
     );
-    expect(type!.t).toBe('fixed_term');
+    expect(type).toEqual({ t: 'fixed_term', ends: addDays(TODAY, 365) });
     // Contribution settings were left for later: nothing was proposed, and the record says so.
     expect(
       await q(

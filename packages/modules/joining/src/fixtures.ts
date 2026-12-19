@@ -273,8 +273,20 @@ export async function makeJoiner(
       () => undefined,
     );
   }
-  const swept = await runLetterSweep(env.db, { renderer: env.renderer, ...(env.deps ?? {}) });
-  if (swept.failed > 0) throw new Error('An offer letter could not be made');
+  // A letter that fails to draw once waits for the next sweep, as in the product, which gives it up
+  // after three tries: swept until it is ready or given up, five times at most.
+  for (let sweep = 1; ; sweep += 1) {
+    const swept = await runLetterSweep(env.db, { renderer: env.renderer, ...(env.deps ?? {}) });
+    if (swept.failed > 0) throw new Error('An offer letter could not be made');
+    const [version] = await rows<{ letter_state: string }>(
+      env,
+      `select letter_state from offer_versions where offer_id = $1 order by version_no desc limit 1`,
+      [submitted.offerId],
+    );
+    if (version?.letter_state === 'ready') break;
+    if (sweep === 5)
+      throw new Error(`The offer letter is still ${version?.letter_state} after ${sweep} sweeps`);
+  }
   await asActor(env, env.hr, (s) => sendOffer(s, submitted.offerId, env.deps ?? {}));
   await acceptOffer(
     env.db,

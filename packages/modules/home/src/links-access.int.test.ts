@@ -169,7 +169,7 @@ describe.skipIf(!gate.available)(
         // What they would have found behind "My record": the person record answers nothing to them.
         const own = await as(former, (s) => accessTo(s, t.id('person:POS-0007')));
         expect(own.level).toBeNull();
-        const org = await as(former, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+        const org = await as(former, (s) => loadOrganisation(s, { now: NOW }));
         expect(org.people).toEqual({ search: false, open: false });
       });
 
@@ -181,9 +181,9 @@ describe.skipIf(!gate.available)(
         const nav = await as(lakshmi, (s) => navigationFor(s));
         expect(nav.entries).toContain('my-record');
         expect(nav.entries).not.toContain('directory');
-        const org = await as(lakshmi, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+        const org = await as(lakshmi, (s) => loadOrganisation(s, { now: NOW }));
         expect(org.people).toEqual({ search: true, open: false });
-        const hr = await as(base, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+        const hr = await as(base, (s) => loadOrganisation(s, { now: NOW }));
         expect(hr.people).toEqual({ search: true, open: true });
       });
     });

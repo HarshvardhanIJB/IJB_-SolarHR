@@ -190,6 +190,7 @@ export const employmentDetailsInput = z.object({
     .enum(['permanent', 'fixed_term', 'probation', 'intern', 'consultant'])
     .optional(),
   confirmationDate: optionalDate,
+  contractEndDate: optionalDate,
   exitDate: optionalDate,
   exitReason: optionalText(200),
 });

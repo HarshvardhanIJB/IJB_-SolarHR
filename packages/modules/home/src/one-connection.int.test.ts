@@ -1,5 +1,5 @@
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { leaveTypes } from '@solarhr/db';
 import { withScope, type Actor } from '@solarhr/core';
@@ -10,6 +10,7 @@ import {
 } from '@solarhr/core/testing';
 import { registerAttendanceApprovals, requestRegularisation } from '@solarhr/module-attendance';
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
+import { listPublicOpenings } from '@solarhr/module-recruitment';
 import { grantRole, ist, pinClocks, seedHomeForTest } from './testing';
 import {
   delegateCandidates,
@@ -142,11 +143,26 @@ describe.skipIf(!gate.available)('one query at a time on a session’s connectio
     it('navigation', () => clean((s) => navigationFor(s)));
     it('home', () => clean((s) => loadHome(s, { now: NOW })));
     it('team', () => clean((s) => loadTeam(s, { now: NOW })));
-    it('organisation', () => clean((s) => loadOrganisation(s, { db: t.client.db, now: NOW })));
+    it('organisation', () => clean((s) => loadOrganisation(s, { now: NOW })));
     it('inbox', () => clean((s) => inboxView(s, { now: NOW })));
     it('requests I made', () => clean((s) => mineView(s, { now: NOW })));
     it('delegations', () => clean((s) => delegationsView(s, { now: NOW })));
     it('delegate search', () => clean((s) => delegateCandidates(s, 'Kavita')));
+  });
+
+  it('the organisation space takes one connection, its public openings included', async () => {
+    const connect = vi.spyOn(t.client.pool, 'connect');
+    try {
+      const page = await as(employee, (s) => loadOrganisation(s, { now: NOW }));
+      expect(connect).toHaveBeenCalledTimes(1);
+      const open = await listPublicOpenings(t.client.db, t.orgId);
+      expect(open.openings.length).toBeGreaterThan(0);
+      expect(page.vacancies.map((v) => v.slug)).toEqual(
+        open.openings.slice(0, 8).map((o) => o.slug),
+      );
+    } finally {
+      connect.mockRestore();
+    }
   });
 
   it('the sheet of each waiting request', async () => {

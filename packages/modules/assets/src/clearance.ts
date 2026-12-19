@@ -185,13 +185,42 @@ async function syncLines(s: ScopedSession, clearance: ClearanceRow): Promise<voi
   );
 }
 
+/**
+ * The last day of an earlier employment whose things are still held: the latest exit before today on
+ * or before which something still held was handed over. After a rehire the present employment has no
+ * exit, and what is being cleared is that one's. Null when everything held was issued since. A seat
+ * period closed by a move is no exit.
+ */
+async function earlierExitOfHeld(
+  s: ScopedSession,
+  personId: string,
+  today: string,
+): Promise<string | null> {
+  const result = await trustedSession(s).tx.execute<{ exit_date: string | null }>(sql`
+    select max(x.exit_date)::text as exit_date
+      from (select coalesce(ed.exit_date, e.end_date) as exit_date
+              from employments e
+              left join employment_details ed on ed.employment_id = e.id and ed.org_id = e.org_id
+             where e.org_id = ${s.actor.orgId}::uuid and e.person_id = ${personId}::uuid
+               and e.continued_by_employment_id is null) x
+     where x.exit_date < ${today}::date
+       and exists (select 1 from asset_holdings h
+                    where h.org_id = ${s.actor.orgId}::uuid and h.person_id = ${personId}::uuid
+                      and h.outcome = 'held' and h.issued_on <= x.exit_date)`);
+  return result.rows[0]?.exit_date ?? null;
+}
+
 export async function openClearance(
   s: ScopedSession,
   input: { personId: string; clearanceDate?: string | undefined },
 ): Promise<{ id: string }> {
   const { seat, userId } = await requirePreparer(s, input.personId);
   const today = await orgToday(s.tx, s.actor.orgId);
-  const clearanceDate = input.clearanceDate ?? seat.exitDate ?? today;
+  const clearanceDate =
+    input.clearanceDate ??
+    seat.exitDate ??
+    (await earlierExitOfHeld(s, input.personId, today)) ??
+    today;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(clearanceDate))
     throw new ValidationError('errors.assets.invalid');
   const [open] = await s.tx
@@ -675,7 +704,12 @@ export interface ClearanceView {
     returnedReason: string | null;
     lines: ClearanceLineView[];
   } | null;
-  can: { prepare: boolean; approve: boolean };
+  can: {
+    prepare: boolean;
+    approve: boolean;
+    /** Record something they had and nobody recorded: after they left, with no clearance in progress. */
+    recordMissing: boolean;
+  };
 }
 
 /** The per-person exit clearance view of assets. */
@@ -773,6 +807,13 @@ export async function clearanceView(s: ScopedSession, personId: string): Promise
         seat.userId !== s.actor.userId,
       approve:
         hasPermission(s.actor, p['assets.recovery.approve']) && seat.userId !== s.actor.userId,
+      recordMissing:
+        seat.exitDate !== null &&
+        seat.exitDate < today &&
+        (current === null || current.status === 'approved') &&
+        hasPermission(s.actor, p['assets.register.manage']) &&
+        (await coversPerson(s, p['assets.register.manage'], seat)) &&
+        seat.userId !== s.actor.userId,
     },
   };
 }

@@ -22,6 +22,7 @@ import {
   withdrawRequest,
 } from '@solarhr/core';
 import { createSeededTestDatabase, databaseTestGate } from '@solarhr/core/testing';
+import { listDocuments } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { simplePdf } from '@solarhr/module-joining';
 import { continuousServiceStarts, orgChartAsOf, startEmployment } from '@solarhr/module-org';
@@ -459,6 +460,32 @@ describe.skipIf(!gate.available)('movements (database)', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(NotFoundError);
+    // Unsigned, the letter is not yet the person's own document; HR sees it on the person.
+    // Lakshmi as an employee reading her own documents (the self scope of the employee role).
+    const ownReader: Actor = {
+      ...lakshmi,
+      grants: [
+        {
+          permission: 'documents.document.read',
+          scopeType: 'self',
+          scopeRef: null,
+          departmentIds: [],
+          roleKey: 'employee',
+        },
+      ],
+    };
+    const letterTitles = async (actor: Actor) =>
+      (
+        await as(actor, (s) =>
+          listDocuments(s, {
+            ownerEntityType: 'people.person',
+            ownerEntityId: person('POS-0007'),
+            typeKey: 'movement_letter',
+          }),
+        )
+      ).map((d) => d.document.title);
+    expect(await letterTitles(ownReader)).toEqual([]);
+    expect(await letterTitles(hrAdmin)).toEqual(['Promotion letter']);
     await as(lakshmi, (s) =>
       signMovementLetter(
         s,
@@ -467,6 +494,8 @@ describe.skipIf(!gate.available)('movements (database)', () => {
       ),
     );
     expect((await as(lakshmi, (s) => myMovements(s)))[0]!.letter).toBe('acknowledged');
+    // Signed: now in their own documents.
+    expect(await letterTitles(ownReader)).toEqual(['Promotion letter']);
   });
 
   it('keeps moves of other departments out of a department-scoped view', async () => {
