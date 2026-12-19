@@ -35,6 +35,7 @@ import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { clearRuleBookCache } from '@solarhr/module-rules';
 import { listPayrollInputSources, setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import {
   addTeamKyc,
@@ -1472,11 +1473,11 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         amountPaise: rupees(100),
       };
       for (const attempt of [
-        as(asha, (s) => startActuals(s, id)),
-        as(asha, (s) => addActualBill(s, id, bill, { kind: 'other' })),
-        as(asha, (s) => submitActuals(s, id, {}, { now: clock })),
+        () => as(asha, (s) => startActuals(s, id)),
+        () => as(asha, (s) => addActualBill(s, id, bill, { kind: 'other' })),
+        () => as(asha, (s) => submitActuals(s, id, {}, { now: clock })),
       ])
-        expect((await rejection(attempt))?.message).toBe('errors.travel.settlementClosed');
+        expect((await rejection(attempt()))?.message).toBe('errors.travel.settlementClosed');
       const again = as(asha, (s) =>
         markTravelled(s, id, { startOn: '2026-12-14', returnOn: '2026-12-15' }, { now: clock }),
       );
@@ -1542,6 +1543,8 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         } finally {
           connection.release();
         }
+        // The book is kept per organisation until its revision moves; a direct write moves nothing.
+        clearRuleBookCache(t.orgId);
       };
       const confirmIt = () => as(payer, (s) => confirmSettlement(s, id, { now: clock }));
       await policyStartsOn('2030-01-01');
