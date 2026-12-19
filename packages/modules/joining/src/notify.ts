@@ -175,6 +175,8 @@ export const STAFF_LINKS = {
   joiner: (id: string) => `/staff/joining/${id}`,
   myTasks: '/staff/joining/tasks',
   welcome: '/staff/welcome',
+  /** Where an existing employee acknowledges a policy (the Company page lists theirs). */
+  policies: '/staff/company',
   candidateWelcome: '/candidate/welcome',
   probation: '/staff/people/probation',
 };

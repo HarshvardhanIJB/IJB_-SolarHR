@@ -72,6 +72,7 @@ export {
   arrangementsInput,
   completeMyTask,
   getWelcome,
+  welcomeIsOpenFor,
   setArrangements,
   type WelcomeView,
 } from './welcome';

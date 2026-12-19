@@ -230,7 +230,7 @@ export interface OpenSettlementInput {
 export async function openSettlement(
   s: ScopedSession,
   input: OpenSettlementInput,
-  options: { now?: Date } = {},
+  options: { now?: Date; newId?: () => string } = {},
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.open']);
   if (!isBusinessDate(input.lastWorkingDay))
@@ -323,6 +323,7 @@ export async function openSettlement(
   }
 
   const row = await s.create(settlementsResource, {
+    id: await settlementIdWithFreeReference(s, options.newId),
     personId: input.personId,
     employmentId: input.employmentId,
     legalEntityId: facts.legalEntityId,
@@ -367,7 +368,7 @@ export async function openSettlement(
 export async function startSettlement(
   s: ScopedSession,
   input: Omit<OpenSettlementInput, 'employmentId'>,
-  options: { now?: Date } = {},
+  options: { now?: Date; newId?: () => string } = {},
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.open']);
   if (!isBusinessDate(input.lastWorkingDay))
@@ -850,10 +851,45 @@ export async function recordRecovery(
 // Stages
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** A short reference for inboxes (no name, no amount). */
+const REFERENCE_DIGITS = 6;
+const referenceCode = (id: string) => id.slice(0, REFERENCE_DIGITS);
+
+/**
+ * A new settlement's id, drawn again while another settlement of the organisation has the same first
+ * digits: those are what its printed reference shows (`referenceOf`), so no two settlements opened
+ * from here on print the same one, in any month. Two opened at once with the same digits wait for
+ * each other (the advisory lock is per organisation and digits, held to the end of the transaction).
+ */
+async function settlementIdWithFreeReference(
+  s: ScopedSession,
+  newId: () => string = randomUUID,
+): Promise<string> {
+  const t = trustedSession(s);
+  for (let tries = 0; tries < 20; tries += 1) {
+    const id = newId();
+    const code = referenceCode(id);
+    await t.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`settlements.reference:${s.actor.orgId}:${code}`}, 0))`,
+    );
+    const [taken] = await t.tx
+      .select({ id: settlements.id })
+      .from(settlements)
+      .where(
+        and(
+          eq(settlements.orgId, s.actor.orgId),
+          sql`left(${settlements.id}::text, ${REFERENCE_DIGITS}::int) = ${code}`,
+        ),
+      )
+      .limit(1);
+    if (!taken) return id;
+  }
+  throw new ConflictError('errors.settlements.tryAgain');
+}
+
+/** A short reference for inboxes (no name, no amount), one per settlement (see above). */
 export const referenceOf = (row: Pick<SettlementRow, 'id' | 'lastWorkingDay'>): string => {
   const [y, m] = row.lastWorkingDay.split('-').map(Number) as [number, number];
-  return `FNF-${row.id.slice(0, 6).toUpperCase()} (${MONTHS[m - 1]} ${y})`;
+  return `FNF-${referenceCode(row.id).toUpperCase()} (${MONTHS[m - 1]} ${y})`;
 };
 
 /** The settlement's stage approvals still open; with `lock`, held until the transaction ends. */

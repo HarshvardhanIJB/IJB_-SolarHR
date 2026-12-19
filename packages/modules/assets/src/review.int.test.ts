@@ -6,6 +6,7 @@ import {
   assetHandovers,
   assetHoldings,
   assetReports,
+  assets,
   assetWriteOffs,
   employments,
   notifications,
@@ -208,6 +209,97 @@ describe.skipIf(!gate.available)('assets: review findings (database)', () => {
       .where(eq(employments.personId, person('POS-0012')));
     await expect(issue('POS-0012', [{ typeId: type('HELMET') }])).rejects.toMatchObject({
       code: 'errors.assets.hasLeft',
+    });
+  });
+
+  it('records what a person who has left already had, on their account and for a second person to decide', async () => {
+    const who = person('POS-0012');
+    const day = (offset: number) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+        new Date(Date.now() + offset * 86_400_000),
+      );
+    const left = day(-10);
+    const since = day(-60);
+    await t.client.db
+      .update(employments)
+      .set({ endDate: left })
+      .where(eq(employments.personId, who));
+    const maker = await addStaffUser(t, {
+      name: 'Maker Demo-Assets',
+      role: 'hr_admin',
+      scope: 'all',
+      personId: null,
+    });
+    const assetId = await laptop('RV-LATE-1');
+    const reason = 'Found missing at the stock count';
+    const record = (id: string, issuedOn?: string, note: string | null = reason) =>
+      as(maker, (s) =>
+        issueHandover(
+          s,
+          { personId: who, issuedOn, note, items: [{ typeId: type('LAPTOP'), assetId: id }] },
+          deps(),
+        ),
+      );
+    // Nothing new is given: no date, or one after the last day, is refused; so is no reason.
+    await expect(record(assetId)).rejects.toMatchObject({ code: 'errors.assets.hasLeft' });
+    await expect(record(assetId, day(-9))).rejects.toMatchObject({
+      code: 'errors.assets.hasLeft',
+    });
+    for (const none of [null, '  no  '])
+      await expect(record(assetId, since, none)).rejects.toMatchObject({
+        code: 'errors.assets.reasonRequired',
+      });
+    expect(await held('POS-0012')).toHaveLength(0);
+
+    /** The clearance of what is held now, decided by a second person. */
+    const clear = async (outcome: 'returned' | 'not_returned') => {
+      const { id } = await as(maker, (s) => openClearance(s, { personId: who }));
+      const view = await as(maker, (s) => clearanceView(s, who));
+      expect(view.clearance).toMatchObject({ clearanceDate: left });
+      expect(view.can.recordMissing).toBe(false);
+      for (const line of view.clearance!.lines)
+        await as(maker, (s) => setClearanceLine(s, { lineId: line.id, outcome }));
+      const { approvalRequestId } = await as(maker, (s) => submitClearance(s, id));
+      await expect(as(maker, (s) => approveRequest(s, approvalRequestId))).rejects.toThrow();
+      await as(hrAdmin, (s) => approveRequest(s, approvalRequestId));
+    };
+    const recoveries = () => as(hrAdmin, (s) => assetRecoveriesFor(s, { personId: who }));
+
+    // Recorded on the last day itself; they are not asked to sign, and the trail says why.
+    const first = await record(assetId, left);
+    expect(first.acknowledgement).toBe('not_asked');
+    const [trail] = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.entityId, first.id));
+    expect(trail).toMatchObject({
+      action: 'assets.handover.record_after_exit',
+      after: { personId: who, issuedOn: left, lastDay: left, reason },
+    });
+    await clear('returned');
+    expect(await recoveries()).toEqual([]);
+
+    // Marked returned by mistake: recorded again, and this time recovered.
+    expect((await as(maker, (s) => clearanceView(s, who))).can.recordMissing).toBe(true);
+    await record(assetId, since);
+    await clear('not_returned');
+    const due = await recoveries();
+    expect(due).toHaveLength(1);
+    expect(due[0]).toMatchObject({ clearanceDate: left, outcome: 'not_returned' });
+    expect(due[0]!.amountPaise).toBeGreaterThan(0n);
+
+    // Back in stock later: the same thing is never recovered from them twice.
+    await t.client.db.update(assets).set({ status: 'in_stock' }).where(eq(assets.id, assetId));
+    await expect(record(assetId, since)).rejects.toMatchObject({
+      code: 'errors.assets.alreadyRecovered',
+    });
+    // Held by someone else since: it did come back.
+    const passedOn = await laptop('RV-LATE-2');
+    await issue('POS-0011', [{ typeId: type('LAPTOP'), assetId: passedOn }]);
+    const other = (await held('POS-0011')).find((h) => h.assetId === passedOn)!;
+    await as(hrAdmin, (s) => returnHolding(s, { holdingId: other.id, condition: 'good' }));
+    await expect(record(passedOn, since)).rejects.toMatchObject({
+      code: 'errors.assets.heldSince',
     });
   });
 

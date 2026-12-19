@@ -27,6 +27,7 @@ const SIGNATURE = {
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
 const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'joining.me.welcome': (c) => c.joining.me.welcome(),
+  'joining.me.welcomeOpen': (c) => c.joining.me.welcomeOpen(),
   'joining.me.completeTask': (c) => c.joining.me.completeTask({ taskId: ID }),
   'joining.me.policies': (c) => c.joining.me.policies(),
   'joining.me.openPolicy': (c) => c.joining.me.openPolicy({ ackId: ID }),
@@ -148,7 +149,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
 
 const mePaths = Object.keys(calls).filter((p) => p.startsWith('joining.me.'));
 /** Open to any signed-in staff member by design: their own tasks and policies need no permission, and a link says nothing. */
-const openToStaff = ['joining.task.mine', 'joining.links', 'joining.me.policies'];
+const openToStaff = [
+  'joining.task.mine',
+  'joining.links',
+  'joining.me.policies',
+  // A yes/no question the section's tabs ask of everyone: "no" is the answer for a non-joiner.
+  'joining.me.welcomeOpen',
+];
 
 describe.skipIf(!gate.available)('joining router permissions (database)', () => {
   let t: SeededTestDatabase;

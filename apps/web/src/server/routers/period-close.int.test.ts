@@ -50,6 +50,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       reminderDays: [3, 1],
     }),
   'periodClose.overtime.list': (c) => c.periodClose.overtime.list(),
+  'periodClose.overtime.status': (c) => c.periodClose.overtime.status({ periodId: ID }),
   'periodClose.overtime.compute': (c) => c.periodClose.overtime.compute({ periodId: ID }),
   'periodClose.adjustments.list': (c) => c.periodClose.adjustments.list(),
   'periodClose.adjustments.request': (c) =>
@@ -69,6 +70,7 @@ const employeeMay = new Set([
   // The period dates are organisation data the overtime screen needs for its picker.
   'periodClose.periods.recent',
   'periodClose.overtime.list',
+  'periodClose.overtime.status',
   'periodClose.closed.days',
 ]);
 

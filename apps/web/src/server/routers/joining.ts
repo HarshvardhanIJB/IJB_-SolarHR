@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import {
   addPolicyVersion,
@@ -10,6 +11,7 @@ import {
   getJoiningView,
   getProbationRecord,
   getWelcome,
+  welcomeIsOpenFor,
   joiningLinksFor,
   joiningReportLink,
   letterLink,
@@ -62,6 +64,14 @@ import { authedProcedure, router } from '../trpc';
  * task is the right to see and finish it. Nothing here carries a pay amount.
  */
 
+/** Staff logins only: the candidate side asks the welcome page itself. */
+const staffProcedure = authedProcedure.use(({ ctx, next }) => {
+  if (ctx.actor.userType !== 'staff') {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+  }
+  return next();
+});
+
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const reason = z.string().trim().min(5).max(300);
@@ -74,6 +84,8 @@ const signature = z.strictObject({
 
 const me = router({
   welcome: authedProcedure.query(({ ctx }) => ctx.scope((s) => getWelcome(s))),
+  /** Whether the staff-side welcome page has anything for the signed-in person: false is an answer, not an error. */
+  welcomeOpen: staffProcedure.query(({ ctx }) => ctx.scope((s) => welcomeIsOpenFor(s))),
   completeTask: authedProcedure
     .input(z.object({ taskId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => completeMyTask(s, input.taskId))),

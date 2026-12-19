@@ -34,6 +34,17 @@ interface Screen {
 }
 
 /**
+ * The policies card fetches the person's own list after the page: a picture taken before it answers
+ * would hold the placeholder, so the list (or "No policies to show.") is waited for.
+ */
+async function expectPoliciesLoaded(page: Page) {
+  const card = page.getByTestId('company-policies-card');
+  await expect(
+    card.getByTestId('company-policies').or(card.getByText('No policies to show.')),
+  ).toBeVisible();
+}
+
+/**
  * The company page lists openings and joiners that other packages' tests leave behind in the shared
  * database, so their lists are taken out of the picture (their rows are checked in the database tests);
  * the numbers of seats are masked.
@@ -143,6 +154,8 @@ const screens: Screen[] = [
       // cannot tell the button is there, so it is asserted in words.
       await expect(page.getByTestId('company-directory-search')).toBeVisible();
       await expect(page.locator('main a[href="/staff/people"]')).toHaveCount(1);
+      // HR's login has no person record here, so the page has no policies card to wait for.
+      await expect(page.getByTestId('company-policies-card')).toHaveCount(0);
       await hideOthersData(page);
     },
     mask: (page) => [page.locator('[data-volatile="number"] .text-title-1')],
@@ -157,6 +170,7 @@ const screens: Screen[] = [
       // its search field and no link to /staff/people. The picture cannot tell the difference.
       await expect(page.getByTestId('company-directory-search')).toBeVisible();
       await expect(page.locator('main a[href="/staff/people"]')).toHaveCount(0);
+      await expectPoliciesLoaded(page);
       await hideOthersData(page);
     },
   },

@@ -272,6 +272,7 @@ export async function removeTeamFixture(
       );
     }
     for (const table of [
+      'period_close_overtime_runs',
       'period_close_reminders',
       'period_close_confirmations',
       'period_close_signoffs',
