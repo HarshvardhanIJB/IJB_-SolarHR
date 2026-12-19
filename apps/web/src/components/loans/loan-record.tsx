@@ -12,10 +12,10 @@ import {
 } from '@solarhr/ui';
 import { ArrowRightLeft, Banknote } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { ApprovalPanel } from '../org/approval-panel';
 import { dayText, monthText, useMoney } from './hooks';
 import { ChangeSheet, PayoutSheet } from './record-sheets';
 import { ScheduleTable } from './schedule-table';
@@ -30,6 +30,8 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
   const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
   const money = useMoney();
   const loan = trpc.loans.get.useQuery({ loanId }, { retry: false, refetchOnWindowFocus: false });
+  const utils = trpc.useUtils();
+  const reload = () => void utils.loans.invalidate();
   const [paying, setPaying] = useState(false);
   const [changing, setChanging] = useState(false);
 
@@ -44,15 +46,6 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
   const l = loan.data;
   const carried = BigInt(l.carriedPaise);
   const listHref = base === 'me' ? '/staff/me/loans' : '/staff/loans';
-  const approvalLink = (id: string | null) =>
-    id ? (
-      <Link
-        href={`/staff/approvals?request=${id}`}
-        className="text-accent underline-offset-2 hover:underline"
-      >
-        {t('openApproval')}
-      </Link>
-    ) : null;
 
   const details = [
     { label: t('person'), value: l.personName + (l.employeeCode ? ` (${l.employeeCode})` : '') },
@@ -155,9 +148,6 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
           <Card padding="md">
             <h2 className="mb-3 text-headline">{t('details')}</h2>
             <DescriptionList items={details} columns={1} />
-            {l.status === 'requested' && approvalLink(l.approvalRequestId) && (
-              <p className="mt-3 text-callout">{approvalLink(l.approvalRequestId)}</p>
-            )}
           </Card>
         }
       >
@@ -168,6 +158,23 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
                 {t('waitingText')}
               </Banner>
             )}
+            {/* Decided here: the inbox sends the approver to this record. */}
+            {l.status === 'requested' && l.approvalRequestId && (
+              <ApprovalPanel requestId={l.approvalRequestId} onDecided={reload} />
+            )}
+            {l.changes
+              .filter((c) => c.status === 'pending' && c.approvalRequestId)
+              .map((c) => (
+                <div key={c.id} className="flex flex-col gap-2">
+                  <Banner
+                    tone="info"
+                    title={say(`changeKind.${c.kind}`, { months: c.months ?? 0 })}
+                  >
+                    {c.reason}
+                  </Banner>
+                  <ApprovalPanel requestId={c.approvalRequestId!} onDecided={reload} />
+                </div>
+              ))}
             {l.status === 'approved' && (
               <Banner tone="info" title={t('approvedTitle')}>
                 {t('approvedText')}
@@ -240,9 +247,6 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
                     <p className="num text-callout">
                       {t('settled', { amount: money(c.settledPaise) })}
                     </p>
-                  )}
-                  {c.status === 'pending' && approvalLink(c.approvalRequestId) && (
-                    <p className="mt-1 text-callout">{approvalLink(c.approvalRequestId)}</p>
                   )}
                 </Card>
               ))}

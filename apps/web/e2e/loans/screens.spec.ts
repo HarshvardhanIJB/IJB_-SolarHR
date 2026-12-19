@@ -7,6 +7,7 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
+import { DATE_TEXT, expectScreen, type FixedText } from '../shared/screen';
 import { ASHA_STATE, HR_STATE, STORY } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closeLoansDb, readIds } from './support';
@@ -15,8 +16,9 @@ import { closeLoansDb, readIds } from './support';
  * The three loans screens in light and dark, at the project's width (1440 and 360): the list of loans with
  * the ask sheet open and its schedule preview, one loan with its schedule, and the employee's own loans.
  * WCAG 2.2 AA with no violations, no raw translation or code on screen, no horizontal scroll, and the words
- * of each screen asserted. The data is this package's own invented team and its two loans, made by the setup
- * project. No date is asserted (loans work on the real day). Pictures are taken separately, in a slot.
+ * of each screen asserted, and a picture of each. The data is this package's own invented team and its two
+ * loans, made by the setup project. No date is asserted (loans work on the real day): in the pictures dates,
+ * months and the random loan numbers are given a fixed text, and what a side sheet shows is masked.
  * These checks only read.
  */
 
@@ -32,6 +34,13 @@ interface Screen {
 }
 
 const ids = () => readIds();
+
+/** What differs from one day or run to the next. */
+const VARYING: FixedText[] = [
+  ...DATE_TEXT,
+  { pattern: /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Oct|Nov|Dec) \d{4}\b/, to: 'Mar 2026' },
+  { pattern: /LN-[0-9A-F]{8}/, to: 'LN-00000000' },
+];
 
 const screens: Screen[] = [
   {
@@ -122,6 +131,14 @@ for (const theme of ['light', 'dark'] as const) {
             .map((e) => `${e.tagName}.${String(e.className).slice(0, 90)}`),
         );
         expect(overflow, JSON.stringify(wide)).toBeLessThanOrEqual(0);
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
+          fixedText: VARYING,
+          // The ask sheet is not part of the content region, so its months are masked instead.
+          mask: [
+            page.locator('[data-month-value]'),
+            page.locator('[data-testid="preview-row"] td:nth-child(2)'),
+          ],
+        });
       });
     });
   }

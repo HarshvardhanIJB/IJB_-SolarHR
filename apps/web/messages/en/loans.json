@@ -93,7 +93,7 @@
     "instalments": "Instalments",
     "start": "First month",
     "carriedTitle": "Some instalments could not be taken in full",
-    "carriedText": "Salary was too low in some months, so part of an instalment is carried forward and taken in a later run. Open the loan to see which.",
+    "carriedText": "A month’s pay could not give the whole instalment, so part of it is carried forward and taken in a later run. Open the loan to see why.",
     "owedShort": "{amount} owed"
   },
   "page": {
@@ -133,18 +133,17 @@
       "written_off": "Written off"
     },
     "details": "Details",
-    "openApproval": "Open the approval request",
     "recordPayout": "Record payout",
     "requestChange": "Pause, close or write off",
     "tabSchedule": "Schedule",
     "tabRecoveries": "Recoveries",
     "tabChanges": "Changes",
-    "waitingTitle": "Waiting for approval",
-    "waitingText": "The schedule is fixed. Payroll starts taking instalments once the loan has been approved and paid out.",
+    "waitingTitle": "Not paid out yet",
+    "waitingText": "Payroll starts taking instalments once the loan has been approved and paid out.",
     "approvedTitle": "Approved: to be paid out",
     "approvedText": "Payroll starts taking instalments once the payout has been recorded.",
     "carriedTitle": "{amount} carried forward",
-    "carriedText": "Salary in some month was too low to take the whole instalment. The rest is taken in a later run; it is never dropped.",
+    "carriedText": "Part of an instalment could not be taken from a month’s pay; the schedule says why. The rest is taken in a later run and is never dropped.",
     "noRecoveries": "Nothing has been recovered yet.",
     "noChanges": "No pause, early closure or write-off has been asked for.",
     "recoveryKind": {

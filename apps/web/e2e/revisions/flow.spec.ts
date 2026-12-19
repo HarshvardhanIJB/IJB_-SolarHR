@@ -94,7 +94,9 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   await manager.getByLabel('Rise in percent', { exact: true }).last().fill('8');
   await manager.getByTestId('increment-submit').click();
   await expect(manager.getByText('Increment proposed. It waits for HR.').first()).toBeVisible();
-  await expect(manager.getByText('8 %').locator('visible=true').first()).toBeVisible();
+  await expect(
+    manager.getByText('8%', { exact: true }).locator('visible=true').first(),
+  ).toBeVisible();
   await expect(
     manager.getByText('Waiting for approval').locator('visible=true').first(),
   ).toBeVisible();

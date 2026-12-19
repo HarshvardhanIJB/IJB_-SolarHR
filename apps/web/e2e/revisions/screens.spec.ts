@@ -8,6 +8,7 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 import { CYCLE_NAME, EMPLOYEE_STATE } from './env';
 import { closeCompDb, query } from './db';
 
@@ -15,7 +16,7 @@ import { closeCompDb, query } from './db';
  * The three screens of the revisions package in light and dark, at the project's width (1440 and
  * 360 px): the words each shows, WCAG 2.2 AA with no violations and no sideways overflow. The data is
  * what `rev-setup` made: no revision yet, one open cycle with no proposal, a login with no letters.
- * Pictures are taken in a laptop slot, not here.
+ * A picture of each is compared; dates are given a fixed text, and the form's chosen day is masked.
  */
 
 test.afterAll(async () => {
@@ -129,6 +130,10 @@ for (const theme of ['light', 'dark'] as const) {
         () => document.documentElement.scrollWidth - window.innerWidth,
       );
       expect(overflow).toBeLessThanOrEqual(0);
+      await expectScreen(target, `${screen.name}-${theme}.png`, {
+        fixedText: DATE_TEXT,
+        mask: [target.locator('[data-date-value]')],
+      });
       await extra?.context.close();
     });
   }

@@ -73,13 +73,13 @@ export function IncrementsPage() {
         id: 'waiting',
         header: t('cols.waiting'),
         cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.waiting') },
+        meta: { label: t('cols.waiting'), align: 'right' },
       }),
       helper.accessor((r) => r.counts.applied, {
         id: 'approved',
         header: t('cols.approved'),
         cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.approved') },
+        meta: { label: t('cols.approved'), align: 'right' },
       }),
       ...(manage
         ? [
@@ -87,13 +87,13 @@ export function IncrementsPage() {
               id: 'budget',
               header: t('cols.budget'),
               cell: (c) => <span className="num">{rupees(c.getValue())}</span>,
-              meta: { label: t('cols.budget') },
+              meta: { label: t('cols.budget'), align: 'right' },
             }),
             helper.accessor((r) => r.usedPaise ?? '', {
               id: 'used',
               header: t('cols.used'),
               cell: (c) => <span className="num">{rupees(c.getValue())}</span>,
-              meta: { label: t('cols.used') },
+              meta: { label: t('cols.used'), align: 'right' },
             }),
           ]
         : []),

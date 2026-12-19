@@ -498,6 +498,22 @@ async function isBorrower(s: ScopedSession, personId: string): Promise<boolean> 
   return Boolean(own);
 }
 
+/** The loan a change request belongs to, for someone who may see that loan. */
+export async function loanOfChange(
+  s: ScopedSession,
+  changeId: string,
+): Promise<{ loanId: string }> {
+  requirePermission(s, p['loans.loan.read']);
+  const [row] = await s.tx
+    .select({ loanId: loanChanges.loanId, personId: loans.personId })
+    .from(loanChanges)
+    .innerJoin(loans, eq(loans.id, loanChanges.loanId))
+    .where(and(eq(loanChanges.orgId, s.actor.orgId), eq(loanChanges.id, changeId)));
+  if (!row) throw new NotFoundError();
+  await requireSeePerson(s, row.personId, p['loans.loan.read']);
+  return { loanId: row.loanId };
+}
+
 /** Records that an approved loan was paid out. Not by the person who asked, nor the one who approved. */
 export async function disburseLoan(
   s: ScopedSession,

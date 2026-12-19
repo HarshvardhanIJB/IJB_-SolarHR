@@ -10,6 +10,7 @@ import {
   CollectionPage,
   createDataTableColumns,
   DataTable,
+  DescriptionList,
   Field,
   FirstRun,
   GradePill,
@@ -51,6 +52,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
   const utils = trpc.useUtils();
   const q = trpc.compensation.increments.cycle.useQuery({ cycleId }, { retry: false });
   const [proposing, setProposing] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
   const refresh = () => void utils.compensation.increments.invalidate();
   const decide = trpc.compensation.increments.decide.useMutation({
     onSuccess: (r, vars) => {
@@ -95,7 +97,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
       helper.accessor('basisPoints', {
         header: t('itemCols.rise'),
         cell: (c) => <span className="num">{t('rise', { percent: percentOf(c.getValue()) })}</span>,
-        meta: { label: t('itemCols.rise') },
+        meta: { label: t('itemCols.rise'), align: 'right' },
       }),
       helper.accessor('status', {
         header: t('itemCols.status'),
@@ -130,6 +132,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
   const pendingIds = new Set(items.filter((i) => i.status === 'pending').map((i) => i.id));
   const budget = cycle.budgetPaise ? BigInt(cycle.budgetPaise) : 0n;
   const used = cycle.usedPaise ? BigInt(cycle.usedPaise) : 0n;
+  const opened = items.find((i) => i.id === openId) ?? null;
   const share = budget > 0n ? Number((used * 1000n) / budget) / 1000 : 0;
   return (
     <>
@@ -152,7 +155,8 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
               )}
               {canPropose && open && (
                 <Button
-                  variant="primary"
+                  // One primary action at a time: with proposals to decide, that is the decision.
+                  {...(canManage && pendingIds.size > 0 ? {} : { variant: 'primary' as const })}
                   leading={<Plus />}
                   onClick={() => setProposing(true)}
                   data-testid="propose-increment"
@@ -230,6 +234,8 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
               getRowId={(r) => r.id}
               searchPlaceholder={t('itemsSearch')}
               selectable={canManage && open}
+              // The phone has no checkboxes, so one proposal is opened and decided by itself.
+              onRowOpen={(r) => setOpenId(r.id)}
               renderMobileRow={(r) => (
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1">
@@ -279,6 +285,48 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
           )
         }
       />
+      <Sheet open={opened !== null} onOpenChange={(o) => !o && setOpenId(null)}>
+        <SheetContent
+          title={opened?.personName ?? ''}
+          description={
+            opened ? [opened.employeeCode, opened.title].filter(Boolean).join(' · ') : ''
+          }
+        >
+          {opened && (
+            <div className="flex flex-col gap-4" data-testid="proposal-detail">
+              <DescriptionList
+                columns={2}
+                items={[
+                  {
+                    label: t('itemCols.rise'),
+                    value: (
+                      <span className="num">
+                        {t('rise', { percent: percentOf(opened.basisPoints) })}
+                      </span>
+                    ),
+                  },
+                  {
+                    label: t('itemCols.status'),
+                    value: t(`itemStatus.${opened.status as 'pending'}` as never),
+                  },
+                  { label: t('itemCols.note'), value: opened.note || '—' },
+                ]}
+              />
+              {opened.outOfBand && opened.exceptionNote && (
+                <Banner tone="warning" title={t('outOfBandTitle')}>
+                  {opened.exceptionNote}
+                </Banner>
+              )}
+              {opened.status === 'pending' && opened.approvalRequestId && (
+                <ApprovalPanel
+                  requestId={opened.approvalRequestId}
+                  onDecided={() => void utils.compensation.invalidate()}
+                />
+              )}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
       {proposing && (
         <ProposeSheet cycleId={cycleId} onClose={() => setProposing(false)} onDone={refresh} />
       )}
