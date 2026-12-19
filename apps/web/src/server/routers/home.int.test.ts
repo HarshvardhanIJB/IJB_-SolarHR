@@ -72,6 +72,13 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   bonus: (c) => c.settlements.bonus.list(),
   gratuity: (c) => c.settlements.gratuity.accruals(),
   'my-claims': (c) => c.expenses.claims.mine(),
+  'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
+  'my-review': (c) => c.performance.reviews.mine(),
+  'my-feedback': (c) => c.performance.feedback.mine(),
+  'one-on-ones': (c) => c.performance.oneOnOnes.list(),
+  'team-reviews': (c) => c.performance.reviews.team(),
+  calibration: (c) => c.performance.calibration.view({ cycleId: ID }),
+  'review-cycles': (c) => c.performance.cycles.list(),
   expenses: (c) => c.expenses.settings.overview(),
   'my-loans': (c) => c.loans.mine(),
   loans: (c) => c.loans.list(),
@@ -110,6 +117,11 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-loans',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
   'loans',
+  // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).
+  'my-goals',
+  'my-review',
+  'my-feedback',
+  'one-on-ones',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
@@ -287,6 +299,8 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       'compliance-settings': { read: (c) => c.statutory.settings.get(), both: true },
       groups: { read: (c) => c.payrollRun.groups.list(), both: true },
       'payroll-settings': { read: (c) => c.payrollRun.adjustments.types(), both: true },
+      'peer-feedback': { read: (c) => c.performance.reviews.peers.list(), both: true },
+      'new-cycle': { read: (c) => c.performance.cycles.options(), both: true },
     };
 
     it('has a probe for every screen a registry can offer, and none for a screen that is gone', () => {

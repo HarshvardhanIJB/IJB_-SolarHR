@@ -10,7 +10,6 @@ import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
-import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
 import { LEAVE_CLOCK_FILE } from './e2e/leave/env';
 import { OFFERS_HR_STATE } from './e2e/offers/env';
@@ -42,6 +41,8 @@ import {
 } from './e2e/settlements/env';
 import { AST_HR_STATE } from './e2e/assets/env';
 import { OFF_HR_STATE } from './e2e/offboarding/env';
+import { PERFORMANCE_CLOCK_FILE, PERF_ASHA_STATE } from './e2e/performance/env';
+import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
 import { HR_STATE as LOAN_HR_STATE, PAYER_STATE as LOAN_PAYER_STATE } from './e2e/loans/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
@@ -1635,19 +1636,72 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Goals, reviews and feedback (WP-50). `goals-setup` makes its own legal entity, team and logins (an employee,
+    // a second employee, a team lead, a head, a director, an HR administrator and an HR executive), the goals with
+    // their check-ins, an annual cycle taken to calibration and a half-year cycle left open, feedback and a 1:1,
+    // and fixes the server's clock on Monday 3 May 2027, 10:00 in India; the screens run first (1440 and 360 px,
+    // light and dark, words and structure, no pictures), then the release story and the other changes on screen,
+    // one after another, with the keyboard-only checks inside it. `goals-cleanup` (teardown) removes everything it
+    // made and puts the clock file back. E2E_GOALS_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'goals-setup',
+      testMatch: /performance\/setup\.spec\.ts/,
+      teardown: 'goals-cleanup',
+      dependencies: process.env.E2E_GOALS_ONLY ? [] : ['off-keyboard'],
+    },
+    { name: 'goals-cleanup', testMatch: /performance\/cleanup\.spec\.ts/ },
+    {
+      name: 'goals',
+      testMatch: /performance\/screens\.spec\.ts/,
+      dependencies: ['goals-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: PERF_ASHA_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'goals-phone',
+      testMatch: /performance\/screens\.spec\.ts/,
+      dependencies: ['goals-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: PERF_ASHA_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The checks below change the data, so they are their own project: they run one after another.
+    {
+      name: 'goals-flow',
+      testMatch: /performance\/flow\.spec\.ts/,
+      dependencies: ['goals', 'goals-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Loans and salary advances (WP-38; CMP-10). `loan-setup` makes its own legal entity (WPL) and team,
     // raises two loans (one waiting for approval, one approved and paid out) and signs in an employee, an HR
     // administrator who raises loans, a second HR administrator who approves and a payroll person who pays
     // out; the three screens run first (1440 and 360 px, light and dark, words asserted), then the story
     // (ask → approve → pay out → schedule; a pause), one after another. Loans work on the real day and the
     // story fixes no clock. `loan-cleanup` (teardown) removes everything it made. E2E_LOAN_ONLY=true skips
-    // the projects before it (it uses none of their data). It runs beside the shell project (both start
-    // after `off-keyboard`): they share no rows.
+    // the projects before it (it uses none of their data). In the whole chain it follows `goals-flow`,
+    // and the shell project follows it.
     {
       name: 'loan-setup',
       testMatch: /loans\/setup\.spec\.ts/,
       teardown: 'loan-cleanup',
-      dependencies: process.env.E2E_LOAN_ONLY ? [] : ['off-keyboard'],
+      dependencies: process.env.E2E_LOAN_ONLY ? [] : ['goals-flow'],
     },
     { name: 'loan-cleanup', testMatch: /loans\/cleanup\.spec\.ts/ },
     {
@@ -1697,7 +1751,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['off-keyboard'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['loan-flow'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -1772,6 +1826,8 @@ export default defineConfig({
         PAYROLL_TEST_CLOCK_FILE: PAYROLL_CLOCK_FILE,
         // Expenses browser tests tell the server what time it is for claims (ignored in production).
         EXPENSES_TEST_CLOCK_FILE: EXPENSES_CLOCK_FILE,
+        // Goals and reviews browser tests tell the server what time it is for performance (ignored in production).
+        PERFORMANCE_TEST_CLOCK_FILE: PERFORMANCE_CLOCK_FILE,
         // Resume reading counts as set up when a key exists. The pipeline tests read resumes with a fake
         // extractor in the test process; the web server never calls the service.
         ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || 'e2e-key-never-sent-anywhere',

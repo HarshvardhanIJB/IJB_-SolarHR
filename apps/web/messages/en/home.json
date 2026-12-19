@@ -56,6 +56,13 @@
       "cost-reports": "Cost reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
+      "my-goals": "Goals",
+      "my-review": "My review",
+      "my-feedback": "Feedback",
+      "one-on-ones": "1:1 notes",
+      "team-reviews": "Team reviews",
+      "calibration": "Calibration",
+      "review-cycles": "Review cycles",
       "expenses": "Expenses",
       "my-loans": "My loans",
       "loans": "Loans",
@@ -255,7 +262,15 @@
     "exit_clearance": "{count, plural, one {# exit clearance item to sign off} other {# exit clearance items to sign off}}",
     "exit_settlement_waiting": "{count, plural, one {# final settlement waiting on clearance} other {# final settlements waiting on clearance}}",
     "exit_letter": "{count, plural, one {# exit letter to sign} other {# exit letters to sign}}",
-    "exit_interview": "Answer your exit interview"
+    "exit_interview": "Answer your exit interview",
+    "review_self": "Write your self review for {detail}",
+    "review_peer": "{count, plural, one {# colleague asked you for feedback} other {# colleagues asked you for feedback}}",
+    "review_manager": "{count, plural, one {# team review to write} other {# team reviews to write}}",
+    "review_peers_approve": "{count, plural, one {# nominated peer to approve} other {# nominated peers to approve}}",
+    "review_calibration": "Calibrate the ratings of {detail}",
+    "review_release": "Release the results of {detail}",
+    "review_acknowledge": "Read and acknowledge your review for {detail}",
+    "goal_overdue": "{count, plural, one {# of your goals is past its due date} other {# of your goals are past their due date}}"
   },
   "team": {
     "title": "Team",
@@ -499,7 +514,8 @@
       "expenses": "Expenses",
       "assets": "Assets",
       "movements": "Moves",
-      "offboarding": "Exits"
+      "offboarding": "Exits",
+      "performance": "Performance"
     },
     "kinds": {
       "leave_request": {
@@ -661,6 +677,10 @@
       "people_profile_change": {
         "name": "Record change",
         "needs": "{count, plural, one {# record change} other {# record changes}} to decide"
+      },
+      "performance_goal_change": {
+        "name": "Goal change",
+        "needs": "{count, plural, one {# goal change} other {# goal changes}} to decide"
       },
       "movements_move": {
         "name": "Transfer or promotion",

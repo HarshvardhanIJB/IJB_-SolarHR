@@ -32,6 +32,7 @@ import { org } from './org';
 import { peopleRouter } from './people';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
+import { performanceRouter } from './performance';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
@@ -83,6 +84,7 @@ export const appRouter = router({
   movements: movementsRouter,
   offboarding: offboardingRouter,
   records: recordsRouter,
+  performance: performanceRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -28,7 +28,8 @@ export type ModuleKey =
   | 'templates'
   | 'assets'
   | 'movements'
-  | 'offboarding';
+  | 'offboarding'
+  | 'performance';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -126,6 +127,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'loans_change',
     module: 'payroll',
     screen: to('/staff/loans'),
+  },
+  // A change to a goal after its lock date: decided on its own screen, where the before and after are.
+  'performance.goal_change': {
+    key: 'performance_goal_change',
+    module: 'performance',
+    screen: (id) => `/staff/performance/goals/changes/${id}`,
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',

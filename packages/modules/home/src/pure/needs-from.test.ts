@@ -6,6 +6,7 @@ import {
   onboardingRows,
   filingRows,
   payrollRows,
+  performanceRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -328,5 +329,48 @@ describe('settlement rows (WP-37)', () => {
       ['exit_letter', 2, '/staff/people/exits'],
       ['exit_interview', 1, '/staff/me/exit'],
     ]);
+  });
+});
+
+describe('performance rows', () => {
+  it('make a row for each piece of work and none for nothing', () => {
+    expect(
+      performanceRows({
+        selfReview: null,
+        peerFeedback: null,
+        managerReviews: null,
+        peersToApprove: null,
+        calibration: null,
+        release: null,
+        acknowledge: null,
+        goalsOverdue: null,
+      }),
+    ).toEqual([]);
+    const rows = performanceRows({
+      selfReview: { cycleName: 'FY 26-27', dueOn: '2027-04-10', overdue: true },
+      peerFeedback: { count: 2, dueOn: '2027-04-17', overdue: false },
+      managerReviews: { count: 3, dueOn: '2027-04-24', overdue: false },
+      peersToApprove: { count: 1 },
+      calibration: { cycleName: 'FY 26-27' },
+      release: { cycleName: 'FY 26-27' },
+      acknowledge: { cycleName: 'FY 26-27' },
+      goalsOverdue: { count: 2, oldest: '2027-01-31' },
+    });
+    expect(rows.map((r) => r.kind)).toEqual([
+      'review_self',
+      'review_peer',
+      'review_manager',
+      'review_peers_approve',
+      'review_calibration',
+      'review_release',
+      'review_acknowledge',
+      'goal_overdue',
+    ]);
+    expect(rows[0]).toMatchObject({
+      overdue: true,
+      detail: 'FY 26-27',
+      href: '/staff/performance/reviews/mine',
+    });
+    expect(rows[7]).toMatchObject({ count: 2, overdue: true, dueOn: '2027-01-31' });
   });
 });

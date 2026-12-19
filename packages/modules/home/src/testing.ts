@@ -7,6 +7,7 @@ import { seedAssets } from '@solarhr/module-assets/seed';
 import { seedExpenses } from '@solarhr/module-expenses/seed';
 import { seedMovements } from '@solarhr/module-movements/seed';
 import { seedOffboarding } from '@solarhr/module-offboarding/seed';
+import { seedPerformance } from '@solarhr/module-performance/seed';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
@@ -44,6 +45,7 @@ export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'or
   await seedMovements(t.client.db, t.orgId);
   await seedSettlements(t.client.db, t.orgId);
   await seedOffboarding(t.client.db, t.orgId);
+  await seedPerformance(t.client.db, t.orgId);
 }
 
 export const TZ = 'Asia/Kolkata';

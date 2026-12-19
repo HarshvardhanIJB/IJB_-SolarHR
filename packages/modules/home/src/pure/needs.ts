@@ -35,6 +35,14 @@ export const NEED_KINDS = [
   'exit_settlement_waiting',
   'exit_letter',
   'exit_interview',
+  'review_self',
+  'review_peer',
+  'review_manager',
+  'review_peers_approve',
+  'review_calibration',
+  'review_release',
+  'review_acknowledge',
+  'goal_overdue',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

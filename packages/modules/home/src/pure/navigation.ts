@@ -111,6 +111,34 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['loans.loan.request'],
     needsPerson: true,
   },
+  {
+    id: 'my-goals',
+    group: 'my_space',
+    href: '/staff/performance/goals',
+    anyOf: ['performance.goal.read'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-review',
+    group: 'my_space',
+    href: '/staff/performance/reviews/mine',
+    anyOf: ['performance.review.own'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-feedback',
+    group: 'my_space',
+    href: '/staff/performance/feedback',
+    anyOf: ['performance.feedback.give'],
+    needsPerson: true,
+  },
+  {
+    id: 'one-on-ones',
+    group: 'my_space',
+    href: '/staff/performance/one-on-ones',
+    anyOf: ['performance.oneonone.manage'],
+    needsPerson: true,
+  },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   {
@@ -125,6 +153,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'team',
     href: '/staff/attendance/verification',
     anyOf: ['period.verify.team'],
+  },
+  {
+    id: 'team-reviews',
+    group: 'team',
+    href: '/staff/performance/team',
+    wideAnyOf: ['performance.review.team', 'performance.review.read'],
+  },
+  {
+    id: 'calibration',
+    group: 'team',
+    href: '/staff/performance/calibration',
+    anyOf: ['performance.calibration.read'],
   },
   // Organisation
   { id: 'company', group: 'organisation', href: '/staff/company', matchPrefix: false },
@@ -242,6 +282,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
       'offboarding.clearance.finance',
       'offboarding.clearance.hr',
     ],
+  },
+  {
+    id: 'review-cycles',
+    group: 'people',
+    href: '/staff/performance/cycles',
+    anyOf: ['performance.cycle.read'],
   },
   {
     id: 'compensation',
@@ -598,6 +644,20 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     anyOf: ['payroll.adjustment.read'],
     group: 'payrollRun.nav.payroll',
     labelKey: 'payrollRun.nav.settings',
+  },
+  {
+    id: 'peer-feedback',
+    href: '/staff/performance/reviews/peers',
+    anyOf: ['performance.peer.give'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.peerFeedback',
+  },
+  {
+    id: 'new-cycle',
+    href: '/staff/performance/cycles/new',
+    anyOf: ['performance.cycle.manage'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.newCycle',
   },
 ];
 
