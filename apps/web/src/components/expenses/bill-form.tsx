@@ -162,7 +162,6 @@ export function BillForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('date')} required>
           <DatePicker
-            aria-label={t('date')}
             value={draft.billDate}
             max={today}
             today={today}
