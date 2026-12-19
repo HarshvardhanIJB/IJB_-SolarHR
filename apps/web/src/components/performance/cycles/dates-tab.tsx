@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { useDay, useErrorText, type CycleView } from '../hooks';
 import {
+  earliestFor,
   cycleProblem,
   formOf,
   inputOf,
@@ -61,6 +62,10 @@ export function DatesTab({
   const today = useOrgToday();
   const [form, setForm] = useState(() => formOf(cycle));
   const [failure, setFailure] = useState<string | null>(null);
+  const earliest = (key: string) => {
+    const min = earliestFor(key, form);
+    return min ? { min } : {};
+  };
   const update = trpc.performance.cycles.update.useMutation();
 
   const editable = access.manage && (cycle.status === 'open' || cycle.status === 'calibration');
@@ -137,6 +142,7 @@ export function DatesTab({
                   value={form[item.key]}
                   onChange={(value) => setForm({ ...form, [item.key]: value })}
                   today={today}
+                  {...earliest(item.key)}
                   testId={`dates-${item.key}`}
                 />
               ))}

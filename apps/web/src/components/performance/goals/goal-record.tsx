@@ -71,7 +71,7 @@ export function GoalRecord({ goalId }: { goalId: string }) {
   });
 
   if (detail.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (detail.isError || !detail.data) {
+  if (!detail.data) {
     return (
       <div className="p-6">
         <LoadError query={detail} title={errorText(detail.error)} />
@@ -91,6 +91,7 @@ export function GoalRecord({ goalId }: { goalId: string }) {
 
   return (
     <RecordPage
+      notice={detail.isError && <LoadError query={detail} title={errorText(detail.error)} />}
       header={{
         title: goal.title,
         subtitle: who || (goal.mine ? t('yours') : t('noOwner')),

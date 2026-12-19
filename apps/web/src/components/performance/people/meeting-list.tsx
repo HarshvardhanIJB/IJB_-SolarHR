@@ -245,7 +245,6 @@ export function MeetingList({
     withPersonId ? { withPersonId } : undefined,
     { retry: false },
   );
-  if (list.isError) return <LoadError query={list} title={errorText(list.error)} />;
   if (list.isLoading) {
     return (
       <div
@@ -259,24 +258,33 @@ export function MeetingList({
       </div>
     );
   }
+  if (list.isLoadingError) return <LoadError query={list} title={errorText(list.error)} />;
+  // A failed refresh keeps what was loaded, with the error above it.
+  const stale = list.isError && <LoadError query={list} title={errorText(list.error)} />;
   const meetings = list.data ?? [];
   if (meetings.length === 0) {
     return (
-      <div data-testid="meetings-empty">
-        <EmptyState
-          illustration="calendar"
-          title={emptyWith ? t('emptyWithTitle') : t('emptyTitle')}
-          description={emptyWith ? t('emptyWithText') : t('emptyText')}
-          {...(emptyAction ? { action: emptyAction } : {})}
-        />
-      </div>
+      <>
+        {stale}
+        <div data-testid="meetings-empty">
+          <EmptyState
+            illustration="calendar"
+            title={emptyWith ? t('emptyWithTitle') : t('emptyTitle')}
+            description={emptyWith ? t('emptyWithText') : t('emptyText')}
+            {...(emptyAction ? { action: emptyAction } : {})}
+          />
+        </div>
+      </>
     );
   }
   return (
-    <ul aria-label={t('list')} className="flex flex-col gap-4" data-testid="meetings-list">
-      {meetings.map((m) => (
-        <MeetingCard key={m.id} meeting={m} />
-      ))}
-    </ul>
+    <>
+      {stale}
+      <ul aria-label={t('list')} className="flex flex-col gap-4" data-testid="meetings-list">
+        {meetings.map((m) => (
+          <MeetingCard key={m.id} meeting={m} />
+        ))}
+      </ul>
+    </>
   );
 }

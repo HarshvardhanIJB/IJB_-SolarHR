@@ -3,7 +3,7 @@
 import { Button, Field, Input } from '@solarhr/ui';
 import { CalendarDays } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { suggestedDates, type CycleForm, type DateKey } from './model';
+import { earliestFor, suggestedDates, type CycleForm, type DateKey } from './model';
 import { DateField } from './parts';
 
 /**
@@ -24,19 +24,22 @@ export function BasicsStep({
 }) {
   const t = useTranslations('performanceCycles.basics');
   const set = (key: DateKey) => (value: string) => onChange({ ...form, [key]: value });
-  const field = (key: DateKey, label: string, hint?: string, min?: string) => (
-    <DateField
-      key={key}
-      label={label}
-      {...(hint ? { hint } : {})}
-      value={form[key]}
-      onChange={set(key)}
-      today={today}
-      {...(min ? { min } : {})}
-      disabled={busy}
-      testId={`cycle-${key}`}
-    />
-  );
+  const field = (key: DateKey, label: string, hint?: string) => {
+    const min = earliestFor(key, form);
+    return (
+      <DateField
+        key={key}
+        label={label}
+        {...(hint ? { hint } : {})}
+        value={form[key]}
+        onChange={set(key)}
+        today={today}
+        {...(min ? { min } : {})}
+        disabled={busy}
+        testId={`cycle-${key}`}
+      />
+    );
+  };
   return (
     <div className="flex flex-col gap-8" data-testid="wizard-basics">
       <div>
@@ -61,7 +64,7 @@ export function BasicsStep({
         <p className="text-callout text-text-2">{t('periodHint')}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           {field('periodStart', t('periodStart'))}
-          {field('periodEnd', t('periodEnd'), undefined, form.periodStart)}
+          {field('periodEnd', t('periodEnd'))}
         </div>
       </section>
 

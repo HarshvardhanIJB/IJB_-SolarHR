@@ -153,6 +153,7 @@ interface ListQuery {
   data: GoalView[] | undefined;
   isLoading: boolean;
   isError: boolean;
+  isLoadingError: boolean;
   error: unknown;
   refetch: () => unknown;
 }
@@ -180,21 +181,26 @@ function MineTab({
     [query.data],
   );
   if (query.isLoading) return <ListSkeleton />;
-  if (query.isError) return <LoadError query={query} title={errorText(query.error)} />;
+  if (query.isLoadingError) return <LoadError query={query} title={errorText(query.error)} />;
+  // A failed refresh keeps what was loaded, with the error above it.
+  const stale = query.isError && <LoadError query={query} title={errorText(query.error)} />;
   if (goals.length === 0) {
     return (
-      <EmptyState
-        illustration="chart"
-        title={t('emptyMineTitle')}
-        description={t('emptyMineText')}
-        action={
-          onNew ? (
-            <Button variant="primary" leading={<Plus />} onClick={onNew}>
-              {t('newGoal')}
-            </Button>
-          ) : undefined
-        }
-      />
+      <>
+        {stale}
+        <EmptyState
+          illustration="chart"
+          title={t('emptyMineTitle')}
+          description={t('emptyMineText')}
+          action={
+            onNew ? (
+              <Button variant="primary" leading={<Plus />} onClick={onNew}>
+                {t('newGoal')}
+              </Button>
+            ) : undefined
+          }
+        />
+      </>
     );
   }
   const cycle = mainCycle(goals);
@@ -203,6 +209,7 @@ function MineTab({
   const overall = weightedProgress(active);
   return (
     <div className="flex flex-col gap-4">
+      {stale}
       <div className="flex flex-col gap-2 rounded-card border border-border bg-surface p-4 shadow-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p
@@ -261,26 +268,32 @@ function TeamTab({
     return [...byOwner.values()];
   }, [query.data]);
   if (query.isLoading) return <ListSkeleton />;
-  if (query.isError) return <LoadError query={query} title={errorText(query.error)} />;
+  if (query.isLoadingError) return <LoadError query={query} title={errorText(query.error)} />;
+  // A failed refresh keeps what was loaded, with the error above it.
+  const stale = query.isError && <LoadError query={query} title={errorText(query.error)} />;
   if (groups.length === 0) {
     return (
-      <EmptyState
-        illustration="people"
-        title={t('emptyTeamTitle')}
-        description={t('emptyTeamText')}
-        action={
-          onNew ? (
-            <Button variant="primary" leading={<Plus />} onClick={onNew}>
-              {t('newGoal')}
-            </Button>
-          ) : undefined
-        }
-      />
+      <>
+        {stale}
+        <EmptyState
+          illustration="people"
+          title={t('emptyTeamTitle')}
+          description={t('emptyTeamText')}
+          action={
+            onNew ? (
+              <Button variant="primary" leading={<Plus />} onClick={onNew}>
+                {t('newGoal')}
+              </Button>
+            ) : undefined
+          }
+        />
+      </>
     );
   }
   const shown = person === 'all' ? groups : groups.filter((g) => g.id === person);
   return (
     <div className="flex flex-col gap-6">
+      {stale}
       {groups.length > 1 && (
         <div className="max-w-xs" data-testid="team-person">
           <Select
@@ -328,19 +341,24 @@ function CompanyTab() {
   const errorText = useErrorText();
   const tree = trpc.performance.goals.tree.useQuery(undefined, { retry: false });
   if (tree.isLoading) return <ListSkeleton />;
-  if (tree.isError) return <LoadError query={tree} title={errorText(tree.error)} />;
+  if (tree.isLoadingError) return <LoadError query={tree} title={errorText(tree.error)} />;
+  const stale = tree.isError && <LoadError query={tree} title={errorText(tree.error)} />;
   const nodes = tree.data ?? [];
   if (nodes.length === 0) {
     return (
-      <EmptyState
-        illustration="org"
-        title={t('emptyCompanyTitle')}
-        description={t('emptyCompanyText')}
-      />
+      <>
+        {stale}
+        <EmptyState
+          illustration="org"
+          title={t('emptyCompanyTitle')}
+          description={t('emptyCompanyText')}
+        />
+      </>
     );
   }
   return (
     <div className="flex flex-col gap-3">
+      {stale}
       <p className="text-callout text-text-2">{t('companyIntro')}</p>
       <AlignmentTree nodes={nodes} />
     </div>

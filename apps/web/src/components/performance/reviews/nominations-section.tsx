@@ -8,6 +8,7 @@ import { trpc } from '../../../trpc/client';
 import { useErrorText } from '../hooks';
 import type { ReviewView } from '../hooks';
 import { useDebounced } from './common';
+import { LoadError } from '../../load-error';
 
 const NOMINATION_TONE: Record<ReviewView['nominations'][number]['status'], Tone> = {
   nominated: 'accent',
@@ -131,13 +132,12 @@ export function NominationsSection({ review }: { review: ReviewView }) {
             aria-label={t('searchLabel')}
             data-testid="peer-search"
           />
+          {search.isError && <LoadError query={search} title={errorText(search.error)} />}
           {settled.length < 2 ? (
             <p className="text-callout text-text-2">{t('typeMore')}</p>
           ) : search.isLoading ? (
             <Skeleton className="h-12 w-full" rounded="card" />
-          ) : search.isError ? (
-            <p className="text-callout text-negative-ink">{errorText(search.error)}</p>
-          ) : found.length === 0 ? (
+          ) : search.isLoadingError ? null : found.length === 0 ? (
             <p className="text-callout text-text-2" data-testid="peer-no-match">
               {t('noMatches')}
             </p>

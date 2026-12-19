@@ -52,7 +52,7 @@ export function PeersPage() {
         <Skeleton className="h-24" rounded="card" />
       </div>
     );
-  } else if (list.isError || !list.data) {
+  } else if (!list.data) {
     body = <LoadError query={list} title={errorText(list.error)} />;
   } else if (list.data.length === 0) {
     body = (
@@ -76,6 +76,11 @@ export function PeersPage() {
     <Page width="reading">
       <div data-testid="peer-feedback-page">
         <PageHeader title={t('title')} subtitle={t('subtitle')} />
+        {list.isError && list.data && (
+          <div className="mb-4">
+            <LoadError query={list} title={errorText(list.error)} />
+          </div>
+        )}
         {body}
       </div>
     </Page>

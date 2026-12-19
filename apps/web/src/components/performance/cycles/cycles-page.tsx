@@ -134,14 +134,14 @@ export function CyclesPage() {
         above={
           access.ready && !access.read ? (
             <Banner tone="info" title={t('noRight')} />
-          ) : list.isError ? (
-            <LoadError query={list} title={errorText(list.error)} />
-          ) : undefined
+          ) : (
+            list.isError && <LoadError query={list} title={errorText(list.error)} />
+          )
         }
         table={
           !access.ready || list.isLoading ? (
             <Skeleton className="h-48" rounded="card" />
-          ) : !access.read || list.isError ? null : (
+          ) : !access.read || list.isLoadingError ? null : (
             <DataTable<CycleView>
               data={list.data ?? []}
               columns={columns}
