@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
@@ -22,6 +23,7 @@ import { CheckCircle2, Download, FileUp, Send, Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { useRunTitle } from '../payroll-run/hooks';
 import {
@@ -102,6 +104,7 @@ function Bank({ runId }: { runId: string }) {
   const reissuable = latest.filter((p) => p.status === 'failed' || p.status === 'returned');
   return (
     <div className="flex flex-col gap-6">
+      {state.isError && <LoadError query={state} title={errorText(state.error)} />}
       {s && (
         <Card padding="md" data-testid="settlement">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
@@ -162,7 +165,7 @@ function Bank({ runId }: { runId: string }) {
           </div>
         </div>
         {files.isLoading && <Skeleton className="h-32" rounded="card" />}
-        {files.isError && <Banner tone="negative" title={errorText(files.error)} />}
+        {files.isError && <LoadError query={files} title={errorText(files.error)} />}
         {files.data && files.data.length === 0 && (
           <EmptyState
             illustration="documents"
@@ -206,6 +209,7 @@ function Bank({ runId }: { runId: string }) {
           </div>
         </div>
         {payments.isLoading && <Skeleton className="h-48" rounded="card" />}
+        {payments.isError && <LoadError query={payments} title={errorText(payments.error)} />}
         {payments.data && payments.data.length === 0 && (
           <p className="text-callout text-text-2">{t('noPayments')}</p>
         )}
@@ -588,16 +592,25 @@ function MakeFileDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {/* A layout or account list that did not load is said so, with a retry: an empty list
+              would read as "no layout" or "no company bank account". */}
+          {layouts.isError && <LoadError query={layouts} />}
+          {accounts.isError && <LoadError query={accounts} />}
           <Field label={t('layout')}>
             <Select
               aria-label={t('layout')}
               value={layout}
               onValueChange={setLayoutId}
               options={usable.map((l) => ({ value: l.id, label: l.name }))}
+              disabled={layouts.isLoadingError}
             />
           </Field>
           <Field label={t('valueDate')} hint={t('valueDateHint')}>
-            <Input type="date" value={valueDate} onChange={(e) => setValueDate(e.target.value)} />
+            <DatePicker
+              value={valueDate || null}
+              onValueChange={(d) => setValueDate(d ?? '')}
+              today={today}
+            />
           </Field>
           <Field label={t('account')}>
             <Select
@@ -609,6 +622,7 @@ function MakeFileDialog({
                 label: `${a.accountName} · ${a.bankName} · ${a.masked}`,
               }))}
               placeholder={t('noAccount')}
+              disabled={accounts.isLoadingError}
             />
           </Field>
           {outcome?.kind === 'missing' && (
@@ -708,7 +722,12 @@ function RecordDialog({
             />
           </Field>
           <Field label={t('date')}>
-            <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker
+              value={date || null}
+              onValueChange={(d) => setDate(d ?? '')}
+              max={today}
+              today={today}
+            />
           </Field>
           {needsReason && (
             <Field label={t('reason')} hint={t('reasonHint')}>

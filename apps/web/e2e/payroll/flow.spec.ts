@@ -9,6 +9,7 @@ import {
   PREPARER_STATE,
   VERIFIER_STATE,
 } from './env';
+import { refreshInBackground } from '../shared/refresh';
 import { expectNoRawKeys, open, session } from './helpers';
 import { closePayrollDb, computeQueued } from './support';
 
@@ -217,6 +218,18 @@ test('the preparer locks by holding a button, someone else records the payment, 
     /^\d{4}-\d{2}-\d{2}$/,
   );
   await expect(payer.page.getByTestId('pay-confirm')).toBeEnabled();
+  // A refresh that fails later keeps the date on screen and says so above it.
+  await payer.page.route(clockRequest, (route) => route.abort());
+  await refreshInBackground(payer.page);
+  await expect(payDialog.getByText('This could not be loaded')).toBeVisible();
+  await expect(payDialog.getByTestId('pay-date').locator('[data-date-value]')).toHaveAttribute(
+    'data-date-value',
+    /^\d{4}-\d{2}-\d{2}$/,
+  );
+  await expect(payer.page.getByTestId('pay-confirm')).toBeEnabled();
+  await payer.page.unroute(clockRequest);
+  await payDialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(payDialog.getByText('This could not be loaded')).toHaveCount(0);
   await payer.page.getByTestId('pay-confirm').click();
   await expect(payer.page.getByTestId('paid-panel')).toBeVisible();
   await expect(payer.page.getByTestId('run-status')).toHaveText('Paid');

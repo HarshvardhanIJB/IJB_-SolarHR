@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  birthDateStart,
   Badge,
   Banner,
   Button,
@@ -21,9 +22,10 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { EMAIL, isMobile, PINCODE, useFormState, type FormRules } from './form';
 import { EditSheet } from './edit-sheet';
-import { todayISO, useErrorText, useLooseT, type FullProfile } from './hooks';
+import { useErrorText, useLooseT, type FullProfile } from './hooks';
 
 type Section = 'family' | 'emergency' | 'education' | 'experience';
 type NominationType = 'pf' | 'gratuity' | 'insurance';
@@ -167,6 +169,7 @@ function DetailsSheet({
   personId: string;
   profile: FullProfile;
 }) {
+  const orgToday = useOrgToday();
   const t = useTranslations('people.profile');
   const save = useSave();
   const mutation = trpc.people.profile.updateDetails.useMutation();
@@ -239,6 +242,8 @@ function DetailsSheet({
       </Field>
       <Field label={t('dateOfBirth')} optionalLabel={t('optional')}>
         <DatePicker
+          openOn={birthDateStart(orgToday)}
+          max={orgToday}
           value={form.values.dateOfBirth || null}
           onValueChange={(v) => form.set('dateOfBirth', v ?? '')}
         />
@@ -438,6 +443,7 @@ function AddressSheet({
   kind: 'current' | 'permanent';
   current: FullProfile['addresses'][number] | undefined;
 }) {
+  const orgToday = useOrgToday();
   const t = useTranslations('people.profile');
   const save = useSave();
   const mutation = trpc.people.profile.setAddress.useMutation();
@@ -448,7 +454,7 @@ function AddressSheet({
       city: current?.city ?? '',
       stateCode: current?.stateCode ?? '',
       pincode: current?.pincode ?? '',
-      effectiveFrom: todayISO(),
+      effectiveFrom: orgToday,
     },
     {
       line1: (v) => (v.trim() ? undefined : 'required'),
@@ -509,8 +515,9 @@ function AddressSheet({
       </Field>
       <Field label={t('effectiveFrom')} required hint={t('effectiveHint')}>
         <DatePicker
+          clearable={false}
           value={form.values.effectiveFrom}
-          onValueChange={(v) => form.set('effectiveFrom', v ?? todayISO())}
+          onValueChange={(v) => form.set('effectiveFrom', v ?? orgToday)}
         />
       </Field>
     </EditSheet>
@@ -609,6 +616,7 @@ function NominationSheet({
   rows: FullProfile['nominations'][NominationType];
   family: FullProfile['family'];
 }) {
+  const orgToday = useOrgToday();
   const t = useTranslations('people.nominees');
   const save = useSave();
   const mutation = trpc.people.profile.saveNomination.useMutation();
@@ -622,7 +630,7 @@ function NominationSheet({
         }))
       : [{ fullName: '', relation: '', dateOfBirth: '', share: '100' }],
   );
-  const [effectiveFrom, setEffectiveFrom] = useState(todayISO());
+  const [effectiveFrom, setEffectiveFrom] = useState(orgToday);
   const [attempted, setAttempted] = useState(false);
   const shares = list.map((row) => toBp(row.share));
   const total = shares.reduce<number>((sum, bp) => sum + (bp ?? 0), 0);
@@ -753,8 +761,9 @@ function NominationSheet({
       )}
       <Field label={t('effectiveFrom')} required>
         <DatePicker
+          clearable={false}
           value={effectiveFrom}
-          onValueChange={(v) => setEffectiveFrom(v ?? todayISO())}
+          onValueChange={(v) => setEffectiveFrom(v ?? orgToday)}
         />
       </Field>
     </EditSheet>
@@ -908,6 +917,7 @@ function RowSheet({
   row: ListRow | null;
   onClose: () => void;
 }) {
+  const orgToday = useOrgToday();
   const t = useLooseT(`people.${section}`);
   const save = useSave();
   const mutation = trpc.people.profile.saveRow.useMutation();
@@ -1029,6 +1039,8 @@ function RowSheet({
         <>
           <Field label={t('dateOfBirth')} optionalLabel={t('optional')}>
             <DatePicker
+              openOn={birthDateStart(orgToday)}
+              max={orgToday}
               value={v.dateOfBirth || null}
               onValueChange={(d) => form.set('dateOfBirth', d ?? '')}
             />

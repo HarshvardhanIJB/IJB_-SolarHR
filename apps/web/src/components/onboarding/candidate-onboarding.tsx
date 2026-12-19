@@ -16,7 +16,9 @@ import { ArrowLeft, ArrowRight, Check, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { FlowProvider, useCandidateFlow } from './flow';
 import { itemTone, ONBOARDING_PATHS, useT, type CandidateCase, type StepKey } from './hooks';
 import { StepSections } from './steps';
@@ -52,14 +54,26 @@ export function CandidateOnboardingPage() {
       </div>
     );
   }
-  if (query.isError || !query.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
+  if (query.isLoadingError || !query.data) {
     return (
       <Card>
         <EmptyState illustration="inbox" title={t('noneTitle')} description={t('noneBody')} />
       </Card>
     );
   }
-  return <Flow view={query.data} />;
+  // A refresh that failed keeps the page on screen, with the error above it.
+  return (
+    <>
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} />
+        </div>
+      )}
+      <Flow view={query.data} />
+    </>
+  );
 }
 
 function Flow({ view }: { view: CandidateCase }) {

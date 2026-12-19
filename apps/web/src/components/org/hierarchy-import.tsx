@@ -32,6 +32,7 @@ import {
   readFileBase64,
   type IssueItem,
 } from '../imports/import-wizard';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from './approval-panel';
 import { useErrorText, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
@@ -92,9 +93,9 @@ export function HierarchyImportWizard({ batchId }: { batchId?: string }) {
     return batch.error.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={batch} title={t('loadFailed')}>
         {errorText(batch.error)}
-      </Banner>
+      </LoadError>
     );
   }
 
@@ -241,6 +242,7 @@ function PlanSummary({ state }: { state: State }) {
 function EarlierImports() {
   const t = useTranslations('org.imports');
   const list = trpc.org.import.list.useQuery(undefined, { retry: false });
+  if (list.isLoadingError) return <LoadError query={list} />;
   if (!list.data || list.data.length === 0) return null;
   return (
     <section aria-labelledby="earlier-imports">

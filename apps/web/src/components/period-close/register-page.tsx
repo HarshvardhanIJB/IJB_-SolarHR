@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { AttendanceSectionNav } from '../attendance/section-nav';
+import { LoadError } from '../load-error';
 import { dayText, formatDay, useErrorText, usePeriodLabel, type PayableRow } from './hooks';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
@@ -29,6 +30,7 @@ export function RegisterPage({ periodId }: { periodId: string }) {
   );
   const data = closed ? live.data : preview.data;
   const error = live.error ?? preview.error ?? versions.error;
+  const failedQuery = [live, preview, versions].find((q) => q.isError);
   const stillClosed = live.data?.period.status === 'closed';
   return (
     <Page width="full">
@@ -41,7 +43,7 @@ export function RegisterPage({ periodId }: { periodId: string }) {
       <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {(versions.isLoading || (!data && !error)) && <Skeleton className="h-64" rounded="card" />}
-      {error && <Banner tone="negative" title={errorText(error)} />}
+      {failedQuery && <LoadError query={failedQuery} title={errorText(failedQuery.error)} />}
       {data && (
         <div className="flex flex-col gap-4">
           {!closed ? (

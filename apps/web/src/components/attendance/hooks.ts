@@ -1,6 +1,6 @@
 'use client';
 
-import { dateLocale } from '@solarhr/ui';
+import { formatDate, weekdayName } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
@@ -169,15 +169,9 @@ export function formatDay(
   locale: string,
   style: 'short' | 'long' | 'weekday' = 'short',
 ): string {
-  const options: Intl.DateTimeFormatOptions =
-    style === 'weekday'
-      ? { weekday: 'short' }
-      : style === 'long'
-        ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
-        : { day: 'numeric', month: 'short' };
-  return new Intl.DateTimeFormat(dateLocale(locale), { ...options, timeZone: 'UTC' }).format(
-    new Date(`${date}T00:00:00Z`),
-  );
+  return style === 'weekday'
+    ? weekdayName(date, locale)
+    : formatDate(date, locale, style === 'long' ? 'long' : 'short');
 }
 
 /**

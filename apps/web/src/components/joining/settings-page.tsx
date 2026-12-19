@@ -22,6 +22,7 @@ import {
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
+import { LoadError } from '../load-error';
 import { JoiningSectionNav } from './nav';
 import { useJoiningError, useT, type Configuration, type TemplateRow } from './hooks';
 
@@ -41,7 +42,9 @@ export function JoiningSettingsPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <JoiningSectionNav />
-      {query.isLoading || !query.data ? (
+      {query.isLoadingError ? (
+        <LoadError query={query} />
+      ) : query.isLoading || !query.data ? (
         <Skeleton className="h-80 w-full" rounded="card" />
       ) : (
         <div className="flex flex-col gap-6">

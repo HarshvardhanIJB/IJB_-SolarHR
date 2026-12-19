@@ -200,7 +200,7 @@ describe('money and dates', () => {
     expect(plainRupees(5n)).toBe('0.05');
     expect(parseRupees('1,234.5')).toBe(123_450n);
     expect(() => parseRupees('1.234')).toThrow();
-    expect(dayFirst('2026-09-30')).toBe('30 Sep 2026');
+    expect(dayFirst('2026-09-30')).toBe('30 Sept 2026');
   });
 });
 

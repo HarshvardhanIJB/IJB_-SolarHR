@@ -331,6 +331,7 @@
         "description": "Arrow keys move by day and week; Page keys by month.",
         "notes": "Range: pick the first day, then the last. Presets on the left."
       },
+      "birth": "Date of birth",
       "grade": "Grade",
       "department": "Department",
       "departmentError": "Choose the department that owns this position",

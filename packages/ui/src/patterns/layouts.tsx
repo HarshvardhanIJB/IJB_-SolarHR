@@ -106,6 +106,8 @@ export interface RecordPageProps {
   aside?: ReactNode;
   /** Pinned bar at the bottom (decision bar). */
   decisionBar?: ReactNode;
+  /** Above the tabs, below the header: a failed refresh that leaves the record on screen. */
+  notice?: ReactNode;
 }
 
 /** Record: large header, segmented tabs, timeline on the right; optional pinned decision bar. */
@@ -116,10 +118,12 @@ export function RecordPage({
   children,
   aside,
   decisionBar,
+  notice,
 }: RecordPageProps) {
   return (
     <Page className={cn(decisionBar && 'pb-32')}>
       <PageHeader {...header} />
+      {notice && <div className="mb-6">{notice}</div>}
       <div
         className={cn(
           'grid grid-cols-[minmax(0,1fr)] gap-8',
@@ -197,6 +201,15 @@ export interface WizardPageProps {
   footer: ReactNode;
 }
 
+/**
+ * The footer wraps instead of overflowing: on a 360 px phone "Back" and a large "Submit
+ * application" do not fit side by side, so the primary action moves above Back (wrap-reverse)
+ * and stays on the right.
+ */
+export const WIZARD_FOOTER_CLASS =
+  'flex flex-wrap-reverse items-center justify-between gap-2 border-t border-border px-5 py-4 md:px-8 ' +
+  '[&>:last-child]:ml-auto';
+
 /** Wizard: stepper, one decision per step, live summary alongside. */
 export function WizardPage({
   header,
@@ -233,9 +246,7 @@ export function WizardPage({
               </m.div>
             </AnimatePresence>
           </div>
-          <footer className="flex items-center justify-between gap-2 border-t border-border px-5 py-4 md:px-8">
-            {footer}
-          </footer>
+          <footer className={WIZARD_FOOTER_CLASS}>{footer}</footer>
         </section>
         {summary && <aside className="lg:sticky lg:top-20 lg:self-start">{summary}</aside>}
       </div>

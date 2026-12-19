@@ -29,10 +29,12 @@ import {
 import { MoreHorizontal, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from './approval-panel';
-import { todayISO, useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
+import { useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { PositionFormSheet } from './position-form';
 import { LoadError } from '../load-error';
@@ -48,6 +50,7 @@ const tone = {
 
 /** Position record: overview, job description with version history, and holders and changes. */
 export function PositionRecord({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('org.record');
   const tp = useTranslations('org.positions');
   const errorText = useErrorText();
@@ -60,7 +63,7 @@ export function PositionRecord({ id }: { id: string }) {
   const reports = trpc.org.positions.reportsOf.useQuery({ id }, { retry: false });
   const [editing, setEditing] = useState(false);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
-  const [effective, setEffective] = useState(todayISO());
+  const [effective, setEffective] = useState(today);
 
   const propose = trpc.org.positions.propose.useMutation({
     onSuccess: () => {
@@ -79,7 +82,14 @@ export function PositionRecord({ id }: { id: string }) {
   });
 
   if (position.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (position.isError || !position.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(position))
+    return (
+      <Page>
+        <LoadError query={position} />
+      </Page>
+    );
+  if (position.isLoadingError || !position.data) {
     const forbidden = position.error?.data?.code === 'FORBIDDEN';
     return (
       <Page>
@@ -116,6 +126,7 @@ export function PositionRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={position.isError ? <LoadError query={position} /> : undefined}
         header={{
           title: p.title,
           subtitle: `${p.code} · ${lookups.department(p.departmentId)}`,
@@ -271,7 +282,9 @@ export function PositionRecord({ id }: { id: string }) {
                 items={[
                   {
                     label: t('manager'),
-                    value: manager.data?.manager ? (
+                    value: manager.isLoadingError ? (
+                      <LoadError query={manager} />
+                    ) : manager.data?.manager ? (
                       <Link
                         className="text-accent-ink hover:underline"
                         href={`/staff/organisation/positions/${manager.data.manager.positionId}`}
@@ -320,6 +333,7 @@ export function PositionRecord({ id }: { id: string }) {
           <HistoryTab
             history={history.data}
             loading={history.isLoading}
+            failed={history.isLoadingError ? <LoadError query={history} /> : null}
             nameOfDepartment={lookups.department}
             nameOfGrade={lookups.grade}
           />
@@ -334,7 +348,11 @@ export function PositionRecord({ id }: { id: string }) {
           <span className="flex flex-col gap-3">
             <span>{statusChange ? t(`confirm.${statusChange}.body`) : ''}</span>
             <Field label={t('effectiveFrom')}>
-              <DatePicker value={effective} onValueChange={(v) => setEffective(v ?? todayISO())} />
+              <DatePicker
+                clearable={false}
+                value={effective}
+                onValueChange={(v) => setEffective(v ?? today)}
+              />
             </Field>
           </span>
         }
@@ -490,16 +508,20 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
 function HistoryTab({
   history,
   loading,
+  failed,
   nameOfDepartment,
   nameOfGrade,
 }: {
   history: RouterOutputs['org']['positions']['history'] | undefined;
   loading: boolean;
+  /** The error (with a retry) when the history could not be loaded at all. */
+  failed: ReactNode;
   nameOfDepartment: (id: string) => string;
   nameOfGrade: (id: string) => string;
 }) {
   const t = useTranslations('org.history');
   const tr = useTranslations('org.record');
+  if (failed) return <>{failed}</>;
   if (loading || !history)
     return (
       <Card>

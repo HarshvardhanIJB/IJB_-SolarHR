@@ -92,8 +92,17 @@ export function dateLocale(locale: string): string {
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * The one spelling of a short month: "Sept" for September, whatever the ICU data of the runtime
+ * says (Node and Chromium differ: "Sep" or "Sept"). Every other month is as the locale writes it.
+ */
+function spellMonths(parts: Intl.DateTimeFormatPart[]): string {
+  return parts.map((p) => (p.type === 'month' && p.value === 'Sep' ? 'Sept' : p.value)).join('');
+}
+
+/**
  * 19 Nov 2026. A calendar date ("2026-11-19") has no time zone: it is read as UTC midnight and
  * written in UTC, so it is the same day in every zone. Instants are written in the viewer's zone.
+ * September is always "Sept" (see `spellMonths`).
  */
 export function formatDate(
   date: Date | string,
@@ -108,10 +117,37 @@ export function formatDate(
         ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
         : { day: 'numeric', month: 'short', year: 'numeric' };
   const calendarDate = typeof date === 'string' && CALENDAR_DATE.test(date);
-  return new Intl.DateTimeFormat(dateLocale(locale), {
-    ...opts,
-    ...(calendarDate ? { timeZone: 'UTC' } : {}),
-  }).format(d);
+  return spellMonths(
+    new Intl.DateTimeFormat(dateLocale(locale), {
+      ...opts,
+      ...(calendarDate ? { timeZone: 'UTC' } : {}),
+    }).formatToParts(d),
+  );
+}
+
+/**
+ * The month of a calendar date or of "2026-10": "Oct 2026", or "October 2026" when `long`. Written
+ * in UTC, so the same month in every zone; September is "Sept".
+ */
+export function formatMonth(date: string, locale = 'en-IN', long = false): string {
+  const [year, month] = date.split('-').map(Number) as [number, number];
+  return spellMonths(
+    new Intl.DateTimeFormat(dateLocale(locale), {
+      month: long ? 'long' : 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).formatToParts(new Date(Date.UTC(year, month - 1, 1))),
+  );
+}
+
+/** The name of month 1–12 on its own ("Oct", or "October" when `long`); September is "Sept". */
+export function formatMonthName(month: number, locale = 'en-IN', long = false): string {
+  return spellMonths(
+    new Intl.DateTimeFormat(dateLocale(locale), {
+      month: long ? 'long' : 'short',
+      timeZone: 'UTC',
+    }).formatToParts(new Date(Date.UTC(2000, month - 1, 1))),
+  );
 }
 
 /** Initials for avatars: "Aarav Mehta" → "AM". */

@@ -1,0 +1,69 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { MENU_SHORTCUT_CLASS } from '../components/menu';
+import { WIZARD_FOOTER_CLASS } from './layouts';
+
+/** A relative colour value from tokens.css, read from the block that starts with `selector`. */
+function token(block: string, name: string): string {
+  const m = new RegExp(`--sh-${name}:\\s*(#[0-9a-f]{6})`, 'i').exec(block);
+  if (!m) throw new Error(`token ${name} not found`);
+  return m[1]!;
+}
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+}
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi! + 0.05) / (lo! + 0.05);
+}
+
+describe('wizard footer at 360 px', () => {
+  it('wraps, with the primary action above Back, instead of overflowing the card', () => {
+    // Back (about 90 px) and a large "Submit application" (about 230 px) need 330 px; the card
+    // has 360 - 2 * 16 (page) - 2 * 20 (card padding) = 288 px.
+    expect(WIZARD_FOOTER_CLASS).toContain('flex-wrap-reverse');
+    expect(WIZARD_FOOTER_CLASS).toContain('[&>:last-child]:ml-auto');
+  });
+});
+
+describe('shortcut hint in menus', () => {
+  const css = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const light = css.slice(css.indexOf(':root {'), css.indexOf(":root[data-theme='dark']"));
+  const dark = css.slice(
+    css.indexOf(":root[data-theme='dark']"),
+    css.indexOf(":root[data-theme='dark']") + 1500,
+  );
+
+  it('uses full-strength text, never a faded copy, on the key background', () => {
+    expect(MENU_SHORTCUT_CLASS).toContain('text-text');
+    expect(MENU_SHORTCUT_CLASS).not.toContain('opacity');
+    // No key hint anywhere is a faded copy: a key has its own background, so opacity breaks 4.5:1.
+    const here = fileURLToPath(new URL('..', import.meta.url));
+    const showcase = fileURLToPath(
+      new URL('../../../../apps/web/src/components/showcase', import.meta.url),
+    );
+    const faded: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (name.endsWith('.tsx') && !name.endsWith('.test.tsx'))
+          if (/<Kbd[^>]*?opacity[^>]*?\/>/.test(readFileSync(path, 'utf8'))) faded.push(path);
+      }
+    };
+    walk(here);
+    walk(showcase);
+    expect(faded).toEqual([]);
+  });
+
+  it('reaches 4.5:1 on the key background in light and dark', () => {
+    expect(contrast(token(light, 'text'), token(light, 'surface-2'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(dark, 'text'), token(dark, 'surface-2'))).toBeGreaterThanOrEqual(4.5);
+  });
+});

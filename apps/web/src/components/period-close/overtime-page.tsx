@@ -34,6 +34,7 @@ import {
   type OvertimeRow,
   type OvertimeStatus,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { PeriodPicker, PeriodStatusBadge } from './period-picker';
 
 const STATUS_TONE = {
@@ -112,7 +113,8 @@ export function OvertimePage() {
           description={t('noAccessText')}
         />
       )}
-      {rows.isError && <Banner tone="negative" title={errorText(rows.error)} />}
+      {!noAccess && choice.isError && <LoadError query={choice} title={errorText(choice.error)} />}
+      {rows.isError && <LoadError query={rows} title={errorText(rows.error)} />}
       {(choice.loading || rows.isLoading) && !noAccess && (
         <Skeleton className="h-48" rounded="card" />
       )}

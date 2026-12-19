@@ -4,9 +4,9 @@ import {
   Badge,
   Banner,
   Button,
+  DatePicker,
   DescriptionList,
   Field,
-  Input,
   Sheet,
   SheetContent,
   SkeletonText,
@@ -17,6 +17,7 @@ import { Download, Paperclip, Undo2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
 import { DocumentUpload, type DocumentTypeInfo, type DocumentUploadAdapter } from '../documents';
 import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
 import { DecisionButtons, useDecidable } from './decision';
@@ -74,6 +75,7 @@ export function RequestSheet({
   const completeUpload = trpc.leave.documents.complete.useMutation();
   const download = trpc.leave.documents.download.useMutation();
   const [mode, setMode] = useState<'none' | 'extend' | 'early' | 'upload'>('none');
+  const today = useOrgToday();
   const [toDate, setToDate] = useState('');
   const [cancelFrom, setCancelFrom] = useState('');
   const [reason, setReason] = useState('');
@@ -289,11 +291,11 @@ export function RequestSheet({
             >
               <h3 className="text-headline">{t('extendTitle')}</h3>
               <Field label={t('extendTo')}>
-                <Input
-                  type="date"
-                  value={toDate}
+                <DatePicker
+                  value={toDate || null}
+                  onValueChange={(d) => setToDate(d ?? '')}
                   min={last}
-                  onChange={(e) => setToDate(e.target.value)}
+                  today={today}
                 />
               </Field>
               <Field label={t('reason')} required>
@@ -334,11 +336,11 @@ export function RequestSheet({
               <h3 className="text-headline">{t('earlyTitle')}</h3>
               <p className="text-callout text-text-2">{t('earlyBody')}</p>
               <Field label={t('earlyFrom')}>
-                <Input
-                  type="date"
-                  value={cancelFrom}
+                <DatePicker
+                  value={cancelFrom || null}
+                  onValueChange={(d) => setCancelFrom(d ?? '')}
                   max={last}
-                  onChange={(e) => setCancelFrom(e.target.value)}
+                  today={today}
                 />
               </Field>
               <Field label={t('reason')} required>

@@ -28,6 +28,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { SECTION_PATHS, useHiringErrorText, useLookups, type RouterOutputs } from './hooks';
 import { useOrgToday } from '../org-today';
 
@@ -188,6 +189,8 @@ function SeatStep() {
           >
             {seats.isLoading ? (
               <Skeleton className="h-10" />
+            ) : seats.isLoadingError ? (
+              <LoadError query={seats} />
             ) : (
               <Combobox
                 value={seatId}
@@ -295,6 +298,13 @@ function DraftSteps({ draftId }: { draftId: string }) {
       router.replace(`${SECTION_PATHS.requisitions}/${draftId}`);
     }
   }, [query.data, draftId, router]);
+  if (query.isLoadingError) {
+    return (
+      <div className="mx-auto max-w-(--container-content) p-6">
+        <LoadError query={query} />
+      </div>
+    );
+  }
   if (query.isLoading || !query.data) {
     return (
       <div className="mx-auto max-w-(--container-content) p-6">

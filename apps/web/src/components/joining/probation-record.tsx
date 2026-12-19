@@ -18,7 +18,8 @@ import {
   toast,
 } from '@solarhr/ui';
 import { ExternalLink } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { ApprovalCard, ApprovalDecisionBar } from '../hiring/approval-card';
 import { NoAccess } from '../hiring/no-access';
@@ -37,10 +38,10 @@ export function ProbationRecordPage({ employmentId }: { employmentId: string }) 
         <Skeleton className="h-80 w-full" rounded="card" />
       </Page>
     );
-  if (query.isError || !query.data) {
-    return ['FORBIDDEN', 'NOT_FOUND'].includes(query.error?.data?.code ?? '') ? (
-      <NoAccess />
-    ) : (
+  if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? ''))
+    return <NoAccess />;
+  if (query.isLoadingError || !query.data) {
+    return (
       <Page>
         <Card>
           <EmptyState
@@ -52,10 +53,16 @@ export function ProbationRecordPage({ employmentId }: { employmentId: string }) 
       </Page>
     );
   }
-  return <Record view={query.data} />;
+  // A refresh that failed keeps the record on screen, with the error above it.
+  const failed = query.isError ? (
+    <LoadError query={query} title={t('loadFailedTitle')}>
+      {t('loadFailedBody')}
+    </LoadError>
+  ) : null;
+  return <Record view={query.data} failed={failed} />;
 }
 
-function Record({ view }: { view: ProbationRecord }) {
+function Record({ view, failed }: { view: ProbationRecord; failed: ReactNode }) {
   const t = useT('probationRecord');
   const ts = useT('probationState');
   const tr = useT('recommendation');
@@ -84,6 +91,7 @@ function Record({ view }: { view: ProbationRecord }) {
   };
   return (
     <Page>
+      {failed}
       <PageHeader
         title={view.name}
         subtitle={view.positionTitle}

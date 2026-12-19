@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -20,7 +19,9 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { todayISO, useErrorText } from '../org/hooks';
+import { useOrgToday } from '../org-today';
+import { LoadError } from '../load-error';
+import { useErrorText } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
 import { OrgSectionNav } from '../org/section-nav';
 
@@ -42,6 +43,7 @@ export function seatsHref(
 
 /** Organisation → Headcount: approved, filled and open seats by department and by grade. */
 export function HeadcountPage() {
+  const today = useOrgToday();
   const t = useTranslations('org.headcount');
   const locale = useLocale();
   const errorText = useErrorText();
@@ -52,13 +54,12 @@ export function HeadcountPage() {
   const changeAsOf = (next: string) => {
     setAsOf(next);
     const url = new URL(window.location.href);
-    if (next && next !== todayISO()) url.searchParams.set('asOf', next);
+    if (next && next !== today) url.searchParams.set('asOf', next);
     else url.searchParams.delete('asOf');
     window.history.replaceState(window.history.state, '', url);
   };
   const query = trpc.org.headcount.get.useQuery(asOf ? { asOf } : undefined, { retry: false });
   const data = query.data;
-  const today = todayISO();
 
   if (query.isError && query.error.data?.code === 'FORBIDDEN') {
     return (
@@ -77,6 +78,7 @@ export function HeadcountPage() {
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-44">
               <DatePicker
+                clearable={false}
                 aria-label={`${t('asOf')}: ${formatDate(asOf || today, locale)}`}
                 value={asOf || today}
                 onValueChange={(v) => changeAsOf(v ?? today)}
@@ -92,11 +94,11 @@ export function HeadcountPage() {
       />
       <OrgSectionNav />
       {query.isError && (
-        <Banner tone="negative" title={t('loadFailed')}>
+        <LoadError query={query} title={t('loadFailed')}>
           {errorText(query.error)}
-        </Banner>
+        </LoadError>
       )}
-      {!data ? (
+      {query.isLoadingError ? null : !data ? (
         <Skeleton className="h-96 w-full" rounded="card" />
       ) : (
         <Plan data={data} asOf={asOf} />

@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -25,6 +24,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useErrorText, useRunAccess, type AdjustmentType } from './hooks';
 import { SettingsLinks } from '../payroll-outputs/settings-links';
+import { LoadError } from '../load-error';
 import { PayrollSectionNav } from './section-nav';
 
 /** The catalogue of one-off earnings and deductions, and the way into the payroll policy (a rule pack). */
@@ -61,7 +61,7 @@ export function SettingsPage() {
             }
           />
           {types.isLoading && <Skeleton className="h-32" rounded="card" />}
-          {types.isError && <Banner tone="negative" title={errorText(types.error)} />}
+          {types.isError && <LoadError query={types} title={errorText(types.error)} />}
           {types.data && types.data.length === 0 && (
             <EmptyState illustration="documents" title={t('catalogue.title')} />
           )}

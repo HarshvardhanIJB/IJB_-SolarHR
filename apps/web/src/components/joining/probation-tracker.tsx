@@ -107,6 +107,7 @@ export function ProbationTrackerPage() {
       above={
         <div className="flex flex-col gap-4">
           <JoiningSectionNav />
+          {query.isError && <LoadError query={query} />}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <StatTile label={ts('ending_soon')} value={counts?.ending_soon ?? 0} />
             <StatTile label={ts('due')} value={counts?.due ?? 0} />
@@ -125,9 +126,7 @@ export function ProbationTrackerPage() {
         </div>
       }
       table={
-        query.isLoadingError ? (
-          <LoadError query={query} />
-        ) : !query.isLoading && rows.length === 0 && !query.isError ? (
+        query.isLoadingError ? null : !query.isLoading && rows.length === 0 && !query.isError ? (
           <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         ) : (
           <DataTable

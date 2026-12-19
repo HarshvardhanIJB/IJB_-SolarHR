@@ -1,6 +1,6 @@
 'use client';
 
-import { dateLocale } from '@solarhr/ui';
+import { formatDate, weekdayName } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useTranslations } from 'next-intl';
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
@@ -117,27 +117,13 @@ export function formatDay(
   locale: string,
   style: 'short' | 'long' | 'weekday' | 'full' = 'short',
 ): string {
-  const options: Intl.DateTimeFormatOptions =
-    style === 'weekday'
-      ? { weekday: 'short' }
-      : style === 'long'
-        ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
-        : style === 'full'
-          ? { day: 'numeric', month: 'short', year: 'numeric' }
-          : { day: 'numeric', month: 'short' };
-  return new Intl.DateTimeFormat(dateLocale(locale), { ...options, timeZone: 'UTC' }).format(
-    new Date(`${date}T00:00:00Z`),
-  );
+  if (style === 'weekday') return weekdayName(date, locale);
+  return formatDate(date, locale, style === 'full' ? 'medium' : style);
 }
 
 /** `Mon, 9 Nov`: weekday and day for rows listing leave days. */
 export function formatDayRow(date: string, locale: string): string {
-  return new Intl.DateTimeFormat(dateLocale(locale), {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${date}T00:00:00Z`));
+  return `${weekdayName(date, locale)}, ${formatDate(date, locale, 'short')}`;
 }
 
 export const toDays = (milli: number): number => milli / 1000;

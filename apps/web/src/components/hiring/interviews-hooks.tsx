@@ -2,6 +2,7 @@
 
 import { Badge } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
+import { refusalKey } from '../../lib/refusal-key';
 import { Phone, Users, Video } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, type ReactNode } from 'react';
@@ -66,6 +67,21 @@ export function useInterviewErrorText() {
       return t('generic');
     },
     [t, tp, th, to],
+  );
+}
+
+/**
+ * Why the message service refused to tell a candidate, in words: from the error's code, in the
+ * pipeline's own wording. Null when the code is not one of its refusals.
+ */
+export function useRefusalText() {
+  const tp = useTranslations('pipeline.errors');
+  return useCallback(
+    (code: string | null | undefined): string | null => {
+      const key = refusalKey(code);
+      return key && tp.has(key as never) ? tp(key as never) : null;
+    },
+    [tp],
   );
 }
 

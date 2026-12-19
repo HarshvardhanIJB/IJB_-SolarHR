@@ -238,7 +238,12 @@ function StartDialog({ today, onClose }: { today: string; onClose: () => void })
       >
         <div className="flex flex-col gap-4">
           <Field label={t('lastDay')} hint={t('lastDayHint')}>
-            <DatePicker value={lastDay} onValueChange={setLastDay} {...(today ? { today } : {})} />
+            <DatePicker
+              clearable={false}
+              value={lastDay}
+              onValueChange={setLastDay}
+              {...(today ? { today } : {})}
+            />
           </Field>
           <Field label={t('person')}>
             <Combobox

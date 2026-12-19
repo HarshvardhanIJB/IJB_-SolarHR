@@ -34,6 +34,7 @@ import {
 import { ReasonDialog } from './reason-dialog';
 import { RevealDialog } from './reveal-dialog';
 import { useUserActive } from '../../lib/user-activity';
+import { LoadError } from '../load-error';
 
 /** One line of "what changed", worded from the data the server kept (never an amount). */
 function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
@@ -178,13 +179,21 @@ export function OfferRecord({
     onError: fail,
   });
 
+  /** Why a message went unsent: the refusal the message service gave, in words. */
+  const refusalBody = (e: (typeof offer.events)[number]): string => {
+    const reason = String(e.detail?.reason ?? '')
+      .split('.')
+      .pop();
+    return tr(reason && REFUSAL_REASONS.has(reason) ? reason : 'unknown');
+  };
+
   const items: TimelineItem[] = offer.events.map((e) => ({
     id: e.id,
     title: te.has(e.kind) ? te(e.kind) : e.kind,
     time: formatDate(e.at),
     dateTime: e.at,
     ...(e.actorName ? { actor: e.actorName } : {}),
-    ...(e.note ? { body: e.note } : {}),
+    ...(e.note ? { body: e.note } : e.kind === 'message_refused' ? { body: refusalBody(e) } : {}),
     tone: ['accepted', 'approved'].includes(e.kind)
       ? ('positive' as const)
       : ['declined', 'rejected', 'withdrawn', 'expired'].includes(e.kind)
@@ -522,6 +531,11 @@ export function OfferRecord({
               <p className="text-callout text-text-2">{offer.withdrawReason}</p>
             )}
           </div>
+          {appointments.isError && (
+            <div className="mt-4">
+              <LoadError query={appointments} />
+            </div>
+          )}
           {appointments.data && appointments.data.length > 0 && (
             <ul
               className="mt-4 flex flex-col gap-2 border-t border-border pt-3"

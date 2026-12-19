@@ -23,6 +23,7 @@ import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { saveLink, useDayLabel, useErrorText, useMonthLabel } from './hooks';
 import { ComplianceNav } from './section-nav';
 
@@ -36,6 +37,7 @@ export function RegistersPage() {
   const today = trpc.statutory.calendar.today.useQuery(undefined, { retry: false });
   const [entity, setEntity] = useState('');
   const [picked, setPicked] = useState('');
+  const failedQuery = [entities, today].find((q) => q.isError);
   const entityId = entity || entities.data?.[0]?.id || '';
   const thisMonth = today.data ? `${monthBounds(today.data).from}` : '';
   const monthId = picked || (thisMonth ? addMonths(thisMonth, -1) : '');
@@ -48,9 +50,7 @@ export function RegistersPage() {
         {tu('text')}
       </Banner>
       {(entities.isLoading || today.isLoading) && <Skeleton className="h-48" rounded="card" />}
-      {(entities.isError || today.isError) && (
-        <Banner tone="negative" title={errorText(entities.error ?? today.error)} />
-      )}
+      {failedQuery && <LoadError query={failedQuery} title={errorText(failedQuery.error)} />}
       {entities.data && entities.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
@@ -158,7 +158,7 @@ function MadeList({ entityId, month }: { entityId: string; month: string }) {
       <h2 id="registers-made" className="text-title-3">
         {t('made')}
       </h2>
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <p className="text-callout text-text-2">{t('noFiles')}</p>
       )}

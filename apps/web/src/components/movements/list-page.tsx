@@ -63,11 +63,14 @@ export function MovesPage() {
           ]}
         />
       </div>
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
-      ) : query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : query.data!.rows.length === 0 ? (
+      ) : query.isLoadingError ? null : query.data!.rows.length === 0 ? (
         <Card>
           <EmptyState illustration="org" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>
@@ -97,6 +100,11 @@ export function MovesPage() {
             ))}
           </ul>
         </Card>
+      )}
+      {markers.isError && (
+        <div className="mt-6">
+          <LoadError query={markers} title={errorText(markers.error)} />
+        </div>
       )}
       {(markers.data ?? []).length > 0 && (
         <Card className="mt-6">

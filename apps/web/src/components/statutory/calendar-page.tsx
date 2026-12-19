@@ -31,6 +31,7 @@ import {
   useMonthLabel,
   type CalendarRow,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { ComplianceNav } from './section-nav';
 
 const TINT = { overdue: 1, due_soon: 5, upcoming: 7, filed: 2, paid: 3 } as const;
@@ -92,7 +93,7 @@ export function CompliancePage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <ComplianceNav />
-      {query.isError && <Banner tone="negative" title={errorText(query.error)} />}
+      {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       {query.isLoading && <Skeleton className="h-64" rounded="card" />}
       {data && (
         <div className="flex flex-col gap-6">

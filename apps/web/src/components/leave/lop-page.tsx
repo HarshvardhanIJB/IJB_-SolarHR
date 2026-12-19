@@ -7,12 +7,13 @@ import {
   CollectionPage,
   Combobox,
   DataTable,
+  DatePicker,
   Dialog,
   DialogClose,
   DialogContent,
   Field,
   FirstRun,
-  Input,
+  MonthPicker,
   Textarea,
   createDataTableColumns,
   toast,
@@ -149,10 +150,11 @@ export function LossOfPayPage() {
             {list.isError && <LoadError query={list} title={errorText(list.error)} />}
             <div className="mb-4 max-w-48">
               <Field label={t('month')}>
-                <Input
-                  type="month"
+                <MonthPicker
+                  clearable={false}
                   value={month}
-                  onChange={(e) => e.target.value && setMonth(e.target.value)}
+                  onValueChange={(m) => m && setMonth(m)}
+                  today={today}
                 />
               </Field>
             </div>
@@ -253,7 +255,12 @@ function ConvertDialog({ today, onClose }: { today: string; onClose: () => void 
             />
           </Field>
           <Field label={t('workDay')}>
-            <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker
+              value={date || null}
+              onValueChange={(d) => setDate(d ?? '')}
+              max={today}
+              today={today}
+            />
           </Field>
           <Field label={t('reason')} required>
             <Textarea

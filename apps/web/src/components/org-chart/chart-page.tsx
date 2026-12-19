@@ -29,7 +29,9 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { todayISO, useCan, useErrorText } from '../org/hooks';
+import { useOrgToday } from '../org-today';
+import { LoadError } from '../load-error';
+import { useCan, useErrorText } from '../org/hooks';
 import { NoAccess } from '../org/no-access';
 import { OrgSectionNav } from '../org/section-nav';
 import { ChartCanvas, type ChartCanvasHandle } from './chart-canvas';
@@ -63,6 +65,7 @@ const toggled = <T,>(set: ReadonlySet<T>, value: T): Set<T> => {
 
 /** Organisation → Chart: the live org chart (and its outline) as of a date, with hire and line-change entry points. */
 export function ChartPage() {
+  const today = useOrgToday();
   const t = useTranslations('org.chart');
   const locale = useLocale();
   const errorText = useErrorText();
@@ -98,7 +101,7 @@ export function ChartPage() {
   };
   const changeAsOf = (next: string) => {
     setAsOf(next);
-    writeParams({ asOf: next === todayISO() ? null : next });
+    writeParams({ asOf: next === today ? null : next });
   };
 
   const pollEvery = usePollEvery(20_000);
@@ -262,7 +265,6 @@ export function ChartPage() {
     );
   }
 
-  const today = todayISO();
   const search = (
     <div className="w-full min-w-48 sm:w-64">
       <Combobox
@@ -305,6 +307,7 @@ export function ChartPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-44">
                 <DatePicker
+                  clearable={false}
                   aria-label={`${t('asOf.label')}: ${formatDate(asOf || today, locale)}`}
                   value={asOf || today}
                   onValueChange={(v) => changeAsOf(v ?? today)}
@@ -339,9 +342,9 @@ export function ChartPage() {
         />
         <OrgSectionNav />
         {chart.isError && chart.error.data?.code !== 'FORBIDDEN' && (
-          <Banner tone="negative" title={t('loadFailed')}>
+          <LoadError query={chart} title={t('loadFailed')}>
             {errorText(chart.error)}
-          </Banner>
+          </LoadError>
         )}
         {chart.data?.restricted && (
           <Banner tone="info" title={t('restrictedTitle')} className="mb-4">

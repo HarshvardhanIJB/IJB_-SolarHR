@@ -22,6 +22,7 @@ import {
 import { Download, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { DocumentViewerPanel, type DocumentReadAdapter, type DocumentSummary } from '../documents';
 import { FeedbackPanel, type InterviewFeedback } from './feedback-panel';
@@ -84,10 +85,19 @@ export function InterviewWorkspace({ id }: { id: string }) {
     [id],
   );
 
-  if (interview.isError) {
+  // No access replaces the page; a refresh that merely failed keeps the interview on screen.
+  if (interview.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(interview.error.data?.code ?? '')) {
     return (
       <Page>
         <NoAccess />
+      </Page>
+    );
+  }
+  // Any other first-load failure says what happened and offers a retry, not "no access".
+  if (interview.isLoadingError) {
+    return (
+      <Page>
+        <LoadError query={interview} />
       </Page>
     );
   }
@@ -105,6 +115,7 @@ export function InterviewWorkspace({ id }: { id: string }) {
 
   return (
     <Page>
+      {interview.isError && <LoadError query={interview} />}
       <PageHeader
         title={i.candidateName}
         subtitle={`${i.openingTitle} · ${i.roundName}`}
@@ -252,11 +263,12 @@ export function InterviewWorkspace({ id }: { id: string }) {
           </Card>
         </div>
         <div className="min-w-0">
-          {feedback.isError ? (
-            <Banner tone="negative" title={t('feedbackFailed')}>
+          {feedback.isError && (
+            <Banner tone="negative" title={t('feedbackFailed')} className="mb-4">
               {errorText(feedback.error)}
             </Banner>
-          ) : !mine ? (
+          )}
+          {feedback.isLoadingError ? null : !mine ? (
             <Skeleton className="h-96" rounded="card" />
           ) : mine.mineStatus === 'submitted' || !writable ? (
             <FeedbackPanel feedback={mine} />

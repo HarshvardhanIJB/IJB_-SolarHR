@@ -89,11 +89,14 @@ export function HandoversPage() {
           ]}
         />
       </div>
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {query.isLoading ? (
         <Skeleton className="h-64 w-full" rounded="card" />
-      ) : query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : query.data!.length === 0 ? (
+      ) : query.isLoadingError ? null : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

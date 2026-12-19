@@ -74,11 +74,3 @@ export function useErrorText() {
     [t],
   );
 }
-
-/** Today as YYYY-MM-DD in the browser's zone (default of date fields). */
-export function todayISO(): string {
-  const d = new Date();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${month}-${day}`;
-}

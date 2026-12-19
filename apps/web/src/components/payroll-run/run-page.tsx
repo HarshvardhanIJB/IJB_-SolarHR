@@ -41,6 +41,7 @@ import { RunOutputsNav } from '../payroll-outputs/run-outputs-nav';
 import { UnverifiedRulesBanner } from './unverified-banner';
 import { VariancePanel } from './variance-panel';
 import { useUserActive } from '../../lib/user-activity';
+import { LoadError } from '../load-error';
 
 const TABS = ['overview', 'people', 'variance', 'adjustments'] as const;
 type Tab = (typeof TABS)[number];
@@ -112,7 +113,7 @@ export function RunPage({ runId }: { runId: string }) {
         <RunOutputsNav runId={runId} />
       )}
       {run.isLoading && <Skeleton className="h-96" rounded="card" />}
-      {run.isError && <Banner tone="negative" title={errorText(run.error)} />}
+      {run.isError && <LoadError query={run} title={errorText(run.error)} />}
       {data && (
         <div className="flex flex-col gap-6">
           <StageRail run={data} />

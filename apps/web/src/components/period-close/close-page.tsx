@@ -7,11 +7,11 @@ import {
   Card,
   CardHeader,
   ConfirmDialog,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
   Field,
-  Input,
   Page,
   PageHeader,
   Select,
@@ -35,6 +35,8 @@ import {
   type CloseRequest,
 } from './hooks';
 import { PayrollRunLinks } from '../payroll-run/period-link';
+import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { PeriodNav } from './period-nav';
 import { PeriodStatusBadge } from './period-picker';
 
@@ -57,7 +59,8 @@ export function ClosePage({ periodId }: { periodId: string }) {
       <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {checks.isLoading && <Skeleton className="h-80" rounded="card" />}
-      {checks.isError && <Banner tone="negative" title={errorText(checks.error)} />}
+      {checks.isError && <LoadError query={checks} title={errorText(checks.error)} />}
+      {requests.isError && <LoadError query={requests} title={errorText(requests.error)} />}
       {data && (
         <Body
           periodId={periodId}
@@ -408,6 +411,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <PayrollRunLinks periodId={periodId} />
+      {versions.isError && <LoadError query={versions} />}
       {versions.data && versions.data.length > 0 && (
         <section aria-labelledby="versions-heading" className="flex flex-col gap-3">
           <h2 id="versions-heading" className="text-title-3">
@@ -444,6 +448,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
               ) : undefined
             }
           />
+          {adjustments.isError && <LoadError query={adjustments} />}
           {adjustments.data && adjustments.data.length === 0 && (
             <EmptyState
               illustration="documents"
@@ -492,6 +497,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
 function LateLopDialog({ periodId, onClose }: { periodId: string; onClose: () => void }) {
   const t = useTranslations('periodClose.close');
   const errorText = useErrorText();
+  const orgToday = useOrgToday();
   const utils = trpc.useUtils();
   const register = trpc.periodClose.register.get.useQuery({ periodId }, { retry: false });
   const [person, setPerson] = useState('');
@@ -547,7 +553,11 @@ function LateLopDialog({ periodId, onClose }: { periodId: string; onClose: () =>
             />
           </Field>
           <Field label={t('lateDate')} hint={t('lateDateHint')}>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <DatePicker
+              value={date || null}
+              onValueChange={(d) => setDate(d ?? '')}
+              today={orgToday}
+            />
           </Field>
           <Field label={t('lateDays')}>
             <Select

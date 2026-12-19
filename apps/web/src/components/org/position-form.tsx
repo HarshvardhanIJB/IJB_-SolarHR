@@ -17,7 +17,8 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { todayISO, useErrorText, useLookups, type PositionRow } from './hooks';
+import { useOrgToday } from '../org-today';
+import { useErrorText, useLookups, type PositionRow } from './hooks';
 
 const NONE = '__none__';
 
@@ -35,7 +36,7 @@ interface FormState {
   reason: string;
 }
 
-const blank = (): FormState => ({
+const blank = (today: string): FormState => ({
   title: '',
   designationId: NONE,
   departmentId: '',
@@ -45,11 +46,11 @@ const blank = (): FormState => ({
   costCentreId: NONE,
   reportsToPositionId: null,
   isDepartmentHead: false,
-  effectiveFrom: todayISO(),
+  effectiveFrom: today,
   reason: '',
 });
 
-const fromPosition = (p: PositionRow): FormState => ({
+const fromPosition = (p: PositionRow, today: string): FormState => ({
   title: p.title,
   designationId: p.designationId ?? NONE,
   departmentId: p.departmentId,
@@ -59,7 +60,7 @@ const fromPosition = (p: PositionRow): FormState => ({
   costCentreId: p.costCentreId ?? NONE,
   reportsToPositionId: p.reportsToPositionId,
   isDepartmentHead: p.isDepartmentHead,
-  effectiveFrom: todayISO(),
+  effectiveFrom: today,
   reason: '',
 });
 
@@ -83,20 +84,21 @@ export function PositionFormSheet({
   position?: PositionRow | undefined;
   onSubmitted?: () => void;
 }) {
+  const today = useOrgToday();
   const t = useTranslations('org.form');
   const errorText = useErrorText();
   const lookups = useLookups();
   const utils = trpc.useUtils();
   const all = trpc.org.positions.list.useQuery(undefined, { enabled: open, staleTime: 15_000 });
-  const [state, setState] = useState<FormState>(blank);
+  const [state, setState] = useState<FormState>(() => blank(today));
   const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setState(position ? fromPosition(position) : blank());
+      setState(position ? fromPosition(position, today) : blank(today));
       setTouched(false);
     }
-  }, [open, position]);
+  }, [open, position, today]);
 
   const propose = trpc.org.positions.propose.useMutation({
     onSuccess: () => {
@@ -283,8 +285,9 @@ export function PositionFormSheet({
           />
           <Field label={t('effectiveFrom')} hint={t('effectiveHint')}>
             <DatePicker
+              clearable={false}
               value={state.effectiveFrom}
-              onValueChange={(v) => set('effectiveFrom', v ?? todayISO())}
+              onValueChange={(v) => set('effectiveFrom', v ?? today)}
             />
           </Field>
           <Field label={t('reason')} optionalLabel={t('optional')}>

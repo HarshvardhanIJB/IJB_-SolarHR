@@ -158,6 +158,7 @@ function Agencies() {
           </Button>
         )}
       </div>
+      {list.isError && !list.isLoadingError && <LoadError query={list} />}
       {list.isLoadingError ? (
         <LoadError query={list} />
       ) : !list.isLoading && (list.data?.length ?? 0) === 0 ? (
@@ -415,9 +416,10 @@ function SourceTypes() {
   return (
     <Card>
       <p className="mb-4 text-callout text-text-2">{t('body')}</p>
+      {list.isError && <LoadError query={list} />}
       {list.isLoading ? (
         <Skeleton className="h-40" />
-      ) : (
+      ) : list.isLoadingError ? null : (
         <ul className="flex flex-col divide-y divide-border" aria-label={t('title')}>
           {(list.data ?? []).map((type) => (
             <li key={type.id} className="flex items-center gap-3 py-3">
@@ -489,6 +491,7 @@ function Referrals() {
       <Banner tone="info" title={t('noteTitle')} className="mb-4">
         {t('note')}
       </Banner>
+      {list.isError && !list.isLoadingError && <LoadError query={list} />}
       {list.isLoadingError ? (
         <LoadError query={list} />
       ) : !list.isLoading && (list.data?.length ?? 0) === 0 ? (

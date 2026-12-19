@@ -14,6 +14,7 @@ import {
   startOfWeek,
   weekDays,
   weekdayLabels,
+  weekdayName,
   type ISODate,
 } from '../lib/dates';
 import { formatDate } from '../lib/format';
@@ -304,9 +305,7 @@ function WeekView({
         <span />
         {days.map((d) => (
           <div key={d} className="flex flex-col items-center py-2">
-            <span className="text-caption text-text-2">
-              {new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(fromISO(d))}
-            </span>
+            <span className="text-caption text-text-2">{weekdayName(d, locale)}</span>
             <span
               className={cn(
                 'num grid size-7 place-items-center rounded-full text-headline',
