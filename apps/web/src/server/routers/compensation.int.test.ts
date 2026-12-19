@@ -123,6 +123,7 @@ describe.skipIf(!gate.available)('compensation tRPC (database)', () => {
       'compensation.revisions.preview',
       'compensation.revisions.propose',
       'compensation.revisions.employees',
+      'compensation.revisions.dates',
     ];
     const incrementRead = ['compensation.increments.cycles', 'compensation.increments.cycle'];
     const incrementPropose = [

@@ -7,6 +7,7 @@ import {
   Field,
   Input,
   MoneyInput,
+  MonthPicker,
   Select,
   Sheet,
   SheetContent,
@@ -17,8 +18,9 @@ import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { MAX_INSTALMENTS, addMonths, buildSchedule } from '@solarhr/module-loans/client';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
-import { monthText, useLoanError } from './hooks';
+import { useLoanError } from './hooks';
 import { PreviewTable } from './schedule-table';
 
 /**
@@ -50,14 +52,8 @@ export function AskSheet({
   const [error, setError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
 
-  const months = useMemo(
-    () =>
-      Array.from({ length: 12 }, (_, i) => {
-        const value = addMonths(`${today.slice(0, 7)}-01`, i);
-        return { value, label: monthText(value) };
-      }),
-    [today],
-  );
+  // This month onwards, a year ahead: a first instalment cannot lie in a month already gone.
+  const thisMonth = `${today.slice(0, 7)}-01`;
   const instalments = /^\d{1,3}$/.test(count) ? Number(count) : 0;
   const lines = useMemo(() => {
     if (!principal || principal <= 0n || instalments < 1 || instalments > MAX_INSTALMENTS)
@@ -124,6 +120,7 @@ export function AskSheet({
             submit();
           }}
         >
+          {mode === 'raise' && people.isError && <LoadError query={people} />}
           {mode === 'raise' && (
             <Field label={t('person')} required>
               <Combobox
@@ -174,10 +171,12 @@ export function AskSheet({
               />
             </Field>
             <Field label={t('start')} required>
-              <Select
-                value={start}
-                onValueChange={setStart}
-                options={months}
+              <MonthPicker
+                value={start.slice(0, 7)}
+                onValueChange={(m) => m && setStart(`${m}-01`)}
+                min={thisMonth.slice(0, 7)}
+                max={addMonths(thisMonth, 11).slice(0, 7)}
+                clearable={false}
                 aria-label={t('start')}
               />
             </Field>

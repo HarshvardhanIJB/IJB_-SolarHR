@@ -101,7 +101,7 @@ export function IncrementsPage() {
     [t, manage],
   );
 
-  if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  if (list.isLoadingError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
   return (
     <>
@@ -120,11 +120,16 @@ export function IncrementsPage() {
             </Button>
           ) : undefined,
         }}
-        above={<CompensationSectionNav />}
+        above={
+          <div className="flex flex-col gap-4">
+            <CompensationSectionNav />
+            {list.isError && !list.isLoadingError && <LoadError query={list} />}
+          </div>
+        }
         table={
           list.isLoadingError ? (
             <LoadError query={list} />
-          ) : !list.isLoading && rows.length === 0 && !list.isError ? (
+          ) : list.data && rows.length === 0 ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable
@@ -132,7 +137,7 @@ export function IncrementsPage() {
               data={rows}
               columns={columns}
               getRowId={(r) => r.id}
-              loading={list.isLoading}
+              loading={!list.data}
               searchPlaceholder={t('search')}
               selectable={false}
               onRowOpen={(r) => router.push(`/staff/compensation/increments/${r.id}`)}
@@ -165,6 +170,7 @@ function OpenCycleSheet({ onClose }: { onClose: () => void }) {
   const utils = trpc.useUtils();
   const [name, setName] = useState('');
   const [from, setFrom] = useDefaultDate();
+  const dates = trpc.compensation.revisions.dates.useQuery(undefined, { retry: false });
   const [budget, setBudget] = useState<bigint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
@@ -205,11 +211,17 @@ function OpenCycleSheet({ onClose }: { onClose: () => void }) {
             submit();
           }}
         >
+          {dates.isError && <LoadError query={dates} />}
           <Field label={t('fields.name')} required>
             <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
           </Field>
           <Field label={t('fields.effective')} required>
-            <DatePicker value={from} onValueChange={setFrom} />
+            <DatePicker
+              value={from}
+              onValueChange={setFrom}
+              {...(dates.data?.taxYearStart ? { min: dates.data.taxYearStart } : {})}
+              clearable={false}
+            />
           </Field>
           <Field label={t('fields.budget')} hint={t('fields.budgetHint')} required>
             <MoneyInput value={budget} onValueChange={setBudget} aria-label={t('fields.budget')} />

@@ -17,6 +17,7 @@ import { trpc } from '../../trpc/client';
 import { SignBox } from '../joining/sign-box';
 import { openLink } from '../records/shared';
 import { useCompError } from './hooks';
+import { LoadError } from '../load-error';
 
 /** The signed-in person's own pay revision letters, to read and sign. Never anyone else's. */
 export function MyLettersPage() {
@@ -27,11 +28,19 @@ export function MyLettersPage() {
   const query = trpc.compensation.revisions.myLetters.useQuery(undefined, { retry: false });
   const open = trpc.compensation.revisions.letterLink.useMutation();
   const sign = trpc.compensation.revisions.signLetter.useMutation();
+  if (query.isLoadingError)
+    return (
+      <Page width="reading">
+        <PageHeader title={t('title')} subtitle={t('subtitle')} />
+        <LoadError query={query} />
+      </Page>
+    );
   if (!query.data) return <PageSkeleton kind="record" label={t('title')} />;
 
   return (
     <Page width="reading">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {query.isError && <LoadError query={query} />}
       {query.data.length === 0 ? (
         <Card>
           <EmptyState

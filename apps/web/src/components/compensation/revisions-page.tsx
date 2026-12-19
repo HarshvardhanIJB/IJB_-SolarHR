@@ -120,7 +120,7 @@ export function RevisionsPage() {
     [t],
   );
 
-  if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  if (list.isLoadingError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
   const canPropose = can('compensation.revision.propose');
   const outside = rows.filter(
@@ -146,6 +146,7 @@ export function RevisionsPage() {
         above={
           <div className="flex flex-col gap-4">
             <CompensationSectionNav />
+            {list.isError && !list.isLoadingError && <LoadError query={list} />}
             {outside > 0 && (
               <Banner tone="warning" title={t('outsideWaiting', { count: outside })} />
             )}
@@ -154,7 +155,7 @@ export function RevisionsPage() {
         table={
           list.isLoadingError ? (
             <LoadError query={list} />
-          ) : !list.isLoading && rows.length === 0 && !list.isError ? (
+          ) : list.data && rows.length === 0 ? (
             <FirstRun illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
           ) : (
             <DataTable
@@ -162,7 +163,7 @@ export function RevisionsPage() {
               data={rows}
               columns={columns}
               getRowId={(r) => r.id}
-              loading={list.isLoading}
+              loading={!list.data}
               searchPlaceholder={t('search')}
               exportFileName="pay-revisions"
               selectable={false}

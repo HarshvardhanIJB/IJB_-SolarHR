@@ -15,7 +15,8 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { dayText, monthText, useLoanError, useMoney } from './hooks';
+import { LoadError } from '../load-error';
+import { dayText, monthText, useMoney } from './hooks';
 import { ChangeSheet, PayoutSheet } from './record-sheets';
 import { ScheduleTable } from './schedule-table';
 import { LoanStatusBadge } from './status';
@@ -27,20 +28,19 @@ import { LoanStatusBadge } from './status';
 export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'staff' }) {
   const t = useTranslations('loans.record');
   const say = t as unknown as (key: string, values?: Record<string, string | number>) => string;
-  const errorText = useLoanError();
   const money = useMoney();
   const loan = trpc.loans.get.useQuery({ loanId }, { retry: false, refetchOnWindowFocus: false });
   const [paying, setPaying] = useState(false);
   const [changing, setChanging] = useState(false);
 
-  if (loan.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (loan.isError || !loan.data) {
+  if (loan.isLoadingError) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(loan.error)} />
+        <LoadError query={loan} />
       </div>
     );
   }
+  if (!loan.data) return <PageSkeleton kind="record" label={t('loading')} />;
   const l = loan.data;
   const carried = BigInt(l.carriedPaise);
   const listHref = base === 'me' ? '/staff/me/loans' : '/staff/loans';
@@ -116,6 +116,7 @@ export function LoanRecord({ loanId, base }: { loanId: string; base: 'me' | 'sta
   return (
     <>
       <RecordPage
+        notice={loan.isError ? <LoadError query={loan} /> : undefined}
         header={{
           title: l.serial,
           subtitle: l.personName,

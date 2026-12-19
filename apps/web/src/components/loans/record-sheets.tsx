@@ -89,7 +89,7 @@ export function PayoutSheet({
             />
           </Field>
           <Field label={t('paidOn')} required>
-            <DatePicker value={paidOn} onValueChange={setPaidOn} max={today} />
+            <DatePicker value={paidOn} onValueChange={setPaidOn} max={today} clearable={false} />
           </Field>
           {error && <Banner tone="negative" title={error} />}
         </form>

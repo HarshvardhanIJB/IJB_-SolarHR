@@ -17,6 +17,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { rupees, useCompError, useDefaultDate } from './hooks';
 
 export const REVISION_REASONS = ['revision', 'promotion', 'correction'] as const;
@@ -45,10 +46,8 @@ export function RevisionSheet({
   const tc = useTranslations('compensation.common');
   const errorText = useCompError();
   const utils = trpc.useUtils();
-  const people = trpc.compensation.revisions.employees.useQuery(undefined, {
-    enabled: !employmentId,
-    retry: false,
-  });
+  const people = trpc.compensation.revisions.employees.useQuery(undefined, { retry: false });
+  const dates = trpc.compensation.revisions.dates.useQuery(undefined, { retry: false });
   const [who, setWho] = useState<string | null>(employmentId ?? null);
   const [amount, setAmount] = useState<bigint | null>(null);
   const [from, setFrom] = useDefaultDate();
@@ -59,6 +58,12 @@ export function RevisionSheet({
   const [error, setError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const target = employmentId ?? who;
+  // Not before this tax year began (a closed year is refused), nor before the person started.
+  const bounds = [
+    dates.data?.taxYearStart,
+    people.data?.find((p) => p.employmentId === target)?.startDate,
+  ].filter((d): d is string => Boolean(d));
+  const earliest = bounds.sort().at(-1);
 
   const preview = trpc.compensation.revisions.preview.useQuery(
     {
@@ -129,6 +134,8 @@ export function RevisionSheet({
             submit();
           }}
         >
+          {people.isError && <LoadError query={people} />}
+          {dates.isError && <LoadError query={dates} />}
           {!employmentId && (
             <Field label={ts('fields.person')} required>
               <Combobox
@@ -153,7 +160,12 @@ export function RevisionSheet({
             />
           </Field>
           <Field label={ts('fields.effective')} required>
-            <DatePicker value={from} onValueChange={setFrom} />
+            <DatePicker
+              value={from}
+              onValueChange={setFrom}
+              {...(earliest ? { min: earliest } : {})}
+              clearable={false}
+            />
           </Field>
           <Field label={ts('fields.reason')} required>
             <Select

@@ -17,6 +17,7 @@ import {
   previewRevision,
   proposeIncrement,
   proposeRevision,
+  taxYearStartOn,
   revisionInput,
   revisionLetterLink,
   signRevisionLetter,
@@ -365,6 +366,13 @@ const revisions = router({
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => proposeRevision(s, input.employmentId, input.revision)),
     ),
+  /** The first day a revision or a cycle may take effect: this tax year's, from the rules. */
+  dates: permissionProcedure(p['compensation.revision.propose']).query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const today = await orgToday(s.tx, s.actor.orgId);
+      return { taxYearStart: await taxYearStartOn(s, today) };
+    }),
+  ),
   /** People in scope to choose from (name, code, grade): no pay. */
   employees: permissionProcedure(p['compensation.revision.propose']).query(({ ctx }) =>
     ctx.scope(async (s) => {
@@ -379,6 +387,7 @@ const revisions = router({
           code: f.employeeCode,
           title: f.title,
           gradeCode: f.gradeCode,
+          startDate: f.startDate,
         }));
     }),
   ),

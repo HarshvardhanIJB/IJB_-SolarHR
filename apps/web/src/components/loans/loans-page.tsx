@@ -7,13 +7,12 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { AskSheet } from './ask-sheet';
-import { useLoanAccess, useLoanError } from './hooks';
+import { useLoanAccess } from './hooks';
 import { LoansTable } from './loans-table';
 
 /** Every loan and advance the signed-in person may read (HR and payroll: everyone's), with what is owed. */
 export function LoansPage() {
   const t = useTranslations('loans.page');
-  const errorText = useLoanError();
   const access = useLoanAccess();
   const list = trpc.loans.list.useQuery(undefined, { retry: false });
   const [asking, setAsking] = useState(false);
@@ -34,13 +33,13 @@ export function LoansPage() {
             </Button>
           ) : undefined,
         }}
-        above={list.isError ? <LoadError query={list} title={errorText(list.error)} /> : undefined}
+        above={list.isError ? <LoadError query={list} /> : undefined}
         table={
-          list.isLoadingError ? null : list.isLoading ? (
+          list.isLoadingError ? null : !list.data ? (
             <Skeleton className="h-48" rounded="card" />
           ) : (
             <LoansTable
-              loans={list.data ?? []}
+              loans={list.data}
               hrefOf={(id) => `/staff/loans/${id}`}
               showPerson
               label={t('title')}

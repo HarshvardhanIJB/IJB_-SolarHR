@@ -122,7 +122,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
     [t],
   );
 
-  if (q.isError && q.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  if (q.isLoadingError && q.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   if (q.isLoadingError) return <LoadError query={q} />;
   if (!q.data) return <Skeleton className="h-64 w-full" />;
   const { cycle, items, canManage, canPropose, units } = q.data;
@@ -165,6 +165,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
         }}
         above={
           <>
+            {q.isError && <LoadError query={q} />}
             {items
               .filter((i) => i.outOfBand && i.status === 'pending' && i.approvalRequestId)
               .map((i) => (
@@ -355,6 +356,7 @@ function ProposeSheet({
             submit();
           }}
         >
+          {eligible.isError && <LoadError query={eligible} />}
           {eligible.data && eligible.data.length === 0 && (
             <Banner tone="info" title={t('noneEligible')} />
           )}

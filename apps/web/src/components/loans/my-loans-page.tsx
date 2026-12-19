@@ -7,13 +7,11 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { AskSheet } from './ask-sheet';
-import { useLoanError } from './hooks';
 import { LoansTable } from './loans-table';
 
 /** The signed-in person's own loans and advances, newest first, and a way to ask for one. */
 export function MyLoansPage() {
   const t = useTranslations('loans.me');
-  const errorText = useLoanError();
   const list = trpc.loans.mine.useQuery(undefined, { retry: false });
   const [asking, setAsking] = useState(false);
   const ask = (
@@ -30,13 +28,13 @@ export function MyLoansPage() {
     <>
       <CollectionPage
         header={{ title: t('title'), subtitle: t('subtitle'), actions: ask }}
-        above={list.isError ? <LoadError query={list} title={errorText(list.error)} /> : undefined}
+        above={list.isError ? <LoadError query={list} /> : undefined}
         table={
-          list.isLoadingError ? null : list.isLoading ? (
+          list.isLoadingError ? null : !list.data ? (
             <Skeleton className="h-48" rounded="card" />
           ) : (
             <LoansTable
-              loans={list.data ?? []}
+              loans={list.data}
               hrefOf={(id) => `/staff/me/loans/${id}`}
               showPerson={false}
               label={t('title')}
