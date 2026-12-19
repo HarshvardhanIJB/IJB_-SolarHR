@@ -1,5 +1,6 @@
 'use client';
 
+import { chooseDefaultPeriod, namesCompany } from '@solarhr/module-period-close/client';
 import { formatDate } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useLocale, useTranslations } from 'next-intl';
@@ -21,6 +22,7 @@ export type CheckRow = ChecksView['checks'][number];
 export type RegisterView = All['periodClose']['register']['get'];
 export type PayableRow = RegisterView['people'][number];
 export type OvertimeRow = All['periodClose']['overtime']['list'][number];
+export type OvertimeStatus = All['periodClose']['overtime']['status'];
 export type CloseRequest = All['periodClose']['close']['requests'][number];
 export type AdjustmentRow = All['periodClose']['adjustments']['list'][number];
 export type SettingsRow = All['periodClose']['settings']['list'][number];
@@ -113,12 +115,6 @@ export function usePeriodLabel() {
   );
 }
 
-/** The period to open by default: the latest one that has ended and is not closed, else the latest that ended, else the first. */
-export function defaultPeriod(periods: readonly PeriodItem[]): PeriodItem | undefined {
-  const open = periods.filter((p) => p.ended && p.status !== 'closed');
-  return open[0] ?? periods.find((p) => p.ended) ?? periods[0];
-}
-
 /** `7.5` for thousandths of a day (never a float in the data: this is only for the screen). */
 export function dayText(milli: number): string {
   const whole = Math.trunc(milli / 1000);
@@ -141,7 +137,8 @@ export function usePeriodChoice() {
   const params = useSearchParams();
   const periods = useMemo(() => query.data?.periods ?? [], [query.data]);
   const wanted = params.get('period');
-  const chosen = periods.find((p) => p.id === wanted) ?? defaultPeriod(periods);
+  const preferred = query.data?.preferredEntityIds ?? [];
+  const chosen = periods.find((p) => p.id === wanted) ?? chooseDefaultPeriod(periods, preferred);
   const choose = useCallback(
     (id: string) => router.replace(`${pathname}?period=${id}`, { scroll: false }),
     [router, pathname],
@@ -149,6 +146,9 @@ export function usePeriodChoice() {
   return {
     periods,
     period: chosen ?? null,
+    /** Whose period it is, when the screen has to say: null while only the viewer's own is listed. */
+    company:
+      chosen && namesCompany(periods, chosen, preferred) ? (chosen.legalEntityName ?? null) : null,
     choose,
     today: query.data?.today ?? null,
     loading: query.isLoading,

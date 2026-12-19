@@ -28,7 +28,7 @@ export function PeriodPicker({
       onValueChange={onChange}
       options={periods.map((p) => ({
         value: p.id,
-        label: `${label(p.from, p.to)}${multiple ? ` · ${entityNames?.get(p.legalEntityId) ?? ''}` : ''}`,
+        label: `${label(p.from, p.to)}${multiple ? ` · ${entityNames?.get(p.legalEntityId) ?? p.legalEntityName ?? ''}` : ''}`,
         meta: <span className="text-text-2">{t(`status.${p.status}`)}</span>,
       }))}
     />

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from '@solarhr/db/orm';
-import { bonusRuns, settlements } from '@solarhr/db';
-import { systemActor, withScope } from '@solarhr/core';
+import { and, eq, sql } from '@solarhr/db/orm';
+import { approvalRequests, bonusRuns, settlements } from '@solarhr/db';
+import { rejectRequest, systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { decide } from '@solarhr/module-payroll-outputs/testing';
 import {
@@ -15,7 +15,14 @@ import {
 } from '@solarhr/module-payroll-run';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
 import { delegated } from './context';
-import { approveBonusRun, cancelSettlement, getBonusRun, recomputeSettlement } from './index';
+import {
+  approveBonusRun,
+  cancelSettlement,
+  getBonusRun,
+  recomputeSettlement,
+  sendBackBonusRun,
+  sendBonusRun,
+} from './index';
 import { resultOf, storedOf } from './settlements';
 import { as, pinAllClocks } from './testing';
 
@@ -65,6 +72,71 @@ describe.skipIf(!gate.available)('bonus claims (database)', { timeout: 180_000 }
   afterAll(async () => {
     pinAllClocks(null);
     await k?.t.drop();
+  });
+
+  it.each([
+    [
+      'approved',
+      (s: ScopedSession, runId: string): Promise<unknown> => approveBonusRun(s, { runId }),
+    ],
+    [
+      'sent back',
+      (s: ScopedSession, runId: string): Promise<unknown> =>
+        sendBackBonusRun(s, { runId, comment: 'Please check the rate.' }),
+    ],
+  ])('%s on its page while the inbox rejects it: one waits, no deadlock', async (_, onPage) => {
+    const { runId, requestId } = await withScope(
+      k.t.client.db,
+      systemActor(k.t.orgId),
+      async (s) => {
+        const [request] = await s.tx
+          .select({ id: approvalRequests.id })
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.entityId, k.bonusRunId),
+              eq(approvalRequests.status, 'pending'),
+            ),
+          );
+        return { runId: k.bonusRunId, requestId: request!.id };
+      },
+    );
+    let pagePid = 0;
+    let page: Promise<string> = Promise.resolve('');
+    // The inbox's transaction has the request (the engine's first lock); the page's starts then.
+    const inbox = as(k.st, k.st.approver, async (s) => {
+      await s.tx.execute(sql`select id from approval_requests where id = ${requestId} for update`);
+      page = refusal(
+        as(k.st, k.st.approver, async (other) => {
+          await other.tx.execute(sql`set local lock_timeout = '20s'`);
+          const { rows } = await other.tx.execute<{ pid: number }>(
+            sql`select pg_backend_pid() as pid`,
+          );
+          pagePid = rows[0]!.pid;
+          await onPage(other, runId);
+        }),
+      );
+      await expect
+        .poll(
+          async () =>
+            (
+              await k.t.client.pool.query<{ n: number }>(
+                `select count(*)::int as n from pg_stat_activity
+                  where pid = $1 and wait_event_type = 'Lock'`,
+                [pagePid],
+              )
+            ).rows[0]!.n,
+          { timeout: 15_000, interval: 25 },
+        )
+        .toBe(1);
+      await rejectRequest(s, requestId, { comment: 'Rejected in the inbox.' });
+    });
+    expect(await refusal(inbox)).toBe('NOT REFUSED');
+    expect(await page).toContain('errors.approvals.notPending');
+    const [run] = await k.t.client.db.select().from(bonusRuns).where(eq(bonusRuns.id, runId));
+    expect(run).toMatchObject({ status: 'draft', sentBackComment: 'Rejected in the inbox.' });
+    // Back where the story expects it.
+    await as(k.st, k.st.preparer, (s) => sendBonusRun(s, { runId }));
   });
 
   it('a settlement approved before the bonus run is asked to take it; a draft claims it (cases 4, 5)', async () => {

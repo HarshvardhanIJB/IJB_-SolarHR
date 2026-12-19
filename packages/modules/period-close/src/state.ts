@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   periodCloseConfirmations,
   periodCloseOvertime,
@@ -6,7 +6,7 @@ import {
   periodCloseSendBacks,
   periodCloseSignoffs,
 } from '@solarhr/db';
-import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { ConflictError, permissionMatches, type ScopedSession } from '@solarhr/core';
 import {
   dailyRecords,
   listHolidayWorkClaims,
@@ -21,6 +21,7 @@ import { AUDIT } from './constants';
 import { fingerprintRecords } from './fingerprint';
 import { now as clockNow } from './clock';
 import { today as orgDate } from './context';
+import { periodClosePermissions } from './permissions';
 import type { PeriodRow } from './periods';
 import {
   buildLine,
@@ -158,17 +159,56 @@ export async function loadPeriodPeople(
     employedFrom: x.startDate!,
     employedTo: x.endDate,
   }));
-  const seats: LineSeat[] = (await positionsAsOf(t, { asOf: today })).map((seat) => ({
-    positionId: seat.positionId,
-    reportsToPositionId: seat.reportsToPositionId,
-    holderPersonId: seat.holder?.personId ?? null,
-    holderCanSignIn: seat.holder ? userOf.get(seat.holder.personId) != null : false,
-  }));
+  const positions = await positionsAsOf(t, { asOf: today });
+  const confirmers = await mayConfirmTeams(
+    t,
+    positions.map((seat) => (seat.holder ? (userOf.get(seat.holder.personId) ?? null) : null)),
+    today,
+  );
+  const seats: LineSeat[] = positions.map((seat) => {
+    const userId = seat.holder ? (userOf.get(seat.holder.personId) ?? null) : null;
+    return {
+      positionId: seat.positionId,
+      reportsToPositionId: seat.reportsToPositionId,
+      holderPersonId: seat.holder?.personId ?? null,
+      holderCanSignIn: userId !== null && confirmers.has(userId),
+    };
+  });
   const line = buildLine(
     seats,
     people.map((x) => ({ personId: x.personId, positionId: x.positionId })),
   );
   return { people, names, userIds: userOf, line };
+}
+
+/**
+ * The logins among `userIds` that may confirm a team today: active, with a role effective today
+ * that grants `period.verify.team` (exactly or by a wildcard). A seat holder without it is passed
+ * over like a vacant seat, so nobody is made the confirmer of days they could not confirm.
+ */
+async function mayConfirmTeams(
+  t: ScopedSession,
+  userIds: readonly (string | null)[],
+  today: string,
+): Promise<Set<string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => id !== null))];
+  if (ids.length === 0) return new Set();
+  const rows = await t.tx.execute<{ userId: string; permission: string }>(sql`
+    select distinct u.id as "userId", rp.permission
+      from users u
+      join role_assignments ra on ra.user_id = u.id and ra.org_id = u.org_id
+      join role_permissions rp on rp.role_id = ra.role_id
+     where u.org_id = ${t.actor.orgId}::uuid and u.status = 'active'
+       and u.id in (${sql.join(
+         ids.map((id) => sql`${id}::uuid`),
+         sql`, `,
+       )})
+       and ra.effective_from <= ${today}::date
+       and (ra.effective_to is null or ra.effective_to >= ${today}::date)`);
+  const verify = periodClosePermissions['period.verify.team'];
+  return new Set(
+    rows.rows.filter((r) => permissionMatches(r.permission, verify)).map((r) => r.userId),
+  );
 }
 
 /** Computes missing days of the period (only those without a record yet), then reads the records. */

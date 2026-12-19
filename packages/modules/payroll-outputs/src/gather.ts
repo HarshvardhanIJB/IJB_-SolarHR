@@ -46,10 +46,14 @@ export function figuresOf(summary: RunSummary): RunFigures {
   };
 }
 
-async function seatsOf(s: ScopedSession, summary: RunSummary): Promise<Map<string, PositionView>> {
+/** Who held which seat in a period, by person. */
+export async function seatsOf(
+  s: ScopedSession,
+  period: { periodFrom: string; periodTo: string },
+): Promise<Map<string, PositionView>> {
   const out = new Map<string, PositionView>();
   // The seat on the last day of the period; people who left earlier are found on the first day.
-  for (const asOf of [summary.periodTo, summary.periodFrom]) {
+  for (const asOf of [period.periodTo, period.periodFrom]) {
     for (const position of await positionsAsOf(s, { asOf }))
       if (position.holder && !out.has(position.holder.personId))
         out.set(position.holder.personId, position);

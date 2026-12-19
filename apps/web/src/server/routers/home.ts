@@ -38,9 +38,7 @@ export const home = router({
   /** Team space: the reporting line, presence, calendar, work waiting, verification status. */
   team: staffProcedure.query(({ ctx }) => ctx.scope((s) => loadTeam(s))),
   /** Organisation space: joiners, holidays, policies, vacancies, headcount. */
-  organisation: staffProcedure.query(({ ctx }) =>
-    ctx.scope((s) => loadOrganisation(s, { db: ctx.db })),
-  ),
+  organisation: staffProcedure.query(({ ctx }) => ctx.scope((s) => loadOrganisation(s))),
   /** The navigation entries this person may open, and the inbox count (no permission keys). */
   nav: staffProcedure.query(({ ctx }) => ctx.scope((s) => navigationFor(s))),
 

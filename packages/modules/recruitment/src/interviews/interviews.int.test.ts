@@ -1042,6 +1042,33 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     await as('hradmin', (s) => saveScreeningQuestions(s, { openingId, questions: [] }));
   });
 
+  it('shows the knock-out rules only to who may edit them; an interview reader sees the questions alone', async () => {
+    await as('hradmin', (s) =>
+      saveScreeningQuestions(s, {
+        openingId,
+        questions: [
+          {
+            text: 'Do you hold a valid driving licence?',
+            kind: 'yes_no',
+            required: true,
+            knockout: { accept: ['yes'] },
+          },
+          { text: 'Expected annual pay (in lakh)', kind: 'number', knockout: { max: 12 } },
+        ],
+      } as never),
+    );
+    try {
+      const admin = await as('hradmin', (s) => listScreeningQuestions(s, openingId));
+      expect(admin.map((x) => x.knockout)).toEqual([{ accept: ['yes'] }, { max: 12 }]);
+      // A hiring manager reads interviews (and this opening) but does not edit the settings.
+      const reader = await as(qaManager, (s) => listScreeningQuestions(s, openingId));
+      expect(reader.map((x) => x.text)).toEqual(admin.map((x) => x.text));
+      expect(reader.map((x) => x.knockout)).toEqual([null, null]);
+    } finally {
+      await as('hradmin', (s) => saveScreeningQuestions(s, { openingId, questions: [] }));
+    }
+  });
+
   it('sends an assessment link with a deadline through the message service', async () => {
     const result = await as('hradmin', (s) =>
       sendAssessment(s, {

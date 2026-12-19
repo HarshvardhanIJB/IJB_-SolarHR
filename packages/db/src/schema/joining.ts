@@ -316,7 +316,7 @@ export const joiningConversions = pgTable(
     status: text('status').notNull().default('pending'),
     actualJoiningDate: date('actual_joining_date').notNull(),
     employmentType: text('employment_type').notNull(),
-    /** A fixed-term contract's last day. Held here: the employment record has no field for it yet. */
+    /** A fixed-term contract's last day, as prepared. Converting writes it on the employment's details. */
     contractEndDate: date('contract_end_date'),
     workEmail: text('work_email').notNull(),
     /** `propose`: contribution settings are proposed to compensation at conversion; `later`: nothing is, HR sets them on the pay tab. */

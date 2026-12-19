@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, asc, eq, sql } from '@solarhr/db/orm';
-import { payrollPayments, payrollRuns } from '@solarhr/db';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
+import { payrollBankFiles, payrollPayments, payrollRuns } from '@solarhr/db';
+import type { ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { createRun } from '@solarhr/module-payroll-run';
 import {
   addDebitAccount,
   as,
@@ -247,5 +249,83 @@ describe.skipIf(!gate.available)('bank file references across pay groups (databa
     expect(await as(b, b.preparer, (s) => listBankFiles(s, { runId }))).toHaveLength(
       filesBefore.length,
     );
+  });
+
+  it('a clock set back between two runs: the later run takes a free place, two at once a different one each', async () => {
+    const supp = [a.runs.supp!, b.runs.supp!];
+    // A third supplementary August run has made its file as run 01. The clock was then set back twice,
+    // so the other two, opened after it, sort before it: places 1 and 2 of three, 1 already used.
+    const third = await as(a, a.preparer, (s) =>
+      createRun(s, {
+        payGroupId: a.team.payGroupId,
+        kind: 'supplementary',
+        month: '2026-08',
+        label: 'Opened before the clock was set back',
+        payDate: '2026-09-28',
+      }),
+    );
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`
+        delete from payroll_payment_events where payment_id in (
+          select id from payroll_payments where run_id in (${supp[0]!}::uuid, ${supp[1]!}::uuid))`);
+      await tx.delete(payrollPayments).where(inArray(payrollPayments.runId, supp));
+      await tx.delete(payrollBankFiles).where(inArray(payrollBankFiles.runId, supp));
+      await tx.execute(sql`
+        insert into payroll_payments
+          (org_id, run_id, person_id, bank_file_id, reference, amount_enc, bank_account_id, attempt, status)
+        select org_id, ${third.id}::uuid, person_id, bank_file_id, 'P2608S0101-0001', amount_enc,
+               bank_account_id, 1, 'prepared'
+          from payroll_payments where run_id = ${a.runs.aug!}::uuid order by created_at, id limit 1`);
+    });
+    await setOpened(third.id, '2026-09-28T06:00:00.000Z');
+    await setOpened(a.runs.supp!, '2026-09-28T05:00:00.000Z');
+    await setOpened(b.runs.supp!, '2026-09-28T05:30:00.000Z');
+
+    const file = (st: Story, s: ScopedSession) =>
+      generateBankFiles(
+        s,
+        {
+          runId: st.runs.supp!,
+          layoutId,
+          debitAccountId: st.debitAccountId!,
+          valueDate: '2026-09-28',
+        },
+        { store: store.store },
+      );
+    let pid = 0;
+    let second: Promise<unknown> = Promise.resolve();
+    // A's file is made and its transaction held open until B's waits for it.
+    const first = as(a, a.preparer, async (s) => {
+      const made = await file(a, s);
+      second = as(b, b.preparer, async (other) => {
+        await other.tx.execute(sql`set local lock_timeout = '20s'`);
+        const { rows } = await other.tx.execute<{ pid: number }>(
+          sql`select pg_backend_pid() as pid`,
+        );
+        pid = rows[0]!.pid;
+        return file(b, other);
+      }).catch((error: unknown) => error);
+      await expect
+        .poll(
+          async () =>
+            (
+              await t.client.pool.query<{ n: number }>(
+                `select count(*)::int as n from pg_stat_activity
+                  where pid = $1 and wait_event_type = 'Lock'`,
+                [pid],
+              )
+            ).rows[0]!.n,
+          { timeout: 15_000, interval: 25 },
+        )
+        .toBe(1);
+      return made;
+    });
+    expect(await first).toMatchObject({ ok: true });
+    expect(await second).toMatchObject({ ok: true });
+    // A's place (1) is taken, so it has the lowest free one, which was B's; B then has the next.
+    expect((await referencesOf(a.runs.supp!)).every((r) => r.startsWith('P2608S0201-'))).toBe(true);
+    expect((await referencesOf(b.runs.supp!)).every((r) => r.startsWith('P2608S0301-'))).toBe(true);
+    await expectAllDistinct();
   });
 });

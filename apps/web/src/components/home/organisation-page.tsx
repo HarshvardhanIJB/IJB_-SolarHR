@@ -11,6 +11,7 @@ import {
   PageHeader,
   PageSkeleton,
   SearchField,
+  Skeleton,
   StatTile,
   Stagger,
   formatDate,
@@ -18,8 +19,10 @@ import {
 import { ChevronRight, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
+import { useUserActive } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
+import { PolicyList } from '../joining/policy-list';
 import { useHomeErrorText, type OrganisationData } from './hooks';
 import { LoadError } from '../load-error';
 
@@ -186,38 +189,45 @@ function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
 
 function Policies({ policies }: { policies: OrganisationData['policies'] }) {
   const t = useTranslations('home.company.policies');
+  const utils = trpc.useUtils();
+  const active = useUserActive();
+  // The person's own list, in full: what to read, what is being prepared, what was signed and when.
+  const mine = trpc.joining.me.policies.useQuery(undefined, {
+    enabled: policies !== null,
+    retry: false,
+  });
+  const preparing = mine.data?.policies.some((p) => p.preparing) ?? false;
+  useEffect(() => {
+    if (!preparing || !active) return;
+    const timer = setInterval(() => void mine.refetch(), 3000);
+    return () => clearInterval(timer);
+  }, [preparing, active, mine]);
   if (policies === null) return null;
-  const open = policies.filter((p) => p.status !== 'signed');
+  const list = mine.data?.policies ?? null;
+  const open = (list ?? policies).filter((p) => p.status !== 'signed');
   return (
-    <Card>
+    <Card data-testid="company-policies-card">
       <CardHeader
         title={t('title')}
         subtitle={open.length > 0 ? t('toAcknowledge', { count: open.length }) : t('allDone')}
       />
-      {policies.length === 0 ? (
+      {/* A refresh that failed (it polls while a policy is prepared) leaves the list, with the error above. */}
+      {mine.isError && <LoadError query={mine} />}
+      {mine.isLoadingError ? null : list === null ? (
+        <Skeleton className="h-24 w-full" />
+      ) : list.length === 0 ? (
         <p className="text-callout text-text-2">{t('none')}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-border" data-testid="company-policies">
-          {policies.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-medium">{p.title}</span>
-                {p.dueDate && p.status !== 'signed' && (
-                  <span className="num block text-callout text-text-2">
-                    {t('due', { date: formatDate(p.dueDate, 'en-IN', 'short') })}
-                  </span>
-                )}
-              </span>
-              {p.status === 'signed' ? (
-                <Badge tone="positive">{t('signed')}</Badge>
-              ) : (
-                <Button asChild size="sm" variant="primary">
-                  <Link href="/staff/welcome">{t('acknowledge')}</Link>
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div data-testid="company-policies">
+          <PolicyList
+            policies={list}
+            onChanged={() => {
+              // The home's "a policy to acknowledge" row and this page's own list follow.
+              void utils.joining.invalidate();
+              void utils.home.invalidate();
+            }}
+          />
+        </div>
       )}
     </Card>
   );

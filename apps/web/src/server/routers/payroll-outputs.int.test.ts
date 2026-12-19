@@ -64,6 +64,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollOutputs.journal.get': (c) => c.payrollOutputs.journal.get({ runId: ID }),
   'payrollOutputs.journal.export': (c) =>
     c.payrollOutputs.journal.export({ runId: ID, format: 'xlsx' }),
+  'payrollOutputs.mapping.releaseAccess': (c) => c.payrollOutputs.mapping.releaseAccess(),
   'payrollOutputs.mapping.list': (c) => c.payrollOutputs.mapping.list(),
   'payrollOutputs.mapping.needs': (c) => c.payrollOutputs.mapping.needs({ runId: ID }),
   'payrollOutputs.mapping.save': (c) =>

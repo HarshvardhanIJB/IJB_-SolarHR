@@ -295,12 +295,12 @@ describe.skipIf(!gate.available)('home, team and organisation spaces (database)'
 
   describe('organisation space', () => {
     it('lists holidays at the viewer’s place, open vacancies and policies; headcount only with position access', async () => {
-      const employee = await as(sameer, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+      const employee = await as(sameer, (s) => loadOrganisation(s, { now: NOW }));
       expect(employee.today).toBe(TODAY);
       expect(employee.headcount).toBeNull();
       expect(employee.holidays!.every((h) => h.date >= TODAY)).toBe(true);
       expect(leakedKeys(employee)).toEqual([]);
-      const hr = await as(kavita, (s) => loadOrganisation(s, { db: t.client.db, now: NOW }));
+      const hr = await as(kavita, (s) => loadOrganisation(s, { now: NOW }));
       expect(hr.headcount!.approved).toBeGreaterThan(0);
       expect(hr.headcount!.filled + hr.headcount!.open).toBe(hr.headcount!.approved);
       expect(hr.vacancies.length).toBe(employee.vacancies.length);

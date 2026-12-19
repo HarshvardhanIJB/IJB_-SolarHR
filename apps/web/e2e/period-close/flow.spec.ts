@@ -282,3 +282,35 @@ test('a correction made afterwards is late loss of pay and a reversal in the nex
   await expect(employee.page.getByTestId('ask-correction')).toHaveCount(0);
   await employee.context.close();
 });
+
+test('overtime that was worked out and came to nothing says so, and people without a shift are named with the way out', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  const ids = stored();
+  const { context, page } = await session(browser, baseURL!, HR_STATE);
+  // Worked out, nothing found: "No overtime", with the day it was worked out.
+  await open(page, `/staff/attendance/overtime?period=${ids.previousId}`);
+  await expect(page.getByTestId('not-computed')).toContainText('has not been worked out yet');
+  await page.getByTestId('compute-overtime').click();
+  const none = page.getByTestId('computed-nothing');
+  await expect(none).toContainText('No overtime in this period');
+  await expect(none).toContainText('It was worked out on');
+  await expect(page.getByTestId('not-computed')).toHaveCount(0);
+  // A line with working days that have no shift: the screen says how many people and where to fix it.
+  await open(page, `/staff/attendance/overtime?period=${ids.deepPeriodId}`);
+  await expect(page.getByTestId('not-computed')).toBeVisible();
+  await page.getByTestId('compute-overtime').click();
+  const banner = page.getByTestId('no-shift');
+  await expect(banner).toContainText('1 person has working days without a shift');
+  await expect(banner).toContainText(
+    'Give them a shift, or set a default roster in Attendance settings.',
+  );
+  await expect(banner.getByRole('link', { name: 'Open the rosters' })).toHaveAttribute(
+    'href',
+    '/staff/attendance/rosters',
+  );
+  await expectNoRawKeys(page, 'overtime, people without a shift');
+  await context.close();
+});

@@ -9,9 +9,7 @@ import {
   Dialog,
   DialogContent,
   EmptyState,
-  Field,
   Skeleton,
-  Textarea,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -22,11 +20,10 @@ import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { Dated, DATE_TOKEN } from './dated';
-import { SignBox, type Signature } from './sign-box';
+import { SignBox } from './sign-box';
+import { PolicyList } from './policy-list';
 import { clock, useJoiningError, useT, type Welcome } from './hooks';
 import { useUserActive } from '../../lib/user-activity';
-
-type PolicyView = Welcome['policies'][number];
 
 /*
  * The welcome page (ONB-11): what happens on day one, for the joiner. Before joining it is on the
@@ -83,11 +80,7 @@ function Welcome({
   const tp = useT('plan');
   const errorText = useJoiningError();
   const utils = trpc.useUtils();
-  const [signing, setSigning] = useState<PolicyView | 'report' | null>(null);
-  const [disclosure, setDisclosure] = useState<Record<string, string>>({});
-  const open = trpc.joining.me.openPolicy.useMutation();
-  const prepare = trpc.joining.me.prepareUndertaking.useMutation();
-  const sign = trpc.joining.me.signPolicy.useMutation();
+  const [signingReport, setSigningReport] = useState(false);
   const signReport = trpc.joining.me.signReport.useMutation();
   const reportLink = trpc.joining.me.reportLink.useMutation();
   const complete = trpc.joining.me.completeTask.useMutation();
@@ -100,19 +93,6 @@ function Welcome({
   const plan = (when: 'first_day' | 'first_week') =>
     view.plan?.items.filter((i) => i.when === when) ?? [];
   const unsigned = view.policies.filter((p) => p.status !== 'signed');
-
-  const onSignPolicy = (policy: PolicyView) => (signature: Signature) =>
-    sign.mutate(
-      { ackId: policy.id, signature },
-      {
-        onSuccess: () => {
-          setSigning(null);
-          toast({ title: t('signedToast'), tone: 'positive' });
-          refresh();
-        },
-        onError: fail,
-      },
-    );
 
   return (
     <div className="flex flex-col gap-6" data-testid="welcome">
@@ -289,7 +269,7 @@ function Welcome({
               </Button>
               <Button
                 variant="primary"
-                onClick={() => setSigning('report')}
+                onClick={() => setSigningReport(true)}
                 data-testid="sign-report"
               >
                 {t('signReport')}
@@ -341,129 +321,7 @@ function Welcome({
           </ul>
         )}
         <h3 className="mb-1 text-headline">{t('policiesTitle')}</h3>
-        {view.policies.length === 0 ? (
-          <p className="text-callout text-text-2">{t('noPolicies')}</p>
-        ) : (
-          <ul>
-            {view.policies.map((p) => (
-              <li
-                key={p.id}
-                className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0"
-                data-testid="policy-row"
-                data-status={p.status}
-                data-key={p.policyKey}
-              >
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-body font-medium">{p.policyTitle}</p>
-                    <p className="text-callout text-text-2">{p.policyDescription}</p>
-                    {p.dueDate && p.status !== 'signed' && (
-                      <p className="mt-1 text-callout text-text-2">
-                        <Dated text={t('signBy', { date: DATE_TOKEN })} date={p.dueDate} />
-                        {p.overdue ? (
-                          <Badge tone="negative" className="ml-2">
-                            {t('overdue')}
-                          </Badge>
-                        ) : null}
-                      </p>
-                    )}
-                  </div>
-                  {p.status === 'signed' ? (
-                    <Badge tone="positive">
-                      <Dated
-                        text={t('signedOn', { date: DATE_TOKEN })}
-                        date={p.signedAt?.slice(0, 10)}
-                      />
-                    </Badge>
-                  ) : null}
-                </div>
-                {p.status !== 'signed' && (
-                  <div className="flex flex-col gap-3">
-                    {p.kind === 'undertaking' && p.status === 'requested' && !p.preparing && (
-                      <div className="flex flex-col gap-3">
-                        {p.hasDisclosure && (
-                          <Field label={t('disclosure')} hint={t('disclosureHint')}>
-                            <Textarea
-                              rows={3}
-                              value={disclosure[p.id] ?? ''}
-                              onChange={(e) =>
-                                setDisclosure((d) => ({ ...d, [p.id]: e.target.value }))
-                              }
-                              data-testid="disclosure"
-                            />
-                          </Field>
-                        )}
-                        <Button
-                          className="self-start"
-                          loading={prepare.isPending}
-                          data-testid="prepare-copy"
-                          onClick={() =>
-                            prepare.mutate(
-                              {
-                                ackId: p.id,
-                                ...(disclosure[p.id]?.trim()
-                                  ? { disclosure: disclosure[p.id]!.trim() }
-                                  : {}),
-                              },
-                              { onSuccess: refresh, onError: fail },
-                            )
-                          }
-                        >
-                          {t('prepareCopy')}
-                        </Button>
-                      </div>
-                    )}
-                    {p.preparing && (
-                      <p
-                        className="text-callout text-text-2"
-                        aria-live="polite"
-                        data-testid="preparing"
-                      >
-                        {t('preparing')}
-                      </p>
-                    )}
-                    {(p.kind === 'document' || p.status === 'ready') && (
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          leading={<ExternalLink aria-hidden="true" />}
-                          loading={open.isPending}
-                          data-testid="open-policy"
-                          onClick={() =>
-                            open.mutate(
-                              { ackId: p.id },
-                              {
-                                onSuccess: (r) => {
-                                  if (r.state === 'ready') window.open(r.url, '_blank', 'noopener');
-                                  refresh();
-                                },
-                                onError: fail,
-                              },
-                            )
-                          }
-                        >
-                          {t('open')}
-                        </Button>
-                        <Button
-                          variant="primary"
-                          disabled={!p.opened}
-                          data-testid="sign-policy"
-                          onClick={() => setSigning(p)}
-                        >
-                          {t('sign')}
-                        </Button>
-                        {!p.opened && (
-                          <span className="self-center text-callout text-text-2">
-                            {t('openFirst')}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <PolicyList policies={view.policies} onChanged={refresh} />
       </Card>
 
       {view.letters.length > 0 && (
@@ -473,37 +331,25 @@ function Welcome({
         </Card>
       )}
 
-      <Dialog open={signing !== null} onOpenChange={(o) => !o && setSigning(null)}>
-        <DialogContent
-          title={
-            signing === 'report'
-              ? t('signReportTitle')
-              : t('signTitle', { title: signing?.policyTitle ?? '' })
-          }
-          description={signing === 'report' ? t('signReportBody') : t('signBody')}
-          size="md"
-        >
-          {signing === 'report' ? (
-            <SignBox
-              testId="sign-box"
-              busy={signReport.isPending}
-              onSign={(signature) =>
-                signReport.mutate(
-                  { signature },
-                  {
-                    onSuccess: () => {
-                      setSigning(null);
-                      toast({ title: t('signedToast'), tone: 'positive' });
-                      refresh();
-                    },
-                    onError: fail,
+      <Dialog open={signingReport} onOpenChange={(o) => !o && setSigningReport(false)}>
+        <DialogContent title={t('signReportTitle')} description={t('signReportBody')} size="md">
+          <SignBox
+            testId="sign-box"
+            busy={signReport.isPending}
+            onSign={(signature) =>
+              signReport.mutate(
+                { signature },
+                {
+                  onSuccess: () => {
+                    setSigningReport(false);
+                    toast({ title: t('signedToast'), tone: 'positive' });
+                    refresh();
                   },
-                )
-              }
-            />
-          ) : signing ? (
-            <SignBox testId="sign-box" busy={sign.isPending} onSign={onSignPolicy(signing)} />
-          ) : null}
+                  onError: fail,
+                },
+              )
+            }
+          />
         </DialogContent>
       </Dialog>
       {side === 'candidate' && view.joined && (

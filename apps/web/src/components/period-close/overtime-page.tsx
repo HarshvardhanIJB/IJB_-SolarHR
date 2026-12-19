@@ -1,5 +1,6 @@
 'use client';
 
+import { emptyOvertimeReason } from '@solarhr/module-period-close/client';
 import {
   Avatar,
   Badge,
@@ -16,9 +17,11 @@ import {
   toast,
 } from '@solarhr/ui';
 import { AlertTriangle, Clock, Gauge } from 'lucide-react';
+import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useAccess as useAttendanceAccess } from '../attendance/hooks';
 import { AttendanceSectionNav } from '../attendance/section-nav';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
@@ -29,6 +32,7 @@ import {
   usePeriodChoice,
   usePeriodLabel,
   type OvertimeRow,
+  type OvertimeStatus,
 } from './hooks';
 import { LoadError } from '../load-error';
 import { PeriodPicker, PeriodStatusBadge } from './period-picker';
@@ -54,6 +58,11 @@ export function OvertimePage() {
     { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
     { enabled: period !== null && access.overtime, retry: false },
   );
+  const status = trpc.periodClose.overtime.status.useQuery(
+    { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
+    { enabled: period !== null && access.overtime, retry: false },
+  );
+  const attendance = useAttendanceAccess();
   const compute = trpc.periodClose.overtime.compute.useMutation({
     onSuccess: (r) => {
       toast({ title: t('computedToast', { submitted: r.submitted }), tone: 'positive' });
@@ -67,7 +76,11 @@ export function OvertimePage() {
     <Page>
       <PageHeader
         title={t('title')}
-        subtitle={period ? label(period.from, period.to) : t('subtitle')}
+        subtitle={
+          period
+            ? [label(period.from, period.to), choice.company].filter(Boolean).join(' · ')
+            : t('subtitle')
+        }
         meta={period ? <PeriodStatusBadge status={period.status} /> : undefined}
         actions={
           <>
@@ -105,8 +118,23 @@ export function OvertimePage() {
       {(choice.loading || rows.isLoading) && !noAccess && (
         <Skeleton className="h-48" rounded="card" />
       )}
-      {rows.data && rows.data.length === 0 && (
-        <EmptyState illustration="chart" title={t('emptyTitle')} description={t('emptyText')} />
+      {status.data && status.data.noShiftPeople !== null && status.data.noShiftPeople > 0 && (
+        <div className="mb-4" data-testid="no-shift">
+          <Banner tone="warning" title={t('noShiftTitle', { count: status.data.noShiftPeople })}>
+            {t('noShiftText')}{' '}
+            {attendance.rosterRead && (
+              <Link
+                href="/staff/attendance/rosters"
+                className="text-accent-ink underline underline-offset-4"
+              >
+                {t('noShiftLink')}
+              </Link>
+            )}
+          </Banner>
+        </div>
+      )}
+      {rows.data && rows.data.length === 0 && status.data && (
+        <NoOvertime status={status.data} closed={closed} />
       )}
       {rows.data && rows.data.length > 0 && (
         <>
@@ -120,6 +148,26 @@ export function OvertimePage() {
       )}
       {open && <OvertimeSheet row={open} onClose={() => setOpen(null)} />}
     </Page>
+  );
+}
+
+/** Why the list is empty: not worked out, closed without it, or worked out and nobody had any. */
+function NoOvertime({ status, closed }: { status: OvertimeStatus; closed: boolean }) {
+  const t = useTranslations('periodClose.overtime');
+  const locale = useLocale();
+  const reason = emptyOvertimeReason({ ...status, closed });
+  const ranOn = status.ranOn ? formatDay(status.ranOn, locale) : '';
+  const messages = {
+    computedNothing: { title: t('emptyTitle'), text: t('emptyText', { date: ranOn }) },
+    closedNotComputed: { title: t('closedNotComputedTitle'), text: t('closedNotComputedText') },
+    notComputed: { title: t('notComputedTitle'), text: t('notComputedText') },
+    notComputedOthers: { title: t('notComputedOthersTitle'), text: t('notComputedOthersText') },
+  };
+  const { title, text } = messages[reason];
+  return (
+    <div data-testid={status.computed ? 'computed-nothing' : 'not-computed'}>
+      <EmptyState illustration="chart" title={title} description={text} />
+    </div>
   );
 }
 

@@ -55,7 +55,11 @@ export function VerificationPage() {
     <Page>
       <PageHeader
         title={t('title')}
-        subtitle={period ? label(period.from, period.to) : t('subtitle')}
+        subtitle={
+          period
+            ? [label(period.from, period.to), choice.company].filter(Boolean).join(' · ')
+            : t('subtitle')
+        }
         meta={period ? <PeriodStatusBadge status={period.status} /> : undefined}
         actions={
           choice.periods.length > 0 ? (
@@ -147,6 +151,7 @@ function TeamBody({ data, periodId }: { data: TeamView; periodId: string }) {
           {t('confirmedBy', { name: data.confirmer.name })}
         </p>
       )}
+      {data.confirmer.hr && <p className="text-callout text-text-2">{t('confirmedByHr')}</p>}
 
       {data.members.length === 0 ? (
         <EmptyState illustration="people" title={t('noTeamTitle')} description={t('noTeamText')} />

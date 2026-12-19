@@ -196,6 +196,10 @@ const journal = router({
 });
 
 const mapping = router({
+  /** Days a leaver can sign in to read released held pay's slip: who may change it reads it. */
+  releaseAccess: mappingManage.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ days: (await getOutputSettings(s)).releaseAccessDays })),
+  ),
   list: journalRead.query(({ ctx }) => ctx.scope((s) => listMappings(s))),
   needs: mappingManage
     .input(z.object({ runId: id }))
@@ -234,7 +238,12 @@ const cost = router({
   ),
   settings: costRead.query(({ ctx }) => ctx.scope((s) => getOutputSettings(s))),
   saveSettings: mappingManage
-    .input(z.object({ costMinGroup: z.number().int().min(1).max(50) }))
+    .input(
+      z.object({
+        costMinGroup: z.number().int().min(1).max(50).optional(),
+        releaseAccessDays: z.number().int().min(1).max(90).optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => saveOutputSettings(s, input))),
 });
 

@@ -200,6 +200,97 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(view.daysToCutOff).toBe(2);
       expect(view.overdue).toBe(false);
     });
+
+    it('passes over a seat holder who may not confirm a team, as if the seat were vacant', async () => {
+      // The lead keeps a login but loses the role that grants period.verify.team (ended yesterday).
+      const ended = await t.client.pool.query<{ id: string }>(
+        `update role_assignments set effective_to = $2::date - 1 where user_id = $1 returning id`,
+        [login.lead.userId, TODAY],
+      );
+      expect(ended.rowCount).toBe(1);
+      try {
+        const view = await as(hr, (s) => lineOverview(s, { periodId }));
+        expect(view.groups.map((g) => g.key)).not.toContain(fx.persons.lead);
+        // The lead's people go to the next seat up that may confirm them: the head.
+        expect(
+          view.groups
+            .find((g) => g.key === fx.persons.head)!
+            .members.map((m) => m.personId)
+            .sort(),
+        ).toEqual(
+          [
+            fx.persons.lead,
+            fx.persons.dev,
+            fx.persons.asha,
+            fx.persons.bala,
+            fx.persons.chetan,
+          ].sort(),
+        );
+        // The head sees them as their own team.
+        const head = await as(login.head, (s) => myTeam(s, { periodId }));
+        expect(head.members).toHaveLength(5);
+      } finally {
+        await t.client.pool.query(`update role_assignments set effective_to = null where id = $1`, [
+          ended.rows[0]!.id,
+        ]);
+      }
+      const again = await as(hr, (s) => lineOverview(s, { periodId }));
+      expect(again.groups.find((g) => g.key === fx.persons.lead)!.members).toHaveLength(3);
+    });
+
+    it('says HR confirms someone with nobody above them who can, and names the manager otherwise', async () => {
+      const top = await as(login.director, (s) => myTeam(s, { periodId }));
+      expect(top.confirmer).toEqual({ personId: null, name: null, hr: true });
+      const lead = await as(login.lead, (s) => myTeam(s, { periodId }));
+      expect(lead.confirmer).toEqual({
+        personId: fx.persons.head,
+        name: fx.names.head,
+        hr: false,
+      });
+    });
+
+    it('names the next person up who may confirm, and HR when nobody up the line may', async () => {
+      /** Ends the role that grants period.verify.team the day before, for the work only. */
+      const without = async (keys: ('head' | 'director')[], work: () => Promise<void>) => {
+        const users = keys.map((key) => login[key].userId);
+        const ended = await t.client.pool.query<{ id: string }>(
+          `update role_assignments set effective_to = $2::date - 1
+            where user_id = any($1::uuid[]) returning id`,
+          [users, TODAY],
+        );
+        expect(ended.rowCount).toBe(keys.length);
+        try {
+          await work();
+        } finally {
+          await t.client.pool.query(
+            `update role_assignments set effective_to = null where id = any($1::uuid[])`,
+            [ended.rows.map((r) => r.id)],
+          );
+        }
+      };
+      /** Who the lead is told confirms them, and the group the lead is in on the whole line. */
+      const leadIs = async () => {
+        const { confirmer } = await as(login.lead, (s) => myTeam(s, { periodId }));
+        const line = await as(hr, (s) => lineOverview(s, { periodId }));
+        const group = line.groups.find((g) =>
+          g.members.some((m) => m.personId === fx.persons.lead),
+        );
+        return { confirmer, group: group?.key ?? null };
+      };
+      await without(['head'], async () => {
+        expect(await leadIs()).toEqual({
+          confirmer: { personId: fx.persons.director, name: fx.names.director, hr: false },
+          group: fx.persons.director,
+        });
+      });
+      await without(['head', 'director'], async () => {
+        expect(await leadIs()).toEqual({
+          confirmer: { personId: null, name: null, hr: true },
+          group: 'hr',
+        });
+      });
+      expect((await leadIs()).group).toBe(fx.persons.head);
+    });
   });
 
   describe('scope', () => {
