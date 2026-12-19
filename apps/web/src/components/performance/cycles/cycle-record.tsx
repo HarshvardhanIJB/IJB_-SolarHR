@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { useDay, useErrorText } from '../hooks';
 import { DatesTab, datesKey } from './dates-tab';
+import { LoadError } from '../../load-error';
 import { MembersTab } from './members-tab';
 import { useCycleAccess } from './model';
 import { CycleStatusBadge } from './parts';
@@ -93,10 +94,10 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
   };
 
   if (cycle.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (cycle.isError || !cycle.data) {
+  if (!cycle.data) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(cycle.error)} />
+        <LoadError query={cycle} title={errorText(cycle.error)} />
       </div>
     );
   }
@@ -175,6 +176,7 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
   return (
     <div data-testid="cycle-record" data-status={c.status}>
       <RecordPage
+        notice={cycle.isError && <LoadError query={cycle} title={errorText(cycle.error)} />}
         header={{
           title: c.name,
           subtitle: t('subtitle', { start: day(c.periodStart), end: day(c.periodEnd) }),
@@ -230,6 +232,7 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
           <MembersTab cycle={c} access={access} />
         </TabPanel>
         <TabPanel value="templates">
+          {options.isError && <LoadError query={options} title={errorText(options.error)} />}
           <div className="flex flex-col gap-4" data-testid="templates-tab">
             {c.status !== 'draft' && <Banner tone="info" title={t('templatesFrozen')} />}
             {c.templates.length === 0 ? (

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { useErrorText } from '../hooks';
+import { LoadError } from '../../load-error';
 
 export interface PickedPerson {
   personId: string;
@@ -100,12 +101,8 @@ export function PersonPicker({
               <Skeleton className="h-10" />
             </div>
           )}
-          {ready && search.isError && (
-            <p role="alert" className="text-callout text-negative-ink">
-              {errorText(search.error)}
-            </p>
-          )}
-          {ready && !search.isLoading && !search.isError && q === text.trim() && (
+          {ready && search.isError && <LoadError query={search} title={errorText(search.error)} />}
+          {ready && !search.isLoading && !search.isLoadingError && q === text.trim() && (
             <>
               {(search.data ?? []).length === 0 ? (
                 <p className="text-callout text-text-2" data-testid={`${testId}-none`}>

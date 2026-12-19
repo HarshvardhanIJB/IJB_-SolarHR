@@ -1,11 +1,12 @@
 'use client';
 
 import { labelOf, type RatingStep } from '@solarhr/module-performance/client';
-import { Banner, EmptyState, Sheet, SheetContent, Skeleton, Timeline } from '@solarhr/ui';
+import { EmptyState, Sheet, SheetContent, Skeleton, Timeline } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../../trpc/client';
 import { useErrorText } from '../hooks';
 import type { CalibrationRow } from './model';
+import { LoadError } from '../../load-error';
 
 /** A moment, read in the organisation's own time zone (India). */
 const stamp = (at: string): string =>
@@ -51,11 +52,10 @@ export function HistorySheet({
         description={t('historyText')}
       >
         <div data-testid="history-sheet">
+          {review.isError && <LoadError query={review} title={errorText(review.error)} />}
           {review.isLoading ? (
             <Skeleton className="h-32" rounded="card" />
-          ) : review.isError ? (
-            <Banner tone="negative" title={errorText(review.error)} />
-          ) : items.length === 0 ? (
+          ) : review.isLoadingError ? null : items.length === 0 ? (
             <EmptyState compact illustration="done" title={t('historyEmpty')} />
           ) : (
             <Timeline items={items} />

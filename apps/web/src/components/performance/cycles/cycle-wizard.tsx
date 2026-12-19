@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { trpc } from '../../../trpc/client';
+import { LoadError } from '../../load-error';
 import { useDay, useErrorText } from '../hooks';
 import { BasicsStep } from './basics-step';
 import { cycleProblem, EMPTY_FORM, formOf, inputOf, useOrgToday, type CycleForm } from './model';
@@ -171,10 +172,10 @@ export function CycleWizard() {
   };
 
   if (existing && cycle.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (existing && cycle.isError) {
+  if (existing && cycle.isLoadingError) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(cycle.error)} />
+        <LoadError query={cycle} title={errorText(cycle.error)} />
       </div>
     );
   }
@@ -332,6 +333,13 @@ export function CycleWizard() {
           {step === 0 && tried && problem && (
             <div className="mb-4">
               <Banner tone="warning" title={errors(problem)} />
+            </div>
+          )}
+          {(cycle.isError || options.isError || preview.isError) && (
+            <div className="mb-4 flex flex-col gap-3">
+              {cycle.isError && <LoadError query={cycle} title={errorText(cycle.error)} />}
+              {options.isError && <LoadError query={options} title={errorText(options.error)} />}
+              {preview.isError && <LoadError query={preview} title={errorText(preview.error)} />}
             </div>
           )}
           {step === 0 && <BasicsStep form={form} onChange={setForm} today={today} busy={busy} />}

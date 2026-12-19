@@ -91,26 +91,29 @@ export function TeamReviewsPage() {
             : {}),
         }}
         above={
-          query.isError ? (
-            <LoadError query={query} title={errorText(query.error)} />
-          ) : rows.length > 0 ? (
-            <div
-              role="group"
-              aria-label={t('filtersLabel')}
-              className="flex flex-wrap gap-2"
-              data-testid="team-filters"
-            >
-              {FILTERS.map((f) => (
-                <Chip
-                  key={f}
-                  selected={filter === f}
-                  onSelectedChange={() => setFilter(f)}
-                  count={counts[f] ?? 0}
-                  data-testid={`team-filter-${f}`}
+          query.isError || rows.length > 0 ? (
+            <div className="flex flex-col gap-3">
+              {query.isError && <LoadError query={query} title={errorText(query.error)} />}
+              {rows.length > 0 && (
+                <div
+                  role="group"
+                  aria-label={t('filtersLabel')}
+                  className="flex flex-wrap gap-2"
+                  data-testid="team-filters"
                 >
-                  {filterLabels[f]}
-                </Chip>
-              ))}
+                  {FILTERS.map((f) => (
+                    <Chip
+                      key={f}
+                      selected={filter === f}
+                      onSelectedChange={() => setFilter(f)}
+                      count={counts[f] ?? 0}
+                      data-testid={`team-filter-${f}`}
+                    >
+                      {filterLabels[f]}
+                    </Chip>
+                  ))}
+                </div>
+              )}
             </div>
           ) : undefined
         }

@@ -43,7 +43,7 @@ export function MyReviewPage() {
   });
 
   if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (query.isError || !query.data) {
+  if (!query.data) {
     return (
       <Page>
         <PageHeader title={t('title')} />
@@ -52,11 +52,14 @@ export function MyReviewPage() {
     );
   }
   const { cycles, review } = query.data;
+  // A failed refresh keeps what was loaded, with the error above it.
+  const stale = query.isError && <LoadError query={query} title={errorText(query.error)} />;
   if (!review) {
     return (
       <Page>
         <div data-testid="my-review-page">
           <PageHeader title={t('title')} subtitle={t('subtitle')} />
+          {stale}
           <div data-testid="my-review-empty">
             <EmptyState
               illustration="documents"
@@ -84,6 +87,7 @@ export function MyReviewPage() {
             </>
           }
         />
+        {stale}
 
         {cycles.length > 1 && (
           <div

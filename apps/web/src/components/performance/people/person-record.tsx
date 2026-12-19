@@ -99,7 +99,7 @@ export function PersonRecord({ personId }: { personId: string }) {
   const manages = useManagesOneOnOnes();
 
   if (person.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (person.isError || !person.data) {
+  if (!person.data) {
     return (
       <Page>
         <div data-testid="person-record-page">
@@ -127,7 +127,9 @@ export function PersonRecord({ personId }: { personId: string }) {
   // The viewer's own record is the one whose feedback they received; their own goals are theirs.
   const isSelf = who.isSelf;
   const goalsLoading = (mine.isLoading || team.isLoading) && goals.length === 0;
-  const goalsFailed = mine.isError && team.isError;
+  const goalsFailed = [mine, team].find((list) => list.isError);
+  // "No goals" only after both lists answered.
+  const goalsUnknown = mine.isLoadingError || team.isLoadingError;
 
   const subtitle = [who.title ?? t('noTitle'), who.departmentName]
     .filter((part): part is string => Boolean(part))
@@ -136,14 +138,23 @@ export function PersonRecord({ personId }: { personId: string }) {
   return (
     <div data-testid="person-record-page">
       <RecordPage
+        notice={person.isError && <LoadError query={person} title={errorText(person.error)} />}
         header={{
           title: who.name,
           subtitle,
           leading: <Avatar name={who.name} size="lg" decorative />,
         }}
         tabs={[
-          { value: 'goals', label: t('goals'), count: goals.length },
-          { value: 'feedback', label: t('feedback'), count: items.length },
+          {
+            value: 'goals',
+            label: t('goals'),
+            ...(goalsUnknown ? {} : { count: goals.length }),
+          },
+          {
+            value: 'feedback',
+            label: t('feedback'),
+            ...(about.isLoadingError ? {} : { count: items.length }),
+          },
           { value: 'meetings', label: t('oneOnOnes') },
         ]}
         defaultTab="goals"
@@ -160,21 +171,22 @@ export function PersonRecord({ personId }: { personId: string }) {
           <p className="mb-4 text-callout text-text-2">
             {isSelf ? t('goalsOwn') : t('goalsOther')}
           </p>
+          {goalsFailed && <LoadError query={goalsFailed} title={errorText(goalsFailed.error)} />}
           {goalsLoading ? (
             <div role="status" aria-label={t('goalsLoading')} className="flex flex-col gap-3">
               <Skeleton className="h-20" rounded="card" />
               <Skeleton className="h-20" rounded="card" />
             </div>
-          ) : goalsFailed ? (
-            <LoadError query={team} title={errorText(team.error)} />
           ) : goals.length === 0 ? (
-            <div data-testid="person-goals-empty">
-              <EmptyState
-                illustration="chart"
-                title={t('goalsEmptyTitle')}
-                description={t('goalsEmptyText')}
-              />
-            </div>
+            goalsUnknown ? null : (
+              <div data-testid="person-goals-empty">
+                <EmptyState
+                  illustration="chart"
+                  title={t('goalsEmptyTitle')}
+                  description={t('goalsEmptyText')}
+                />
+              </div>
+            )
           ) : (
             <ul
               aria-label={t('goalList')}
@@ -206,14 +218,13 @@ export function PersonRecord({ personId }: { personId: string }) {
               )}
             </div>
           </div>
+          {about.isError && <LoadError query={about} title={errorText(about.error)} />}
           {about.isLoading ? (
             <div role="status" aria-label={t('feedbackLoading')} className="flex flex-col gap-3">
               <Skeleton className="h-24" rounded="card" />
               <Skeleton className="h-24" rounded="card" />
             </div>
-          ) : about.isError ? (
-            <LoadError query={about} title={errorText(about.error)} />
-          ) : items.length === 0 ? (
+          ) : about.isLoadingError ? null : items.length === 0 ? (
             <div data-testid="person-feedback-empty">
               <EmptyState
                 illustration="inbox"

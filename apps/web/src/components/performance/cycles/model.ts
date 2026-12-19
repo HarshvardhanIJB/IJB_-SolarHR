@@ -182,3 +182,30 @@ export const STAGE_FIELD = {
   calibration: 'calibrationDueOn',
   release: 'plannedReleaseOn',
 } as const satisfies Record<CycleStage, DateKey>;
+
+/** The stage dates in the order they must fall in (the server checks the same order). */
+const STAGE_ORDER = [
+  'selfDueOn',
+  'peerDueOn',
+  'managerDueOn',
+  'calibrationDueOn',
+  'plannedReleaseOn',
+] as const;
+
+/**
+ * The earliest day a date of a cycle may be: the period ends no earlier than it starts, and a stage
+ * falls no earlier than the one before it that is filled in. No latest day: moving a whole schedule
+ * later starts with its first date.
+ */
+export function earliestFor(
+  key: string,
+  dates: { readonly [K in 'periodStart' | (typeof STAGE_ORDER)[number]]?: string },
+): string | undefined {
+  if (key === 'periodEnd') return dates.periodStart || undefined;
+  const at = STAGE_ORDER.findIndex((stage) => stage === key);
+  for (let i = at - 1; i >= 0; i -= 1) {
+    const earlier = dates[STAGE_ORDER[i]!];
+    if (earlier) return earlier;
+  }
+  return undefined;
+}

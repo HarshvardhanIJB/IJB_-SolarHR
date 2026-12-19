@@ -36,6 +36,7 @@ import {
   useAutosave,
   useInstantDay,
 } from './common';
+import { LoadError } from '../../load-error';
 
 /*
  * TESTIDS: review-record, record-banner-manager-changed, record-excluded, tab-panel-self,
@@ -57,10 +58,10 @@ export function ReviewRecord({ reviewId }: { reviewId: string }) {
   );
 
   if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (query.isError || !query.data) {
+  if (!query.data) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </div>
     );
   }
@@ -86,6 +87,7 @@ export function ReviewRecord({ reviewId }: { reviewId: string }) {
   return (
     <div data-testid="review-record">
       <RecordPage
+        notice={query.isError && <LoadError query={query} title={errorText(query.error)} />}
         header={{
           title: person.name,
           subtitle: subtitle || review.cycle.name,
