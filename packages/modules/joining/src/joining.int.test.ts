@@ -63,6 +63,7 @@ import {
   signJoiningReport,
   withdrawConversion,
   addPolicyVersion,
+  welcomeIsOpenFor,
 } from './index';
 import { makeJoiner, seedJoiningForTest, type MadeJoiner } from './testing';
 
@@ -502,6 +503,28 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     // The employee signs version 2 on the staff side: "employee", not "candidate".
     const mine = await as('employee', (s) => listMyAcknowledgements(s));
     const ack = mine.policies.find((p) => p.versionNo === 2)!;
+    // Nobody else can read or sign it for them: not HR, not the manager, not another employee. Their
+    // own acknowledgement is simply not there for anyone else.
+    for (const other of [hr, 'manager', 'interviewer'] as const) {
+      expect(
+        await code(as(other, (s) => openAcknowledgement(s, ack.id, deps()))),
+        `${typeof other === 'string' ? other : 'hr'} opens`,
+      ).toBe('errors.core.notFound');
+      expect(
+        await code(
+          as(other, (s) =>
+            signAcknowledgement(s, { ackId: ack.id, signature: typed('Someone Else') }, deps()),
+          ),
+        ),
+        `${typeof other === 'string' ? other : 'hr'} signs`,
+      ).toBe('errors.core.notFound');
+    }
+    // The employee never joined through this module: no joining case, and still the same flow.
+    const [mineRow] = await q<{ joining_id: string | null }>(
+      `select joining_id from joining_acknowledgements where id = $1`,
+      [ack.id],
+    );
+    expect(mineRow!.joining_id).toBeNull();
     await as('employee', (s) => openAcknowledgement(s, ack.id, deps()));
     await as('employee', (s) =>
       signAcknowledgement(s, { ackId: ack.id, signature: typed('Sameer Demo-Patil') }, deps()),
@@ -514,6 +537,17 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     expect(
       await as(hr, (s) => acknowledgementStatus(s, { policyVersionId: version2!.id })),
     ).toMatchObject({ signed: 1, unsigned: 1 });
+    // The row now reads as acknowledged, with the date; one audit entry says who signed what.
+    const after = await as('employee', (s) => listMyAcknowledgements(s));
+    const signed = after.policies.find((p) => p.id === ack.id)!;
+    expect(signed.status).toBe('signed');
+    expect(signed.signedAt).toBeTruthy();
+    expect(signed.signedAs).toBe('employee');
+    const audit = await q<{ n: string }>(
+      `select count(*)::text n from audit_log where action = 'joining.acknowledgement.sign' and entity_id = $1`,
+      [ack.id],
+    );
+    expect(audit[0]!.n).toBe('1');
   });
 
   // ------------------------------------------------------------------------------ refusals
@@ -864,6 +898,20 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       balancesFor(s, { personId: main.personId, asOf: TODAY }),
     );
     expect(balances.length).toBeGreaterThan(0);
+  });
+
+  it('answers whether the welcome page has anything for a person, never with an error', async () => {
+    const main = joiners.main!;
+    const [person] = await q<{ user_id: string }>(`select user_id from people where id = $1`, [
+      main.personId,
+    ]);
+    const joiner = await loadActor(t.client.db, { orgId: t.orgId, userId: person!.user_id });
+    // A new employee, inside the days of the setting: yes.
+    expect(await withScope(t.client.db, joiner, (s) => welcomeIsOpenFor(s))).toBe(true);
+    // An employee who never joined through the module, HR, and a login with no person: no.
+    expect(await as('employee', (s) => welcomeIsOpenFor(s))).toBe(false);
+    expect(await as(hr, (s) => welcomeIsOpenFor(s))).toBe(false);
+    expect(await as(nobody, (s) => welcomeIsOpenFor(s))).toBe(false);
   });
 
   it('leaves nothing behind when a step of the conversion fails (all or nothing)', async () => {
