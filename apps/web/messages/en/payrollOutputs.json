@@ -478,7 +478,7 @@
     },
     "releaseAccess": {
       "title": "Payslips of people who have left",
-      "text": "When held pay is released to someone whose access has ended, their sign-in opens again for this many days from the pay date, only to read their own payslips and papers.",
+      "text": "When held pay is released to someone who has left, they can sign in for at least this many days from the day the payslip is ready, only to read their own payslips and papers.",
       "label": "Days",
       "save": "Save",
       "saved": "Saved."

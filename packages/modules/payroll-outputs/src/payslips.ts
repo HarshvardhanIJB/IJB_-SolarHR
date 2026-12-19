@@ -44,7 +44,7 @@ import {
 } from './context';
 import { seatsOf, type GatheredRun } from './gather';
 import { unitNames } from './names';
-import { reopenForRelease } from './release-access';
+import { keepAccessForRelease } from './release-access';
 import {
   PAYSLIP_LAYOUT_VERSION,
   assemblePayslip,
@@ -485,11 +485,11 @@ async function renderOne(
     metadata: { runId: row.runId, layout: PAYSLIP_LAYOUT_VERSION },
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
-    // Released held pay of someone whose access has ended: their sign-in opens again for a while.
+    // Released held pay of someone who has left: their sign-in is open long enough to read it.
     const opened =
       row.releasedFromRunId === null
         ? null
-        : await reopenForRelease(s, { personId: row.personId, runId: row.runId });
+        : await keepAccessForRelease(s, { personId: row.personId, runId: row.runId });
     const link = { path: '/staff/me/payslips' };
     if (opened)
       await notify(s, {

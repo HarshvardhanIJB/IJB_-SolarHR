@@ -63,7 +63,7 @@ export interface CostReport {
 
 export interface OutputSettings {
   costMinGroup: number;
-  /** Days a leaver's sign-in opens again, from the pay date, to read released held pay's slip. */
+  /** Days a leaver can sign in, from the day it is ready, to read released held pay's slip. */
   releaseAccessDays: number;
 }
 

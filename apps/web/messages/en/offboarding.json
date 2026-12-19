@@ -264,6 +264,7 @@
     "access_changed": "Access changed",
     "access_ended": "Sign-in closed",
     "access_reopened": "Sign-in open again for a while: held pay was released",
+    "access_extended": "Sign-in stays open longer: held pay was released",
     "access_kept": "Sign-in left open",
     "settlement_opened": "Settlement opened",
     "reinstated": "Employment open again: no longer an exit",

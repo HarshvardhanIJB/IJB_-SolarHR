@@ -37,7 +37,7 @@ import {
   startStory,
   type Story,
 } from '@solarhr/module-settlements/testing';
-import { reopenForReleasedPay } from './access';
+import { keepAccessForReleasedPay } from './access';
 import { setOffboardingClockOverride } from './clock';
 import { runOffboardingDaily } from './index';
 import { FORMER_ROLE, FORMER_ROLE_GRANTS } from './permissions';
@@ -45,15 +45,18 @@ import { seedOffboardingForTest } from './testing';
 
 /*
  * Held pay released after a leaver's access has ended. Dev's August pay was held; Dev left on
- * 31 August and the sign-in was closed on 11 September; the September run releases the pay and is
- * paid on 28 September. The sign-in opens again for the setting's number of days, as the former
- * employee and nothing more, the notice goes to the personal email with no figure, and the daily
- * job closes it. The exit itself is written straight into its table: the exit flow has its own
+ * 31 August and the sign-in was closed on 11 September; the September run releases the pay, and its
+ * payslip is ready on 28 September. The sign-in opens again for the setting's number of days from
+ * that day (whatever pay date was typed), as the former employee and nothing more, the notice goes to
+ * the personal email with no figure, and the daily job closes it. One still open is kept open to the
+ * later of the two days. The exit itself is written straight into its table: the exit flow has its own
  * tests. Invented people.
  */
 
 const gate = await databaseTestGate();
-const PAID_ON = '2026-09-28';
+/** The day the payslip is ready. The pay date typed is three weeks earlier: the days never count from it. */
+const READY_ON = '2026-09-28';
+const PAID_ON = '2026-09-07';
 const OWN_EMAIL = 'dev.own@example.test';
 
 describe.skipIf(!gate.available)(
@@ -174,7 +177,7 @@ describe.skipIf(!gate.available)(
           [dev(), devUser, st.team.fx.entityId, st.team.fx.departmentId],
         )
       )[0]!.id;
-      on(PAID_ON);
+      on(READY_ON);
     }, 900_000);
 
     afterAll(async () => {
@@ -199,12 +202,12 @@ describe.skipIf(!gate.available)(
       expect(await warned()).toBeUndefined();
     });
 
-    it('opens for 14 days from the pay date, as a former employee only, and says so by email with no figure', async () => {
+    it('opens for 14 days from the day the payslip is ready, as a former employee only, and says so by email with no figure', async () => {
       await as(st, st.verifier, (s) =>
         recordPayment(
           s,
           { runId, paidOn: PAID_ON, bankReference: 'REL-SEP-1' },
-          { now: at(PAID_ON) },
+          { now: at(READY_ON) },
         ),
       );
       expect((await sweep()).failed).toBe(0);
@@ -279,11 +282,82 @@ describe.skipIf(!gate.available)(
       expect(await login()).toBe('active');
     });
 
-    it('stays closed with no email, after a death, with another role, and once the days are over', async () => {
-      const until = '2026-10-12';
+    it('keeps an open sign-in open to the later of its own end and the new one', async () => {
+      const extended = () =>
+        db()
+          .select()
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, 'offboarding.exit.access_extended'),
+              eq(auditLog.entityId, caseId),
+            ),
+          );
+      /** The first former access still running, until `end`, the only one they hold. */
+      const openUntil = async (end: string) => {
+        await db().delete(roleAssignments).where(eq(roleAssignments.userId, devUser));
+        const [former] = await db()
+          .select({ id: roles.id })
+          .from(roles)
+          .where(and(eq(roles.orgId, t.orgId), eq(roles.key, FORMER_ROLE)));
+        await db().insert(roleAssignments).values({
+          orgId: t.orgId,
+          userId: devUser,
+          roleId: former!.id,
+          scopeType: 'all',
+          effectiveFrom: '2026-09-01',
+          effectiveTo: end,
+        });
+        await rewrite(`update users set status = 'active' where id = $1 returning id`, [devUser]);
+        await rewrite(
+          `update exit_cases set access_state = 'former', access_until = $2 where id = $1 returning id`,
+          [caseId, end],
+        );
+        await slipAgain();
+        expect((await sweep()).failed).toBe(0);
+      };
+      await as(st, st.preparer, (s) => saveOutputSettings(s, { releaseAccessDays: 14 }));
+      const before = (await emails()).length;
+
+      // One day left: kept open for the fourteen, on the same assignment, and told by email.
+      await openUntil('2026-09-29');
+      expect(await theCase()).toMatchObject({ accessState: 'former', accessUntil: '2026-10-12' });
+      const held = await db()
+        .select({ to: roleAssignments.effectiveTo })
+        .from(roleAssignments)
+        .where(eq(roleAssignments.userId, devUser));
+      expect(held).toEqual([{ to: '2026-10-12' }]);
+      expect(new Set((await devOn('2026-10-12')).grants.map((g) => g.roleKey))).toEqual(
+        new Set([FORMER_ROLE]),
+      );
+      const sent = await emails();
+      expect(sent).toHaveLength(before + 1);
+      expect(sent[0]).toMatchObject({ destination: OWN_EMAIL });
+      expect((await extended()).map((x) => [x.after, x.metadata])).toEqual([
+        [{ accessState: 'former', accessUntil: '2026-10-12' }, expect.objectContaining({ runId })],
+      ]);
+
+      // Open longer than that already: their own end stands, and nothing is written.
+      await openUntil('2026-12-31');
+      expect(await theCase()).toMatchObject({ accessState: 'former', accessUntil: '2026-12-31' });
+      expect((await devOn('2026-12-31')).grants.length).toBeGreaterThan(0);
+      expect(await extended()).toHaveLength(1);
+      expect(await emails()).toHaveLength(before + 1);
+
+      // With no email the one already open is still kept open: they can sign in and see it.
+      await db()
+        .update(personDetails)
+        .set({ personalEmail: null })
+        .where(eq(personDetails.personId, dev()));
+      await openUntil('2026-09-29');
+      expect(await theCase()).toMatchObject({ accessState: 'former', accessUntil: '2026-10-12' });
+      expect(await emails()).toHaveLength(before + 1);
+    });
+
+    it('stays closed with no email, after a death, with another role, and when somebody closed it by hand', async () => {
       const ask = () =>
         withScope(db(), st.preparer, (s) =>
-          reopenForReleasedPay(s, { personId: dev(), runId, until }),
+          keepAccessForReleasedPay(s, { personId: dev(), runId, days: 14, mayOpen: true }),
         );
       const closed = async () => {
         expect(await login()).toBe('disabled');
@@ -328,10 +402,17 @@ describe.skipIf(!gate.available)(
       await closed();
       await db().delete(roleAssignments).where(eq(roleAssignments.id, running!.id));
 
-      on('2026-10-13');
+      // Not the exit's doing (its record says so): whoever closed it opens it.
+      const record = (disabled: boolean) =>
+        rewrite(
+          `update exit_cases set access_record = jsonb_set(access_record, '{disabled}', to_jsonb($2::boolean))
+            where id = $1 returning id`,
+          [caseId, disabled],
+        );
+      await record(false);
       expect(await ask()).toBeNull();
       await closed();
-      on(PAID_ON);
+      await record(true);
 
       expect(await emails()).toHaveLength(before);
       expect(await reopenings()).toHaveLength(acts);

@@ -313,16 +313,18 @@ export type ExitAccessChange =
     }
   | {
       /**
-       * The former-employee access is given again for a while, to someone whose login the exit
-       * closed: the login is active and `formerRole` holds from `from` to `accessUntil`, nothing
-       * else. Refused (nothing changes, `formerGranted` false) when the login is not closed, or when
-       * any other role still runs: opening the login would give that back too.
+       * The former-employee access lasts until `accessUntil` at least: the assignment that runs is
+       * given that end when its own is earlier, else a new one starts on `from`. A disabled login is
+       * opened only with `openLogin` (the exit itself closed it, never someone by hand). Refused
+       * (nothing changes, `formerGranted` false) when any other role still runs, which opening the
+       * login would give back too, or when it is disabled without `openLogin`.
        */
       mode: 'reopen';
       userId: string;
       formerRole: RoleSpec;
       from: string;
       accessUntil: string;
+      openLogin: boolean;
     }
   | {
       /**
@@ -492,24 +494,42 @@ export async function changeExitAccess(
       result.stillStaff = held.some(
         (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.from),
       );
-      if (!result.stillStaff && status === 'disabled') {
+      if (!result.stillStaff && (status !== 'disabled' || change.openLogin)) {
         const roleId = await ensureRole(tx, actor.orgId, change.formerRole);
-        const [given] = await tx
-          .insert(roleAssignments)
-          .values({
-            orgId: actor.orgId,
-            userId: user.id,
-            roleId,
-            scopeType: 'all',
-            effectiveFrom: change.from,
-            effectiveTo: change.accessUntil,
-            createdBy: actor.userId,
-            updatedBy: actor.userId,
-          })
-          .returning({ id: roleAssignments.id });
-        status = 'active';
-        await tx.update(users).set({ status: 'active' }).where(eq(users.id, user.id));
-        record.former = { id: given!.id, effectiveTo: change.accessUntil };
+        const running = held.find(
+          (r) => r.roleId === roleId && r.effectiveTo !== null && r.effectiveTo >= change.from,
+        );
+        const until =
+          running && running.effectiveTo! > change.accessUntil
+            ? running.effectiveTo!
+            : change.accessUntil;
+        let id = running?.id;
+        if (running)
+          await tx
+            .update(roleAssignments)
+            .set({ effectiveTo: until, updatedBy: actor.userId })
+            .where(eq(roleAssignments.id, running.id));
+        else {
+          const [given] = await tx
+            .insert(roleAssignments)
+            .values({
+              orgId: actor.orgId,
+              userId: user.id,
+              roleId,
+              scopeType: 'all',
+              effectiveFrom: change.from,
+              effectiveTo: change.accessUntil,
+              createdBy: actor.userId,
+              updatedBy: actor.userId,
+            })
+            .returning({ id: roleAssignments.id });
+          id = given!.id;
+        }
+        if (status === 'disabled') {
+          status = 'active';
+          await tx.update(users).set({ status: 'active' }).where(eq(users.id, user.id));
+        }
+        record.former = { id: id!, effectiveTo: until };
         result.formerGranted = true;
       }
     } else {
