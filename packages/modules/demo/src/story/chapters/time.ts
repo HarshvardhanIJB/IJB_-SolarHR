@@ -477,7 +477,7 @@ async function leaveOfMonth(
 
 /**
  * Someone of the engineering team is out on the day of each release (the manager and HR see it in
- * "who is out"): the interviewer, down with a cold, applies in the morning and the manager approves.
+ * "who is out"): the interviewer, down with a fever, applies in the morning and the manager approves.
  * Once a day at most; nothing on a holiday or a weekend.
  */
 async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, places: Places) {
@@ -511,10 +511,11 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
         {
           leaveTypeId: typeId,
           fromDate: ctx.today,
-          toDate: ctx.today,
+          // Two working days, so the day after a release still has someone out.
+          toDate: workingOnOrAfter(addDays(ctx.today, 1), holidays),
           startPortion: 'full',
           endPortion: 'full',
-          reason: 'Down with a cold, resting at home today',
+          reason: 'Down with a fever, resting at home for two days',
         },
         { now: applied },
       ),
@@ -526,7 +527,7 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
     const store = realTimeStore();
     const bytes = Buffer.from(
       simplePdf('Demo document: medical certificate', [
-        'Advised rest for one day.',
+        'Advised rest for two days.',
         'Invented for the SolarHR demo. It belongs to no real person.',
       ]),
     );

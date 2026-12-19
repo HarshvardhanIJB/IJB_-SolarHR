@@ -46,7 +46,7 @@
 **Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. The product faults name their fixing branch: `claude/policy-acknowledge` (Acknowledge leads staff to the joiner's welcome page), `claude/overtime-screen-says-why` (overtime and verification open on an empty past period or the other company's) and `claude/company-joiners` (ordinary staff never see joiners on the Company page). Take an entry off when its branch lands.
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
-- The next working day: "who is out" (today's sick leave).
+- After two working days: "who is out" (a two-day sick leave from the release day; nobody on a weekly off or a holiday).
 - About a week: the coming interview has passed.
 - About two to three weeks: the director's delegation and the leave planned on the Team page.
 - The next month: this month's claim paid, loss of pay, the PF return, the registers and "joiners this month".

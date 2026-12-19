@@ -45,6 +45,18 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/leave/team',
+    text: /^Nobody is out on (Sunday, |Saturday, (8|9|1[0-4]|2[2-8]) )/,
+    sort: 'b',
+    why: 'A weekly off in the demo’s pattern (Sundays, the 2nd and 4th Saturday): nobody takes leave on it.',
+  },
+  {
+    screen: '/staff/leave/team',
+    text: /^Nobody is out on \w+, (26 January|15 August|2 October|11 November|25 December) /,
+    sort: 'b',
+    why: 'A holiday of the demo calendar (demoHolidays in time.ts): nobody takes leave on it.',
+  },
+  {
     screen: '/staff/leave/requests',
     text: 'No documents attached.',
     view: /first row/,
