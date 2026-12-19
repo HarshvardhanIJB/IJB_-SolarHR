@@ -4,6 +4,7 @@ import { Banner, Button, Page, PageHeader, Skeleton, toast } from '@solarhr/ui';
 import { Download, Printer } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { PayslipSheet } from './payslip-sheet';
 import { saveLink, useErrorText, useMonthLabel } from './hooks';
 
@@ -57,7 +58,7 @@ export function SlipPage({
         }
       />
       {slip.isLoading && <Skeleton className="h-96" rounded="card" />}
-      {slip.isError && <Banner tone="negative" title={errorText(slip.error)} />}
+      {slip.isError && <LoadError query={slip} title={errorText(slip.error)} />}
       {data && !data.hasFile && <Banner tone="info" title={t('fileComing')} />}
       {data && (
         <div className="mx-auto max-w-[820px]">

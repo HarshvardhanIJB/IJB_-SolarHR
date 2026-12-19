@@ -23,6 +23,7 @@ import {
 import { Plus, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { chosenDate } from '../../lib/chosen-date';
 import { trpc } from '../../trpc/client';
 import {
   formatDay,
@@ -32,6 +33,7 @@ import {
   type PatternView,
   type ShiftView,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { AttendanceSectionNav } from './section-nav';
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
@@ -51,7 +53,7 @@ export function ShiftsPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AttendanceSectionNav />
-      {shifts.isError && <Banner tone="negative" title={errorText(shifts.error)} />}
+      {shifts.isError && <LoadError query={shifts} title={errorText(shifts.error)} />}
 
       <section aria-labelledby="shifts-h" className="mb-10">
         <div className="mb-3 flex items-center justify-between gap-3">
@@ -132,6 +134,7 @@ export function ShiftsPage() {
           )}
         </div>
         {patterns.isLoading && <Skeleton className="h-28 w-full" />}
+        {patterns.isError && <LoadError query={patterns} title={errorText(patterns.error)} />}
         <div className="grid gap-4 md:grid-cols-2">
           {patterns.data?.map((pattern) => {
             const current = pattern.versions[0];
@@ -191,7 +194,10 @@ function ShiftSheet({ value, onClose }: { value: ShiftView | null; onClose: () =
   const current = value?.versions[0];
   const [code, setCode] = useState(value?.code ?? '');
   const [name, setName] = useState(value?.name ?? '');
-  const [from, setFrom] = useState<string | null>(clock.today);
+  // Only what the person picked is state: until then it is the organisation's today, whenever the
+  // clock answers (a copy taken at the first render would stay empty).
+  const [picked, setFrom] = useState<string | null | undefined>(undefined);
+  const from = chosenDate(picked, clock.today);
   const [start, setStart] = useState(current?.startTime ?? '09:00');
   const [end, setEnd] = useState(current?.endTime ?? '18:00');
   const [breaks, setBreaks] = useState(current?.breaks ?? []);
@@ -328,7 +334,10 @@ function PatternSheet({ value, onClose }: { value: PatternView | null; onClose: 
   const current = value?.versions[0];
   const [code, setCode] = useState(value?.code ?? '');
   const [name, setName] = useState(value?.name ?? '');
-  const [from, setFrom] = useState<string | null>(clock.today);
+  // Only what the person picked is state: until then it is the organisation's today, whenever the
+  // clock answers (a copy taken at the first render would stay empty).
+  const [picked, setFrom] = useState<string | null | undefined>(undefined);
+  const from = chosenDate(picked, clock.today);
   const [days, setDays] = useState<Record<number, number[] | null | undefined>>(
     Object.fromEntries((current?.offDays ?? []).map((o) => [o.weekday, o.weeks])),
   );

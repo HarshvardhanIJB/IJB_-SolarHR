@@ -1202,4 +1202,19 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     expect(await codeOf(as('payroll', (s) => listInterviews(s)))).toBeDefined();
     expect(await codeOf(as('payroll', (s) => listDecisions(s, apps.asha!.id)))).toBeDefined();
   });
+
+  it('says why the candidate was not told: the message service’s own refusal', async () => {
+    // The candidate of `fine` withdrew consent in the background check test above.
+    const result = await as('hradmin', (s) =>
+      sendAssessment(s, {
+        applicationId: apps.fine!.id,
+        title: 'Second exercise',
+        link: 'https://tests.example.test/def',
+        deadlineDate: day(6),
+        deadlineTime: '18:00',
+      }),
+    );
+    expect(result.candidateNotice).toBe('refused');
+    expect(result.candidateReason).toBe('errors.pipeline.message.consentWithdrawn');
+  });
 });

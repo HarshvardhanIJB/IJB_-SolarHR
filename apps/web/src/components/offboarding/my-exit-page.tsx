@@ -35,7 +35,7 @@ export function MyExitPage() {
   const ts = useNs('offboarding.stage');
   const errorText = useExitError();
   const query = trpc.offboarding.mine.get.useQuery(undefined, { retry: false });
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
         <LoadError query={query} title={errorText(query.error)} />
@@ -45,6 +45,8 @@ export function MyExitPage() {
   const data = query.data;
   return (
     <Page width="reading">
+      {/* A refresh that failed keeps the exit on screen, with the error above it. */}
+      {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}

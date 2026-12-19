@@ -20,6 +20,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { formatDay, useAccess, useErrorText, type BoundaryRow } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -70,7 +71,7 @@ export function SettingsPage() {
           </h2>
           <p className="mb-3 text-callout text-text-2">{t('policyText')}</p>
           {policy.isLoading && <Skeleton className="h-64 w-full" />}
-          {policy.isError && <Banner tone="negative" title={errorText(policy.error)} />}
+          {policy.isError && <LoadError query={policy} title={errorText(policy.error)} />}
           {policy.data && !matrix && <Banner tone="warning" title={t('noPolicy')} />}
           {matrix && (
             <>

@@ -35,6 +35,7 @@ import {
   type RouterOutputs,
 } from './interviews-hooks';
 import { ScheduleDialog } from './schedule-dialog';
+import { loadErrorKind } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
 
 type Decision = RouterOutputs['interviews']['decision']['list'][number];
@@ -75,6 +76,11 @@ export function ApplicationInterviewsTab({
             ) : undefined
           }
         />
+        {list.isError && !list.isLoadingError && (
+          <div className="mb-4">
+            <LoadError query={list} />
+          </div>
+        )}
         {list.isLoadingError ? (
           <LoadError query={list} />
         ) : list.isLoading ? (
@@ -127,6 +133,10 @@ export function ApplicationInterviewsTab({
           </ul>
         )}
       </Card>
+      {/* The feedback sections are left out for a person who may not see them; any other failure says so. */}
+      {feedback.isError && loadErrorKind(feedback.error) !== 'noAccess' && (
+        <LoadError query={feedback} />
+      )}
       {(feedback.data?.interviews ?? [])
         .filter((f) => f.cards.length > 0 || (f.consolidated?.total ?? 0) > 0)
         .map((f) => (
@@ -170,7 +180,16 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (decisions.isError) return null;
+  // No card for a person who may not see it; any other first-load failure says so, with a retry.
+  // A refresh that fails keeps the card, with the error above the list.
+  if (decisions.isLoadingError) {
+    return loadErrorKind(decisions.error) === 'noAccess' ? null : (
+      <Card data-testid="hiring-decision">
+        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+        <LoadError query={decisions} />
+      </Card>
+    );
+  }
   const rows = decisions.data ?? [];
   const pending = rows.find((d) => d.status === 'pending');
   return (
@@ -186,6 +205,11 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {decisions.isError && (
+        <div className="mb-4">
+          <LoadError query={decisions} />
+        </div>
+      )}
       {decisions.isLoading ? (
         <Skeleton className="h-16" />
       ) : rows.length === 0 ? (

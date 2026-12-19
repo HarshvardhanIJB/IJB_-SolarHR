@@ -27,6 +27,7 @@ import {
   type RunDetail,
   type VarianceRow,
 } from './hooks';
+import { LoadError } from '../load-error';
 
 /**
  * Change from last month, per person and in total, ranked by the size of the change, with the reasons
@@ -62,10 +63,21 @@ export function VariancePanel({ run }: { run: RunDetail }) {
     });
   }, [variance.data, sort, onlyFlagged]);
   if (variance.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (variance.isError) return <Banner tone="negative" title={errorText(variance.error)} />;
+  if (variance.isLoadingError)
+    return <LoadError query={variance} title={errorText(variance.error)} />;
   const data = variance.data;
   if (!data) return null;
-  if (!data.available) return <EmptyState illustration="chart" title={t('none')} />;
+  // A refresh that failed leaves the figures on screen with the error above them.
+  const failed = variance.isError ? (
+    <LoadError query={variance} title={errorText(variance.error)} />
+  ) : null;
+  if (!data.available)
+    return (
+      <div className="flex flex-col gap-4">
+        {failed}
+        <EmptyState illustration="chart" title={t('none')} />
+      </div>
+    );
   const canMark = access.verify && run.status === 'verifying';
   const unreviewed = rows.filter((r) => r.flagged && !r.reviewed).map((r) => r.personId);
   const maxChange = rows.reduce((a, r) => {
@@ -75,6 +87,7 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const percent = `${Number(BigInt(data.thresholds.percentBp)) / 100}%`;
   return (
     <div className="flex flex-col gap-4" data-testid="variance">
+      {failed}
       <div>
         <h2 className="text-title-3">{t('title')}</h2>
         <p className="text-callout text-text-2">

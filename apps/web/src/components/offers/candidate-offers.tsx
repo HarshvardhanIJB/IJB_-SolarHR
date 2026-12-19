@@ -5,6 +5,7 @@ import { ChevronRight, Gift } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { loose, OFFER_PATHS } from './hooks';
 
 const tone = {
@@ -23,7 +24,8 @@ export function CandidateOffers() {
   const ts = loose(useTranslations('offers.candidate.stateShort'));
   const list = trpc.offers.candidate.list.useQuery(undefined, { retry: false });
   const items = list.data ?? [];
-  if (items.length === 0) return null;
+  // Quiet when there are none; a failed read says so rather than hiding the offers.
+  if (items.length === 0 && !list.isError) return null;
   return (
     <section
       className="flex flex-col gap-3"
@@ -33,6 +35,7 @@ export function CandidateOffers() {
       <h2 id="my-offers-title" className="text-title-2">
         {t('title')}
       </h2>
+      {list.isError && <LoadError query={list} />}
       <ul className="flex flex-col gap-3">
         {items.map((o) => (
           <li key={o.id}>

@@ -114,13 +114,15 @@ export function PolicyPage() {
         subtitle: t('subtitle'),
         actions: (
           <Field label={t('asOf')} inline>
-            <DatePicker value={asOf} onValueChange={setAsOf} />
+            <DatePicker clearable={false} value={asOf} onValueChange={setAsOf} />
           </Field>
         ),
       }}
       above={
         <div className="flex flex-col gap-4">
           <CompensationSectionNav />
+          {/* A refresh that failed leaves the matrix on screen with the error above it. */}
+          {matrix.isError && !matrix.isLoadingError && <LoadError query={matrix} />}
           {noBand && (
             <Banner tone="warning" title={t('noPolicyTitle', { date: asOf ?? '' })}>
               {t('noPolicyBody')}

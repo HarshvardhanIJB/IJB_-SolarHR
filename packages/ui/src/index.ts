@@ -46,6 +46,8 @@ export * from './components/combobox';
 export * from './components/segmented-control';
 export * from './components/money-input';
 export * from './components/date-picker';
+export * from './components/month-picker';
+export { PickerToday, usePickerToday } from './lib/today';
 export * from './components/badge';
 export * from './components/chip';
 export * from './components/avatar';

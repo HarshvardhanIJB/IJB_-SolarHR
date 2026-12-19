@@ -25,6 +25,7 @@ import { useTranslations } from 'next-intl';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalPanel } from '../org/approval-panel';
+import { LoadError } from '../load-error';
 import { BreakdownPanel } from './breakdown-panel';
 import { NoAccess } from './no-access';
 import { ReportView } from './report-view';
@@ -180,12 +181,18 @@ export function DesignerPage({
 
   if (version.isError && version.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   if (version.isLoading || rows === null || !version.data) {
-    if (version.isError)
+    if (version.isError) {
+      const code = version.error.data?.code;
       return (
         <Page>
-          <EmptyState illustration="search" title={t('notFound')} />
+          {code === 'NOT_FOUND' || code === 'BAD_REQUEST' ? (
+            <EmptyState illustration="search" title={t('notFound')} />
+          ) : (
+            <LoadError query={version} />
+          )}
         </Page>
       );
+    }
     return <PageSkeleton kind="record" label={tc('loading')} />;
   }
   const v = version.data;
@@ -259,6 +266,7 @@ export function DesignerPage({
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('effectiveFrom')} required>
                 <DatePicker
+                  clearable={false}
                   value={effectiveFrom}
                   onValueChange={(d) => d && setEffectiveFrom(d)}
                   disabled={!editable}

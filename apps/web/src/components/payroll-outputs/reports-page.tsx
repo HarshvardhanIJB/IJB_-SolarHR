@@ -7,7 +7,7 @@ import {
   Card,
   EmptyState,
   Field,
-  Input,
+  MonthPicker,
   Page,
   PageHeader,
   SegmentedControl,
@@ -25,6 +25,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { useRunTitle } from '../payroll-run/hooks';
 import { PayrollSectionNav } from '../payroll-run/section-nav';
+import { LoadError } from '../load-error';
 import { saveBase64, useErrorText, useMoney, useOutputsAccess } from './hooks';
 
 const DIMENSIONS = ['department', 'grade', 'entity', 'location'] as const;
@@ -123,14 +124,20 @@ export function ReportsPage() {
               {mode === 'range' ? (
                 <>
                   <Field label={t('from')}>
-                    <Input
-                      type="month"
-                      value={fromValue}
-                      onChange={(e) => setFrom(e.target.value)}
+                    <MonthPicker
+                      clearable={false}
+                      value={fromValue || null}
+                      onValueChange={(m) => setFrom(m ?? '')}
+                      today={today}
                     />
                   </Field>
                   <Field label={t('to')}>
-                    <Input type="month" value={toValue} onChange={(e) => setTo(e.target.value)} />
+                    <MonthPicker
+                      clearable={false}
+                      value={toValue || null}
+                      onValueChange={(m) => setTo(m ?? '')}
+                      today={today}
+                    />
                   </Field>
                 </>
               ) : (
@@ -147,7 +154,7 @@ export function ReportsPage() {
             </div>
           </Card>
           {report.isLoading && <Skeleton className="h-64" rounded="card" />}
-          {report.isError && <Banner tone="negative" title={errorText(report.error)} />}
+          {report.isError && <LoadError query={report} title={errorText(report.error)} />}
           {data && data.groups.length === 0 && (
             <EmptyState
               illustration="documents"

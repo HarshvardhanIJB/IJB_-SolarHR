@@ -12,7 +12,7 @@ import {
 import { describeInstant, DATE_RE, TIME_RE, zonedToUtc } from '../interviews/time';
 import {
   loadApplicationFor,
-  messageCandidate,
+  messageCandidateWithReason,
   requireStaff,
   type CandidateNotice,
 } from '../interviews/shared';
@@ -105,7 +105,7 @@ export const sendAssessmentSchema = z.object({
 export async function sendAssessment(
   s: ScopedSession,
   raw: z.input<typeof sendAssessmentSchema>,
-): Promise<{ id: string; candidateNotice: CandidateNotice }> {
+): Promise<{ id: string; candidateNotice: CandidateNotice; candidateReason: string | null }> {
   requireStaff(s);
   const parsed = sendAssessmentSchema.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.interviews.assessment.invalid');
@@ -135,7 +135,7 @@ export async function sendAssessment(
       createdBy: s.actor.userId,
     })
     .returning({ id: assessments.id });
-  const candidateNotice = await messageCandidate(s, ctx.application, 'assessment_invitation', {
+  const told = await messageCandidateWithReason(s, ctx.application, 'assessment_invitation', {
     assessmentTitle: input.title,
     assessmentLink: input.link,
     assessmentDeadline: `${d.date}, ${d.time} ${d.zone}`,
@@ -144,9 +144,9 @@ export async function sendAssessment(
     action: 'recruitment.assessment.send',
     entityType: 'recruitment.application',
     entityId: ctx.application.id,
-    after: { assessmentId: row!.id, deadline: deadline.toISOString(), notified: candidateNotice },
+    after: { assessmentId: row!.id, deadline: deadline.toISOString(), notified: told.notice },
   });
-  return { id: row!.id, candidateNotice };
+  return { id: row!.id, candidateNotice: told.notice, candidateReason: told.reason };
 }
 
 export const resultSchema = z.object({

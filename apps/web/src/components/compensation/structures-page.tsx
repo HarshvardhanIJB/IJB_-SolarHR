@@ -108,6 +108,8 @@ export function StructuresPage() {
         above={
           <div className="flex flex-col gap-4">
             <CompensationSectionNav />
+            {/* A refresh that failed leaves the list on screen with the error above it. */}
+            {list.isError && !list.isLoadingError && <LoadError query={list} />}
             {list.data && rows.length > 0 && rows.every((r) => r.gradeCodes.length === 0) && (
               <Banner tone="warning" title={t('noGradesTitle')}>
                 {t('noGradesBody')}

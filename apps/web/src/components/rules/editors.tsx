@@ -132,6 +132,7 @@ function ScalarEditor({
     case 'date':
       return (
         <DatePicker
+          clearable={false}
           value={value.kind === 'date' ? value.value : null}
           onValueChange={(d) => d && onChange({ kind: 'date', value: d })}
           placeholder={t('pickDate')}

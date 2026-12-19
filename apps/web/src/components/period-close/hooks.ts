@@ -1,7 +1,7 @@
 'use client';
 
 import { chooseDefaultPeriod, namesCompany } from '@solarhr/module-period-close/client';
-import { dateLocale } from '@solarhr/ui';
+import { formatDate } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useMemo } from 'react';
@@ -108,12 +108,7 @@ export function usePeriodLabel() {
   return useCallback(
     (from: string, to: string): string => {
       const part = (date: string, withYear: boolean) =>
-        new Intl.DateTimeFormat(dateLocale(locale), {
-          day: 'numeric',
-          month: 'short',
-          ...(withYear ? { year: 'numeric' } : {}),
-          timeZone: 'UTC',
-        }).format(new Date(`${date}T00:00:00Z`));
+        formatDate(date, locale, withYear ? 'medium' : 'short');
       return `${part(from, from.slice(0, 4) !== to.slice(0, 4))} – ${part(to, true)}`;
     },
     [locale],
@@ -159,5 +154,6 @@ export function usePeriodChoice() {
     loading: query.isLoading,
     error: query.error,
     isError: query.isError,
+    refetch: query.refetch,
   };
 }

@@ -21,6 +21,7 @@ import { CalendarDays, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
+import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
 import { kindKey } from '../approvals/kinds';
 import { usePlainTitle } from '../approvals/use-plain-title';
@@ -60,22 +61,31 @@ export function TeamPage() {
     refetchInterval: usePollEvery(60_000),
     retry: false,
   });
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Page>
         <PageHeader title={t('title')} />
-        <Card>
-          <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-        </Card>
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
       </Page>
     );
   }
   if (!query.data) return <PageSkeleton kind="dashboard" label={t('loading')} />;
   const data = query.data;
+  // A refresh that failed keeps the page on screen, with the error above it.
+  const refreshFailed = query.isError ? (
+    <div className="mb-6">
+      <LoadError query={query} title={t('loadFailed')}>
+        {errorText(query.error)}
+      </LoadError>
+    </div>
+  ) : null;
   if (data.members.length === 0) {
     return (
       <Page>
         <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
+        {refreshFailed}
         <Card>
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>
@@ -85,6 +95,7 @@ export function TeamPage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
+      {refreshFailed}
       {!data.hasAttendance && <Banner tone="info" title={t('noAttendance')} className="mb-6" />}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">

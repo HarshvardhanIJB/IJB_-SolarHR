@@ -23,6 +23,7 @@ import type { RouterOutputs } from '../org/hooks';
 import { ApprovalActions } from '../records/approval-actions';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { DateField, day, money, Row, useErrorText, useFail, useNs } from '../records/shared';
+import { LoadError } from '../load-error';
 
 type View = RouterOutputs['assets']['clearance']['get'];
 type Line = NonNullable<View['clearance']>['lines'][number];
@@ -112,10 +113,10 @@ export function ClearancePage({ personId }: { personId: string }) {
   const decided = useNs('records.decide');
   const refresh = () => void utils.assets.invalidate();
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('held')} />;
@@ -134,6 +135,12 @@ export function ClearancePage({ personId }: { personId: string }) {
           </span>
         }
       />
+      {/* A refresh that failed leaves the clearance on screen with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {clearance?.status === 'approved' && (
         <Banner tone="positive" title={t('approvedTitle')} className="mb-6">
           {t('approvedBody')}

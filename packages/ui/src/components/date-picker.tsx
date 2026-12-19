@@ -2,27 +2,31 @@
 
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocale } from 'next-intl';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 import {
   addDays,
   addMonths,
+  clampDate,
   compareISO,
   fromISO,
   isBetween,
   isSameMonth,
   monthGrid,
   monthLabel,
+  parseDayFirst,
   startOfWeek,
-  toISO,
   weekdayLabels,
+  yearRange,
   type ISODate,
 } from '../lib/dates';
-import { formatDate } from '../lib/format';
+import { formatDate, formatMonth, formatMonthName } from '../lib/format';
+import { usePickerToday } from '../lib/today';
 import { useUiT } from '../i18n/use-ui-t';
 import { IconButton } from './button';
 import { controlClass, useField } from './field';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { YearList } from './year-list';
 
 export interface DateRange {
   from: ISODate;
@@ -163,14 +167,22 @@ function MonthGrid({
   );
 }
 
+const headerButton =
+  'rounded-control px-1.5 outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft';
+
 function MonthNav({
   month,
   onMonth,
   both = false,
+  onChooseMonth,
+  onChooseYear,
 }: {
   month: ISODate;
   onMonth: (m: ISODate) => void;
   both?: boolean;
+  /** With these two, the month and the year of the heading open their lists. */
+  onChooseMonth?: () => void;
+  onChooseYear?: () => void;
 }) {
   const locale = useLocale();
   const t = useUiT();
@@ -184,7 +196,30 @@ function MonthNav({
         tooltip={false}
       />
       <div className="flex flex-1 justify-around text-headline" aria-live="polite">
-        <span>{monthLabel(month, locale)}</span>
+        {onChooseMonth && onChooseYear ? (
+          <span className="flex gap-1">
+            <button
+              type="button"
+              className={headerButton}
+              aria-label={t('chooseMonth', {
+                month: formatMonthName(Number(month.slice(5, 7)), locale, true),
+              })}
+              onClick={onChooseMonth}
+            >
+              {formatMonthName(Number(month.slice(5, 7)), locale, true)}
+            </button>
+            <button
+              type="button"
+              className={cn(headerButton, 'num')}
+              aria-label={t('chooseYear', { year: month.slice(0, 4) })}
+              onClick={onChooseYear}
+            >
+              {month.slice(0, 4)}
+            </button>
+          </span>
+        ) : (
+          <span>{monthLabel(month, locale)}</span>
+        )}
         {both && (
           <span className="hidden sm:inline">{monthLabel(addMonths(month, 1), locale)}</span>
         )}
@@ -200,8 +235,84 @@ function MonthNav({
   );
 }
 
-function todayISO() {
-  return toISO(new Date());
+/** The twelve months of the shown year; the arrows of its heading move a year. */
+function MonthList({
+  month,
+  isDisabled,
+  onPick,
+  onYear,
+  onChooseYear,
+}: {
+  month: ISODate;
+  isDisabled: (yearMonth: string) => boolean;
+  onPick: (month: number) => void;
+  onYear: (by: number) => void;
+  onChooseYear: () => void;
+}) {
+  const locale = useLocale();
+  const t = useUiT();
+  const year = month.slice(0, 4);
+  const shown = Number(month.slice(5, 7));
+  const ref = useRef<HTMLDivElement>(null);
+  // Focus starts on the shown month, once.
+  useEffect(() => {
+    ref.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+  }, []);
+  return (
+    <div className="w-[252px]">
+      <div className="mb-1 flex items-center justify-between">
+        <IconButton
+          size="sm"
+          label={t('previousYear')}
+          icon={<ChevronLeft />}
+          onClick={() => onYear(-1)}
+          tooltip={false}
+        />
+        <button
+          type="button"
+          className={cn(headerButton, 'num text-headline')}
+          aria-label={t('chooseYear', { year })}
+          aria-live="polite"
+          onClick={onChooseYear}
+        >
+          {year}
+        </button>
+        <IconButton
+          size="sm"
+          label={t('nextYear')}
+          icon={<ChevronRight />}
+          onClick={() => onYear(1)}
+          tooltip={false}
+        />
+      </div>
+      <div ref={ref} role="group" aria-label={t('months')} className="grid grid-cols-3 gap-1">
+        {Array.from({ length: 12 }, (_, i) => {
+          const value = `${year}-${String(i + 1).padStart(2, '0')}`;
+          const selected = i + 1 === shown;
+          return (
+            <button
+              key={value}
+              type="button"
+              data-month={value}
+              disabled={isDisabled(value)}
+              aria-pressed={selected}
+              aria-label={formatMonth(value, locale, true)}
+              onClick={() => onPick(i + 1)}
+              className={cn(
+                'grid h-10 place-items-center rounded-control text-body outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+                selected
+                  ? 'bg-accent-fill font-semibold text-on-accent'
+                  : 'text-text hover:bg-hover',
+                isDisabled(value) && 'pointer-events-none opacity-30',
+              )}
+            >
+              {formatMonthName(i + 1, locale)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 /* --------------------------------------------------------------------------------- DatePicker */
@@ -216,8 +327,20 @@ export interface DatePickerProps {
   'aria-label'?: string;
   /** Fixed "today" (for showcases/tests). */
   today?: ISODate;
+  /** The month the picker opens on while nothing is chosen (a date of birth: decades back). */
+  openOn?: ISODate;
+  /**
+   * False where a value is always needed (the screen ignores an empty one, or fills it back in):
+   * no "Clear" button, so nothing on screen offers what would not happen.
+   */
+  clearable?: boolean;
 }
 
+/**
+ * A date, written day first. The month and year of the calendar's heading open a month grid and a
+ * year list, so a date decades away takes a few taps. It can also be typed day first: in the box at
+ * the top of the calendar, or by starting to type on the closed field.
+ */
 export function DatePicker({
   value,
   onValueChange,
@@ -227,21 +350,85 @@ export function DatePicker({
   disabled,
   className,
   today: todayProp,
+  openOn,
+  clearable = true,
   ...rest
 }: DatePickerProps) {
   const locale = useLocale();
   const field = useField();
   const t = useUiT();
+  const errorId = useId();
   const [open, setOpen] = useState(false);
-  const today = todayProp ?? todayISO();
+  const today = usePickerToday(todayProp);
   const [focused, setFocused] = useState<ISODate>(value ?? today);
+  const [view, setView] = useState<'days' | 'months' | 'years'>('days');
+  /** Where choosing a year goes back to. */
+  const [yearsFrom, setYearsFrom] = useState<'days' | 'months'>('days');
+  const [text, setText] = useState('');
+  const [problem, setProblem] = useState<'unread' | 'outside' | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const openedByTyping = useRef(false);
+  const wantDay = useRef(false);
   const month = focused.slice(0, 8) + '01';
+  const isOutside = (d: ISODate) => (min ? d < min : false) || (max ? d > max : false);
+
+  const start = (typed = '') => {
+    setFocused(clampDate(value ?? openOn ?? today, min, max));
+    setView('days');
+    setText(typed);
+    setProblem(null);
+    setOpen(true);
+  };
+
+  const focusDay = () =>
+    content.current?.querySelector<HTMLButtonElement>('[data-date][tabindex="0"]')?.focus();
+
+  // Back from a month or year list: focus returns to the calendar's day.
   useEffect(() => {
-    if (open) setFocused(value ?? today);
-  }, [open, value, today]);
+    if (view !== 'days' || !wantDay.current) return;
+    wantDay.current = false;
+    focusDay();
+  }, [view, focused]);
+
+  /** Shows the month of a date as it is typed; it is taken on Enter or on leaving the box. */
+  const type = (next: string) => {
+    setText(next);
+    setProblem(null);
+    const day = parseDayFirst(next);
+    if (!day || isOutside(day)) return;
+    setFocused(day);
+    setView('days');
+  };
+
+  /**
+   * Takes what was typed. Text that cannot be taken stays in the box with what is expected, so it
+   * can be corrected; an empty box changes nothing and complains about nothing.
+   */
+  const take = (): 'empty' | 'taken' | 'refused' => {
+    if (text.trim() === '') return 'empty';
+    const day = parseDayFirst(text, { today, min, max });
+    if (!day || isOutside(day)) {
+      setProblem(day ? 'outside' : 'unread');
+      return 'refused';
+    }
+    setFocused(day);
+    if (day !== value) onValueChange(day);
+    return 'taken';
+  };
+
+  const go = (next: ISODate, to: 'days' | 'months') => {
+    setFocused(clampDate(next, min, max));
+    wantDay.current = to === 'days';
+    setView(to);
+  };
+  const monthsFrom = (years: number, months: number) => addMonths(focused, years * 12 + months);
+  const shownYear = Number(focused.slice(0, 4));
+  const years = yearRange(shownYear, today, min, max);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // Modal, so that the year list scrolls also when the field sits in a dialog or a sheet.
+    <Popover modal open={open} onOpenChange={(next) => (next ? start() : setOpen(false))}>
       <PopoverTrigger asChild disabled={disabled ?? field?.disabled}>
         <button
           type="button"
@@ -250,6 +437,13 @@ export function DatePicker({
           aria-describedby={field?.describedBy}
           aria-haspopup="dialog"
           data-invalid={field?.invalid ?? false}
+          onKeyDown={(e) => {
+            // Typing on the closed field opens it with what was typed.
+            if (!/^\d$/.test(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
+            e.preventDefault();
+            openedByTyping.current = true;
+            start(e.key);
+          }}
           className={cn(
             controlClass,
             'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
@@ -266,25 +460,118 @@ export function DatePicker({
           <CalendarDays aria-hidden="true" className="size-4 text-text-2" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto p-3" aria-label={t('pickDate')}>
-        <MonthNav month={month} onMonth={(m) => setFocused(m)} />
-        <MonthGrid
-          month={month}
-          focused={focused}
-          onFocusChange={setFocused}
-          today={today}
-          autoFocus={open}
-          isSelected={(d) => d === value}
-          isDisabled={(d) => (min ? d < min : false) || (max ? d > max : false)}
-          onPick={(d) => {
-            onValueChange(d);
-            setOpen(false);
+      <PopoverContent
+        ref={content}
+        className="w-auto p-3"
+        aria-label={t('pickDate')}
+        // The chosen day takes the focus (the typing box when typing opened it), not the first button.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          const box = input.current;
+          if (openedByTyping.current && box) {
+            box.focus();
+            box.setSelectionRange(box.value.length, box.value.length);
+          } else focusDay();
+          openedByTyping.current = false;
+        }}
+        // A click outside takes what was typed; the first one over unreadable text only says why.
+        onInteractOutside={(e) => {
+          if (problem === null && take() === 'refused') e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (view === 'days') return;
+          e.preventDefault();
+          wantDay.current = true;
+          setView('days');
+        }}
+      >
+        <input
+          ref={input}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          value={text}
+          onChange={(e) => type(e.target.value)}
+          onBlur={take}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (take() !== 'refused') setOpen(false);
           }}
+          aria-label={t('typeDate')}
+          aria-invalid={problem !== null}
+          aria-describedby={problem ? errorId : undefined}
+          placeholder={t('typeDateHint')}
+          className={cn(controlClass, 'num mb-2 w-[252px] outline-none')}
         />
+        {problem && (
+          <p id={errorId} role="alert" className="mb-2 w-[252px] text-callout text-negative-ink">
+            {t(problem === 'unread' ? 'dateNotRead' : 'dateNotAllowed')}
+          </p>
+        )}
+        {view === 'days' && (
+          <>
+            <MonthNav
+              month={month}
+              // The day that takes the focus is always one that can be chosen.
+              onMonth={(m) => setFocused(clampDate(m, min, max))}
+              onChooseMonth={() => setView('months')}
+              onChooseYear={() => {
+                setYearsFrom('days');
+                setView('years');
+              }}
+            />
+            <MonthGrid
+              month={month}
+              focused={focused}
+              onFocusChange={(d) => setFocused(clampDate(d, min, max))}
+              today={today}
+              isSelected={(d) => d === value}
+              isDisabled={isOutside}
+              onPick={(d) => {
+                onValueChange(d);
+                setOpen(false);
+              }}
+            />
+          </>
+        )}
+        {view === 'months' && (
+          <MonthList
+            month={month}
+            isDisabled={(m) =>
+              (min ? m < min.slice(0, 7) : false) || (max ? m > max.slice(0, 7) : false)
+            }
+            onPick={(m) => go(monthsFrom(0, m - Number(focused.slice(5, 7))), 'days')}
+            onYear={(by) => setFocused(clampDate(monthsFrom(by, 0), min, max))}
+            onChooseYear={() => {
+              setYearsFrom('months');
+              setView('years');
+            }}
+          />
+        )}
+        {view === 'years' && (
+          <div className="flex w-[252px] flex-col gap-1">
+            <button
+              type="button"
+              className={cn(headerButton, 'self-center text-headline')}
+              aria-label={t('backToDays', { month: monthLabel(month, locale) })}
+              onClick={() => go(focused, 'days')}
+            >
+              {monthLabel(month, locale)}
+            </button>
+            <YearList
+              year={shownYear}
+              from={years.from}
+              to={years.to}
+              onPick={(y) => go(monthsFrom(y - shownYear, 0), yearsFrom)}
+            />
+          </div>
+        )}
         <div className="mt-2 flex justify-between border-t border-border pt-2">
           <button
             type="button"
-            className="rounded-control px-2 py-1 text-callout text-accent hover:bg-hover"
+            className="rounded-control px-2 py-1 text-callout text-accent hover:bg-hover disabled:opacity-40"
+            disabled={isOutside(today)}
             onClick={() => {
               onValueChange(today);
               setOpen(false);
@@ -292,7 +579,7 @@ export function DatePicker({
           >
             {t('today')}
           </button>
-          {value && (
+          {clearable && value && (
             <button
               type="button"
               className="rounded-control px-2 py-1 text-callout text-text-2 hover:bg-hover"
@@ -340,7 +627,7 @@ export function DateRangePicker({
   const locale = useLocale();
   const field = useField();
   const t = useUiT();
-  const today = todayProp ?? todayISO();
+  const today = usePickerToday(todayProp);
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState<ISODate | null>(null);
   const [hover, setHover] = useState<ISODate | null>(null);

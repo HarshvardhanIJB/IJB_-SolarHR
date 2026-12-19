@@ -13,6 +13,7 @@ import {
   PageHeader,
   PageSkeleton,
   Select,
+  Skeleton,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -22,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from '../org/approval-panel';
 import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
@@ -78,7 +80,14 @@ export function StructurePage({ structureId }: { structureId: string }) {
   });
 
   if (detail.isError && detail.error.data?.code === 'FORBIDDEN') return <NoAccess />;
-  if (detail.isError)
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(detail))
+    return (
+      <Page>
+        <LoadError query={detail} />
+      </Page>
+    );
+  if (detail.isLoadingError)
     return (
       <Page>
         <EmptyState illustration="search" title={t('notFound')} />
@@ -125,6 +134,12 @@ export function StructurePage({ structureId }: { structureId: string }) {
         }
       />
       <CompensationSectionNav />
+      {/* A refresh that failed leaves the structure on screen with the error above it. */}
+      {detail.isError && (
+        <div className="mb-6">
+          <LoadError query={detail} title={errorText(detail.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         <Card>
           <CardHeader title={t('versions')} subtitle={t('versionsBody')} />
@@ -180,8 +195,9 @@ export function StructurePage({ structureId }: { structureId: string }) {
 
         <Card>
           <CardHeader title={t('gradesTitle')} subtitle={t('gradesBody')} />
-          {maps.isLoadingError ? (
-            <LoadError query={maps} />
+          {maps.isError && <LoadError query={maps} />}
+          {maps.isLoadingError ? null : !maps.data ? (
+            <Skeleton className="mb-4 h-12 w-full" />
           ) : mine.length === 0 ? (
             <p className="mb-4 text-callout text-text-2">{t('noMaps')}</p>
           ) : (
@@ -226,7 +242,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
                 />
               </Field>
               <Field label={t('mapFrom')} className="sm:w-56">
-                <DatePicker value={mapFrom} onValueChange={setMapFrom} />
+                <DatePicker clearable={false} value={mapFrom} onValueChange={setMapFrom} />
               </Field>
               <Button
                 type="submit"

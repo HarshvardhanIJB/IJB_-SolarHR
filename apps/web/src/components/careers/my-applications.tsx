@@ -1,10 +1,11 @@
 'use client';
 
-import { Badge, Banner, Button, Card, EmptyState, Skeleton, formatDate } from '@solarhr/ui';
+import { Badge, Button, Card, EmptyState, Skeleton, formatDate } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { CandidateInterviews } from '../hiring/candidate-interviews';
+import { LoadError } from '../load-error';
 import { CandidateOffers } from '../offers/candidate-offers';
 
 const statusTone = {
@@ -33,9 +34,9 @@ export function MyApplications() {
       <CandidateOffers />
       <CandidateInterviews />
       {list.isError && (
-        <Banner tone="negative" title={t('failed')}>
+        <LoadError query={list} title={t('failed')}>
           {t('failedBody')}
-        </Banner>
+        </LoadError>
       )}
       {list.isLoading && (
         <div className="flex flex-col gap-3">

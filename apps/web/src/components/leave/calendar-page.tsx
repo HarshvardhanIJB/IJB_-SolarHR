@@ -4,6 +4,7 @@ import {
   Badge,
   Banner,
   Button,
+  DatePicker,
   IconButton,
   Input,
   Page,
@@ -17,6 +18,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { formatDay, useAccess, useErrorText } from './hooks';
 import { LeaveSectionNav } from './section-nav';
 
@@ -40,6 +43,7 @@ export function CalendarPage({ id }: { id: string }) {
   const submit = trpc.leave.calendars.submit.useMutation();
   const [draft, setDraft] = useState<Draft>([]);
   const [dirty, setDirty] = useState(false);
+  const today = useOrgToday();
   const [failure, setFailure] = useState<string | null>(null);
   const calendar = detail.data?.calendar;
   const open = calendar?.open ?? null;
@@ -104,7 +108,7 @@ export function CalendarPage({ id }: { id: string }) {
       />
       <LeaveSectionNav />
       {detail.isLoading && <Skeleton className="h-64 w-full" />}
-      {detail.isError && <Banner tone="negative" title={errorText(detail.error)} />}
+      {detail.isError && <LoadError query={detail} title={errorText(detail.error)} />}
       {failure && (
         <div className="mb-4">
           <Banner tone="negative" title={failure} />
@@ -168,16 +172,14 @@ export function CalendarPage({ id }: { id: string }) {
                     key={index}
                     className="grid grid-cols-[1fr_auto] gap-2 rounded-card border border-border p-3 sm:grid-cols-[150px_1fr_130px_auto]"
                   >
-                    <Input
-                      type="date"
+                    <DatePicker
                       aria-label={t('date')}
-                      value={h.date}
+                      value={h.date || null}
                       disabled={!editing}
-                      onChange={(e) => {
+                      today={today}
+                      onValueChange={(d) => {
                         setDirty(true);
-                        setDraft(
-                          draft.map((x, i) => (i === index ? { ...x, date: e.target.value } : x)),
-                        );
+                        setDraft(draft.map((x, i) => (i === index ? { ...x, date: d ?? '' } : x)));
                       }}
                     />
                     <Input

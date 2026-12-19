@@ -227,3 +227,33 @@ test.describe('no console errors', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('effective from starts with the organisation’s date', () => {
+  test.use({ storageState: HR_STATE });
+  test('a shift or pattern sheet opened before the clock answered still starts on today', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/staff/attendance/shifts');
+    await expect(page.getByTestId('new-shift')).toBeVisible();
+    // The sheet asks for the clock when it opens; hold the answer back for a while.
+    await page.route('**/api/trpc/*attendance.clock*', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    for (const [opener, name] of [
+      ['new-shift', 'New shift'],
+      ['new-pattern', 'New pattern'],
+    ] as const) {
+      await page.getByTestId(opener).click();
+      const dialog = page.getByRole('dialog', { name });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.locator('[data-date-value]').first()).toHaveAttribute(
+        'data-date-value',
+        /^\d{4}-\d{2}-\d{2}$/,
+      );
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+});

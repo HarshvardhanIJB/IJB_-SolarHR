@@ -8,6 +8,7 @@ import {
   Field,
   Select,
   addDays,
+  birthDateStart,
   type DateRange,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
@@ -21,6 +22,7 @@ export function PickersGroup() {
   const [manager, setManager] = useState<string | null>('e024');
   const [panel, setPanel] = useState<string[]>(['e009', 'e023']);
   const [date, setDate] = useState<string | null>('2026-12-01');
+  const [birth, setBirth] = useState<string | null>(null);
   const [range, setRange] = useState<DateRange | null>({ from: '2026-11-24', to: '2026-11-28' });
   const personOptions = people.map((p) => ({
     value: p.id,
@@ -75,6 +77,15 @@ export function PickersGroup() {
         <div className="flex flex-col gap-5">
           <Field label={t('joining')}>
             <DatePicker value={date} onValueChange={setDate} today={TODAY} min={TODAY} />
+          </Field>
+          <Field label={t('birth')}>
+            <DatePicker
+              value={birth}
+              onValueChange={setBirth}
+              today={TODAY}
+              max={TODAY}
+              openOn={birthDateStart(TODAY)}
+            />
           </Field>
           <Field label={t('leave')}>
             <DateRangePicker

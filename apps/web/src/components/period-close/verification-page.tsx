@@ -33,6 +33,7 @@ import {
   type MemberView,
   type TeamView,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { PeriodPicker, PeriodStatusBadge } from './period-picker';
 import { PersonDaysSheet } from './person-days-sheet';
 
@@ -78,7 +79,7 @@ export function VerificationPage() {
           description={t('noAccessText')}
         />
       )}
-      {!noAccess && choice.isError && <Banner tone="negative" title={errorText(choice.error)} />}
+      {!noAccess && choice.isError && <LoadError query={choice} title={errorText(choice.error)} />}
       {!noAccess && !choice.loading && !choice.isError && choice.periods.length === 0 && (
         <EmptyState
           illustration="calendar"
@@ -89,7 +90,7 @@ export function VerificationPage() {
       {!noAccess && (choice.loading || team.isLoading) && (
         <Skeleton className="h-64" rounded="card" />
       )}
-      {team.isError && <Banner tone="negative" title={errorText(team.error)} />}
+      {team.isError && <LoadError query={team} title={errorText(team.error)} />}
       {team.data && period && <TeamBody data={team.data} periodId={period.id} />}
     </Page>
   );

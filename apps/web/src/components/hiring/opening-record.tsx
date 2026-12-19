@@ -27,6 +27,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
+import { LoadError } from '../load-error';
 import { OpeningDetail } from '../careers/opening-detail';
 import { OpeningApplications } from './opening-applications';
 import { OpeningLinks } from './opening-links';
@@ -83,7 +85,14 @@ export function OpeningRecord({ id }: { id: string }) {
   });
 
   if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (query.isError || !query.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query))
+    return (
+      <Page>
+        <LoadError query={query} />
+      </Page>
+    );
+  if (query.isLoadingError || !query.data) {
     const forbidden = query.error?.data?.code === 'FORBIDDEN';
     return (
       <Page>
@@ -113,6 +122,7 @@ export function OpeningRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
+        notice={query.isError ? <LoadError query={query} /> : undefined}
         header={{
           title: o.publicTitle,
           subtitle: `${o.requisitionNumber} · ${o.departmentName}`,

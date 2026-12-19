@@ -34,6 +34,7 @@ import {
   type Sheet,
   type SheetLine,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { PayrollSectionNav } from './section-nav';
 
 const TABS = ['lines', 'tax', 'notes'] as const;
@@ -80,7 +81,7 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
       />
       <PayrollSectionNav />
       {sheet.isLoading && <Skeleton className="h-96" rounded="card" />}
-      {sheet.isError && <Banner tone="negative" title={errorText(sheet.error)} />}
+      {sheet.isError && <LoadError query={sheet} title={errorText(sheet.error)} />}
       {data && (
         <div className="flex flex-col gap-6" data-testid="sheet" data-person={data.personId}>
           <Hero sheet={data} />

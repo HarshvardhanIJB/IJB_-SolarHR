@@ -17,6 +17,7 @@ import { ReasonDialog } from '../joining/reason-dialog';
 import { ApprovalActions } from '../records/approval-actions';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { day, useErrorText, useFail, useNs } from '../records/shared';
+import { LoadError } from '../load-error';
 import { BeforeAfter, moveTone } from './shared';
 
 export function MovePage({ movementId }: { movementId: string }) {
@@ -35,10 +36,10 @@ export function MovePage({ movementId }: { movementId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const refresh = () => void utils.invalidate();
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('back')} />;
@@ -65,6 +66,12 @@ export function MovePage({ movementId }: { movementId: string }) {
           </>
         }
       />
+      {/* A refresh that failed leaves the move on screen with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {failure && (
         <Banner tone="negative" title={t('failure')} className="mb-6">
           {te.has(failure) ? te(failure, failureDate ? { date: day(failureDate) } : {}) : ''}

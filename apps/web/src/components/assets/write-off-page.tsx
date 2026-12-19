@@ -1,11 +1,12 @@
 'use client';
 
-import { Banner, Button, Card, Page, PageHeader, PageSkeleton } from '@solarhr/ui';
+import { Button, Card, Page, PageHeader, PageSkeleton } from '@solarhr/ui';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { ApprovalActions } from '../records/approval-actions';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { money, useErrorText, useNs } from '../records/shared';
+import { LoadError } from '../load-error';
 
 /** Where a second person decides a retire or write-off request. */
 export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
@@ -18,11 +19,11 @@ export function WriteOffPage({ writeOffId }: { writeOffId: string }) {
     { assetId: assetId! },
     { enabled: Boolean(assetId), retry: false },
   );
-  const error = lookup.error ?? asset.error;
-  if (error)
+  const failed = lookup.isLoadingError ? lookup : asset.isLoadingError ? asset : null;
+  if (failed)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(error)} />
+        <LoadError query={failed} title={errorText(failed.error)} />
       </Page>
     );
   if (!asset.data) return <PageSkeleton kind="record" label={t('history')} />;

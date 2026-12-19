@@ -24,6 +24,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
+import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { ChangeList } from './change-diff';
 import { CreateDraftDialog } from './create-draft-dialog';
@@ -111,7 +113,14 @@ export function PackPage({
   );
 
   if (view.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (view.isError || !view.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(view))
+    return (
+      <Page>
+        <LoadError query={view} />
+      </Page>
+    );
+  if (view.isLoadingError || !view.data) {
     return view.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -144,6 +153,7 @@ export function PackPage({
   return (
     <>
       <RecordPage
+        notice={view.isError ? <LoadError query={view} /> : undefined}
         header={{
           title: pack.label,
           subtitle: pack.description ?? pack.key,
@@ -242,6 +252,7 @@ export function PackPage({
               </Banner>
             )}
             {detail.isLoading && versionId && <Skeleton className="h-48" rounded="card" />}
+            {detail.isError && <LoadError query={detail} />}
             {shown && (
               <>
                 <Card>
@@ -447,6 +458,7 @@ function ChangeLogTab({ packKey, labels }: { packKey: string; labels: Record<str
         )}
       </div>
       {log.isLoading && <Skeleton className="h-40" rounded="card" />}
+      {log.isError && <LoadError query={log} />}
       {log.data && log.data.length === 0 && (
         <p className="text-callout text-text-2">{t('empty')}</p>
       )}
@@ -502,10 +514,16 @@ function RegimeTab({
   return (
     <div className="flex flex-col gap-4">
       <Field label={t('asOf')} className="w-44">
-        <DatePicker value={asOf} onValueChange={(d) => d && onAsOf(d)} placeholder={t('asOf')} />
+        <DatePicker
+          clearable={false}
+          value={asOf}
+          onValueChange={(d) => d && onAsOf(d)}
+          placeholder={t('asOf')}
+        />
       </Field>
       <p className="text-callout text-text-2">{t('body')}</p>
       {regimes.isLoading && <Skeleton className="h-40" rounded="card" />}
+      {regimes.isError && <LoadError query={regimes} />}
       <div className="grid grid-cols-[minmax(0,1fr)]">
         <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
           <table className="w-full border-collapse text-callout">
