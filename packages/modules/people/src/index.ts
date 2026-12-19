@@ -21,6 +21,7 @@ export * from './employment';
 export * from './timeline';
 export * from './completeness';
 export * from './directory';
+export { listNewJoiners, type NewJoiner } from './joiners';
 export * from './documents';
 export * from './joiner';
 export * from './activity';
