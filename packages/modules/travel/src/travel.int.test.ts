@@ -586,10 +586,10 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     it('is handed in and dropped from the trip only, never from the claim screens', async () => {
       const claim = await lineOf(tripA);
       for (const attempt of [
-        as(asha, (s) => submitClaim(s, claim.id, { now: clock })),
-        as(asha, (s) => withdrawClaim(s, claim.id)),
+        () => as(asha, (s) => submitClaim(s, claim.id, { now: clock })),
+        () => as(asha, (s) => withdrawClaim(s, claim.id)),
       ])
-        expect((await rejection(attempt))?.message).toBe('errors.expenses.tripClaimStep');
+        expect((await rejection(attempt()))?.message).toBe('errors.expenses.tripClaimStep');
       expect((await lineOf(tripA)).status).toBe('draft');
     });
 
@@ -1255,16 +1255,17 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         await db().select().from(expensePayments).where(eq(expensePayments.claimId, claim.id)),
       ).toEqual([]);
       for (const attempt of [
-        as(payer, (s) => chooseRoute(s, claim.id, 'separate')),
-        as(payer, (s) =>
-          paySeparately(
-            s,
-            { claimIds: [claim.id], paidOn: '2026-12-09', mode: 'upi', reference: 'UPI-TWICE' },
-            { now: clock },
+        () => as(payer, (s) => chooseRoute(s, claim.id, 'separate')),
+        () =>
+          as(payer, (s) =>
+            paySeparately(
+              s,
+              { claimIds: [claim.id], paidOn: '2026-12-09', mode: 'upi', reference: 'UPI-TWICE' },
+              { now: clock },
+            ),
           ),
-        ),
       ])
-        expect((await rejection(attempt))?.message).toBe('errors.expenses.tripClaim');
+        expect((await rejection(attempt()))?.message).toBe('errors.expenses.tripClaim');
       // Not offered to the payer, and not offered to payroll even when the route was forced to salary underneath.
       expect((await as(payer, (s) => payableClaims(s))).map((c) => c.id)).not.toContain(claim.id);
       await db()
