@@ -190,7 +190,9 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   await expect(detail).not.toContainText('Outside the grade band');
   await expect(detail).not.toContainText('Later');
   await detail.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(small.getByText('Approved', { exact: true }).first()).toBeVisible();
+  // What the person sees: the sheet's own status turns to Approved. (The first "Approved" in the page is the
+  // list's hidden desktop table cell once the list has refreshed, so it is not the thing to wait for.)
+  await expect(detail.getByTestId('proposal-status')).toHaveText('Approved');
   await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   const secondItems = await query<{ status: string }>(
     `select i.status from increment_items i join increment_cycles c on c.id = i.cycle_id where c.name = $1`,
