@@ -8,6 +8,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { listDirectory } from '@solarhr/module-people';
+import { closedByHr } from './closed-by-hr';
 import { dateIn, daysBetween, orgDay } from './context';
 import { rowSummaries, type RowSummary } from './facts';
 
@@ -109,6 +110,8 @@ export interface MineRow {
   /** The step a pending request waits on, in the workflow's own words. */
   stepName: string | null;
   canWithdraw: boolean;
+  /** Staff closed it by hand: it reads "Closed by HR", not "Taken back". */
+  closedByHr: boolean;
 }
 
 /** Requests the person made, newest first, each with the step a pending one waits on. */
@@ -135,6 +138,7 @@ export async function mineView(
         )
     : [];
   const stepOf = new Map(steps.map((x) => [x.requestId, x.name]));
+  const closed = await closedByHr(s, rows);
   return rows.map((r) => ({
     id: r.id,
     entityType: r.entityType,
@@ -146,6 +150,7 @@ export async function mineView(
     waitingDays: Math.max(0, daysBetween(dateIn(day.timeZone, r.submittedAt), day.today)),
     stepName: stepOf.get(r.id) ?? null,
     canWithdraw: r.status === 'pending' || r.status === 'sent_back',
+    closedByHr: closed.has(r.id),
   }));
 }
 

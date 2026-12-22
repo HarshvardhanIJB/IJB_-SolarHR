@@ -30,7 +30,7 @@ const MONTHS = [
   'November',
   'December',
 ];
-const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 
 export const monthLabel = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];
@@ -69,6 +69,13 @@ const SECTION_HEADINGS: Record<string, string> = {
   statutory: 'Statutory deductions',
   deductions: 'Other deductions',
   recoveries: 'Recoveries',
+};
+
+const CARRIED_WHY: Record<string, string> = {
+  DEDUCTION_CAP:
+    'The rest is carried because deductions from a month’s wages are limited to a share of them.',
+  NET_PAY_INSUFFICIENT: 'The rest is carried because this month’s pay was not enough.',
+  NEGATIVE_NET: 'The rest is carried because deductions were more than the pay.',
 };
 
 function rows(lines: SlipLine[], withHeadings: boolean): string {
@@ -159,6 +166,14 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
   const employer = d.employerLines.length
     ? `<div class="apart"><h2>Paid by the employer</h2><p class="note">These contributions are made by the company on your behalf. They are not part of your pay.</p><table>${rows(d.employerLines, false)}</table></div>`
     : '';
+  const carried = d.carried?.length
+    ? `<div class="apart"><h2>Carried to a later month</h2><table>${d.carried
+        .map(
+          (c) =>
+            `<tr><td>${esc(c.label)}<br><span class="note">${c.reason === 'NEGATIVE_NET' ? '' : `Taken this month ${rupee(c.taken)}. `}${esc(CARRIED_WHY[c.reason] ?? CARRIED_WHY.NET_PAY_INSUFFICIENT!)}</span></td><td class="n">${rupee(c.carried)}</td></tr>`,
+        )
+        .join('')}</table></div>`
+    : '';
   const notes = [
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
@@ -182,7 +197,7 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
 ${rows(d.earnings, true)}<tr class="total"><td>Gross pay</td><td class="n">${rupee(d.totals.gross)}</td><td class="n">${rupee(d.totals.ytdGross)}</td></tr></table></div>
 <div><table><tr class="head"><th>Deductions</th><th class="n">This period</th><th class="n">Year to date</th></tr>
 ${rows(d.deductions, true)}<tr class="total"><td>Total deductions</td><td class="n">${rupee(d.totals.deductions)}</td><td class="n">${rupee(d.totals.ytdDeductions)}</td></tr></table></div></div>
-${employer}${tax}
+${carried}${employer}${tax}
 <div class="notes">${notes}</div>
 </div>`;
 }

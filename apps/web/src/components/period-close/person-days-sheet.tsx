@@ -3,7 +3,6 @@
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
   Field,
   Sheet,
@@ -16,6 +15,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { formatClock, STATUS_TONE, useClock } from '../attendance/hooks';
+import { LoadError } from '../load-error';
 import { formatDay, formatMinutes, MEMBER_TONE, useErrorText } from './hooks';
 
 /** The days of one person in the period, with what is unresolved on each, and a way to send them back. */
@@ -80,7 +80,7 @@ export function PersonDaysSheet({
         }
       >
         {data.isLoading && <Skeleton className="h-64" rounded="card" />}
-        {data.isError && <Banner tone="negative" title={errorText(data.error)} />}
+        {data.isError && <LoadError query={data} title={errorText(data.error)} />}
         {data.data && (
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">

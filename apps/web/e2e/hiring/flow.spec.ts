@@ -184,6 +184,14 @@ test('vacant seat → requisition → three approvals → published opening → 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+  // The button stays inside its card (it stuck out on a 360 px phone).
+  const submitBox = (await page.getByTestId('submit-application').boundingBox())!;
+  const cardBox = (await page
+    .getByTestId('submit-application')
+    .locator('xpath=ancestor::section[1]')
+    .boundingBox())!;
+  expect(submitBox.x).toBeGreaterThanOrEqual(cardBox.x);
+  expect(submitBox.x + submitBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
   await page.getByTestId('submit-application').click();
   await expect(page.getByTestId('application-confirmed')).toBeVisible();
   const reference = (await page.getByTestId('application-number').textContent())!;

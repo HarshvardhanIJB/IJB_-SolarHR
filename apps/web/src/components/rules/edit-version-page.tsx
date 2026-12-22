@@ -24,8 +24,11 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOrgToday } from '../org-today';
+import { failedToLoad } from '../../lib/load-error-kind';
 import { FieldEditor, type FieldSpec, type Value } from './editors';
-import { useRulesError, todayISO, type FieldIssue } from './hooks';
+import { LoadError } from '../load-error';
+import { useRulesError, type FieldIssue } from './hooks';
 import { IssueText } from './issues';
 import { NoAccess } from './no-access';
 import { VersionStatusBadge } from './status';
@@ -38,6 +41,7 @@ type Prov = { title: string; url: string };
  * change will do. Problems come back against the field they belong to. Submit sends it to approval.
  */
 export function EditVersionPage({ id }: { id: string }) {
+  const today = useOrgToday();
   const t = useTranslations('rules.edit');
   const ts = useTranslations('rules.states');
   const errorText = useRulesError();
@@ -46,7 +50,7 @@ export function EditVersionPage({ id }: { id: string }) {
   const detail = trpc.rules.versions.get.useQuery({ id }, { retry: false });
   const summary = trpc.rules.versions.summary.useQuery({ id }, { retry: false });
   const pack = trpc.rules.packs.get.useQuery(
-    { key: (detail.data?.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: todayISO() },
+    { key: (detail.data?.packKey ?? '').replace(/:regime$/, '') || 'x', asOf: today },
     { enabled: !!detail.data, retry: false },
   );
   const [values, setValues] = useState<Record<string, Value>>({});
@@ -90,7 +94,14 @@ export function EditVersionPage({ id }: { id: string }) {
 
   if (detail.isLoading || pack.isLoading)
     return <PageSkeleton kind="record" label={t('loading')} />;
-  if (detail.isError || !detail.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(detail))
+    return (
+      <Page>
+        <LoadError query={detail} />
+      </Page>
+    );
+  if (detail.isLoadingError || !detail.data || detail.error?.data?.code === 'FORBIDDEN') {
     return detail.error?.data?.code === 'FORBIDDEN' ? (
       <NoAccess />
     ) : (
@@ -232,6 +243,12 @@ export function EditVersionPage({ id }: { id: string }) {
           ) : undefined
         }
       />
+      {/* A refresh that failed keeps the version on screen, with the error above it. */}
+      {detail.isError && (
+        <div className="mb-6">
+          <LoadError query={detail} />
+        </div>
+      )}
       {!editable ? (
         <Banner
           tone="warning"
@@ -423,6 +440,8 @@ export function EditVersionPage({ id }: { id: string }) {
                     </li>
                   )}
                 </ul>
+              ) : summary.isLoadingError ? (
+                <LoadError query={summary} />
               ) : (
                 <p className="text-callout text-text-2">{t('summary.loading')}</p>
               )}

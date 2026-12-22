@@ -6,6 +6,7 @@ import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
+import { performanceWork } from '@solarhr/module-performance';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -29,6 +30,7 @@ import { celebrations } from '@solarhr/module-people';
 import { myLatestPayslip } from '@solarhr/module-payroll-outputs';
 import { myFilingsDue } from '@solarhr/module-statutory';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
+import { closedByHr } from './closed-by-hr';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
 import {
   acknowledgementRows,
@@ -40,6 +42,7 @@ import {
   orderNeeds,
   filingRows,
   payrollRows,
+  performanceRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -78,6 +81,8 @@ export interface MyRequest {
   submittedOn: string;
   /** The step a pending request waits on, in the workflow's own words. */
   stepName: string | null;
+  /** Staff closed it by hand: it reads "Closed by HR", not "Taken back". */
+  closedByHr: boolean;
 }
 
 export interface HomeData {
@@ -270,6 +275,10 @@ async function exitNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return exitRows(await exitWork(s));
 }
 
+async function performanceNeeds(s: ScopedSession): Promise<NeedRow[]> {
+  return performanceRows(await performanceWork(s));
+}
+
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -400,6 +409,7 @@ async function requestsPart(s: ScopedSession, timeZone: string): Promise<MyReque
         )
     : [];
   const stepOf = new Map(steps.map((x) => [x.requestId, x.name]));
+  const closed = await closedByHr(s, rows);
   return rows.map((r) => ({
     id: r.id,
     entityType: r.entityType,
@@ -408,6 +418,7 @@ async function requestsPart(s: ScopedSession, timeZone: string): Promise<MyReque
     submittedAt: r.submittedAt.toISOString(),
     submittedOn: dateIn(timeZone, r.submittedAt),
     stepName: stepOf.get(r.id) ?? null,
+    closedByHr: closed.has(r.id),
   }));
 }
 
@@ -470,6 +481,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const celebrationRows = await settle(() => celebrationsPart(s, day.today));
   const assetMoves = await settle(() => assetAndMoveNeeds(s));
   const exits = await settle(() => exitNeeds(s));
+  const performance = await settle(() => performanceNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -493,6 +505,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(assetMoves ?? []),
     ...(settlementsDue ?? []),
     ...(exits ?? []),
+    ...(performance ?? []),
   ];
   return {
     today: day.today,

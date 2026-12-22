@@ -13,6 +13,7 @@ import {
 import { ExternalLink, FileText } from 'lucide-react';
 import { useState } from 'react';
 import { acceptFor, checkFile, formatBytes } from '../documents';
+import { LoadError } from '../load-error';
 import { StatusBadge } from './fields';
 import { useFlow } from './flow';
 import { useOnboardingError, useT, type CandidateCase } from './hooks';
@@ -131,6 +132,7 @@ export function DocumentCard({ item }: { item: Item }) {
           {item.toFollowDue ? t('promisedBody', { date: formatDate(item.toFollowDue) }) : null}
         </Banner>
       )}
+      {doc.isError && !info && <LoadError query={doc} />}
       {info?.originalRequired && <p className="text-callout text-text-2">{t('originalNote')}</p>}
       {current && (
         <ul className="flex flex-col gap-2" data-testid="doc-files">

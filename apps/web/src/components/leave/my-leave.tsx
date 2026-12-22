@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
   CountUp,
@@ -372,7 +371,7 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
         width="lg"
       >
         {ledger.isLoading && <SkeletonText lines={6} />}
-        {ledger.isError && <Banner tone="negative" title={errorText(ledger.error)} />}
+        {ledger.isError && <LoadError query={ledger} title={errorText(ledger.error)} />}
         {ledger.data && ledger.data.length === 0 && (
           <p className="text-callout text-text-2">{t('empty')}</p>
         )}

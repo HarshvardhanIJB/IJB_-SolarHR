@@ -81,6 +81,8 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     matchPrefix: false,
   },
   { id: 'my-assets', group: 'my_space', href: '/staff/me/assets', needsPerson: true },
+  // Pay revision letters of the signed-in person (the read gives only their own).
+  { id: 'my-letters', group: 'my_space', href: '/staff/me/letters', needsPerson: true },
   {
     id: 'my-exit',
     group: 'my_space',
@@ -102,8 +104,51 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['expenses.claim.create'],
     needsPerson: true,
   },
+  {
+    id: 'my-trips',
+    group: 'my_space',
+    href: '/staff/me/trips',
+    anyOf: ['travel.trip.create'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-loans',
+    group: 'my_space',
+    href: '/staff/me/loans',
+    anyOf: ['loans.loan.request'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-goals',
+    group: 'my_space',
+    href: '/staff/performance/goals',
+    anyOf: ['performance.goal.read'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-review',
+    group: 'my_space',
+    href: '/staff/performance/reviews/mine',
+    anyOf: ['performance.review.own'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-feedback',
+    group: 'my_space',
+    href: '/staff/performance/feedback',
+    anyOf: ['performance.feedback.give'],
+    needsPerson: true,
+  },
+  {
+    id: 'one-on-ones',
+    group: 'my_space',
+    href: '/staff/performance/one-on-ones',
+    anyOf: ['performance.oneonone.manage'],
+    needsPerson: true,
+  },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
+  { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
     id: 'team-attendance',
     group: 'team',
@@ -116,6 +161,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'team',
     href: '/staff/attendance/verification',
     anyOf: ['period.verify.team'],
+  },
+  {
+    id: 'team-reviews',
+    group: 'team',
+    href: '/staff/performance/team',
+    wideAnyOf: ['performance.review.team', 'performance.review.read'],
+  },
+  {
+    id: 'calibration',
+    group: 'team',
+    href: '/staff/performance/calibration',
+    anyOf: ['performance.calibration.read'],
   },
   // Organisation
   { id: 'company', group: 'organisation', href: '/staff/company', matchPrefix: false },
@@ -235,10 +292,22 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     ],
   },
   {
+    id: 'review-cycles',
+    group: 'people',
+    href: '/staff/performance/cycles',
+    anyOf: ['performance.cycle.read'],
+  },
+  {
     id: 'compensation',
     group: 'people',
     href: '/staff/compensation',
     anyOf: ['compensation.structure.read', 'compensation.pay.read'],
+  },
+  {
+    id: 'increments',
+    group: 'people',
+    href: '/staff/compensation/increments',
+    anyOf: ['compensation.increment.read'],
   },
   // Time
   {
@@ -285,6 +354,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/expenses',
     anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
+  },
+  {
+    id: 'loans',
+    group: 'pay',
+    href: '/staff/loans',
+    anyOf: ['loans.loan.disburse', 'loans.loan.raise', 'loans.change.request'],
+    matchPrefix: true,
   },
   {
     id: 'cost-reports',
@@ -443,6 +519,13 @@ export interface PaletteLinkDef {
 
 export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
   {
+    id: 'new-trip',
+    href: '/staff/me/trips/new',
+    anyOf: ['travel.trip.create'],
+    group: 'travel.me.title',
+    labelKey: 'travel.me.newTrip',
+  },
+  {
     id: 'departments',
     href: '/staff/organisation/departments',
     anyOf: ['core.department.read'],
@@ -491,6 +574,13 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     anyOf: ['compensation.policy.read'],
     group: 'compensation.nav.compensation',
     labelKey: 'compensation.nav.policy',
+  },
+  {
+    id: 'revisions',
+    href: '/staff/compensation/revisions',
+    anyOf: ['compensation.revision.read'],
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.revisions',
   },
   {
     id: 'assignments',
@@ -569,6 +659,20 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     anyOf: ['payroll.adjustment.read'],
     group: 'payrollRun.nav.payroll',
     labelKey: 'payrollRun.nav.settings',
+  },
+  {
+    id: 'peer-feedback',
+    href: '/staff/performance/reviews/peers',
+    anyOf: ['performance.peer.give'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.peerFeedback',
+  },
+  {
+    id: 'new-cycle',
+    href: '/staff/performance/cycles/new',
+    anyOf: ['performance.cycle.manage'],
+    group: 'performance.nav.group',
+    labelKey: 'performance.nav.newCycle',
   },
 ];
 

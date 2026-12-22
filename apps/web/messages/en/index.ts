@@ -16,12 +16,19 @@ import joining from './joining.json';
 import offers from './offers.json';
 import onboarding from './onboarding.json';
 import leave from './leave.json';
+import loans from './loans.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
+import performance from './performance.json';
+import performanceCycles from './performanceCycles.json';
+import performanceFeedback from './performanceFeedback.json';
+import performanceGoals from './performanceGoals.json';
+import performanceReviews from './performanceReviews.json';
 import statutory from './statutory.json';
+import travel from './travel.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
@@ -47,12 +54,19 @@ const en = {
   offers,
   onboarding,
   leave,
+  loans,
   movements,
   offboarding,
   org,
   people,
   payrollOutputs,
+  performance,
+  performanceCycles,
+  performanceFeedback,
+  performanceGoals,
+  performanceReviews,
   statutory,
+  travel,
   payrollRun,
   periodClose,
   pipeline,

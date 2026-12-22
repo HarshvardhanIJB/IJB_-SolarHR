@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, ne, or } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, isNull, lte, ne, or } from '@solarhr/db/orm';
 import { expenseBills, expenseClaims } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -124,7 +124,8 @@ export async function spendReport(
         or(
           eq(expenseClaims.status, 'submitted'),
           eq(expenseClaims.status, 'verified'),
-          eq(expenseClaims.status, 'approved'),
+          // An approved claim that settles a trip waits on the trip's settlement, not on a payer.
+          and(eq(expenseClaims.status, 'approved'), isNull(expenseClaims.tripId)),
         ),
         ne(expenseClaims.status, 'paid'),
       ),

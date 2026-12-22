@@ -426,9 +426,9 @@ function PayDialog({
         }
       >
         <div className="flex flex-col gap-4">
-          {clock.isError ? (
-            <LoadError query={clock}>{t('clockFailed')}</LoadError>
-          ) : (
+          {clock.isError && <LoadError query={clock}>{t('clockFailed')}</LoadError>}
+          {/* Hidden only when today never loaded; a date already on screen stays when a refresh fails. */}
+          {clock.isLoadingError ? null : (
             <Field label={t('paidOn')}>
               {today ? (
                 <div data-testid="pay-date">

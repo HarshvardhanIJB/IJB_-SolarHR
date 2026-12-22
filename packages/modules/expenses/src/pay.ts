@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, isNull } from '@solarhr/db/orm';
 import { expenseClaims, expensePaymentBatches, expensePayments } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -30,7 +30,8 @@ export async function payableClaims(s: ScopedSession): Promise<ClaimSummary[]> {
   const rows = await s.tx
     .select()
     .from(expenseClaims)
-    .where(and(scope, eq(expenseClaims.status, 'approved')))
+    // A claim that settles a trip is paid or recovered by the trip's settlement, never from here.
+    .where(and(scope, eq(expenseClaims.status, 'approved'), isNull(expenseClaims.tripId)))
     .orderBy(asc(expenseClaims.approvedAt), asc(expenseClaims.serial));
   return summariesOf(s, rows);
 }
@@ -56,6 +57,7 @@ export async function chooseRoute(
   const claim = await readableClaim(s, claimId, p['expenses.claim.pay'], true);
   assertPayer(s, claim);
   if (claim.status !== 'approved') throw new ConflictError('errors.expenses.notApproved');
+  if (claim.tripId) throw new ConflictError('errors.expenses.tripClaim');
   if (claim.route === route) return claim;
   const [row] = await s.tx
     .update(expenseClaims)
@@ -110,6 +112,7 @@ export async function paySeparately(
   for (const claim of claims) {
     assertPayer(s, claim);
     if (claim.status !== 'approved') throw new ConflictError('errors.expenses.notApproved');
+    if (claim.tripId) throw new ConflictError('errors.expenses.tripClaim');
     if (claim.route === 'salary') throw new ConflictError('errors.expenses.routeSalary');
     if (claim.kind === 'regular' && claim.originalsRequired && !claim.originalsReceivedOn) {
       throw new ValidationError('errors.expenses.originalsNeeded');

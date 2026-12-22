@@ -100,6 +100,16 @@ export async function expectDayFirst(page: Page, name: string) {
     const [year, month, day] = iso.split('-').map(Number) as [number, number, number];
     expect(text, `${name}: date picker`).toBe(`${day} ${MONTHS[month - 1]} ${year}`);
   }
+  // A month picker says "Oct 2026" for its chosen month.
+  const months = await page
+    .locator('[data-month-value]')
+    .evaluateAll((els) =>
+      els.map((el) => [el.getAttribute('data-month-value')!, el.textContent!] as const),
+    );
+  for (const [ym, text] of months) {
+    const [year, month] = ym.split('-').map(Number) as [number, number];
+    expect(text, `${name}: month picker`).toBe(`${MONTHS[month - 1]} ${year}`);
+  }
 }
 
 /**

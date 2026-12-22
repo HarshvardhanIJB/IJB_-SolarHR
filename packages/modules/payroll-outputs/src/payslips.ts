@@ -48,6 +48,7 @@ import { keepAccessForRelease } from './release-access';
 import {
   PAYSLIP_LAYOUT_VERSION,
   assemblePayslip,
+  carriedOf,
   dayLabel,
   monthLabel,
   payslipBody,
@@ -246,6 +247,10 @@ export async function createSlips(
       before,
       unverifiedRules: unverified,
       releasedFrom,
+      // What a deduction could not take this month (a release slip repeats no carry-forward).
+      carried: options.release
+        ? []
+        : carriedOf(lines, g.locked.get(person.personId)?.carryForwards ?? []),
       // WP-39: paid after they left: a payment advice, with their last day and no days.
       afterExit: (() => {
         const locked = g.locked.get(person.personId);
@@ -554,6 +559,8 @@ export interface PayslipView {
   afterExit: { exitDate: string } | null;
   layoutCurrent: boolean;
   hasFile: boolean;
+  /** Deductions only partly taken this month, with what waits and why. */
+  carried: { label: string; taken: string; carried: string; reason: string }[];
 }
 
 const lineView = (l: PayslipData['earnings'][number]): SlipLineView => ({
@@ -597,6 +604,12 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
     unverifiedRules: d.unverifiedRules,
     releasedFrom: d.releasedFrom,
     afterExit: d.afterExit ?? null,
+    carried: (d.carried ?? []).map((c) => ({
+      label: c.label,
+      taken: T(c.taken),
+      carried: T(c.carried),
+      reason: c.reason,
+    })),
     layoutCurrent: row.layoutVersion === PAYSLIP_LAYOUT_VERSION,
     hasFile: row.documentId !== null,
   };

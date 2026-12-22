@@ -14,6 +14,7 @@ import { ExternalLink, UserPlus } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useErrorText } from '../org/hooks';
 import type { SeatActions } from './seat-card';
@@ -64,9 +65,9 @@ export function SeatInspector({
         </Banner>
       )}
       {position.isError && !node.context && (
-        <Banner tone="negative" title={t('failed')}>
+        <LoadError query={position} title={t('failed')}>
           {errorText(position.error)}
-        </Banner>
+        </LoadError>
       )}
       <DescriptionList
         columns={1}

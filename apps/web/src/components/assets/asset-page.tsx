@@ -61,7 +61,7 @@ export function AssetPage({ assetId }: { assetId: string }) {
   );
   const refresh = () => void utils.assets.invalidate();
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page>
         <LoadError query={query} title={errorText(query.error)} />
@@ -118,6 +118,12 @@ export function AssetPage({ assetId }: { assetId: string }) {
           )
         }
       />
+      {/* A refresh that failed leaves the asset on screen with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {asset.writeOff && (
         <Banner
           tone="warning"
@@ -172,8 +178,8 @@ export function AssetPage({ assetId }: { assetId: string }) {
           </Card>
           <Card>
             <CardHeader title={t('documents')} />
-            {documents.isLoadingError && <LoadError query={documents} />}
-            {!documents.isLoadingError && (documents.data ?? []).length === 0 && (
+            {documents.isError && <LoadError query={documents} />}
+            {documents.data && documents.data.length === 0 && (
               <p className="mb-4 text-callout text-text-2">{t('noDocuments')}</p>
             )}
             <ul className="mb-4 flex flex-col gap-2">

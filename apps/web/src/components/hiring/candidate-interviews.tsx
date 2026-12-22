@@ -5,6 +5,7 @@ import { CalendarCheck, Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import {
   clock,
   INTERVIEW_PATHS,
@@ -44,6 +45,21 @@ export function CandidateInterviews() {
   );
   const live = items.filter((i) => i.status === 'scheduled');
   const cancelled = items.filter((i) => i.status === 'cancelled');
+  // A failed read must not look like "no interviews"; a refresh that fails keeps what was loaded.
+  if (list.isLoadingError) {
+    return (
+      <section
+        className="flex flex-col gap-3"
+        aria-labelledby="my-interviews-title"
+        data-testid="candidate-interviews"
+      >
+        <h2 id="my-interviews-title" className="text-title-2">
+          {t('title')}
+        </h2>
+        <LoadError query={list} />
+      </section>
+    );
+  }
   if (live.length === 0 && cancelled.length === 0) return null;
   return (
     <section
@@ -54,6 +70,7 @@ export function CandidateInterviews() {
       <h2 id="my-interviews-title" className="text-title-2">
         {t('title')}
       </h2>
+      {list.isError && <LoadError query={list} />}
       {cancelled.map((i) => (
         <Banner key={i.id} tone="warning" title={t('cancelledTitle', { title: i.openingTitle })}>
           {t('cancelledBody', { date: shortDate(i.localDate), time: clock(i.localTime) })}

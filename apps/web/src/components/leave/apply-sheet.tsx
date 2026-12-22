@@ -4,8 +4,8 @@ import {
   Badge,
   Banner,
   Button,
+  DatePicker,
   Field,
-  Input,
   SegmentedControl,
   Select,
   Sheet,
@@ -17,6 +17,7 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import {
   errorKeyText,
   formatDay,
@@ -204,21 +205,22 @@ export function ApplySheet({
           ) : (
             <div className="grid grid-cols-2 gap-3">
               <Field label={t('from')}>
-                <Input
-                  type="date"
-                  value={from}
-                  onChange={(e) => {
-                    setFrom(e.target.value);
-                    if (to === '' || to < e.target.value) setTo(e.target.value);
+                <DatePicker
+                  value={from || null}
+                  onValueChange={(d) => {
+                    const next = d ?? '';
+                    setFrom(next);
+                    if (to === '' || to < next) setTo(next);
                   }}
+                  today={today}
                 />
               </Field>
               <Field label={t('to')}>
-                <Input
-                  type="date"
-                  value={to}
-                  min={from || undefined}
-                  onChange={(e) => setTo(e.target.value)}
+                <DatePicker
+                  value={to || null}
+                  onValueChange={(d) => setTo(d ?? '')}
+                  {...(from ? { min: from } : {})}
+                  today={today}
                 />
               </Field>
             </div>
@@ -329,7 +331,7 @@ export function ApplySheet({
                   />
                 </div>
               ))}
-              {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
+              {preview.isError && <LoadError query={preview} title={errorText(preview.error)} />}
             </section>
           )}
 

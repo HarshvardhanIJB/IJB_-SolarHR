@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { useCan } from '../org/hooks';
+import { LoadError } from '../load-error';
 import { ApprovalActions } from './approval-actions';
 import { NoOtherApprover } from './no-other-approver';
 import { changeTone } from './my-changes-page';
@@ -77,10 +78,10 @@ export function ReviewPage({ requestId }: { requestId: string }) {
   const [asking, setAsking] = useState(false);
   const [shown, setShown] = useState<string | null>(null);
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('before')} />;
@@ -118,6 +119,12 @@ export function ReviewPage({ requestId }: { requestId: string }) {
         subtitle={t('effective', { date: day(request.effectiveFrom) })}
         meta={<Badge tone={changeTone[request.status]}>{tst(request.status)}</Badge>}
       />
+      {/* A refresh that failed leaves the request on screen with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {request.status === 'pending' && request.approvalRequestId && (
         <NoOtherApprover requestId={request.approvalRequestId} takeBack />
       )}

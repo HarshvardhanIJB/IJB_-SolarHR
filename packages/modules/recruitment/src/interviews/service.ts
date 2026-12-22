@@ -38,7 +38,7 @@ import { buildInvite } from './ics';
 import {
   loadApplicationFor,
   loadApplicationUnscoped,
-  messageCandidate,
+  messageCandidateWithReason,
   notifyQuietly,
   portalLink,
   requireStaff,
@@ -797,7 +797,14 @@ export type RescheduleInput = z.input<typeof rescheduleSchema>;
 
 export type ChangeResult =
   | { done: false; conflicts: ConflictView[] }
-  | { done: true; id: string; conflicts: ConflictView[]; candidateNotice: CandidateNotice | 'off' };
+  | {
+      done: true;
+      id: string;
+      conflicts: ConflictView[];
+      candidateNotice: CandidateNotice | 'off';
+      /** For a refused message: the error's code, so the screen can say why. */
+      candidateReason: string | null;
+    };
 
 function checkPlace(mode: InterviewMode, location: string | null, videoLink: string | null) {
   if (mode === 'in_person' && !location)
@@ -1006,10 +1013,21 @@ export async function scheduleInterview(
     },
     interviewPath(id),
   );
-  const candidateNotice = input.notifyCandidate
-    ? await messageCandidate(s, ctx.application, 'interview_scheduled', candidateValues(row!))
-    : 'off';
-  return { done: true, id, conflicts, candidateNotice };
+  const told = input.notifyCandidate
+    ? await messageCandidateWithReason(
+        s,
+        ctx.application,
+        'interview_scheduled',
+        candidateValues(row!),
+      )
+    : null;
+  return {
+    done: true,
+    id,
+    conflicts,
+    candidateNotice: told?.notice ?? 'off',
+    candidateReason: told?.reason ?? null,
+  };
 }
 
 async function lockInterview(s: ScopedSession, interviewId: string) {
@@ -1146,10 +1164,21 @@ export async function rescheduleInterview(
     { ...vars, when: whenText(current.startsAt, current.timeZone) },
     interviewPath(current.id),
   );
-  const candidateNotice = input.notifyCandidate
-    ? await messageCandidate(s, ctx.application, 'interview_rescheduled', candidateValues(row!))
-    : 'off';
-  return { done: true, id: current.id, conflicts, candidateNotice };
+  const told = input.notifyCandidate
+    ? await messageCandidateWithReason(
+        s,
+        ctx.application,
+        'interview_rescheduled',
+        candidateValues(row!),
+      )
+    : null;
+  return {
+    done: true,
+    id: current.id,
+    conflicts,
+    candidateNotice: told?.notice ?? 'off',
+    candidateReason: told?.reason ?? null,
+  };
 }
 
 export const cancelSchema = z.object({
@@ -1162,7 +1191,7 @@ export const cancelSchema = z.object({
 export async function cancelInterview(
   s: ScopedSession,
   raw: z.input<typeof cancelSchema>,
-): Promise<{ candidateNotice: CandidateNotice | 'off' }> {
+): Promise<{ candidateNotice: CandidateNotice | 'off'; candidateReason: string | null }> {
   requireStaff(s);
   const input = cancelSchema.parse(raw);
   const current = await lockInterview(s, input.interviewId);
@@ -1203,10 +1232,15 @@ export async function cancelInterview(
     },
     interviewPath(current.id),
   );
-  const candidateNotice = input.notifyCandidate
-    ? await messageCandidate(s, ctx.application, 'interview_cancelled', candidateValues(current))
-    : 'off';
-  return { candidateNotice };
+  const told = input.notifyCandidate
+    ? await messageCandidateWithReason(
+        s,
+        ctx.application,
+        'interview_cancelled',
+        candidateValues(current),
+      )
+    : null;
+  return { candidateNotice: told?.notice ?? 'off', candidateReason: told?.reason ?? null };
 }
 
 async function simpleChange(

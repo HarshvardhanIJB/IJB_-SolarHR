@@ -38,6 +38,32 @@ export const paidAmountOf = (
   kind: string,
 ): bigint => (kind === 'emergency' ? bill.amountPaise : (bill.verifiedAmountPaise ?? 0n));
 
+/** What another module posts in the same file for the period: its vouchers, and the ledgers still unmapped. */
+export interface TallyAddition {
+  vouchers: TallyClaimVoucher[];
+  missing: string[];
+}
+
+export type TallySource = (
+  s: ScopedSession,
+  input: { from: string; to: string; legalEntityId: string },
+  mapping: {
+    /** The ledger mapped to a key on a date, or null. */
+    ledgerOn: (key: string, date: string) => string | null;
+    costCentreName: (code: string) => string;
+  },
+) => Promise<TallyAddition>;
+
+const sources = new Map<string, TallySource>();
+
+/**
+ * Adds a module's vouchers to the export (WP-42 travel: advances, settlements and balance payments). The
+ * source applies the exporter's own scope; the file, the company and the unmapped list stay one.
+ */
+export function registerTallySource(key: string, source: TallySource): void {
+  sources.set(key, source);
+}
+
 export async function exportTally(
   s: ScopedSession,
   input: { from: string; to: string; legalEntityId: string },
@@ -121,19 +147,36 @@ export async function exportTally(
       creditLedger: credit ?? '',
     });
   }
+  for (const [, source] of [...sources].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const added = await source(s, input, {
+      ledgerOn: (key, date) => mappingOn(mappings, key, date),
+      costCentreName: (code) => centres.get(code) ?? code,
+    });
+    for (const key of added.missing) missing.add(key);
+    for (const voucher of added.vouchers) {
+      total += voucher.debits.reduce((acc, d) => acc + d.amount, 0n);
+      vouchers.push(voucher);
+    }
+  }
   if (missing.size > 0) return { status: 'unmapped', missing: [...missing].sort() };
   const company = entity.tradeName || entity.legalName;
   await s.audit({
     action: 'expenses.export.tally',
     entityType: AUDIT.export,
     entityId: randomUUID(),
-    metadata: { from: input.from, to: input.to, claims: claims.length, total: total.toString() },
+    metadata: {
+      from: input.from,
+      to: input.to,
+      claims: claims.length,
+      vouchers: vouchers.length,
+      total: total.toString(),
+    },
   });
   return {
     status: 'ready',
     xml: tallyFile(company, vouchers),
     fileName: `expense-vouchers-${input.from}-${input.to}.xml`,
-    claims: claims.length,
+    claims: vouchers.length,
     totalPaise: total.toString(),
     company,
   };

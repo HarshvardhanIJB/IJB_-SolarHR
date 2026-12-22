@@ -27,11 +27,10 @@ export function ClearanceQueuePage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       {query.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
-      ) : query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : query.data!.length === 0 ? (
+      ) : query.isLoadingError ? null : query.data!.length === 0 ? (
         <Card>
           <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyBody')} />
         </Card>

@@ -22,6 +22,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { putToSignedUrl } from '../documents/upload';
 import { BillFlags } from './flags';
 import { openLink, useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
@@ -141,10 +142,10 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
   }, [claim.data, receivedOn]);
 
   if (claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (claim.isError || !claim.data) {
+  if (claim.isLoadingError || !claim.data) {
     return (
       <div className="p-6">
-        <Banner tone="negative" title={errorText(claim.error)} />
+        <LoadError query={claim} title={errorText(claim.error)} />
       </div>
     );
   }
@@ -377,6 +378,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
 
   return (
     <RecordPage
+      notice={claim.isError ? <LoadError query={claim} /> : undefined}
       header={{
         title: c.serial ?? t('draftTitle'),
         subtitle: c.purpose,

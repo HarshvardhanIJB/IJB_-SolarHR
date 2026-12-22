@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Field,
   Input,
   SegmentedControl,
@@ -15,6 +16,7 @@ import {
 } from '@solarhr/ui';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
+import { LoadError } from '../load-error';
 import { useFlow } from './flow';
 import { errorCode, itemTone, useOnboardingError, useT, type ItemStatus } from './hooks';
 
@@ -36,6 +38,8 @@ export function TextField({
   inputMode,
   max,
   min,
+  today,
+  openOn,
   error,
   autoComplete,
   testId,
@@ -49,11 +53,37 @@ export function TextField({
   inputMode?: 'numeric' | 'text' | 'tel' | 'email' | 'decimal' | undefined;
   max?: string | undefined;
   min?: string | undefined;
+  /** The organisation's today; the date picker opens on it (type "date" only). */
+  today?: string | undefined;
+  /** Where the date picker opens while nothing is chosen (a date of birth: decades back). */
+  openOn?: string | undefined;
   error?: string | undefined;
   autoComplete?: string | undefined;
   testId?: string | undefined;
 }) {
   const t = useT('common');
+  if (type === 'date') {
+    return (
+      <Field
+        label={label}
+        hint={hint}
+        error={error}
+        {...(optional ? { optionalLabel: t('optional') } : {})}
+      >
+        <div data-testid={testId}>
+          <DatePicker
+            value={value || null}
+            onValueChange={(d) => onChange(d ?? '')}
+            {...(min ? { min } : {})}
+            {...(max ? { max } : {})}
+            {...(today ? { today } : {})}
+            {...(openOn ? { openOn } : {})}
+            className={BOX}
+          />
+        </div>
+      </Field>
+    );
+  }
   return (
     <Field
       label={label}
@@ -339,13 +369,16 @@ export function SectionCard({
           {t('enteredByHrBody')}
         </Banner>
       )}
+      {/* What was saved did not load, or a later refresh failed: say so, with a retry. With nothing
+          loaded the form below is disabled rather than shown empty. */}
+      {query.isError && <LoadError query={query} />}
       {locked ? (
         <Banner tone="positive" title={t('acceptedTitle')}>
           {t('acceptedBody')}
         </Banner>
       ) : null}
       <fieldset
-        disabled={locked || query.isLoading}
+        disabled={locked || query.isLoading || (query.isError && !view)}
         className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0"
       >
         {children}

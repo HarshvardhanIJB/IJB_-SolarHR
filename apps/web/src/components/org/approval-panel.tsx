@@ -2,7 +2,6 @@
 
 import {
   ApprovalTrail,
-  Banner,
   Button,
   Card,
   CardHeader,
@@ -17,6 +16,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useErrorText } from './hooks';
 
 type Decision = 'reject' | 'sendBack';
@@ -78,16 +78,17 @@ export function ApprovalPanel({
   });
 
   if (detail.isLoading) return <Skeleton className="h-40" rounded="card" />;
-  if (detail.isError || !detail.data) {
+  if (detail.isLoadingError || !detail.data) {
     return (
-      <Banner tone="negative" title={t('loadFailed')}>
+      <LoadError query={detail} title={t('loadFailed')}>
         {errorText(detail.error)}
-      </Banner>
+      </LoadError>
     );
   }
   const { request, steps, assignments, trail, can } = detail.data;
   const round = Math.max(...steps.map((s) => s.round), 1);
-  const current = steps.filter((s) => s.round === round);
+  // A step whose condition this request does not meet will never be asked of anyone: not listed.
+  const current = steps.filter((s) => s.round === round && s.status !== 'skipped');
   const stateOf = (status: string) =>
     status === 'approved'
       ? 'approved'
@@ -102,6 +103,14 @@ export function ApprovalPanel({
   return (
     <Card>
       <CardHeader title={t('title')} subtitle={t(`status.${request.status}`)} />
+      {/* A refresh that failed keeps the approval on screen, with the error above it. */}
+      {detail.isError && (
+        <div className="mb-4">
+          <LoadError query={detail} title={t('loadFailed')}>
+            {errorText(detail.error)}
+          </LoadError>
+        </div>
+      )}
       <ApprovalTrail
         label={t('title')}
         steps={current.map((step) => {

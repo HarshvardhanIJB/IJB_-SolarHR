@@ -3,7 +3,6 @@
 import {
   Badge,
   BoardPage,
-  Banner,
   Button,
   DecisionBar,
   EmptyState,
@@ -21,6 +20,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { OfferCardBadge } from '../offers/offer-card-badge';
 import { NoAccess } from './no-access';
 import { ChoiceDialog, MessageDialog, RejectDialog, TagDialog } from './pipeline-dialogs';
@@ -356,9 +356,9 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
       }
     >
       {query.isError && !['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? '') && (
-        <Banner tone="negative" title={t('loadFailed')}>
+        <LoadError query={query} title={t('loadFailed')}>
           {errorText(query.error)}
-        </Banner>
+        </LoadError>
       )}
       {query.isLoading && (
         <div className="flex gap-3 px-4 md:px-8">

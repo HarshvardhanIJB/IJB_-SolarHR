@@ -31,6 +31,7 @@ import {
   type SettingsView,
   type TemplateRow,
 } from './hooks';
+import { LoadError } from '../load-error';
 import { ComplianceNav } from './section-nav';
 
 /** Registrations (read from the entities), owners, reminders, file layouts, register formats and the questions for the consultant. */
@@ -46,7 +47,8 @@ export function SettingsPage() {
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <ComplianceNav />
       {settings.isLoading && <Skeleton className="h-64" rounded="card" />}
-      {settings.isError && <Banner tone="negative" title={errorText(settings.error)} />}
+      {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
+      {today.isError && <LoadError query={today} title={errorText(today.error)} />}
       {settings.data && today.data && (
         <div className="flex flex-col gap-8">
           <Banner tone="warning" title={tu('title')}>
@@ -358,7 +360,7 @@ function Layouts({ today, canManage }: { today: string; canManage: boolean }) {
   const [editing, setEditing] = useState<LayoutRow | null>(null);
   return (
     <Section id="layouts" title={t('title')} text={t('text')}>
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState compact illustration="documents" title={t('empty')} />
       )}
@@ -414,7 +416,7 @@ function Templates({ today, canManage }: { today: string; canManage: boolean }) 
   const [editing, setEditing] = useState<TemplateRow | null>(null);
   return (
     <Section id="templates" title={t('title')} text={t('text')}>
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       <ul className="flex flex-col gap-3" data-testid="templates">
         {(list.data ?? []).map((r) => (
           <Card key={r.id} as="li" padding="md" data-testid="template-row" data-key={r.key}>

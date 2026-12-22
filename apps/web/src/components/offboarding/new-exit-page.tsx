@@ -119,20 +119,21 @@ export function NewExitPage({
             <PersonPicker
               label={t('searchPerson')}
               empty={t('noPeople')}
-              people={search.trim().length > 1 && !people.isError ? people.data : undefined}
+              people={search.trim().length > 1 ? people.data : undefined}
               query={search}
               onQuery={setSearch}
               onPick={setPersonId}
             />
           ) : null}
           {!personId && people.isError && <LoadError query={people} />}
+          {personId && options.isError && (
+            <LoadError query={options} title={errorText(options.error)} />
+          )}
           {!personId ? null : options.isLoading ? (
             <Skeleton className="h-10 w-full" />
-          ) : options.isError ? (
-            <LoadError query={options} title={errorText(options.error)} />
-          ) : (
+          ) : options.isLoadingError || !data ? null : (
             <p className="text-body" data-testid="exit-person">
-              {data!.personName} · {data!.title}
+              {data.personName} · {data.title}
             </p>
           )}
         </Card>

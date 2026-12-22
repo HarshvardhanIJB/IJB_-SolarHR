@@ -44,6 +44,7 @@ import {
   payPeriodOf,
   priceExtras,
 } from './pure';
+import { codesNoLongerOwed } from './sources';
 
 /*
  * Additive reads for later packages (WP-37: final settlement, statutory bonus, gratuity).
@@ -219,6 +220,7 @@ export async function previewPersonPay(
     taxYear: env.taxYear,
     esiPeriodNumber: env.esiPeriodNumber,
     earlier,
+    noLongerOwed: await codesNoLongerOwed(s, [earlier]),
     oneOffEarnings: oneOffs.earnings,
     deductions: oneOffs.deductions,
     skipMonthlyLevies: false,

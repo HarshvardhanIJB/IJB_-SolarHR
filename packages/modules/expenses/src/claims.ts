@@ -156,6 +156,34 @@ export async function readableClaim(
   return row;
 }
 
+/**
+ * A claim that settles a trip (WP-42) is handed in and dropped by the trip, never from the claim screens:
+ * the trip checks what each bill is before it goes to the desk, and a withdrawn claim would leave the
+ * trip with nothing to settle against.
+ */
+function assertStepFromTrip(claim: ClaimRow, fromTrip: boolean | undefined): void {
+  if (claim.tripId && !fromTrip) throw new ConflictError('errors.expenses.tripClaimStep');
+}
+
+/**
+ * The claim for a submit or withdraw step: the claimant's own, or a trip's claim that the travel
+ * module takes for its traveller (it has checked who may, and why).
+ */
+async function claimForStep(
+  s: ScopedSession,
+  id: string,
+  options: { fromTrip?: boolean; forClaimant?: boolean },
+): Promise<ClaimRow> {
+  if (!(options.fromTrip && options.forClaimant)) return editableClaim(s, id);
+  const [row] = await s.tx
+    .select()
+    .from(expenseClaims)
+    .where(and(eq(expenseClaims.orgId, s.actor.orgId), eq(expenseClaims.id, id)))
+    .for('update');
+  if (!row?.tripId) throw new NotFoundError();
+  return row;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Draft
 
@@ -166,6 +194,8 @@ export interface CreateClaimInput {
   emergencyNote?: string | null | undefined;
   /** On behalf of this person (emergency claims only); omit to claim for yourself. */
   personId?: string | undefined;
+  /** The trip this claim settles (WP-42 travel makes it): such a claim is never paid from here, see `expense_claims.trip_id`. */
+  tripId?: string | undefined;
 }
 
 export async function createClaim(s: ScopedSession, input: CreateClaimInput): Promise<ClaimRow> {
@@ -207,6 +237,7 @@ export async function createClaim(s: ScopedSession, input: CreateClaimInput): Pr
       emergencyNote: kind === 'emergency' ? note : null,
       raisedBy: s.actor.userId,
       onBehalf,
+      tripId: input.tripId ?? null,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
@@ -653,12 +684,13 @@ export async function checkClaim(s: ScopedSession, claimId: string) {
 export async function submitClaim(
   s: ScopedSession,
   claimId: string,
-  options: { now?: Date } = {},
+  options: { now?: Date; fromTrip?: boolean; forClaimant?: boolean } = {},
 ): Promise<SubmitResult> {
   const at = options.now ?? clockNow();
-  const claim = await editableClaim(s, claimId);
+  const claim = await claimForStep(s, claimId, options);
   if (!EDITABLE.includes(claim.status as ClaimStatus))
     throw new ConflictError('errors.expenses.notEditable');
+  assertStepFromTrip(claim, options.fromTrip);
   const bills = await s.tx
     .select()
     .from(expenseBills)
@@ -765,8 +797,13 @@ export async function startApproval(
   return request.id;
 }
 
-export async function withdrawClaim(s: ScopedSession, claimId: string): Promise<ClaimRow> {
-  const claim = await editableClaim(s, claimId);
+export async function withdrawClaim(
+  s: ScopedSession,
+  claimId: string,
+  options: { fromTrip?: boolean; forClaimant?: boolean } = {},
+): Promise<ClaimRow> {
+  const claim = await claimForStep(s, claimId, options);
+  assertStepFromTrip(claim, options.fromTrip);
   if (!['draft', 'sent_back', 'submitted', 'verified'].includes(claim.status)) {
     throw new ConflictError('errors.expenses.cannotWithdraw');
   }
@@ -890,6 +927,8 @@ export interface ClaimSummary {
   overLimit: number;
   /** Paid with salary, but the person's pay is on hold: waits for the run that releases it. */
   payHold: boolean;
+  /** The trip this claim settles, if any: its payment or recovery is the trip's settlement. */
+  tripId: string | null;
 }
 
 export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<ClaimSummary[]> {
@@ -950,6 +989,7 @@ export async function summariesOf(s: ScopedSession, rows: ClaimRow[]): Promise<C
     billCount: counts.get(r.id)?.n ?? 0,
     overLimit: counts.get(r.id)?.over ?? 0,
     payHold: held.has(r.id),
+    tripId: r.tripId,
   }));
 }
 
@@ -1156,7 +1196,10 @@ export async function getClaim(
     approval,
     can: {
       edit: mine && editable,
-      withdraw: mine && (editable || claim.status === 'submitted' || claim.status === 'verified'),
+      withdraw:
+        !claim.tripId &&
+        mine &&
+        (editable || claim.status === 'submitted' || claim.status === 'verified'),
       verify: canVerify,
       pay:
         hasPermission(s.actor, p['expenses.claim.pay']) &&

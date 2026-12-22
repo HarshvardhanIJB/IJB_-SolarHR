@@ -2,7 +2,6 @@
 
 import {
   Badge,
-  Banner,
   Card,
   CardHeader,
   DatePicker,
@@ -15,6 +14,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { IssueList } from './issue-list';
 import { loose, rupees, useDefaultDate, type CompInputs, type Preview } from './hooks';
 
@@ -134,7 +134,7 @@ export function BreakdownPanel({
             <MoneyInput value={annual} onValueChange={setAnnual} aria-label={t('annualPay')} />
           </Field>
           <Field label={t('date')}>
-            <DatePicker value={date} onValueChange={setDate} />
+            <DatePicker clearable={false} value={date} onValueChange={setDate} />
           </Field>
           <Field label={t('state')} optionalLabel={t('optional')}>
             <Select
@@ -154,7 +154,7 @@ export function BreakdownPanel({
           </Field>
         </div>
         {!ready && <p className="text-callout text-text-2">{t('needInput')}</p>}
-        {preview.isError && <Banner tone="negative" title={t('failed')} />}
+        {preview.isError && <LoadError query={preview} title={t('failed')} />}
         {preview.isLoading && ready && <Skeleton className="h-40 w-full" />}
         {data && (
           <div className="flex flex-col gap-4" data-testid="breakdown">

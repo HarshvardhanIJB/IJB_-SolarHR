@@ -7,7 +7,6 @@ import {
   Button,
   Card,
   CardHeader,
-  EmptyState,
   Page,
   PageHeader,
   PageSkeleton,
@@ -32,13 +31,13 @@ export function OrganisationPage() {
   const t = useTranslations('home.company');
   const errorText = useHomeErrorText();
   const query = trpc.home.organisation.useQuery(undefined, { retry: false });
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <Page>
         <PageHeader title={t('title')} />
-        <Card>
-          <EmptyState title={t('loadFailed')} description={errorText(query.error)} />
-        </Card>
+        <LoadError query={query} title={t('loadFailed')}>
+          {errorText(query.error)}
+        </LoadError>
       </Page>
     );
   }
@@ -47,6 +46,14 @@ export function OrganisationPage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={formatDate(data.today, 'en-IN', 'long')} />
+      {/* A refresh that failed keeps the page on screen, with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        </div>
+      )}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-6">
           {data.people.search && <DirectorySearch canOpen={data.people.open} />}
@@ -204,9 +211,9 @@ function Policies({ policies }: { policies: OrganisationData['policies'] }) {
         title={t('title')}
         subtitle={open.length > 0 ? t('toAcknowledge', { count: open.length }) : t('allDone')}
       />
-      {mine.isError ? (
-        <LoadError query={mine} />
-      ) : list === null ? (
+      {/* A refresh that failed (it polls while a policy is prepared) leaves the list, with the error above. */}
+      {mine.isError && <LoadError query={mine} />}
+      {mine.isLoadingError ? null : list === null ? (
         <Skeleton className="h-24 w-full" />
       ) : list.length === 0 ? (
         <p className="text-callout text-text-2">{t('none')}</p>

@@ -128,10 +128,8 @@ export function ChallanPanel({
         </div>
       )}
       <h3 className="text-headline">{t('trail')}</h3>
-      {list.isLoadingError && <LoadError query={list} />}
-      {!list.isLoadingError && rows.length === 0 && (
-        <p className="text-callout text-text-2">{t('noTrail')}</p>
-      )}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
+      {list.data && rows.length === 0 && <p className="text-callout text-text-2">{t('noTrail')}</p>}
       <ul className="flex flex-col gap-3" data-testid="challan-trail">
         {rows.map((r) => (
           <Card key={r.id} as="li" padding="md" data-testid="challan-row" data-status={r.status}>

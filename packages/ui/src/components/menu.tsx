@@ -38,6 +38,9 @@ const item =
   'relative flex h-8 cursor-default select-none items-center gap-2 rounded-control px-2 text-body outline-none ' +
   'data-highlighted:bg-accent-fill data-highlighted:text-on-accent data-disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0';
 
+/** The shortcut hint at full strength: `text-text` on the key's own `surface-2` is 14:1 light, 11:1 dark. */
+export const MENU_SHORTCUT_CLASS = '[&>span]:text-text';
+
 export interface MenuItemProps extends ComponentProps<typeof M.Item> {
   icon?: ReactNode;
   shortcut?: string;
@@ -64,7 +67,7 @@ export function MenuItem({
     >
       {icon}
       <span className="flex-1 truncate">{children}</span>
-      {shortcut && <Kbd combo={shortcut} className="opacity-80" />}
+      {shortcut && <Kbd combo={shortcut} className={MENU_SHORTCUT_CLASS} />}
     </M.Item>
   );
 }

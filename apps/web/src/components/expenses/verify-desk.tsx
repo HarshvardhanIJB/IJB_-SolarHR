@@ -24,6 +24,7 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { BillFlags } from './flags';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { BillView } from './hooks';
@@ -155,10 +156,10 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
   useHotkey(['p', 'arrowleft'], () => go(-1), { enabled: Boolean(bill) });
 
   if (claim.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
-  if (claim.isError || !claim.data) {
+  if (claim.isLoadingError || !claim.data) {
     return (
       <Page>
-        <Banner tone="negative" title={errorText(claim.error)} />
+        <LoadError query={claim} title={errorText(claim.error)} />
       </Page>
     );
   }
@@ -197,6 +198,12 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
           ) : undefined
         }
       />
+      {/* A refresh that failed leaves the claim on screen with the error above it. */}
+      {claim.isError && (
+        <div className="mb-4">
+          <LoadError query={claim} title={errorText(claim.error)} />
+        </div>
+      )}
       {!can && <Banner tone="info" title={t('cannotVerify')} />}
       {c.billsPending && (
         <div className="mb-4">

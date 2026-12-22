@@ -49,6 +49,7 @@ import {
 } from './hooks';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
+import { LoadError } from '../load-error';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -73,10 +74,10 @@ export function SettlementPage({ id }: { id: string }) {
         <Skeleton className="h-96" rounded="card" />
       </Page>
     );
-  if (view.isError || !view.data)
+  if (view.isLoadingError || !view.data)
     return (
       <Page>
-        <Banner tone="negative" title={errorText(view.error)} />
+        <LoadError query={view} title={errorText(view.error)} />
       </Page>
     );
   const s = view.data;
@@ -94,6 +95,12 @@ export function SettlementPage({ id }: { id: string }) {
           </span>
         }
       />
+      {/* A refresh that failed leaves the settlement on screen with the error above it. */}
+      {view.isError && (
+        <div className="mb-6">
+          <LoadError query={view} title={errorText(view.error)} />
+        </div>
+      )}
       <div className="flex flex-col gap-6">
         <Stages view={s} />
         <NextUp view={s} />
@@ -644,6 +651,7 @@ function RecoveredDialog({
         <div className="flex flex-col gap-4">
           <Field label={t('date')}>
             <DatePicker
+              clearable={false}
               value={date}
               onValueChange={setOn}
               {...(today.data ? { today: today.data, max: today.data } : {})}
@@ -932,14 +940,23 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
     { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false },
   );
   if (query.isLoading) return <Skeleton className="h-96" rounded="card" />;
-  if (query.isError) return <Banner tone="negative" title={errorText(query.error)} />;
+  if (query.isLoadingError) return <LoadError query={query} title={errorText(query.error)} />;
   const data = query.data as unknown as WireFigures;
   const r = data.result;
-  if (!r) return <Banner tone="info" title={t('notComputed')} />;
+  // A refresh that failed leaves the figures on screen with the error above them.
+  const failed = query.isError ? <LoadError query={query} title={errorText(query.error)} /> : null;
+  if (!r)
+    return (
+      <div className="flex flex-col gap-6">
+        {failed}
+        <Banner tone="info" title={t('notComputed')} />
+      </div>
+    );
   const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
   const net = BigInt(r.totals.net);
   return (
     <div className="flex flex-col gap-6" data-testid="figures">
+      {failed}
       <Card padding="md" data-testid="totals">
         <CardHeader title={t('totals')} />
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">

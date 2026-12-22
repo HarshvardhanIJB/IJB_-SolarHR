@@ -9,6 +9,7 @@ import {
 } from '../auth/fixtures';
 import { CALENDAR_NAME, EMPLOYEE_STATE, HR_STATE, MANAGER_STATE, DAYS, daysText } from './env';
 import { closeLeaveDb } from './support';
+import { pickDateAnywhere, pickMonth } from '../shared/pick-date';
 import { expectScreen } from '../shared/screen';
 
 /*
@@ -69,8 +70,8 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await page.getByTestId('apply-leave').click();
       const sheet = page.getByRole('dialog');
-      await sheet.getByLabel('From').fill(DAYS.from);
-      await sheet.getByLabel('To').fill(DAYS.to);
+      await pickDateAnywhere(page, sheet.getByLabel('From'), DAYS.from);
+      await pickDateAnywhere(page, sheet.getByLabel('To'), DAYS.to);
       await sheet.getByRole('radio', { name: 'First half' }).last().click();
       await expect(page.getByTestId('leave-total')).toHaveText('Total: 2.5 days');
       await expect(sheet.getByText('Holiday · Demo Spring Festival')).toBeVisible();
@@ -190,7 +191,7 @@ const screens: Screen[] = [
     state: HR_STATE,
     path: '/staff/leave/loss-of-pay',
     prepare: async (page) => {
-      await page.getByLabel('Month').fill('2030-03');
+      await pickMonth(page, page.getByLabel('Month'), '2030-03');
       await expect(page.getByText('No loss of pay')).toBeVisible();
     },
   },

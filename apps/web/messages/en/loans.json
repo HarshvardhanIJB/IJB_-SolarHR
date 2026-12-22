@@ -1,0 +1,205 @@
+{
+  "common": {
+    "cancel": "Cancel"
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
+    "accessDenied": "You don’t have permission to do that.",
+    "notFound": "That could not be found.",
+    "invalidTerms": "The loan is not complete: check the amount, the number of instalments, the first month and the purpose.",
+    "startMonth": "The first instalment cannot be in a month that has already passed.",
+    "noEmployment": "This person has no current employment, so a loan cannot be made.",
+    "noPerson": "Your login is not linked to a person record, so a loan cannot be asked for.",
+    "notApproved": "This loan has not been approved, or has already been paid out.",
+    "payerSeparate": "The borrower, the person who asked and the person who approved cannot pay a loan out. Someone else has to record the payout.",
+    "referenceRequired": "Give a reference of at least 3 characters, such as the transfer or cheque number.",
+    "paidOn": "The payout date cannot be in the future or before the loan was asked for.",
+    "invalidChange": "The request is not complete: give a reason of at least 5 characters, and the months to pause or how the loan was repaid.",
+    "notRunning": "Only a loan that has been paid out and is not closed can be changed.",
+    "changePending": "A change to this loan is already waiting for approval.",
+    "nothingToPause": "No instalment is left to pause.",
+    "carriedPending": "Payroll is still carrying part of an instalment of this loan. Wait until it has been taken before closing or writing off the loan.",
+    "nothingOwed": "Nothing is owed on this loan.",
+    "notPending": "This request has already been decided.",
+    "runMismatch": "The payroll run does not agree with the loan schedule, so it cannot be locked. Calculate the run again.",
+    "badDate": "That is not a valid date.",
+    "ownLoan": "You cannot pause, close or write off a loan of your own. Ask a colleague.",
+    "balanceChanged": "What is owed changed since this was asked. Reject it and ask again."
+  },
+  "status": {
+    "requested": "Waiting for approval",
+    "approved": "Approved, to be paid out",
+    "disbursed": "Paid out",
+    "repaying": "Being repaid",
+    "closed": "Closed",
+    "rejected": "Rejected",
+    "withdrawn": "Withdrawn"
+  },
+  "instalment": {
+    "scheduled": "Scheduled",
+    "recovered": "Recovered",
+    "short": "Short, part carried forward",
+    "cancelled": "Cancelled"
+  },
+  "kind": {
+    "loan": "Loan",
+    "advance": "Salary advance"
+  },
+  "schedule": {
+    "title": "Repayment schedule",
+    "no": "No.",
+    "month": "Month",
+    "amount": "Instalment",
+    "taken": "Taken",
+    "carried": "Carried forward",
+    "state": "State",
+    "total": "Total of the instalments",
+    "preview": "Instalments",
+    "previewSum": "{count, plural, one {# instalment} other {# instalments}} add up to {total}. Principal: {principal}.",
+    "why": {
+      "cap": "Deductions from a month’s wages are limited to a share of them.",
+      "pay": "The month’s pay was not enough.",
+      "negative": "Deductions were more than the pay."
+    }
+  },
+  "ask": {
+    "title": "Ask for a loan or advance",
+    "titleRaise": "Raise a loan or advance",
+    "body": "Instalments are taken from salary one a month. Someone else approves the request, and someone else again pays it out.",
+    "person": "Person",
+    "pickPerson": "Choose a person",
+    "searchPerson": "Search people",
+    "kind": "What for",
+    "kindLoan": "Loan",
+    "kindAdvance": "Salary advance",
+    "principal": "Amount",
+    "principalHint": "The whole amount to be paid out. There is no interest.",
+    "instalments": "Number of instalments",
+    "instalmentsHint": "Between 1 and {max}, one a month.",
+    "start": "First instalment in",
+    "purpose": "Purpose",
+    "purposeHint": "A few words on why; at least 5 characters.",
+    "previewWaiting": "Enter the amount and the number of instalments to see the schedule.",
+    "incomplete": "Fill in the amount, a number of instalments, the purpose and, when raising for someone, the person.",
+    "submit": "Send request",
+    "asked": "Request {serial} sent for approval."
+  },
+  "list": {
+    "loan": "Loan",
+    "person": "Person",
+    "status": "Status",
+    "principal": "Amount",
+    "outstanding": "Still owed",
+    "instalments": "Instalments",
+    "start": "First month",
+    "carriedTitle": "Some instalments could not be taken in full",
+    "carriedText": "A month’s pay could not give the whole instalment, so part of it is carried forward and taken in a later run. Open the loan to see why.",
+    "owedShort": "{amount} owed"
+  },
+  "page": {
+    "title": "Loans and advances",
+    "subtitle": "Loans and salary advances, their approval, payout and repayment through payroll.",
+    "ask": "Raise a loan",
+    "emptyTitle": "No loans yet",
+    "emptyText": "A loan or salary advance appears here once someone asks for one."
+  },
+  "me": {
+    "title": "My loans",
+    "subtitle": "Loans and salary advances you have asked for, and how much is still owed.",
+    "ask": "Ask for a loan or advance",
+    "emptyTitle": "You have no loans",
+    "emptyText": "Ask for a loan or a salary advance and follow it here."
+  },
+  "record": {
+    "title": "Loan",
+    "loading": "Loading the loan",
+    "back": "Back to loans",
+    "person": "Person",
+    "kindLabel": "Kind",
+    "kind": {
+      "loan": "Loan",
+      "advance": "Salary advance"
+    },
+    "purpose": "Purpose",
+    "principal": "Amount",
+    "outstanding": "Still owed",
+    "instalments": "Instalments",
+    "start": "First instalment",
+    "paidOut": "Paid out",
+    "closed": "Closed",
+    "closeReason": {
+      "repaid": "Repaid in full",
+      "early": "Closed early",
+      "written_off": "Written off"
+    },
+    "details": "Details",
+    "recordPayout": "Record payout",
+    "requestChange": "Pause, close or write off",
+    "tabSchedule": "Schedule",
+    "tabRecoveries": "Recoveries",
+    "tabChanges": "Changes",
+    "waitingTitle": "Not paid out yet",
+    "waitingText": "Payroll starts taking instalments once the loan has been approved and paid out.",
+    "approvedTitle": "Approved: to be paid out",
+    "approvedText": "Payroll starts taking instalments once the payout has been recorded.",
+    "carriedTitle": "{amount} carried forward",
+    "carriedText": "Part of an instalment could not be taken from a month’s pay; the schedule says why. The rest is taken in a later run and is never dropped.",
+    "noRecoveries": "Nothing has been recovered yet.",
+    "noChanges": "No pause, early closure or write-off has been asked for.",
+    "recoveryKind": {
+      "instalment": "Taken from salary",
+      "carried": "Carried amount taken from salary",
+      "early_closure": "Repaid early",
+      "write_off": "Written off"
+    },
+    "changeKind": {
+      "pause": "Pause for {months, plural, one {# month} other {# months}}",
+      "early_closure": "Close early",
+      "write_off": "Write off"
+    },
+    "changeStatus": {
+      "pending": "Waiting for approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn"
+    },
+    "reference": "Repaid by: {text}",
+    "settled": "Balance settled: {amount}",
+    "ends": "Last instalment",
+    "endsMoved": "{month}, moved from {planned} because part is carried forward",
+    "endsLater": "Cannot be estimated yet: part is carried forward (planned {planned})"
+  },
+  "payout": {
+    "title": "Record payout",
+    "body": "Record that the money was paid to the person. You cannot do this for a loan you asked for or approved.",
+    "reference": "Reference",
+    "referenceHint": "The transfer or cheque number.",
+    "paidOn": "Paid on",
+    "submit": "Record payout",
+    "done": "Payout recorded.",
+    "incomplete": "Give a reference and the day it was paid."
+  },
+  "change": {
+    "title": "Change a loan",
+    "body": "Each change is approved by someone other than you before it takes effect.",
+    "kind": "What to do",
+    "kinds": {
+      "pause": "Pause instalments",
+      "early_closure": "Close early",
+      "write_off": "Write off the balance"
+    },
+    "explain": {
+      "pause": "The instalments still to come move later by the months you give. Instalments payroll has already taken do not change.",
+      "early_closure": "The person repaid what is owed outside payroll. The loan closes and the remaining instalments are cancelled.",
+      "write_off": "What is still owed is written off. The loan closes and the remaining instalments are cancelled."
+    },
+    "months": "Months to pause",
+    "monthsHint": "Between 1 and {max}.",
+    "reference": "How it was repaid",
+    "referenceHint": "Cash receipt, transfer or cheque reference.",
+    "reason": "Reason",
+    "submit": "Send for approval",
+    "done": "The change was sent for approval.",
+    "incomplete": "Give a reason of at least 5 characters, and the months or the reference where asked."
+  }
+}

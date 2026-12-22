@@ -52,6 +52,7 @@ export const DEMO_LEDGERS: Record<string, string> = {
   LOCAL_TRAVEL: 'Local Conveyance (Demo)',
   MEALS: 'Staff Meals (Demo)',
   LODGING: 'Travelling - Lodging (Demo)',
+  FARE: 'Travelling - Fares (Demo)',
   FUEL: 'Vehicle Fuel (Demo)',
   COMMS: 'Telephone and Internet (Demo)',
   OFFICE: 'Office Expenses (Demo)',

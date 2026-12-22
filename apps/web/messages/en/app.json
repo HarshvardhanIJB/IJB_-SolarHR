@@ -3,7 +3,12 @@
   "tagline": "People operations for a solar EPC company",
   "loadError": {
     "title": "This could not be loaded",
-    "retry": "Try again"
+    "retry": "Try again",
+    "noAccessTitle": "You don't have access to this",
+    "noAccessBody": "Ask an administrator to give your role access.",
+    "signedOutTitle": "Your sign-in has ended",
+    "signedOutBody": "Sign in again to see this.",
+    "signIn": "Sign in"
   },
   "home": {
     "welcome": "People operations for a solar EPC company. Choose how you would like to continue.",

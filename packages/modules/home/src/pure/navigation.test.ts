@@ -28,6 +28,7 @@ describe('navigation from permissions', () => {
       'home',
       'approvals',
       'my-assets',
+      'my-letters',
       'company',
       'security',
     ]);

@@ -14,6 +14,7 @@ import {
 import { trpc } from '../../trpc/client';
 import { SignBox } from '../joining/sign-box';
 import { day, openLink, useFail, useNs } from '../records/shared';
+import { LoadError } from '../load-error';
 import { BeforeAfter } from './shared';
 
 /** The signed-in person's moves, with the letter to read and sign. */
@@ -30,11 +31,24 @@ export function MyMovesPage() {
   });
   const open = trpc.movements.letter.useMutation();
   const sign = trpc.movements.sign.useMutation();
+  if (query.isLoadingError)
+    return (
+      <Page width="reading">
+        <PageHeader title={t('title')} subtitle={t('subtitle')} />
+        <LoadError query={query} />
+      </Page>
+    );
   if (!query.data) return <PageSkeleton kind="record" label={t('title')} />;
 
   return (
     <Page width="reading">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {/* A refresh that failed leaves the moves on screen with the error above them. */}
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} />
+        </div>
+      )}
       {query.data.length === 0 ? (
         <Card>
           <EmptyState

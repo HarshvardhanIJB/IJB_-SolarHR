@@ -28,7 +28,8 @@ export type ModuleKey =
   | 'templates'
   | 'assets'
   | 'movements'
-  | 'offboarding';
+  | 'offboarding'
+  | 'performance';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -115,6 +116,35 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'expenses_emergency_claim',
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
+  },
+  // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
+  'travel.trip': {
+    key: 'travel_trip',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
+  // Actuals that are not what was approved (other dates, more money, no bill) go back to the manager.
+  'travel.actuals': {
+    key: 'travel_actuals',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
+  // A loan, and a change to one, are decided on the loan's Record.
+  'loans.loan': {
+    key: 'loans_loan',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/${id}`,
+  },
+  'loans.change': {
+    key: 'loans_change',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/changes/${id}`,
+  },
+  // A change to a goal after its lock date: decided on its own screen, where the before and after are.
+  'performance.goal_change': {
+    key: 'performance_goal_change',
+    module: 'performance',
+    screen: (id) => `/staff/performance/goals/changes/${id}`,
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
@@ -249,6 +279,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'compensation_pay_assignment',
     module: 'compensation',
     screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.increment_item': {
+    key: 'compensation_increment_item',
+    module: 'compensation',
+    screen: to('/staff/compensation/increments'),
   },
   'compensation.contribution_setting': {
     key: 'compensation_contribution_setting',

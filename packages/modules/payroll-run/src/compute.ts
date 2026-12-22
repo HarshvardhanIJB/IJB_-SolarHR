@@ -65,6 +65,7 @@ import {
   type Fingerprint,
   type TotalsRow,
 } from './pure';
+import { codesNoLongerOwed } from './sources';
 
 /*
  * Compute. A draft run is computed by a job: for each person the input is built from the modules,
@@ -332,6 +333,7 @@ export async function buildRows(
     todo.filter((r) => r.afterExit).map((r) => r.personId),
     { legalEntityId: run.legalEntityId },
   );
+  const noLongerOwed = await codesNoLongerOwed(s, earlier.values());
   const orgId = s.actor.orgId;
   const out: BuiltRow[] = [];
   let done = 0;
@@ -420,6 +422,7 @@ export async function buildRows(
       taxYear: env.taxYear,
       esiPeriodNumber: env.esiPeriodNumber,
       earlier: mine,
+      noLongerOwed,
       oneOffEarnings: extra.earnings,
       deductions: extra.deductions,
       skipMonthlyLevies: env.policy.offCyclePtExempt,

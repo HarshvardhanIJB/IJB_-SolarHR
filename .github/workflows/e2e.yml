@@ -12,7 +12,7 @@
 #     affect), `[e2e: people comp]` (those groups) or `[e2e: all]`. For sessions without the website.
 #
 # `demo-sweep` (the demo's empty screens, apps/web/e2e/demo/sweep.spec.ts) is never chosen by `auto`
-# or `all`: it runs nightly, by hand and with `[e2e: demo-sweep]`. It is split into lanes by demo
+# or `all` alone: it runs nightly, by hand and with `[e2e: demo-sweep]` or `[e2e: all demo-sweep]`. It is split into lanes by demo
 # sign-in, each at two dates: the release day, and six weeks later with the story still from the
 # release day (a site nobody has released to for six weeks must still look alive).
 #
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals'
         type: string
         default: all
       pin_now:
@@ -122,13 +122,14 @@ jobs:
           const LANES = [
             ['basics'],
             ['org', 'rules'],
-            ['people', 'comp'],
+            ['people', 'comp', 'rev'],
             ['hiring', 'pipeline', 'interviews'],
             ['attendance', 'leave', 'close'],
             ['offers', 'onboarding', 'joining'],
             ['payroll', 'payout', 'stat'],
-            ['exp', 'fnf', 'ast'],
+            ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
+            ['goals'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -156,7 +157,8 @@ jobs:
             organisation: ['org'],
             imports: ['org', 'people'],
             'rules-admin': ['rules'],
-            compensation: ['comp'],
+            compensation: ['comp', 'rev'],
+            revisions: ['rev'],
             recruitment: ['hiring', 'pipeline', 'interviews'],
             hiring: ['hiring', 'pipeline', 'interviews'],
             careers: ['hiring'],
@@ -169,10 +171,17 @@ jobs:
             statutory: ['stat'],
             compliance: ['stat'],
             expenses: ['exp'],
+            loans: ['loan'],
+            travel: ['trv'],
             settlements: ['fnf'],
             assets: ['ast'],
             movements: ['ast'],
             offboarding: ['off'],
+            performance: ['goals'],
+            performanceGoals: ['goals'],
+            performanceReviews: ['goals'],
+            performanceCycles: ['goals'],
+            performanceFeedback: ['goals'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -183,7 +192,7 @@ jobs:
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
             people: ['people', 'ast', 'joining', 'off'],
-            me: ['home', 'ast', 'exp', 'payout', 'off'],
+            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
             company: ['home', 'ast'],
             settings: ['org', 'rules'],
             account: ['basics'],
@@ -264,7 +273,11 @@ jobs:
           function named(text) {
             const words = text.split(/[\s,]+/).filter(Boolean);
             if (words.length === 0 || words.includes('auto')) return auto();
-            if (words.includes('all')) return { groups: ALL, note: ['All groups (asked).'] };
+            if (words.includes('all')) {
+              // `all demo-sweep`: every group and the sweep.
+              const sweep = words.includes(SWEEP) ? [SWEEP] : [];
+              return { groups: [...ALL, ...sweep], note: [`All groups${sweep.length ? ' and the demo sweep' : ''} (asked).`] };
+            }
             const unknown = words.filter((word) => !KNOWN.includes(word));
             if (unknown.length) {
               console.error(`::error::Unknown group(s): ${unknown.join(' ')}. Known: ${KNOWN.join(' ')}`);
@@ -447,6 +460,7 @@ jobs:
               rules) projects='rules*' ;;
               people) projects='people*' ;;
               comp) projects='comp*' ;;
+              rev) projects='rev*' only=E2E_REV_ONLY ;;
               hiring) projects='hiring*' only=E2E_HIRING_ONLY ;;
               pipeline) projects='pipeline*' only=E2E_PIPELINE_ONLY ;;
               interviews) projects='interviews*' only=E2E_INTERVIEWS_ONLY ;;
@@ -460,12 +474,15 @@ jobs:
               payout) projects='payout*' only=E2E_PAYOUT_ONLY ;;
               stat) projects='stat*' only=E2E_STAT_ONLY ;;
               exp) projects='exp*' only=E2E_EXP_ONLY ;;
+              loan) projects='loan*' only=E2E_LOAN_ONLY ;;
+              trv) projects='trv*' only=E2E_TRV_ONLY ;;
               fnf) projects='fnf*' only=E2E_FNF_ONLY ;;
               ast) projects='ast*' only=E2E_AST_ONLY ;;
               home) projects='home*' only=E2E_HOME_ONLY ;;
               # Not `off*`: that pattern is also every `offers` project.
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
+              goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               demo-sweep) projects='demo-sweep' ;;
               *)

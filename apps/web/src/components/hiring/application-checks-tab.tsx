@@ -7,6 +7,7 @@ import {
   Card,
   CardHeader,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
@@ -20,7 +21,14 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useInterviewErrorText, useOrgToday, type RouterOutputs } from './interviews-hooks';
+import {
+  useInterviewErrorText,
+  useOrgToday,
+  useRefusalText,
+  type RouterOutputs,
+} from './interviews-hooks';
+import { loadErrorKind } from '../../lib/load-error-kind';
+import { LoadError } from '../load-error';
 
 type Reference = RouterOutputs['interviews']['checks']['references']['list']['items'][number];
 type Check = RouterOutputs['interviews']['checks']['background']['list']['items'][number];
@@ -60,10 +68,24 @@ function ScreeningCard({ applicationId }: { applicationId: string }) {
   const t = useTranslations('interviews.screening');
   const q = trpc.interviews.screening.forApplication.useQuery({ applicationId }, { retry: false });
   if (q.isLoading) return <Skeleton className="h-24" rounded="card" />;
+  // A person who may not see these answers gets no card; any other failure says so, with a retry.
+  if (q.isLoadingError && loadErrorKind(q.error) !== 'noAccess') {
+    return (
+      <Card data-testid="screening-answers">
+        <CardHeader title={t('answersTitle')} subtitle={t('answersSubtitle')} />
+        <LoadError query={q} />
+      </Card>
+    );
+  }
   if (!q.data) return null;
   return (
     <Card data-testid="screening-answers">
       <CardHeader title={t('answersTitle')} subtitle={t('answersSubtitle')} />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {q.data.knockedOut && (
         <Banner tone="warning" title={t('doesNotMeetTitle')} className="mb-4">
           <ul className="mt-1 list-disc pl-5">
@@ -106,7 +128,16 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
     onSuccess: (link) => window.open(link.url, '_blank', 'noopener'),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  // No card for a person who may not see it; any other first-load failure says so, with a retry.
+  // A refresh that fails keeps the card, with the error above the list.
+  if (q.isLoadingError) {
+    return loadErrorKind(q.error) === 'noAccess' ? null : (
+      <Card data-testid="assessments">
+        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+        <LoadError query={q} />
+      </Card>
+    );
+  }
   return (
     <Card data-testid="assessments">
       <CardHeader
@@ -118,6 +149,11 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {q.isLoading ? (
         <Skeleton className="h-16" />
       ) : (q.data?.items.length ?? 0) === 0 ? (
@@ -190,6 +226,7 @@ function SendAssessmentDialog({
   const t = useTranslations('interviews.assessment');
   const tc = useTranslations('interviews.common');
   const errorText = useInterviewErrorText();
+  const refusalText = useRefusalText();
   const utils = trpc.useUtils();
   const today = useOrgToday();
   const [title, setTitle] = useState('');
@@ -206,9 +243,15 @@ function SendAssessmentDialog({
   }, [open]);
   const send = trpc.interviews.assessments.send.useMutation({
     onSuccess: (r) => {
+      const why = r.candidateNotice === 'refused' ? refusalText(r.candidateReason) : null;
       toast({
         title: t('sent'),
-        description: r.candidateNotice === 'sent' ? t('candidateNotified') : t('notNotified'),
+        description:
+          r.candidateNotice === 'sent'
+            ? t('candidateNotified')
+            : why
+              ? t('notNotifiedWhy', { reason: why })
+              : t('notNotified'),
         tone: r.candidateNotice === 'sent' ? 'positive' : 'warning',
       });
       void utils.interviews.assessments.invalidate();
@@ -261,11 +304,11 @@ function SendAssessmentDialog({
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('deadlineDate')} required>
-              <Input
-                type="date"
+              <DatePicker
                 min={today}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                value={date || null}
+                onValueChange={(d) => setDate(d ?? '')}
+                today={today}
               />
             </Field>
             <Field label={t('deadlineTime')} required>
@@ -384,7 +427,14 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
     onSuccess: () => void utils.interviews.checks.references.invalidate(),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  if (q.isLoadingError) {
+    return loadErrorKind(q.error) === 'noAccess' ? null : (
+      <Card data-testid="references">
+        <CardHeader title={t('title')} />
+        <LoadError query={q} />
+      </Card>
+    );
+  }
   const data = q.data;
   return (
     <Card data-testid="references">
@@ -397,6 +447,11 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
           data?.can.manage ? <Button onClick={() => setAdding(true)}>{t('add')}</Button> : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {data && data.required > data.obtained && (
         <Banner tone="info" title={t('neededTitle')} className="mb-4">
           {t('neededBody', { required: data.required, obtained: data.obtained })}
@@ -650,7 +705,14 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
     onSuccess: (link) => window.open(link.url, '_blank', 'noopener'),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (q.isError) return null;
+  if (q.isLoadingError) {
+    return loadErrorKind(q.error) === 'noAccess' ? null : (
+      <Card data-testid="background-checks">
+        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+        <LoadError query={q} />
+      </Card>
+    );
+  }
   const data = q.data;
   return (
     <Card data-testid="background-checks">
@@ -665,6 +727,11 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
           ) : undefined
         }
       />
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       {data && !data.consent.recorded && (
         <Banner
           tone="warning"
