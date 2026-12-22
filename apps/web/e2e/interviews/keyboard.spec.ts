@@ -8,6 +8,7 @@ import {
   restoreInterviewData,
   scheduleDemoInterview,
 } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * A scorecard filled in and submitted with the keyboard alone: from the list of interviews to the
@@ -43,6 +44,7 @@ test('a panel member rates, recommends and submits a scorecard with the keyboard
 
   await page.goto('/staff/hiring/my-interviews');
   await expect(page.getByTestId('my-interviews')).toContainText('Omkar');
+  await skipToContent(page);
   await tabUntil(page, () =>
     page.evaluate(
       () => (document.activeElement as HTMLElement | null)?.innerText?.includes('Omkar') ?? false,

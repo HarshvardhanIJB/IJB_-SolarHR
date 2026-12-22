@@ -2,6 +2,7 @@ import { expect, test } from '../auth/fixtures';
 import { OFF_KEYBOARD_STATE } from './env';
 import { tabTo } from './screens.shared';
 import { caseOf, closeOffDb, readEnv } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * The employee's own exit by keyboard only: resign (Tab to the note, type, Tab to the button,
@@ -15,6 +16,7 @@ test('keyboard: resign and withdraw before approval', async ({ page }) => {
   await page.goto('/staff/me/exit');
   const note = page.getByTestId('resign-note');
   await note.waitFor();
+  await skipToContent(page);
   await tabTo(page, note);
   await page.keyboard.type('Leaving to study.');
   // A disabled button is skipped by Tab: wait for it before walking to it.

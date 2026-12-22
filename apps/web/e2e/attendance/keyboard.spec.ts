@@ -3,6 +3,7 @@ import { expect, test } from '../auth/fixtures';
 import { restoreServerClock, setServerClockIst } from './clock';
 import { closeAttendanceDb, resetAttendanceData } from './db';
 import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * The attendance paths with the keyboard alone: punch, open a day from the calendar, ask for a
@@ -48,6 +49,7 @@ test.describe('an employee', () => {
     await page.goto('/staff/attendance');
     await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
     const punch = page.getByTestId('punch-button');
+    await skipToContent(page);
     await tabTo(page, punch);
     await page.keyboard.press('Enter');
     await expect(page.getByText('Punched in at 09:05')).toBeVisible();
@@ -89,6 +91,7 @@ test.describe('a manager', () => {
     await page.goto('/staff/attendance/team');
     await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
     const cell = page.getByRole('button', { name: /Sameer Demo-Patil, Monday, 23 November 2026/ });
+    await skipToContent(page);
     await tabTo(page, cell);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog').getByText('Why this status')).toBeVisible();

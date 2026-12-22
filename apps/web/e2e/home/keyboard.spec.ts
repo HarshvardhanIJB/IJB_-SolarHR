@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { hydrated } from '../auth/fixtures';
 import { MANAGER_STATE } from './env';
 import { closeAllHomeDbs, createMoreWork } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * The inbox with the keyboard alone: move between requests (arrow keys, J and K), open one with
@@ -56,8 +57,7 @@ test('moves, opens, approves with a comment and sends back, with the keyboard al
   await expect(rows).toHaveCount(2);
 
   // The skip link is the first stop: it moves past the navigation to the page itself.
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter');
+  await skipToContent(page);
   await tabTo(page, (f) => f.row);
   const first = (await focused(page)).text;
   await page.keyboard.press('ArrowDown');

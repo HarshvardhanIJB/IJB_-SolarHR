@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { MAKER_STATE, PEOPLE } from './env';
 import { open, session, tabTo } from './helpers';
 import { closeFnfDb } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Starting a settlement and sending it for checking with the keyboard only: the maker reaches "Start
@@ -21,6 +22,7 @@ test('a settlement is started and sent by keyboard', async ({ browser, baseURL }
   const page = maker.page;
   await open(page, '/staff/payroll/settlements');
   await expect(page.getByTestId('tracker')).toBeVisible();
+  await skipToContent(page);
   await tabTo(page, focus('start-settlement'));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();

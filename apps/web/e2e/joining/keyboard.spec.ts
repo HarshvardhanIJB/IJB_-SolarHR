@@ -4,6 +4,7 @@ import { expect, hydrated, test } from '../auth/fixtures';
 import { closeOrgDb } from '../org/db';
 import { JNG_HR_STATE, JNG_IT_STATE, JOINERS, jngCandidateState } from './env';
 import { closeJoiningDb, query, readEnv } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Keyboard only: no mouse. The owner of a task finishes it with a note, HR opens the actions menu and sets
@@ -64,6 +65,7 @@ test('the owner of a task finishes it with the keyboard', async ({ browser, base
     .filter({ hasText: 'Issue a laptop' });
   const button = row.getByTestId('task-done');
   await expect(button).toBeVisible();
+  await skipToContent(page);
   await tabTo(page, button);
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
@@ -90,6 +92,7 @@ test('HR reaches the actions menu and its dialogs with the keyboard', async ({
   const env = readEnv();
   const { context, page } = await open(browser, baseURL!, JNG_HR_STATE);
   await page.goto(`/staff/joining/${env.joinings.keyboard}`);
+  await skipToContent(page);
   await tabTo(page, page.getByTestId('record-actions'));
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menu')).toBeVisible();

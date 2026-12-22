@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
 import { closeAstDb, readEnv } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Keyboard only: HR issues a kit and proposes a move without a mouse; every control is reached with
@@ -29,6 +30,7 @@ test('HR issues a standard kit with the keyboard', async ({ page }) => {
   await page.goto(`/staff/assets/handovers/new?person=${env.persons.keyboard}`);
   await expect(page.getByTestId('handover-line')).toHaveCount(3);
   await expect(page.getByTestId('issue')).toBeEnabled();
+  await skipToContent(page);
   await tabTo(page, page.getByTestId('issue'));
   await page.keyboard.press('Enter');
   await expect(page.getByText('Issued and sent for signature')).toBeVisible();
@@ -38,6 +40,7 @@ test('HR proposes a redesignation with the keyboard', async ({ page }) => {
   const env = readEnv();
   await page.goto(`/staff/people/moves/new?person=${env.persons.keyboard}`);
   await expect(page.getByTestId('move-person')).toBeVisible();
+  await skipToContent(page);
   await tabTo(page, page.getByRole('radio', { name: 'Promotion' }));
   // The arrow moves along the group; Space chooses.
   await page.keyboard.press('ArrowRight');
@@ -64,6 +67,7 @@ test('closing a sheet with Escape puts the focus back on the button that opened 
   ] as const) {
     await page.goto(path);
     const opener = page.getByRole('button', { name: button });
+    await skipToContent(page);
     await tabTo(page, opener);
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog'), button).toBeVisible();

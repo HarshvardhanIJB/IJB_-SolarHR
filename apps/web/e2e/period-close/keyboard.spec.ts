@@ -3,6 +3,7 @@ import { expect, test } from '../auth/fixtures';
 import { IDS_FILE, LEAD_STATE } from './env';
 import { closeCloseDb } from './support';
 import { tabTo } from './helpers';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Confirming a team with the keyboard only: tab to the confirm button, open the dialog, move to the
@@ -23,6 +24,7 @@ test('confirm the team with the keyboard only', async ({ page }) => {
   await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await expect(page.getByTestId('member-card').first()).toBeVisible();
 
+  await skipToContent(page);
   await tabTo(page, '[data-testid="sign-off"]');
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('alertdialog');
