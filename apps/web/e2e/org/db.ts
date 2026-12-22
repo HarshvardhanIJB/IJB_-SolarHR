@@ -95,6 +95,15 @@ export async function resetOrgData(): Promise<void> {
   }
 }
 
+/**
+ * Removes a grade a test made through the screens (one with no pay band). Left behind, it stops the
+ * compensation demo seed (it maps a structure to every grade) for any later group in the same
+ * database, as when `rev` runs after the organisation tests.
+ */
+export async function removeGrade(code: string): Promise<void> {
+  await database().pool.query(`delete from grades where code = $1`, [code]);
+}
+
 /** Id of a seeded position by its code. */
 export async function positionIdByCode(code: string): Promise<string> {
   const { rows } = await database().pool.query<{ id: string }>(

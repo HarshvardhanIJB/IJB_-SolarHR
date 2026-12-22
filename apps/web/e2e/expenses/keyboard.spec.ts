@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { VERIFIER_STATE } from './env';
 import { open, session, tabTo } from './helpers';
 import { closeExpensesDb, readIds } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Checking a claim with the keyboard only: the verifier opens the desk, reaches "Send back to the
@@ -22,6 +23,7 @@ test('a claim is checked by keyboard', async ({ browser, baseURL }) => {
   await expect(page.getByTestId('desk')).toBeVisible();
   await expect(page.getByTestId('desk-file').locator('img')).toBeVisible();
 
+  await skipToContent(page);
   await tabTo(page, '[data-testid="send-back-claim"]');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();

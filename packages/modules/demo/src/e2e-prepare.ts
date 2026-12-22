@@ -30,15 +30,26 @@ try {
   await client.end();
 }
 
-const result = spawnSync('pnpm', ['release'], {
-  cwd: root,
+// The demo sweep's later date (E2E_STORY_AT_REAL_TIME): the servers run at a pinned date weeks
+// ahead, while the story runs at the real one, as on a site nobody has released to since.
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  DATABASE_URL: target.toString(),
+  DEMO_MODE: 'true',
+  DEMO_STORY_RENDER: 'true',
+  NODE_ENV: 'development',
+};
+if (process.env['E2E_STORY_AT_REAL_TIME'] === 'true') {
+  delete env['E2E_PIN_NOW_MS'];
+  delete env['E2E_PIN_REAL_MS'];
+}
+const result = spawnSync('pnpm', ['release'], { cwd: root, stdio: 'inherit', env });
+if (result.status !== 0) process.exit(result.status ?? 1);
+
+// The payslip and register PDFs a hosted site's worker draws: these tests run without a worker.
+const drawn = spawnSync(process.execPath, ['--import', 'tsx', 'src/draw-outputs.ts'], {
+  cwd: fileURLToPath(new URL('..', import.meta.url)),
   stdio: 'inherit',
-  env: {
-    ...process.env,
-    DATABASE_URL: target.toString(),
-    DEMO_MODE: 'true',
-    DEMO_STORY_RENDER: 'true',
-    NODE_ENV: 'development',
-  },
+  env,
 });
-process.exit(result.status ?? 1);
+process.exit(drawn.status ?? 1);

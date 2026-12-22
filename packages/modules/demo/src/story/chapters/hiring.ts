@@ -4,7 +4,11 @@ import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { and, eq } from '@solarhr/db/orm';
 import {
+  applicationPipeline,
   applications,
+  candidateNotes,
+  candidateReferences,
+  candidates,
   interviewScorecards,
   interviews,
   jobOpenings,
@@ -15,6 +19,8 @@ import {
   users,
 } from '@solarhr/db';
 import {
+  addNote,
+  addReference,
   APPLICATION_CONSENT,
   createOpening,
   createRequisition,
@@ -25,11 +31,13 @@ import {
   moveApplication,
   proposeDecision,
   publishOpening,
+  recordReferenceOutcome,
   RESUME_OWNER_TYPE,
   scheduleInterview,
   submitApplication,
   submitRequisition,
   submitScorecard,
+  updateCandidateProfile,
   updateOpening,
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
@@ -40,17 +48,17 @@ import {
   sendOffer,
   submitProposal,
 } from '@solarhr/module-offers';
-import { decideItem, getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
+import { getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
-import { HR, HR_CHECKER, part, type Chapter } from './shared';
+import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
  * Hiring: candidates at every stage of the published Quality Engineer opening and of a second opening
  * the story raises (a Design Engineer, through a requisition approved by the department head and HR);
  * an interview in the coming week and one completed with both scorecards; a hire decision approved and
  * an offer waiting for approval; the seeded candidate login's offer sent and accepted, which opens the
- * onboarding case, where they have filled in the first step and HR has checked it.
+ * onboarding case, where they have filled in the first step and sent it: it waits for HR.
  *
  * Sending an offer needs its letter drawn (a PDF, by Chromium). The release step runs where there is no
  * browser: there the letter is left for the worker, and the next release sends and accepts the offer.
@@ -66,6 +74,8 @@ interface Applicant {
   stage: 'new' | 'screening' | 'interview' | 'on_hold' | 'rejected' | 'withdrawn';
   experience: number;
   location: string;
+  /** Referred by this colleague (an employee referral). */
+  referrer?: string;
 }
 
 const QUALITY_APPLICANTS: Applicant[] = [
@@ -122,9 +132,18 @@ const DESIGN_APPLICANTS: Applicant[] = [
     location: 'Pune',
   },
   {
+    name: 'Irfan Demo-Khan',
+    phone: '9000030013',
+    stage: 'screening',
+    experience: 3,
+    location: 'Pune',
+    referrer: 'Divya Demo-Pillai',
+  },
+  {
     name: 'Hema Demo-Iyengar',
     phone: '9000030012',
-    stage: 'new',
+    // In the interview stage, so the engineering team's "In interview" view has someone.
+    stage: 'interview',
     experience: 2,
     location: 'Mumbai',
   },
@@ -254,6 +273,8 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
     tally.add('candidates kept');
     return;
   }
+  const referrer = person.referrer ? await personByName(ctx, person.referrer) : null;
+  const referrerPersonId = referrer?.personId ?? null;
   const application = await ctx.as(HR, (s) =>
     enterApplication(s, {
       openingId,
@@ -266,7 +287,11 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
       solarExperience: person.experience > 2,
       solarExperienceYears: person.experience > 2 ? person.experience - 1 : null,
       experienceSummary: 'Invented summary for the demo.',
-      sourceKey: person.experience % 2 === 0 ? 'job_board' : 'walk_in',
+      ...(referrerPersonId
+        ? { sourceKey: 'referral' as const, referrerPersonId }
+        : {
+            sourceKey: person.experience % 2 === 0 ? ('job_board' as const) : ('walk_in' as const),
+          }),
       consentMethod: 'verbal',
       consentConfirmed: true,
     }),
@@ -435,6 +460,89 @@ async function interviewedAndDecided(
   });
 }
 
+/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
+async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+  const [row] = await ctx.db
+    .select({ candidateId: candidates.id, confirmed: candidates.profileUpdatedAt })
+    .from(applicationPipeline)
+    .innerJoin(candidates, eq(candidates.id, applicationPipeline.candidateId))
+    .where(eq(applicationPipeline.applicationId, applicationId));
+  if (!row) return;
+  const { candidateId } = row;
+  if (!row.confirmed)
+    await ctx.as(HR, (s) =>
+      updateCandidateProfile(s, candidateId, {
+        totalYears: 4,
+        location: 'Pune',
+        skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
+        solarExperience: {
+          has: true,
+          years: 3,
+          projectKinds: ['Rooftop', 'Ground mount'],
+          evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
+        },
+        education: [
+          {
+            institution: 'Demo College of Engineering',
+            degree: 'B.E.',
+            fieldOfStudy: 'Electrical Engineering',
+            year: '2022',
+          },
+        ],
+        experience: [
+          {
+            employer: 'Demo Rooftop Designs (invented)',
+            title: 'Design Engineer',
+            from: '2022-07',
+            to: null,
+          },
+        ],
+      }),
+    );
+  const [note] = await ctx.db
+    .select({ id: candidateNotes.id })
+    .from(candidateNotes)
+    .where(eq(candidateNotes.candidateId, candidateId));
+  if (!note)
+    await ctx.as(HR, (s) =>
+      addNote(s, {
+        candidateId,
+        applicationId,
+        body: 'Can join in 30 days. Asked about site travel: about one week a month is fine.',
+      }),
+    );
+  const [reference] = await ctx.db
+    .select({ id: candidateReferences.id })
+    .from(candidateReferences)
+    .where(eq(candidateReferences.applicationId, applicationId));
+  if (reference) return;
+  for (const referee of [
+    {
+      name: 'Mohan Demo-Kelkar',
+      relationship: 'Reporting manager',
+      phone: '9000030021',
+      notes: 'Careful with drawings and meets his dates.',
+    },
+    {
+      name: 'Leena Demo-Sathe',
+      relationship: 'Project lead',
+      phone: '9000030022',
+      notes: 'Good on site questions; would work with him again.',
+    },
+  ]) {
+    const { notes, ...contact } = referee;
+    const { id } = await ctx.as(HR, (s) =>
+      addReference(s, {
+        applicationId,
+        organisation: 'Demo Rooftop Designs (invented)',
+        ...contact,
+      }),
+    );
+    await ctx.as(HR, (s) => recordReferenceOutcome(s, { id, outcome: 'positive', notes }));
+  }
+  tally.add('candidate files completed');
+}
+
 async function offerFor(
   ctx: StoryContext,
   tally: Tally,
@@ -547,8 +655,8 @@ async function onboardingPartWay(ctx: StoryContext, tally: Tally) {
     firstJob: false,
   });
   await submitMyItem(ctx.db, candidate, 'personal');
-  await ctx.as(HR, (s) => decideItem(s, view.caseId, 'personal', { decision: 'accept' }));
-  tally.add('onboarding steps checked');
+  // Sent this morning: it waits for HR at the onboarding desk.
+  tally.add('onboarding steps waiting for HR');
 }
 
 export const hiringChapter: Chapter = {
@@ -569,7 +677,8 @@ export const hiringChapter: Chapter = {
             date: workingDayAhead(ctx.today, 4),
             time: '11:30',
             roundName: 'Technical interview',
-            panel: ['interviewer', 'manager'],
+            // HR sits on this panel too: the HR administrator has an interview coming up.
+            panel: ['interviewer', 'manager', HR],
           });
         });
       await part(tally, "the candidate login's application, offer and onboarding", async () => {
@@ -601,6 +710,7 @@ export const hiringChapter: Chapter = {
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt', PUNE);
+      await part(tally, "Gaurav's file", () => candidateFile(ctx, tally, gaurav.id));
       await offerFor(ctx, tally, gaurav.id, {
         grade: 'L6',
         aboveBand: true,

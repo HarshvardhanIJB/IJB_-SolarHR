@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
 import { EMPLOYEE_STATE } from './env';
 import { closeLeaveDb, removeLeaveData, restoreClocks, setLeaveClock } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * The apply-and-withdraw path with the keyboard only: tab to the apply button, open the sheet, choose a
@@ -51,6 +52,7 @@ test('apply for leave and withdraw it with the keyboard only', async ({ page }) 
   await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   await expect(page.getByTestId('balance-days-EL')).toBeVisible();
 
+  await skipToContent(page);
   await tabTo(page, '[data-testid="apply-leave"]');
   await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog');

@@ -38,6 +38,13 @@ const screens: Screen[] = [
       await expect(
         page.getByText('Payments made after leaving').locator('visible=true').first(),
       ).toBeVisible();
+      // WP-42's pack (the travel seed's `ensureTravelPacks`), the row it added to the picture.
+      await expect(
+        page
+          .getByText('Travel entitlements by grade and city class')
+          .locator('visible=true')
+          .first(),
+      ).toBeVisible();
     },
   },
   {

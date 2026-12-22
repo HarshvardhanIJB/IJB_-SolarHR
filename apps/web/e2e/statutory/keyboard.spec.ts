@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { IDS_FILE, MAKER_STATE } from './env';
 import { open, session, tabTo } from './helpers';
 import { closeStatDb } from './support';
+import { skipToContent } from '../shared/skip-link';
 
 /*
  * Recording that a return was filed with the keyboard only: from the filing page of the ESI return (made
@@ -23,6 +24,7 @@ test('a challan record is made by keyboard', async ({ browser, baseURL }) => {
   const page = maker.page;
   await open(page, `/staff/compliance/filings/${esi()}`);
   await expect(page.getByTestId('step-file')).toBeVisible();
+  await skipToContent(page);
   await tabTo(page, focus('file-next'));
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('challan-panel')).toBeVisible();

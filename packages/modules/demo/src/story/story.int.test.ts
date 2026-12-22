@@ -21,7 +21,9 @@ import {
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
 import { getSettlementFigures } from '@solarhr/module-settlements';
-import { addDays } from './clock';
+import { addDays, eachDay, weekday } from './clock';
+import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
+import { runStory } from './story';
 
 /*
  * The demo story on a fresh database, the way a deployment runs it: `pnpm release` with DEMO_MODE=true
@@ -73,6 +75,24 @@ const STORY_TABLES = [
   'movements',
   'person_change_requests',
   'approval_requests',
+  // Profiles: what a visitor opens first on anyone's record.
+  'person_addresses',
+  'family_members',
+  'emergency_contacts',
+  'education_records',
+  'prior_experiences',
+  'person_nominees',
+  'person_identifiers',
+  'joining_acknowledgements',
+  'asset_holdings',
+  'statutory_register_files',
+  'allowance_exceptions',
+  'approval_delegations',
+  'period_close_overtime',
+  'requisitions',
+  'job_openings',
+  'leave_loss_of_pay',
+  'leave_adjustments',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -88,6 +108,18 @@ const TIME_TABLES = new Set([
   'leave_holiday_calendars',
   'statutory_filings',
   'approval_requests',
+  // One expense claim a month (paid within it), so the month's payments are never empty.
+  'expense_claims',
+  // Last month's registers, made on each release.
+  'statutory_register_files',
+  // Someone of the engineering team is out on each release day.
+  'leave_requests',
+  // The director's coming week away, made again once it has passed.
+  'approval_delegations',
+  // The overtime of each open period, worked out once it has days.
+  'period_close_overtime',
+  // One unexplained absence a month, recorded as loss of pay.
+  'leave_loss_of_pay',
 ]);
 
 /** `pnpm release` on a database, the way a deployment runs it (the story draws letters itself unless told not to). */
@@ -187,6 +219,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     // The story's shifted process clock is put back after every chapter.
     expect(lines).toContain('Demo story: clock: the real clock is back');
     expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
+    // Every closed month's PF return is filed: none stays blocked (the line says which would).
+    const statutory = lines.filter((l) => l.startsWith('Demo story: statutory:'));
+    expect(statutory.join('\n')).not.toMatch(/blocked/);
     // Nothing of a visitor's is in a fresh database: no part of the story waits for HR.
     expect(
       lines.filter((l) => /waits(:| for HR| for its attendance| for the close)/.test(l)),
@@ -195,9 +230,33 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.out).not.toContain('DEMO STORY');
   });
 
+  it('the first run of the story takes at most three minutes', () => {
+    const line = storyLines(first).find((l) => /chapters done in [\d.]+ s/.test(l)) ?? '';
+    const seconds = Number(/done in ([\d.]+) s/.exec(line)?.[1] ?? NaN);
+    const slowest = storyLines(first)
+      .flatMap((l) => {
+        const m = /^Demo story: (\w+): .*\(([\d.]+) s\)$/.exec(l);
+        return m ? [{ key: m[1]!, seconds: Number(m[2]) }] : [];
+      })
+      .sort((a, b) => b.seconds - a.seconds)
+      .map((c) => `${c.key} ${c.seconds}`)
+      .join(', ');
+    const steps = storyLines(first)
+      .filter((l) => l.startsWith('Demo story: steps of '))
+      .map((l) => l.slice('Demo story: steps of '.length));
+    // A GitHub notice: readable on the run without its log.
+    console.info(
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${steps.join('; ')}`,
+    );
+    expect(seconds, slowest).toBeLessThanOrEqual(180);
+  });
+
   it('fills every area the demo used to leave empty', async () => {
     const c = await counts();
-    for (const table of STORY_TABLES) expect(c[table], table).toBeGreaterThan(0);
+    // Early in a month or a period these may still be empty (no day of it is behind today yet).
+    const early = new Set(['period_close_overtime']);
+    for (const table of STORY_TABLES)
+      if (!early.has(table)) expect(c[table], table).toBeGreaterThan(0);
     const [people] = await one<{ n: number }>(
       `select count(distinct person_id)::int as n from employments where end_date is null and continued_by_employment_id is null`,
     );
@@ -213,6 +272,81 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       `select count(*)::int as n from period_close_periods where status = 'closed'`,
     );
     expect(closed!.n).toBe(6);
+  });
+
+  it('every demo sign-in opens a full record, policies to acknowledge and something issued', async () => {
+    const rows = await one<Record<string, number | string>>(`
+      select split_part(u.email, '@', 1) as key,
+        (select count(*)::int from person_addresses a
+          where a.person_id = p.id and a.effective_to is null) as addresses,
+        (select count(*)::int from family_members f where f.person_id = p.id and f.active) as family,
+        (select count(*)::int from emergency_contacts c where c.person_id = p.id and c.active) as emergency,
+        (select count(*)::int from education_records r where r.person_id = p.id and r.active) as education,
+        (select count(*)::int from person_nominees n
+          where n.person_id = p.id and n.effective_to is null) as nominees,
+        (select count(*)::int from person_identifiers i
+          where i.person_id = p.id and i.kind = 'aadhaar' and i.status = 'active') as aadhaar,
+        (select count(*)::int from documents d
+          where d.owner_entity_type = 'people.person' and d.owner_entity_id = p.id) as documents,
+        (select count(*)::int from joining_acknowledgements k
+          where k.person_id = p.id and k.status = 'signed') as signed,
+        (select count(*)::int from joining_acknowledgements k
+          where k.person_id = p.id and k.status <> 'signed') as due,
+        (select count(*)::int from asset_holdings h where h.person_id = p.id) as holdings
+      from users u join people p on p.user_id = u.id
+      where split_part(u.email, '@', 1) in ('hradmin', 'hrexec', 'payroll', 'payrollexec',
+        'manager', 'employee', 'director', 'interviewer', 'itsupport', 'officeadmin')`);
+    expect(rows).toHaveLength(10);
+    for (const row of rows) {
+      const { key, ...counts } = row;
+      for (const [what, n] of Object.entries(counts))
+        expect(n, `${key}: ${what}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('a birthday and a work anniversary fall in the next two weeks on any day of the year', async () => {
+    const people = await one<{ dob: string | null; joined: string }>(`
+      select d.date_of_birth::text as dob,
+             coalesce(ed.date_of_joining,
+               (select min(h.start_date) from employments h where h.continued_by_employment_id = e.id),
+               e.start_date)::text as joined
+        from employments e join people p on p.id = e.person_id
+        left join employment_details ed on ed.employment_id = e.id
+        left join person_details d on d.person_id = p.id
+       where (e.end_date is null or e.end_date >= current_date) and e.start_date <= current_date`);
+    // Day of a (non-leap) year for a month and day, and the widest gap between two listed days.
+    const dayOfYear = (iso: string) => {
+      const month = Number(iso.slice(5, 7)) - 1;
+      const day = Number(iso.slice(8, 10));
+      return (Date.UTC(2001, month, day) - Date.UTC(2001, 0, 1)) / 86_400_000;
+    };
+    const widestGap = (dates: string[]) => {
+      const days = [...new Set(dates.map(dayOfYear))].sort((a, b) => a - b);
+      const next = (i: number) => days[(i + 1) % days.length]!;
+      return Math.max(...days.map((d, i) => (next(i) - d + 365) % 365 || 365));
+    };
+    const old = people.filter((p) => p.joined <= addDays(TODAY, -365)).map((p) => p.joined);
+    // Shown up to 14 days ahead: a gap of at most 15 days between two dates leaves no day empty.
+    const birthdays = people.flatMap((p) => (p.dob ? [p.dob.slice(5)] : [])).sort();
+    expect(widestGap(birthdays.map((d) => `2001-${d}`)), birthdays.join(' ')).toBeLessThanOrEqual(
+      15,
+    );
+    const days = old.map((d) => d.slice(5)).sort();
+    expect(widestGap(old), days.join(' ')).toBeLessThanOrEqual(15);
+  });
+
+  it('the last ended period has its overtime worked out', async () => {
+    const [worked] = await one<{ n: number }>(
+      `select count(*)::int as n from period_close_overtime o
+         join period_close_periods p on p.id = o.period_id where p.to_date < current_date`,
+    );
+    // What explains an empty result: the time chapter's line and the long days recorded.
+    const [long] = await one<{ n: number }>(
+      `select count(*)::int as n from attendance_daily_records
+        where worked_minutes > expected_minutes and expected_minutes > 0`,
+    );
+    const time = storyLines(first).filter((l) => l.startsWith('Demo story: time:'));
+    expect(worked!.n, `${time.join('\n')}\nlong days: ${long!.n}`).toBeGreaterThan(0);
   });
 
   it('every person is visibly invented', async () => {
@@ -240,15 +374,19 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
-  it('nobody decided a request they made or one about themselves', async () => {
+  // A visitor opening the trail of a request sees two people: who asked (maker or submitter) and
+  // who decided.
+  it('nobody decided a request they made, sent or that is about themselves', async () => {
     const rows = await one<{
       actor: string;
       maker: string;
+      submitter: string | null;
       subject: string | null;
       person: string | null;
       entity: string;
     }>(
-      `select x.actor_id as actor, r.maker_id as maker, r.subject_id as subject, r.entity_type as entity,
+      `select x.actor_id as actor, r.maker_id as maker, r.submitted_by as submitter,
+              r.subject_id as subject, r.entity_type as entity,
               (select p.id from people p where p.user_id = x.actor_id limit 1) as person
          from approval_actions x join approval_requests r on r.id = x.request_id
         where x.action in ('approve', 'reject') and x.actor_id is not null`,
@@ -256,6 +394,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
       expect(row.actor, row.entity).not.toBe(row.maker);
+      if (row.submitter) expect(row.actor, `${row.entity} (submitter)`).not.toBe(row.submitter);
       if (row.subject) expect([row.actor, row.person], row.entity).not.toContain(row.subject);
     }
   });
@@ -395,6 +534,52 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       }
     },
   );
+
+  it(
+    'a release every day for a month never uses up the leave of who is out',
+    { timeout: 900_000 },
+    async () => {
+      const HOLIDAYS = ['01-26', '08-15', '10-02', '11-11', '12-25'];
+      const reasons = OUT_PLANS.map((p) => `'${p.reason}'`).join(', ');
+      const saved = process.env['DEMO_STORY_RENDER'];
+      process.env['DEMO_STORY_RENDER'] = 'true';
+      try {
+        for (const today of eachDay(addDays(TODAY, 41), addDays(TODAY, 70))) {
+          const result = await runStory(t.client.db, {
+            orgSlug: getEnv().AUTH_ORG_SLUG,
+            today,
+            only: ['time'],
+            log: () => {},
+          });
+          const [time] = result.chapters;
+          expect(time!.outcome, `${today}: ${time!.line}`).toBe('done');
+          expect(time!.skipped, today).toEqual([]);
+          if ([0, 6].includes(weekday(today)) || HOLIDAYS.includes(today.slice(5))) continue;
+          const [out] = await one<{ n: number }>(
+            `select count(*)::int as n from leave_requests
+              where status = 'approved' and '${today}'::date between from_date and to_date`,
+          );
+          expect(out!.n, `nobody is out on ${today}: ${time!.line}`).toBeGreaterThan(0);
+        }
+      } finally {
+        if (saved === undefined) delete process.env['DEMO_STORY_RENDER'];
+        else process.env['DEMO_STORY_RENDER'] = saved;
+      }
+      // More than one kind of leave was needed, and two days of each are left.
+      const left = await one<{ person: string; code: string; milli: number }>(
+        `select p.full_name as person, lt.code, sum(e.milli_days)::int as milli
+           from leave_ledger_entries e
+           join people p on p.id = e.person_id
+           join leave_types lt on lt.id = e.leave_type_id
+          where (e.person_id, e.leave_type_id) in
+                (select person_id, leave_type_id from leave_requests where reason in (${reasons}))
+          group by 1, 2`,
+      );
+      expect(left.length).toBeGreaterThan(1);
+      for (const row of left)
+        expect(row.milli, `${row.person} ${row.code}`).toBeGreaterThanOrEqual(OUT_RESERVE_MILLI);
+    },
+  );
 });
 
 describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later deploy)', () => {
@@ -449,20 +634,32 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
     );
     expect(joiners.length).toBeGreaterThan(0);
     for (const joiner of joiners) {
+      // Closed before the joining was made (a period that closes after it holds its joiner rightly).
+      // Both times are the database's own: the story's clock dates its records, not their order.
       const [closed] = await rows<{ n: number }>(
-        `select count(*)::int as n from period_close_periods
-          where legal_entity_id = '${joiner.entity}' and status = 'closed'
-            and '${joiner.joining}'::date between from_date and to_date`,
+        `select count(*)::int as n from period_close_periods p
+          where p.legal_entity_id = '${joiner.entity}' and p.status = 'closed'
+            and '${joiner.joining}'::date between p.from_date and p.to_date
+            and ${
+              joiner.converted
+                ? `exists (select 1 from audit_log a
+                    where a.entity_id = p.id::text and a.action = 'period_close.period.closed'
+                      and a.occurred_at < '${new Date(joiner.converted).toISOString()}'::timestamptz)`
+                : 'true'
+            }`,
       );
       expect(closed!.n, `${joiner.name} joins on ${joiner.joining} in a closed period`).toBe(0);
       if (!joiner.converted) continue;
-      // A run pays the month its period ends in.
+      // A run pays the month its period ends in. Locked before the joining was made: a run made as a
+      // draft earlier and locked after the joining holds its joiner rightly.
       const [locked] = await rows<{ n: number }>(
-        `select count(*)::int as n from payroll_runs
-          where legal_entity_id = '${joiner.entity}' and kind = 'regular'
-            and status in ('locked', 'paid')
-            and to_char(period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
-            and created_at < '${new Date(joiner.converted).toISOString()}'::timestamptz`,
+        `select count(*)::int as n from payroll_runs r
+          where r.legal_entity_id = '${joiner.entity}' and r.kind = 'regular'
+            and r.status in ('locked', 'paid')
+            and to_char(r.period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
+            and exists (select 1 from audit_log a
+                         where a.entity_id = r.id::text and a.action = 'payroll.run.lock'
+                           and a.occurred_at < '${new Date(joiner.converted).toISOString()}'::timestamptz)`,
       );
       expect(locked!.n, `${joiner.name} joins on ${joiner.joining} in a month already locked`).toBe(
         0,

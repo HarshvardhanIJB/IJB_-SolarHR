@@ -16,6 +16,11 @@ export interface CastMember {
   name: string;
   gender: 'female' | 'male';
   dob: string;
+  /**
+   * The birthday the first version of the story gave (birthdays were spread later so the next two
+   * weeks always hold one): a person still carrying it is moved to \`dob\`; any other value stays.
+   */
+  dobWas?: string;
   /** First day; `this-month` = the first working day of the story's month (fixed once the person exists). */
   joined: string;
   /** Joined on probation, not yet confirmed (the others are confirmed six months after joining). */
@@ -54,7 +59,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-01',
     name: 'Pooja Demo-Nair',
     gender: 'female',
-    dob: '1995-01-17',
+    dob: '1995-06-07',
+    dobWas: '1995-01-17',
     joined: '2024-09-02',
     seat: {
       title: 'HR Associate',
@@ -74,8 +80,9 @@ export const CAST: CastMember[] = [
     ref: 'GP-02',
     name: 'Rajesh Demo-Gupta',
     gender: 'male',
-    dob: '1984-02-08',
-    joined: '2024-04-15',
+    dob: '1984-04-29',
+    dobWas: '1984-02-08',
+    joined: '2024-08-22',
     seat: {
       title: 'Accounts Manager',
       designation: 'MGR',
@@ -94,7 +101,7 @@ export const CAST: CastMember[] = [
     name: 'Sneha Demo-Kulkarni',
     gender: 'female',
     dob: '1996-03-23',
-    joined: '2025-03-10',
+    joined: '2025-01-29',
     seat: {
       title: 'Accounts Executive',
       designation: 'EXEC',
@@ -154,7 +161,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-06',
     name: 'Divya Demo-Pillai',
     gender: 'female',
-    dob: '1992-06-26',
+    dob: '1992-06-16',
+    dobWas: '1992-06-26',
     joined: '2024-05-20',
     seat: {
       title: 'Electrical Design Engineer',
@@ -174,7 +182,7 @@ export const CAST: CastMember[] = [
     name: 'Aditya Demo-Kumar',
     gender: 'male',
     dob: '1990-07-07',
-    joined: '2025-07-14',
+    joined: '2025-03-17',
     seat: {
       title: 'Structural Engineer',
       designation: 'SR-ENG',
@@ -193,7 +201,7 @@ export const CAST: CastMember[] = [
     name: 'Manoj Demo-Yadav',
     gender: 'male',
     dob: '1997-08-19',
-    joined: '2025-08-04',
+    joined: '2025-09-22',
     seat: {
       title: 'CAD Engineer',
       designation: 'ENG',
@@ -213,7 +221,7 @@ export const CAST: CastMember[] = [
     name: 'Suresh Demo-Reddy',
     gender: 'male',
     dob: '1986-09-01',
-    joined: '2024-07-01',
+    joined: '2024-10-22',
     seat: {
       title: 'IT Manager',
       designation: 'MGR',
@@ -232,7 +240,7 @@ export const CAST: CastMember[] = [
     name: 'Kiran Demo-Shetty',
     gender: 'male',
     dob: '1998-10-12',
-    joined: '2025-01-06',
+    joined: '2024-12-31',
     seat: {
       title: 'IT Support Engineer',
       designation: 'ENG',
@@ -252,7 +260,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-11',
     name: 'Pallavi Demo-Joshi',
     gender: 'female',
-    dob: '1989-11-28',
+    dob: '1989-11-19',
+    dobWas: '1989-11-28',
     joined: '2024-08-12',
     seat: {
       title: 'Administration Manager',
@@ -314,7 +323,7 @@ export const CAST: CastMember[] = [
     name: 'Harish Demo-Chauhan',
     gender: 'male',
     dob: '1985-02-20',
-    joined: '2024-04-22',
+    joined: '2024-07-17',
     seat: {
       title: 'Project Manager, Rajasthan',
       designation: 'MGR',
@@ -332,7 +341,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-15',
     name: 'Imran Demo-Qureshi',
     gender: 'male',
-    dob: '1994-03-11',
+    dob: '1994-09-18',
+    dobWas: '1994-03-11',
     joined: '2024-10-07',
     seat: {
       title: 'Site Engineer',
@@ -352,7 +362,7 @@ export const CAST: CastMember[] = [
     name: 'Ramesh Demo-Meena',
     gender: 'male',
     dob: '1991-04-16',
-    joined: '2024-09-16',
+    joined: '2024-12-16',
     seat: {
       title: 'Site Supervisor',
       designation: 'EXEC',
@@ -370,8 +380,9 @@ export const CAST: CastMember[] = [
     ref: 'GP-17',
     name: 'Kavya Demo-Patel',
     gender: 'female',
-    dob: '1997-05-03',
-    joined: '2025-05-05',
+    dob: '1997-01-03',
+    dobWas: '1997-05-03',
+    joined: '2025-03-06',
     seat: {
       title: 'Site Engineer',
       designation: 'ENG',
@@ -408,7 +419,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-19',
     name: 'Deepak Demo-Rathod',
     gender: 'male',
-    dob: '1987-07-24',
+    dob: '1987-09-29',
+    dobWas: '1987-07-24',
     joined: '2024-05-06',
     seat: {
       title: 'HSE Officer',
@@ -428,7 +440,8 @@ export const CAST: CastMember[] = [
     ref: 'GP-20',
     name: 'Anjali Demo-Trivedi',
     gender: 'female',
-    dob: '1989-08-30',
+    dob: '1989-02-05',
+    dobWas: '1989-08-30',
     joined: '2024-11-04',
     seat: {
       title: 'Quality Manager',
@@ -468,8 +481,9 @@ export const CAST: CastMember[] = [
     ref: 'GP-22',
     name: 'Prakash Demo-Solanki',
     gender: 'male',
-    dob: '1983-10-05',
-    joined: '2024-04-08',
+    dob: '1983-08-01',
+    dobWas: '1983-10-05',
+    joined: '2024-07-08',
     seat: {
       title: 'O&M Manager',
       designation: 'MGR',
@@ -489,7 +503,7 @@ export const CAST: CastMember[] = [
     name: 'Sunil Demo-Bhati',
     gender: 'male',
     dob: '1999-11-14',
-    joined: '2025-06-09',
+    joined: '2025-05-30',
     fixedTerm: true,
     seat: {
       title: 'O&M Technician',
@@ -528,8 +542,9 @@ export const CAST: CastMember[] = [
     ref: 'GP-25',
     name: 'Riya Demo-Agarwal',
     gender: 'female',
-    dob: '1996-01-08',
-    joined: '2025-10-13',
+    dob: '1996-08-04',
+    dobWas: '1996-01-08',
+    joined: '2025-04-14',
     onProbation: true,
     seat: {
       title: 'Business Development Executive',

@@ -5,6 +5,7 @@ import { hiringChapter } from './hiring';
 import { joinersChapter } from './joiners';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
+import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
@@ -32,5 +33,7 @@ export const CHAPTERS: Chapter[] = [
   statutoryChapter,
   bonusChapter,
   recordsChapter,
+  // After records: the handovers the records chapter makes come first; this fills what stays empty.
+  profilesChapter,
   hiringChapter,
 ];

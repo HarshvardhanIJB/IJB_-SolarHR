@@ -101,6 +101,7 @@ import {
   listJdTemplates,
   moveApplication,
   proposeDecision,
+  closeOpening,
   publishOpening,
   REQUISITION_ENTITY,
   RESUME_OWNER_TYPE,
@@ -405,6 +406,200 @@ const JOINERS: Joiner[] = [
     emergency: { fullName: 'Kamla Demo-Prajapati', relation: 'Mother', phone: '9000040023' },
     leaveOpen: false,
     confirmationDue: true,
+  }, // The Pune company: a joiner of this month in the engineering team (the manager's first-week goals
+  // still open) and one whose confirmation falls due in the coming weeks.
+  {
+    key: 'j3',
+    name: 'Neeraj Demo-Kulkarni',
+    first: 'neeraj',
+    surname: 'kulkarni',
+    phone: '9000040003',
+    n: 403,
+    gender: 'male',
+    dob: '2001-05-26',
+    father: {
+      name: 'Shrikant Demo-Kulkarni',
+      dob: '1969-02-14',
+      occupation: 'Bank clerk (retired)',
+    },
+    mother: { name: 'Vaishali Demo-Kulkarni', dob: '1973-08-30', occupation: 'Teacher' },
+    seat: {
+      title: 'Graduate Design Engineer',
+      designation: 'ENG',
+      dept: 'ENG',
+      grade: 'L7',
+      entity: 'DHE',
+      location: 'PUN-HO',
+      reportsTo: 'POS-0004',
+      costCentre: 'CC-200',
+    },
+    ref: 'GP-29',
+    justification:
+      'Graduate design engineer for rooftop layouts and cable schedules in Pune (demo story, GP-29)',
+    jdTemplate: {
+      name: 'Graduate Design Engineer',
+      summary:
+        'Draw rooftop layouts, string plans and cable schedules with the design team, checked by a senior engineer.',
+      responsibilities: [
+        'Prepare rooftop layouts and string plans from the site surveys',
+        'Draw cable schedules and bills of quantities',
+        'Keep the drawing register up to date',
+      ],
+      requirements: 'Degree in Electrical engineering; AutoCAD.',
+    },
+    opening: {
+      publicTitle: 'Graduate Design Engineer (Solar, Pune)',
+      summary:
+        'Start your career in solar design: rooftop layouts, string plans and cable schedules in Pune.',
+      keyRequirements: ['Degree in Electrical engineering', 'AutoCAD'],
+      experienceMinYears: 0,
+      experienceMaxYears: 1,
+    },
+    application: {
+      totalExperienceYears: 0,
+      currentLocation: 'Pune',
+      noticePeriodDays: 0,
+      solarExperience: false,
+      solarExperienceYears: null,
+      experienceSummary: 'Final-year project on shading losses of rooftop plants. Invented.',
+    },
+    firstJob: true,
+    address: {
+      line1: '9 Demo Apartments, Karve Road',
+      line2: 'Kothrud',
+      city: 'Pune',
+      stateCode: 'MH',
+      pincode: '411038',
+    },
+    education: [
+      {
+        level: 'higher_secondary',
+        qualification: 'Class XII (Science)',
+        institution: 'Demo Junior College',
+        boardOrUniversity: 'Demo State Board',
+        yearOfPassing: 2019,
+        result: '79%',
+      },
+      {
+        level: 'graduate',
+        qualification: 'B.E., Electrical Engineering',
+        institution: 'Demo College of Engineering',
+        boardOrUniversity: 'Demo University',
+        yearOfPassing: 2023,
+        result: '8.1 CGPA',
+      },
+    ],
+    experience: [],
+    references: [
+      {
+        fullName: 'Prof. Meera Demo-Joshi',
+        relationship: 'Project guide',
+        organisation: 'Demo College of Engineering',
+        phone: '9000040031',
+      },
+      {
+        fullName: 'Sachin Demo-Pawar',
+        relationship: 'Internship mentor',
+        organisation: 'Demo Solar Consultants (invented)',
+        phone: '9000040032',
+      },
+    ],
+    emergency: { fullName: 'Vaishali Demo-Kulkarni', relation: 'Mother', phone: '9000040033' },
+    leaveOpen: true,
+    confirmationDue: false,
+  },
+  {
+    key: 'j4',
+    name: 'Swati Demo-Deshpande',
+    first: 'swati',
+    surname: 'deshpande',
+    phone: '9000040004',
+    n: 404,
+    gender: 'female',
+    dob: '1998-11-02',
+    father: { name: 'Anand Demo-Deshpande', dob: '1967-04-21', occupation: 'Shopkeeper' },
+    mother: { name: 'Radha Demo-Deshpande', dob: '1971-10-09', occupation: 'Homemaker' },
+    seat: {
+      title: 'HR Executive (Joining and Records)',
+      designation: 'EXEC',
+      dept: 'HR',
+      grade: 'L8',
+      entity: 'DHE',
+      location: 'PUN-HO',
+      reportsTo: 'POS-0002',
+      costCentre: 'CC-100',
+    },
+    ref: 'GP-30',
+    justification:
+      'HR executive for joining paperwork and employee records in Pune (demo story, GP-30)',
+    jdTemplate: {
+      name: 'HR Executive (Joining and Records)',
+      summary:
+        'Look after joiners from offer to first week, and keep the employee records complete and current.',
+      responsibilities: [
+        'Collect and check joining documents',
+        'Keep personal and statutory records up to date',
+        'Answer employees’ questions about their records',
+      ],
+      requirements: 'Graduate; MBA or diploma in HR is an advantage.',
+    },
+    opening: {
+      publicTitle: 'HR Executive, Joining and Records (Pune)',
+      summary: 'Help our joiners settle in and keep every employee record complete.',
+      keyRequirements: ['Graduate', 'One year in HR operations'],
+      experienceMinYears: 1,
+      experienceMaxYears: 3,
+    },
+    application: {
+      totalExperienceYears: 2,
+      currentLocation: 'Pune',
+      noticePeriodDays: 30,
+      solarExperience: false,
+      solarExperienceYears: null,
+      experienceSummary: 'Joining and records desk at a staffing firm. Invented.',
+    },
+    firstJob: false,
+    address: {
+      line1: '31 Demo Residency, Sinhagad Road',
+      line2: 'Vadgaon',
+      city: 'Pune',
+      stateCode: 'MH',
+      pincode: '411041',
+    },
+    education: [
+      {
+        level: 'graduate',
+        qualification: 'B.Com',
+        institution: 'Demo College of Commerce',
+        boardOrUniversity: 'Demo University',
+        yearOfPassing: 2019,
+        result: 'First class',
+      },
+    ],
+    experience: [
+      {
+        employer: 'Demo Staffing Services (invented)',
+        designation: 'HR Assistant',
+        reasonForLeaving: 'Looking for an in-house HR role.',
+      },
+    ],
+    references: [
+      {
+        fullName: 'Kiran Demo-Bhosale',
+        relationship: 'Former manager',
+        organisation: 'Demo Staffing Services (invented)',
+        phone: '9000040041',
+      },
+      {
+        fullName: 'Asha Demo-Gokhale',
+        relationship: 'Former colleague',
+        organisation: 'Demo Staffing Services (invented)',
+        phone: '9000040042',
+      },
+    ],
+    emergency: { fullName: 'Anand Demo-Deshpande', relation: 'Father', phone: '9000040043' },
+    leaveOpen: false,
+    confirmationDue: true,
   },
 ];
 
@@ -439,47 +634,6 @@ async function step<R>(what: string, work: () => Promise<R>): Promise<R> {
 
 function refuse(what: string, why: string): never {
   throw new Refused(what, new Error(why));
-}
-
-const reasonOf = (error: unknown) =>
-  (error as { code?: string }).code ?? (error as { message?: string }).message ?? String(error);
-
-/**
- * Every pending step of a record's approval, each decided by the first of `by` the engine lets decide
- * it (as the context's `approveAll`), keeping each refusal's reason for the report.
- */
-async function approveEach(
-  ctx: StoryContext,
-  entityType: string,
-  entityId: string,
-  by: readonly string[],
-  now: Date,
-): Promise<string> {
-  for (let round = 0; round < 6; round += 1) {
-    const request = await ctx.requestOf(entityType, entityId);
-    if (!request || request.status !== 'pending') return request?.status ?? 'none';
-    const refusals: string[] = [];
-    let decided = false;
-    for (const key of by) {
-      try {
-        await ctx.approve(request.id, key, now);
-        decided = true;
-        break;
-      } catch (error) {
-        refusals.push(`${key}: ${reasonOf(error)}`);
-      }
-    }
-    if (!decided) {
-      // Nobody named could: the approvers the engine assigned to the step act (StoryContext.approveAll).
-      try {
-        await ctx.approveAll(entityType, entityId, [], now);
-        decided = true;
-      } catch {
-        throw new Error(`nobody could approve it (${refusals.join('; ')})`);
-      }
-    }
-  }
-  return (await ctx.requestOf(entityType, entityId))?.status ?? 'none';
 }
 
 // -------------------------------------------------------------------------------------- the clock
@@ -682,6 +836,27 @@ async function joiningOf(ctx: StoryContext, applicationId: string) {
   return row;
 }
 
+/**
+ * The opening of the earlier month's joiner is closed by HR the week after the joining: the seat is
+ * filled. Once closed (by anyone) it is left as it is.
+ */
+async function closeFilled(ctx: StoryContext, tally: Tally, joiner: Joiner) {
+  const requisition = await requisitionOf(ctx, joiner.justification);
+  const opening = requisition ? await openingOf(ctx, requisition.id) : undefined;
+  if (!opening || opening.status !== 'published') return;
+  const application = await applicationOf(ctx, opening.id, joiner.name);
+  const joining = application ? await joiningOf(ctx, application.id) : undefined;
+  if (joining?.status !== 'joined') return;
+  let day = addDays(joining.joiningDate, 5);
+  while (!isWorkingDay(day)) day = addDays(day, 1);
+  if (day > ctx.today) return;
+  const openingId = opening.id;
+  await atStoryTime(ctx.clock.at(day, '11:00'), () =>
+    ctx.as(HR, (s) => closeOpening(s, openingId, `Filled: ${joiner.name} joined.`)),
+  );
+  tally.add('openings closed');
+}
+
 async function tasksOf(ctx: StoryContext, joiningId: string) {
   return ctx.db
     .select({
@@ -751,6 +926,15 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
     let day = addDays(ctx.today, -32);
     while (!isWorkingDay(day)) day = addDays(day, -1);
     return day;
+  }
+  if (joiner.key === 'j3') {
+    // A joiner of this month: four days ago (a first-week task can still be open), never before the
+    // month's first working day.
+    let day = addDays(ctx.today, -4);
+    while (!isWorkingDay(day)) day = addDays(day, -1);
+    let first = `${ctx.today.slice(0, 7)}-01`;
+    while (!isWorkingDay(first)) first = addDays(first, 1);
+    return day < first ? (first <= ctx.today ? first : ctx.today) : day;
   }
   const first = await probationMonths(ctx, joiner.seat.grade, ctx.today);
   if (!first) return null;
@@ -981,8 +1165,7 @@ async function openingFor(run: Run): Promise<string> {
   if (view.state === 'draft' || view.state === 'submitted')
     await step('the requisition approval', () =>
       at(run, -69, '15:00', (now) =>
-        approveEach(
-          ctx,
+        ctx.approveAll(
           REQUISITION_ENTITY,
           requisitionId,
           [HR_CHECKER, 'director', 'manager', 'admin'],
@@ -1282,7 +1465,7 @@ async function applied(run: Run, openingId: string) {
     const id = decisionId;
     await step('the hire decision approval', () =>
       at(run, -44, '15:00', (now) =>
-        approveEach(ctx, DECISION_ENTITY, id, [HR_CHECKER, 'director'], now),
+        ctx.approveAll(DECISION_ENTITY, id, [HR_CHECKER, 'director'], now),
       ),
     );
     tally.add('hire decisions approved');
@@ -1332,7 +1515,7 @@ async function offered(run: Run, applicationId: string, candidateUserId: string)
     const versionId = offer.version.id;
     await step('the offer approval', () =>
       at(run, -42, '16:00', (now) =>
-        approveEach(ctx, 'offers.offer_version', versionId, [HR_CHECKER, 'director'], now),
+        ctx.approveAll('offers.offer_version', versionId, [HR_CHECKER, 'director'], now),
       ),
     );
     offer = await offerOf(ctx, applicationId);
@@ -1874,7 +2057,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
     const id = conversionId;
     await step('approving the conversion', () =>
       at(run, 0, '12:00', (now) =>
-        approveEach(ctx, CONVERSION_APPROVAL, id, [HR_CHECKER, 'admin'], now),
+        ctx.approveAll(CONVERSION_APPROVAL, id, [HR_CHECKER, 'admin'], now),
       ),
     );
     joining = await joiningOf(ctx, applicationId);
@@ -1896,7 +2079,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
   for (const row of pay) {
     await step('approving the pay', () =>
       at(run, 0, '15:00', (now) =>
-        approveEach(ctx, PAY_ASSIGNMENT, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
+        ctx.approveAll(PAY_ASSIGNMENT, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
       ),
     );
     tally.add('pay approved');
@@ -1913,13 +2096,7 @@ async function joined(run: Run, applicationId: string, candidate: Actor) {
   for (const row of settings)
     await step('approving the contribution settings', () =>
       at(run, 0, '15:10', (now) =>
-        approveEach(
-          ctx,
-          CONTRIBUTION_SETTING,
-          row.id,
-          ['payroll', 'director', HR, HR_CHECKER],
-          now,
-        ),
+        ctx.approveAll(CONTRIBUTION_SETTING, row.id, ['payroll', 'director', HR, HR_CHECKER], now),
       ),
     );
 
@@ -2021,6 +2198,7 @@ export const joinersChapter: Chapter = {
             continue;
           }
           await storyline({ ctx, tally, joiner, j, deps, render });
+          if (joiner.key === 'j1') await closeFilled(ctx, tally, joiner);
         } catch (error) {
           if (error instanceof Waiting) tally.note(error.message);
           else if (error instanceof Refused)

@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, like, lte, or, sql } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, like, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceHolidayClaims,
@@ -8,7 +8,10 @@ import {
   leaveHolidayCalendars,
   leaveHolidayCalendarVersions,
   leaveHolidays,
+  leaveLossOfPay,
   leaveRequests,
+  periodCloseOvertime,
+  periodClosePeriods,
   periodCloseRequests,
   leaveTypes,
   people,
@@ -23,6 +26,10 @@ import {
 } from '@solarhr/module-attendance';
 import {
   applyForLeave,
+  balancesFor,
+  completeLeaveUpload,
+  convertAbsenceToLossOfPay,
+  requestLeaveUpload,
   createCalendar,
   listCalendars,
   REQUEST_ENTITY,
@@ -35,17 +42,20 @@ import {
 } from '@solarhr/module-leave';
 import {
   CLOSE_ENTITY,
+  computePeriodOvertime,
   convertRemainingAbsences,
+  OVERTIME_ENTITY,
   lineOverview,
   periodsFor,
   prepareClose,
   signOff,
 } from '@solarhr/module-period-close';
-import { addDays, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
+import { addDays, addMonths, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
-import { monthIndex, PUNCH_KEY, timeline, type Timeline } from '../timeline';
+import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../timeline';
 import { CAST } from '../cast';
-import { JOINER_NAMES } from './joiners';
+import { simplePdf } from '@solarhr/module-joining';
+import { JOINER_NAMES, realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 
 /*
@@ -71,6 +81,8 @@ const MANAGER_OF: Record<string, string> = {
   payroll: 'director',
   itsupport: 'director',
   officeadmin: 'director',
+  payrollexec: 'payroll',
+  director: HR,
 };
 
 interface LeavePlan {
@@ -157,6 +169,24 @@ const LEAVE_PLAN: LeavePlan[] = [
     days: 1,
     outcome: 'approved',
     reason: 'Moving house',
+  },
+  {
+    month: 1,
+    who: 'payrollexec',
+    type: 'EL',
+    day: 22,
+    days: 2,
+    outcome: 'approved',
+    reason: 'Cousin’s wedding in Nagpur',
+  },
+  {
+    month: 2,
+    who: 'director',
+    type: 'CL',
+    day: 11,
+    days: 1,
+    outcome: 'approved',
+    reason: 'School annual day of my daughter',
   },
   {
     month: 'current',
@@ -342,8 +372,9 @@ async function leaveTypeIds(ctx: StoryContext): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.code, r.id]));
 }
 
-async function accrue(ctx: StoryContext, line: Timeline, upTo: string) {
-  const from = `${Number(line.start.slice(0, 4)) - 1}-04-01`;
+/** Accrual up to a day: a year before the story's first month on, or from `since` when given. */
+async function accrue(ctx: StoryContext, line: Timeline, upTo: string, since?: string) {
+  const from = since ?? `${addMonths(line.start, -12)}-01`;
   const at =
     ctx.clock.at(upTo, '23:00') < ctx.clock.now ? ctx.clock.at(upTo, '23:00') : ctx.clock.now;
   ctx.clock.pin(at);
@@ -386,6 +417,22 @@ async function leaveOfMonth(
       tally.add('leave requests kept');
       continue;
     }
+    // A day already recorded without this leave (a site where this month is history already) is
+    // left as it is: the story never rewrites a past day.
+    if (plan.month !== 'current') {
+      const [punched] = await ctx.db
+        .select({ id: attendancePunches.id })
+        .from(attendancePunches)
+        .where(
+          and(
+            eq(attendancePunches.personId, personId),
+            gte(attendancePunches.punchedAt, ctx.clock.at(from, '00:00')),
+            lte(attendancePunches.punchedAt, ctx.clock.at(to, '23:59')),
+          ),
+        )
+        .limit(1);
+      if (punched) continue;
+    }
     const applied =
       plan.month === 'current' ? ctx.clock.now : ctx.clock.at(addDays(from, -5), '11:00');
     ctx.clock.pin(applied);
@@ -427,6 +474,222 @@ async function leaveOfMonth(
           'The design review is that day; please take another day.',
         );
     });
+  }
+}
+
+/**
+ * Who is out on a release day, in the order they are asked: two people of the engineering team (the
+ * only ones its manager sees), each with three kinds of leave. An honest reason goes with each.
+ */
+export const OUT_PLANS = [
+  { who: 'interviewer', type: 'SL', reason: 'Down with a fever, resting at home for two days' },
+  { who: 'employee', type: 'CL', reason: 'Moving to a new flat and settling in' },
+  { who: 'interviewer', type: 'EL', reason: 'Two days away with family' },
+  { who: 'employee', type: 'SL', reason: 'Back pain, the doctor advised two days of rest' },
+  { who: 'interviewer', type: 'CL', reason: 'Parents visiting, and papers to sign at the bank' },
+  { who: 'employee', type: 'EL', reason: 'Short trip to the family home' },
+] as const;
+
+/** What the story leaves of each kind of leave for whoever uses the demo, in thousandths of a day. */
+export const OUT_RESERVE_MILLI = 2_000;
+
+/**
+ * Someone of the engineering team is out on the release day and the working day after it, so "who is
+ * out" has someone to show. A release never uses a balance up: leave is taken only while two days of
+ * that kind would be left after it; otherwise the next person and kind in OUT_PLANS is tried, and when
+ * none has the days, nobody is out and the story says so.
+ */
+async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, places: Places) {
+  if (!isWorkingDay(ctx.today, holidays)) return;
+  const from = ctx.today;
+  const to = workingOnOrAfter(addDays(from, 1), holidays);
+  const away = [...new Set(OUT_PLANS.map((p) => p.who))]
+    .map((key) => places.personOf.get(key))
+    .filter((id): id is string => Boolean(id));
+  if (away.length === 0) return;
+  const taken = await ctx.db
+    .select({
+      personId: leaveRequests.personId,
+      from: leaveRequests.fromDate,
+      to: leaveRequests.toDate,
+    })
+    .from(leaveRequests)
+    .where(
+      and(
+        inArray(leaveRequests.personId, away),
+        sql`${leaveRequests.status} in ('pending', 'approved')`,
+        lte(leaveRequests.fromDate, to),
+        gte(leaveRequests.toDate, from),
+      ),
+    );
+  if (taken.some((r) => r.from <= from && r.to >= from)) return;
+  const morning = ctx.clock.at(from, '08:30');
+  const applied = morning < ctx.clock.now ? morning : ctx.clock.now;
+  const decided = new Date(Math.min(applied.getTime() + 45 * 60_000, ctx.clock.now.getTime()));
+  ctx.clock.pin(applied);
+  for (const plan of OUT_PLANS) {
+    const personId = places.personOf.get(plan.who);
+    // Someone with leave of their own on the second day is not asked.
+    if (!personId || taken.some((r) => r.personId === personId)) continue;
+    const balance = (await ctx.as(plan.who, (s) => balancesFor(s, { personId, asOf: from }))).find(
+      (b) => b.code === plan.type,
+    );
+    if (!balance?.eligible) continue;
+    if (balance.availableMilli - balance.pendingMilli - 2_000 < OUT_RESERVE_MILLI) continue;
+    await part(tally, `leave of the ${plan.who} on ${from}`, () =>
+      takeLeave(ctx, tally, plan, balance.leaveTypeId, { from, to }, { applied, decided }),
+    );
+    return;
+  }
+  tally.note('nobody is out today: the team keeps its last two days of each kind of leave');
+}
+
+async function takeLeave(
+  ctx: StoryContext,
+  tally: Tally,
+  plan: (typeof OUT_PLANS)[number],
+  leaveTypeId: string,
+  days: { from: string; to: string },
+  at: { applied: Date; decided: Date },
+) {
+  const request = await ctx.as(plan.who, (s) =>
+    applyForLeave(
+      s,
+      {
+        leaveTypeId,
+        fromDate: days.from,
+        toDate: days.to,
+        startPortion: 'full',
+        endPortion: 'full',
+        reason: plan.reason,
+      },
+      { now: at.applied },
+    ),
+  );
+  ctx.clock.pin(at.decided);
+  await ctx.approveAll(REQUEST_ENTITY, request.id, ['manager', HR, HR_CHECKER], at.decided);
+  tally.add('leave requests added');
+  if (plan.type !== 'SL') return;
+  // The doctor's note, sent from the phone the same morning.
+  const store = realTimeStore();
+  const bytes = Buffer.from(
+    simplePdf('Demo document: medical certificate', [
+      'Advised rest for two days.',
+      'Invented for the SolarHR demo. It belongs to no real person.',
+    ]),
+  );
+  const upload = {
+    title: 'Medical certificate',
+    fileName: 'medical-certificate.pdf',
+    mediaType: 'application/pdf',
+    sizeBytes: bytes.length,
+  };
+  const ticket = await ctx.as(plan.who, (s) =>
+    requestLeaveUpload(s, request.id, upload, { store }),
+  );
+  const response = await fetch(ticket.url, {
+    method: 'PUT',
+    headers: ticket.headers,
+    body: new Uint8Array(bytes),
+  });
+  if (!response.ok) throw new Error(`the storage refused the upload (${response.status})`);
+  await ctx.as(plan.who, (s) => completeLeaveUpload(s, request.id, ticket.intentId, { store }));
+}
+
+/** An overtime line whose approval request is still waiting. */
+const overtimeWaits = sql`exists (select 1 from approval_requests r
+  where r.org_id = ${periodCloseOvertime.orgId} and r.entity_type = ${OVERTIME_ENTITY}
+    and r.entity_id = ${periodCloseOvertime.id} and r.status = 'pending')`;
+
+/**
+ * Overtime of the period holding `day` in each company, worked out by HR for the story's people
+ * (only HR may for everyone: a manager only for their own team), once a period, from the story's
+ * punches. Each period that ends is worked out before it is checked and closed; the open one, its
+ * days so far.
+ */
+async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: string, at: Date) {
+  for (const entity of line.entities) {
+    // Read through the product (it makes the period's row on first use, as a screen would).
+    const periods = await ctx.as(HR, (s) =>
+      periodsFor(s, { legalEntityId: entity.id, from: day, to: day }),
+    );
+    const period = periods.find((p) => p.status === 'open');
+    if (!period) continue;
+    const [worked] = await ctx.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(eq(periodCloseOvertime.periodId, period.id))
+      .limit(1);
+    if (worked) continue;
+    const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+    ctx.clock.pin(at);
+    const summary = await ctx.as(HR, (s) =>
+      computePeriodOvertime(s, { periodId: period.id, personIds: [...storyIds] }, { now: at }),
+    );
+    tally.add('overtime worked out', summary.created);
+    // HR sent it, so the reporting manager (or, without one in the demo, a second HR person) decides
+    // it: the engine leaves the submitter out. An unapproved line would hold the period's close.
+    const rows = await ctx.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(and(eq(periodCloseOvertime.periodId, period.id), overtimeWaits));
+    for (const row of rows) {
+      await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
+      tally.add('overtime approved');
+    }
+  }
+}
+
+/** Who misses a day without notice this month: one of the cast by turn, on the 3rd working day. */
+const ABSENT_BY_TURN = [
+  'Manoj Demo-Yadav',
+  'Suresh Demo-Reddy',
+  'Kavya Demo-Patel',
+  'Jignesh Demo-Parmar',
+  'Imran Demo-Qureshi',
+  'Deepak Demo-Rathod',
+];
+
+function monthsAbsence(
+  month: string,
+  holidays: Set<string>,
+  team: Employed[],
+  yesterday: string,
+): { personId: string; date: string } | null {
+  const name = ABSENT_BY_TURN[Number(month.slice(5, 7)) % ABSENT_BY_TURN.length]!;
+  const person = team.find((t) => t.fullName === name);
+  let date = workingOnOrAfter(`${month}-01`, holidays);
+  for (let n = 0; n < 2; n += 1) date = workingOnOrAfter(addDays(date, 1), holidays);
+  if (!person || date > yesterday) return null;
+  return { personId: person.personId, date };
+}
+
+/** HR records the unexplained absence as loss of pay (left alone when the day was not absent). */
+async function absenceToLossOfPay(
+  ctx: StoryContext,
+  tally: Tally,
+  missed: { personId: string; date: string },
+) {
+  const [entry] = await ctx.db
+    .select({ id: leaveLossOfPay.id })
+    .from(leaveLossOfPay)
+    .where(
+      and(eq(leaveLossOfPay.personId, missed.personId), eq(leaveLossOfPay.workDate, missed.date)),
+    );
+  if (entry) return;
+  ctx.clock.pin(ctx.clock.now);
+  try {
+    await ctx.as(HR, (s) =>
+      convertAbsenceToLossOfPay(
+        s,
+        { ...missed, reason: 'Absent without notice; no leave applied for.' },
+        { now: ctx.clock.now },
+      ),
+    );
+    tally.add('loss of pay recorded');
+  } catch (error) {
+    // A day recorded on an earlier release (not absent then) stays as it is.
+    if ((error as { code?: string }).code !== 'errors.leave.notAbsent') throw error;
   }
 }
 
@@ -563,7 +826,9 @@ async function punchDays(
       const h = hashOf(key);
       const late = h % 17 === 0;
       const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 25);
-      const outAt = what === 'sunday' ? 930 : 1080 + (h % 45);
+      // Now and then a long day (a deadline or a site visit running late): the overtime screens show it.
+      const long = h % 9 === 0;
+      const outAt = what === 'sunday' ? 930 : long ? 1230 + (h % 30) : 1080 + (h % 45);
       const kind =
         what === 'sunday'
           ? 'office'
@@ -739,7 +1004,7 @@ async function settleWaiting(
   at: Date,
   places: Places,
 ): Promise<number> {
-  const leaveReasons = new Set(LEAVE_PLAN.map((p) => p.reason));
+  const leaveReasons = new Set([...LEAVE_PLAN, ...OUT_PLANS].map((p) => p.reason));
   const correctionReasons = new Set(CORRECTIONS.map((c) => c.reason));
   const ours = new Set(places.personOf.values());
   const sameer = places.personOf.get('employee');
@@ -805,6 +1070,24 @@ async function settleWaiting(
       tally.add('waiting items decided');
     }
   }
+  // The overtime the story left waiting (its own people's, sent by HR): its approvers decide it.
+  const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+  const overtime = await ctx.db
+    .select({ id: periodCloseOvertime.id, personId: periodCloseOvertime.personId })
+    .from(periodCloseOvertime)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseOvertime.periodId))
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, ctx.orgId),
+        lte(periodClosePeriods.fromDate, to),
+        gte(periodClosePeriods.toDate, from),
+        overtimeWaits,
+      ),
+    );
+  for (const row of overtime.filter((o) => storyIds.has(o.personId))) {
+    await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
+    tally.add('waiting items decided');
+  }
   return others;
 }
 
@@ -814,9 +1097,10 @@ async function closePeriod(
   entity: { id: string; code: string },
   month: string,
   line: Timeline,
+  on: string,
 ): Promise<void> {
-  const { from, to } = line.period(month);
-  const at = ctx.clock.at(addDays(to, 3), '11:00');
+  const { from } = line.period(month);
+  const at = notAfterNow(ctx, ctx.clock.at(on, '11:00'));
   ctx.clock.pin(at);
   const [period] = await ctx.as(HR, (s) =>
     periodsFor(s, { legalEntityId: entity.id, from, to: from }),
@@ -948,6 +1232,7 @@ export const timeChapter: Chapter = {
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
     let closingWaits = false;
+    let accruedOnce = false;
     for (const month of line.months) {
       const index = monthIndex(line, month);
       const isCurrent = month === line.current;
@@ -959,7 +1244,12 @@ export const timeChapter: Chapter = {
       const accrueFirst = async () => {
         if (accrued) return;
         accrued = true;
-        await accrue(ctx, line, isCurrent ? ctx.clock.yesterday : to);
+        // The first time from the beginning; later months of the same run from their own start.
+        const since = accruedOnce ? addDays(from, -31) : undefined;
+        await tally.timed('accrual', () =>
+          accrue(ctx, line, isCurrent ? ctx.clock.yesterday : to, since),
+        );
+        accruedOnce = true;
       };
       const leavePlans = LEAVE_PLAN.filter((p) =>
         isCurrent ? p.month === 'current' && index === HISTORY_INDEX : p.month === index,
@@ -975,6 +1265,9 @@ export const timeChapter: Chapter = {
       const team = everyone.filter((t) => storyIds.has(t.personId));
       const strangers = everyone.length - team.length;
       const special: Special = { days: new Map() };
+      // This month's unexplained absence (one a month), turned into loss of pay by HR below.
+      const missed = isCurrent ? monthsAbsence(month, holidays, team, ctx.clock.yesterday) : null;
+      if (missed) special.days.set(`${missed.personId}:${missed.date}`, 'absent');
       for (const absence of ABSENCES.filter((a) => a.month === index)) {
         const person = team.find((t) => t.fullName === absence.name);
         if (person)
@@ -1001,19 +1294,28 @@ export const timeChapter: Chapter = {
         if (sameer && sunday) special.days.set(`${sameer}:${sunday}`, 'sunday');
       }
       ctx.clock.pin(ctx.clock.now);
-      await punchDays(ctx, tally, team, days, holidays, taken, special);
+      await tally.timed('punches', () =>
+        punchDays(ctx, tally, team, days, holidays, taken, special),
+      );
       const computedAt =
         isCurrent || to >= ctx.today ? ctx.clock.now : ctx.clock.at(addDays(to, 1), '06:00');
       ctx.clock.pin(computedAt);
-      await ctx.asSystem((s) =>
-        recomputeDays(s, {
-          personIds: team.map((t) => t.personId),
-          from,
-          to: lastDay,
-          now: computedAt,
-        }),
+      await tally.timed('days worked out', () =>
+        ctx.asSystem((s) =>
+          recomputeDays(s, {
+            personIds: team.map((t) => t.personId),
+            from,
+            to: lastDay,
+            now: computedAt,
+          }),
+        ),
       );
       await corrections(ctx, tally, correctionPlans, month, holidays, places);
+      if (missed) {
+        await part(tally, `the loss of pay of ${month}`, () =>
+          absenceToLossOfPay(ctx, tally, missed),
+        );
+      }
       // The Sunday worked: the manager approves the claim; the leave job credits the comp-off.
       if (index === 1) {
         const claimAt = ctx.clock.at(addDays(`${month}-07`, 1), '12:00');
@@ -1039,8 +1341,16 @@ export const timeChapter: Chapter = {
           }
         }
       }
-      if (!isCurrent && to < ctx.today && !closingWaits) {
-        const at = ctx.clock.at(addDays(to, 2), '10:00');
+      const plan = periodPlan(month, line.startDay, ctx.today, (d) => isWorkingDay(d, holidays));
+      if (plan.overtimeOn && !closingWaits) {
+        const at = notAfterNow(ctx, ctx.clock.at(plan.overtimeOn, '10:00'));
+        // The period's overtime, worked out by HR once it has ended, before it is checked.
+        await tally.timed('overtime', () =>
+          part(tally, `the overtime of ${month}`, () => overtimeOf(ctx, tally, line, to, at)),
+        );
+        // Checked and closed from the third day after its end (a release on the 26th or 27th leaves
+        // the period that just ended open, as HR would).
+        if (!plan.closeOn) continue;
         const open = await settleWaiting(ctx, tally, from, to, at, places);
         if (open > 0 || strangers > 0) {
           // What a visitor left (their requests, people the story does not record) is never pushed
@@ -1054,19 +1364,34 @@ export const timeChapter: Chapter = {
         if (index === 2 || to >= addDays(ctx.today, -40)) {
           // Recompute once more after the decisions so the days the period closes are final.
           ctx.clock.pin(at);
-          await ctx.asSystem((s) =>
-            recomputeDays(s, { personIds: team.map((t) => t.personId), from, to, now: at }),
+          await tally.timed('days worked out', () =>
+            ctx.asSystem((s) =>
+              recomputeDays(s, { personIds: team.map((t) => t.personId), from, to, now: at }),
+            ),
           );
         }
         for (const entity of line.entities) {
-          await closePeriod(ctx, tally, entity, month, line);
+          await tally.timed('closing', () =>
+            closePeriod(ctx, tally, entity, month, line, plan.closeOn!),
+          );
         }
       }
     }
+    await outToday(ctx, tally, holidays, places);
+    await tally.timed('overtime', () =>
+      part(tally, 'the overtime of the open period', () =>
+        overtimeOf(ctx, tally, line, ctx.clock.yesterday, ctx.clock.now),
+      ),
+    );
     ctx.clock.pin(ctx.clock.now);
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },
 };
+
+/** An instant of the story, never later than its now (a release on the day itself acts at once). */
+function notAfterNow(ctx: StoryContext, at: Date): Date {
+  return at < ctx.clock.now ? at : ctx.clock.now;
+}
 
 /** The note of the story's own close requests: how a later run tells them from a visitor's. */
 const CLOSE_NOTE = 'Checked by HR: every team confirmed, nothing left open.';
