@@ -20,6 +20,7 @@ export function ScopeBar({
     <div className="flex flex-wrap items-end gap-3" role="group" aria-label={t('label')}>
       <Field label={t('asOf')} className="w-44">
         <DatePicker
+          clearable={false}
           value={scope.asOf}
           onValueChange={(d) => d && onChange({ ...scope, asOf: d })}
           placeholder={t('asOf')}

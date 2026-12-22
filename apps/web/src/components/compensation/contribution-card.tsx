@@ -22,6 +22,7 @@ import { Pencil } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { rupees, useCompError, useDefaultDate, type ContributionOverview } from './hooks';
 
@@ -35,12 +36,18 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
   const q = trpc.compensation.contributions.overview.useQuery({ employmentId }, { retry: false });
   const utils = trpc.useUtils();
   const [editing, setEditing] = useState(false);
-  if (q.isError) return null;
+  if (q.isLoadingError) return null;
   if (!q.data) return <Skeleton className="h-40 w-full" />;
   const c = q.data.current;
   const refresh = () => void utils.compensation.contributions.invalidate();
   return (
     <Card data-testid="contribution-card">
+      {/* A refresh that failed leaves the settings on screen with the error above them. */}
+      {q.isError && (
+        <div className="mb-4">
+          <LoadError query={q} />
+        </div>
+      )}
       <CardHeader
         title={t('title')}
         subtitle={t('subtitle')}

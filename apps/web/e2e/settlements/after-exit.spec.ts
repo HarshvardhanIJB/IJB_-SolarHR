@@ -141,7 +141,10 @@ test('payroll opens the supplementary run from that link, adds Dev as a former e
   await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Pay month')).toHaveValue('2027-01');
+  await expect(dialog.getByLabel('Pay month').locator('[data-month-value]')).toHaveAttribute(
+    'data-month-value',
+    '2027-01',
+  );
   await dialog.getByLabel('Name of the run').fill('Bonus after leaving');
   await page.getByTestId('open-run-confirm').click();
   await page.waitForURL(/\/staff\/payroll\/runs\/[0-9a-f-]{36}\?tab=people&add=/);

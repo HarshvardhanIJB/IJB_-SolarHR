@@ -10,6 +10,7 @@ import {
   boughtOn,
   dayFirst,
 } from './env';
+import { refreshInBackground } from '../shared/refresh';
 import { readEnv } from './support';
 import { check, sessionOf, THEMES } from './screens.shared';
 
@@ -267,3 +268,22 @@ for (const theme of THEMES) {
     });
   });
 }
+
+test('a refresh that fails keeps the register on screen, with the error and a retry above it', async ({
+  page,
+}) => {
+  await page.goto('/staff/assets');
+  await page.getByRole('searchbox', { name: 'Search tag, serial, name or holder' }).fill(AST_TAG);
+  await expect(registerRows(page)).toHaveCount(6);
+  const request = '**/api/trpc/*assets.register.list*';
+  await page.route(request, (route) => route.abort());
+  await refreshInBackground(page);
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await expect(registerRows(page)).toHaveCount(6);
+  await expect(page.getByText('No equipment matches')).toHaveCount(0);
+  await page.unroute(request);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(registerRows(page)).toHaveCount(6);
+});

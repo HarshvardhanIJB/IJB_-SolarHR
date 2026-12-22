@@ -8,6 +8,7 @@ import { trpc } from '../../trpc/client';
 import { useErrorText, useMonthLabel, useOutputsAccess } from './hooks';
 import { RunOutputsNav, WhenOutputsReady } from './run-outputs-nav';
 import { useRunTitle } from '../payroll-run/hooks';
+import { LoadError } from '../load-error';
 
 /** The payslips of a run, by person: made, waiting or failed; open one; make one again when the layout changed. */
 export function RunPayslipsPage({ runId }: { runId: string }) {
@@ -52,11 +53,20 @@ function SlipList({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   if (list.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (list.isError) return <Banner tone="negative" title={errorText(list.error)} />;
+  if (list.isLoadingError) return <LoadError query={list} title={errorText(list.error)} />;
   const rows = list.data ?? [];
-  if (rows.length === 0) return <EmptyState illustration="documents" title={t('empty')} />;
+  // A refresh that failed leaves the payslips on screen with the error above them.
+  const failed = list.isError ? <LoadError query={list} title={errorText(list.error)} /> : null;
+  if (rows.length === 0)
+    return (
+      <div className="flex flex-col gap-4">
+        {failed}
+        <EmptyState illustration="documents" title={t('empty')} />
+      </div>
+    );
   return (
     <div className="flex flex-col gap-4">
+      {failed}
       <Banner tone="info" title={t('heldNote')} />
       <ul
         className="divide-y divide-border overflow-hidden rounded-card border border-border bg-surface shadow-card"

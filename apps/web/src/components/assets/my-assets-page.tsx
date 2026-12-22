@@ -32,6 +32,7 @@ import {
   useNs,
   useReturnFocus,
 } from '../records/shared';
+import { LoadError } from '../load-error';
 
 /** What the signed-in person holds, what they still have to sign for, and reporting a problem. */
 export function MyAssetsPage() {
@@ -58,10 +59,10 @@ export function MyAssetsPage() {
     void utils.home.invalidate();
   };
 
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page width="reading">
-        <Banner tone="negative" title={errorText(query.error)} />
+        <LoadError query={query} title={errorText(query.error)} />
       </Page>
     );
   if (!query.data) return <PageSkeleton kind="record" label={t('title')} />;
@@ -72,6 +73,12 @@ export function MyAssetsPage() {
   return (
     <Page width="reading">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {/* A refresh that failed leaves the list on screen with the error above it. */}
+      {query.isError && (
+        <div className="mb-6">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       {!data.linked && <Banner tone="info" title={t('noPerson')} className="mb-6" />}
       <div className="flex flex-col gap-6">
         {toSign.map((handover) => (

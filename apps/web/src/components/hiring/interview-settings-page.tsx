@@ -128,6 +128,8 @@ function RoundsSection() {
           />
         </Field>
       </div>
+      {/* A refresh that failed keeps the rounds on screen, with the error above them. */}
+      {rounds.isError && !rounds.isLoadingError && <LoadError query={rounds} />}
       {rounds.isLoadingError ? (
         <LoadError query={rounds} />
       ) : rounds.isLoading ? (
@@ -325,9 +327,10 @@ function ScorecardsSection() {
           </Button>
         }
       />
+      {q.isError && <LoadError query={q} />}
       {q.isLoading ? (
         <Skeleton className="h-24" />
-      ) : (
+      ) : q.isLoadingError ? null : (
         <ul className="flex flex-col divide-y divide-border">
           {(q.data?.templates ?? []).map((x) => (
             <li
@@ -695,6 +698,7 @@ function ScreeningSection() {
         <Skeleton className="h-24" />
       ) : (
         <div className="flex flex-col gap-4">
+          {questions.isError && <LoadError query={questions} />}
           {draft.length === 0 && <p className="text-callout text-text-2">{t('none')}</p>}
           {draft.map((q, i) => (
             <div
@@ -880,6 +884,7 @@ function ReferencesSection() {
   return (
     <Card data-testid="reference-settings">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {settings.isError && !settings.isLoadingError && <LoadError query={settings} />}
       {settings.isLoadingError ? (
         <LoadError query={settings} />
       ) : !settings.data ? (

@@ -185,7 +185,7 @@ describe('dates and money text', () => {
   it('never takes a date from an instant', () => {
     expect(addDaysIso('2026-09-30', 1)).toBe('2026-10-01');
     expect(addMonths('2026-12-01', 1)).toBe('2027-01-01');
-    expect(dayLabel('2026-09-05')).toBe('5 Sep 2026');
+    expect(dayLabel('2026-09-05')).toBe('5 Sept 2026');
     expect(monthLabel('2026-09-01')).toBe('September 2026');
     expect(monthBounds('2028-02-10')).toEqual({ from: '2028-02-01', to: '2028-02-29' });
   });

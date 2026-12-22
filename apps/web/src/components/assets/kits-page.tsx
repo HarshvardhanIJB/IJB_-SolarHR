@@ -90,6 +90,8 @@ export function KitsPage() {
         }
       />
       <AssetsNav />
+      {/* A refresh that failed leaves the kits on screen with the error above them. */}
+      {kits.isError && !kits.isLoadingError && <LoadError query={kits} />}
       {kits.isLoading ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : kits.isLoadingError ? (
@@ -171,6 +173,7 @@ export function KitsPage() {
             )
           }
         />
+        {types.isError && <LoadError query={types} />}
         <ul>
           {(types.data ?? []).map((x) => (
             <Row key={x.id}>

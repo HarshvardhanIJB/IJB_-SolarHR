@@ -62,7 +62,7 @@ export function CelebrationsPage() {
   const query = trpc.records.celebrations.list.useQuery(undefined, { retry: false });
   const preference = trpc.records.celebrations.preference.useQuery(undefined, { retry: false });
   const set = trpc.records.celebrations.setPreference.useMutation();
-  if (query.isError)
+  if (query.isLoadingError)
     return (
       <Page>
         <LoadError query={query} title={errorText(query.error)} />
@@ -75,6 +75,12 @@ export function CelebrationsPage() {
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {/* A refresh that failed leaves the lists on screen with the error above them. */}
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} title={errorText(query.error)} />
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <People
           title={t('birthdays')}

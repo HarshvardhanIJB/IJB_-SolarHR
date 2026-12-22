@@ -6,11 +6,13 @@ import {
   Button,
   Card,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
   Field,
   Input,
+  MonthPicker,
   Page,
   PageHeader,
   Select,
@@ -33,6 +35,8 @@ import {
   useRunTitle,
   type RunListItem,
 } from './hooks';
+import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { PayrollSectionNav } from './section-nav';
 
 /** The pay runs: each month's pay for each pay group, newest first, with where each one stands. */
@@ -85,7 +89,7 @@ export function RunsPage() {
       />
       <PayrollSectionNav />
       {runs.isLoading && <Skeleton className="h-64" rounded="card" />}
-      {runs.isError && <Banner tone="negative" title={errorText(runs.error)} />}
+      {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && (
         <>
           {runs.data.length === 0 ? (
@@ -194,6 +198,7 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
   const [groupId, setGroupId] = useState(preset?.groupId ?? '');
   const [kind, setKind] = useState<(typeof KINDS)[number]>(preset?.kind ?? 'regular');
   const today = clock.data?.today ?? '';
+  const orgToday = useOrgToday();
   const [month, setMonth] = useState(preset?.month ?? '');
   const [payDate, setPayDate] = useState('');
   const [label, setLabel] = useState('');
@@ -278,7 +283,12 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
           </Field>
           {kind !== 'off_cycle' && (
             <Field label={t('month')} hint={t('monthHint')}>
-              <Input type="month" value={monthValue} onChange={(e) => setMonth(e.target.value)} />
+              <MonthPicker
+                clearable={false}
+                value={monthValue || null}
+                onValueChange={(m) => setMonth(m ?? '')}
+                today={today || orgToday}
+              />
             </Field>
           )}
           {kind !== 'regular' && (
@@ -287,10 +297,11 @@ function NewRunDialog({ onClose, preset }: { onClose: () => void; preset: Preset
                 <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} />
               </Field>
               <Field label={t('payDate')}>
-                <Input
-                  type="date"
-                  value={payDateValue}
-                  onChange={(e) => setPayDate(e.target.value)}
+                <DatePicker
+                  clearable={false}
+                  value={payDateValue || null}
+                  onValueChange={(d) => setPayDate(d ?? '')}
+                  today={today || orgToday}
                 />
               </Field>
             </>
@@ -331,6 +342,7 @@ function PeoplePicker({
     <fieldset className="flex flex-col gap-2">
       <legend className="text-callout font-medium">{t('people')}</legend>
       <p className="text-callout text-text-2">{t('peopleHint')}</p>
+      {members.isError && <LoadError query={members} />}
       <ul className="max-h-48 overflow-y-auto rounded-control border border-border p-2">
         {list.map((m) => (
           <li key={m.personId}>

@@ -18,7 +18,8 @@ import { ArrowRight } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { todayISO, useErrorText } from '../org/hooks';
+import { useOrgToday } from '../org-today';
+import { useErrorText } from '../org/hooks';
 import { useEscapeClose } from './use-escape';
 
 export interface ReparentSheetProps {
@@ -46,6 +47,7 @@ export function ReparentSheet({
   defaultDate,
   onClose,
 }: ReparentSheetProps) {
+  const today = useOrgToday();
   const t = useTranslations('org.chart.reparent');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -59,11 +61,11 @@ export function ReparentSheet({
   useEffect(() => {
     if (seatId) {
       setTargetId(initialTargetId);
-      setEffectiveFrom(defaultDate > todayISO() ? defaultDate : todayISO());
+      setEffectiveFrom(defaultDate > today ? defaultDate : today);
       setReason('');
       setError(null);
     }
-  }, [seatId, initialTargetId, defaultDate]);
+  }, [seatId, initialTargetId, defaultDate, today]);
 
   useEscapeClose(seatId !== null, onClose);
 

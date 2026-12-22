@@ -25,6 +25,8 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { failedToLoad } from '../../lib/load-error-kind';
+import { LoadError } from '../load-error';
 import { OnboardingEntry } from '../onboarding/candidate-entry';
 import { BreakdownTable } from './breakdown-table';
 import { loose, useOffersError } from './hooks';
@@ -92,7 +94,9 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       </div>
     );
   }
-  if (query.isError || !query.data) {
+  // A failed first load is neither "not found" nor "no access": say so, with a retry.
+  if (failedToLoad(query)) return <LoadError query={query} />;
+  if (query.isLoadingError || !query.data) {
     return (
       <Card>
         <p className="text-body" role="alert" data-testid="offer-not-found">
@@ -126,6 +130,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       data-testid="candidate-offer"
       data-state={o.state}
     >
+      {/* A refresh that failed leaves the offer on screen with the error above it. */}
+      {query.isError && <LoadError query={query} />}
       <Link
         href="/candidate/applications"
         className="-ml-1 inline-flex items-center gap-0.5 self-start rounded-control px-1 text-callout text-accent hover:underline"

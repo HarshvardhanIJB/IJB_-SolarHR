@@ -24,6 +24,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDay, useErrorText, useExpenseAccess } from './hooks';
 import type { DimensionRow } from './hooks';
 
@@ -43,6 +44,7 @@ const CREDIT_KEYS = [
 export function SettingsPage() {
   const t = useTranslations('expenses.settings');
   const access = useExpenseAccess();
+  const errorText = useErrorText();
   const overview = trpc.expenses.settings.overview.useQuery(undefined, { retry: false });
   const today = overview.data?.today ?? '';
   return (
@@ -52,6 +54,11 @@ export function SettingsPage() {
         subtitle={t('subtitle')}
         back={{ href: '/staff/expenses', label: t('back') }}
       />
+      {overview.isError && (
+        <div className="mb-6">
+          <LoadError query={overview} title={errorText(overview.error)} />
+        </div>
+      )}
       <Tabs
         aria-label={t('title')}
         defaultValue="lists"
@@ -158,6 +165,7 @@ function DimensionTable({
         </div>
       )}
       {list.isLoading && <Skeleton className="h-32" rounded="card" />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
@@ -351,6 +359,7 @@ function LedgerTable({ today, canManage }: { today: string; canManage: boolean }
         </div>
       )}
       {list.isLoading && <Skeleton className="h-32" rounded="card" />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && (
         <Card padding="none" className="min-w-0">
           <div

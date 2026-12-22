@@ -61,7 +61,12 @@ export function FormulaTestPanel({
       <p className="text-callout text-text-2">{t('body')}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t('date')}>
-          <DatePicker value={date} onValueChange={setDate} placeholder={t('date')} />
+          <DatePicker
+            clearable={false}
+            value={date}
+            onValueChange={setDate}
+            placeholder={t('date')}
+          />
         </Field>
         {variables.map((v) => (
           <Field key={v.name} label={`${v.name} (${t(`type.${v.type}`)})`}>

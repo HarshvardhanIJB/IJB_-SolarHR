@@ -63,6 +63,8 @@ export function MyChangesPage() {
           )
         }
       />
+      {/* A refresh that failed leaves the requests on screen with the error above them. */}
+      {query.isError && !query.isLoadingError && <LoadError query={query} />}
       {query.isLoadingError ? (
         <LoadError query={query} />
       ) : (query.data ?? []).length === 0 ? (

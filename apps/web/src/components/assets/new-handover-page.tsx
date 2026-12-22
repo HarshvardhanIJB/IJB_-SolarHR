@@ -28,6 +28,7 @@ import {
   useFail,
   useNs,
 } from '../records/shared';
+import { LoadError } from '../load-error';
 
 interface Line {
   key: number;
@@ -178,24 +179,27 @@ export function NewHandoverPage({ personId: initial }: { personId?: string }) {
             }
           />
           {!personId ? (
-            <PersonPicker
-              label={t('searchPerson')}
-              empty={t('noPeople')}
-              people={people.data}
-              query={search}
-              onQuery={setSearch}
-              onPick={(id) => {
-                setKitId(null);
-                setPersonId(id);
-              }}
-            />
+            <>
+              {people.isError && <LoadError query={people} title={errorText(people.error)} />}
+              <PersonPicker
+                label={t('searchPerson')}
+                empty={t('noPeople')}
+                people={people.data}
+                query={search}
+                onQuery={setSearch}
+                onPick={(id) => {
+                  setKitId(null);
+                  setPersonId(id);
+                }}
+              />
+            </>
           ) : prepared.data ? (
             <p className="text-body" data-testid="handover-person">
               {prepared.data.person.name}
               <span className="block text-callout text-text-2">{prepared.data.person.title}</span>
             </p>
-          ) : prepared.error ? (
-            <Banner tone="negative" title={errorText(prepared.error)} />
+          ) : prepared.isLoadingError ? (
+            <LoadError query={prepared} title={errorText(prepared.error)} />
           ) : (
             <Skeleton className="h-12 w-full" />
           )}

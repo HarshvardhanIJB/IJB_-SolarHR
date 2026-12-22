@@ -18,6 +18,7 @@ import { Camera, LogIn, LogOut, ShieldCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { formatClock, useClock, useErrorText, type PunchStatus } from './hooks';
 import { currentPosition, imageToJpegBase64 } from './selfie';
 
@@ -45,10 +46,11 @@ export function PunchCard() {
   const attempt = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  if (status.isError) {
+  // Replaces the card only when the first load failed; a refresh that fails keeps the card on screen.
+  if (status.isLoadingError) {
     return (
       <Card padding="lg">
-        <Banner tone="warning" title={errorText(status.error)} />
+        <LoadError query={status} title={errorText(status.error)} />
       </Card>
     );
   }
@@ -156,6 +158,7 @@ export function PunchCard() {
         />
       )}
 
+      {status.isError && <LoadError query={status} title={errorText(status.error)} />}
       {failure && <Banner tone="negative" title={failure} />}
 
       <Button

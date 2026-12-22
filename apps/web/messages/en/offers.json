@@ -279,7 +279,8 @@
       "noAddress": "There is no address to send it to.",
       "missingField": "The message template needs a value this candidate does not have.",
       "tooLong": "The text message is too long.",
-      "sensitiveContent": "The message looked as if it held an identity or bank number."
+      "sensitiveContent": "The message looked as if it held an identity or bank number.",
+      "unknown": "The message service refused it."
     },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -352,6 +353,7 @@
     "letter_requeued": "Letter queued again",
     "letter_viewed": "Letter viewed",
     "sent": "Sent to the candidate",
+    "message_refused": "A message to the candidate could not be sent",
     "link_copied": "Link copied",
     "viewed": "Opened by the candidate",
     "accepted": "Accepted and signed",

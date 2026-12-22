@@ -2,14 +2,13 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Calendar,
   Card,
+  DatePicker,
   EmptyState,
   Field,
   IconButton,
-  Input,
   Page,
   PageHeader,
   Skeleton,
@@ -103,10 +102,11 @@ export function TeamPage() {
               {t('whoIsOut')}
             </h2>
             <Field label={t('pickDay')}>
-              <Input
-                type="date"
+              <DatePicker
+                clearable={false}
                 value={date}
-                onChange={(e) => e.target.value && setPicked(e.target.value)}
+                onValueChange={(d) => d && setPicked(d)}
+                today={today}
               />
             </Field>
             {out.isError && <LoadError query={out} title={errorText(out.error)} />}
@@ -166,7 +166,7 @@ export function TeamPage() {
                 onClick={() => setPicked(addMonths(date, 1))}
               />
             </div>
-            {calendar.isError && <Banner tone="negative" title={errorText(calendar.error)} />}
+            {calendar.isError && <LoadError query={calendar} title={errorText(calendar.error)} />}
             <Calendar
               view="month"
               date={date}

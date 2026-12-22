@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { useRunTitle } from '../payroll-run/hooks';
+import { LoadError } from '../load-error';
 import { saveLink, useErrorText, useMoney, useOutputsAccess } from './hooks';
 import { RunOutputsNav, WhenOutputsReady } from './run-outputs-nav';
 
@@ -40,11 +41,13 @@ function Journal({ runId }: { runId: string }) {
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   if (view.isLoading) return <Skeleton className="h-64" rounded="card" />;
-  if (view.isError) return <Banner tone="negative" title={errorText(view.error)} />;
+  if (view.isLoadingError) return <LoadError query={view} title={errorText(view.error)} />;
   const j = view.data!;
   const blocked = j.unmapped.length > 0;
   return (
     <div className="flex flex-col gap-6">
+      {/* A refresh that failed leaves the journal on screen with the error above it. */}
+      {view.isError && <LoadError query={view} title={errorText(view.error)} />}
       {blocked && (
         <Banner
           tone="warning"

@@ -2,9 +2,9 @@
 
 import {
   Badge,
-  Banner,
   Button,
   Card,
+  DatePicker,
   Dialog,
   DialogContent,
   EmptyState,
@@ -20,6 +20,8 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { useOrgToday } from '../org-today';
 import { useDayLabel, useErrorText, useRunAccess, type GroupView } from './hooks';
 import { PayrollSectionNav } from './section-nav';
 
@@ -52,7 +54,7 @@ export function GroupsPage() {
       />
       <PayrollSectionNav />
       {groups.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {groups.isError && <Banner tone="negative" title={errorText(groups.error)} />}
+      {groups.isError && <LoadError query={groups} title={errorText(groups.error)} />}
       {groups.data && groups.data.length === 0 && (
         <EmptyState illustration="people" title={t('empty')} />
       )}
@@ -175,6 +177,7 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
   const t = useTranslations('payrollRun.groups');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
+  const orgToday = useOrgToday();
   const clock = trpc.payrollRun.clock.useQuery(undefined, { retry: false });
   const entities = trpc.payrollRun.groups.entities.useQuery(undefined, {
     retry: false,
@@ -277,7 +280,11 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
             </>
           )}
           <Field label={t('form.effectiveFrom')}>
-            <Input type="date" value={effectiveFrom} onChange={(e) => setFrom(e.target.value)} />
+            <DatePicker
+              value={effectiveFrom || null}
+              onValueChange={(d) => setFrom(d ?? '')}
+              today={clock.data?.today ?? orgToday}
+            />
           </Field>
           <Field label={t('form.payDateKind')}>
             <Select

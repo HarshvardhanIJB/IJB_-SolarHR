@@ -29,6 +29,7 @@ import { celebrations } from '@solarhr/module-people';
 import { myLatestPayslip } from '@solarhr/module-payroll-outputs';
 import { myFilingsDue } from '@solarhr/module-statutory';
 import { listRuns, refuseActor } from '@solarhr/module-payroll-run';
+import { closedByHr } from './closed-by-hr';
 import { dateIn, firstWord, orgDay, ownPersonOrNull, settle } from './context';
 import {
   acknowledgementRows,
@@ -78,6 +79,8 @@ export interface MyRequest {
   submittedOn: string;
   /** The step a pending request waits on, in the workflow's own words. */
   stepName: string | null;
+  /** Staff closed it by hand: it reads "Closed by HR", not "Taken back". */
+  closedByHr: boolean;
 }
 
 export interface HomeData {
@@ -400,6 +403,7 @@ async function requestsPart(s: ScopedSession, timeZone: string): Promise<MyReque
         )
     : [];
   const stepOf = new Map(steps.map((x) => [x.requestId, x.name]));
+  const closed = await closedByHr(s, rows);
   return rows.map((r) => ({
     id: r.id,
     entityType: r.entityType,
@@ -408,6 +412,7 @@ async function requestsPart(s: ScopedSession, timeZone: string): Promise<MyReque
     submittedAt: r.submittedAt.toISOString(),
     submittedOn: dateIn(timeZone, r.submittedAt),
     stepName: stepOf.get(r.id) ?? null,
+    closedByHr: closed.has(r.id),
   }));
 }
 

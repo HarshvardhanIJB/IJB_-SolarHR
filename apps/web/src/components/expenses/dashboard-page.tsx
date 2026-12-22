@@ -21,6 +21,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 
 type Preset = 'month' | 'quarter' | 'year';
@@ -109,7 +110,8 @@ export function DashboardPage() {
         }
       />
       {!access.spend && access.ready && <Banner tone="info" title={t('noRight')} />}
-      {report.isError && <Banner tone="negative" title={errorText(report.error)} />}
+      {todayQuery.isError && <LoadError query={todayQuery} title={errorText(todayQuery.error)} />}
+      {report.isError && <LoadError query={report} title={errorText(report.error)} />}
       {access.spend && (
         <div className="mb-6 flex flex-wrap items-center gap-3">
           <SegmentedControl

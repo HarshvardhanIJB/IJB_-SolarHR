@@ -286,6 +286,7 @@ export function IdentitySection({ onDone }: { onDone?: () => void }) {
             label={t('expiry')}
             type="date"
             min={flow.today}
+            today={flow.today}
             value={v.passportExpiry}
             onChange={(x) => form.patch({ passportExpiry: x })}
             optional
@@ -326,6 +327,7 @@ export function IdentitySection({ onDone }: { onDone?: () => void }) {
             label={t('expiry')}
             type="date"
             min={flow.today}
+            today={flow.today}
             value={v.licenceExpiry}
             onChange={(x) => form.patch({ licenceExpiry: x })}
             optional

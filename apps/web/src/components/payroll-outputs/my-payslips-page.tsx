@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { MyStatements } from '../settlements/my-statements';
+import { LoadError } from '../load-error';
 import { saveLink, useDayLabel, useErrorText, useMonthLabel, useOutputsAccess } from './hooks';
 
 /** The signed-in person's own payslips, newest month first: open one, or download it. Never anyone else's. */
@@ -36,7 +37,7 @@ export function MyPayslipsPage() {
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <MyStatements />
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
-      {list.isError && <Banner tone="negative" title={errorText(list.error)} />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {access.ready && !access.own && <Banner tone="info" title={t('noRight')} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />

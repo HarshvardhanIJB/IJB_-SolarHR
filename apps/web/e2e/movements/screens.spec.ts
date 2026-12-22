@@ -130,3 +130,17 @@ for (const theme of THEMES) {
     });
   });
 }
+
+test('my moves says so when the list cannot be loaded, with a retry, instead of loading for ever', async ({
+  page,
+}) => {
+  const request = '**/api/trpc/*movements.mine*';
+  await page.route(request, (route) => route.abort());
+  await page.goto('/staff/me/moves');
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByText('This could not be loaded')).toBeVisible();
+  await page.unroute(request);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+});

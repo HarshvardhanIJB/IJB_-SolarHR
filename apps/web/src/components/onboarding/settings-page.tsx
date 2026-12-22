@@ -7,6 +7,7 @@ import {
   Card,
   CardHeader,
   Checkbox,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
@@ -25,6 +26,7 @@ import { FACTS } from '@solarhr/module-onboarding/client';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { HiringSectionNav } from '../hiring/section-nav';
+import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { BOX } from './fields';
 import { ONBOARDING_PATHS, useCan, useOnboardingError, useT, type Configuration } from './hooks';
@@ -67,7 +69,9 @@ export function SettingsPage() {
       <div className="mb-6">
         <HiringSectionNav />
       </div>
-      {!config ? (
+      {query.isLoadingError ? (
+        <LoadError query={query} />
+      ) : !config ? (
         <Skeleton className="h-96 w-full" rounded="card" />
       ) : (
         <div className="flex flex-col gap-8">
@@ -465,11 +469,11 @@ function ChecklistDialog({
             label={t('toFollowLabel')}
           />
           <Field label={t('effectiveFrom')} hint={t('effectiveFromHint')}>
-            <Input
-              type="date"
-              value={form.effectiveFrom}
-              onChange={(e) => set({ effectiveFrom: e.target.value })}
-              boxClassName={BOX}
+            <DatePicker
+              value={form.effectiveFrom || null}
+              onValueChange={(d) => set({ effectiveFrom: d ?? '' })}
+              today={today}
+              className={BOX}
             />
           </Field>
           <div className="flex flex-col gap-3">
@@ -647,11 +651,11 @@ function WordingsCard({ config, canEdit }: { config: Configuration; canEdit: boo
               <Textarea rows={6} value={body} onChange={(e) => setBody(e.target.value)} />
             </Field>
             <Field label={t('effectiveFrom')}>
-              <Input
-                type="date"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                boxClassName={BOX}
+              <DatePicker
+                value={from || null}
+                onValueChange={(d) => setFrom(d ?? '')}
+                today={today}
+                className={BOX}
               />
             </Field>
           </div>

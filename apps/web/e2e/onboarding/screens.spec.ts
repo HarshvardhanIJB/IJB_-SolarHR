@@ -18,7 +18,11 @@ const DATE = /\b\d{1,2} [A-Z][a-z]{2,3} \d{4}\b/;
 
 /** What changes from run to run: the dates (the days to joining stay the same). */
 function volatile(page: Page): Locator[] {
-  return [page.getByText(DATE), page.getByRole('button', { name: DATE })];
+  return [
+    page.getByText(DATE),
+    page.getByRole('button', { name: DATE }),
+    page.locator('[data-date-value]'),
+  ];
 }
 
 async function noRawKeys(page: Page) {
