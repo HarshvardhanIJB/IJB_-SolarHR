@@ -307,7 +307,11 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                   },
                   {
                     label: t('itemCols.status'),
-                    value: t(`itemStatus.${opened.status as 'pending'}` as never),
+                    value: (
+                      <span data-testid="proposal-status">
+                        {t(`itemStatus.${opened.status as 'pending'}` as never)}
+                      </span>
+                    ),
                   },
                   { label: t('itemCols.note'), value: opened.note || '—' },
                 ]}
