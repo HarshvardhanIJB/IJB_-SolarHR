@@ -46,6 +46,44 @@ function projectsRunOf(...monthsBack: number[]): RegExp {
   return new RegExp(`Projects Private Limited monthly payroll · (${names.join('|')})$`);
 }
 
+/**
+ * The screens of the packages that arrived after the story (travel, loans, revisions and increments,
+ * goals and reviews): any empty message on them is allowed, and only on them, until the story fills
+ * them. An empty message they bring to an older screen is not allowed.
+ */
+const NEW_PACKAGE_SCREENS = [
+  '/staff/me/trips',
+  '/staff/me/trips/new',
+  '/staff/me/trips/[id]',
+  '/staff/me/trips/[id]/edit',
+  '/staff/travel',
+  '/staff/travel/[id]',
+  '/staff/loans',
+  '/staff/loans/[id]',
+  '/staff/loans/changes/[id]',
+  '/staff/me/loans',
+  '/staff/me/loans/[id]',
+  '/staff/compensation/revisions',
+  '/staff/compensation/increments',
+  '/staff/compensation/increments/[cycleId]',
+  '/staff/me/letters',
+  '/staff/performance',
+  '/staff/performance/calibration',
+  '/staff/performance/cycles',
+  '/staff/performance/cycles/new',
+  '/staff/performance/cycles/[id]',
+  '/staff/performance/feedback',
+  '/staff/performance/goals',
+  '/staff/performance/goals/[id]',
+  '/staff/performance/goals/changes/[id]',
+  '/staff/performance/one-on-ones',
+  '/staff/performance/people/[personId]',
+  '/staff/performance/reviews/mine',
+  '/staff/performance/reviews/peers',
+  '/staff/performance/team',
+  '/staff/performance/team/[reviewId]',
+] as const;
+
 const STAFF = [
   'hradmin',
   'hrexec',
@@ -665,16 +703,14 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
-  // ------------------------------------------------------------ product faults (own branch)
-  {
-    screen: '/staff/company',
-    text: 'No joiners this month or in the coming weeks.',
-    who: ['employee', 'interviewer', 'itsupport', 'officeadmin'],
+  // ------------------------------------- new package, not in the story yet (one group, by route)
+  ...NEW_PACKAGE_SCREENS.map((screen): Allowed => ({
+    screen,
+    text: /[\s\S]*/,
     sort: 'd',
-    why: 'Product fault: the Company page reads joiners through the viewer’s own scope (home/src/organisation.ts).',
-    fault: true,
-    branch: 'claude/company-joiners',
-  },
+    why: 'New package, not in the story yet: travel, loans, revisions and increments, goals and reviews arrived after the story was written (see the handoff for what a third piece of the story adds).',
+  })),
+  // Product faults (own branch): none left; an entry carries `fault` and `branch` while one is open.
 ];
 
 /** The entry that allows an empty message on a screen for a sign-in, or null. */

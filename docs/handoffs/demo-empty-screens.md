@@ -43,7 +43,7 @@
   - Hema and Irfan;
   - the history leave of the payroll executive and the director (never added to a day already recorded).
 
-**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. One product fault is left, with its fixing branch: `claude/company-joiners` (ordinary staff never see joiners on the Company page). Take the entry off when the branch lands.
+**Allow-list.** It lists the rows with their sort (b rightly empty, c someone else's, d cannot be honest) and reason, and stale rows for the date six weeks on. An entry about a record's page names the record. No product fault is left on it (the last, joiners on the Company page, was fixed by `claude/company-joiners`). A fault found later gets an entry with `fault` and its fixing branch, taken off when the branch lands.
 
 **How fast the demo goes stale without a release.** These rows are fixed to the release day, so the demo dates without a new release:
 - After two working days: "who is out" (two days of leave from the release day; nobody on a weekly off or a holiday).
@@ -54,6 +54,12 @@
 - About four weeks: new joiners on the celebrations page.
 
 Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
+
+**New packages, not in the story yet.** Travel, loans, revisions and increments, and goals and reviews came after the story. Their own screens (`NEW_PACKAGE_SCREENS` in sweep-allowed.ts) may show any empty message; an empty message they bring to an older screen is not allowed. A third piece of the story would add, through each package's own services and approvals:
+- Travel: a trip planned and approved for a site visit, one taken and settled with its advance and fares, and one waiting for the manager.
+- Loans: a salary advance approved and recovered through the pay runs (its deductions on the payslips, the run tying to the paisa), a loan being repaid, and a pause or early closure waiting.
+- Revisions and increments: last year's increment cycle closed with its letters issued (an employee's letter under Me), one revision outside the band through its second approval step, and this year's cycle open for the managers.
+- Goals and reviews: a cycle with goals set and one changed through approval, one-on-ones and feedback, self, peer and manager reviews in progress, and a calibration for HR.
 
 **Release days.** Each attendance period has its overtime worked out once it has ended and is closed from the third day after its end, once a working day of the next period has passed (`periodPlan` in timeline.ts, checked for every day of two years). This includes today's month: a release from the 26th works out the period that ended on the 25th. `story-dates.int.test.ts` runs the whole story on 26 and 29 December 2026 and 28 February 2027.
 
