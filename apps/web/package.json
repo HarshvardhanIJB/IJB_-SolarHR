@@ -35,6 +35,7 @@
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
+    "@solarhr/module-performance": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-people": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",

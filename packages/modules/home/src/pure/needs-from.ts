@@ -416,3 +416,93 @@ export function exitRows(work: ExitWorkFact): NeedRow[] {
     });
   return rows;
 }
+
+export interface PerformanceWorkFact {
+  selfReview: { cycleName: string; dueOn: string; overdue: boolean } | null;
+  peerFeedback: { count: number; dueOn: string | null; overdue: boolean } | null;
+  managerReviews: { count: number; dueOn: string | null; overdue: boolean } | null;
+  peersToApprove: { count: number } | null;
+  calibration: { cycleName: string } | null;
+  release: { cycleName: string } | null;
+  acknowledge: { cycleName: string } | null;
+  goalsOverdue: { count: number; oldest: string | null } | null;
+}
+
+/**
+ * Goals and reviews waiting for this person: their own self review, peer feedback asked of them,
+ * the manager reviews and peers they have to decide, HR's calibration and release, their released
+ * review to acknowledge, and goals of their own past their due date. Overdue comes from the module's
+ * own dates; nothing here has a threshold.
+ */
+export function performanceRows(work: PerformanceWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  if (work.selfReview)
+    rows.push({
+      id: 'review_self:mine',
+      kind: 'review_self',
+      count: 1,
+      href: '/staff/performance/reviews/mine',
+      dueOn: work.selfReview.dueOn,
+      overdue: work.selfReview.overdue,
+      detail: work.selfReview.cycleName,
+    });
+  if (work.peerFeedback && work.peerFeedback.count > 0)
+    rows.push({
+      id: 'review_peer:asked',
+      kind: 'review_peer',
+      count: work.peerFeedback.count,
+      href: '/staff/performance/reviews/peers',
+      dueOn: work.peerFeedback.dueOn,
+      overdue: work.peerFeedback.overdue,
+    });
+  if (work.managerReviews && work.managerReviews.count > 0)
+    rows.push({
+      id: 'review_manager:team',
+      kind: 'review_manager',
+      count: work.managerReviews.count,
+      href: '/staff/performance/team',
+      dueOn: work.managerReviews.dueOn,
+      overdue: work.managerReviews.overdue,
+    });
+  if (work.peersToApprove && work.peersToApprove.count > 0)
+    rows.push({
+      id: 'review_peers_approve:team',
+      kind: 'review_peers_approve',
+      count: work.peersToApprove.count,
+      href: '/staff/performance/team',
+    });
+  if (work.calibration)
+    rows.push({
+      id: 'review_calibration:cycle',
+      kind: 'review_calibration',
+      count: 1,
+      href: '/staff/performance/calibration',
+      detail: work.calibration.cycleName,
+    });
+  if (work.release)
+    rows.push({
+      id: 'review_release:cycle',
+      kind: 'review_release',
+      count: 1,
+      href: '/staff/performance/cycles',
+      detail: work.release.cycleName,
+    });
+  if (work.acknowledge)
+    rows.push({
+      id: 'review_acknowledge:mine',
+      kind: 'review_acknowledge',
+      count: 1,
+      href: '/staff/performance/reviews/mine',
+      detail: work.acknowledge.cycleName,
+    });
+  if (work.goalsOverdue && work.goalsOverdue.count > 0)
+    rows.push({
+      id: 'goal_overdue:mine',
+      kind: 'goal_overdue',
+      count: work.goalsOverdue.count,
+      href: '/staff/performance/goals',
+      dueOn: work.goalsOverdue.oldest,
+      overdue: true,
+    });
+  return rows;
+}

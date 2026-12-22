@@ -54,6 +54,14 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   exit_settlement_waiting: <Hourglass />,
   exit_letter: <FileSignature />,
   exit_interview: <MessageSquareText />,
+  review_self: <ClipboardCheck />,
+  review_peer: <MessageSquareText />,
+  review_manager: <ClipboardCheck />,
+  review_peers_approve: <UserPlus />,
+  review_calibration: <ListChecks />,
+  review_release: <FileCheck2 />,
+  review_acknowledge: <FileSignature />,
+  goal_overdue: <Hourglass />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */
