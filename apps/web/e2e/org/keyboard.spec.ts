@@ -1,7 +1,10 @@
 import { expect, hydrated, test } from '../auth/fixtures';
-import { closeOrgDb } from './db';
+import { closeOrgDb, removeGrade } from './db';
+import { skipToContent } from '../shared/skip-link';
 
 test.afterAll(async () => {
+  // The grade this test adds has no pay band: it goes, so the compensation seed of a later group runs.
+  await removeGrade('L11');
   await closeOrgDb();
 });
 
@@ -17,7 +20,8 @@ test('keyboard: jump to grades with the palette and add a grade', async ({ page 
   await expect(page.getByRole('heading', { name: 'Grades' })).toBeVisible();
 
   await expect(page.getByRole('button', { name: 'New grade' })).toBeVisible();
-  // Tab to "New grade" (focus moves through the page; the button is reachable).
+  // Tab to "New grade" from the skip link (focus moves through the page; the button is reachable).
+  await skipToContent(page);
   let reached = false;
   for (let i = 0; i < 80 && !reached; i += 1) {
     await page.keyboard.press('Tab');
