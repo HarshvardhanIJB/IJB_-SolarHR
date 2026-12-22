@@ -159,13 +159,13 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   await expect(manager.getByText('Increment proposed. It waits for HR.').first()).toBeVisible();
   // The proposer opens the row: the approval is there in words, with no button to decide it.
   await manager.getByText(name, { exact: true }).locator('visible=true').first().click();
-  const proposed = manager.getByRole('dialog');
+  const proposalSheet = manager.getByRole('dialog');
   await expect(
-    proposed.getByText(/Waiting for the approver to decide\.|You made this change/),
+    proposalSheet.getByText(/Waiting for the approver to decide\.|You made this change/),
   ).toBeVisible();
-  await expect(proposed.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  await expect(proposed.getByRole('button', { name: 'Send back' })).toHaveCount(0);
-  await expect(proposed.getByRole('button', { name: 'Reject' })).toHaveCount(0);
+  await expect(proposalSheet.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await expect(proposalSheet.getByRole('button', { name: 'Send back' })).toHaveCount(0);
+  await expect(proposalSheet.getByRole('button', { name: 'Reject' })).toHaveCount(0);
   await manager.keyboard.press('Escape');
 
   const phone = await browser.newContext({
@@ -192,11 +192,11 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   await detail.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(small.getByText('Approved', { exact: true }).first()).toBeVisible();
   await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-  const decided = await query<{ status: string }>(
+  const secondItems = await query<{ status: string }>(
     `select i.status from increment_items i join increment_cycles c on c.id = i.cycle_id where c.name = $1`,
     [SECOND_CYCLE],
   );
-  expect(decided).toEqual([{ status: 'applied' }]);
+  expect(secondItems).toEqual([{ status: 'applied' }]);
   await phone.close();
 
   await approver.context.close();
