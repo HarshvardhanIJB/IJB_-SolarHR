@@ -89,6 +89,8 @@ test('text that cannot be read is kept and said, and nothing is taken until it i
   await expect(box).toHaveValue('31/02/1986');
   // The first click outside keeps the box open, so the text can be corrected.
   await box.fill('14/3/198');
+  // The earlier warning is gone from the box before the click: a loaded machine renders late.
+  await expect(box).toHaveAttribute('aria-invalid', 'false');
   await page.mouse.click(2, 2);
   await expect(dialog).toBeVisible();
   await expect(shown(page)).toHaveCount(0);
