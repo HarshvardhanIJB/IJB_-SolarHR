@@ -58,7 +58,7 @@ export function OrganisationPage() {
         <div className="flex min-w-0 flex-col gap-6">
           {data.people.search && <DirectorySearch canOpen={data.people.open} />}
           {data.headcount && <Headcount headcount={data.headcount} />}
-          <Joiners joiners={data.joiners} />
+          <Joiners joiners={data.joiners} today={data.today} />
           <Policies policies={data.policies} />
           <Vacancies vacancies={data.vacancies} />
         </div>
@@ -153,7 +153,7 @@ function Headcount({ headcount }: { headcount: NonNullable<OrganisationData['hea
   );
 }
 
-function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
+function Joiners({ joiners, today }: { joiners: OrganisationData['joiners']; today: string }) {
   const t = useTranslations('home.company.joiners');
   return (
     <Card data-volatile="list">
@@ -162,8 +162,8 @@ function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
         <p className="text-callout text-text-2">{t('none')}</p>
       ) : (
         <ul className="flex flex-col gap-3" data-testid="company-joiners">
-          {joiners.map((j) => (
-            <li key={j.personId} className="flex items-center gap-3">
+          {joiners.map((j, i) => (
+            <li key={`${j.joiningDate}-${j.name}-${i}`} className="flex items-center gap-3">
               <Avatar name={j.name} size="md" decorative />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body font-medium">{j.name}</span>
@@ -175,8 +175,8 @@ function Joiners({ joiners }: { joiners: OrganisationData['joiners'] }) {
                 <span className="num text-callout text-text-2">
                   {formatDate(j.joiningDate, 'en-IN', 'short')}
                 </span>
-                <Badge tone={j.joined ? 'positive' : 'neutral'}>
-                  {j.joined ? t('joined') : t('upcoming')}
+                <Badge tone={j.joiningDate <= today ? 'positive' : 'neutral'}>
+                  {j.joiningDate <= today ? t('joined') : t('upcoming')}
                 </Badge>
               </span>
             </li>

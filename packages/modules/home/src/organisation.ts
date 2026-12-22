@@ -2,7 +2,7 @@ import { type ScopedSession } from '@solarhr/core';
 import { holidaysOfPerson } from '@solarhr/module-leave';
 import { listMyAcknowledgements } from '@solarhr/module-joining';
 import { headcountAsOf } from '@solarhr/module-org';
-import { listDirectory } from '@solarhr/module-people';
+import { listDirectory, listNewJoiners } from '@solarhr/module-people';
 import { publicOpeningsOn } from '@solarhr/module-recruitment';
 import { addDays, orgDay, ownPersonOrNull, settle } from './context';
 import { canSearchPeople, visibleEntryIds } from './pure';
@@ -17,13 +17,12 @@ import { canSearchPeople, visibleEntryIds } from './pure';
 
 export const JOINERS_AHEAD_DAYS = 60;
 
+/** One new colleague: these four things and nothing else (they are shown to everyone). */
 export interface OrgJoiner {
-  personId: string;
   name: string;
   title: string | null;
   department: string | null;
   joiningDate: string;
-  joined: boolean;
 }
 
 export interface OrgPolicy {
@@ -44,7 +43,10 @@ export interface OrgVacancy {
 
 export interface OrganisationData {
   today: string;
-  /** Joined this calendar month, then those who join within the next 60 days. */
+  /**
+   * Joined this calendar month (everyone sees these), then those who join within the next 60 days
+   * among the people the viewer may already see.
+   */
   joiners: OrgJoiner[];
   /** Null when the login has no person record, so there is no place to read holidays for. */
   holidays: { id: string; date: string; label: string; kind: string }[] | null;
@@ -79,17 +81,19 @@ export async function loadOrganisation(
   const acks = await settle(() => listMyAcknowledgements(s));
   const openings = await settle(() => publicOpeningsOn(s.tx, s.actor.orgId));
   const headcount = await settle(() => headcountAsOf(s, { asOf: day.today }));
-  const joiners: OrgJoiner[] = (roster ?? [])
-    .filter((r) => r.dateOfJoining && r.dateOfJoining >= monthStart && r.dateOfJoining <= ahead)
+  // Who has joined is for everyone; who is about to join stays within the viewer's own directory.
+  const joined = await settle(() => listNewJoiners(s, { from: monthStart, today: day.today }));
+  const upcoming: OrgJoiner[] = (roster ?? [])
+    .filter((r) => r.dateOfJoining && r.dateOfJoining > day.today && r.dateOfJoining <= ahead)
     .map((r) => ({
-      personId: r.personId,
       name: r.fullName,
       title: r.title,
       department: r.department,
       joiningDate: r.dateOfJoining!,
-      joined: r.dateOfJoining! <= day.today,
-    }))
-    .sort((a, b) => a.joiningDate.localeCompare(b.joiningDate) || a.name.localeCompare(b.name));
+    }));
+  const joiners = [...(joined ?? []), ...upcoming].sort(
+    (a, b) => a.joiningDate.localeCompare(b.joiningDate) || a.name.localeCompare(b.name),
+  );
   return {
     today: day.today,
     joiners,
