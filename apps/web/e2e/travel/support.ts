@@ -260,8 +260,10 @@ export async function createTravelStory(logins: StoryLogins): Promise<StoryIds> 
   const { pool } = database();
   moveClock(NOW);
   const team = await createPayrollTeam(t, { prefix: PREFIX, joinerStart: '2026-08-10' });
-  // The PAN carries the prefix's first letter and the bank account its length: both differ from the other stories'.
-  await addTeamKyc(t, team, { prefix: 'XTRV' });
+  // The PAN carries the prefix's first letter and the bank account its length, and neither may repeat one a
+  // story that runs before this one left in the database: payroll is W with 3 letters, expenses X with 4,
+  // so travel is Y with 5.
+  await addTeamKyc(t, team, { prefix: 'YTRAV' });
   const { persons } = team.fx;
   await pool.query(
     `update people set full_name = replace(full_name, 'Demo-Close', $2) where id = any($1::uuid[])`,
