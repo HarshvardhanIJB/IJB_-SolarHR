@@ -1,14 +1,24 @@
 import { expect, test } from '../auth/fixtures';
 import { pickOption, sessionFrom } from '../compensation/support';
-import { APPROVER_STATE, CYCLE_NAME, HR_STATE, MANAGER_STATE, REVISED_RUPEES, SEAT } from './env';
-import { closeCompDb, personIdBySeat, query } from './db';
+import {
+  APPROVER_STATE,
+  BUDGET,
+  CYCLE_NAME,
+  HR_STATE,
+  MANAGER_STATE,
+  REVISED_RUPEES,
+  SEAT,
+} from './env';
+import { closeCompDb, nextDay, personIdBySeat, query } from './db';
 
 /*
  * The main story, with three people. HR proposes a revision for the site engineer; she is not asked
  * for the amount anywhere on screen; the proposer cannot approve it, a second administrator does, and
  * the revision shows as approved with its letter on the way. Then the head of projects proposes an
  * increment for her in the open cycle, and HR approves it in bulk: a pay revision follows, the
- * budget counts it, and no amount appears on the page of the manager.
+ * budget counts it, and no amount appears on the page of the manager. Last, in a second cycle, the same
+ * proposal is approved on a phone by opening its row: the proposer sees no decision button there, the
+ * second administrator sees them, and the step that does not apply to a pay inside the band is not listed.
  */
 
 test.afterAll(async () => {
@@ -126,6 +136,68 @@ test('propose a revision, approve it, propose increments, approve in bulk', asyn
   // The next revision of the same person now stands behind the cycle's: two approved, in order.
   await hr.goto('/staff/compensation/revisions');
   await expect(hr.getByText('Being made').locator('visible=true').first()).toBeVisible();
+
+  // 5. A second cycle, on a phone: the head proposes a small rise; only the second administrator can decide it.
+  const SECOND_CYCLE = 'Mid-year increments';
+  const [firstCycle] = await query<{ day: string }>(
+    `select effective_from::text as day from increment_cycles where name = $1`,
+    [CYCLE_NAME],
+  );
+  const opened = await hr.context().request.post('/api/trpc/compensation.increments.open?batch=1', {
+    data: {
+      0: { cycle: { name: SECOND_CYCLE, effectiveFrom: nextDay(firstCycle!.day), budget: BUDGET } },
+    },
+  });
+  expect(opened.ok(), await opened.text()).toBe(true);
+  await manager.goto('/staff/compensation/increments');
+  await manager.getByText(SECOND_CYCLE, { exact: true }).locator('visible=true').first().click();
+  await expect(manager).toHaveURL(/\/staff\/compensation\/increments\/[0-9a-f-]+$/);
+  await manager.getByTestId('propose-increment').click();
+  await pickOption(manager, 'Person', name);
+  await manager.getByLabel('Rise in percent', { exact: true }).last().fill('1');
+  await manager.getByTestId('increment-submit').click();
+  await expect(manager.getByText('Increment proposed. It waits for HR.').first()).toBeVisible();
+  // The proposer opens the row: the approval is there in words, with no button to decide it.
+  await manager.getByText(name, { exact: true }).locator('visible=true').first().click();
+  const proposalSheet = manager.getByRole('dialog');
+  await expect(
+    proposalSheet.getByText(/Waiting for the approver to decide\.|You made this change/),
+  ).toBeVisible();
+  await expect(proposalSheet.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await expect(proposalSheet.getByRole('button', { name: 'Send back' })).toHaveCount(0);
+  await expect(proposalSheet.getByRole('button', { name: 'Reject' })).toHaveCount(0);
+  await manager.keyboard.press('Escape');
+
+  const phone = await browser.newContext({
+    baseURL: baseURL!,
+    storageState: APPROVER_STATE,
+    viewport: { width: 360, height: 780 },
+    reducedMotion: 'reduce',
+  });
+  const small = await phone.newPage();
+  await small.goto('/staff/compensation/increments');
+  await small.getByText(SECOND_CYCLE, { exact: true }).locator('visible=true').first().click();
+  await expect(small).toHaveURL(/\/staff\/compensation\/increments\/[0-9a-f-]+$/);
+  // The phone has no checkboxes: the row opens the proposal with its approval.
+  await small.getByText(name, { exact: true }).locator('visible=true').first().click();
+  const detail = small.getByRole('dialog');
+  await expect(detail.getByText('Proposed rise')).toBeVisible();
+  await expect(detail.getByText('1%', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Waiting for approval').first()).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Send back' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Reject' })).toBeVisible();
+  // Inside the grade band the extra step is not asked of anyone, so it is not listed as one to come.
+  await expect(detail).not.toContainText('Outside the grade band');
+  await expect(detail).not.toContainText('Later');
+  await detail.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(small.getByText('Approved', { exact: true }).first()).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  const secondItems = await query<{ status: string }>(
+    `select i.status from increment_items i join increment_cycles c on c.id = i.cycle_id where c.name = $1`,
+    [SECOND_CYCLE],
+  );
+  expect(secondItems).toEqual([{ status: 'applied' }]);
+  await phone.close();
 
   await approver.context.close();
   await head.context.close();
