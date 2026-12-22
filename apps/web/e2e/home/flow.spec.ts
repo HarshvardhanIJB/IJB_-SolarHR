@@ -1,7 +1,7 @@
 import { devices, expect, test } from '@playwright/test';
 import { hydrated, settle } from '../auth/fixtures';
 import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, MANAGER_STATE, PEOPLE } from './env';
-import { askToAcknowledge, closeAllHomeDbs, readIds } from './support';
+import { askToAcknowledge, closeAllHomeDbs, joinedOn, readIds } from './support';
 
 /*
  * The story, with the people of the setup and the server's clocks fixed on Friday 6 November 2026.
@@ -262,5 +262,30 @@ test('an employee who never joined through the module acknowledges a policy from
   await page.goto('/staff/joining/tasks');
   await hydrated(page);
   expect(welcomeCalls, 'the welcome page was asked of someone who never joined').toEqual([]);
+  await context.close();
+});
+
+test('an ordinary employee sees who joined this month, though the directory shows them nobody', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const ids = readIds();
+  // Dev joins on Monday the 2nd; the story's "today" is Friday the 6th.
+  await joinedOn(ids.fixture.persons.dev, '2026-11-02');
+  const context = await browser.newContext({
+    storageState: EMPLOYEE_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  await page.goto('/staff/company');
+  await hydrated(page);
+  const joiners = page.getByTestId('company-joiners');
+  const dev = joiners.getByRole('listitem').filter({ hasText: PEOPLE.fuzzy });
+  await expect(dev).toContainText('2 Nov');
+  await expect(dev).toContainText('Joined');
+  // Name, job title, department and the date: no contact details, and nothing to open.
+  await expect(dev).not.toContainText(/@|\+91/);
+  await expect(dev.getByRole('link')).toHaveCount(0);
   await context.close();
 });

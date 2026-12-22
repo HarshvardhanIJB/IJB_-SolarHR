@@ -410,3 +410,14 @@ export async function askToAcknowledge(hrUserId: string, personId: string): Prom
   );
   return rows[0]!.title;
 }
+
+/** Moves a person's joining to a date: a colleague who joined this month, for the Company page. */
+export async function joinedOn(personId: string, date: string): Promise<void> {
+  const { pool } = database();
+  await pool.query(`update employments set start_date = $2 where person_id = $1`, [personId, date]);
+  await pool.query(
+    `update employment_details set date_of_joining = $2
+      where employment_id in (select id from employments where person_id = $1)`,
+    [personId, date],
+  );
+}
