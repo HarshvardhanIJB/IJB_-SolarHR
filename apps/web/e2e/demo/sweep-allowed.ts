@@ -623,6 +623,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The screen opens on the newest ended period (chooseDefaultPeriod), which began after the release: HR works its overtime out by hand, and the story did so for the periods up to the release.',
   },
   {
+    screen: '/staff/attendance/holiday-work',
+    text: 'No claims',
+    stale: true,
+    sort: 'd',
+    why: 'The list shows the last 120 days (claims-page.tsx), and the story’s Sunday worked is in the first week of its second month: six weeks on it can be older than that.',
+  },
+  {
     screen: '/staff/attendance/team',
     text: 'Not in yet',
     sort: 'd',

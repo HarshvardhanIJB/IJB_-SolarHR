@@ -62,8 +62,10 @@ for (const today of DATES)
       const lines = out.split('\n').filter((l) => l.startsWith('Demo story:'));
       expect(lines.some((l) => /chapters done/.test(l))).toBe(true);
       expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
+      // Waiting for rule packs that end on 31 March 2027 is the story's plain note, not a gap.
+      const waits = lines.map((l) => l.replace(/[^;]*the demo rule packs do not cover[^;]*/g, ''));
       expect(
-        lines.filter((l) => /waits(:| for HR| for its attendance| for the close)/.test(l)),
+        waits.filter((l) => /waits(:| for HR| for its attendance| for the close)/.test(l)),
       ).toEqual([]);
     });
 

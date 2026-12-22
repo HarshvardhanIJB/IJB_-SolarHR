@@ -650,13 +650,16 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
       );
       expect(closed!.n, `${joiner.name} joins on ${joiner.joining} in a closed period`).toBe(0);
       if (!joiner.converted) continue;
-      // A run pays the month its period ends in.
+      // A run pays the month its period ends in. Locked before the joining was made: a run made as a
+      // draft earlier and locked after the joining holds its joiner rightly.
       const [locked] = await rows<{ n: number }>(
-        `select count(*)::int as n from payroll_runs
-          where legal_entity_id = '${joiner.entity}' and kind = 'regular'
-            and status in ('locked', 'paid')
-            and to_char(period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
-            and created_at < '${new Date(joiner.converted).toISOString()}'::timestamptz`,
+        `select count(*)::int as n from payroll_runs r
+          where r.legal_entity_id = '${joiner.entity}' and r.kind = 'regular'
+            and r.status in ('locked', 'paid')
+            and to_char(r.period_to, 'YYYY-MM') = to_char('${joiner.joining}'::date, 'YYYY-MM')
+            and exists (select 1 from audit_log a
+                         where a.entity_id = r.id::text and a.action = 'payroll.run.lock'
+                           and a.occurred_at < '${new Date(joiner.converted).toISOString()}'::timestamptz)`,
       );
       expect(locked!.n, `${joiner.name} joins on ${joiner.joining} in a month already locked`).toBe(
         0,
