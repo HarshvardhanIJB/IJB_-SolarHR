@@ -12,7 +12,7 @@ import {
 } from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   APPLICATION_CONSENT,
   RESUME_OWNER_TYPE,
@@ -47,8 +47,8 @@ import {
  * through the module's own services, and direct reads for assertions. All people are invented.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function query<T extends Record<string, unknown>>(
   sql: string,
@@ -372,6 +372,6 @@ export const sendAs = (hr: Actor, offerId: string) => as(hr, (s) => sendOffer(s,
 /** One run of the worker's expiry and reminder job at a given instant. */
 export const sweepAt = (now: Date) => runOfferSweep(database().db, { now });
 
-export async function database_(): Promise<ReturnType<typeof createDb>> {
+export async function database_(): Promise<ReturnType<typeof createTestClient>> {
   return database();
 }

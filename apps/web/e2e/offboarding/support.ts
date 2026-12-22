@@ -10,7 +10,7 @@ import {
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getObjectStore } from '@solarhr/core/storage';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { runExitLetters, runOffboardingDaily } from '@solarhr/module-offboarding';
 import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
 import { EXPENSES_CLOCK_FILE } from '../expenses/env';
@@ -26,8 +26,8 @@ import { OFF_ENV_FILE, OFF_IMPORT_REF, addDays, OFF_PEOPLE, type OffRunEnv } fro
  * and a clean-up that removes only what this package made.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function query<T extends Record<string, unknown>>(
   sql: string,

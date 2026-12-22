@@ -1,5 +1,5 @@
 import { getEnv, provisionStaffUser, systemActor, findOrgIdBySlug } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { nextTestPhone } from '@solarhr/core/testing';
 
@@ -9,9 +9,9 @@ import { nextTestPhone } from '@solarhr/core/testing';
  * organisation tables, so every run starts from the demo seed.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

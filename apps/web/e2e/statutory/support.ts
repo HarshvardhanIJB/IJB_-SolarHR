@@ -9,7 +9,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb, roles, users } from '@solarhr/db';
+import { roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { eq, sql } from '@solarhr/db/orm';
 import { proposeIdentifier } from '@solarhr/module-people';
 import {
@@ -46,9 +47,9 @@ import { NOW, PREFIX } from './env';
  * instant for everything it does through the services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeStatDb(): Promise<void> {

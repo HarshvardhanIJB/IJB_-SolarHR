@@ -1,5 +1,5 @@
 import { findOrgIdBySlug, getEnv, provisionStaffUser, systemActor } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { nextTestPhone } from '@solarhr/core/testing';
 import { resetOrgData, type OrgStaff } from '../org/db';
@@ -9,8 +9,8 @@ import { resetOrgData, type OrgStaff } from '../org/db';
  * organisation, and staff whose role is limited to one department.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 2 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 }));
 
 export async function closeChartDb(): Promise<void> {
   await client?.close();

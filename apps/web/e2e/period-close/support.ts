@@ -9,7 +9,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { nextTestPhone } from '@solarhr/core/testing';
-import { createDb, roleAssignments, roles, users } from '@solarhr/db';
+import { roleAssignments, roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { and, eq } from '@solarhr/db/orm';
 import { requestRegularisation, setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
@@ -54,9 +55,9 @@ for (const set of [setClockOverride, setLeaveClockOverride, setPeriodCloseClockO
   set(() => new Date(NOW));
 }
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

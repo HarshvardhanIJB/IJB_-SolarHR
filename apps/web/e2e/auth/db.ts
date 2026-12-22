@@ -6,7 +6,7 @@ import {
   provisionStaffUser,
   systemActor,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 
 /*
  * Direct database access for browser tests only: creates throw-away staff users with a known
@@ -14,9 +14,9 @@ import { createDb } from '@solarhr/db';
  * server under test uses (the e2e database, never production).
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

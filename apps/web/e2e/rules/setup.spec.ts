@@ -1,7 +1,7 @@
 import { test as setup } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { findOrgIdBySlug, getEnv, loadActor, withScope } from '@solarhr/core';
 import { createDraft, saveDraft, submitDraft } from '@solarhr/module-rules';
 import { createOrgStaff } from '../org/db';
@@ -31,7 +31,7 @@ setup('restore the rules, sign in, prepare drafts', async ({ context, baseURL })
 
   const makerName = 'Vikram Demo-Maker';
   const maker = await createOrgStaff(makerName, ['payroll']);
-  const client = createDb(getEnv().DATABASE_URL, { max: 2 });
+  const client = createTestClient(getEnv().DATABASE_URL, { max: 2 });
   try {
     const orgId = await findOrgIdBySlug(client.db, getEnv().AUTH_ORG_SLUG);
     const actor = await loadActor(client.db, { orgId, userId: maker.id });

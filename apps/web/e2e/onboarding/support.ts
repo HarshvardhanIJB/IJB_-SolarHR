@@ -15,7 +15,7 @@ import {
 import { getObjectStore } from '@solarhr/core/storage';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   APPLICATION_CONSENT,
   RESUME_OWNER_TYPE,
@@ -53,8 +53,8 @@ import {
  * invented. Setup and cleanup change only what this package created.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function query<T extends Record<string, unknown>>(
   sql: string,
@@ -513,6 +513,6 @@ export const tinyPng = () =>
     'base64',
   );
 
-export async function database_(): Promise<ReturnType<typeof createDb>> {
+export async function database_(): Promise<ReturnType<typeof createTestClient>> {
   return database();
 }

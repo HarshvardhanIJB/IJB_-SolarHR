@@ -10,7 +10,8 @@ import {
   withScope,
   type Actor,
 } from '@solarhr/core';
-import { createDb, roles, users } from '@solarhr/db';
+import { roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { setLeaveClockOverride } from '@solarhr/module-leave';
@@ -54,9 +55,9 @@ import { MONTHS, NOW, PAYROLL_CLOCK_FILE, PREFIX } from './env';
  * process uses the same instant for everything it does through the services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 

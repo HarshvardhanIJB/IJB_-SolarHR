@@ -1,4 +1,4 @@
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { getEnv } from '@solarhr/core';
 import { STATUTORY_VERSIONS } from '@solarhr/rules/packs';
 import { readFileSync } from 'node:fs';
@@ -9,9 +9,9 @@ import { FIXTURES_FILE, type Fixtures } from './env';
  * restores the seeded rules before a run, and looks up ids of seeded versions.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

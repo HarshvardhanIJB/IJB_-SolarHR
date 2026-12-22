@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   createStaffWithRole,
   linkLoginToSeat,
@@ -13,8 +13,8 @@ import {
  * resolvers find the department head.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 2 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 }));
 
 export async function closeHiringDb(): Promise<void> {
   await client?.close();

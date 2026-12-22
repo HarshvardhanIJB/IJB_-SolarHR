@@ -10,7 +10,7 @@ import {
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getObjectStore } from '@solarhr/core/storage';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { runMovementLetters } from '@solarhr/module-movements';
 import { AST_ENV_FILE, AST_IMPORT_REF, AST_KIT, AST_TAG, type AstRunEnv } from './env';
 
@@ -20,8 +20,8 @@ import { AST_ENV_FILE, AST_IMPORT_REF, AST_KIT, AST_TAG, type AstRunEnv } from '
  * what this package made.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function query<T extends Record<string, unknown>>(
   sql: string,
