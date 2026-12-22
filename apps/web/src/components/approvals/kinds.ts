@@ -117,6 +117,17 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // A loan, and a change to one, are decided on the loan's Record.
+  'loans.loan': {
+    key: 'loans_loan',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/${id}`,
+  },
+  'loans.change': {
+    key: 'loans_change',
+    module: 'payroll',
+    screen: (id) => `/staff/loans/changes/${id}`,
+  },
   // A change to a goal after its lock date: decided on its own screen, where the before and after are.
   'performance.goal_change': {
     key: 'performance_goal_change',
@@ -256,6 +267,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'compensation_pay_assignment',
     module: 'compensation',
     screen: to('/staff/compensation/assignments'),
+  },
+  'compensation.increment_item': {
+    key: 'compensation_increment_item',
+    module: 'compensation',
+    screen: to('/staff/compensation/increments'),
   },
   'compensation.contribution_setting': {
     key: 'compensation_contribution_setting',

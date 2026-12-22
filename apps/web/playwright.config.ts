@@ -42,6 +42,8 @@ import {
 import { AST_HR_STATE } from './e2e/assets/env';
 import { OFF_HR_STATE } from './e2e/offboarding/env';
 import { PERFORMANCE_CLOCK_FILE, PERF_ASHA_STATE } from './e2e/performance/env';
+import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
+import { HR_STATE as LOAN_HR_STATE, PAYER_STATE as LOAN_PAYER_STATE } from './e2e/loans/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -549,6 +551,59 @@ export default defineConfig({
       name: 'comp-flow',
       testMatch: /compensation\/(flow|keyboard|scope|today)\.spec\.ts/,
       dependencies: ['comp', 'comp-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Revisions, loans and increments, the compensation part (WP-38). Need the database. `rev-setup`
+    // restores the compensation demo data, signs in two HR administrators, the head of projects and a
+    // login with no person record, gives the site engineer (POS-0012) pay and opens one increment
+    // cycle; the three screens run first (1440 and 360 px, words asserted, no pictures here), then the
+    // story: a revision proposed and approved by two people, an increment proposed by the manager and
+    // approved in bulk. `rev-cleanup` puts the compensation demo data back. It shares the compensation
+    // data with `comp`, so in the whole suite it waits for that group; E2E_REV_ONLY=true runs it alone.
+    {
+      name: 'rev-setup',
+      testMatch: /revisions\/setup\.spec\.ts/,
+      teardown: 'rev-cleanup',
+      dependencies: process.env.E2E_REV_ONLY ? [] : ['comp-flow'],
+    },
+    { name: 'rev-cleanup', testMatch: /revisions\/cleanup\.spec\.ts/ },
+    {
+      name: 'rev',
+      testMatch: /revisions\/screens\.spec\.ts/,
+      dependencies: ['rev-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: REV_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'rev-phone',
+      testMatch: /revisions\/screens\.spec\.ts/,
+      dependencies: ['rev-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: REV_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes data, so it runs after the screen checks.
+    {
+      name: 'rev-flow',
+      testMatch: /revisions\/flow\.spec\.ts/,
+      dependencies: ['rev', 'rev-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -1634,6 +1689,61 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Loans and salary advances (WP-38; CMP-10). `loan-setup` makes its own legal entity (WPL) and team,
+    // raises two loans (one waiting for approval, one approved and paid out) and signs in an employee, an HR
+    // administrator who raises loans, a second HR administrator who approves and a payroll person who pays
+    // out; the three screens run first (1440 and 360 px, light and dark, words asserted), then the story
+    // (ask → approve → pay out → schedule; a pause), one after another. Loans work on the real day and the
+    // story fixes no clock. `loan-cleanup` (teardown) removes everything it made. E2E_LOAN_ONLY=true skips
+    // the projects before it (it uses none of their data). In the whole chain it follows `goals-flow`,
+    // and the shell project follows it.
+    {
+      name: 'loan-setup',
+      testMatch: /loans\/setup\.spec\.ts/,
+      teardown: 'loan-cleanup',
+      dependencies: process.env.E2E_LOAN_ONLY ? [] : ['goals-flow'],
+    },
+    { name: 'loan-cleanup', testMatch: /loans\/cleanup\.spec\.ts/ },
+    {
+      name: 'loan',
+      testMatch: /loans\/screens\.spec\.ts/,
+      dependencies: ['loan-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: LOAN_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'loan-phone',
+      testMatch: /loans\/screens\.spec\.ts/,
+      dependencies: ['loan-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: LOAN_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes the data, so it runs after the screens.
+    {
+      name: 'loan-flow',
+      testMatch: /loans\/flow\.spec\.ts/,
+      dependencies: ['loan', 'loan-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: LOAN_PAYER_STATE,
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1641,7 +1751,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['goals-flow'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['loan-flow'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

@@ -133,6 +133,37 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
             testId="slip-deductions"
           />
         </section>
+        {slip.carried.length > 0 && (
+          <section data-print-avoid-break data-testid="slip-carried">
+            <h2 className="border-b border-border-strong pb-2 text-caption font-semibold uppercase tracking-wide text-text-2">
+              {t('carriedTitle')}
+            </h2>
+            <ul className="flex flex-col">
+              {slip.carried.map((c) => (
+                <li
+                  key={c.label}
+                  className="flex justify-between gap-3 border-b border-border py-2"
+                >
+                  <span className="min-w-0 text-callout">
+                    <span className="block">{c.label}</span>
+                    <span className="block text-text-2">
+                      {c.reason !== 'NEGATIVE_NET' &&
+                        `${t('carriedTaken', {
+                          amount: formatMoney(BigInt(c.taken), { paise: 'always' }),
+                        })} `}
+                      {t(
+                        `carriedWhy.${c.reason === 'DEDUCTION_CAP' ? 'cap' : c.reason === 'NEGATIVE_NET' ? 'negative' : 'pay'}`,
+                      )}
+                    </span>
+                  </span>
+                  <span className="num text-right">
+                    {formatMoney(BigInt(c.carried), { paise: 'always' })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {slip.employerLines.length > 0 && (
           <section data-print-avoid-break>
             <h2 className="border-b border-border-strong pb-2 text-caption font-semibold uppercase tracking-wide text-text-2">

@@ -11,6 +11,8 @@ const items = [
   { id: 'components', href: SECTION_PATHS.components, permission: 'compensation.component.read' },
   { id: 'policy', href: SECTION_PATHS.policy, permission: 'compensation.policy.read' },
   { id: 'assignments', href: SECTION_PATHS.assignments, permission: 'compensation.pay.read' },
+  { id: 'revisions', href: SECTION_PATHS.revisions, permission: 'compensation.revision.read' },
+  { id: 'increments', href: SECTION_PATHS.increments, permission: 'compensation.increment.read' },
   { id: 'exceptions', href: SECTION_PATHS.exceptions, permission: 'compensation.exception.read' },
 ] as const;
 

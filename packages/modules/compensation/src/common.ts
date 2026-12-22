@@ -12,6 +12,7 @@ import {
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
 import { orgs } from '@solarhr/db';
+import { now } from './clock';
 
 export const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -29,7 +30,7 @@ export function dayBefore(date: string): string {
 
 export async function orgToday(ex: Executor, orgId: string): Promise<string> {
   const [org] = await ex.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
-  return businessDate(org?.timezone ?? 'Asia/Kolkata');
+  return businessDate(org?.timezone ?? 'Asia/Kolkata', now());
 }
 
 export function requirePermission(s: ScopedSession, permission: string): void {
@@ -290,4 +291,14 @@ export async function closeCurrent(
            where id = ${row.id}::uuid`,
     );
   }
+}
+
+/** The person the signed-in login is, or null. */
+export async function ownPersonId(s: ScopedSession): Promise<string | null> {
+  if (!s.actor.userId) return null;
+  const [row] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  return row?.id ?? null;
 }

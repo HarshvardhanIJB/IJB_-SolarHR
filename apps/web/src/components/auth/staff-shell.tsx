@@ -10,6 +10,7 @@ import {
 } from '@solarhr/module-home/pure';
 import {
   ArrowLeftRight,
+  Banknote,
   Briefcase,
   Building2,
   Cake,
@@ -60,6 +61,8 @@ const ICONS: Record<string, ReactNode> = {
   'my-leave': <CalendarCheck />,
   'my-record': <UserRound />,
   'my-assets': <Laptop />,
+  'my-letters': <FileClock />,
+  increments: <Wallet />,
   'my-exit': <DoorOpen />,
   exits: <DoorOpen />,
   'exit-clearance': <ListChecks />,
@@ -77,6 +80,8 @@ const ICONS: Record<string, ReactNode> = {
   calibration: <Scale />,
   'review-cycles': <CalendarRange />,
   expenses: <Receipt />,
+  'my-loans': <Banknote />,
+  loans: <Banknote />,
   'cost-reports': <Gauge />,
   compliance: <ShieldCheck />,
   settlements: <FileClock />,

@@ -80,7 +80,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   calibration: (c) => c.performance.calibration.view({ cycleId: ID }),
   'review-cycles': (c) => c.performance.cycles.list(),
   expenses: (c) => c.expenses.settings.overview(),
+  'my-loans': (c) => c.loans.mine(),
+  loans: (c) => c.loans.list(),
   'my-assets': (c) => c.assets.mine.get(),
+  'my-letters': (c) => c.compensation.revisions.myLetters(),
+  increments: (c) => c.compensation.increments.cycles(),
   assets: (c) => c.assets.register.list(),
   celebrations: (c) => c.records.celebrations.list(),
   moves: (c) => c.movements.list(),
@@ -109,6 +113,10 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own loans: the read gives only a person's own (a login with no person record gets an empty list).
+  'my-loans',
+  // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
+  'loans',
   // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).
   'my-goals',
   'my-review',
@@ -116,6 +124,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'one-on-ones',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
+  // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
+  'my-letters',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).
   'my-exit',
 ]);
@@ -278,6 +288,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       structures: { read: (c) => c.compensation.structures.list(), both: true },
       policy: { read: (c) => c.compensation.policy.matrix({}), both: true },
       assignments: { read: (c) => c.compensation.pay.list(), both: true },
+      revisions: { read: (c) => c.compensation.revisions.list(), both: true },
       'expenses-verify': { read: (c) => c.expenses.verify.queue(), both: true },
       'expenses-payments': { read: (c) => c.expenses.pay.queue(), both: true },
       'expenses-claims': { read: (c) => c.expenses.claims.list({}), both: false },

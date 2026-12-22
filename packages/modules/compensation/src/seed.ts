@@ -24,11 +24,13 @@ import { proposeContribution } from './contributions';
 import { proposePayAssignment } from './assignments';
 import { DEMO_EFFECTIVE_FROM } from './demo-policy';
 import { ensureCompensationPacks } from './seed-packs';
+import { seedRevisionLetter } from './seed-revisions';
 import { employmentFactsList } from './common';
 import {
   ALLOWANCE_EXCEPTION,
   CONTRIBUTION_SETTING,
   GRADE_STRUCTURE,
+  INCREMENT_ITEM,
   PAY_ASSIGNMENT,
   ROLE_GRANTS,
   STRUCTURE_VERSION,
@@ -70,7 +72,10 @@ const WORKFLOWS = [
   { entityType: PAY_ASSIGNMENT, name: 'Pay assignment approval' },
   { entityType: CONTRIBUTION_SETTING, name: 'Contribution settings approval' },
   { entityType: ALLOWANCE_EXCEPTION, name: 'Allowance exception approval' },
+  { entityType: INCREMENT_ITEM, name: 'Increment approval' },
 ];
+
+const BANDED: readonly string[] = [PAY_ASSIGNMENT, INCREMENT_ITEM];
 
 /** Seats whose holders get pay and settings in the demo (others stay open for the demo flows). */
 export const DEMO_PAID_SEATS = [
@@ -131,7 +136,37 @@ export async function seedCompensation(
       { id },
     );
   }
+  // Pay outside its grade band takes one more step: a second version of the two pay workflows.
+  for (const workflow of WORKFLOWS.filter((w) => BANDED.includes(w.entityType))) {
+    const id = demoId(`workflow:${workflow.entityType}:v2`);
+    const [existing] = await db
+      .select({ id: approvalWorkflows.id })
+      .from(approvalWorkflows)
+      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
+    if (existing) continue;
+    await insertWorkflowVersion(
+      db,
+      orgId,
+      {
+        entityType: workflow.entityType,
+        name: workflow.name,
+        effectiveFrom: new Date('2024-04-02T00:00:00+05:30'),
+        fallbackRoleKey: 'admin',
+        steps: [
+          { name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 },
+          {
+            name: 'Outside the grade band',
+            approver: { kind: 'role', ref: 'payroll' },
+            conditions: [{ fact: 'outOfBand', op: 'eq', value: 'yes' }],
+            slaHours: 48,
+          },
+        ],
+      },
+      { id },
+    );
+  }
   await ensureCompensationPacks(db, orgId, { withDemoValues: options.demoData !== false });
+  await seedRevisionLetter(db, orgId);
   if (options.demoData === false) return { permissions, structure: false, paid: 0 };
 
   const [done] = await db

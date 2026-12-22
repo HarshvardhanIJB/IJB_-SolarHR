@@ -81,6 +81,8 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     matchPrefix: false,
   },
   { id: 'my-assets', group: 'my_space', href: '/staff/me/assets', needsPerson: true },
+  // Pay revision letters of the signed-in person (the read gives only their own).
+  { id: 'my-letters', group: 'my_space', href: '/staff/me/letters', needsPerson: true },
   {
     id: 'my-exit',
     group: 'my_space',
@@ -100,6 +102,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'my_space',
     href: '/staff/me/claims',
     anyOf: ['expenses.claim.create'],
+    needsPerson: true,
+  },
+  {
+    id: 'my-loans',
+    group: 'my_space',
+    href: '/staff/me/loans',
+    anyOf: ['loans.loan.request'],
     needsPerson: true,
   },
   {
@@ -286,6 +295,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/compensation',
     anyOf: ['compensation.structure.read', 'compensation.pay.read'],
   },
+  {
+    id: 'increments',
+    group: 'people',
+    href: '/staff/compensation/increments',
+    anyOf: ['compensation.increment.read'],
+  },
   // Time
   {
     id: 'regularisations',
@@ -331,6 +346,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/expenses',
     anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
+  },
+  {
+    id: 'loans',
+    group: 'pay',
+    href: '/staff/loans',
+    anyOf: ['loans.loan.disburse', 'loans.loan.raise', 'loans.change.request'],
+    matchPrefix: true,
   },
   {
     id: 'cost-reports',
@@ -537,6 +559,13 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     anyOf: ['compensation.policy.read'],
     group: 'compensation.nav.compensation',
     labelKey: 'compensation.nav.policy',
+  },
+  {
+    id: 'revisions',
+    href: '/staff/compensation/revisions',
+    anyOf: ['compensation.revision.read'],
+    group: 'compensation.nav.compensation',
+    labelKey: 'compensation.nav.revisions',
   },
   {
     id: 'assignments',

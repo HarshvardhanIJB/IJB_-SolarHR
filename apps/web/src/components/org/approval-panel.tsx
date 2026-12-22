@@ -87,7 +87,8 @@ export function ApprovalPanel({
   }
   const { request, steps, assignments, trail, can } = detail.data;
   const round = Math.max(...steps.map((s) => s.round), 1);
-  const current = steps.filter((s) => s.round === round);
+  // A step whose condition this request does not meet will never be asked of anyone: not listed.
+  const current = steps.filter((s) => s.round === round && s.status !== 'skipped');
   const stateOf = (status: string) =>
     status === 'approved'
       ? 'approved'

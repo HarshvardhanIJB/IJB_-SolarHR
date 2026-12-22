@@ -19,6 +19,15 @@ export interface SlipLine {
   forPeriod: string | null;
 }
 
+/** A deduction that was only partly taken: what was, what waits for a later month, and why. */
+export interface SlipCarried {
+  label: string;
+  taken: bigint;
+  carried: bigint;
+  /** DEDUCTION_CAP | NET_PAY_INSUFFICIENT | NEGATIVE_NET */
+  reason: string;
+}
+
 export interface SlipTax {
   /** `new` or `old`, as applied. */
   regime: string;
@@ -75,6 +84,8 @@ export interface PayslipData {
    * Slips made before it was added have none.
    */
   afterExit?: { exitDate: string } | null;
+  /** Deductions carried to a later month. Present only when something is carried. */
+  carried?: SlipCarried[];
 }
 
 export interface YtdBefore {
@@ -100,6 +111,31 @@ export interface PayslipSource {
   unverifiedRules: readonly string[];
   releasedFrom: string | null;
   afterExit?: { exitDate: string } | null;
+  carried?: readonly SlipCarried[];
+}
+
+/**
+ * What of the engine's carry-forwards belongs on the slip: each with the line it was cut from, so it
+ * has that line's words. A carry-forward with no line of its own (a negative net) has its own line.
+ */
+export function carriedOf(
+  lines: readonly StoredLine[],
+  carryForwards: readonly { code: string; amount: string; reason: string }[],
+): SlipCarried[] {
+  return carryForwards.flatMap((c) => {
+    const codes = [
+      c.code,
+      `recovery.${c.code}`,
+      `deduction.${c.code}`,
+      `carried.${c.code}`,
+      `adjustment.${c.code}`,
+    ];
+    const line = lines.find((l) => codes.includes(l.code));
+    if (!line) return [];
+    // A negative net has one line, the amount added so that net is nil: nothing was taken for it.
+    const taken = c.reason === 'NEGATIVE_NET' ? 0n : line.amount;
+    return [{ label: line.label, taken, carried: BigInt(c.amount), reason: c.reason }];
+  });
 }
 
 /** Joins lines of the same key (a column) into one slip line, keeping the first label. */
@@ -179,6 +215,7 @@ export function assemblePayslip(source: PayslipSource): PayslipData {
     unverifiedRules: [...source.unverifiedRules],
     releasedFrom: source.releasedFrom,
     ...(source.afterExit ? { afterExit: source.afterExit, days: null } : {}),
+    ...(source.carried?.length ? { carried: [...source.carried] } : {}),
   };
 }
 

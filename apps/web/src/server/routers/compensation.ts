@@ -1,6 +1,26 @@
 import { z } from 'zod';
+import { ValidationError } from '@solarhr/core';
 import {
   checkBudgetAgainstBand,
+  closeCycle,
+  createCycle,
+  cycleDetail,
+  cycleInput,
+  decideIncrements,
+  eligibleForCycle,
+  getRevision,
+  hasApprovedPay,
+  incrementInput,
+  listCycles,
+  listRevisions,
+  myRevisionLetters,
+  previewRevision,
+  proposeIncrement,
+  proposeRevision,
+  taxYearStartOn,
+  revisionInput,
+  revisionLetterLink,
+  signRevisionLetter,
   contributionInput,
   contributionOverview,
   createDraftVersion,
@@ -45,7 +65,7 @@ import {
   type StructureReport,
 } from '@solarhr/module-compensation';
 import { registerSalaryBandCheck } from '@solarhr/module-recruitment';
-import { permissionProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Compensation setup (WP-30). Every procedure names the permission it needs (in addition to the
@@ -256,6 +276,9 @@ const pay = router({
     .input(z.object({ employmentId: id, assignment: assignmentInput }))
     .mutation(({ ctx, input }) =>
       ctx.scope(async (s) => {
+        // First pay only: a change of approved pay goes through `revisions.propose`.
+        if (await hasApprovedPay(s, input.employmentId))
+          throw new ValidationError('errors.revisions.useRevision');
         const outcome = await refusable(() =>
           proposePayAssignment(s, input.employmentId, input.assignment),
         );
@@ -312,7 +335,116 @@ const exceptions = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => revealException(s, input.id, input.reason))),
 });
 
+/** Pay revisions (WP-38): propose with an effective date, see them with their band place and letter. */
+const revisions = router({
+  list: permissionProcedure(p['compensation.revision.read'])
+    .input(
+      z.object({ employmentId: id.optional(), status: z.string().max(20).optional() }).optional(),
+    )
+    .query(({ ctx, input }) => ctx.scope((s) => listRevisions(s, input ?? {}))),
+  get: permissionProcedure(p['compensation.revision.read'])
+    .input(z.object({ id }))
+    .query(({ ctx, input }) => ctx.scope((s) => getRevision(s, input.id))),
+  preview: permissionProcedure(p['compensation.revision.propose'])
+    .input(
+      z.object({
+        employmentId: id,
+        annualPay: z.string().regex(/^\d{1,15}$/),
+        effectiveFrom: date,
+      }),
+    )
+    .query(({ ctx, input }) =>
+      ctx.scope((s) =>
+        previewRevision(s, input.employmentId, {
+          annualPay: input.annualPay,
+          effectiveFrom: input.effectiveFrom,
+        }),
+      ),
+    ),
+  propose: permissionProcedure(p['compensation.revision.propose'])
+    .input(z.object({ employmentId: id, revision: revisionInput }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => proposeRevision(s, input.employmentId, input.revision)),
+    ),
+  /** The first day a revision or a cycle may take effect: this tax year's, from the rules. */
+  dates: permissionProcedure(p['compensation.revision.propose']).query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const today = await orgToday(s.tx, s.actor.orgId);
+      return { taxYearStart: await taxYearStartOn(s, today) };
+    }),
+  ),
+  /** People in scope to choose from (name, code, grade): no pay. */
+  employees: permissionProcedure(p['compensation.revision.propose']).query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const today = await orgToday(s.tx, s.actor.orgId);
+      const list = await employmentFactsList(s, today, p['compensation.revision.propose']);
+      return list
+        .filter((f) => f.endDate === null || f.endDate >= today)
+        .map((f) => ({
+          employmentId: f.employmentId,
+          personId: f.personId,
+          name: f.personName,
+          code: f.employeeCode,
+          title: f.title,
+          gradeCode: f.gradeCode,
+          startDate: f.startDate,
+        }));
+    }),
+  ),
+  /** The signed-in person's own letters. Any signed-in person: they only ever get their own. */
+  myLetters: authedProcedure.query(({ ctx }) => ctx.scope((s) => myRevisionLetters(s))),
+  letterLink: authedProcedure
+    .input(z.object({ revisionId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => revisionLetterLink(s, input.revisionId))),
+  signLetter: authedProcedure
+    .input(
+      z.object({
+        revisionId: id,
+        method: z.enum(['typed', 'drawn']),
+        typedName: z.string().max(120).nullish(),
+        drawnPng: z.string().max(400_000).nullish(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => signRevisionLetter(s, input))),
+});
+
+/** Increment cycle planning (WP-38): a cycle, manager proposals, bulk decisions. */
+const increments = router({
+  cycles: permissionProcedure(p['compensation.increment.read']).query(({ ctx }) =>
+    ctx.scope((s) => listCycles(s)),
+  ),
+  cycle: permissionProcedure(p['compensation.increment.read'])
+    .input(z.object({ cycleId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => cycleDetail(s, input.cycleId))),
+  eligible: permissionProcedure(p['compensation.increment.propose'])
+    .input(z.object({ cycleId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => eligibleForCycle(s, input.cycleId))),
+  open: permissionProcedure(p['compensation.increment.manage'])
+    .input(z.object({ cycle: cycleInput }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => createCycle(s, input.cycle))),
+  close: permissionProcedure(p['compensation.increment.manage'])
+    .input(z.object({ cycleId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => closeCycle(s, input.cycleId))),
+  propose: permissionProcedure(p['compensation.increment.propose'])
+    .input(z.object({ cycleId: id, employmentId: id, increment: incrementInput }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => proposeIncrement(s, input.cycleId, input.employmentId, input.increment)),
+    ),
+  decide: permissionProcedure(p['compensation.increment.manage'])
+    .input(
+      z.object({
+        cycleId: id,
+        itemIds: z.array(id).min(1).max(500),
+        decision: z.enum(['approve', 'reject']),
+        comment: z.string().max(300).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => decideIncrements(s, input))),
+});
+
 export const compensation = router({
+  revisions,
+  increments,
   policy,
   components,
   structures,
