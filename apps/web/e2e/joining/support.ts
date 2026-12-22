@@ -12,7 +12,7 @@ import {
 } from '@solarhr/core';
 import { getObjectStore } from '@solarhr/core/storage';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { addDays, runLetterSweep, runUndertakingSweep } from '@solarhr/module-joining';
 import { makeJoiner, type MadeJoiner } from '@solarhr/module-joining/testing';
 import {
@@ -33,8 +33,8 @@ import {
  * package created. All people are invented.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function query<T extends Record<string, unknown>>(
   sql: string,

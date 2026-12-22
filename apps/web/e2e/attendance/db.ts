@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { findOrgIdBySlug, getEnv, loadActor, systemActor, withScope } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { recomputeDays, requestRegularisation } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { SCREEN_NOW } from './env';
@@ -12,9 +12,9 @@ import { SCREEN_NOW } from './env';
  * invented person, and a few days of invented punches for the screen checks.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 2 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 2 });
   return client;
 }
 

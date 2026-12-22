@@ -13,7 +13,8 @@ import {
 } from '@solarhr/core';
 import { proposePayAssignment } from '@solarhr/module-compensation';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { createDb, roles, users } from '@solarhr/db';
+import { roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { eq, sql } from '@solarhr/db/orm';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { removePayrollTeam } from '@solarhr/module-payroll-run/testing';
@@ -66,9 +67,9 @@ import { ASHA_REVISED_ANNUAL, AX_NOW, AX_PREFIX, NOW, PREFIX } from './env';
  * the story's own instants through the services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 /**

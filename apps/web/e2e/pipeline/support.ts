@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { findOrgIdBySlug, getEnv, loadActor, withScope, type Actor } from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   enterApplication,
   moveApplication,
@@ -27,8 +27,8 @@ import { DEMO_SLUG } from './env';
  * candidates made through the module's own services, and direct reads for assertions.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 
 export async function closePipelineDb(): Promise<void> {
   await client?.close();
