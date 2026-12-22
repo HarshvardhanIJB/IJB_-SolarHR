@@ -22,6 +22,7 @@ import {
 } from '../lib/dates';
 import { formatDate, formatMonth, formatMonthName } from '../lib/format';
 import { usePickerToday } from '../lib/today';
+import { TypedEntry, type Taken } from '../lib/typed-entry';
 import { useUiT } from '../i18n/use-ui-t';
 import { IconButton } from './button';
 import { controlClass, useField } from './field';
@@ -365,6 +366,8 @@ export function DatePicker({
   /** Where choosing a year goes back to. */
   const [yearsFrom, setYearsFrom] = useState<'days' | 'months'>('days');
   const [text, setText] = useState('');
+  // The latest typed text and whether it was warned about: set at once, never behind a render.
+  const [entry] = useState(() => new TypedEntry());
   const [problem, setProblem] = useState<'unread' | 'outside' | null>(null);
   const content = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -377,6 +380,7 @@ export function DatePicker({
     setFocused(clampDate(value ?? openOn ?? today, min, max));
     setView('days');
     setText(typed);
+    entry.set(typed);
     setProblem(null);
     setOpen(true);
   };
@@ -394,6 +398,7 @@ export function DatePicker({
   /** Shows the month of a date as it is typed; it is taken on Enter or on leaving the box. */
   const type = (next: string) => {
     setText(next);
+    entry.set(next);
     setProblem(null);
     const day = parseDayFirst(next);
     if (!day || isOutside(day)) return;
@@ -401,21 +406,23 @@ export function DatePicker({
     setView('days');
   };
 
+  const limits = { today, min, max };
+
+  /** Shows what taking the typed text came to: why it was refused, or the day it was. */
+  const show = (taken: Taken): Taken['kind'] => {
+    if (taken.kind === 'refused') setProblem(taken.problem);
+    else if (taken.kind === 'taken') {
+      setFocused(taken.day);
+      if (taken.day !== value) onValueChange(taken.day);
+    }
+    return taken.kind;
+  };
+
   /**
    * Takes what was typed. Text that cannot be taken stays in the box with what is expected, so it
    * can be corrected; an empty box changes nothing and complains about nothing.
    */
-  const take = (): 'empty' | 'taken' | 'refused' => {
-    if (text.trim() === '') return 'empty';
-    const day = parseDayFirst(text, { today, min, max });
-    if (!day || isOutside(day)) {
-      setProblem(day ? 'outside' : 'unread');
-      return 'refused';
-    }
-    setFocused(day);
-    if (day !== value) onValueChange(day);
-    return 'taken';
-  };
+  const take = () => show(entry.take(limits));
 
   const go = (next: ISODate, to: 'days' | 'months') => {
     setFocused(clampDate(next, min, max));
@@ -476,7 +483,9 @@ export function DatePicker({
         }}
         // A click outside takes what was typed; the first one over unreadable text only says why.
         onInteractOutside={(e) => {
-          if (problem === null && take() === 'refused') e.preventDefault();
+          const left = entry.leave(limits);
+          if (left.taken) show(left.taken);
+          if (!left.close) e.preventDefault();
         }}
         onEscapeKeyDown={(e) => {
           if (view === 'days') return;
