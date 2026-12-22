@@ -114,7 +114,10 @@ function handlers(emergency: boolean) {
       );
     },
     onWithdrawn: async ({ session, request }: ApprovalHandlerInput) => {
-      await change(session, await lock(session, request.entityId), 'withdrawn', null, 'withdrawn');
+      const claim = await lock(session, request.entityId);
+      // A claim that settles a trip stays with its approvers: the throw leaves the request open.
+      if (claim.tripId) throw new ConflictError('errors.expenses.tripClaimStep');
+      await change(session, claim, 'withdrawn', null, 'withdrawn');
     },
   };
 }

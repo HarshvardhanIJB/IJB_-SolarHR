@@ -105,6 +105,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-trips',
+    group: 'my_space',
+    href: '/staff/me/trips',
+    anyOf: ['travel.trip.create'],
+    needsPerson: true,
+  },
+  {
     id: 'my-loans',
     group: 'my_space',
     href: '/staff/me/loans',
@@ -141,6 +148,7 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Team
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
+  { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
     id: 'team-attendance',
     group: 'team',
@@ -510,6 +518,13 @@ export interface PaletteLinkDef {
 }
 
 export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
+  {
+    id: 'new-trip',
+    href: '/staff/me/trips/new',
+    anyOf: ['travel.trip.create'],
+    group: 'travel.me.title',
+    labelKey: 'travel.me.newTrip',
+  },
   {
     id: 'departments',
     href: '/staff/organisation/departments',

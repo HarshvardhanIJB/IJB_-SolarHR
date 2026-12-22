@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, ne, or } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from '@solarhr/db/orm';
 import { alias } from '@solarhr/db/pg-core';
 import {
   expenseClaims,
@@ -60,6 +60,8 @@ export function registerExpensePayrollSource(): void {
               eq(expenseClaims.orgId, orgId),
               eq(expenseClaims.status, 'approved'),
               eq(expenseClaims.route, 'salary'),
+              // A claim that settles a trip is the trip's business (its settlement), never a salary line.
+              isNull(expenseClaims.tripId),
               // Policy may need the paper originals before payment: such a claim waits for them.
               or(
                 eq(expenseClaims.originalsRequired, false),

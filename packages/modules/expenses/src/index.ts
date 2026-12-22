@@ -8,7 +8,17 @@ export * from './policy';
 export * from './resources';
 export * from './events';
 export { now as expensesNow, setExpensesClockOverride } from './clock';
-export { orgToday, ownPerson, trustedSession } from './person';
+export {
+  canSeePerson,
+  departmentNames,
+  orgToday,
+  ownPerson,
+  personLines,
+  seatOn,
+  trustedSession,
+  type PersonLine,
+  type Seat,
+} from './person';
 export * from './settings';
 export {
   addBill,
@@ -63,7 +73,14 @@ export {
   type VoucherStatus,
 } from './voucher';
 export { expenseWork, type ExpenseWork } from './work';
-export { exportTally, paidAmountOf, type TallyResult } from './tally';
+export {
+  exportTally,
+  paidAmountOf,
+  registerTallySource,
+  type TallyAddition,
+  type TallyResult,
+  type TallySource,
+} from './tally';
 export { PENDING_STAGES, spendReport, type SpendReport } from './spend';
 export { ensureExpensePacks } from './seed-packs';
 export { registerExpensesModule };

@@ -117,6 +117,18 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
+  'travel.trip': {
+    key: 'travel_trip',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
+  // Actuals that are not what was approved (other dates, more money, no bill) go back to the manager.
+  'travel.actuals': {
+    key: 'travel_actuals',
+    module: 'expenses',
+    screen: (id) => `/staff/travel/${id}`,
+  },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',

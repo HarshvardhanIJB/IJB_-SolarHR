@@ -16,7 +16,7 @@ const escapeXml = (value: string) =>
     .replace(/'/g, '&apos;');
 
 export interface TallyClaimVoucher {
-  type: 'Payment' | 'Journal';
+  type: 'Payment' | 'Journal' | 'Receipt';
   number: string;
   /** YYYY-MM-DD */
   date: string;

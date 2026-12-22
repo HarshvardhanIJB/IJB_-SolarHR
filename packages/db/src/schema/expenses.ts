@@ -146,6 +146,11 @@ export const expenseClaims = pgTable(
     paidMode: text('paid_mode'),
     paidReference: text('paid_reference'),
     approvalRequestId: uuid('approval_request_id'),
+    /**
+     * The trip (WP-42) this claim settles. Such a claim is approved like any other, but it is never
+     * paid or routed here: the trip's settlement works out what is paid or recovered, against the advance.
+     */
+    tripId: uuid('trip_id'),
     /** Some accepted bill's category needs the paper originals before payment (set at verification). */
     originalsRequired: boolean('originals_required').notNull().default(false),
     originalsReceivedOn: date('originals_received_on'),
@@ -163,6 +168,10 @@ export const expenseClaims = pgTable(
   (t) => [
     index('expense_claims_person_idx').on(t.orgId, t.personId, t.status),
     index('expense_claims_status_idx').on(t.orgId, t.status, t.submittedOn),
+    // One claim of actuals per trip.
+    uniqueIndex('expense_claims_trip_uq')
+      .on(t.orgId, t.tripId)
+      .where(sql`${t.tripId} is not null`),
     uniqueIndex('expense_claims_serial_uq')
       .on(t.orgId, t.legalEntityId, t.serial)
       .where(sql`${t.serial} is not null`),

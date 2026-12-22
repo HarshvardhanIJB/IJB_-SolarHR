@@ -90,6 +90,7 @@ export function BillForm({
   onSubmit,
   onCancel,
   submitLabel,
+  entitlementNote,
 }: {
   claimId: string;
   today: string;
@@ -102,6 +103,8 @@ export function BillForm({
   onSubmit: (draft: BillDraft, file: File | null) => void;
   onCancel?: (() => void) | undefined;
   submitLabel: string;
+  /** What the person is entitled to for this bill (a trip's fare or stay); said instead of the general sentence. */
+  entitlementNote?: string | undefined;
 }) {
   const t = useTranslations('expenses.bill');
   const money = useMoney();
@@ -159,7 +162,6 @@ export function BillForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t('date')} required>
           <DatePicker
-            aria-label={t('date')}
             value={draft.billDate}
             max={today}
             today={today}
@@ -218,6 +220,7 @@ export function BillForm({
           data-testid="limits-hint"
         >
           {limits.data && !limits.data.allowed && <p>{t('notAllowed')}</p>}
+          {entitlementNote && <p data-testid="entitlement-note">{entitlementNote}</p>}
           {limits.data?.allowed && (
             <ul className="flex flex-col gap-0.5">
               {BigInt(limits.data.perBillPaise) > 0n && (
@@ -229,7 +232,9 @@ export function BillForm({
               {BigInt(limits.data.perMonthPaise) > 0n && (
                 <li>{t('limitMonth', { amount: money(limits.data.perMonthPaise) })}</li>
               )}
-              <li>{t(limits.data.action === 'block' ? 'overBlocks' : 'overException')}</li>
+              {(!entitlementNote || limits.data.action === 'block') && (
+                <li>{t(limits.data.action === 'block' ? 'overBlocks' : 'overException')}</li>
+              )}
             </ul>
           )}
         </div>

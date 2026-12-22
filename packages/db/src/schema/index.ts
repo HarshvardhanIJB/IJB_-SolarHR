@@ -36,3 +36,4 @@ export * from './settlements';
 export * from './offboarding';
 export * from './performance';
 export * from './revisions-loans';
+export * from './travel';

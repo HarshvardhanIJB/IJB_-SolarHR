@@ -72,6 +72,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   bonus: (c) => c.settlements.bonus.list(),
   gratuity: (c) => c.settlements.gratuity.accruals(),
   'my-claims': (c) => c.expenses.claims.mine(),
+  'my-trips': (c) => c.travel.trips.mine(),
+  'team-trips': (c) => c.travel.trips.list(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
   'my-review': (c) => c.performance.reviews.mine(),
   'my-feedback': (c) => c.performance.feedback.mine(),
@@ -113,6 +115,10 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Own trips: a login with no person record is told so (nothing to show, so no entry).
+  'my-trips',
+  // Trips of the team: the read is shared with the person's own screens (it returns only their own rows).
+  'team-trips',
   // Own loans: the read gives only a person's own (a login with no person record gets an empty list).
   'my-loans',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
@@ -280,6 +286,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },
       newRequisition: { read: null, both: false },
       // The rest of the palette
+      'new-trip': { read: (c) => c.travel.trips.mine(), both: true },
       departments: { read: (c) => c.org.departments.list(), both: true },
       changes: { read: (c) => c.org.positions.changes({}), both: true },
       import: { read: (c) => c.org.import.list(), both: true },

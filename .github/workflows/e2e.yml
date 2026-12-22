@@ -122,7 +122,7 @@ jobs:
             ['attendance', 'leave', 'close'],
             ['offers', 'onboarding', 'joining'],
             ['payroll', 'payout', 'stat'],
-            ['exp', 'fnf', 'ast', 'loan'],
+            ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
             ['goals'],
           ];
@@ -153,6 +153,7 @@ jobs:
             compliance: ['stat'],
             expenses: ['exp'],
             loans: ['loan'],
+            travel: ['trv'],
             settlements: ['fnf'],
             assets: ['ast'],
             movements: ['ast'],
@@ -172,7 +173,7 @@ jobs:
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
             people: ['people', 'ast', 'joining', 'off'],
-            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan'],
+            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
             company: ['home', 'ast'],
             settings: ['org', 'rules'],
             account: ['basics'],
@@ -432,6 +433,7 @@ jobs:
               stat) projects='stat*' only=E2E_STAT_ONLY ;;
               exp) projects='exp*' only=E2E_EXP_ONLY ;;
               loan) projects='loan*' only=E2E_LOAN_ONLY ;;
+              trv) projects='trv*' only=E2E_TRV_ONLY ;;
               fnf) projects='fnf*' only=E2E_FNF_ONLY ;;
               ast) projects='ast*' only=E2E_AST_ONLY ;;
               home) projects='home*' only=E2E_HOME_ONLY ;;
