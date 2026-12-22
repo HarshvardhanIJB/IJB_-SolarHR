@@ -1811,6 +1811,33 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Each approval and payment step done on screen by the person it belongs to, once on a desktop and once on a phone.
+    {
+      name: 'trv-walk',
+      testMatch: /travel\/walk\.spec\.ts/,
+      dependencies: ['trv-flow-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'trv-walk-phone',
+      testMatch: /travel\/walk\.spec\.ts/,
+      dependencies: ['trv-walk'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1818,7 +1845,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['trv-flow-phone'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['trv-walk-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

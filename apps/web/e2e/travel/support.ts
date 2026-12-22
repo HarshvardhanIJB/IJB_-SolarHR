@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -21,10 +22,12 @@ import {
 import {
   addActualBill,
   cancelTrip,
+  chooseRecovery,
   confirmSettlement,
   markTravelled,
   recordAdvance,
   recordSettlementPayment,
+  recoverWithRun,
   saveTrip,
   setTravelClockOverride,
   submitActuals,
@@ -378,9 +381,15 @@ export async function handInActuals(
   ids: StoryIds,
   traveller: 'asha' | 'bala',
   tripId: string,
+  reason?: string,
 ): Promise<void> {
   const who = await actorOf(ids.logins[traveller]);
-  await as(who, (s) => submitActuals(s, tripId, {}, { now: current }));
+  await as(who, (s) => submitActuals(s, tripId, { reason }, { now: current }));
+}
+
+/** Finance chooses to recover what a confirmed settlement leaves owed through salary. */
+export async function recoverBySalary(ids: StoryIds, tripId: string): Promise<void> {
+  await as(await actorOf(ids.logins.payer), (s) => chooseRecovery(s, tripId, 'salary'));
 }
 
 /** The claim of actuals goes through the expense desk and approval like any other. */
@@ -431,6 +440,12 @@ export interface ScreenTrips {
   toPayBalance: string;
   toRecover: string;
   settled: string;
+  /** Actuals above the estimate wait for the reporting manager. */
+  waiting: string;
+  /** Payroll took more than was owed: a refund is due. */
+  refund: string;
+  /** An advance older than the limit: finance may act for the traveller. */
+  stale: string;
 }
 
 /** A trip to Jaipur and back on the days given, within the entitlement. */
@@ -492,6 +507,15 @@ async function jaipurBills(ids: StoryIds, tripId: string, out: string, back: str
 }
 
 export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
+  // A trip whose advance went stale (a second traveller, so the first one's requests are not held up by it).
+  moveClock(at('2026-08-20'));
+  const stale = await approvedTripWithAdvance(
+    ids,
+    'bala',
+    between('2026-08-24', '2026-08-26', 'Earthing test at Jaipur', rupees(3000)),
+    rupees(3000),
+    'UTR-DEMO-ADV-9',
+  );
   // Trips that have been made: asked for early in September, travelled, and settled to different stages.
   moveClock(at('2026-09-01'));
   const made = async (out: string, back: string, purpose: string, advance: number, n: number) =>
@@ -507,6 +531,14 @@ export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
   const toPayBalance = await made('2026-09-10', '2026-09-12', 'Inverter fault at Jaipur', 4000, 3);
   const toRecover = await made('2026-09-13', '2026-09-15', 'Site survey in Jaipur', 7000, 4);
   const settled = await made('2026-09-16', '2026-09-18', 'Meter commissioning in Jaipur', 4000, 5);
+  const waiting = await made(
+    '2026-09-17',
+    '2026-09-19',
+    'Plant visit with extra journeys',
+    4000,
+    7,
+  );
+  const refund = await made('2026-09-11', '2026-09-13', 'Panel check in Jaipur', 7000, 8);
 
   moveClock(at('2026-09-20'));
   for (const [tripId, out, back] of [
@@ -515,6 +547,8 @@ export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
     [toPayBalance, '2026-09-10', '2026-09-12'],
     [toRecover, '2026-09-13', '2026-09-15'],
     [settled, '2026-09-16', '2026-09-18'],
+    [waiting, '2026-09-17', '2026-09-19'],
+    [refund, '2026-09-11', '2026-09-13'],
   ] as const)
     await travelled(ids, 'asha', tripId, out, back);
   await jaipurBills(ids, entering, '2026-09-03', '2026-09-05', 11);
@@ -535,16 +569,51 @@ export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
     41,
   );
   await jaipurBills(ids, settled, '2026-09-16', '2026-09-18', 51);
+  await jaipurBills(ids, waiting, '2026-09-17', '2026-09-19', 71);
+  await actualBill(
+    ids,
+    'asha',
+    waiting,
+    {
+      category: 'FARE',
+      vendor: 'Demo Railways',
+      what: 'Pune to Jaipur, sleeper, extra journey for the client',
+      date: '2026-09-18',
+      amount: rupees(4000),
+    },
+    { kind: 'fare', mode: 'train', travelClass: 'sleeper' },
+    74,
+  );
+  await actualBill(
+    ids,
+    'asha',
+    refund,
+    {
+      category: 'FARE',
+      vendor: 'Demo Railways',
+      what: 'Pune to Jaipur, sleeper',
+      date: '2026-09-11',
+      amount: rupees(1500),
+    },
+    { kind: 'fare', mode: 'train', travelClass: 'sleeper' },
+    81,
+  );
   for (const [tripId, finance] of [
     [toConfirm, true],
     [toPayBalance, true],
     [toRecover, false],
     [settled, true],
+    [refund, false],
   ] as const) {
     await handInActuals(ids, 'asha', tripId);
     await approveActuals(ids, tripId, { finance });
   }
-  for (const tripId of [toPayBalance, toRecover, settled]) await confirm(ids, tripId);
+  // Above the estimate: the manager decides first (the reason is asked for, and then waits for the manager).
+  await handInActuals(ids, 'asha', waiting, 'The client asked for one more journey to the site.');
+  for (const tripId of [toPayBalance, toRecover, settled, refund]) await confirm(ids, tripId);
+  // Bills 1,500 and the allowance of 3 days at 500 are 3,000: 4,000 of the 7,000 comes back, and payroll takes 10 more.
+  await recoverBySalary(ids, refund);
+  await payrollTook(ids, refund, rupees(4010), '2026-09-20');
   const payer = await actorOf(ids.logins.payer);
   const [balance] = await sql<{ balance_paise: string }>(
     `select balance_paise from travel_settlements where trip_id = $1`,
@@ -624,9 +693,24 @@ export async function createTravelScreens(ids: StoryIds): Promise<ScreenTrips> {
     toPayBalance,
     toRecover,
     settled,
+    waiting,
+    refund,
+    stale,
   };
 }
 
 export function readScreenTrips(): ScreenTrips {
   return (JSON.parse(readFileSync(IDS_FILE, 'utf8')) as { screens: ScreenTrips }).screens;
+}
+
+/** Payroll deducted `takenPaise` for a trip in a run paid on `payDate` (what a paid run's hook records). */
+export async function payrollTook(
+  ids: StoryIds,
+  tripId: string,
+  takenPaise: bigint,
+  payDate: string,
+): Promise<void> {
+  await as(await actorOf(ids.logins.payer), (s) =>
+    recoverWithRun(s, tripId, { takenPaise, carriedPaise: 0n, runId: randomUUID(), payDate }),
+  );
 }

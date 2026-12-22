@@ -989,6 +989,8 @@ export interface SettlementView {
   waiting: 'actuals' | 'claim' | 'approval' | null;
   /** Handing in needs a reason: other dates than approved, or more than the estimate. */
   needsReason: boolean;
+  /** The reporting manager has still to agree to the actuals (whatever else is waiting too). */
+  withManager: boolean;
   claim: { id: string; serial: string | null; status: string; billCount: number } | null;
   lines: LineView[];
   billsPaise: string;
@@ -1138,6 +1140,7 @@ export async function settlementView(
     final: confirmed ? true : g.final && !g.approvalPending,
     waiting: confirmed ? null : g.waiting,
     needsReason: !confirmed && g.triggers.some((t) => t !== 'allowance_only'),
+    withManager: !confirmed && g.approvalPending,
     claim,
     lines,
     billsPaise: figures.billsPaise.toString(),

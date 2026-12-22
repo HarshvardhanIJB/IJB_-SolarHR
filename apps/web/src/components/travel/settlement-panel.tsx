@@ -332,7 +332,7 @@ export function SettlementPanel({
           })}
         </Banner>
       )}
-      {view.state === 'preview' && view.waiting === 'approval' && (
+      {view.state === 'preview' && view.withManager && (
         <Banner tone="info" title={t('approvalTitle')}>
           {t('approvalText')}
         </Banner>

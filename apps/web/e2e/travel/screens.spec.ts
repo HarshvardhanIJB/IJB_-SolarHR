@@ -99,6 +99,18 @@ const screens: Screen[] = [
       await expect(page.getByTestId('limits-hint')).not.toBeEmpty();
     },
   },
+  record(LEAD_STATE, 'actuals-approval', () => `/staff/travel/${trips().waiting}`, 'approve-trip'),
+  record(PAYER_STATE, 'refund-due', () => `/staff/travel/${trips().refund}`, 'pay-card'),
+  onTab(
+    record(
+      PAYER_STATE,
+      'finance-for-traveller',
+      () => `/staff/travel/${trips().stale}`,
+      'record-leg',
+    ),
+    'Advance',
+    'behalf-card',
+  ),
   record(PAYER_STATE, 'confirm', () => `/staff/travel/${trips().toConfirm}`, 'confirm-card'),
   record(PAYER_STATE, 'pay-balance', () => `/staff/travel/${trips().toPayBalance}`, 'pay-card'),
   record(PAYER_STATE, 'recover', () => `/staff/travel/${trips().toRecover}`, 'recovery-card'),
