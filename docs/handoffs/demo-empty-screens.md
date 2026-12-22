@@ -55,6 +55,8 @@
 
 Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
 
+**Release days.** Each attendance period has its overtime worked out once it has ended and is closed from the third day after its end, once a working day of the next period has passed (`periodPlan` in timeline.ts, checked for every day of two years). This includes today's month: a release from the 26th works out the period that ended on the 25th. `story-dates.int.test.ts` runs the whole story on 26 and 29 December 2026 and 28 February 2027.
+
 **Run time.** A test holds the story's first run to three minutes; its notice on the Check run names the slowest chapters and steps. The story draws no payroll PDFs: the worker does, and for the browser tests `src/draw-outputs.ts` does after the release.
 
 **Left open.** The bonus run fills itself from April 2027. Joiners and new-joiner celebrations are monthly and go stale six weeks after a release.

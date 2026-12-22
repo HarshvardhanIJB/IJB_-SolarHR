@@ -52,7 +52,7 @@ import {
 } from '@solarhr/module-period-close';
 import { addDays, addMonths, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
-import { monthIndex, PUNCH_KEY, timeline, type Timeline } from '../timeline';
+import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../timeline';
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
@@ -1097,9 +1097,10 @@ async function closePeriod(
   entity: { id: string; code: string },
   month: string,
   line: Timeline,
+  on: string,
 ): Promise<void> {
-  const { from, to } = line.period(month);
-  const at = ctx.clock.at(addDays(to, 3), '11:00');
+  const { from } = line.period(month);
+  const at = notAfterNow(ctx, ctx.clock.at(on, '11:00'));
   ctx.clock.pin(at);
   const [period] = await ctx.as(HR, (s) =>
     periodsFor(s, { legalEntityId: entity.id, from, to: from }),
@@ -1340,12 +1341,16 @@ export const timeChapter: Chapter = {
           }
         }
       }
-      if (!isCurrent && to < ctx.today && !closingWaits) {
-        const at = ctx.clock.at(addDays(to, 2), '10:00');
-        // The period's overtime, worked out by the manager once it has ended, before it is checked.
+      const plan = periodPlan(month, line.startDay, ctx.today, (d) => isWorkingDay(d, holidays));
+      if (plan.overtimeOn && !closingWaits) {
+        const at = notAfterNow(ctx, ctx.clock.at(plan.overtimeOn, '10:00'));
+        // The period's overtime, worked out by HR once it has ended, before it is checked.
         await tally.timed('overtime', () =>
           part(tally, `the overtime of ${month}`, () => overtimeOf(ctx, tally, line, to, at)),
         );
+        // Checked and closed from the third day after its end (a release on the 26th or 27th leaves
+        // the period that just ended open, as HR would).
+        if (!plan.closeOn) continue;
         const open = await settleWaiting(ctx, tally, from, to, at, places);
         if (open > 0 || strangers > 0) {
           // What a visitor left (their requests, people the story does not record) is never pushed
@@ -1366,7 +1371,9 @@ export const timeChapter: Chapter = {
           );
         }
         for (const entity of line.entities) {
-          await tally.timed('closing', () => closePeriod(ctx, tally, entity, month, line));
+          await tally.timed('closing', () =>
+            closePeriod(ctx, tally, entity, month, line, plan.closeOn!),
+          );
         }
       }
     }
@@ -1380,6 +1387,11 @@ export const timeChapter: Chapter = {
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },
 };
+
+/** An instant of the story, never later than its now (a release on the day itself acts at once). */
+function notAfterNow(ctx: StoryContext, at: Date): Date {
+  return at < ctx.clock.now ? at : ctx.clock.now;
+}
 
 /** The note of the story's own close requests: how a later run tells them from a visitor's. */
 const CLOSE_NOTE = 'Checked by HR: every team confirmed, nothing left open.';

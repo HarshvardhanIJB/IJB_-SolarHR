@@ -634,10 +634,19 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
     );
     expect(joiners.length).toBeGreaterThan(0);
     for (const joiner of joiners) {
+      // Closed before the joining was made (a period that closes after it holds its joiner rightly).
+      // Both times are the database's own: the story's clock dates its records, not their order.
       const [closed] = await rows<{ n: number }>(
-        `select count(*)::int as n from period_close_periods
-          where legal_entity_id = '${joiner.entity}' and status = 'closed'
-            and '${joiner.joining}'::date between from_date and to_date`,
+        `select count(*)::int as n from period_close_periods p
+          where p.legal_entity_id = '${joiner.entity}' and p.status = 'closed'
+            and '${joiner.joining}'::date between p.from_date and p.to_date
+            and ${
+              joiner.converted
+                ? `exists (select 1 from audit_log a
+                    where a.entity_id = p.id::text and a.action = 'period_close.period.closed'
+                      and a.occurred_at < '${new Date(joiner.converted).toISOString()}'::timestamptz)`
+                : 'true'
+            }`,
       );
       expect(closed!.n, `${joiner.name} joins on ${joiner.joining} in a closed period`).toBe(0);
       if (!joiner.converted) continue;

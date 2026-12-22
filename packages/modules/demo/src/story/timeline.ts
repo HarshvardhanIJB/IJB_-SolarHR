@@ -1,6 +1,6 @@
 import { and, eq, like, sql } from '@solarhr/db/orm';
 import { attendancePunches, legalEntities, periodCloseSettings } from '@solarhr/db';
-import { addMonths, businessDateOf, monthOf, monthsBetween, periodOfMonth } from './clock';
+import { addDays, addMonths, businessDateOf, monthOf, monthsBetween, periodOfMonth } from './clock';
 import type { StoryContext } from './context';
 
 /*
@@ -77,4 +77,34 @@ export async function timeline(ctx: StoryContext): Promise<Timeline> {
 /** Index of a month in the story (0 = first month of the history). */
 export function monthIndex(line: Timeline, month: string): number {
   return line.months.indexOf(month);
+}
+
+/**
+ * What the story does with a month's attendance period on a release day (pure). Once the period has
+ * ended, its overtime is worked out (two days after its end, or today if that is sooner); from the
+ * third day after its end, and once a working day of the next period has passed, it is checked and
+ * closed (what is still open about the last days, a correction asked yesterday, then belongs to the
+ * next period). This holds for the month of today too: with a cycle from the 26th, the period of
+ * December ends on the 25th, so a release from the 26th to the month's end works out its overtime,
+ * and one from the 28th on closes it.
+ */
+export function periodPlan(
+  month: string,
+  startDay: number,
+  today: string,
+  isWorkingDay: (date: string) => boolean,
+): { from: string; to: string; overtimeOn: string | null; closeOn: string | null } {
+  const { from, to } = periodOfMonth(month, startDay);
+  const ended = to < today;
+  const twoAfter = addDays(to, 2);
+  let closeOn = addDays(to, 3);
+  let worked = addDays(to, 1);
+  while (worked < today && !isWorkingDay(worked)) worked = addDays(worked, 1);
+  if (addDays(worked, 1) > closeOn) closeOn = addDays(worked, 1);
+  return {
+    from,
+    to,
+    overtimeOn: ended ? (twoAfter < today ? twoAfter : today) : null,
+    closeOn: closeOn <= today && worked < today ? closeOn : null,
+  };
 }
