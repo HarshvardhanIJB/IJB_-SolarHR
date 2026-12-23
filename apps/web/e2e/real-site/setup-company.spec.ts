@@ -157,6 +157,9 @@ async function approve(page: Page, what: string) {
   }
 }
 
+/** A table shows each row twice (a list for phones, a table for wide screens): the one on show. */
+const shown = (page: Page, text: string) => page.getByText(text).locator('visible=true').first();
+
 /** Opens a screen as a person and waits until it is ready. */
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path);
@@ -250,14 +253,14 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await expect(maker.getByText('Sent for approval').first()).toBeVisible();
     await open(checker, '/staff/settings/locations', 'Locations');
     await approve(checker, 'approve');
-    await expect(checker.getByText(`Nagpur office ${n}`).first()).toBeVisible();
+    await expect(shown(checker, `Nagpur office ${n}`)).toBeVisible();
 
     // 3. A document type: no approval, a screen for what the company keeps.
     await open(maker, '/staff/settings/document-types', 'Document types');
     await maker.getByRole('button', { name: 'Add document type' }).first().click();
     await maker.getByLabel('Name', { exact: true }).fill(`Site permit ${n}`);
     await maker.getByRole('button', { name: 'Save' }).click();
-    await expect(maker.getByText(`Site permit ${n}`).first()).toBeVisible();
+    await expect(shown(maker, `Site permit ${n}`)).toBeVisible();
 
     // 4. A limit in the leave route: the step applies to everyone until a number is set.
     await open(maker, '/staff/settings/approval-limits', 'Limits in approval routes');
