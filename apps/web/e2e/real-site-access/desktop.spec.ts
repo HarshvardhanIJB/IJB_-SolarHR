@@ -85,7 +85,10 @@ test('a login for an imported person, its invitation used once, then the first a
   await page.goto('/staff/settings/roles');
   await expect(page.getByRole('heading', { name: 'Roles', level: 1 })).toBeVisible();
   await expect(
-    page.locator('[data-testid="role-row"][data-key="admin"]').getByText('Sensitive'),
+    page
+      .locator('[data-testid="role-row"][data-key="admin"]')
+      .filter({ visible: true })
+      .getByText('Sensitive'),
   ).toBeVisible();
   await asha.context().close();
 });
