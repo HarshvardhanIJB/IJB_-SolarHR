@@ -298,6 +298,23 @@ CREATE TRIGGER role_assignments_mark_second_administrator
   AFTER INSERT OR UPDATE OF role_id, user_id ON role_assignments
   FOR EACH ROW EXECUTE FUNCTION access_mark_second_administrator();
 --> statement-breakpoint
+-- The mark, once set, is never changed or cleared, by anyone (also the owner connection): clearing it
+-- would let the only administrator appoint one alone again. Setting it from empty stays allowed.
+CREATE FUNCTION orgs_first_appointment_kept() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF OLD.first_appointment_at IS NOT NULL
+     AND NEW.first_appointment_at IS DISTINCT FROM OLD.first_appointment_at THEN
+    RAISE EXCEPTION 'orgs: the first appointment mark is never changed once set'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER orgs_first_appointment_kept BEFORE UPDATE OF first_appointment_at ON orgs
+  FOR EACH ROW EXECUTE FUNCTION orgs_first_appointment_kept();
+--> statement-breakpoint
 -- Organisations that already had a second administrator before this migration.
 UPDATE orgs o SET first_appointment_at = now()
  WHERE o.first_appointment_at IS NULL

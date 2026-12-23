@@ -114,9 +114,16 @@ describe.skipIf(!gate.available)('administrators (database)', () => {
     return org!.at;
   }
 
-  /** Test set-up only: an organisation that never had a second administrator. */
+  /**
+   * Test set-up only: an organisation that never had a second administrator. The mark is kept by a
+   * trigger for every role, so the set-up switches it off (the owner may) for this one statement.
+   */
   const forgetMark = () =>
-    db().update(orgs).set({ firstAppointmentAt: null }).where(eq(orgs.id, t.orgId));
+    db().transaction(async (tx) => {
+      await tx.execute(sql`alter table orgs disable trigger orgs_first_appointment_kept`);
+      await tx.update(orgs).set({ firstAppointmentAt: null }).where(eq(orgs.id, t.orgId));
+      await tx.execute(sql`alter table orgs enable trigger orgs_first_appointment_kept`);
+    });
 
   const exit = (userId: string) =>
     withScope(db(), systemActor(t.orgId), (s) =>
@@ -152,6 +159,38 @@ describe.skipIf(!gate.available)('administrators (database)', () => {
     await expect(
       as(key('admin'), (s) => appointFirstAdministrator(s, someone)),
     ).rejects.toMatchObject({ code: 'errors.access.firstAppointmentDone' });
+  });
+
+  it('keeps the mark: nobody can clear or move it, not the application and not the owner', async () => {
+    expect(await mark()).not.toBeNull();
+    const refusal = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return 'not refused';
+      } catch (error) {
+        let text = '';
+        for (
+          let cur: unknown = error;
+          cur instanceof Error;
+          cur = (cur as { cause?: unknown }).cause
+        )
+          text += `${cur.message}\n`;
+        return text;
+      }
+    };
+    expect(
+      await refusal(
+        as(key('admin'), (s) =>
+          s.tx.execute(sql`update orgs set first_appointment_at = null where id = ${t.orgId}`),
+        ),
+      ),
+    ).toMatch(/never changed once set/);
+    expect(
+      await refusal(
+        db().update(orgs).set({ firstAppointmentAt: new Date() }).where(eq(orgs.id, t.orgId)),
+      ),
+    ).toMatch(/never changed once set/);
+    expect(await mark()).not.toBeNull();
   });
 
   it('never opens it again after the second administrator left by an exit', async () => {
