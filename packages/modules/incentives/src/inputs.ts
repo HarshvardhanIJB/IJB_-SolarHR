@@ -204,11 +204,8 @@ async function lockedCycle(s: ScopedSession, schemeId: string, date: string): Pr
   return rows.length > 0;
 }
 
-async function store(
-  s: ScopedSession,
-  prepared: PreparedInput,
-  source: 'entry' | 'upload',
-): Promise<string> {
+/** The same fact already entered, or (a plain figure) one of the same subject and reference over an overlapping period. */
+export async function inputClash(s: ScopedSession, prepared: PreparedInput): Promise<boolean> {
   const [dupe] = await s.tx
     .select({ id: incentiveInputs.id })
     .from(incentiveInputs)
@@ -220,27 +217,34 @@ async function store(
         sql`${incentiveInputs.voidedAt} is null`,
       ),
     );
-  if (dupe) throw new ConflictError('errors.incentives.duplicateInput');
-  if (!prepared.isEvent) {
-    // One figure of a subject and reference at a time: periods never overlap (the database says so too).
-    const [overlap] = await s.tx
-      .select({ id: incentiveInputs.id })
-      .from(incentiveInputs)
-      .where(
-        and(
-          eq(incentiveInputs.orgId, s.actor.orgId),
-          eq(incentiveInputs.schemeId, prepared.scheme.id),
-          eq(incentiveInputs.measureKey, prepared.measureKey),
-          eq(incentiveInputs.subjectKey, prepared.subjectKey),
-          eq(incentiveInputs.isEvent, false),
-          sql`lower(${incentiveInputs.ref}) = ${prepared.ref.toLowerCase()}`,
-          sql`${incentiveInputs.voidedAt} is null`,
-          lte(incentiveInputs.periodFrom, prepared.periodTo),
-          gte(incentiveInputs.periodTo, prepared.periodFrom),
-        ),
-      );
-    if (overlap) throw new ConflictError('errors.incentives.duplicateInput');
-  }
+  if (dupe) return true;
+  if (prepared.isEvent) return false;
+  // One figure of a subject and reference at a time: periods never overlap (the database says so too).
+  const [overlap] = await s.tx
+    .select({ id: incentiveInputs.id })
+    .from(incentiveInputs)
+    .where(
+      and(
+        eq(incentiveInputs.orgId, s.actor.orgId),
+        eq(incentiveInputs.schemeId, prepared.scheme.id),
+        eq(incentiveInputs.measureKey, prepared.measureKey),
+        eq(incentiveInputs.subjectKey, prepared.subjectKey),
+        eq(incentiveInputs.isEvent, false),
+        sql`lower(${incentiveInputs.ref}) = ${prepared.ref.toLowerCase()}`,
+        sql`${incentiveInputs.voidedAt} is null`,
+        lte(incentiveInputs.periodFrom, prepared.periodTo),
+        gte(incentiveInputs.periodTo, prepared.periodFrom),
+      ),
+    );
+  return overlap !== undefined;
+}
+
+async function store(
+  s: ScopedSession,
+  prepared: PreparedInput,
+  source: 'entry' | 'upload',
+): Promise<string> {
+  if (await inputClash(s, prepared)) throw new ConflictError('errors.incentives.duplicateInput');
   if (await lockedCycle(s, prepared.scheme.id, prepared.occurredOn))
     throw new ConflictError('errors.incentives.cycleLocked');
   const today = await orgToday(s.tx, s.actor.orgId);

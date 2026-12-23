@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import { departments, employmentDetails, employments, incentiveSchemes } from '@solarhr/db';
 import { ValidationError, type ScopedSession } from '@solarhr/core';
 import {
@@ -8,7 +8,14 @@ import {
   type ParsedRow,
   type RowIssue,
 } from '@solarhr/core/excel';
-import { enterInputs, listInputs, prepareInput, type RawInput, type Share } from './inputs';
+import {
+  enterInputs,
+  inputClash,
+  listInputs,
+  prepareInput,
+  type RawInput,
+  type Share,
+} from './inputs';
 import { incentivePermissions as p } from './permissions';
 
 /*
@@ -289,6 +296,7 @@ export const inputImportSpec = defineImportSpec<InputImportSummary>({
   async fileRules(rows, { s }): Promise<RowIssue[]> {
     const { resolved, issues } = await resolveRows(s, rows);
     const seen = new Map<string, number>();
+    const inFile: { group: string; from: string; to: string; row: number }[] = [];
     for (const entry of resolved) {
       const first = entry.rows[0]!;
       try {
@@ -303,15 +311,28 @@ export const inputImportSpec = defineImportSpec<InputImportSummary>({
             message: `This input is the same as row ${earlier}.`,
           });
         else seen.set(key, first);
-        const [dupe] = await s.tx
-          .execute<{ id: string }>(
-            sql`
-          select id from incentive_inputs
-          where org_id = ${s.actor.orgId}::uuid and scheme_id = ${prepared.scheme.id}::uuid
-            and dedupe_key = ${prepared.dedupeKey} and voided_at is null limit 1`,
-          )
-          .then((r) => r.rows);
-        if (dupe)
+        const overlapping = inFile.find(
+          (o) =>
+            o.group ===
+              `${prepared.scheme.id}|${prepared.measureKey}|${prepared.subjectKey}|${prepared.ref.toLowerCase()}` &&
+            !prepared.isEvent &&
+            o.from <= prepared.periodTo &&
+            o.to >= prepared.periodFrom,
+        );
+        if (overlapping && earlier === undefined)
+          issues.push({
+            severity: 'error',
+            row: first,
+            code: 'incentives.input.duplicate',
+            message: `This period overlaps the one of row ${overlapping.row} for the same subject and reference.`,
+          });
+        inFile.push({
+          group: `${prepared.scheme.id}|${prepared.measureKey}|${prepared.subjectKey}|${prepared.ref.toLowerCase()}`,
+          from: prepared.periodFrom,
+          to: prepared.periodTo,
+          row: first,
+        });
+        if (await inputClash(s, prepared))
           issues.push({
             severity: 'error',
             row: first,

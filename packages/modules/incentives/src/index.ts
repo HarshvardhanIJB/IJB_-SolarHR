@@ -48,8 +48,10 @@ export {
 } from './cycles';
 export { approveCycle, sendBackCycle, sendForVerification, verifyCycle } from './stages';
 export {
+  claimIncentivesForSettlement,
   incentiveClawbacksDue,
   incentivesDue,
+  type IncentiveClaim,
   type IncentiveClawbacks,
   type IncentiveDue,
 } from './due';

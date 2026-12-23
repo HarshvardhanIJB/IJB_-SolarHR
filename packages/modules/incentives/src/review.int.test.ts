@@ -301,6 +301,7 @@ describe.skipIf(!gate.available)('incentives: the review fixes (database)', () =
                 figure(scheme.units, 'bala', '1', {
                   periodFrom: '2026-08-20',
                   periodTo: '2026-09-10',
+                  occurredOn: '2026-08-25',
                 }),
               ),
             ),
