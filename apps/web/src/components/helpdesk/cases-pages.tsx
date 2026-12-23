@@ -64,10 +64,9 @@ export function MyCasesPage() {
       <CollectionPage
         header={{ title: t('title'), subtitle: t('subtitle'), actions: ask }}
         above={
-          <Banner
-            tone="info"
-            title={t('confidentialTitle')}
-            action={
+          <Banner tone="info" title={t('confidentialTitle')}>
+            <span className="flex flex-col gap-3">
+              <span>{t('confidentialText')}</span>
               <span className="flex flex-wrap gap-2">
                 <LinkButton href="/staff/help/faq" testId="help-faq-link">
                   {t('faq')}
@@ -76,9 +75,7 @@ export function MyCasesPage() {
                   {t('confidentialAction')}
                 </LinkButton>
               </span>
-            }
-          >
-            {t('confidentialText')}
+            </span>
           </Banner>
         }
         table={

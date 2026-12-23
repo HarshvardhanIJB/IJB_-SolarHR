@@ -856,12 +856,12 @@ export async function helpdeskWork(s: ScopedSession): Promise<HelpdeskWork> {
   const works = hasPermission(s.actor, p['helpdesk.case.work']);
   const groups = [...roleKeysOfActor(s.actor)];
   const inGroup = groups.length
-    ? sql`k.owner_role_key in (${sql.join(
+    ? sql`owner_role_key in (${sql.join(
         groups.map((g) => sql`${g}`),
         sql`, `,
       )})`
     : sql`false`;
-  const desk = sql`(${works}::boolean and (not k.sensitive or ${inGroup}))`;
+  const desk = sql`(${works}::boolean and (not sensitive or ${inGroup}))`;
   const result = await s.tx.execute<HomeRow>(sql`
     with base as (
       select c.requester_user_id, c.owner_user_id, c.status, c.first_response_minutes,

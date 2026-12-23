@@ -32,7 +32,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { ruleRepository } from '@solarhr/module-rules';
+import { clearRuleBookCache, ruleRepository } from '@solarhr/module-rules';
 import {
   addAttachment,
   addEntry,
@@ -949,6 +949,8 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
             and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'posh_time_limits')),
           );
       });
+      // A change made straight in the table is not seen by the cached rule book.
+      clearRuleBookCache(t.orgId);
       await withScope(db(), systemActor(t.orgId), (s) =>
         ruleRepository(s).saveVersion({
           ...POSH_DEFAULTS,

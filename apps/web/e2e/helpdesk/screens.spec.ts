@@ -28,7 +28,7 @@ const screens: Screen[] = [
     name: 'my cases',
     state: ASHA_STATE,
     path: '/staff/help',
-    words: ['Help', 'Ask HR', 'Raise a confidential complaint'],
+    words: ['Help', 'Ask HR', 'Something confidential?', 'Raise a confidential complaint'],
   },
   {
     name: 'ask',
