@@ -408,6 +408,83 @@ describe.skipIf(!gate.available)('auth (database)', () => {
       .where(eq(users.id, interviewer));
   });
 
+  it('lets no phone endpoint verify a staff number, change a number, or change an address', async () => {
+    const hrexec = t.userId('hrexec');
+    const own = '+919000000003'; // seeded HR executive
+    await t.client.db.update(users).set({ phoneNumberVerified: false }).where(eq(users.id, hrexec));
+    const verifiedNow = async () =>
+      (
+        await t.client.db
+          .select({
+            verified: users.phoneNumberVerified,
+            phone: users.phoneNumber,
+            email: users.email,
+          })
+          .from(users)
+          .where(eq(users.id, hrexec))
+      )[0]!;
+    // The password reset: an unverified staff number gets no code, and no reset can verify it.
+    sender.clear();
+    expect((await call('/phone-number/request-password-reset', { phoneNumber: own })).status).toBe(
+      200,
+    );
+    expect(sender.latestCode(own)).toBeUndefined();
+    const reset = await call('/phone-number/reset-password', {
+      phoneNumber: own,
+      otp: '123456',
+      newPassword: 'a new password nobody asked for',
+    });
+    expect(reset.status).toBeGreaterThanOrEqual(400);
+    // Signed in, "update my number on verify" to a number of one's choosing is refused.
+    const signedIn = await call('/sign-in/email', {
+      email: t.email('hrexec'),
+      password: TEST_PASSWORD,
+    });
+    expect(hasSession(signedIn.cookie)).toBe(true);
+    const other = '+919000077123';
+    await call('/phone-number/send-otp', { phoneNumber: other }, { cookie: signedIn.cookie });
+    const code = sender.latestCode(other);
+    const update = await call(
+      '/phone-number/verify',
+      { phoneNumber: other, code: code ?? '000000', updatePhoneNumber: true },
+      { cookie: signedIn.cookie },
+    );
+    expect(update.status).toBe(400);
+    // Nor does Better Auth change the sign-in address.
+    const email = await call(
+      '/change-email',
+      { newEmail: 'someone.else@demo.solarhr.test' },
+      { cookie: signedIn.cookie },
+    );
+    expect(email.status).toBeGreaterThanOrEqual(400);
+    expect(await verifiedNow()).toEqual({ verified: false, phone: own, email: t.email('hrexec') });
+    await t.client.db.update(users).set({ phoneNumberVerified: true }).where(eq(users.id, hrexec));
+  });
+
+  it('refuses "trust this device", so a reset second factor is asked for again at every sign-in', async () => {
+    const email = t.email('manager');
+    const first = await call('/sign-in/email', { email, password: TEST_PASSWORD });
+    const enabled = await call(
+      '/two-factor/enable',
+      { password: TEST_PASSWORD },
+      { cookie: first.cookie },
+    );
+    const secret = new URL(String(enabled.json?.totpURI)).searchParams.get('secret')!;
+    const code = await createOTP(base32.decode(secret)).totp();
+    const trusted = await call(
+      '/two-factor/verify-totp',
+      { code, trustDevice: true },
+      { cookie: first.cookie },
+    );
+    expect(trusted.status).toBe(400);
+    expect(trusted.cookie).not.toMatch(/trust_device/);
+    const confirmed = await call('/two-factor/verify-totp', { code }, { cookie: first.cookie });
+    expect(confirmed.status).toBe(200);
+    const again = await call('/sign-in/email', { email, password: TEST_PASSWORD });
+    expect(again.json?.twoFactorRedirect).toBe(true);
+    expect(hasSession(again.cookie)).toBe(false);
+  });
+
   it('signs staff in with email + password and then requires TOTP once enrolled', async () => {
     const email = t.email('hradmin');
     const first = await call('/sign-in/email', { email, password: TEST_PASSWORD });

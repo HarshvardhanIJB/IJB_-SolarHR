@@ -3,6 +3,7 @@ import {
   accessChanges,
   accounts,
   departments,
+  orgs,
   legalEntities,
   roleAssignments,
   roles,
@@ -17,7 +18,7 @@ import { writeAudit } from '../../audit/audit';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { notify } from '../../notifications/service';
 import { PHONE_E164 } from '../auth';
-import { isOnlyAdministrator } from '../provision';
+import { isOnlyAdministrator, lockAdministrators } from '../provision';
 import { accessEvents, changeWords } from './events';
 import { cancelInvitations, passwordEverSet } from './invitations';
 import {
@@ -119,8 +120,11 @@ defineApprovalEntity({
     await applyChange(session, { ...change, decidedBy: approver }, login, now);
   },
   onRejected: async ({ session, request }) => closeChange(session, request.entityId, 'rejected'),
-  // A change sent back is over (there is nothing to edit and resubmit): it is proposed again if needed.
-  onSentBack: async ({ session, request }) => closeChange(session, request.entityId, 'rejected'),
+  // Never sent back: there is nothing to edit and resubmit, and a resubmitted request could not be
+  // approved. The second user rejects it (with the reason) and it is proposed again if needed.
+  onSentBack: async () => {
+    throw new ConflictError('errors.access.noSendBack');
+  },
   onWithdrawn: async ({ session, request }) => closeChange(session, request.entityId, 'withdrawn'),
 });
 
@@ -237,9 +241,17 @@ function assertNotOwn(me: string, target: string) {
   if (me === target) throw new AccessDeniedError('errors.access.ownAccess');
 }
 
+/** The login's phone or e-mail was changed in the last seven days (the database's own answer). */
+async function contactRecentlyChanged(tx: Executor, orgId: string, userId: string) {
+  const result = await tx.execute<{ recent: boolean }>(
+    sql`select access_contact_recently_changed(${orgId}::uuid, ${userId}::uuid) as recent`,
+  );
+  return result.rows[0]?.recent === true;
+}
+
 async function assertNotLastAdministrator(tx: Executor, orgId: string, userId: string) {
-  // One at a time per organisation: two removals approved together would each still see the other.
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`solarhr:last-admin:${orgId}`}))`);
+  // One at a time per organisation (the exit flow takes the same lock).
+  await lockAdministrators(tx, orgId);
   const today = await orgToday(tx, orgId);
   if (await isOnlyAdministrator(tx, orgId, userId, today)) {
     throw new ConflictError('errors.access.lastAdministrator');
@@ -400,7 +412,15 @@ export async function proposeAccountAction(
     newValue: value,
     reason: input.reason?.trim() || null,
   } as const;
-  if (input.action === 'recover' || login.guarded) {
+  // A second user for a guarded login; always for a recovery; and for a second-factor reset of a
+  // login whose phone or e-mail was changed in the last seven days, so that one person cannot change
+  // the contact and then take the sign-in.
+  if (
+    input.action === 'recover' ||
+    login.guarded ||
+    (input.action === 'reset_two_factor' &&
+      (await contactRecentlyChanged(s.tx, s.actor.orgId, login.id)))
+  ) {
     return submit(s, values, `${actionTitles[input.action]} ${login.name}`);
   }
   const now = new Date();
@@ -478,9 +498,18 @@ export const FIRST_APPOINTMENT_WORDS =
   'Made by one person alone: the only administrator appointed a second administrator with no second user to approve it, as the first appointment allows once.';
 
 export interface FirstAppointmentState {
-  /** The actor may appoint now: they are the only administrator and nobody was ever appointed so. */
+  /** The actor may appoint now: they are the only administrator and nobody else ever was one. */
   available: boolean;
-  done: { changeId: string; byUserId: string | null; toUserId: string; at: Date } | null;
+  /**
+   * When a second person first held the administrator role (`orgs.first_appointment_at`, set by a
+   * trigger whatever the route), and the first appointment itself if that was the route.
+   */
+  done: {
+    changeId: string | null;
+    byUserId: string | null;
+    toUserId: string | null;
+    at: Date;
+  } | null;
 }
 
 async function adminHolders(tx: Executor, orgId: string, today: string): Promise<string[]> {
@@ -502,24 +531,36 @@ async function adminHolders(tx: Executor, orgId: string, today: string): Promise
   return rows.map((row) => row.userId);
 }
 
-export async function firstAppointmentState(s: ScopedSession): Promise<FirstAppointmentState> {
-  const [done] = await s.tx
-    .select()
-    .from(accessChanges)
-    .where(
-      and(eq(accessChanges.orgId, s.actor.orgId), eq(accessChanges.kind, 'first_appointment')),
-    );
-  if (done) {
+export async function firstAppointmentState(
+  s: ScopedSession,
+  options: { lock?: boolean } = {},
+): Promise<FirstAppointmentState> {
+  // Locked when about to appoint: two appointments at once (two tabs) take turns, and the second
+  // finds the mark the first one's role assignment set.
+  const query = s.tx
+    .select({ at: orgs.firstAppointmentAt })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
+  const [org] = options.lock ? await query.for('update') : await query;
+  if (org?.at) {
+    const [made] = await s.tx
+      .select()
+      .from(accessChanges)
+      .where(
+        and(eq(accessChanges.orgId, s.actor.orgId), eq(accessChanges.kind, 'first_appointment')),
+      );
     return {
       available: false,
       done: {
-        changeId: done.id,
-        byUserId: done.proposedBy,
-        toUserId: done.targetUserId,
-        at: done.createdAt,
+        changeId: made?.id ?? null,
+        byUserId: made?.proposedBy ?? null,
+        toUserId: made?.targetUserId ?? null,
+        at: made?.createdAt ?? org.at,
       },
     };
   }
+  // Nobody but one person ever held the administrator role here: if that is the actor, now, they
+  // may appoint one more alone.
   const today = await orgToday(s.tx, s.actor.orgId);
   const admins = await adminHolders(s.tx, s.actor.orgId, today);
   return {
@@ -540,7 +581,7 @@ export async function appointFirstAdministrator(
   requireOrgWide(s.actor, 'core.role.manage');
   const me = actorUserId(s.actor);
   assertNotOwn(me, userId);
-  const state = await firstAppointmentState(s);
+  const state = await firstAppointmentState(s, { lock: true });
   if (state.done) throw new ConflictError('errors.access.firstAppointmentDone');
   if (!state.available) throw new AccessDeniedError('errors.access.notFirstAdministrator');
   const login = await loadLogin(s, userId);
@@ -567,7 +608,6 @@ export async function appointFirstAdministrator(
         roleId: role.id,
         scopeType: 'all',
         proposedBy: me,
-        reason: FIRST_APPOINTMENT_WORDS,
         createdAt: now,
       })
       .onConflictDoNothing()
@@ -600,6 +640,7 @@ export async function appointFirstAdministrator(
         role: ADMIN_ROLE_KEY,
         alone: true,
         appointedBy: me,
+        // The record itself says it in words; screens show the translated `access.*.aloneWords`.
         words: FIRST_APPOINTMENT_WORDS,
       },
     });

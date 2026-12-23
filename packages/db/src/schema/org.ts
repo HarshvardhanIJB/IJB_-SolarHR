@@ -8,6 +8,7 @@ import {
   pgEnum,
   pgTable,
   text,
+  timestamp,
   unique,
   uuid,
   type AnyPgColumn,
@@ -30,6 +31,12 @@ export const orgs = pgTable(
      * setup screen of a real site; tests and the demo leave it off.
      */
     requireVerifiedRules: boolean('require_verified_rules').notNull().default(false),
+    /**
+     * When a second person first held the administrator role, by any route. Set by a trigger on
+     * role_assignments (migration 0041) and never cleared: while it is empty, the only administrator
+     * may appoint one more alone ("first administrator, once").
+     */
+    firstAppointmentAt: timestamp('first_appointment_at', { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [orgIsolation(t.id)],

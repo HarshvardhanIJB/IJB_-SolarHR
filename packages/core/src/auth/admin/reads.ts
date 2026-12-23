@@ -235,8 +235,8 @@ export interface HistoryEntry {
   linkWaiting: boolean;
   /** The person this entry is about, when it is not the login whose history this is (the appointee). */
   about: string | null;
-  /** The first appointment, said in words: made by one person alone. */
-  alone: string | null;
+  /** The first appointment: made by one person alone (the screen says so in words). */
+  alone: boolean;
 }
 
 /** Changes to this login, and the first appointment if this login made it (it is theirs too). */
@@ -273,7 +273,6 @@ async function historyOf(s: ScopedSession, userId: string): Promise<HistoryEntry
       approvalRequestId: accessChanges.approvalRequestId,
       targetUserId: accessChanges.targetUserId,
       targetName: target.name,
-      words: accessChanges.reason,
     })
     .from(accessChanges)
     .innerJoin(target, eq(target.id, accessChanges.targetUserId))
@@ -319,7 +318,7 @@ async function historyOf(s: ScopedSession, userId: string): Promise<HistoryEntry
     needsSecondUser: row.needsSecondUser,
     approvalRequestId: row.approvalRequestId,
     about: row.targetUserId === userId ? null : row.targetName,
-    alone: row.kind === 'first_appointment' ? row.words : null,
+    alone: row.kind === 'first_appointment',
     linkWaiting:
       row.kind === 'recover' &&
       row.status === 'applied' &&
@@ -500,7 +499,13 @@ export async function listRoles(s: ScopedSession) {
 export async function myAccess(s: ScopedSession) {
   const me = actorUserId(s.actor);
   const [user] = await s.tx
-    .select({ name: users.name, email: users.email, twoFactor: users.twoFactorEnabled })
+    .select({
+      name: users.name,
+      email: users.email,
+      twoFactor: users.twoFactorEnabled,
+      phone: users.phoneNumber,
+      phoneVerified: users.phoneNumberVerified,
+    })
     .from(users)
     .where(and(eq(users.id, me), eq(users.orgId, s.actor.orgId)));
   if (!user) throw new NotFoundError('errors.access.notFound');
@@ -519,7 +524,6 @@ export async function myAccess(s: ScopedSession) {
       appliedAt: accessChanges.appliedAt,
       targetUserId: accessChanges.targetUserId,
       targetName: appointee.name,
-      words: accessChanges.reason,
     })
     .from(accessChanges)
     .innerJoin(appointee, eq(appointee.id, accessChanges.targetUserId))
@@ -532,12 +536,14 @@ export async function myAccess(s: ScopedSession) {
     name: user.name,
     email: user.email,
     twoFactor: user.twoFactor,
+    phone: maskPhone(user.phone),
+    phoneVerified: user.phoneVerified,
     roles: held.get(me) ?? [],
     ...origin,
-    changes: changes.map(({ targetUserId, targetName, words, ...change }) => ({
+    changes: changes.map(({ targetUserId, targetName, ...change }) => ({
       ...change,
       about: targetUserId === me ? null : targetName,
-      alone: change.kind === 'first_appointment' ? words : null,
+      alone: change.kind === 'first_appointment',
     })),
   };
 }

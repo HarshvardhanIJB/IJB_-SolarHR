@@ -162,8 +162,8 @@ export async function endSessions(tx: Executor, userId: string): Promise<number>
 }
 
 /**
- * Who may approve a change to someone's access: active staff holding `core.role.manage` org-wide or
- * the director role, other than the people named in `exclude` (the proposer and the person concerned).
+ * Who may approve a change to someone's access: active staff holding `core.role.manage` or the
+ * director role, both org-wide (access is the whole organisation's), other than the people named in `exclude` (the proposer and the person concerned).
  */
 export async function eligibleApprovers(
   tx: Executor,
@@ -181,8 +181,9 @@ export async function eligibleApprovers(
        and u.status = 'active' and u.user_type = 'staff'
        and ra.effective_from <= ${onDate}::date
        and (ra.effective_to is null or ra.effective_to >= ${onDate}::date)
+       and ra.scope_type = 'all'
        and (r.key = ${DIRECTOR_ROLE_KEY}
-         or (ra.scope_type = 'all' and rp.scope_limit is null
+         or (rp.scope_limit is null
              and rp.permission in ('*', 'core.*', 'core.role.*', 'core.role.manage')))
      order by ra.user_id`);
   const skip = new Set(exclude.filter((id): id is string => Boolean(id)));

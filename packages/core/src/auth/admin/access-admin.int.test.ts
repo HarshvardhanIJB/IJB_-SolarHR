@@ -19,8 +19,20 @@ import {
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../../testing';
 import { businessDate, loadActor } from '../../access/actor';
 import { withScope, type ScopedSession } from '../../access/scope';
-import { approveRequest, sendBackRequest } from '../../approvals/engine';
+import {
+  approveRequest,
+  reassignApproval,
+  rejectRequest,
+  sendBackRequest,
+} from '../../approvals/engine';
+import { createDelegation } from '../../approvals/delegations';
 import { isPasswordResetEligible } from '../auth';
+import { createDevOtpSender, createUnavailableOtpSender } from '../otp-sender';
+import {
+  registerChannelSender,
+  resetChannelSenders,
+  type OutgoingMessage,
+} from '../../notifications/channels';
 import {
   acceptInvitation,
   appointFirstAdministrator,
@@ -34,8 +46,11 @@ import {
   proposeAccountAction,
   proposeRoleGrant,
   proposeRoleRemoval,
+  sendOwnPhoneCode,
   unmarkAccountGuarded,
+  verifyOwnPhone,
   accessRecord,
+  eligibleApprovers,
   listAccess,
   listPeopleWithoutLogin,
   listRoles,
@@ -210,8 +225,12 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
 
   it('refuses logins and invitations to someone without core.user.manage', async () => {
     const personId = await person('Dev Not-Allowed', 'dev.not@demo.solarhr.test');
-    await expect(as(key('director'), (s) => createLoginsFor(s, [personId]))).rejects.toThrow();
-    await expect(as(key('employee'), (s) => createLoginsFor(s, [personId]))).rejects.toThrow();
+    await expect(as(key('director'), (s) => createLoginsFor(s, [personId]))).rejects.toMatchObject({
+      code: 'errors.core.accessDenied',
+    });
+    await expect(as(key('employee'), (s) => createLoginsFor(s, [personId]))).rejects.toMatchObject({
+      code: 'errors.core.accessDenied',
+    });
   });
 
   it('lets the invitation be used once to set the password; a second use and an expired link are refused', async () => {
@@ -312,7 +331,7 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       as(key('hradmin'), (s) =>
         proposeRoleGrant(s, { userId: harsh, roleKey: 'payroll', scope: { scopeType: 'all' } }),
       ),
-    ).rejects.toThrow(); // hr_admin does not hold core.role.manage
+    ).rejects.toMatchObject({ code: 'errors.core.accessDenied' }); // hr_admin does not hold core.role.manage
 
     const proposal = await as(key('admin'), (s) =>
       proposeRoleGrant(s, {
@@ -324,10 +343,14 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect(proposal.status).toBe('pending');
     expect(await rolesOf(harsh)).toEqual(['employee']);
     // The proposer, the person concerned and someone who is not eligible cannot approve it.
-    for (const who of [key('admin'), harsh, key('hradmin')]) {
+    for (const [who, code] of [
+      [key('admin'), 'errors.approvals.makerChecker'],
+      [harsh, 'errors.approvals.notAnApprover'],
+      [key('hradmin'), 'errors.approvals.notAnApprover'],
+    ] as const) {
       await expect(
         as(who, (s) => approveRequest(s, proposal.approvalRequestId!)),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code });
     }
     expect(await rolesOf(harsh)).toEqual(['employee']);
     await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
@@ -349,7 +372,9 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
   it('lets the first administrator appoint one further administrator alone, once and never again', async () => {
     const second = await enrolledLogin('Indu Second-Admin');
     const third = await enrolledLogin('Jai Third-Admin');
-    await expect(as(key('hradmin'), (s) => appointFirstAdministrator(s, second))).rejects.toThrow();
+    await expect(
+      as(key('hradmin'), (s) => appointFirstAdministrator(s, second)),
+    ).rejects.toMatchObject({ code: 'errors.core.accessDenied' });
     const done = await as(key('admin'), (s) => appointFirstAdministrator(s, second));
     expect(await rolesOf(second)).toContain('admin');
     expect(await audited('access.first_appointment', second)).toBe(1);
@@ -369,13 +394,11 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       .where(and(eq(auditLog.action, 'access.first_appointment'), eq(auditLog.entityId, second)));
     expect(JSON.stringify(entry!.metadata)).toContain('Made by one person alone');
     const appointee = await as(key('hradmin'), (s) => accessRecord(s, second));
-    expect(appointee.history.find((h) => h.kind === 'first_appointment')?.alone).toContain(
-      'one person alone',
-    );
+    expect(appointee.history.find((h) => h.kind === 'first_appointment')?.alone).toBe(true);
     const appointer = await as(key('hradmin'), (s) => accessRecord(s, key('admin')));
     const theirs = appointer.history.find((h) => h.kind === 'first_appointment');
     expect(theirs).toMatchObject({ about: 'Indu Second-Admin' });
-    expect(theirs?.alone).toContain('one person alone');
+    expect(theirs?.alone).toBe(true);
     await expect(
       as(key('admin'), (s) => appointFirstAdministrator(s, third)),
     ).rejects.toMatchObject({
@@ -512,7 +535,7 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       // The proposer cannot approve it.
       await expect(
         as(key('hradmin'), (s) => approveRequest(s, proposal.approvalRequestId!)),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: 'errors.approvals.makerChecker' });
       await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
       await step.check();
       expect(await told(target), step.action).toBe(toldBefore + 1);
@@ -661,7 +684,7 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect(recovery.status).toBe('pending');
   });
 
-  it('checks a role grant again when it is approved, and closes a change that is sent back', async () => {
+  it('checks a role grant again when it is approved, and never sends a change back', async () => {
     const target = await enrolledLogin('Priya Recheck-Grant');
     const grant = await as(key('admin'), (s) =>
       proposeRoleGrant(s, { userId: target, roleKey: 'payroll', scope: { scopeType: 'all' } }),
@@ -674,8 +697,14 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect(await rolesOf(target)).toEqual(['employee']);
     await db().update(users).set({ twoFactorEnabled: true }).where(eq(users.id, target));
 
+    // Never sent back (there is nothing to resubmit): it is rejected with the reason instead.
+    await expect(
+      as(key('director'), (s) =>
+        sendBackRequest(s, grant.approvalRequestId!, { comment: 'Asked the wrong role' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.noSendBack' });
     await as(key('director'), (s) =>
-      sendBackRequest(s, grant.approvalRequestId!, { comment: 'Asked the wrong role' }),
+      rejectRequest(s, grant.approvalRequestId!, { comment: 'Asked the wrong role' }),
     );
     const [closed] = await db()
       .select()
@@ -705,7 +734,9 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect(record.history.length).toBeGreaterThan(0);
     const waiting = await as(key('hradmin'), (s) => listPeopleWithoutLogin(s));
     expect(waiting.every((row) => row.fullName !== 'Asha Access-Import')).toBe(true);
-    await expect(as(key('employee'), (s) => listAccess(s))).rejects.toThrow();
+    await expect(as(key('employee'), (s) => listAccess(s))).rejects.toMatchObject({
+      code: 'errors.core.accessDenied',
+    });
   });
   it('refuses a sensitive role written directly by application code; the starter role stays free', async () => {
     const roleId = async (roleKey: string) => {
@@ -767,6 +798,188 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     await as(key('hradmin'), async (s) =>
       s.tx.insert(roleAssignments).values(row(await roleId('employee'))),
     );
+  });
+
+  it('shows a recovery link only to a still-eligible approver, for the newest recovery, within 72 hours', async () => {
+    const lost = await enrolledLogin('Sara Late-Recovery');
+    const recover = async (approver: string) => {
+      const proposal = await as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: lost, action: 'recover' }),
+      );
+      await as(approver, (s) => approveRequest(s, proposal.approvalRequestId!));
+      return proposal.changeId;
+    };
+    const first = await recover(key('director'));
+    await expect(
+      as(key('director'), (s) =>
+        issueRecoveryLink(s, first, { now: new Date(Date.now() + 73 * 3600_000) }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.recoveryLapsed' });
+    const second = await recover(key('admin'));
+    await expect(as(key('director'), (s) => issueRecoveryLink(s, first))).rejects.toMatchObject({
+      code: 'errors.access.recoveryNotNewest',
+    });
+    // An approver who may no longer approve access changes gets no link, even for their own approval.
+    const third = await recover(key('director'));
+    await db()
+      .update(users)
+      .set({ status: 'disabled' })
+      .where(eq(users.id, key('director')));
+    try {
+      await expect(as(key('director'), (s) => issueRecoveryLink(s, third))).rejects.toMatchObject({
+        code: 'errors.access.notEligible',
+      });
+    } finally {
+      await db()
+        .update(users)
+        .set({ status: 'active' })
+        .where(eq(users.id, key('director')));
+    }
+    await expect(as(key('admin'), (s) => issueRecoveryLink(s, second))).rejects.toMatchObject({
+      code: 'errors.access.recoveryNotNewest',
+    });
+    expect((await as(key('director'), (s) => issueRecoveryLink(s, third))).token).toBeTruthy();
+  });
+
+  it('never e-mails a recovery link, and a second-factor reset after a contact change needs a second user', async () => {
+    const lost = await enrolledLogin('Tara Mailed-Recovery');
+    const plain = await enrolledLogin('Uma Contact-Changed');
+    const sent: OutgoingMessage[] = [];
+    registerChannelSender({
+      channel: 'email',
+      send: async (message) => {
+        sent.push(message);
+        return { providerMessageId: `test-${sent.length}` };
+      },
+    });
+    try {
+      const proposal = await as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: lost, action: 'recover' }),
+      );
+      await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+      const link = await as(key('director'), (s) =>
+        issueRecoveryLink(s, proposal.changeId, { appUrl: 'https://hr.example.test' }),
+      );
+      expect(link.sentTo).toBeNull();
+      expect(link.token).toBeTruthy();
+      expect(sent.filter((m) => m.body.includes('/staff/invitation'))).toEqual([]);
+    } finally {
+      resetChannelSenders();
+    }
+    // One person changes the address (alone: an ordinary login), then asks to reset the factor.
+    const changed = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, {
+        userId: plain,
+        action: 'change_email',
+        value: 'uma.changed@demo.solarhr.test',
+      }),
+    );
+    expect(changed.status).toBe('applied');
+    const reset = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: plain, action: 'reset_two_factor' }),
+    );
+    expect(reset.status).toBe('pending');
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`update users set two_factor_enabled = false where id = ${plain}`),
+        ),
+      ),
+    ).toMatch(/second user/);
+    expect((await login(plain)).twoFactorEnabled).toBe(true);
+  });
+
+  it('lets application code change neither roles nor what they may do', async () => {
+    for (const statement of [
+      sql`delete from role_permissions where role_id = ${t.id('role:hr_admin')}`,
+      sql`insert into role_permissions (org_id, role_id, permission) values (${t.orgId}, ${t.id('role:employee')}, '*')`,
+      sql`update roles set key = 'not_admin' where id = ${t.id('role:admin')}`,
+    ]) {
+      expect(await refusal(as(key('admin'), (s) => s.tx.execute(statement)))).toMatch(
+        /permission denied/,
+      );
+    }
+  });
+
+  it('counts a director as an approver only at the scope of the whole organisation', async () => {
+    const narrow = await enrolledLogin('Vani Department-Director');
+    await db()
+      .insert(roleAssignments)
+      .values({
+        orgId: t.orgId,
+        userId: narrow,
+        roleId: t.id('role:director'),
+        scopeType: 'department',
+        scopeRef: t.id('department:ENG'),
+        effectiveFrom: '2024-04-01',
+      });
+    const approvers = await eligibleApprovers(db(), t.orgId, businessDate('Asia/Kolkata'), []);
+    expect(approvers).toContain(key('director'));
+    expect(approvers).not.toContain(narrow);
+  });
+
+  it('lets a person verify their own number with a code, and only then reset by phone', async () => {
+    const me = await enrolledLogin('Wasim Own-Phone');
+    const phone = '+919000077999';
+    await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: me, action: 'change_phone', value: phone }),
+    );
+    expect(await isPasswordResetEligible(db(), t.orgId, phone)).toBe(false);
+    await expect(
+      as(me, (s) => sendOwnPhoneCode(s, { sender: createUnavailableOtpSender() })),
+    ).rejects.toMatchObject({ code: 'errors.access.smsNotSetUp' });
+    const sender = createDevOtpSender({ log: false });
+    expect(await as(me, (s) => sendOwnPhoneCode(s, { sender }))).toEqual({ sentTo: '•••• 7999' });
+    const code = sender.latestCode(phone)!;
+    const wrong = code === '000000' ? '111111' : '000000';
+    expect(await as(me, (s) => verifyOwnPhone(s, wrong))).toEqual({
+      verified: false,
+      error: 'errors.access.badCode',
+    });
+    expect(await as(me, (s) => verifyOwnPhone(s, code))).toEqual({ verified: true });
+    expect(await isPasswordResetEligible(db(), t.orgId, phone)).toBe(true);
+    // Not before the second factor is enrolled.
+    const notYet = await enrolledLogin('Xena Not-Enrolled-Phone');
+    await db().update(users).set({ twoFactorEnabled: false }).where(eq(users.id, notYet));
+    await expect(as(notYet, (s) => sendOwnPhoneCode(s, { sender }))).rejects.toMatchObject({
+      code: 'errors.access.twoFactorFirst',
+    });
+  });
+
+  it('lets only one of two uses of one invitation at the same moment through', async () => {
+    const personId = await person('Zara Two-Tabs', 'zara.tabs@demo.solarhr.test');
+    const [made] = await as(key('admin'), (s) => createLoginsFor(s, [personId], { invite: true }));
+    if (made?.status !== 'created' || !made.invitation?.token) throw new Error('no invitation');
+    const token = made.invitation.token;
+    const results = await Promise.allSettled([
+      acceptInvitation(db(), t.orgId, { token, password: 'the first tab chose this' }),
+      acceptInvitation(db(), t.orgId, { token, password: 'the second tab chose that' }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(
+      (results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason,
+    ).toMatchObject({ code: 'errors.access.invitationUsed' });
+  });
+
+  it('lets neither a delegate nor a reassigned approver approve unless they may approve access changes', async () => {
+    const target = await enrolledLogin('Yash Delegated-Change');
+    const today = businessDate('Asia/Kolkata');
+    await as(key('director'), (s) =>
+      createDelegation(s, { delegateId: key('hrexec'), startsOn: today, endsOn: today }),
+    );
+    const proposal = await as(key('admin'), (s) =>
+      proposeRoleGrant(s, { userId: target, roleKey: 'payroll', scope: { scopeType: 'all' } }),
+    );
+    await expect(
+      as(key('hrexec'), (s) => approveRequest(s, proposal.approvalRequestId!)),
+    ).rejects.toMatchObject({ code: 'errors.access.notEligible' });
+    await as(key('hradmin'), (s) =>
+      reassignApproval(s, { requestId: proposal.approvalRequestId!, toUserId: key('payroll') }),
+    );
+    await expect(
+      as(key('payroll'), (s) => approveRequest(s, proposal.approvalRequestId!)),
+    ).rejects.toMatchObject({ code: 'errors.access.notEligible' });
+    expect(await rolesOf(target)).toEqual(['employee']);
   });
 
   it('lets only one of two administrator removals approved at the same moment through', async () => {

@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import { eq } from '@solarhr/db/orm';
-import { employments, orgs, people, positions } from '@solarhr/db';
+import {
+  employments,
+  orgs,
+  people,
+  positions,
+  roleAssignments,
+  rolePermissions,
+  roles,
+} from '@solarhr/db';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -35,6 +43,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'access.roles.appointFirst': (c) => c.access.roles.appointFirst({ userId: ID }),
   'access.changes.get': (c) => c.access.changes.get({ changeId: ID }),
   'access.mine': (c) => c.access.mine(),
+  'access.phone.sendCode': (c) => c.access.phone.sendCode(),
+  'access.phone.verify': (c) => c.access.phone.verify({ code: '123456' }),
   'access.invitation.check': (c) => c.access.invitation.check({ token: TOKEN }),
   'access.invitation.accept': (c) =>
     c.access.invitation.accept({ token: TOKEN, password: 'whatever-it-is-long' }),
@@ -43,7 +53,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
 /** Open to anyone, signed in or not: the screen that takes an invitation's token. */
 const PUBLIC = ['access.invitation.check', 'access.invitation.accept'];
 /** Every staff member: their own access, and the reads a change's approver needs (scoped inside). */
-const OWN = ['access.mine', 'access.changes.get', 'access.account.recoveryLink'];
+const OWN = [
+  'access.mine',
+  'access.changes.get',
+  'access.account.recoveryLink',
+  'access.phone.sendCode',
+  'access.phone.verify',
+];
 const READ = ['access.people.list', 'access.people.get', 'access.people.state'];
 const USERS = [
   'access.people.withoutLogin',
@@ -52,6 +68,32 @@ const USERS = [
   'access.account.act',
 ];
 const ROLES = ['access.roles.grant', 'access.roles.remove', 'access.roles.appointFirst'];
+
+/**
+ * What an allowed call answers with these minimal inputs: the work was done (OK), or the service
+ * refused on the record (NOT_FOUND for an id that is not one; CONFLICT for a seeded login with no
+ * second factor yet, which may not verify a number). Never FORBIDDEN, and never an internal error.
+ */
+const OUTCOME: Record<string, string> = {
+  'access.people.list': 'OK',
+  'access.people.withoutLogin': 'OK',
+  'access.people.get': 'NOT_FOUND',
+  'access.people.state': 'OK',
+  'access.logins.create': 'OK',
+  'access.logins.invite': 'NOT_FOUND',
+  'access.account.act': 'NOT_FOUND',
+  'access.account.recoveryLink': 'NOT_FOUND',
+  'access.roles.list': 'OK',
+  'access.roles.grant': 'NOT_FOUND',
+  'access.roles.remove': 'NOT_FOUND',
+  'access.roles.appointFirst': 'NOT_FOUND',
+  'access.changes.get': 'NOT_FOUND',
+  'access.mine': 'OK',
+  'access.phone.sendCode': 'CONFLICT',
+  'access.phone.verify': 'CONFLICT',
+  'access.invitation.check': 'OK',
+  'access.invitation.accept': 'NOT_FOUND',
+};
 
 /** Who may call what: the others are FORBIDDEN. An id that is not a record is "not found", never "forbidden". */
 const MAY: Record<string, string[]> = {
@@ -134,11 +176,41 @@ describe.skipIf(!gate.available)('access router (database)', () => {
       for (const path of paths()) {
         const result = await code(calls[path]!(caller));
         const allowed = PUBLIC.includes(path) || OWN.includes(path) || MAY[who]!.includes(path);
-        if (allowed === (result === 'FORBIDDEN')) wrong.push(`${path} -> ${result}`);
+        const expected = allowed ? OUTCOME[path] : 'FORBIDDEN';
+        if (result !== expected) wrong.push(`${path} -> ${result}, expected ${expected}`);
       }
       expect(wrong).toEqual([]);
     });
   }
+
+  it('has an expected outcome for every procedure', () => {
+    expect(Object.keys(OUTCOME).sort()).toEqual(Object.keys(calls).sort());
+  });
+
+  it('refuses access administration to someone who holds it below the whole organisation', async () => {
+    // A role with core.user.manage and core.role.manage, given to the manager for one department only.
+    const db = t.client.db;
+    const [role] = await db
+      .insert(roles)
+      .values({ orgId: t.orgId, key: 'department_access_test', name: 'Department access (test)' })
+      .returning({ id: roles.id });
+    await db.insert(rolePermissions).values([
+      { orgId: t.orgId, roleId: role!.id, permission: 'core.user.manage' },
+      { orgId: t.orgId, roleId: role!.id, permission: 'core.role.manage' },
+    ]);
+    await db.insert(roleAssignments).values({
+      orgId: t.orgId,
+      userId: t.userId('manager'),
+      roleId: role!.id,
+      scopeType: 'department',
+      scopeRef: t.id('department:ENG'),
+      effectiveFrom: '2024-04-01',
+    });
+    const caller = as('manager');
+    for (const path of [...READ, ...USERS, ...ROLES]) {
+      expect(await code(calls[path]!(caller)), path).toBe('FORBIDDEN');
+    }
+  });
 
   it('makes a login for an imported person whose invitation works once, then holds them at the second factor', async () => {
     const db = t.client.db;

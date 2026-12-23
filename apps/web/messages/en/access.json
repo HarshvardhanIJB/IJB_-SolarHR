@@ -40,7 +40,16 @@
     "guardSource": "That guard is not named correctly.",
     "tooManyTries": "Too many tries. Wait a quarter of an hour and try again.",
     "guardedInvite": "This login holds a sensitive role or sits on a committee. Recover it instead: that needs a second user, and the link goes to them.",
-    "notRunning": "This role has already ended."
+    "notRunning": "This role has already ended.",
+    "smsNotSetUp": "Text messages are not set up on this site yet, so your number cannot be verified. Until they are, a lost password is recovered by two administrators.",
+    "phoneAlreadyVerified": "Your number is already verified.",
+    "noPhone": "Your login has no phone number.",
+    "badCode": "That code is not right. Check it and try again.",
+    "codeExpired": "That code has expired or was tried too often. Ask for a new one.",
+    "recoveryLapsed": "This recovery was approved more than 72 hours ago. Recover the login again.",
+    "recoveryNotNewest": "A newer recovery of this login exists. Use that one.",
+    "noSendBack": "An access change cannot be sent back. Reject it with the reason; it can be proposed again.",
+    "twoFactorFirst": "Set up your second factor first, then verify your number."
   },
   "invitation": {
     "title": "Set up your sign-in",
@@ -328,6 +337,16 @@
     "changesTitle": "Changes to your access",
     "noChanges": "Nothing has changed.",
     "aloneWords": "Made by one person alone: the only administrator appointed a second administrator with no second user to approve it, as the first appointment allows once.",
-    "appointedOther": "You appointed {name} as administrator"
+    "appointedOther": "You appointed {name} as administrator",
+    "phoneTitle": "Your phone number",
+    "phoneBody": "Only a number you have verified yourself can be used to reset your password by a code sent to it.",
+    "phoneVerified": "verified",
+    "phoneUnverified": "not verified",
+    "noPhone": "Your login has no phone number. Ask an administrator to add it, then verify it here.",
+    "sendCode": "Send me a code",
+    "codeLabel": "The code sent to {phone}",
+    "verify": "Verify",
+    "phoneFailed": "Not verified",
+    "phoneVerifiedToast": "Your number is verified"
   }
 }

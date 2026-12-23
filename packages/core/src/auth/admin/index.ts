@@ -6,6 +6,7 @@ export {
   ACCESS_CHANGE_ENTITY,
   ACCOUNT_ACTIONS,
   appointFirstAdministrator,
+  FIRST_APPOINTMENT_WORDS,
   firstAppointmentState,
   pendingChanges,
   proposeAccountAction,
@@ -17,6 +18,7 @@ export {
   type ScopeChoice,
 } from './changes';
 export { accessEvents } from './events';
+export { sendOwnPhoneCode, verifyOwnPhone, type OwnPhoneResult } from './own-phone';
 export {
   isAccountGuarded,
   markAccountGuarded,

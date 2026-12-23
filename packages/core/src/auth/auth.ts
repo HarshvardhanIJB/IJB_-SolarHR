@@ -96,6 +96,11 @@ export const PHONE_E164 = /^\+[1-9]\d{7,14}$/;
 const RESET_REQUEST_PATH = '/phone-number/request-password-reset';
 const OTP_SEND_PATHS = new Set(['/phone-number/send-otp', RESET_REQUEST_PATH]);
 const VERIFY_PATH = '/phone-number/verify';
+const TWO_FACTOR_VERIFY_PATHS = new Set([
+  '/two-factor/verify-totp',
+  '/two-factor/verify-backup-code',
+  '/two-factor/verify-otp',
+]);
 
 export function createAuth(options: CreateAuthOptions) {
   const policy = { ...defaultAuthPolicy, ...options.policy };
@@ -191,7 +196,20 @@ export function createAuth(options: CreateAuthOptions) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // "Trust this device" would let a later sign-in skip the second factor, also after the factor
+        // was reset by an administrator: it is not offered, and refused if asked for.
+        if (TWO_FACTOR_VERIFY_PATHS.has(ctx.path)) {
+          if ((ctx.body as { trustDevice?: unknown } | undefined)?.trustDevice) {
+            throw new APIError('BAD_REQUEST', { message: 'errors.auth.trustDeviceOff' });
+          }
+          return;
+        }
         if (ctx.path === VERIFY_PATH) {
+          // A number changes only through SolarHR's own screens (unverified, and verified by its
+          // owner with their second factor): never by the plugin's "update my number on verify".
+          if ((ctx.body as { updatePhoneNumber?: unknown } | undefined)?.updatePhoneNumber) {
+            throw new APIError('BAD_REQUEST', { message: 'Invalid OTP', code: 'INVALID_OTP' });
+          }
           // Staff never sign in by phone code, and a code must never mark a staff number verified
           // (it may have been typed in by someone else, who would then receive the reset codes).
           // Refused before the plugin's handler, which would otherwise mark it verified first.

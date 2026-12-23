@@ -2,19 +2,25 @@
 
 import {
   Badge,
+  Banner,
+  Button,
   Card,
   CardHeader,
   DescriptionList,
+  Field,
   formatDate,
+  Input,
   Page,
   PageHeader,
   PageSkeleton,
   Timeline,
+  toast,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { when } from './hooks';
+import { useAccessError, when } from './hooks';
 
 /**
  * Your own access: the roles you hold, who created your login and when it was first used, and every
@@ -70,6 +76,7 @@ export function MyAccessPage() {
             ]}
           />
         </Card>
+        <OwnPhone phone={me.phone} verified={me.phoneVerified} />
         <Card>
           <CardHeader title={t('changesTitle')} />
           {me.changes.length === 0 ? (
@@ -99,5 +106,83 @@ export function MyAccessPage() {
         </Card>
       </div>
     </Page>
+  );
+}
+
+/**
+ * Your phone number: verified only by you, with a code sent to it. Only a verified number can be
+ * used to reset your password by phone code. Without a text-message provider this says so.
+ */
+function OwnPhone({ phone, verified }: { phone: string | null; verified: boolean }) {
+  const t = useTranslations('access.mine');
+  const errorText = useAccessError();
+  const utils = trpc.useUtils();
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const send = trpc.access.phone.sendCode.useMutation({
+    onSuccess: (result) => {
+      setError(null);
+      setSentTo(result.sentTo);
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  const verify = trpc.access.phone.verify.useMutation({
+    onSuccess: () => {
+      setError(null);
+      setSentTo(null);
+      toast({ title: t('phoneVerifiedToast'), tone: 'positive' });
+      void utils.access.mine.invalidate();
+    },
+    onError: (e) => setError(errorText(e)),
+  });
+  return (
+    <Card>
+      <CardHeader title={t('phoneTitle')} subtitle={t('phoneBody')} />
+      <div className="flex flex-col gap-3" data-testid="own-phone">
+        <p className="text-callout">
+          {phone
+            ? `${phone} · ${verified ? t('phoneVerified') : t('phoneUnverified')}`
+            : t('noPhone')}
+        </p>
+        {error && (
+          <Banner tone="warning" title={t('phoneFailed')}>
+            <span data-testid="own-phone-error">{error}</span>
+          </Banner>
+        )}
+        {phone && !verified && !sentTo && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="self-start"
+            loading={send.isPending}
+            onClick={() => send.mutate()}
+          >
+            {t('sendCode')}
+          </Button>
+        )}
+        {sentTo && (
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label={t('codeLabel', { phone: sentTo })}>
+              <Input
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+              />
+            </Field>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={verify.isPending}
+              disabled={code.length !== 6}
+              onClick={() => verify.mutate({ code })}
+            >
+              {t('verify')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
-import { and, eq, gt, isNotNull, isNull } from '@solarhr/db/orm';
+import { and, desc, eq, gt, isNotNull, isNull } from '@solarhr/db/orm';
 import {
   accessChanges,
   accounts,
@@ -15,7 +15,15 @@ import { writeAudit } from '../../audit/audit';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { registeredChannelSender } from '../../notifications/channels';
 import { defaultAuthPolicy } from '../auth';
-import { actorUserId, endSessions, loadLogin, requireOrgWide, withOwnerRights } from './shared';
+import {
+  actorUserId,
+  eligibleApprovers,
+  endSessions,
+  loadLogin,
+  orgToday,
+  requireOrgWide,
+  withOwnerRights,
+} from './shared';
 
 /*
  * First sign-in without an SMS or e-mail provider: a one-time invitation link. The token is 32 random
@@ -100,7 +108,9 @@ export async function issueInvitation(
       })
       .returning({ id: loginInvitations.id });
 
-    const email = registeredChannelSender('email');
+    // A recovery's link is never e-mailed: the address may be the one somebody just changed. It is
+    // shown once to the second user who approved the recovery, always.
+    const email = options.accessChangeId ? undefined : registeredChannelSender('email');
     let sentTo: 'email' | null = null;
     if (email && options.appUrl) {
       const [user] = await tx
@@ -153,6 +163,12 @@ export async function createInvitation(
   requireOrgWide(s.actor, 'core.user.manage');
   const me = actorUserId(s.actor);
   if (me === userId) throw new AccessDeniedError('errors.access.ownAccess');
+  // One invitation made at a time per login: two at once would each cancel nothing and both live.
+  await s.tx
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.id, userId), eq(users.orgId, s.actor.orgId)))
+    .for('update');
   const login = await loadLogin(s, userId);
   if (login.status !== 'active') throw new ConflictError('errors.access.disabled');
   // A login whose password was ever set (an invitation used, or a recovery that cleared it) is never
@@ -263,6 +279,13 @@ export async function acceptInvitation(
   ) {
     throw new ValidationError('errors.access.passwordLength');
   }
+  const refusal = (state: InvitationState) =>
+    state === 'invalid'
+      ? new NotFoundError('errors.access.invitationInvalid')
+      : new ConflictError(`errors.access.invitation${state[0]!.toUpperCase()}${state.slice(1)}`);
+  // The token first: a wrong one costs no password hashing (which is slow on purpose).
+  const seen = stateOf(await findInvitation(db, input.token), orgId, now);
+  if (seen !== 'valid') throw refusal(seen);
   const passwordHash = await hashPassword(input.password);
   return db.transaction(async (tx) => {
     const row = await findInvitation(tx, input.token);
@@ -346,6 +369,35 @@ export async function issueRecoveryLink(
   if (!change || change.kind !== 'recover') throw new NotFoundError('errors.access.notFound');
   if (change.decidedBy !== me) throw new AccessDeniedError('errors.access.notTheApprover');
   if (change.status !== 'applied') throw new ConflictError('errors.access.notApplied');
+  const now = options.now ?? new Date();
+  // Within the life of an invitation of the approval, and only the newest recovery of the login: an
+  // old approval cannot be used later to cancel a newer recovery's link and take the sign-in.
+  if (
+    !change.appliedAt ||
+    now.getTime() - change.appliedAt.getTime() > INVITATION_HOURS * 3600_000
+  ) {
+    throw new ConflictError('errors.access.recoveryLapsed');
+  }
+  const [newest] = await s.tx
+    .select({ id: accessChanges.id })
+    .from(accessChanges)
+    .where(
+      and(
+        eq(accessChanges.orgId, s.actor.orgId),
+        eq(accessChanges.targetUserId, change.targetUserId),
+        eq(accessChanges.kind, 'recover'),
+      ),
+    )
+    .orderBy(desc(accessChanges.createdAt))
+    .limit(1);
+  if (newest?.id !== change.id) throw new ConflictError('errors.access.recoveryNotNewest');
+  // Still someone who may approve an access change, now (not only when they approved it).
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const eligible = await eligibleApprovers(s.tx, s.actor.orgId, today, [
+    change.proposedBy,
+    change.targetUserId,
+  ]);
+  if (!eligible.includes(me)) throw new AccessDeniedError('errors.access.notEligible');
   const already = await withOwnerRights(s.tx, async () => {
     const [row] = await s.tx
       .select({ id: loginInvitations.id })

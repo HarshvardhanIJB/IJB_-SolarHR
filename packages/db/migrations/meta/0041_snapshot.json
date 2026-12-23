@@ -1,5 +1,5 @@
 {
-  "id": "3f061ec5-c17f-4d33-b3c2-e14b92f1a8db",
+  "id": "dce6f18e-64ba-4c9b-af83-e5eed2cc3dfa",
   "prevId": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "version": "7",
   "dialect": "postgresql",
@@ -905,6 +905,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "first_appointment_at": {
+          "name": "first_appointment_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

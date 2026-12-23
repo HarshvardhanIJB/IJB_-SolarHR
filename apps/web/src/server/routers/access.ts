@@ -21,8 +21,11 @@ import {
   proposeAccountAction,
   proposeRoleGrant,
   proposeRoleRemoval,
+  sendOwnPhoneCode,
+  verifyOwnPhone,
   type AccountAction,
 } from '@solarhr/core';
+import { getOtpSender } from '../auth';
 import {
   authedProcedure,
   permissionProcedure,
@@ -40,7 +43,7 @@ import {
  *   create logins, invitations, account actions ... core.user.manage
  *   give or take away a role, first appointment ... core.role.manage
  *   the roles table ............................... core.role.read
- *   one's own access .............................. signed in
+ *   one's own access, verifying one's own number .. signed in staff (second factor enrolled)
  *   one change (to decide it) ...................... its approvers, its proposer, access readers
  *   a recovery's link ............................. the second user who approved it
  *   the invitation screen ......................... public, rate-limited, token only, POST
@@ -201,6 +204,27 @@ export const access = router({
     get: staffProcedure
       .input(z.object({ changeId: id }))
       .query(({ ctx, input }) => ctx.scope((s) => getAccessChange(s, input.changeId))),
+  }),
+  /** One's own phone number, verified by a code sent to it (signed in, second factor enrolled). */
+  phone: router({
+    sendCode: staffProcedure.mutation(({ ctx }) =>
+      ctx.scope((s) => sendOwnPhoneCode(s, { sender: getOtpSender() })),
+    ),
+    verify: staffProcedure
+      .input(
+        z.object({
+          code: z
+            .string()
+            .trim()
+            .regex(/^\d{6}$/),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        // Answered, then thrown after the transaction committed: a wrong code's try is kept.
+        const result = await ctx.scope((s) => verifyOwnPhone(s, input.code));
+        if (!result.verified) throw new TRPCError({ code: 'CONFLICT', message: result.error });
+        return result;
+      }),
   }),
   mine: staffProcedure.query(({ ctx }) => ctx.scope((s) => myAccess(s))),
   invitation: router({
