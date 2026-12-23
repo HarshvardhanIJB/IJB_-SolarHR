@@ -33,6 +33,8 @@ export interface NavAccess {
   hasReports: boolean;
   /** The login is linked to a person record. */
   hasPerson: boolean;
+  /** The person is a party to a confidential matter or sits on a committee (read live, through row-level security). */
+  hasConfidential?: boolean;
 }
 
 export interface NavEntryDef {
@@ -47,6 +49,8 @@ export interface NavEntryDef {
   needsReports?: boolean;
   /** Needs a linked person record. */
   needsPerson?: boolean;
+  /** Needs to be a party to a confidential matter or a committee member. */
+  needsConfidential?: boolean;
   /** Match nested paths as active (default true). */
   matchPrefix?: boolean;
 }
@@ -147,6 +151,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   // Team
+  { id: 'my-help', group: 'my_space', href: '/staff/help', anyOf: ['helpdesk.case.read'] },
+  {
+    id: 'confidential',
+    group: 'my_space',
+    href: '/staff/confidential',
+    anyOf: ['confidential.case.read'],
+    needsConfidential: true,
+  },
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
@@ -395,9 +407,28 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/payroll/gratuity',
     anyOf: ['settlements.gratuity.read'],
   },
+  // Help desk and committees
+  {
+    id: 'help-queue',
+    group: 'people',
+    href: '/staff/help/queue',
+    anyOf: ['helpdesk.case.work'],
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
+  {
+    id: 'help-settings',
+    group: 'settings',
+    href: '/staff/settings/help',
+    anyOf: ['helpdesk.category.manage'],
+  },
+  {
+    id: 'committees',
+    group: 'settings',
+    href: '/staff/settings/committees',
+    anyOf: ['confidential.committee.manage'],
+  },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
 ];
 
@@ -724,6 +755,7 @@ export function holds(access: NavAccess, permission: string, wide = false): bool
 export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
+  if (entry.needsConfidential && !access.hasConfidential) return false;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];
   if (any.length === 0 && wide.length === 0) return true;

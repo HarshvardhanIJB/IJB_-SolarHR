@@ -25,6 +25,8 @@ import {
   Home,
   Landmark,
   Laptop,
+  LifeBuoy,
+  Lock,
   MessageSquareText,
   Package,
   Plane,
@@ -120,6 +122,11 @@ const ICONS: Record<string, ReactNode> = {
   grades: <Scale />,
   security: <ShieldCheck />,
   suggestions: <MessageSquareText />,
+  'my-help': <LifeBuoy />,
+  'help-queue': <LifeBuoy />,
+  'help-settings': <LifeBuoy />,
+  confidential: <Lock />,
+  committees: <Scale />,
 };
 
 /**

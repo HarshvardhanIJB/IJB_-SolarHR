@@ -1,6 +1,7 @@
 import { and, eq } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
+import { hasConfidentialArea } from '@solarhr/module-helpdesk';
 import { pageNow, settle } from './context';
 import { hasReports } from './team';
 import { visibleEntryIds, visibleHiringLinks, visiblePaletteLinks, type NavGrant } from './pure';
@@ -13,6 +14,7 @@ export async function navAccess(
   grants: NavGrant[];
   hasReports: boolean;
   hasPerson: boolean;
+  hasConfidential: boolean;
   approvals: number;
 }> {
   const reports = await settle(() => hasReports(s));
@@ -28,11 +30,13 @@ export async function navAccess(
           ),
         )
     : [];
+  const confidential = await settle(() => hasConfidentialArea(s));
   const counts = await settle(() => inboxCounts(s, pageNow(options.now)));
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),
     hasReports: reports ?? false,
     hasPerson: person.length > 0,
+    hasConfidential: confidential ?? false,
     approvals: counts?.total ?? 0,
   };
 }

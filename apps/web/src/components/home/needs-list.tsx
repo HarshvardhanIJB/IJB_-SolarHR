@@ -9,7 +9,9 @@ import {
   FileCheck2,
   FileSignature,
   Hourglass,
+  LifeBuoy,
   ListChecks,
+  Lock,
   MessageSquareText,
   Receipt,
   ShieldCheck,
@@ -62,6 +64,10 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   review_release: <FileCheck2 />,
   review_acknowledge: <FileSignature />,
   goal_overdue: <Hourglass />,
+  help_waiting: <LifeBuoy />,
+  help_breaching: <Hourglass />,
+  help_unassigned: <LifeBuoy />,
+  confidential_late: <Lock />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

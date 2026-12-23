@@ -75,6 +75,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'my-trips': (c) => c.travel.trips.mine(),
   'team-trips': (c) => c.travel.trips.list(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
+  'my-help': (c) => c.helpdesk.cases.mine(),
+  'help-queue': (c) => c.helpdesk.cases.queue(),
+  'help-settings': (c) => c.helpdesk.categories.list({ all: true }),
+  committees: (c) => c.helpdesk.confidential.committee.changes(),
+  confidential: (c) => c.helpdesk.confidential.matters.list(),
   'my-review': (c) => c.performance.reviews.mine(),
   'my-feedback': (c) => c.performance.feedback.mine(),
   'one-on-ones': (c) => c.performance.oneOnOnes.list(),
@@ -128,6 +133,10 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-review',
   'my-feedback',
   'one-on-ones',
+  // The categories are read by everyone who may raise a case; only the screen that changes them is the manager's.
+  'help-settings',
+  // The area opens to anyone who may raise a complaint; its entry is shown only to a party or a committee member.
+  'confidential',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
