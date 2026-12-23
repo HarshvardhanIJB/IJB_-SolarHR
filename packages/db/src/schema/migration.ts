@@ -47,16 +47,15 @@ export const migrationBatches = pgTable(
     rowCount: integer('row_count').notNull().default(0),
     warningCount: integer('warning_count').notNull().default(0),
     /** Problems by row and column, in words (never a cell value). At most 200 are kept. */
-    issues:
-      jsonb('issues').$type<
-        {
-          severity: 'error' | 'warning';
-          row: number;
-          column?: string;
-          code: string;
-          message: string;
-        }[]
-      >(),
+    issues: jsonb('issues').$type<
+      {
+        severity: 'error' | 'warning';
+        row: number;
+        column?: string;
+        code: string;
+        message: string;
+      }[]
+    >(),
     /** Totals read from the file at upload (no pay): leave milli-days by type code, row counts. */
     sourceTotals: jsonb('source_totals').$type<Record<string, unknown>>(),
     /** Monthly gross read from the file, sealed: shown only to someone with the pay permission. */
