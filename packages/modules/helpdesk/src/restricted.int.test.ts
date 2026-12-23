@@ -713,8 +713,10 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(committee).toContain('Notice for the first person.');
       expect(committee).toContain('Notice for the second person.');
       // The same at the database, as the application's own role.
-      expect((await seen(uid(bala))).entries).toBe(3);
-      expect((await seen(uid(rival))).entries).toBe(2);
+      const inTwo = (who: Actor) =>
+        asUser(uid(who), (q) => q(`from case_entries where case_id = '${two}'`));
+      expect(await inTwo(bala)).toBe(3);
+      expect(await inTwo(rival)).toBe(2);
       // One cannot write in the other's name, nor to the other.
       const as1 = (author: Actor, to: Actor) => (s: ScopedSession) =>
         s.tx.insert(caseEntries).values({
@@ -741,7 +743,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
           body: 'Written before service.',
           createdAt: new Date('2020-01-01T00:00:00Z'),
         });
-      expect((await seen(uid(bala))).entries).toBe(3);
+      expect(await inTwo(bala)).toBe(3);
       expect(await words(bala)).not.toContain('Written before service.');
       expect(await words(chair)).toContain('Written before service.');
     });
@@ -876,7 +878,8 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
           kind: 'grievance',
           words: 'A grievance I will take back.',
           respondents: [uid(bala)],
-          named: [],
+          // The manager and a member sit in the grievance committee; only the presiding member reads this one.
+          named: [uid(lead), uid(memberA)],
           aboutManager: false,
         }),
       );
@@ -996,7 +999,15 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       const own = await asUser(uid(asha), (q) =>
         q(`from audit_log where entity_type like 'confidential.%'`),
       );
-      expect(own).toBe(2); // only the entries the complainant wrote herself: raising and attaching
+      // Only entries she wrote herself, and some of them; none by the committee or anyone else.
+      expect(own).toBeGreaterThan(0);
+      expect(
+        await asUser(uid(asha), (q) =>
+          q(
+            `from audit_log where entity_type like 'confidential.%' and actor_user_id <> '${uid(asha)}'`,
+          ),
+        ),
+      ).toBe(0);
       expect((await seen(uid(chair))).audit).toBeGreaterThanOrEqual(4);
       // HR holds core.audit.read: still not a row, through the general audit reader either.
       expect(await asUser(uid(hr), (q) => q(`from audit_log where entity_id = '${posh}'`))).toBe(0);

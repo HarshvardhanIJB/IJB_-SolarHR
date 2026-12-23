@@ -617,7 +617,7 @@ async function targetsFor(
     }
     const audience = input.audience ?? (input.kind === 'note' ? 'committee' : 'complainant');
     if (audience === 'committee' || audience === 'complainant') {
-      if (audience === 'committee' && input.kind !== 'note' && input.kind !== 'stage') {
+      if (audience === 'committee' && input.kind !== 'note') {
         throw new ValidationError('errors.confidential.audienceNeeded');
       }
       return [{ audience, recipient: null }];
