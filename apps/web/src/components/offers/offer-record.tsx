@@ -70,6 +70,7 @@ function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
 
 /** The refusals of the message service a sent offer can meet, each worded in `offers.record.messageRefused`. */
 const REFUSAL_REASONS = new Set([
+  'channelNotSetUp',
   'consentWithdrawn',
   'noAddress',
   'missingField',
