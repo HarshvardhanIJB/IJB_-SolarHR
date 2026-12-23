@@ -4,6 +4,7 @@ import {
   businessDate,
   getFieldCipher,
   grantsFor,
+  hasPermission,
   loginState,
   type ScopedSession,
 } from '@solarhr/core';
@@ -20,8 +21,8 @@ import { STATE_RANK } from './pure';
 export interface Missing {
   /** What is missing, as a message key under `goLive.missing.*`. */
   key: 'seats' | 'leaveTypes' | 'structures' | 'payGroups';
-  /** The screen that creates it. */
-  href: string;
+  /** The screen that creates it; null when the reader may not open that screen (a link is offered only to those who can open its target). */
+  href: string | null;
 }
 
 export interface StepStatus {
@@ -73,7 +74,7 @@ async function missingFor(s: ScopedSession, step: StepKey): Promise<Missing[]> {
         sql`select count(*)::int as n from positions where org_id = ${org}::uuid`,
       )) === 0
     )
-      out.push({ key: 'seats', href: '/staff/organisation/import' });
+      out.push({ key: 'seats', href: offered(s, '/staff/organisation/import') });
   }
   if (step === 'leave') {
     if (
@@ -82,7 +83,7 @@ async function missingFor(s: ScopedSession, step: StepKey): Promise<Missing[]> {
         sql`select count(*)::int as n from leave_types where org_id = ${org}::uuid and active`,
       )) === 0
     )
-      out.push({ key: 'leaveTypes', href: '/staff/leave/types' });
+      out.push({ key: 'leaveTypes', href: offered(s, '/staff/leave/types') });
   }
   if (step === 'pay') {
     if (
@@ -91,14 +92,14 @@ async function missingFor(s: ScopedSession, step: StepKey): Promise<Missing[]> {
         sql`select count(*)::int as n from salary_structure_versions where org_id = ${org}::uuid and status = 'active'`,
       )) === 0
     )
-      out.push({ key: 'structures', href: '/staff/compensation/structures' });
+      out.push({ key: 'structures', href: offered(s, '/staff/compensation/structures') });
     if (
       (await countOf(
         s,
         sql`select count(*)::int as n from payroll_pay_groups where org_id = ${org}::uuid`,
       )) === 0
     )
-      out.push({ key: 'payGroups', href: '/staff/payroll/groups' });
+      out.push({ key: 'payGroups', href: offered(s, '/staff/payroll/groups') });
   }
   return out;
 }
@@ -121,6 +122,33 @@ async function payApprovers(s: ScopedSession, uploader: string | null): Promise<
            and u.status = 'active'
            and (${uploader}::uuid is null or ra.user_id <> ${uploader}::uuid)`,
   );
+}
+
+/**
+ * A link on this page is offered only to someone who can open its target: the permission that
+ * screen's own read asks for (the navigation's registry holds the same rules). Without it the page
+ * says what is needed and names no link.
+ */
+const LINK_NEEDS: Record<string, { anyOf: string[]; orgWide?: boolean }> = {
+  '/staff/organisation/import': { anyOf: ['org.import.read'], orgWide: true },
+  '/staff/people/import/employees': { anyOf: ['people.import.manage'] },
+  '/staff/people/import/statutory': { anyOf: ['people.import.manage'] },
+  '/staff/leave/types': { anyOf: ['leave.type.read'] },
+  '/staff/compensation/structures': { anyOf: ['compensation.structure.read'] },
+  '/staff/payroll/groups': { anyOf: ['payroll.group.read'] },
+  '/staff/settings/access': { anyOf: ['core.user.manage', 'core.role.manage'], orgWide: true },
+};
+
+function offered(s: ScopedSession, href: string | null): string | null {
+  if (!href) return null;
+  const need = LINK_NEEDS[href];
+  if (!need) return null; // a link nobody listed is not offered
+  const ok = need.anyOf.some((permission) =>
+    need.orgWide
+      ? grantsFor(s.actor, permission).some((grant) => grant.scopeType === 'all')
+      : hasPermission(s.actor, permission),
+  );
+  return ok ? href : null;
 }
 
 /** Who sees where the sign-ins stand: those who may manage users or roles across the organisation. */
@@ -177,8 +205,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       at: null,
       rowCount: 0,
       outsideBand: 0,
-      // The access screen is only linked for those who may open it.
-      href: step.mode === 'access' && !canSeeLogins(s) ? null : step.href,
+      href: offered(s, step.href),
       // Sign-ins can be made as soon as the people are in; every other step waits for the one before it.
       ready: step.mode === 'access' ? out.get('people')?.state === 'committed' : previousDone,
       missing: step.mode === 'access' ? [] : await missingFor(s, step.key),

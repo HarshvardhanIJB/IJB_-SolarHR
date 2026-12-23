@@ -176,9 +176,11 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           {step.missing.map((m) => (
             <li key={m.key} className="text-warning" data-testid={`missing-${m.key}`}>
               {t(`missing.${m.key}`)}{' '}
-              <Link href={m.href} className="underline">
-                {t('missing.open')}
-              </Link>
+              {m.href && (
+                <Link href={m.href} className="underline">
+                  {t('missing.open')}
+                </Link>
+              )}
             </li>
           ))}
         </ul>
