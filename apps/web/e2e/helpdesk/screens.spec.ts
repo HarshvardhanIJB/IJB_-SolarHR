@@ -81,7 +81,8 @@ for (const theme of ['light', 'dark'] as const) {
         await setTheme(page, theme);
         await page.goto(screen.path);
         for (const word of screen.words) {
-          await expect(page.getByText(word).first()).toBeVisible();
+          // Inside the page's own region: the phone's navigation sheet holds the same words, hidden.
+          await expect(page.locator('main#main').getByText(word).first()).toBeVisible();
         }
         await settle(page);
         // The dev server's own issue badge is not part of the product.

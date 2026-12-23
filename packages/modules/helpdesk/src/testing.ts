@@ -5,6 +5,7 @@ import {
   committeeMembers,
   committees,
   roleAssignments,
+  roles,
   users,
 } from '@solarhr/db';
 import { loadActor, type Actor } from '@solarhr/core';

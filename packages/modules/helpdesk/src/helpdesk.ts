@@ -835,27 +835,50 @@ export interface HelpdeskWork {
   desk: { open: number; mine: number; unassigned: number; breaching: number } | null;
 }
 
+/**
+ * What the home asks: one read of the cases that matter to the person (their own waiting for them,
+ * and for the desk the open ones they may work), the targets only when there are desk cases to read.
+ */
 export async function helpdeskWork(s: ScopedSession): Promise<HelpdeskWork> {
   const me = actingUser(s);
-  const [waiting] = await s.tx
-    .select({ n: sql<number>`count(*)::int` })
+  const works = hasPermission(s.actor, p['helpdesk.case.work']);
+  const mineWaiting = and(
+    eq(helpdeskCases.requesterUserId, me),
+    eq(helpdeskCases.status, 'waiting_employee'),
+  );
+  const rows = await s.tx
+    .select({ row: helpdeskCases, category: helpdeskCategories })
     .from(helpdeskCases)
+    .innerJoin(helpdeskCategories, eq(helpdeskCategories.id, helpdeskCases.categoryId))
     .where(
       and(
         eq(helpdeskCases.orgId, s.actor.orgId),
-        eq(helpdeskCases.requesterUserId, me),
-        eq(helpdeskCases.status, 'waiting_employee'),
+        works
+          ? or(mineWaiting, inArray(helpdeskCases.status, ['open', 'waiting_employee']))
+          : mineWaiting,
       ),
-    );
-  let desk: HelpdeskWork['desk'] = null;
-  if (hasPermission(s.actor, p['helpdesk.case.work'])) {
-    const rows = await queue(s);
-    desk = {
-      open: rows.length,
-      mine: rows.filter((r) => r.ownerUserId === me).length,
-      unassigned: rows.filter((r) => r.ownerUserId === null).length,
-      breaching: rows.filter((r) => r.breaching).length,
-    };
-  }
-  return { waitingOnMe: waiting?.n ?? 0, desk };
+    )
+    .limit(2000);
+  const waitingOnMe = rows.filter(
+    (r) => r.row.requesterUserId === me && r.row.status === 'waiting_employee',
+  ).length;
+  if (!works) return { waitingOnMe, desk: null };
+  const deskRows = rows.filter(
+    (r) =>
+      (r.row.status === 'open' || r.row.status === 'waiting_employee') &&
+      mayWork(s.actor, r.category),
+  );
+  if (deskRows.length === 0)
+    return { waitingOnMe, desk: { open: 0, mine: 0, unassigned: 0, breaching: 0 } };
+  const targets = await loadTargets(s);
+  const now = clockNow();
+  return {
+    waitingOnMe,
+    desk: {
+      open: deskRows.length,
+      mine: deskRows.filter((r) => r.row.ownerUserId === me).length,
+      unassigned: deskRows.filter((r) => r.row.ownerUserId === null).length,
+      breaching: deskRows.filter((r) => readClock(r.row, targets, now).breaching).length,
+    },
+  };
 }
