@@ -13,7 +13,6 @@ import {
 import type { ScopedSession } from '../../access/scope';
 import { submitForApproval } from '../../approvals/engine';
 import { defineApprovalEntity, registerApproverResolver } from '../../approvals/registry';
-import { findActiveWorkflow, insertWorkflowVersion } from '../../approvals/workflows';
 import { writeAudit } from '../../audit/audit';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { notify } from '../../notifications/service';
@@ -153,28 +152,14 @@ async function closeChange(s: ScopedSession, id: string, status: 'rejected' | 'w
 }
 
 /**
- * The approval step of every access change: made on first use, as one fixed step, because who may
- * approve a change to someone's access is a security rule and not an organisation's setting.
+ * The one step of the access-change workflow (shipped as reference data, `seed/access.ts`): its
+ * approver is resolved here, and `onApproved` checks the actual approver again.
  */
-async function ensureWorkflow(s: ScopedSession): Promise<void> {
-  await s.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${`solarhr:access-workflow:${s.actor.orgId}`}))`,
-  );
-  if (await findActiveWorkflow(s, ACCESS_CHANGE_ENTITY, new Date())) return;
-  await insertWorkflowVersion(s.tx, s.actor.orgId, {
-    entityType: ACCESS_CHANGE_ENTITY,
-    name: 'Access change: a second user approves',
-    effectiveFrom: new Date('2000-01-01T00:00:00Z'),
-    fallbackRoleKey: 'director',
-    steps: [
-      {
-        name: 'Second user',
-        approver: { kind: 'resolver', ref: RESOLVER },
-        slaHours: 48,
-      },
-    ],
-  });
-}
+export const ACCESS_APPROVAL_STEP = {
+  name: 'Second user',
+  approver: { kind: 'resolver' as const, ref: RESOLVER },
+  slaHours: 48,
+};
 
 /* ---------------------------------------------------------------- proposals */
 
@@ -206,7 +191,6 @@ async function submit(
 ): Promise<ProposalResult> {
   const me = actorUserId(s.actor);
   await assertSecondUserExists(s, me, values.targetUserId);
-  await ensureWorkflow(s);
   const now = new Date();
   const [change] = await withOwnerRights(s.tx, () =>
     s.tx
@@ -489,6 +473,10 @@ async function assertFree(s: ScopedSession, where: ReturnType<typeof eq>, code: 
 
 /* ---------------------------------------------------------------- the first appointment */
 
+/** What the audit entry and both people's history say about the first appointment, for ever. */
+export const FIRST_APPOINTMENT_WORDS =
+  'Made by one person alone: the only administrator appointed a second administrator with no second user to approve it, as the first appointment allows once.';
+
 export interface FirstAppointmentState {
   /** The actor may appoint now: they are the only administrator and nobody was ever appointed so. */
   available: boolean;
@@ -567,25 +555,28 @@ export async function appointFirstAdministrator(
   if (!role) throw new NotFoundError('errors.access.roleNotFound');
   const today = await orgToday(s.tx, s.actor.orgId);
   const now = new Date();
-  const changeId = await withOwnerRights(s.tx, async () => {
-    // The unique index (one first appointment per organisation) refuses a second one, also in a race.
-    const [change] = await s.tx
+  // The unique index (one first appointment per organisation) refuses a second one, also in a race.
+  const [change] = await withOwnerRights(s.tx, () =>
+    s.tx
       .insert(accessChanges)
       .values({
         orgId: s.actor.orgId,
         targetUserId: userId,
         kind: 'first_appointment',
-        status: 'applied',
+        status: 'approved',
         roleId: role.id,
         scopeType: 'all',
         proposedBy: me,
-        appliedAt: now,
+        reason: FIRST_APPOINTMENT_WORDS,
         createdAt: now,
       })
       .onConflictDoNothing()
-      .returning({ id: accessChanges.id });
-    if (!change) throw new ConflictError('errors.access.firstAppointmentDone');
-    await s.tx.insert(roleAssignments).values({
+      .returning({ id: accessChanges.id }),
+  );
+  if (!change) throw new ConflictError('errors.access.firstAppointmentDone');
+  // Written by the application role under the named change: the role_assignments trigger checks it.
+  await underChange(s.tx, change.id, () =>
+    s.tx.insert(roleAssignments).values({
       orgId: s.actor.orgId,
       userId,
       roleId: role.id,
@@ -593,15 +584,27 @@ export async function appointFirstAdministrator(
       effectiveFrom: today,
       createdBy: me,
       updatedBy: me,
-    });
+    }),
+  );
+  await withOwnerRights(s.tx, async () => {
+    await s.tx
+      .update(accessChanges)
+      .set({ status: 'applied', appliedAt: now })
+      .where(eq(accessChanges.id, change.id));
     await writeAudit(s.tx, s.actor, {
       action: 'access.first_appointment',
       entityType: 'core.user',
       entityId: userId,
-      metadata: { changeId: change.id, role: ADMIN_ROLE_KEY, alone: true },
+      metadata: {
+        changeId: change.id,
+        role: ADMIN_ROLE_KEY,
+        alone: true,
+        appointedBy: me,
+        words: FIRST_APPOINTMENT_WORDS,
+      },
     });
-    return change.id;
   });
+  const changeId = change.id;
   await notify(s, {
     event: accessEvents.changed,
     recipients: [userId],
@@ -680,7 +683,8 @@ async function applyChange(
           ),
         );
       if (held) throw new ConflictError('errors.access.alreadyHeld');
-      await withOwnerRights(tx, () =>
+      // Written by the application role under the named change: the role_assignments trigger checks it.
+      await underChange(tx, change.id, () =>
         tx.insert(roleAssignments).values({
           orgId,
           userId: change.targetUserId,
@@ -717,9 +721,10 @@ async function applyChange(
       if (assignment.key === ADMIN_ROLE_KEY) {
         await assertNotLastAdministrator(tx, orgId, change.targetUserId);
       }
-      await withOwnerRights(tx, async () => {
-        // Ends today: from tomorrow's first request (and at once, below, by ending the sessions) it is
-        // gone. One that had not started yet is removed.
+      // By the application role under the named change, so the role_assignments trigger checks it. It
+      // ends yesterday, so it is gone from today's first request (and the sessions end below). One
+      // that had not started before today is removed.
+      await underChange(tx, change.id, async () => {
         if (assignment.from >= today) {
           await tx.delete(roleAssignments).where(eq(roleAssignments.id, assignment.id));
         } else {

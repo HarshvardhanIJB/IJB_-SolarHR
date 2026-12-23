@@ -78,10 +78,21 @@ export function MyAccessPage() {
             <Timeline
               items={me.changes.map((c) => ({
                 id: c.id,
-                title: `${tk(c.kind as never)}${c.roleName ? ` · ${c.roleName}` : ''}`,
+                title: c.about
+                  ? t('appointedOther', { name: c.about })
+                  : `${tk(c.kind as never)}${c.roleName ? ` · ${c.roleName}` : ''}`,
                 time: when(c.createdAt),
                 ...(c.proposedBy ? { actor: c.proposedBy } : {}),
-                body: <span className="text-caption text-text-2">{tst(c.status as never)}</span>,
+                body: (
+                  <span className="text-caption text-text-2">
+                    {tst(c.status as never)}
+                    {c.alone ? (
+                      <span className="mt-1 block" data-testid="alone-words">
+                        {t('aloneWords')}
+                      </span>
+                    ) : null}
+                  </span>
+                ),
               }))}
             />
           )}

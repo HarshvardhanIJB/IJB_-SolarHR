@@ -103,7 +103,16 @@ if (demoRun) process.env.E2E_DEMO_BASE = `http://localhost:${demoPort}`;
 const realPort = port + 2;
 const realRun =
   process.env.E2E_REAL === 'true' ||
-  process.argv.some((argument) => ['real-site', '--project=real-site'].includes(argument));
+  process.argv.some((argument) =>
+    [
+      'real-site',
+      '--project=real-site',
+      'real-site-access',
+      '--project=real-site-access',
+      'real-site-access-phone',
+      '--project=real-site-access-phone',
+    ].includes(argument),
+  );
 const realDatabaseUrl = (() => {
   const url = new URL(
     process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
@@ -1898,6 +1907,36 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${realPort}`,
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Access administration on the real site, after the setup above: a second administrator, a login
+    // for an imported person used through its invitation (1440), and another at phone width (360).
+    {
+      name: 'real-site-access',
+      testMatch: /real-site-access\/desktop\.spec\.ts/,
+      dependencies: ['real-site'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'real-site-access-phone',
+      testMatch: /real-site-access\/phone\.spec\.ts/,
+      dependencies: ['real-site-access'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

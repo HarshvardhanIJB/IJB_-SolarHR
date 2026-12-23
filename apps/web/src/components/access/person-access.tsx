@@ -135,8 +135,10 @@ export function PersonAccess({ userId }: { userId: string }) {
     title: (
       <span className="flex flex-wrap items-center gap-1.5">
         <span>
-          {tk(h.kind as never)}
-          {h.roleName ? ` · ${h.roleName}${h.scopeLabel ? ` (${h.scopeLabel})` : ''}` : ''}
+          {h.about ? t('appointedOther', { name: h.about }) : tk(h.kind as never)}
+          {h.roleName && !h.about
+            ? ` · ${h.roleName}${h.scopeLabel ? ` (${h.scopeLabel})` : ''}`
+            : ''}
         </span>
         {h.kind === 'first_appointment' && (
           <Badge tone="warning" icon={false}>
@@ -151,6 +153,11 @@ export function PersonAccess({ userId }: { userId: string }) {
       <span className="text-caption text-text-2">
         {tst(h.status as never)}
         {h.decidedBy ? ` · ${t('approvedBy', { name: h.decidedBy })}` : ''}
+        {h.alone ? (
+          <span className="mt-1 block" data-testid="alone-words">
+            {t('aloneWords')}
+          </span>
+        ) : null}
       </span>
     ),
     tone: (h.status === 'applied' ? 'positive' : h.status === 'pending' ? 'accent' : 'neutral') as

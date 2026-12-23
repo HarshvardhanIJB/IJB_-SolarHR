@@ -17,7 +17,7 @@ import {
   users,
 } from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../../testing';
-import { loadActor } from '../../access/actor';
+import { businessDate, loadActor } from '../../access/actor';
 import { withScope, type ScopedSession } from '../../access/scope';
 import { approveRequest, sendBackRequest } from '../../approvals/engine';
 import { isPasswordResetEligible } from '../auth';
@@ -362,6 +362,20 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       status: 'applied',
       needsSecondUser: false,
     });
+    // Said in words, for ever: in the audit entry and in both people's history.
+    const [entry] = await db()
+      .select({ metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'access.first_appointment'), eq(auditLog.entityId, second)));
+    expect(JSON.stringify(entry!.metadata)).toContain('Made by one person alone');
+    const appointee = await as(key('hradmin'), (s) => accessRecord(s, second));
+    expect(appointee.history.find((h) => h.kind === 'first_appointment')?.alone).toContain(
+      'one person alone',
+    );
+    const appointer = await as(key('hradmin'), (s) => accessRecord(s, key('admin')));
+    const theirs = appointer.history.find((h) => h.kind === 'first_appointment');
+    expect(theirs).toMatchObject({ about: 'Indu Second-Admin' });
+    expect(theirs?.alone).toContain('one person alone');
     await expect(
       as(key('admin'), (s) => appointFirstAdministrator(s, third)),
     ).rejects.toMatchObject({
@@ -692,5 +706,118 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     const waiting = await as(key('hradmin'), (s) => listPeopleWithoutLogin(s));
     expect(waiting.every((row) => row.fullName !== 'Asha Access-Import')).toBe(true);
     await expect(as(key('employee'), (s) => listAccess(s))).rejects.toThrow();
+  });
+  it('refuses a sensitive role written directly by application code; the starter role stays free', async () => {
+    const roleId = async (roleKey: string) => {
+      const [row] = await db()
+        .select({ id: roles.id })
+        .from(roles)
+        .where(and(eq(roles.orgId, t.orgId), eq(roles.key, roleKey)));
+      return row!.id;
+    };
+    const plain = await enrolledLogin('Ravi Direct-Insert');
+    const adminRole = await roleId('admin');
+    const row = (role: string) => ({
+      orgId: t.orgId,
+      userId: plain,
+      roleId: role,
+      scopeType: 'all' as const,
+      effectiveFrom: '2026-01-01',
+    });
+    // Even someone who holds every core permission cannot write it directly.
+    expect(
+      await refusal(as(key('admin'), (s) => s.tx.insert(roleAssignments).values(row(adminRole)))),
+    ).toMatch(/sensitive role/);
+    // Naming a change that is not an approved one for this role and person does not help.
+    expect(
+      await refusal(
+        as(key('admin'), async (s) => {
+          await s.tx.execute(
+            sql`select set_config('solarhr.access_change', '00000000-0000-4000-8000-00000000dead', true)`,
+          );
+          await s.tx.insert(roleAssignments).values(row(adminRole));
+        }),
+      ),
+    ).toMatch(/sensitive role/);
+    const executiveRole = await roleId('hr_executive');
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) => s.tx.insert(roleAssignments).values(row(executiveRole))),
+      ),
+    ).toMatch(/sensitive role/);
+    // Ending or removing someone's sensitive role directly is refused too.
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(
+            sql`update role_assignments set effective_to = '2026-01-01' where user_id = ${key('director')}`,
+          ),
+        ),
+      ),
+    ).toMatch(/sensitive role/);
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`delete from role_assignments where user_id = ${key('hrexec')}`),
+        ),
+      ),
+    ).toMatch(/sensitive role/);
+    expect(await rolesOf(plain)).toEqual(['employee']);
+    // The employee starter role is free.
+    await as(key('hradmin'), async (s) =>
+      s.tx.insert(roleAssignments).values(row(await roleId('employee'))),
+    );
+  });
+
+  it('lets only one of two administrator removals approved at the same moment through', async () => {
+    const other = await enrolledLogin('Qadir Race-Admin');
+    const grant = await as(key('admin'), (s) =>
+      proposeRoleGrant(s, { userId: other, roleKey: 'admin', scope: { scopeType: 'all' } }),
+    );
+    await as(key('director'), (s) => approveRequest(s, grant.approvalRequestId!));
+    const adminAssignment = async (userId: string) => {
+      const [row] = await db()
+        .select({ id: roleAssignments.id })
+        .from(roleAssignments)
+        .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+        .where(
+          and(
+            eq(roleAssignments.userId, userId),
+            eq(roles.key, 'admin'),
+            sql`${roleAssignments.effectiveTo} is null`,
+          ),
+        );
+      return row!.id;
+    };
+    // Each administrator proposes removing the other; the director approves both at once.
+    const first = await as(key('admin'), async (s) =>
+      proposeRoleRemoval(s, { userId: other, assignmentId: await adminAssignment(other) }),
+    );
+    const second = await as(other, async (s) =>
+      proposeRoleRemoval(s, {
+        userId: key('admin'),
+        assignmentId: await adminAssignment(key('admin')),
+      }),
+    );
+    const results = await Promise.allSettled([
+      as(key('director'), (s) => approveRequest(s, first.approvalRequestId!)),
+      as(key('director'), (s) => approveRequest(s, second.approvalRequestId!)),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+    expect(refused.reason).toMatchObject({ code: 'errors.access.lastAdministrator' });
+    const remaining = await db()
+      .select({ userId: roleAssignments.userId })
+      .from(roleAssignments)
+      .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+      .innerJoin(users, eq(users.id, roleAssignments.userId))
+      .where(
+        and(
+          eq(roles.key, 'admin'),
+          eq(users.status, 'active'),
+          sql`(${roleAssignments.effectiveTo} is null or ${roleAssignments.effectiveTo} >= ${businessDate('Asia/Kolkata')}::date)`,
+        ),
+      );
+    expect(remaining).toHaveLength(1);
   });
 });

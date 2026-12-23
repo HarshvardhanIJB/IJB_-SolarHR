@@ -16,6 +16,7 @@ import type { Geofence } from '../geo';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { sealSensitive } from '../crypto/sensitive';
 import { createReferenceContext } from '../reference/index';
+import { accessReference } from './access';
 import { approvalsReference } from './approvals';
 import { rulesAccessReference } from './rules';
 import { documentsReference } from './documents';
@@ -403,6 +404,7 @@ export async function seedDemo(
     await formatsReference(ctx);
 
     await approvalsReference(ctx);
+    await accessReference(ctx);
     await documentsReference(ctx);
     await organisationReference(ctx);
     await seedOrganisation(tx, ORG_ID, seedId);

@@ -233,11 +233,27 @@ export interface HistoryEntry {
   approvalRequestId: string | null;
   /** The recovery's link is waiting for the viewer, who approved it, to be shown once. */
   linkWaiting: boolean;
+  /** The person this entry is about, when it is not the login whose history this is (the appointee). */
+  about: string | null;
+  /** The first appointment, said in words: made by one person alone. */
+  alone: string | null;
+}
+
+/** Changes to this login, and the first appointment if this login made it (it is theirs too). */
+function aboutOrAppointedBy(orgId: string, userId: string) {
+  return and(
+    eq(accessChanges.orgId, orgId),
+    or(
+      eq(accessChanges.targetUserId, userId),
+      and(eq(accessChanges.kind, 'first_appointment'), eq(accessChanges.proposedBy, userId)),
+    ),
+  );
 }
 
 async function historyOf(s: ScopedSession, userId: string): Promise<HistoryEntry[]> {
   const proposer = alias(users, 'proposer');
   const decider = alias(users, 'decider');
+  const target = alias(users, 'target');
   const rows = await s.tx
     .select({
       id: accessChanges.id,
@@ -255,14 +271,18 @@ async function historyOf(s: ScopedSession, userId: string): Promise<HistoryEntry
       appliedAt: accessChanges.appliedAt,
       needsSecondUser: accessChanges.needsSecondUser,
       approvalRequestId: accessChanges.approvalRequestId,
+      targetUserId: accessChanges.targetUserId,
+      targetName: target.name,
+      words: accessChanges.reason,
     })
     .from(accessChanges)
+    .innerJoin(target, eq(target.id, accessChanges.targetUserId))
     .leftJoin(roles, eq(roles.id, accessChanges.roleId))
     .leftJoin(legalEntities, eq(legalEntities.id, accessChanges.scopeRef))
     .leftJoin(departments, eq(departments.id, accessChanges.scopeRef))
     .leftJoin(proposer, eq(proposer.id, accessChanges.proposedBy))
     .leftJoin(decider, eq(decider.id, accessChanges.decidedBy))
-    .where(and(eq(accessChanges.orgId, s.actor.orgId), eq(accessChanges.targetUserId, userId)))
+    .where(aboutOrAppointedBy(s.actor.orgId, userId))
     .orderBy(desc(accessChanges.createdAt));
   const recoveries = rows.filter((row) => row.kind === 'recover' && row.status === 'applied');
   const shown = new Set<string>();
@@ -298,6 +318,8 @@ async function historyOf(s: ScopedSession, userId: string): Promise<HistoryEntry
     appliedAt: row.appliedAt,
     needsSecondUser: row.needsSecondUser,
     approvalRequestId: row.approvalRequestId,
+    about: row.targetUserId === userId ? null : row.targetName,
+    alone: row.kind === 'first_appointment' ? row.words : null,
     linkWaiting:
       row.kind === 'recover' &&
       row.status === 'applied' &&
@@ -485,6 +507,7 @@ export async function myAccess(s: ScopedSession) {
   const held = await rolesHeld(s, [me]);
   const origin = await originOf(s, me);
   const proposer = alias(users, 'proposer');
+  const appointee = alias(users, 'appointee');
   const changes = await s.tx
     .select({
       id: accessChanges.id,
@@ -494,11 +517,15 @@ export async function myAccess(s: ScopedSession) {
       proposedBy: proposer.name,
       createdAt: accessChanges.createdAt,
       appliedAt: accessChanges.appliedAt,
+      targetUserId: accessChanges.targetUserId,
+      targetName: appointee.name,
+      words: accessChanges.reason,
     })
     .from(accessChanges)
+    .innerJoin(appointee, eq(appointee.id, accessChanges.targetUserId))
     .leftJoin(roles, eq(roles.id, accessChanges.roleId))
     .leftJoin(proposer, eq(proposer.id, accessChanges.proposedBy))
-    .where(and(eq(accessChanges.orgId, s.actor.orgId), eq(accessChanges.targetUserId, me)))
+    .where(aboutOrAppointedBy(s.actor.orgId, me))
     .orderBy(desc(accessChanges.createdAt))
     .limit(50);
   return {
@@ -507,7 +534,11 @@ export async function myAccess(s: ScopedSession) {
     twoFactor: user.twoFactor,
     roles: held.get(me) ?? [],
     ...origin,
-    changes,
+    changes: changes.map(({ targetUserId, targetName, words, ...change }) => ({
+      ...change,
+      about: targetUserId === me ? null : targetName,
+      alone: change.kind === 'first_appointment' ? words : null,
+    })),
   };
 }
 

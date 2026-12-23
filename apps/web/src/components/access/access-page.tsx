@@ -4,6 +4,8 @@ import {
   Badge,
   Banner,
   Button,
+  Dialog,
+  DialogContent,
   CollectionPage,
   createDataTableColumns,
   DataTable,
@@ -40,6 +42,8 @@ export function AccessPage() {
   const [links, setLinks] = useState<ShownLink[]>([]);
   const [skipped, setSkipped] = useState<{ name: string; reason: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // One person, opened from the list: the way to make a login on a phone (no row selection there).
+  const [one, setOne] = useState<WithoutLogin | null>(null);
   const logins = trpc.access.people.list.useQuery(undefined, { retry: false });
   const me = trpc.me.get.useQuery(undefined, { retry: false });
   const canCreate = (me.data?.grants ?? []).some(
@@ -263,6 +267,7 @@ export function AccessPage() {
               getRowId={(r) => r.personId}
               label={t('withoutLogin')}
               selectable
+              onRowOpen={(r) => setOne(r)}
               searchPlaceholder={t('search')}
               bulkActions={(ids, clear) => (
                 <Button
@@ -302,6 +307,38 @@ export function AccessPage() {
           )
         }
       />
+      {one && (
+        <Dialog open onOpenChange={(open) => !open && setOne(null)}>
+          <DialogContent
+            title={t('createOneTitle', { name: one.fullName })}
+            description={one.canCreate ? t('createOneBody') : t('noWorkEmailBody')}
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setOne(null)}>
+                  {t('cancel')}
+                </Button>
+                {one.canCreate && (
+                  <Button
+                    variant="primary"
+                    loading={create.isPending}
+                    data-testid="create-one-login"
+                    onClick={() => {
+                      setError(null);
+                      setSkipped([]);
+                      create.mutate(
+                        { personIds: [one.personId], invite: true },
+                        { onSettled: () => setOne(null) },
+                      );
+                    }}
+                  >
+                    {t('createOne')}
+                  </Button>
+                )}
+              </>
+            }
+          />
+        </Dialog>
+      )}
       <LinkDialog links={links} onClose={() => setLinks([])} />
     </>
   );

@@ -117,7 +117,12 @@
     "everyoneHasLogin": "Everyone has a login",
     "everyoneHasLoginBody": "Every current person with a record already has a login.",
     "skippedTitle": "{count, plural, one {# person was skipped} other {# people were skipped}}",
-    "failed": "That did not work"
+    "failed": "That did not work",
+    "createOneTitle": "Create a login for {name}?",
+    "createOneBody": "They get the employee role only, and a one-time invitation link for you to hand over. It works once and lasts 72 hours.",
+    "noWorkEmailBody": "Their record has no work e-mail, which is what they sign in with. Add it to their record first.",
+    "createOne": "Create the login",
+    "cancel": "Cancel"
   },
   "skip": {
     "notFound": "not found",
@@ -138,7 +143,7 @@
     "invitation_created": "Invitation made",
     "role_grant": "Role given",
     "role_remove": "Role taken away",
-    "first_appointment": "Appointed administrator",
+    "first_appointment": "Appointed administrator (first appointment)",
     "disable": "Login disabled",
     "enable": "Login enabled",
     "end_sessions": "Signed out everywhere",
@@ -202,7 +207,7 @@
     "noSecondBody": "A change to the access of {name} needs a second user: someone other than you and them who manages roles, or a director. There is nobody like that yet.",
     "historyTitle": "History",
     "noHistory": "Nothing has changed yet.",
-    "aloneBadge": "By the first administrator alone",
+    "aloneBadge": "By one person alone",
     "approvedBy": "approved by {name}",
     "firstTitle": "Appoint a second administrator",
     "firstBody": "You are the only administrator. You may make {name} an administrator yourself, once. It is recorded as such for ever; after it, every change needs two people.",
@@ -253,7 +258,9 @@
     "sessionsTitle": "{count, plural, =0 {No sessions} one {# session} other {# sessions}}",
     "noSessions": "Not signed in anywhere.",
     "unknownDevice": "Unknown device",
-    "sessionLine": "since {since}, until {until}"
+    "sessionLine": "since {since}, until {until}",
+    "aloneWords": "Made by one person alone: the only administrator appointed a second administrator with no second user to approve it, as the first appointment allows once.",
+    "appointedOther": "Appointed {name} as administrator"
   },
   "change": {
     "title": "Access change",
@@ -319,6 +326,8 @@
     "on": "On",
     "off": "Off",
     "changesTitle": "Changes to your access",
-    "noChanges": "Nothing has changed."
+    "noChanges": "Nothing has changed.",
+    "aloneWords": "Made by one person alone: the only administrator appointed a second administrator with no second user to approve it, as the first appointment allows once.",
+    "appointedOther": "You appointed {name} as administrator"
   }
 }
