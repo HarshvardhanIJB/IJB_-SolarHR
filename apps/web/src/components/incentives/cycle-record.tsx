@@ -132,7 +132,9 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
     }),
   ] as DataTableColumn<PersonRow>[];
 
-  const canCompute = access.prepare && (c.status === 'draft' || c.status === 'computed');
+  const waiting = c.awaiting === 'verification';
+  const canCompute =
+    access.prepare && !waiting && (c.status === 'draft' || c.status === 'computed');
   const actions = (
     <>
       {canCompute && (
@@ -146,7 +148,7 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
           {c.status === 'draft' ? t('compute') : t('computeAgain')}
         </Button>
       )}
-      {access.prepare && c.status === 'computed' && !c.stale && (
+      {access.prepare && c.status === 'computed' && !c.stale && !waiting && (
         <Button
           variant="primary"
           leading={<SendHorizontal />}
@@ -158,7 +160,7 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
           {t('send')}
         </Button>
       )}
-      {access.verify && c.status === 'computed' && !c.stale && (
+      {access.verify && c.status === 'computed' && !c.stale && waiting && (
         <Button
           variant="primary"
           leading={<Check />}
@@ -256,6 +258,20 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
             {c.sentBackReason && c.status === 'draft' && (
               <Banner tone="info" title={t('sentBackTitle')}>
                 {c.sentBackReason}
+              </Banner>
+            )}
+            {c.awaiting && (
+              <Banner
+                tone="info"
+                title={
+                  c.awaiting === 'verification'
+                    ? t('waitingVerificationTitle')
+                    : t('waitingApprovalTitle')
+                }
+              >
+                {c.awaiting === 'verification'
+                  ? t('waitingVerificationText')
+                  : t('waitingApprovalText')}
               </Banner>
             )}
             {c.status === 'approved' && (

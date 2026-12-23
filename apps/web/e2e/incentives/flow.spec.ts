@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { alertOf } from '../auth/fixtures';
 import { APPROVER_STATE, ASHA_STATE, MAKER_STATE, STORY, VERIFIER_STATE } from './env';
 import { open, session } from './helpers';
 import { closeIncentivesDb, readIds } from './support';
@@ -47,7 +48,14 @@ test('computed, verified by a second person, approved by a third, and visible to
 
   await test.step('the maker sends it for verification and cannot verify it', async () => {
     await maker.page.getByTestId('send-cycle').click();
-    await expect(maker.page.getByText('Sent for verification.').first()).toBeVisible();
+    // Either the cycle shows it is waiting, or the page says why not.
+    await expect
+      .poll(async () =>
+        (await maker.page.getByText('Waiting for verification').first().isVisible())
+          ? 'waiting'
+          : `not yet: ${(await alertOf(maker.page).allInnerTexts()).join(' | ')}`,
+      )
+      .toBe('waiting');
     await expect(maker.page.getByTestId('verify-cycle')).toHaveCount(0);
   });
 

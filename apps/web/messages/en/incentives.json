@@ -409,7 +409,11 @@
       "sent_back": "Sent back",
       "paid": "Paid"
     },
-    "title": "Incentive cycle"
+    "title": "Incentive cycle",
+    "waitingVerificationTitle": "Waiting for verification",
+    "waitingVerificationText": "Someone else from payroll has to verify this cycle before it can be approved.",
+    "waitingApprovalTitle": "Waiting for approval",
+    "waitingApprovalText": "Someone who neither computed nor verified this cycle has to approve it."
   },
   "working": {
     "title": "The working",

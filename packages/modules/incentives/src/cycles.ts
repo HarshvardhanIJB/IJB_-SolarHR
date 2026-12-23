@@ -719,6 +719,23 @@ export async function getCycle(s: ScopedSession, cycleId: string) {
     events.map((e) => e.actorUserId),
   );
   const stale = await isStale(s, cycle);
+  const [open] = await s.tx
+    .select({ entityType: approvalRequests.entityType })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityId, cycle.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  /** The stage a request is waiting at: someone else has to act. */
+  const awaiting =
+    open?.entityType === 'incentives.cycle_verification'
+      ? ('verification' as const)
+      : open?.entityType === 'incentives.cycle_approval'
+        ? ('approval' as const)
+        : null;
   const terms = cycle.terms ? fromJson<SchemeTerms>(cycle.terms) : null;
   return {
     id: cycle.id,
@@ -733,6 +750,7 @@ export async function getCycle(s: ScopedSession, cycleId: string) {
     status: cycle.status,
     route: cycle.route,
     stale,
+    awaiting,
     computeCount: cycle.computeCount,
     sentBackReason: cycle.sentBackReason,
     preparedBy: cycle.preparedBy,
