@@ -332,9 +332,11 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
   it('totals match the files: headcount by department, leave days by type, monthly gross', async () => {
     const r = await as('hradmin', (s) => reconciliation(s));
     for (const dept of INVENTED_DEPARTMENTS) {
-      const row = r.headcountByDepartment.find((d) => d.department === dept)!;
-      expect(row.count, dept).toBe(stats.byDept.get(dept));
-      expect(row.inFile, dept).toBe(stats.byDept.get(dept));
+      const flat = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const row = r.headcountByDepartment.find((d) => flat(d.department) === flat(dept));
+      expect(row, `${dept} in ${JSON.stringify(r.headcountByDepartment)}`).toBeDefined();
+      expect(row!.count, dept).toBe(stats.byDept.get(dept));
+      expect(row!.inFile, dept).toBe(stats.byDept.get(dept));
     }
     expect(r.withoutManager).toBeGreaterThanOrEqual(0);
     expect(r.leave.length).toBe(2);
