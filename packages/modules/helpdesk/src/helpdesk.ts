@@ -100,7 +100,7 @@ const trimmed = (value: string, min: number, max: number, code: string): string 
 
 export async function listCategories(
   s: ScopedSession,
-  options: { all?: boolean } = {},
+  options: { all?: boolean | undefined } = {},
 ): Promise<CategoryView[]> {
   actingUser(s);
   const manage = hasPermission(s.actor, p['helpdesk.category.manage']);
@@ -138,14 +138,14 @@ export async function listCategories(
 }
 
 export interface CategoryInput {
-  id?: string;
+  id?: string | undefined;
   key: string;
   name: string;
-  description?: string | null;
+  description?: string | null | undefined;
   ownerRoleKey: string;
   sensitive: boolean;
   active: boolean;
-  sortOrder?: number;
+  sortOrder?: number | undefined;
   targets: { priority: Priority; firstResponseHours: number; resolutionHours: number }[];
 }
 
@@ -353,7 +353,7 @@ export type QueueFilter = 'all' | 'mine' | 'unassigned' | 'breaching';
 /** The team queue: cases the caller may work, with what is breaching. */
 export async function queue(
   s: ScopedSession,
-  input: { filter?: QueueFilter; includeDone?: boolean } = {},
+  input: { filter?: QueueFilter | undefined; includeDone?: boolean | undefined } = {},
 ): Promise<CaseRow[]> {
   const me = actingUser(s);
   if (!hasPermission(s.actor, p['helpdesk.case.work'])) throw new AccessDeniedError();
@@ -432,7 +432,7 @@ export async function getCase(s: ScopedSession, id: string): Promise<CaseDetail>
 
 export interface RaiseCaseInput {
   categoryId: string;
-  priority?: Priority;
+  priority?: Priority | undefined;
   subject: string;
   body: string;
 }
@@ -511,7 +511,7 @@ async function addMessage(
 /** A reply the employee sees. A worker's first reply stops the first-response clock; an employee's reply restarts a paused one. */
 export async function reply(
   s: ScopedSession,
-  input: { caseId: string; body: string; waitForEmployee?: boolean },
+  input: { caseId: string; body: string; waitForEmployee?: boolean | undefined },
 ): Promise<void> {
   const me = actingUser(s);
   const loaded = await load(s, input.caseId);
@@ -578,7 +578,7 @@ export async function addNote(
 
 export async function resolveCase(
   s: ScopedSession,
-  input: { caseId: string; body?: string },
+  input: { caseId: string; body?: string | undefined },
 ): Promise<void> {
   const me = actingUser(s);
   const loaded = await load(s, input.caseId);
@@ -683,7 +683,7 @@ export async function closeCase(s: ScopedSession, caseId: string): Promise<void>
 /** Assign or reassign the owner of a case (the desk). */
 export async function assignCase(
   s: ScopedSession,
-  input: { caseId: string; ownerUserId: string | null; priority?: Priority },
+  input: { caseId: string; ownerUserId: string | null; priority?: Priority | undefined },
 ): Promise<void> {
   const me = actingUser(s);
   const loaded = await load(s, input.caseId);
@@ -752,11 +752,11 @@ export async function getFaq(s: ScopedSession, id: string): Promise<FaqView> {
 export async function saveFaq(
   s: ScopedSession,
   input: {
-    id?: string;
+    id?: string | undefined;
     title: string;
     body: string;
-    categoryId?: string | null;
-    keywords?: string;
+    categoryId?: string | null | undefined;
+    keywords?: string | undefined;
     published: boolean;
   },
 ): Promise<string> {

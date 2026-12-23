@@ -275,9 +275,9 @@ export interface RaiseInput {
   kind: CommitteeKind;
   words: string;
   /** Complaints of harassment: when it happened. */
-  incidentOn?: string | null;
+  incidentOn?: string | null | undefined;
   /** Asked for, never required to file: why a complaint is made after the usual period. */
-  lateReason?: string | null;
+  lateReason?: string | null | undefined;
   respondents: readonly string[];
   named: readonly string[];
   /** The matter is about the person's own reporting manager. */
@@ -533,7 +533,7 @@ export interface EntryInput {
   kind: 'statement' | 'reply' | 'note' | 'notice' | 'decision';
   body: string;
   /** The committee chooses who reads what it writes; everyone else writes to the committee. */
-  audience?: EntryAudience;
+  audience?: EntryAudience | undefined;
 }
 
 function audienceFor(relation: Relation, input: EntryInput): EntryAudience {
@@ -643,7 +643,7 @@ export async function serveMatter(s: ScopedSession, input: ServeInput): Promise<
 export interface AdvanceInput {
   matterId: string;
   to: MatterStage;
-  note?: string;
+  note?: string | undefined;
 }
 
 /** Moves a matter to its next stage. A late stage still moves: lateness is shown, never a block. */
@@ -739,7 +739,7 @@ export async function withdrawMatter(s: ScopedSession, matterId: string): Promis
 /** One appeal, by the person who complained or the person complained about, within the time the pack gives. */
 export async function fileAppeal(
   s: ScopedSession,
-  input: { matterId: string; words: string; lateReason?: string | null },
+  input: { matterId: string; words: string; lateReason?: string | null | undefined },
 ): Promise<void> {
   actingUser(s);
   const row = await loadMatter(s, input.matterId);
@@ -849,7 +849,12 @@ const ALLOWED_TYPES: Record<string, string> = {
 
 export async function addAttachment(
   s: ScopedSession,
-  input: { matterId: string; fileName: string; bytes: Uint8Array; audience?: EntryAudience },
+  input: {
+    matterId: string;
+    fileName: string;
+    bytes: Uint8Array;
+    audience?: EntryAudience | undefined;
+  },
 ): Promise<string> {
   const me = actingUser(s);
   const row = await loadMatter(s, input.matterId);
@@ -973,7 +978,7 @@ export async function confidentialWork(
 export async function escalateLateMatters(
   db: Database,
   orgId: string,
-  options: { at?: Date } = {},
+  options: { at?: Date | undefined } = {},
 ): Promise<number> {
   const [org] = await db.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const today = businessDate(org?.timezone ?? 'Asia/Kolkata', options.at ?? clockNow());
@@ -1035,7 +1040,7 @@ export async function escalateLateMatters(
 /** The daily sweep over every organisation: how many late matters were escalated (a count, nothing more). */
 export async function runConfidentialSweep(
   db: Database,
-  options: { now?: Date } = {},
+  options: { now?: Date | undefined } = {},
 ): Promise<{ escalated: number }> {
   const all = await db.select({ id: orgs.id }).from(orgs);
   let escalated = 0;

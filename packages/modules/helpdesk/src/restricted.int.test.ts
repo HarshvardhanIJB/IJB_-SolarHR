@@ -51,7 +51,6 @@ import {
   addLogin,
   createTeamFixture,
   grantRole,
-  removeTeamFixture,
   seatMember,
   seedHelpdeskForTest,
   type TeamFixture,
@@ -178,7 +177,6 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
   afterAll(async () => {
     setHelpdeskClockOverride(null);
     setObjectStore(undefined);
-    if (t) await removeTeamFixture(db(), t.orgId, team).catch(() => undefined);
     await t?.drop();
   });
 

@@ -95,7 +95,7 @@ export interface ChangeInput {
   committee: CommitteeKind;
   change: 'add' | 'remove';
   userId: string;
-  memberRole?: 'presiding' | 'member' | 'external';
+  memberRole?: 'presiding' | 'member' | 'external' | undefined;
   reason: string;
 }
 
