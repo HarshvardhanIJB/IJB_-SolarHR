@@ -42,7 +42,9 @@ const screens: Screen[] = [
       await expect(
         page.locator('[data-testid="scheme-row"]:visible', { hasText: STORY.scheme.name }),
       ).toHaveCount(1);
-      await expect(page.getByText('Since 1 Aug 2026').first()).toBeVisible();
+      await expect(
+        page.getByText('Since 1 Aug 2026').locator('visible=true').first(),
+      ).toBeVisible();
       await page.getByTestId('new-scheme').click();
       await expect(page.getByText('New incentive scheme').first()).toBeVisible();
       await expect(page.getByText('Cycle length').first()).toBeVisible();
@@ -118,8 +120,10 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByRole('heading', { name: 'My incentives' }).first()).toBeVisible();
       await expect(page.locator('[data-testid="statement-row"]:visible')).toHaveCount(1);
-      await expect(page.getByText(STORY.august.ashaPaise).first()).toBeVisible();
-      await expect(page.getByText('Paid').first()).toBeVisible();
+      await expect(
+        page.getByText(STORY.august.ashaPaise).locator('visible=true').first(),
+      ).toBeVisible();
+      await expect(page.getByText('Paid').locator('visible=true').first()).toBeVisible();
     },
   },
   {

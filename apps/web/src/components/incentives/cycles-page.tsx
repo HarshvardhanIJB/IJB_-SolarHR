@@ -152,7 +152,9 @@ export function CyclesPage() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={CYCLE_TONE[r.status] ?? 'neutral'} icon={false}>
-                      {status(r.status as never)}
+                      <span data-testid="cycle-status" data-status={r.status}>
+                        {status(r.status as never)}
+                      </span>
                     </Badge>
                     <span className="text-caption text-text-2">
                       {periodText(r.periodFrom, r.periodTo)}

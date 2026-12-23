@@ -229,7 +229,6 @@ export function SchemeFormFields({
             value={value.cycleAnchor}
             onValueChange={(d) => set('cycleAnchor', d)}
             clearable={false}
-            aria-label={t('cycleAnchor')}
           />
         </Field>
       </div>
@@ -298,7 +297,6 @@ export function SchemeFormFields({
               value={value.retentionUntil}
               onValueChange={(d) => set('retentionUntil', d)}
               clearable={false}
-              aria-label={t('retentionUntil')}
             />
           </Field>
           {text('clawbackDays', t('clawbackDays'), t('clawbackHint'))}

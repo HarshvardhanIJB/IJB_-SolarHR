@@ -183,13 +183,7 @@ function ProposeSheet({
           }}
         >
           <Field label={t('from')} required>
-            <DatePicker
-              value={from}
-              onValueChange={setFrom}
-              today={today}
-              clearable={false}
-              aria-label={t('from')}
-            />
+            <DatePicker value={from} onValueChange={setFrom} today={today} clearable={false} />
           </Field>
           <Field label={t('note')} hint={t('noteHint')} required>
             <Textarea

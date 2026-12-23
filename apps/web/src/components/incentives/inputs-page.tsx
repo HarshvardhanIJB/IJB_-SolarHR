@@ -443,22 +443,10 @@ function EnterSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('from')} required>
-              <DatePicker
-                value={from}
-                onValueChange={setFrom}
-                today={today}
-                clearable={false}
-                aria-label={t('from')}
-              />
+              <DatePicker value={from} onValueChange={setFrom} today={today} clearable={false} />
             </Field>
             <Field label={t('to')} required>
-              <DatePicker
-                value={to}
-                onValueChange={setTo}
-                today={today}
-                clearable={false}
-                aria-label={t('to')}
-              />
+              <DatePicker value={to} onValueChange={setTo} today={today} clearable={false} />
             </Field>
           </div>
           <Field

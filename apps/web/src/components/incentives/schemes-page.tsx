@@ -227,13 +227,7 @@ function NewSchemeSheet({ open, onClose }: { open: boolean; onClose: () => void 
               />
             </Field>
             <Field label={t('from')} required>
-              <DatePicker
-                value={from}
-                onValueChange={setFrom}
-                today={today}
-                clearable={false}
-                aria-label={t('from')}
-              />
+              <DatePicker value={from} onValueChange={setFrom} today={today} clearable={false} />
             </Field>
           </div>
           <SchemeFormFields kind={kind} value={form} onChange={setForm} />
