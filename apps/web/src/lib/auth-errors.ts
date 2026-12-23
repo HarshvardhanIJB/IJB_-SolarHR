@@ -8,6 +8,7 @@ export type AuthErrorKey =
   | 'invalidCredentials'
   | 'signInRefused'
   | 'rateLimited'
+  | 'smsNotSetUp'
   | 'invalidPhone'
   | 'invalidCode'
   | 'expiredCode'
@@ -55,6 +56,8 @@ export function authErrorKey(error: AuthApiError | null | undefined): AuthErrorK
   if (error.code && byCode[error.code]) return byCode[error.code]!;
   // The server's own per-phone limiter sends a translation key as the message, without a code.
   if (error.status === 429 || error.message === 'errors.auth.otpRateLimited') return 'rateLimited';
+  // No SMS provider on this site (production without one): phone codes cannot be sent.
+  if (error.message === 'errors.auth.smsNotSetUp') return 'smsNotSetUp';
   // No HTTP status means the request never completed.
   if (error.status === undefined || error.status === 0) return 'network';
   return 'generic';

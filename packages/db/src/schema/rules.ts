@@ -140,6 +140,12 @@ export const ruleFieldProvenance = pgTable(
     verifiedBy: uuid('verified_by'),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     verificationNote: text('verification_note'),
+    /**
+     * A shipped (seed) value on a site that requires verified rules is verified by two different
+     * people: the first is recorded here and the field stays unverified until the second.
+     */
+    firstVerifiedBy: uuid('first_verified_by'),
+    firstVerifiedAt: timestamp('first_verified_at', { withTimezone: true }),
     enteredBy: uuid('entered_by'),
     enteredAt: timestamp('entered_at', { withTimezone: true }),
     /** SHA-256 of the field's value: a changed value starts unverified again. */

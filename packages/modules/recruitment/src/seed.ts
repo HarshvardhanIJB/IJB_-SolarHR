@@ -4,17 +4,13 @@ import {
   agencies,
   approvalRequests,
   approvalRequestSteps,
-  approvalWorkflows,
-  documentTypes,
   jdTemplates,
   jdTemplateVersions,
   jobOpenings,
   locations,
   requisitions,
-  rolePermissions,
   roleAssignments,
   roles,
-  sequenceFormats,
   sourceTypes,
   trackingLinks,
   users,
@@ -23,7 +19,7 @@ import {
 } from '@solarhr/db';
 import {
   approveRequest,
-  insertWorkflowVersion,
+  createReferenceContext,
   loadActor,
   withScope,
   type ScopedSession,
@@ -38,16 +34,16 @@ import {
 } from './requisitions/service';
 import { createOpening, publishOpening, updateOpening } from './openings/service';
 import { addDaysISO, orgToday } from './util';
-import { RESUME_MAX_BYTES, RESUME_MEDIA_TYPES } from './applications/validate';
-import { SOURCE_KEYS } from './sources/service';
-import { seedPipelineReference } from './pipeline/seed';
-import { seedInterviewReference } from './interviews/seed';
+import { applyRecruitmentReference } from './reference';
+import { seedPipelineDemo } from './pipeline/seed';
+import { seedInterviewDemo } from './interviews/seed';
 
 /*
- * Demo data for the invented organisation (WP-13): permissions on the starter roles, source types,
- * the resume document type, the requisition workflow, a few job description templates, two demo
- * requisitions and one published opening. Everything here is invented. The director threshold in
- * the workflow is a demo value, not policy. Idempotent: stable ids, inserts skip what exists.
+ * Demo data for the invented organisation (WP-13): recruitment's reference data (./reference.ts,
+ * with the pipeline's and the interviews', the demo's ids and the demo's director threshold), then
+ * a few job description templates, an invented agency, the pipeline's and interviews' demo rows,
+ * two demo requisitions and one published opening. Everything here is invented. Idempotent:
+ * stable ids, inserts skip what exists.
  */
 
 const demoId = (name: string) => {
@@ -60,52 +56,6 @@ const demoId = (name: string) => {
     hex.slice(20, 32),
   ].join('-');
 };
-
-const ALL = [
-  'recruitment.requisition.read',
-  'recruitment.requisition.create',
-  'recruitment.requisition.manage',
-  'recruitment.opening.read',
-  'recruitment.opening.manage',
-  'recruitment.jd.read',
-  'recruitment.jd.manage',
-  'recruitment.source.read',
-  'recruitment.source.manage',
-  'recruitment.application.read',
-  'recruitment.application.create',
-  'recruitment.application.contact.read',
-];
-
-const rolePermissionAdditions: Record<string, string[]> = {
-  admin: ['recruitment.*'],
-  hr_admin: ALL,
-  hr_executive: ALL.filter(
-    (p) => !['recruitment.requisition.manage', 'recruitment.source.manage'].includes(p),
-  ),
-  hiring_manager: [
-    'recruitment.requisition.read',
-    'recruitment.requisition.create',
-    'recruitment.opening.read',
-    'recruitment.jd.read',
-    'recruitment.application.read',
-    'documents.document.read',
-  ],
-  director: ['recruitment.requisition.read', 'recruitment.opening.read', 'recruitment.jd.read'],
-};
-
-const SOURCE_NAMES: Record<(typeof SOURCE_KEYS)[number], string> = {
-  career_page: 'Career page',
-  referral: 'Employee referral',
-  agency: 'Agency',
-  job_board: 'Job board',
-  walk_in: 'Walk-in',
-  internal_move: 'Internal move',
-};
-
-/** Director approval applies to grades at or above this rank (0 = C-Suite, 3 = L3). Demo value. */
-export const DEMO_DIRECTOR_GRADE_RANK = 3;
-
-export const REQUISITION_WORKFLOW_NAME = 'Manpower requisition approval (by grade, demo)';
 
 const templates = [
   {
@@ -155,109 +105,8 @@ export interface RecruitmentSeedSummary {
   demoRequisitions: number;
 }
 
-async function seedReferenceData(
-  tx: Executor,
-  orgId: string,
-): Promise<Omit<RecruitmentSeedSummary, 'demoRequisitions'>> {
-  let permissionCount = 0;
-  for (const [roleKey, list] of Object.entries(rolePermissionAdditions)) {
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const permission of list) {
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-        })
-        .onConflictDoNothing();
-      permissionCount += 1;
-    }
-  }
-
-  for (const key of SOURCE_KEYS) {
-    await tx
-      .insert(sourceTypes)
-      .values({ id: demoId(`source:${key}`), orgId, key, name: SOURCE_NAMES[key] })
-      .onConflictDoNothing();
-  }
-
-  await tx
-    .insert(documentTypes)
-    .values({
-      id: demoId('document-type:resume'),
-      orgId,
-      key: 'resume',
-      name: 'Resume',
-      allowedMediaTypes: [...RESUME_MEDIA_TYPES],
-      maxSizeBytes: RESUME_MAX_BYTES,
-      readPermission: 'recruitment.application.read',
-      retentionDays: 730,
-    })
-    .onConflictDoNothing();
-
-  for (const [kind, template] of [
-    ['requisition', 'REQ/{ENTITY}/{FY_SHORT}/{SEQ:4}'],
-    ['application', 'APP/{FY_SHORT}/{SEQ:5}'],
-  ] as const) {
-    const [existing] = await tx
-      .select({ id: sequenceFormats.id })
-      .from(sequenceFormats)
-      .where(and(eq(sequenceFormats.orgId, orgId), eq(sequenceFormats.kind, kind)));
-    if (!existing) {
-      await tx
-        .insert(sequenceFormats)
-        .values({ orgId, legalEntityId: null, kind, template, reset: 'yearly', yearStartMonth: 4 });
-    }
-  }
-
-  // Workflow: department head, HR, then a director step when the seat's grade rank is at or
-  // below the threshold. The threshold is data in the workflow, not code.
-  const [workflow] = await tx
-    .select({ id: approvalWorkflows.id })
-    .from(approvalWorkflows)
-    .where(
-      and(
-        eq(approvalWorkflows.orgId, orgId),
-        eq(approvalWorkflows.entityType, 'recruitment.requisition'),
-        eq(approvalWorkflows.name, REQUISITION_WORKFLOW_NAME),
-      ),
-    );
-  if (!workflow) {
-    await insertWorkflowVersion(
-      tx,
-      orgId,
-      {
-        entityType: 'recruitment.requisition',
-        name: REQUISITION_WORKFLOW_NAME,
-        effectiveFrom: new Date('2024-05-01T00:00:00+05:30'),
-        fallbackRoleKey: 'hr_admin',
-        steps: [
-          {
-            name: 'Department head',
-            approver: { kind: 'resolver', ref: 'department_head' },
-            slaHours: 48,
-            escalateAfterHours: 24,
-            escalateTo: { kind: 'role', ref: 'hr_admin' },
-          },
-          { name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 },
-          {
-            name: 'Director approval',
-            approver: { kind: 'role', ref: 'director' },
-            conditions: [{ fact: 'gradeRank', op: 'lte', value: DEMO_DIRECTOR_GRADE_RANK }],
-            slaHours: 72,
-          },
-        ],
-      },
-      { id: demoId('workflow:recruitment.requisition:v2') },
-    );
-  }
-
+/** Invented job description templates and agency. */
+async function seedDemoCatalogue(tx: Executor, orgId: string): Promise<void> {
   for (const t of templates) {
     const templateId = demoId(`jd-template:${t.name}`);
     await tx
@@ -293,8 +142,6 @@ async function seedReferenceData(
       agreementTo: '2027-03-31',
     })
     .onConflictDoNothing();
-
-  return { permissions: permissionCount, workflowAdded: !workflow, templates: templates.length };
 }
 
 /** Staff user who is the second HR reviewer in the demo (no password: cannot sign in). */
@@ -520,16 +367,30 @@ async function seedDemoRequisitions(db: Database, orgId: string): Promise<number
   return 2;
 }
 
-/** Reference data (one transaction), then the demo requisitions through the services. Idempotent. */
+/**
+ * Reference data and the demo's own rows (one transaction), then the demo requisitions through the
+ * services. Idempotent.
+ */
 export async function seedRecruitment(
   db: Database,
   orgId: string,
 ): Promise<RecruitmentSeedSummary> {
   const base = await db.transaction(async (tx) => {
-    const reference = await seedReferenceData(tx, orgId);
-    await seedPipelineReference(tx, orgId);
-    await seedInterviewReference(tx, orgId);
-    return reference;
+    const { ctx, result } = await createReferenceContext(
+      tx as unknown as Database,
+      orgId,
+      'recruitment',
+      { mode: 'demo' },
+    );
+    const permissions = await applyRecruitmentReference(ctx);
+    // Added now, not found already there (that is recorded as adopted).
+    const workflowAdded = result.applied.includes(
+      'recruitment:workflow:recruitment.requisition:v2',
+    );
+    await seedDemoCatalogue(tx, orgId);
+    await seedPipelineDemo(tx, orgId);
+    await seedInterviewDemo(tx, orgId);
+    return { permissions, workflowAdded, templates: templates.length };
   });
   return { ...base, demoRequisitions: await seedDemoRequisitions(db, orgId) };
 }

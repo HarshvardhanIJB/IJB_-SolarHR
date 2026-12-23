@@ -1,26 +1,22 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   legalEntities,
   payrollAdjustmentTypes,
   payrollPayGroupVersions,
   payrollPayGroups,
-  rolePermissions,
-  roles,
   type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
-import { ADJUSTMENT_ENTITY, APPROVE_ENTITY, HOLD_ENTITY, VERIFY_ENTITY } from './constants';
-import { ROLE_GRANTS } from './permissions';
+import { createReferenceContext } from '@solarhr/core';
+import { applyPayrollRunReference } from './reference';
 import { registerPayrollRunModule } from './register';
 import { ensurePayrollRunPacks } from './seed-packs';
 
 /*
- * Demo data for the invented organisation (WP-33): permissions on the starter roles, the four
- * approval workflows (each a one-step approval held as data), the payroll policy pack with invented
- * demo values, a small catalogue of one-off earnings and deductions and, for demo organisations, a
- * pay group per legal entity. Idempotent. Every value is INVENTED demo data; a company enters its own.
+ * Demo data for the invented organisation (WP-33): payroll run's reference data (./reference.ts,
+ * with the demo's ids), then the payroll policy pack's invented demo version, a small invented
+ * catalogue of one-off earnings and deductions and, for demo organisations, a pay group per legal
+ * entity. Idempotent. Every value is INVENTED demo data; a company enters its own.
  */
 
 const demoId = (name: string) => {
@@ -33,33 +29,6 @@ const demoId = (name: string) => {
     hex.slice(20, 32),
   ].join('-');
 };
-
-const WORKFLOWS = [
-  {
-    entityType: VERIFY_ENTITY,
-    name: 'Payroll cross-verification (payroll team)',
-    fallbackRoleKey: 'hr_admin',
-    approver: { kind: 'role' as const, ref: 'payroll' },
-  },
-  {
-    entityType: APPROVE_ENTITY,
-    name: 'Payroll approval (HR administrator)',
-    fallbackRoleKey: 'admin',
-    approver: { kind: 'role' as const, ref: 'hr_admin' },
-  },
-  {
-    entityType: ADJUSTMENT_ENTITY,
-    name: 'Payroll one-off earning or deduction (HR review)',
-    fallbackRoleKey: 'admin',
-    approver: { kind: 'role' as const, ref: 'hr_admin' },
-  },
-  {
-    entityType: HOLD_ENTITY,
-    name: 'Hold of pay (HR review)',
-    fallbackRoleKey: 'admin',
-    approver: { kind: 'role' as const, ref: 'hr_admin' },
-  },
-];
 
 /** The demo catalogue of one-off payments and deductions (invented). */
 export const DEMO_ADJUSTMENT_TYPES = [
@@ -104,55 +73,8 @@ export async function seedPayrollRun(
   options: { demoData?: boolean } = {},
 ): Promise<{ permissions: number; groups: number }> {
   registerPayrollRunModule();
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const permission of list) {
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-  for (const workflow of WORKFLOWS) {
-    const id = demoId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: workflow.fallbackRoleKey,
-        steps: [
-          {
-            name: workflow.name.replace(/ \(.*\)$/, ''),
-            approver: workflow.approver,
-            slaHours: 48,
-            escalateAfterHours: 48,
-            escalateTo: { kind: 'role' as const, ref: 'admin' },
-          },
-        ],
-      },
-      { id },
-    );
-  }
+  const { ctx } = await createReferenceContext(db, orgId, 'payroll-run', { mode: 'demo' });
+  const permissions = await applyPayrollRunReference(ctx);
   await ensurePayrollRunPacks(db, orgId, { withDemoValues: options.demoData !== false });
   for (const type of DEMO_ADJUSTMENT_TYPES) {
     await db

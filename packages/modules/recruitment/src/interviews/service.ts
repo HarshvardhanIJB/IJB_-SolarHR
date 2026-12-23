@@ -36,6 +36,7 @@ import { findConflicts, type BusyEntry } from './conflicts';
 import { interviewEvents } from './events';
 import { buildInvite } from './ics';
 import {
+  INTERVIEW_MESSAGE_KEYS,
   loadApplicationFor,
   loadApplicationUnscoped,
   messageCandidateWithReason,
@@ -1017,7 +1018,7 @@ export async function scheduleInterview(
     ? await messageCandidateWithReason(
         s,
         ctx.application,
-        'interview_scheduled',
+        INTERVIEW_MESSAGE_KEYS.scheduled,
         candidateValues(row!),
       )
     : null;
@@ -1168,7 +1169,7 @@ export async function rescheduleInterview(
     ? await messageCandidateWithReason(
         s,
         ctx.application,
-        'interview_rescheduled',
+        INTERVIEW_MESSAGE_KEYS.rescheduled,
         candidateValues(row!),
       )
     : null;
@@ -1236,7 +1237,7 @@ export async function cancelInterview(
     ? await messageCandidateWithReason(
         s,
         ctx.application,
-        'interview_cancelled',
+        INTERVIEW_MESSAGE_KEYS.cancelled,
         candidateValues(current),
       )
     : null;

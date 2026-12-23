@@ -1,25 +1,17 @@
-import { createHash } from 'node:crypto';
-import { documentTemplates, documentTemplateVersions, type Database } from '@solarhr/db';
-import { systemActor, withScope } from '@solarhr/core';
+import { documentTemplates, documentTemplateVersions } from '@solarhr/db';
+import { documentTypeOnce, systemActor, withScope, type ReferenceContext } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
 import { REVISION_LETTER_DOCUMENT_TYPE, REVISION_LETTER_TEMPLATE } from './permissions';
 
 /*
- * The revision letter's document type and a demo template, published so the demo makes letters.
- * The template declares exactly the fields its wording uses; every one is about the one person the
- * letter is for. Idempotent.
+ * Reference data (applied by ./reference.ts): the revision letter's document type and a starting
+ * template, published so letters can be made from the first approved revision. The template
+ * declares exactly the fields its wording uses; every one is about the one person the letter is
+ * for. Each item is applied once per organisation.
  */
 
-const demoId = (name: string) => {
-  const hex = createHash('sha1').update(`solarhr-demo:revisions:${name}`).digest('hex');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    `5${hex.slice(13, 16)}`,
-    `${((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16)}${hex.slice(18, 20)}`,
-    hex.slice(20, 32),
-  ].join('-');
-};
+/** Row ids: the demo's are the seed's old `solarhr-demo:revisions:<name>` ids. */
+const rid = (ctx: ReferenceContext, name: string) => ctx.id(`revisions:${name}`);
 
 const field = (key: string, label: string) => ({
   key,
@@ -49,42 +41,52 @@ const BODY = `
 <p>All other terms of your employment stay as they are. Please sign to acknowledge that you have received this letter.</p>
 <p>For Human Resources</p>`;
 
-export async function seedRevisionLetter(db: Database, orgId: string): Promise<void> {
-  await withScope(db, systemActor(orgId), (s) =>
-    upsertDocumentType(s, {
-      key: REVISION_LETTER_DOCUMENT_TYPE,
-      name: 'Pay revision letter',
-      allowedMediaTypes: ['application/pdf'],
-      maxSizeBytes: 5 * 1024 * 1024,
-      sensitive: true,
-    }),
+export async function revisionLetterReference(ctx: ReferenceContext): Promise<void> {
+  const { db, orgId } = ctx;
+  await documentTypeOnce(
+    ctx,
+    `compensation:document-type:${REVISION_LETTER_DOCUMENT_TYPE}`,
+    REVISION_LETTER_DOCUMENT_TYPE,
+    () =>
+      withScope(db, systemActor(orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: REVISION_LETTER_DOCUMENT_TYPE,
+          name: 'Pay revision letter',
+          allowedMediaTypes: ['application/pdf'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: true,
+        });
+      }),
   );
-  const templateId = demoId(`template:${REVISION_LETTER_TEMPLATE}`);
-  const inserted = await db
-    .insert(documentTemplates)
-    .values({
-      id: templateId,
+  await ctx.once(`compensation:template:${REVISION_LETTER_TEMPLATE}`, async () => {
+    const templateId = rid(ctx, `template:${REVISION_LETTER_TEMPLATE}`);
+    const inserted = await db
+      .insert(documentTemplates)
+      .values({
+        id: templateId,
+        orgId,
+        key: REVISION_LETTER_TEMPLATE,
+        kind: 'letter',
+        name: 'Pay revision letter',
+        description: ctx.demo ? 'Pay revision letter (demo wording).' : 'Pay revision letter.',
+        numberKind: 'hr_letter',
+        documentTypeKey: REVISION_LETTER_DOCUMENT_TYPE,
+      })
+      .onConflictDoNothing()
+      .returning({ id: documentTemplates.id });
+    if (inserted.length === 0) return false;
+    await db.insert(documentTemplateVersions).values({
+      id: rid(ctx, `template:${REVISION_LETTER_TEMPLATE}:v1`),
       orgId,
-      key: REVISION_LETTER_TEMPLATE,
-      kind: 'letter',
-      name: 'Pay revision letter',
-      description: 'Pay revision letter (demo wording).',
-      numberKind: 'hr_letter',
-      documentTypeKey: REVISION_LETTER_DOCUMENT_TYPE,
-    })
-    .onConflictDoNothing()
-    .returning({ id: documentTemplates.id });
-  if (inserted.length === 0) return;
-  await db.insert(documentTemplateVersions).values({
-    id: demoId(`template:${REVISION_LETTER_TEMPLATE}:v1`),
-    orgId,
-    templateId,
-    versionNo: 1,
-    status: 'published',
-    subject: SUBJECT,
-    bodyHtml: BODY,
-    fields: FIELDS.filter((f) => `${SUBJECT}${BODY}`.includes(`{{${f.key}}}`)),
-    options: {},
-    publishedAt: new Date('2024-04-01T00:00:00+05:30'),
+      templateId,
+      versionNo: 1,
+      status: 'published',
+      subject: SUBJECT,
+      bodyHtml: BODY,
+      fields: FIELDS.filter((f) => `${SUBJECT}${BODY}`.includes(`{{${f.key}}}`)),
+      options: {},
+      publishedAt: new Date('2024-04-01T00:00:00+05:30'),
+    });
+    return true;
   });
 }

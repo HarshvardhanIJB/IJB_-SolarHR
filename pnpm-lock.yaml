@@ -477,6 +477,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-loans':
+        specifier: workspace:*
+        version: link:../loans
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../movements
@@ -501,18 +504,27 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-performance':
+        specifier: workspace:*
+        version: link:../performance
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
       '@solarhr/module-settlements':
         specifier: workspace:*
         version: link:../settlements
       '@solarhr/module-statutory':
         specifier: workspace:*
         version: link:../statutory
+      '@solarhr/module-travel':
+        specifier: workspace:*
+        version: link:../travel
       pg:
         specifier: 8.23.1
         version: 8.23.1

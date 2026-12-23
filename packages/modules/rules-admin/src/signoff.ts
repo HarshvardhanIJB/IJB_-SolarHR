@@ -3,6 +3,7 @@ import { ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import { AccessDeniedError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { RulesError, type Scope } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
+import { requiresVerifiedRules } from './verified-gate';
 import { rulesPermissions as p } from './permissions';
 import { getVersionDetail, type FieldState, type VersionDetail } from './read';
 import {
@@ -17,7 +18,8 @@ import {
  * Sign-off: each field of an approved version carries its source, confidence and a verification
  * state. A person holding `rules.value.verify` verifies a field with a note (and may correct its
  * source reference). The person who entered or last changed a value cannot verify it, and a
- * version becomes `verified` only when every one of its fields is.
+ * version becomes `verified` only when every one of its fields is. On a site that requires
+ * verified rules, a shipped (seed) value needs two different people (the first is recorded).
  */
 
 export interface VerifyInput {
@@ -95,6 +97,37 @@ export async function verifyField(s: ScopedSession, input: VerifyInput): Promise
   // The maker-checker rule for values: whoever entered or last changed it cannot sign it off.
   if (prov.enteredBy && prov.enteredBy === s.actor.userId)
     throw new AccessDeniedError('errors.rules.cannotVerifyOwn');
+  // A shipped value (nobody on the site entered it) on a site that requires verified rules needs
+  // two different people: the first verification is recorded and the field stays unverified.
+  if (row.origin === 'seed' && (await requiresVerifiedRules(s))) {
+    if (prov.firstVerifiedBy === s.actor.userId)
+      throw new AccessDeniedError('errors.rules.secondVerifierNeeded');
+    if (!prov.firstVerifiedBy) {
+      const at = new Date();
+      await s.tx
+        .update(ruleFieldProvenance)
+        .set({ firstVerifiedBy: s.actor.userId, firstVerifiedAt: at, updatedAt: at })
+        .where(eq(ruleFieldProvenance.id, prov.id));
+      await s.audit({
+        action: 'rules.value.verify_first',
+        entityType: 'rules.field',
+        entityId: prov.id,
+        metadata: {
+          versionId: row.id,
+          versionKey: row.versionKey,
+          packKey: row.packKey,
+          field: input.field,
+          note: note.slice(0, 1000),
+        },
+      });
+      const detail = await getVersionDetail(s, row.id);
+      return {
+        field: detail.fields.find((f) => f.field === input.field)!,
+        versionVerified: false,
+        remaining: detail.unverifiedCount,
+      };
+    }
+  }
   const sources = input.source
     ? [
         {
@@ -159,6 +192,8 @@ export async function reopenField(
       verifiedBy: null,
       verifiedAt: null,
       verificationNote: null,
+      firstVerifiedBy: null,
+      firstVerifiedAt: null,
       updatedAt: new Date(),
     })
     .where(eq(ruleFieldProvenance.id, prov.id));

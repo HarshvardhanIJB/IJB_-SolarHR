@@ -9,22 +9,21 @@ import {
   locations,
   orgs,
   roleAssignments,
-  rolePermissions,
-  roles,
-  sequenceFormats,
   users,
   type Database,
 } from '@solarhr/db';
 import type { Geofence } from '../geo';
-import { corePermissions as p } from '../access/permissions';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { sealSensitive } from '../crypto/sensitive';
-import { seedApprovals } from './approvals';
-import { seedCompany } from './company';
-import { seedRulesAccess } from './rules';
-import { seedDocuments } from './documents';
-import { seedOrganisation } from './org';
-import { seedPeople } from './people';
+import { createReferenceContext } from '../reference/index';
+import { approvalsReference } from './approvals';
+import { rulesAccessReference } from './rules';
+import { documentsReference } from './documents';
+import { organisationReference, seedOrganisation } from './org';
+import { peopleReference, seedPeople } from './people';
+import { formatsReference, rolesReference } from './reference';
+
+export { coreReference, starterRoles } from './reference';
 
 /*
  * Demo data. Every organisation, company, person, number and account here is invented.
@@ -172,88 +171,6 @@ const departmentRows: { code: string; name: string; parent?: string }[] = [
   { code: 'ADMIN', name: 'Administration & Facilities' },
 ];
 
-const read = (resource: string) => p[`core.${resource}.read` as keyof typeof p];
-const referenceRead = [read('entity'), read('location'), read('department')];
-
-/** Starter roles. Later modules add their permissions to these roles in their own seed step. */
-export const starterRoles: {
-  key: string;
-  name: string;
-  permissions: (string | [string, 'team' | 'self'])[];
-}[] = [
-  { key: 'admin', name: 'System administrator', permissions: ['core.*'] },
-  {
-    key: 'hr_admin',
-    name: 'HR administrator',
-    permissions: [
-      p['core.org.read'],
-      p['core.entity.read'],
-      p['core.entity.manage'],
-      p['core.location.read'],
-      p['core.location.manage'],
-      p['core.department.read'],
-      p['core.department.manage'],
-      p['core.bank_account.read'],
-      p['core.bank_account.manage'],
-      p['core.user.read'],
-      p['core.user.manage'],
-      p['core.role.read'],
-      p['core.audit.read'],
-      p['sensitive.aadhaar.reveal'],
-      p['sensitive.pan.reveal'],
-      p['sensitive.bank_account.reveal'],
-    ],
-  },
-  {
-    key: 'hr_executive',
-    name: 'HR executive',
-    permissions: [
-      p['core.org.read'],
-      ...referenceRead,
-      p['core.bank_account.read'],
-      p['core.user.read'],
-      p['sensitive.aadhaar.reveal'],
-      p['sensitive.pan.reveal'],
-    ],
-  },
-  {
-    key: 'hiring_manager',
-    name: 'Hiring manager',
-    permissions: [...referenceRead, [p['core.user.read'], 'team']],
-  },
-  { key: 'interviewer', name: 'Interviewer', permissions: [read('department'), read('location')] },
-  {
-    key: 'payroll',
-    name: 'Payroll',
-    permissions: [
-      ...referenceRead,
-      p['core.bank_account.read'],
-      p['core.user.read'],
-      p['sensitive.bank_account.reveal'],
-      p['sensitive.pan.reveal'],
-      p['sensitive.salary.reveal'],
-    ],
-  },
-  {
-    key: 'director',
-    name: 'Director',
-    permissions: [
-      p['core.org.read'],
-      ...referenceRead,
-      p['core.bank_account.read'],
-      p['core.user.read'],
-      p['core.role.read'],
-      p['core.audit.read'],
-    ],
-  },
-  {
-    key: 'employee',
-    name: 'Employee',
-    permissions: [...referenceRead, [p['core.user.read'], 'self']],
-  },
-  { key: 'candidate', name: 'Candidate', permissions: [[p['core.user.read'], 'self']] },
-];
-
 /** Invented staff. Phone numbers use the +91 90000 0xxxx block and are not real subscribers. */
 const staff: {
   key: string;
@@ -399,26 +316,11 @@ export async function seedDemo(
         .onConflictDoNothing();
     }
 
-    for (const role of starterRoles) {
-      const roleId = seedId(`role:${role.key}`);
-      await tx
-        .insert(roles)
-        .values({ id: roleId, orgId: ORG_ID, key: role.key, name: role.name, isSystem: true })
-        .onConflictDoNothing();
-      for (const entry of role.permissions) {
-        const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-        await tx
-          .insert(rolePermissions)
-          .values({
-            id: seedId(`role-permission:${role.key}:${permission}`),
-            orgId: ORG_ID,
-            roleId,
-            permission,
-            scopeLimit: limit,
-          })
-          .onConflictDoNothing();
-      }
-    }
+    // Reference data (once per organisation, with the demo's ids and values), where the demo always made it.
+    const { ctx } = await createReferenceContext(tx as unknown as Database, ORG_ID, 'core', {
+      mode: 'demo',
+    });
+    await rolesReference(ctx);
 
     const seeded: SeedResult['users'] = [];
     for (const [index, person] of staff.entries()) {
@@ -498,37 +400,15 @@ export async function seedDemo(
       .onConflictDoNothing();
     seeded.push({ key: 'candidate', email: `candidate@${SEED_EMAIL_DOMAIN}` });
 
-    const formats = [
-      { kind: 'employee_code', template: '{ENTITY}{SEQ:4}', reset: 'never' as const },
-      {
-        kind: 'requisition',
-        template: 'REQ/{ENTITY}/{FY_SHORT}/{SEQ:4}',
-        reset: 'yearly' as const,
-      },
-      { kind: 'offer', template: 'OFR/{ENTITY}/{FY_SHORT}/{SEQ:4}', reset: 'yearly' as const },
-      { kind: 'voucher', template: 'EXP/{ENTITY}/{FY_SHORT}/{SEQ:5}', reset: 'yearly' as const },
-    ];
-    for (const format of formats) {
-      await tx
-        .insert(sequenceFormats)
-        .values({
-          id: seedId(`sequence-format:${format.kind}`),
-          orgId: ORG_ID,
-          legalEntityId: null,
-          kind: format.kind,
-          template: format.template,
-          reset: format.reset,
-          yearStartMonth: 4,
-        })
-        .onConflictDoNothing();
-    }
+    await formatsReference(ctx);
 
-    await seedApprovals(tx, ORG_ID, seedId);
-    await seedCompany(tx, ORG_ID, seedId);
-    await seedDocuments(tx, ORG_ID, seedId);
+    await approvalsReference(ctx);
+    await documentsReference(ctx);
+    await organisationReference(ctx);
     await seedOrganisation(tx, ORG_ID, seedId);
+    await peopleReference(ctx);
     await seedPeople(tx, ORG_ID, seedId, input.cipher);
-    await seedRulesAccess(tx, ORG_ID, seedId);
+    await rulesAccessReference(ctx);
 
     return { orgId: ORG_ID, users: seeded };
   });

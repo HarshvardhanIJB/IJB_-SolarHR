@@ -33,6 +33,7 @@ import {
   type SeparationReason,
 } from '@solarhr/payroll';
 import { RECOVERY_ENTITY } from '@solarhr/module-assets';
+import { assertRulesVerified } from '@solarhr/module-rules';
 import { isBusinessDate, RulesError } from '@solarhr/rules';
 import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
 import { lateAssetRecoveries } from './late';
@@ -1016,6 +1017,10 @@ export async function sendForVerification(
     throw new ConflictError('errors.settlements.notComputed');
   await refuseBlocked(s, row);
   if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
+  // A real site: gratuity, bonus and the final month are worked out from rule versions, which must
+  // be verified before the settlement leaves draft (where the organisation requires it).
+  const computed = await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc);
+  await assertRulesVerified(s, computed.versionIds);
   const moved = await moveSettlement(
     s,
     row,

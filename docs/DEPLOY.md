@@ -432,3 +432,66 @@ the worker rendered a PDF (peak 440 MB with the single-process browser flags) in
 release step peaked at about 600 MB (run with a 1 GB limit). On a real amd64 host expect the native numbers in the table above
 (release about 310 MB, worker 266 MB while rendering). If Railway's 0.5 GB limit does kill the release
 step or a render, say so: both have headroom to trim.
+
+## 11. A real site (real staff, `DEMO_MODE` off)
+
+> **Not usable beyond setting up until user and role administration exists.** After setup there is
+> one administrator and no screen creates another staff login or gives anyone a role (joining gives
+> new staff only the employee role). Every approval needs a second person, so none can complete, and
+> nobody holds the HR or payroll reveal permissions. This is a separate package.
+
+A real site uses the same services and variables as the dev site above, with these differences. Nothing
+invented ever reaches it: the release applies **reference data** only (role grants, approval workflows,
+document types, letter and message templates, number formats, rule pack shapes, settings rows), once per
+item, recorded in the `reference_ledger` table. A later release adds only what is new: a grant an
+administrator removed stays removed, an edited template stays edited, an approved rule version and a
+changed setting are left as they are. Each release that adds something writes one audit entry
+(`reference.applied`) naming the keys it added; the release log prints counts by kind only.
+
+### Variables that differ
+
+| Variable | Real site |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DEMO_MODE` | `false` (or absent). `DEMO_RESET`, `DEMO_STORY` and `SEED_PASSWORD`: absent |
+| `AUTH_ORG_SLUG` | your organisation's short name (lower case, e.g. `example`); the setup screen creates it |
+| `SETUP_CODE` | **new.** A one-time code of at least 32 characters (`openssl rand -base64 32`), set only until setup is done, then deleted |
+| `DATABASE_URL` | a new, empty database (never the demo's) |
+| `FIELD_ENCRYPTION_KEYS`, `BLIND_INDEX_KEY`, `BETTER_AUTH_SECRET` | new values, never the demo's; keep a copy outside the host (losing them loses the encrypted fields) |
+
+### First-release checklist
+
+1. New empty Postgres and bucket; set the variables above (with `SETUP_CODE`), deploy.
+2. The release log ends with `real site, not set up yet: open /setup on the site and enter the setup code`.
+   It also names the message channels this site cannot use yet (`email, sms, whatsapp`: no provider is
+   integrated). Staff sign in with password and authenticator app; phone codes are refused in words.
+3. Open `https://<your site>/setup`. Enter the setup code, the organisation name, the first company (registered
+   name, short code, PAN, registered address, state code, PIN code) and the first administrator (name, work
+   email, optional mobile, password twice). It runs as one transaction: everything or nothing.
+4. Sign in at `/staff/sign-in` with that email and password. The site asks you to set up an authenticator app
+   before anything else (staff two-factor is on, and stays on).
+5. Delete `SETUP_CODE` and deploy. Until you do, every release log warns `SETUP_CODE is still set after setup`.
+   `/setup` already answers "not found" once used, whatever the variable says.
+6. Each later release log says `real site: reference data: <n> added (<kind> <n>, …), <n> already there; demo
+   data: none`.
+7. Before the first real pay run: every statutory rule version arrives **unverified**. While a version it
+   used is unverified, a real site cannot send a pay run, a final settlement or a bonus run on for checking
+   or approval (the organisation setting `require_verified_rules`, turned on by setup). A shipped value
+   counts as verified only when **two different people** have verified it in the rules studio, after the
+   company's CA has confirmed it; a value entered on the site needs one person other than the one who
+   entered it. (Until user administration exists there is no second person: see the note above.)
+
+### What a real site starts without
+
+Company policy and structure are entered by the administrator, never shipped: locations, departments, grades,
+designations, cost centres, leave types and holiday calendars, shifts, pay groups, pay components and
+structures, expense categories, asset types, and the first version of each policy pack (leave, attendance,
+payroll, expenses, travel, settlements, compensation, period close, assets, offboarding). See
+`docs/handoffs/reference-data.md` for which of these a screen or an import creates today.
+
+### Refusals
+
+- `DEMO_MODE=true` against a database that holds data and is not marked as a demo: refused before anything
+  changes (the demo lock, unchanged).
+- `/setup` on a database that holds an organisation, a person or a login, in demo mode, or on a demo-marked
+  database: "not found"; the service behind it refuses as well.

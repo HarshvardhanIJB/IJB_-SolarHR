@@ -4,10 +4,18 @@ import {
   ruleFieldProvenance,
   ruleRevisions,
   ruleVersions,
+  type Database,
   type Executor,
 } from '@solarhr/db';
-import { systemActor, writeAudit } from '@solarhr/core';
 import {
+  createReferenceContext,
+  defineReferenceData,
+  systemActor,
+  writeAudit,
+  type ReferenceContext,
+} from '@solarhr/core';
+import {
+  findOverlaps,
   parseBundle,
   RuleBook,
   serializeBundle,
@@ -20,7 +28,7 @@ import {
   statutoryBundleJson,
   type FieldProvenance,
 } from '@solarhr/rules/packs';
-import { hashValue, versionColumns } from './repository';
+import { hashValue, rowToVersion, versionColumns } from './repository';
 
 /*
  * Loads the statutory packs (WP-31) into an org's database, from `statutoryBundleJson()` and
@@ -40,14 +48,14 @@ export interface SeedSummary {
   versionsKept: number;
   /** Stored versions whose seed values in code differ from what is stored (left unchanged). */
   versionsDiffering: string[];
+  /** Shipped versions left out because an approved version on the site covers the same dates. */
+  versionsOverlapping: string[];
   /** Stored packs whose definition in code differs from what is stored (left unchanged). */
   packsDiffering: string[];
   /** Stored packs still identical to an earlier shipped definition, upgraded to the current one. */
   packsUpgraded: string[];
   provenanceAdded: number;
 }
-
-const BATCH = 40;
 
 /** Earlier shipped definitions of a pack, in the stored (bundle) form. */
 function superseded(key: string) {
@@ -61,7 +69,19 @@ const defaultProvenance: FieldProvenance = {
   review: 'Confirm this value against the source.',
 };
 
-export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<SeedSummary> {
+/**
+ * `ctx` records each pack (`rules:pack:<key>`) and version (`rules:rule-version:<id>`) in the
+ * reference ledger; a key the ledger has is not added again. Without one (tests, the demo seed)
+ * a demo-mode context on `tx` is used.
+ */
+export async function seedStatutoryRules(
+  tx: Executor,
+  orgId: string,
+  context?: ReferenceContext,
+): Promise<SeedSummary> {
+  const ctx =
+    context ??
+    (await createReferenceContext(tx as unknown as Database, orgId, 'rules', { mode: 'demo' })).ctx;
   const bundle = parseBundle(statutoryBundleJson());
   // Everything the code ships must be a valid book before any of it is stored.
   RuleBook.create({ packs: bundle.packs, versions: bundle.versions });
@@ -71,6 +91,7 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
     versionsAdded: 0,
     versionsKept: 0,
     versionsDiffering: [],
+    versionsOverlapping: [],
     packsDiffering: [],
     packsUpgraded: [],
     provenanceAdded: 0,
@@ -82,9 +103,12 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
   for (const pack of bundle.packs) {
     const stored = storedPacks.get(pack.key);
     if (stored) {
+      await ctx.once(`rules:pack:${pack.key}`, async () => false);
       if (stableStringify(stored.definition) === stableStringify(pack)) continue;
       // Still exactly an earlier shipped default (nobody changed it): upgrade to the current one.
-      const earlier = superseded(pack.key);
+      // Demo only: a real site never has a stored definition changed by a release; a changed
+      // shipped definition reaches it as a numbered reference change that adds a version.
+      const earlier = ctx.demo ? superseded(pack.key) : [];
       if (earlier.some((d) => stableStringify(d) === stableStringify(stored.definition))) {
         await tx
           .update(rulePacks)
@@ -102,15 +126,17 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
       summary.packsDiffering.push(pack.key);
       continue;
     }
-    await tx.insert(rulePacks).values({
-      orgId,
-      key: pack.key,
-      label: pack.label,
-      description: pack.description ?? null,
-      regimeAware: pack.regimeAware,
-      definition: pack,
+    await ctx.once(`rules:pack:${pack.key}`, async () => {
+      await tx.insert(rulePacks).values({
+        orgId,
+        key: pack.key,
+        label: pack.label,
+        description: pack.description ?? null,
+        regimeAware: pack.regimeAware,
+        definition: pack,
+      });
+      summary.packsAdded += 1;
     });
-    summary.packsAdded += 1;
   }
 
   const storedVersions = new Map(
@@ -119,28 +145,40 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
       r,
     ]),
   );
-  const fresh = [];
+  const approvedStored = [...storedVersions.values()]
+    .filter((r) => r.status === 'approved')
+    .map((r) => rowToVersion(r));
   for (const version of bundle.versions) {
     const stored = storedVersions.get(version.id);
     if (stored) {
+      await ctx.once(`rules:rule-version:${version.id}`, async () => false);
       summary.versionsKept += 1;
       if (stableStringify(stored.values) !== stableStringify(version.values))
         summary.versionsDiffering.push(version.id);
       continue;
     }
-    fresh.push(version);
-  }
-  for (let i = 0; i < fresh.length; i += BATCH) {
-    const chunk = fresh.slice(i, i + BATCH);
-    await tx.insert(ruleVersions).values(
-      chunk.map((v) => ({
+    // A version the ledger has but the table does not was removed on purpose: not added again.
+    // Each is inserted inside its own `once`, so the ledger never records a version that is missing.
+    await ctx.once(`rules:rule-version:${version.id}`, async () => {
+      // An approved version on the site (an administrator's, or an earlier shipped one) covering
+      // the same pack, scope, regime and dates wins: the shipped one is left out, so the rule book
+      // still loads, and the summary names it.
+      const shipped = { ...version, status: 'approved' as const };
+      const clash = findOverlaps([...approvedStored, shipped]).some(
+        ([a, b]) => a.id === shipped.id || b.id === shipped.id,
+      );
+      if (clash) {
+        summary.versionsOverlapping.push(version.id);
+        return false;
+      }
+      await tx.insert(ruleVersions).values({
         orgId,
-        ...versionColumns({ ...v, status: 'approved', verified: false }),
+        ...versionColumns({ ...version, status: 'approved', verified: false }),
         origin: 'seed',
-        changeNote: v.changeNote,
-      })),
-    );
-    summary.versionsAdded += chunk.length;
+        changeNote: version.changeNote,
+      });
+      summary.versionsAdded += 1;
+    });
   }
 
   // Provenance rows for every field of every seeded version that does not have one yet.
@@ -204,3 +242,11 @@ export async function seedStatutoryRules(tx: Executor, orgId: string): Promise<S
   }
   return summary;
 }
+
+/** The statutory packs and their shipped versions as reference data (module `rules`). */
+export const rulesReference = defineReferenceData({
+  module: 'rules',
+  apply: async (ctx) => {
+    await seedStatutoryRules(ctx.db, ctx.orgId, ctx);
+  },
+});

@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from '@solarhr/db/orm';
-import { approvalWorkflows, rolePermissions, roles, type Database } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
-import { CHANGE_ENTITY, LOAN_ENTITY } from './constants';
-import { ROLE_GRANTS } from './permissions';
+import type { Database } from '@solarhr/db';
+import { createReferenceContext } from '@solarhr/core';
+import { applyLoansReference } from './reference';
 import { registerLoansModule } from './register';
 
 /*
- * The loans module's data: permissions on the starter roles and the two approval routes (HR review,
- * as data). There is no demo loan: a loan is asked for, approved and paid through the product.
- * Idempotent.
+ * The loans module's data: only its reference data (./reference.ts: permissions on the starter
+ * roles and the two approval routes), applied with the demo's ids. There is no demo loan: a loan is
+ * asked for, approved and paid through the product. Idempotent.
  */
 
 export const demoLoanId = (name: string) => {
@@ -23,55 +21,9 @@ export const demoLoanId = (name: string) => {
   ].join('-');
 };
 
-const WORKFLOWS = [
-  { entityType: LOAN_ENTITY, name: 'Loan or salary advance approval' },
-  { entityType: CHANGE_ENTITY, name: 'Loan pause, early closure or write-off approval' },
-];
-
 export async function seedLoans(db: Database, orgId: string): Promise<{ permissions: number }> {
   registerLoansModule();
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoLoanId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-  for (const workflow of WORKFLOWS) {
-    const id = demoLoanId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
-      },
-      { id },
-    );
-  }
+  const { ctx } = await createReferenceContext(db, orgId, 'loans', { mode: 'demo' });
+  const permissions = await applyLoansReference(ctx);
   return { permissions };
 }
