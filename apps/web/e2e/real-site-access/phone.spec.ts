@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, importPerson, signInAdministrator, useInvitation } from './support';
+import { ADMIN, importPerson, personFor, signInAdministrator, useInvitation } from './support';
 
 /*
  * The same at 360 px, after `desktop.spec.ts`: the administrator makes a login for another imported
@@ -7,7 +7,7 @@ import { ADMIN, importPerson, signInAdministrator, useInvitation } from './suppo
  * the invitation and enrols on a phone. The first appointment, already made, is shown in words.
  */
 
-const BALA = {
+const BALA_BASE = {
   name: 'Bala Phone-Import',
   email: 'bala.phone@example.test',
   password: 'bala picks a long enough password',
@@ -21,6 +21,7 @@ test('a login for an imported person made and used on a phone', async ({
   baseURL,
 }) => {
   test.setTimeout(600_000);
+  const BALA = personFor(BALA_BASE, test.info().retry);
   await importPerson(BALA.name, BALA.email);
   await signInAdministrator(page);
 
@@ -31,6 +32,7 @@ test('a login for an imported person made and used on a phone', async ({
     page
       .getByTestId('access-row')
       .filter({ hasText: 'Asha Imported-Test', visible: true })
+      .first()
       .getByTestId('login-state'),
   ).toHaveText('Active');
   await page.getByText('Without a login', { exact: true }).click();
@@ -57,7 +59,7 @@ test('a login for an imported person made and used on a phone', async ({
 
   // The first appointment, made at 1440, in words on the phone too.
   await page.goto('/staff/account/access');
-  await expect(page.getByText('You appointed Asha Imported-Test as administrator')).toBeVisible();
+  await expect(page.getByText(/You appointed Asha Imported-Test.* as administrator/)).toBeVisible();
   await expect(page.getByTestId('alone-words').filter({ visible: true })).toContainText(
     'Made by one person alone',
   );

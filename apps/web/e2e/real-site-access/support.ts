@@ -37,6 +37,16 @@ async function orgId(): Promise<string> {
   return findOrgIdBySlug(database(), 'example-real');
 }
 
+/**
+ * A person for this attempt: a retry gets its own (the first attempt may already have given the
+ * earlier one a login).
+ */
+export function personFor(base: { name: string; email: string; password: string }, retry: number) {
+  if (retry === 0) return base;
+  const [local, domain] = base.email.split('@');
+  return { ...base, name: `${base.name} ${retry + 1}`, email: `${local}.${retry + 1}@${domain}` };
+}
+
 /** An imported person with no login: a record with a work e-mail and a current employment. */
 export async function importPerson(fullName: string, workEmail: string): Promise<string> {
   const db = database();
@@ -98,6 +108,10 @@ export async function useInvitation(
   const page = await context.newPage();
   await page.goto(link);
   await expect(page.getByRole('heading', { name: 'Set up your sign-in' })).toBeVisible();
+  const refused = page.getByTestId('invitation-state');
+  await expect(page.getByTestId('invitation-form').or(refused)).toBeVisible();
+  if (await refused.isVisible())
+    throw new Error(`invitation refused: ${await refused.textContent()}`);
   await expect(page.getByText(`Hello ${who.name}.`, { exact: false })).toBeVisible();
   // The token is taken off the address bar at once.
   expect(new URL(page.url()).hash).toBe('');

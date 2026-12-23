@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, importPerson, signInAdministrator, useInvitation } from './support';
+import { ADMIN, importPerson, personFor, signInAdministrator, useInvitation } from './support';
 
 /*
  * Access administration on the real site, at 1440 px, after the setup screen
@@ -9,7 +9,7 @@ import { ADMIN, importPerson, signInAdministrator, useInvitation } from './suppo
  * history says so in words.
  */
 
-const ASHA = {
+const ASHA_BASE = {
   name: 'Asha Imported-Test',
   email: 'asha.imported@example.test',
   password: 'asha picks a long enough password',
@@ -24,6 +24,7 @@ test('a login for an imported person, its invitation used once, then the first a
   baseURL,
 }) => {
   test.setTimeout(600_000);
+  const ASHA = personFor(ASHA_BASE, test.info().retry);
   await importPerson(ASHA.name, ASHA.email);
   await signInAdministrator(page);
 

@@ -29,7 +29,9 @@ export function InvitationFlow({ minLength }: { minLength: number }) {
 
   useEffect(() => {
     const value = window.location.hash.replace(/^#/, '');
-    setToken(value);
+    // The first read wins: the hash is gone after it, and an effect that runs again (React's
+    // development double run, a remount) must not replace the token with nothing.
+    setToken((current) => current ?? value);
     // The link is single use: keep it out of the history and of anything copied from the bar.
     if (value) window.history.replaceState(null, '', window.location.pathname);
   }, []);
@@ -112,7 +114,12 @@ export function InvitationFlow({ minLength }: { minLength: number }) {
       subtitle={t('subtitle', { name: status.data?.name ?? '', email: status.data?.email ?? '' })}
       stepKey="password"
     >
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+      <form
+        onSubmit={onSubmit}
+        noValidate
+        className="flex flex-col gap-5"
+        data-testid="invitation-form"
+      >
         {error && (
           <Banner tone="negative" title={t('failed')}>
             {error}
