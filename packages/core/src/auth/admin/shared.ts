@@ -54,9 +54,12 @@ export function actorUserId(actor: Actor): string {
 /**
  * Runs `work` with the table owner's rights on the caller's transaction (the application role may not
  * write logins, sessions, second factors, invitations or access changes), and puts the application
- * role back on every path.
+ * role back on every path. On a transaction that already has the owner's rights it just runs `work`.
  */
 export async function withOwnerRights<R>(tx: Executor, work: () => Promise<R>): Promise<R> {
+  // Already the owner (the invitation screen, seed, a job): nothing to switch, and nothing to put back.
+  const current = await tx.execute<{ role: string }>(sql`select current_user as role`);
+  if (current.rows[0]?.role !== 'solarhr_app') return work();
   await tx.execute(sql`reset role`);
   try {
     return await work();
