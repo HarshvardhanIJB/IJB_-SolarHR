@@ -15,6 +15,7 @@
     "generic": "Something went wrong. Please try again.",
     "accessDenied": "You do not have access to this.",
     "adjustmentBelowZero": "That would take the balance below zero.",
+    "openingConflict": "An opening balance cannot be brought in where the ledger already holds entries that it would count twice.",
     "alreadyLossOfPay": "This day is already counted as loss of pay.",
     "alreadyReversed": "This entry was already reversed.",
     "badAdjustment": "Enter a number of days other than zero, up to 365.",

@@ -612,6 +612,10 @@
         "name": "Position change",
         "needs": "{count, plural, one {# position change} other {# position changes}} to decide"
       },
+      "migration_batch": {
+        "name": "Go-live import",
+        "needs": "{count, plural, one {# go-live import} other {# go-live imports}} to decide"
+      },
       "org_import_batch": {
         "name": "Organisation import",
         "needs": "{count, plural, one {# organisation import} other {# organisation imports}} to decide"

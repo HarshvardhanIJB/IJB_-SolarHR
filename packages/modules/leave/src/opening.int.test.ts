@@ -108,7 +108,10 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     await h.as(hr, (s) =>
       runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }),
     );
-    const accrued = (await ledger(lakshmi)).filter((e) => e.sourceType === 'accrual');
+    const el = await h.typeId('EL');
+    const accrued = (await ledger(lakshmi)).filter(
+      (e) => e.sourceType === 'accrual' && e.leaveTypeId === el,
+    );
     expect(accrued.length).toBeGreaterThan(0);
     expect(accrued.every((e) => e.effectiveOn >= '2026-04-01')).toBe(true);
   });

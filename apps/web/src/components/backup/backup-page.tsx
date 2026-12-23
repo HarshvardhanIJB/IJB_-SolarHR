@@ -43,10 +43,11 @@ export function BackupPage() {
   return (
     <Page>
       <PageHeader title={t('page.title')} subtitle={t('page.subtitle')} />
-      {query.isError ? (
-        <LoadError query={query} title={t('page.loadError')} />
-      ) : !query.data ? (
-        <Skeleton className="h-64" rounded="card" />
+      {query.isError && <LoadError query={query} title={t('page.loadError')} />}
+      {!query.data ? (
+        query.isLoadingError ? null : (
+          <Skeleton className="h-64" rounded="card" />
+        )
       ) : query.data.mode === 'demo' ? (
         <Banner tone="info" title={t('page.demoTitle')}>
           {t('page.demoText')}

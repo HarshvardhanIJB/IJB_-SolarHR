@@ -87,6 +87,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedMigrationForTest(t);
+    // The company's own pay is what the checklist brings in: none of the starter data's.
+    await t.client.pool.query('delete from pay_assignments');
   }, 600_000);
   afterAll(() => t?.drop());
 
@@ -230,7 +232,9 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       .select()
       .from(auditLog)
       .where(eq(auditLog.entityType, 'migration.batch'));
-    expect(JSON.stringify(audits)).not.toMatch(/ZZZP[A-Z]\d{4}K/);
+    expect(
+      JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+    ).not.toMatch(/ZZZP[A-Z]\d{4}K/);
   }, 300_000);
 
   it('4 leave: opening balances per person and type, refused where they contradict the ledger', async () => {
@@ -358,6 +362,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
         .select()
         .from(auditLog)
         .where(sql`action like 'migration.%' or action like 'compensation.pay.import'`),
+      (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
     );
     expect(text).not.toMatch(/ZZZP[A-Z]\d{4}K/);
     expect(text).not.toContain(String(BigInt(filled[0]!.annualRupees!) * 100n));
@@ -369,22 +374,23 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     const hrexec = await t.actor('hrexec');
     const id = '00000000-0000-4000-8000-000000000001';
     for (const actor of [employee, manager, hrexec]) {
-      const calls: Promise<unknown>[] = [
-        asActor(actor, (s) => checklist(s)),
-        asActor(actor, (s) => reconciliation(s)),
-        asActor(actor, (s) => listBatches(s)),
-        asActor(actor, (s) => getBatch(s, id)),
-        asActor(actor, (s) =>
-          uploadBatch(s, {
-            specKey: 'leave.opening',
-            fileName: 'x.xlsx',
-            bytes: new Uint8Array(4),
-          }),
-        ),
-        asActor(actor, (s) => submitBatch(s, id)),
-        asActor(actor, (s) => discardBatch(s, id)),
+      const calls: (() => Promise<unknown>)[] = [
+        () => asActor(actor, (s) => checklist(s)),
+        () => asActor(actor, (s) => reconciliation(s)),
+        () => asActor(actor, (s) => listBatches(s)),
+        () => asActor(actor, (s) => getBatch(s, id)),
+        () =>
+          asActor(actor, (s) =>
+            uploadBatch(s, {
+              specKey: 'leave.opening',
+              fileName: 'x.xlsx',
+              bytes: new Uint8Array(4),
+            }),
+          ),
+        () => asActor(actor, (s) => submitBatch(s, id)),
+        () => asActor(actor, (s) => discardBatch(s, id)),
       ];
-      for (const call of calls) expect(await errorOf(call)).toBeDefined();
+      for (const call of calls) expect(await errorOf(call())).toBeDefined();
     }
     // Migration permission alone is not enough: the spec's own import permission is needed too.
     const hr = await t.actor('hradmin');

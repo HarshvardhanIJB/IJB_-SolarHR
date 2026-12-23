@@ -219,6 +219,6 @@ export async function filledTemplate(
 
 /** What a company going live needs on a seeded test database: rules, leave, compensation, then this module. */
 export async function seedMigrationForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
-  await seedPayrollRunForTest(t, { demoData: false });
+  await seedPayrollRunForTest(t);
   return seedMigration(t.client.db, t.orgId);
 }

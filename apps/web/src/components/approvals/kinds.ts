@@ -260,6 +260,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'org',
     screen: to('/staff/organisation/changes'),
   },
+  'migration.batch': {
+    key: 'migration_batch',
+    module: 'people',
+    screen: to('/staff/settings/go-live'),
+  },
   'org.import_batch': {
     key: 'org_import_batch',
     module: 'org',

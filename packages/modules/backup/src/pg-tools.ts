@@ -61,7 +61,7 @@ export interface ToolResult {
 export function runTool(bin: string, args: string[], env: ChildEnv = {}): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
-      env: { PATH: process.env['PATH'] ?? '', ...env } as NodeJS.ProcessEnv,
+      env: { PATH: process.env['PATH'] ?? '', ...env } as unknown as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

@@ -16,6 +16,8 @@ export interface StepStatus {
   specKey: string;
   state: StepState;
   batchId: string | null;
+  /** The approval of the batch, while it waits for a second person. */
+  approvalRequestId: string | null;
   fileName: string | null;
   uploadedBy: string | null;
   approvedBy: string | null;
@@ -61,6 +63,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       specKey: step.specKey,
       state: 'not_started',
       batchId: null,
+      approvalRequestId: null,
       fileName: null,
       uploadedBy: null,
       approvedBy: null,
@@ -101,6 +104,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
           ...status,
           state: best.status as StepState,
           batchId: best.id,
+          approvalRequestId: best.approvalRequestId,
           fileName: best.fileName,
           uploadedBy: best.createdBy ? (names.get(best.createdBy) ?? null) : null,
           approvedBy: best.approvedBy ? (names.get(best.approvedBy) ?? null) : null,

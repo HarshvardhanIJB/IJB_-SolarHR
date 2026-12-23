@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl';
 import { useCallback, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { ApprovalPanel } from '../org/approval-panel';
 import { downloadBase64, readFileBase64 } from '../imports/import-wizard';
 import type { RouterOutputs } from '../org/hooks';
 
@@ -55,10 +56,11 @@ export function GoLivePage() {
   return (
     <Page>
       <PageHeader title={t('page.title')} subtitle={t('page.subtitle')} />
-      {query.isError ? (
-        <LoadError query={query} title={t('page.loadError')} />
-      ) : !query.data ? (
-        <Skeleton className="h-64" rounded="card" />
+      {query.isError && <LoadError query={query} title={t('page.loadError')} />}
+      {!query.data ? (
+        query.isLoadingError ? null : (
+          <Skeleton className="h-64" rounded="card" />
+        )
       ) : (
         <div className="flex flex-col gap-6">
           <ol className="flex flex-col gap-4" aria-label={t('page.title')}>
@@ -177,12 +179,23 @@ function StepCard({ step, number }: { step: Step; number: number }) {
               </label>
             </>
           )}
-          {step.state === 'awaiting_approval' && (
+          {step.state === 'awaiting_approval' && !step.approvalRequestId && (
             <Button variant="secondary" asChild>
               <Link href="/staff/approvals">{t('row.approvals')}</Link>
             </Button>
           )}
         </div>
+        {step.state === 'awaiting_approval' && step.approvalRequestId && (
+          <div className="mt-4" data-testid={`approval-${step.key}`}>
+            <ApprovalPanel
+              requestId={step.approvalRequestId}
+              onDecided={() => {
+                void utils.migration.checklist.invalidate();
+                void utils.migration.reconciliation.invalidate();
+              }}
+            />
+          </div>
+        )}
         {upload.isPending && <p className="mt-3 text-callout text-text-2">{t('row.checking')}</p>}
         {failure && (
           <p role="alert" className="mt-3 text-callout text-negative">
@@ -276,15 +289,21 @@ function StepCard({ step, number }: { step: Step; number: number }) {
 function Totals() {
   const t = useTranslations('migration');
   const query = trpc.migration.reconciliation.useQuery(undefined, { retry: false });
-  if (query.isError) return <LoadError query={query} title={t('page.loadError')} />;
-  if (!query.data) return <Skeleton className="h-48" rounded="card" />;
   const r = query.data;
+  if (!r) {
+    return query.isLoadingError ? (
+      <LoadError query={query} title={t('page.loadError')} />
+    ) : (
+      <Skeleton className="h-48" rounded="card" />
+    );
+  }
   const flag = (matches: boolean | null) =>
     matches === null ? t('totals.noFile') : matches ? t('totals.match') : t('totals.noMatch');
   const tone = (matches: boolean | null): Tone =>
     matches === null ? 'neutral' : matches ? 'positive' : 'negative';
   return (
     <Card data-testid="totals">
+      {query.isError && <LoadError query={query} title={t('page.loadError')} />}
       <h2 className="text-title-3">{t('totals.title')}</h2>
       <p className="mt-1 text-callout text-text-2">{t('totals.subtitle', { date: r.asOf })}</p>
       <div className="mt-4 grid gap-6 md:grid-cols-2">
