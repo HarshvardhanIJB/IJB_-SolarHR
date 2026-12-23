@@ -35,6 +35,10 @@ import {
   proposeRoleGrant,
   proposeRoleRemoval,
   unmarkAccountGuarded,
+  accessRecord,
+  listAccess,
+  listPeopleWithoutLogin,
+  listRoles,
   type AccountAction,
 } from './index';
 
@@ -669,5 +673,24 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       proposeRoleGrant(s, { userId: target, roleKey: 'payroll', scope: { scopeType: 'all' } }),
     );
     expect(again.status).toBe('pending');
+  });
+  it('reads the access list, a person’s access and the roles table', async () => {
+    const roleRows = await as(key('director'), (s) => listRoles(s));
+    const byKey = new Map(roleRows.map((role) => [role.key, role]));
+    expect(byKey.get('admin')).toMatchObject({ sensitive: true });
+    expect(byKey.get('admin')!.holders).toBeGreaterThanOrEqual(1);
+    expect(byKey.get('director')).toMatchObject({ sensitive: true, holders: 1 });
+    expect(byKey.get('employee')).toMatchObject({ sensitive: false });
+    const list = await as(key('admin'), (s) => listAccess(s));
+    const hrexec = list.find((row) => row.userId === key('hrexec'));
+    expect(hrexec).toMatchObject({ state: 'active', guarded: true });
+    expect(hrexec!.roles.map((r) => r.roleKey)).toContain('hr_executive');
+    const record = await as(key('hradmin'), (s) => accessRecord(s, key('employee')));
+    expect(record).toMatchObject({ guarded: false, hasPassword: true, own: false });
+    expect(record.phone).toMatch(/^•••• \d{4}$/);
+    expect(record.history.length).toBeGreaterThan(0);
+    const waiting = await as(key('hradmin'), (s) => listPeopleWithoutLogin(s));
+    expect(waiting.every((row) => row.fullName !== 'Asha Access-Import')).toBe(true);
+    await expect(as(key('employee'), (s) => listAccess(s))).rejects.toThrow();
   });
 });

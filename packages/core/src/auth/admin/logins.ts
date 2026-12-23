@@ -63,7 +63,7 @@ export async function createLoginsFor(
       active: people.active,
       current: sql<boolean>`exists (
         select 1 from employments e
-         where e.org_id = ${people.orgId} and e.person_id = ${people.id}
+         where e.org_id = people.org_id and e.person_id = people.id
            and (e.end_date is null or e.end_date >= ${today}::date))`,
     })
     .from(people)
@@ -181,8 +181,8 @@ export async function loginState(
       status: users.status,
       twoFactor: users.twoFactorEnabled,
       lastSignInAt: sql<Date | null>`(select max(a.occurred_at) from audit_log a
-        where a.org_id = ${users.orgId} and a.action = 'auth.sign_in'
-          and a.entity_type = 'core.user' and a.entity_id = ${users.id}::text)`,
+        where a.org_id = users.org_id and a.action = 'auth.sign_in'
+          and a.entity_type = 'core.user' and a.entity_id = users.id::text)`,
     })
     .from(people)
     .leftJoin(users, eq(users.id, people.userId))

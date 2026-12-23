@@ -62,8 +62,8 @@ export interface AccessListRow {
 }
 
 const lastSignIn = sql<Date | null>`(select max(a.occurred_at) from audit_log a
-  where a.org_id = ${users.orgId} and a.action = 'auth.sign_in'
-    and a.entity_type = 'core.user' and a.entity_id = ${users.id}::text)`;
+  where a.org_id = users.org_id and a.action = 'auth.sign_in'
+    and a.entity_type = 'core.user' and a.entity_id = users.id::text)`;
 
 function readAccess(s: ScopedSession) {
   requireOrgWide(s.actor, 'core.user.manage', 'core.role.manage');
@@ -162,8 +162,8 @@ export async function listAccess(s: ScopedSession): Promise<AccessListRow[]> {
       personId: people.id,
       lastSignInAt: lastSignIn,
       pending: sql<number>`(select count(*)::int from access_changes c
-        where c.org_id = ${users.orgId} and c.target_user_id = ${users.id} and c.status = 'pending')`,
-      guarded: sql<boolean>`access_user_is_guarded(${users.orgId}, ${users.id})`,
+        where c.org_id = users.org_id and c.target_user_id = users.id and c.status = 'pending')`,
+      guarded: sql<boolean>`access_user_is_guarded(users.org_id, users.id)`,
     })
     .from(users)
     .leftJoin(people, and(eq(people.userId, users.id), eq(people.orgId, users.orgId)))
@@ -200,7 +200,7 @@ export async function listPeopleWithoutLogin(s: ScopedSession) {
       workEmail: people.workEmail,
       current: sql<boolean>`exists (
         select 1 from employments e
-         where e.org_id = ${people.orgId} and e.person_id = ${people.id}
+         where e.org_id = people.org_id and e.person_id = people.id
            and (e.end_date is null or e.end_date >= ${today}::date))`,
     })
     .from(people)
@@ -439,7 +439,7 @@ export async function listRoles(s: ScopedSession) {
       description: roles.description,
       holders: sql<number>`(select count(distinct ra.user_id)::int from role_assignments ra
         join users u on u.id = ra.user_id
-        where ra.role_id = ${roles.id} and u.status = 'active'
+        where ra.role_id = roles.id and u.status = 'active'
           and ra.effective_from <= ${today}::date
           and (ra.effective_to is null or ra.effective_to >= ${today}::date))`,
     })
