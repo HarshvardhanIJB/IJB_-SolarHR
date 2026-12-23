@@ -47,13 +47,20 @@ test('computed, verified by a second person, approved by a third, and visible to
   });
 
   await test.step('the maker sends it for verification and cannot verify it', async () => {
+    const failures: string[] = [];
+    maker.page.on('response', async (response) => {
+      if (response.url().includes('/api/trpc') && response.status() >= 400)
+        failures.push(
+          `${response.status()} ${(await response.text().catch(() => '')).slice(0, 600)}`,
+        );
+    });
     await maker.page.getByTestId('send-cycle').click();
     // Either the cycle shows it is waiting, or the page says why not.
     await expect
       .poll(async () =>
         (await maker.page.getByText('Waiting for verification').first().isVisible())
           ? 'waiting'
-          : `not yet: ${(await alertOf(maker.page).allInnerTexts()).join(' | ')}`,
+          : `not yet: ${(await alertOf(maker.page).allInnerTexts()).join(' | ')} :: ${failures.join(' || ')}`,
       )
       .toBe('waiting');
     await expect(maker.page.getByTestId('verify-cycle')).toHaveCount(0);
