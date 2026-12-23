@@ -21,7 +21,7 @@ interface Connection {
   release(): void;
 }
 export function connectionOf(db: Database): Promise<Connection> {
-  return (db.$client as unknown as { connect(): Promise<Connection> }).connect();
+  return (db as unknown as { $client: { connect(): Promise<Connection> } }).$client.connect();
 }
 
 /** The name of a table inside double quotes, for a count query. Names come from the catalog, not from a person. */
