@@ -1,0 +1,624 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, sql } from '@solarhr/db/orm';
+import {
+  accessChanges,
+  accounts,
+  auditLog,
+  employments,
+  loginInvitations,
+  notificationDeliveries,
+  notifications,
+  people,
+  positions,
+  roleAssignments,
+  roles,
+  sessions,
+  twoFactors,
+  users,
+} from '@solarhr/db';
+import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../../testing';
+import { loadActor } from '../../access/actor';
+import { withScope, type ScopedSession } from '../../access/scope';
+import { approveRequest } from '../../approvals/engine';
+import { isPasswordResetEligible } from '../auth';
+import {
+  acceptInvitation,
+  appointFirstAdministrator,
+  createInvitation,
+  createLoginsFor,
+  invitationStatus,
+  isAccountGuarded,
+  issueRecoveryLink,
+  loginState,
+  markAccountGuarded,
+  proposeAccountAction,
+  proposeRoleGrant,
+  proposeRoleRemoval,
+  unmarkAccountGuarded,
+  type AccountAction,
+} from './index';
+
+/*
+ * Users, roles and access administration against a real database: logins for imported people, the
+ * one-time invitation, role changes by two people, the first appointment, the account actions with
+ * their second user, guards, recovery, and the `users` trigger of migration 0044.
+ */
+
+const gate = await databaseTestGate();
+
+describe.skipIf(!gate.available)('access administration (database)', () => {
+  let t: SeededTestDatabase;
+  let seq = 0;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+  }, 300_000);
+  afterAll(() => t?.drop());
+
+  const db = () => t.client.db;
+  const as = async <R>(userId: string, work: (s: ScopedSession) => Promise<R>): Promise<R> =>
+    withScope(db(), await loadActor(db(), { orgId: t.orgId, userId }), work);
+  const key = (k: string) => t.userId(k);
+
+  /** An imported person: a record and a current employment, no login. */
+  async function person(
+    name: string,
+    workEmail: string | null,
+    options: { phone?: string; ended?: boolean } = {},
+  ): Promise<string> {
+    seq += 1;
+    const [seat] = await db()
+      .insert(positions)
+      .values({ orgId: t.orgId, code: `ACCESS-TEST-${seq}` })
+      .returning({ id: positions.id });
+    const [row] = await db()
+      .insert(people)
+      .values({ orgId: t.orgId, fullName: name, workEmail, phone: options.phone ?? null })
+      .returning({ id: people.id });
+    await db()
+      .insert(employments)
+      .values({
+        orgId: t.orgId,
+        personId: row!.id,
+        positionId: seat!.id,
+        startDate: '2024-04-01',
+        endDate: options.ended ? '2025-01-31' : null,
+      });
+    return row!.id;
+  }
+
+  /** A login made for an imported person, with its password set and its second factor enrolled. */
+  async function enrolledLogin(name: string): Promise<string> {
+    const personId = await person(
+      name,
+      `${name.toLowerCase().replace(/\W+/g, '.')}@demo.solarhr.test`,
+    );
+    const [made] = await as(key('admin'), (s) => createLoginsFor(s, [personId], { invite: true }));
+    if (made?.status !== 'created' || !made.invitation?.token) throw new Error('no login made');
+    await acceptInvitation(db(), t.orgId, {
+      token: made.invitation.token,
+      password: 'a-long-enough-password',
+    });
+    await db().update(users).set({ twoFactorEnabled: true }).where(eq(users.id, made.userId));
+    return made.userId;
+  }
+
+  async function rolesOf(userId: string): Promise<string[]> {
+    const rows = await db()
+      .select({ key: roles.key, to: roleAssignments.effectiveTo })
+      .from(roleAssignments)
+      .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+      .where(eq(roleAssignments.userId, userId));
+    return rows
+      .filter((r) => r.to === null)
+      .map((r) => r.key)
+      .sort();
+  }
+
+  async function audited(action: string, userId: string): Promise<number> {
+    const rows = await db()
+      .select({ id: auditLog.id })
+      .from(auditLog)
+      .where(and(eq(auditLog.action, action), eq(auditLog.entityId, userId)));
+    return rows.length;
+  }
+
+  async function told(userId: string): Promise<number> {
+    const rows = await db()
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(eq(notifications.userId, userId), eq(notifications.eventKey, 'core.access.changed')),
+      );
+    return rows.length;
+  }
+
+  /** The text of a refusal, with the database's own message (a query error carries it as its cause). */
+  async function refusal(work: Promise<unknown>): Promise<string> {
+    try {
+      await work;
+      return 'not refused';
+    } catch (error) {
+      let text = '';
+      for (let cur: unknown = error; cur instanceof Error; cur = (cur as { cause?: unknown }).cause)
+        text += `${cur.message}\n`;
+      return text;
+    }
+  }
+
+  async function login(userId: string) {
+    const [row] = await db().select().from(users).where(eq(users.id, userId));
+    return row!;
+  }
+
+  async function addSession(userId: string) {
+    await db()
+      .insert(sessions)
+      .values({
+        orgId: t.orgId,
+        userId,
+        token: `access-test-${userId}-${(seq += 1)}`,
+        expiresAt: new Date(Date.now() + 3600_000),
+      });
+  }
+
+  async function sessionCount(userId: string): Promise<number> {
+    return (await db().select().from(sessions).where(eq(sessions.userId, userId))).length;
+  }
+
+  it('gives an imported person a login with the employee starter role only, and says why others are skipped', async () => {
+    const asha = await person('Asha Access-Import', 'asha.import@demo.solarhr.test', {
+      phone: '+919000077001',
+    });
+    const noEmail = await person('Bala No-Email', null);
+    const left = await person('Chitra Has-Left', 'chitra.left@demo.solarhr.test', { ended: true });
+    const results = await as(key('admin'), (s) =>
+      createLoginsFor(s, [asha, noEmail, left, '00000000-0000-4000-8000-00000000abcd']),
+    );
+    expect(results.map((r) => (r.status === 'created' ? 'created' : r.reason))).toEqual([
+      'created',
+      'noWorkEmail',
+      'notCurrent',
+      'notFound',
+    ]);
+    const made = results[0]!;
+    if (made.status !== 'created') throw new Error('expected a login');
+    expect(made.invitation).toBeNull();
+    expect(await rolesOf(made.userId)).toEqual(['employee']);
+    const user = await login(made.userId);
+    expect(user.phoneNumber).toBe('+919000077001');
+    expect(user.phoneNumberVerified).toBe(false);
+    expect(await isPasswordResetEligible(db(), t.orgId, '+919000077001')).toBe(false);
+    const [linked] = await db().select().from(people).where(eq(people.id, asha));
+    expect(linked!.userId).toBe(made.userId);
+    expect(await audited('access.login_created', made.userId)).toBe(1);
+    // A second run skips them: they have a login now.
+    const again = await as(key('admin'), (s) => createLoginsFor(s, [asha]));
+    expect(again[0]).toMatchObject({ status: 'skipped', reason: 'hasLogin' });
+    const states = await as(key('admin'), (s) => loginState(s, [asha, noEmail]));
+    expect(states.find((row) => row.personId === asha)).toMatchObject({
+      state: 'notInvited',
+      hasPassword: false,
+      twoFactor: false,
+    });
+    expect(states.find((row) => row.personId === noEmail)).toMatchObject({ state: 'none' });
+  });
+
+  it('refuses logins and invitations to someone without core.user.manage', async () => {
+    const personId = await person('Dev Not-Allowed', 'dev.not@demo.solarhr.test');
+    await expect(as(key('director'), (s) => createLoginsFor(s, [personId]))).rejects.toThrow();
+    await expect(as(key('employee'), (s) => createLoginsFor(s, [personId]))).rejects.toThrow();
+  });
+
+  it('lets the invitation be used once to set the password; a second use and an expired link are refused', async () => {
+    const personId = await person('Esha Invited', 'esha.invited@demo.solarhr.test');
+    const [made] = await as(key('hradmin'), (s) =>
+      createLoginsFor(s, [personId], { invite: true }),
+    );
+    if (made?.status !== 'created' || !made.invitation?.token) throw new Error('no invitation');
+    const token = made.invitation.token;
+    expect(made.invitation.link).toBe(`/staff/invitation#${token}`);
+    // Only the hash is stored.
+    const stored = await db()
+      .select({ hash: loginInvitations.tokenHash, by: loginInvitations.createdBy })
+      .from(loginInvitations)
+      .where(eq(loginInvitations.userId, made.userId));
+    expect(stored).toHaveLength(1);
+    expect(stored[0]!.hash).not.toContain(token);
+    expect(stored[0]!.by).toBe(key('hradmin'));
+    expect((await invitationStatus(db(), t.orgId, token)).state).toBe('valid');
+
+    await addSession(made.userId);
+    const result = await acceptInvitation(db(), t.orgId, {
+      token,
+      password: 'esha-chooses-this-one',
+    });
+    expect(result.email).toBe('esha.invited@demo.solarhr.test');
+    const [credential] = await db()
+      .select({ password: accounts.password })
+      .from(accounts)
+      .where(eq(accounts.userId, made.userId));
+    expect(credential?.password).toBeTruthy();
+    expect(await sessionCount(made.userId)).toBe(0);
+    expect(await audited('access.invitation_used', made.userId)).toBe(1);
+    // The second factor is not enrolled: the organisation's rule holds the person at enrolment.
+    expect((await login(made.userId)).twoFactorEnabled).toBe(false);
+
+    await expect(
+      acceptInvitation(db(), t.orgId, { token, password: 'someone-else-tries-this' }),
+    ).rejects.toMatchObject({ code: 'errors.access.invitationUsed' });
+    expect((await invitationStatus(db(), t.orgId, token)).state).toBe('used');
+    // A login with a password gets no new invitation: that is a recovery.
+    await expect(as(key('hradmin'), (s) => createInvitation(s, made.userId))).rejects.toMatchObject(
+      {
+        code: 'errors.access.hasPassword',
+      },
+    );
+
+    const lateId = await person('Farah Late', 'farah.late@demo.solarhr.test');
+    const [late] = await as(key('hradmin'), (s) => createLoginsFor(s, [lateId]));
+    if (late?.status !== 'created') throw new Error('no login');
+    const old = await as(key('hradmin'), (s) =>
+      createInvitation(s, late.userId, { now: new Date(Date.now() - 73 * 3600_000) }),
+    );
+    await expect(
+      acceptInvitation(db(), t.orgId, { token: old.token!, password: 'too-late-for-this-one' }),
+    ).rejects.toMatchObject({ code: 'errors.access.invitationExpired' });
+    // A newer invitation cancels the older one, audited.
+    const first = await as(key('hradmin'), (s) => createInvitation(s, late.userId));
+    const second = await as(key('hradmin'), (s) => createInvitation(s, late.userId));
+    expect((await invitationStatus(db(), t.orgId, first.token!)).state).toBe('cancelled');
+    expect((await invitationStatus(db(), t.orgId, second.token!)).state).toBe('valid');
+    expect(await audited('access.invitation_cancelled', late.userId)).toBeGreaterThanOrEqual(2);
+    expect((await invitationStatus(db(), t.orgId, 'not-a-real-token-at-all-000')).state).toBe(
+      'invalid',
+    );
+  });
+
+  it('gives no role beyond the employee role before the person has set a password and a second factor', async () => {
+    const personId = await person('Gita Not-Enrolled', 'gita.ne@demo.solarhr.test');
+    const [made] = await as(key('admin'), (s) => createLoginsFor(s, [personId]));
+    if (made?.status !== 'created') throw new Error('no login');
+    await expect(
+      as(key('admin'), (s) =>
+        proposeRoleGrant(s, {
+          userId: made.userId,
+          roleKey: 'hr_executive',
+          scope: { scopeType: 'all' },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.notEnrolled' });
+    await expect(
+      as(key('admin'), (s) => appointFirstAdministrator(s, made.userId)),
+    ).rejects.toMatchObject({ code: 'errors.access.notEnrolled' });
+  });
+
+  it('needs two different users for a role change, neither of them the person concerned', async () => {
+    const harsh = await enrolledLogin('Hari Role-Target');
+    await expect(
+      as(key('admin'), (s) =>
+        proposeRoleGrant(s, {
+          userId: key('admin'),
+          roleKey: 'payroll',
+          scope: { scopeType: 'all' },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.ownAccess' });
+    await expect(
+      as(key('hradmin'), (s) =>
+        proposeRoleGrant(s, { userId: harsh, roleKey: 'payroll', scope: { scopeType: 'all' } }),
+      ),
+    ).rejects.toThrow(); // hr_admin does not hold core.role.manage
+
+    const proposal = await as(key('admin'), (s) =>
+      proposeRoleGrant(s, {
+        userId: harsh,
+        roleKey: 'hr_executive',
+        scope: { scopeType: 'department', scopeRef: t.id('department:ENG') },
+      }),
+    );
+    expect(proposal.status).toBe('pending');
+    expect(await rolesOf(harsh)).toEqual(['employee']);
+    // The proposer, the person concerned and someone who is not eligible cannot approve it.
+    for (const who of [key('admin'), harsh, key('hradmin')]) {
+      await expect(
+        as(who, (s) => approveRequest(s, proposal.approvalRequestId!)),
+      ).rejects.toThrow();
+    }
+    expect(await rolesOf(harsh)).toEqual(['employee']);
+    await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+    expect(await rolesOf(harsh)).toEqual(['employee', 'hr_executive']);
+    const [change] = await db()
+      .select()
+      .from(accessChanges)
+      .where(eq(accessChanges.id, proposal.changeId));
+    expect(change).toMatchObject({
+      status: 'applied',
+      proposedBy: key('admin'),
+      decidedBy: key('director'),
+      needsSecondUser: true,
+    });
+    expect(await audited('access.role_grant', harsh)).toBe(1);
+    expect(await told(harsh)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lets the first administrator appoint one further administrator alone, once and never again', async () => {
+    const second = await enrolledLogin('Indu Second-Admin');
+    const third = await enrolledLogin('Jai Third-Admin');
+    await expect(as(key('hradmin'), (s) => appointFirstAdministrator(s, second))).rejects.toThrow();
+    const done = await as(key('admin'), (s) => appointFirstAdministrator(s, second));
+    expect(await rolesOf(second)).toContain('admin');
+    expect(await audited('access.first_appointment', second)).toBe(1);
+    const [row] = await db()
+      .select()
+      .from(accessChanges)
+      .where(eq(accessChanges.id, done.changeId));
+    expect(row).toMatchObject({
+      kind: 'first_appointment',
+      status: 'applied',
+      needsSecondUser: false,
+    });
+    await expect(
+      as(key('admin'), (s) => appointFirstAdministrator(s, third)),
+    ).rejects.toMatchObject({
+      code: 'errors.access.firstAppointmentDone',
+    });
+    await expect(as(second, (s) => appointFirstAdministrator(s, third))).rejects.toMatchObject({
+      code: 'errors.access.firstAppointmentDone',
+    });
+    expect(await rolesOf(third)).not.toContain('admin');
+  });
+
+  it('lets one administrator remove another with the director approving, refuses it in words with no third person, and never removes the last', async () => {
+    // Two administrators now: the seeded one and the one appointed above.
+    const [appointed] = await db()
+      .select({ userId: accessChanges.targetUserId })
+      .from(accessChanges)
+      .where(eq(accessChanges.kind, 'first_appointment'));
+    const other = appointed!.userId;
+    const [assignment] = await db()
+      .select({ id: roleAssignments.id })
+      .from(roleAssignments)
+      .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+      .where(and(eq(roleAssignments.userId, other), eq(roles.key, 'admin')));
+
+    // No director: nobody but the two administrators could approve, so it is refused at once.
+    await db()
+      .update(users)
+      .set({ status: 'disabled' })
+      .where(eq(users.id, key('director')));
+    await expect(
+      as(key('admin'), (s) =>
+        proposeRoleRemoval(s, { userId: other, assignmentId: assignment!.id }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.noSecondUser' });
+    await db()
+      .update(users)
+      .set({ status: 'active' })
+      .where(eq(users.id, key('director')));
+
+    const proposal = await as(key('admin'), (s) =>
+      proposeRoleRemoval(s, { userId: other, assignmentId: assignment!.id }),
+    );
+    await addSession(other);
+    await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+    expect(await rolesOf(other)).not.toContain('admin');
+    expect(await sessionCount(other)).toBe(0);
+
+    // The seeded administrator is the last one: they cannot be disabled, by anyone.
+    await expect(
+      as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: key('admin'), action: 'disable' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.lastAdministrator' });
+  });
+
+  it('applies an action on an ordinary login at once, notified and audited', async () => {
+    const plain = await enrolledLogin('Kiran Plain-Employee');
+    expect(await isAccountGuarded(db(), t.orgId, plain)).toBe(false);
+    await addSession(plain);
+    const result = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: plain, action: 'end_sessions' }),
+    );
+    expect(result.status).toBe('applied');
+    expect(await sessionCount(plain)).toBe(0);
+    expect(await told(plain)).toBe(1);
+    expect(await audited('access.end_sessions', plain)).toBe(1);
+    // Nobody acts on their own login.
+    await expect(
+      as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: key('hradmin'), action: 'end_sessions' }),
+      ),
+    ).rejects.toMatchObject({ code: 'errors.access.ownAccess' });
+  });
+
+  it('refuses every action on a sensitive login without its second user, then applies it, notified and audited', async () => {
+    const target = key('hrexec');
+    expect(await isAccountGuarded(db(), t.orgId, target)).toBe(true);
+    // Give the target a second factor so it can be reset.
+    await db().update(users).set({ twoFactorEnabled: true }).where(eq(users.id, target));
+    await db()
+      .insert(twoFactors)
+      .values({ orgId: t.orgId, userId: target, secret: 'test-secret', backupCodes: '[]' });
+    const steps: { action: AccountAction; value?: string; check: () => Promise<void> }[] = [
+      {
+        action: 'change_phone',
+        value: '+919000077555',
+        check: async () => {
+          const u = await login(target);
+          expect(u.phoneNumber).toBe('+919000077555');
+          expect(u.phoneNumberVerified).toBe(false);
+        },
+      },
+      {
+        action: 'change_email',
+        value: 'hrexec.new@demo.solarhr.test',
+        check: async () => expect((await login(target)).email).toBe('hrexec.new@demo.solarhr.test'),
+      },
+      {
+        action: 'reset_two_factor',
+        check: async () => {
+          expect((await login(target)).twoFactorEnabled).toBe(false);
+          expect(await db().select().from(twoFactors).where(eq(twoFactors.userId, target))).toEqual(
+            [],
+          );
+        },
+      },
+      {
+        action: 'end_sessions',
+        check: async () => expect(await sessionCount(target)).toBe(0),
+      },
+      {
+        action: 'disable',
+        check: async () => expect((await login(target)).status).toBe('disabled'),
+      },
+      {
+        action: 'enable',
+        check: async () => expect((await login(target)).status).toBe('active'),
+      },
+    ];
+    for (const step of steps) {
+      await addSession(target);
+      const before = await login(target);
+      const toldBefore = await told(target);
+      const proposal = await as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: target, action: step.action, value: step.value ?? null }),
+      );
+      expect(proposal.status, step.action).toBe('pending');
+      // Nothing changed yet.
+      const waiting = await login(target);
+      expect(
+        [waiting.email, waiting.phoneNumber, waiting.status, waiting.twoFactorEnabled],
+        step.action,
+      ).toEqual([before.email, before.phoneNumber, before.status, before.twoFactorEnabled]);
+      // The proposer cannot approve it.
+      await expect(
+        as(key('hradmin'), (s) => approveRequest(s, proposal.approvalRequestId!)),
+      ).rejects.toThrow();
+      await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+      await step.check();
+      expect(await told(target), step.action).toBe(toldBefore + 1);
+      expect(await audited(`access.${step.action}`, target), step.action).toBe(1);
+    }
+    // The phone change was told at the number the person had before it.
+    const [sms] = await db()
+      .select({ to: notificationDeliveries.destination })
+      .from(notificationDeliveries)
+      .where(
+        and(
+          eq(notificationDeliveries.userId, target),
+          eq(notificationDeliveries.channel, 'sms'),
+          eq(notificationDeliveries.eventKey, 'core.access.changed'),
+        ),
+      )
+      .orderBy(notificationDeliveries.createdAt)
+      .limit(1);
+    expect(sms?.to).toBe('+919000000003');
+  });
+
+  it('guards a login a module marks (a committee member) in the service and in the database', async () => {
+    const member = await enrolledLogin('Lata Committee-Member');
+    expect(await isAccountGuarded(db(), t.orgId, member)).toBe(false);
+    await as(key('admin'), (s) =>
+      markAccountGuarded(s.tx, s.actor, {
+        userId: member,
+        source: 'helpdesk.committee',
+        sourceRef: 'c1',
+      }),
+    );
+    expect(await isAccountGuarded(db(), t.orgId, member)).toBe(true);
+    const proposal = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: member, action: 'change_phone', value: '+919000077666' }),
+    );
+    expect(proposal.status).toBe('pending');
+    // The database refuses the same change made directly by application code.
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`update users set phone_number = '+919000077667' where id = ${member}`),
+        ),
+      ),
+    ).toMatch(/second user/);
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`update users set status = 'disabled' where id = ${member}`),
+        ),
+      ),
+    ).toMatch(/second user/);
+    expect((await login(member)).phoneNumber).toBeNull();
+    await as(key('admin'), (s) =>
+      unmarkAccountGuarded(s.tx, s.actor, {
+        userId: member,
+        source: 'helpdesk.committee',
+        sourceRef: 'c1',
+      }),
+    );
+    expect(await isAccountGuarded(db(), t.orgId, member)).toBe(false);
+  });
+
+  it('never lets the changer of a phone number reset that person’s password with it', async () => {
+    const victim = key('employee');
+    expect(await isPasswordResetEligible(db(), t.orgId, '+919000000008')).toBe(true);
+    const result = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: victim, action: 'change_phone', value: '+919000077888' }),
+    );
+    expect(result.status).toBe('applied');
+    expect((await login(victim)).phoneNumberVerified).toBe(false);
+    expect(await isPasswordResetEligible(db(), t.orgId, '+919000077888')).toBe(false);
+    // Application code cannot mark a number verified, or turn a second factor on, or change its own.
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`update users set phone_number_verified = true where id = ${victim}`),
+        ),
+      ),
+    ).toMatch(/verified only by its owner/);
+    expect(
+      await refusal(
+        as(key('hradmin'), (s) =>
+          s.tx.execute(sql`update users set two_factor_enabled = true where id = ${victim}`),
+        ),
+      ),
+    ).toMatch(/enrolled only by its owner/);
+    expect(
+      await refusal(
+        as(victim, (s) =>
+          s.tx.execute(sql`update users set email = 'x@demo.solarhr.test' where id = ${victim}`),
+        ),
+      ),
+    ).toMatch(/their own access/);
+  });
+
+  it('recovers a lost password with two users and shows its link once, to the approver only', async () => {
+    const lost = await enrolledLogin('Manoj Lost-Password');
+    await addSession(lost);
+    const proposal = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: lost, action: 'recover' }),
+    );
+    expect(proposal.status).toBe('pending'); // always, whatever the person's roles
+    await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+    const [credential] = await db()
+      .select({ password: accounts.password })
+      .from(accounts)
+      .where(eq(accounts.userId, lost));
+    expect(credential?.password).toBeNull();
+    expect(await sessionCount(lost)).toBe(0);
+    // Only the second factor stays: nothing else is reset.
+    expect((await login(lost)).twoFactorEnabled).toBe(true);
+    expect(await told(lost)).toBeGreaterThanOrEqual(1);
+    await expect(
+      as(key('hradmin'), (s) => issueRecoveryLink(s, proposal.changeId)),
+    ).rejects.toMatchObject({
+      code: 'errors.access.notTheApprover',
+    });
+    const link = await as(key('director'), (s) => issueRecoveryLink(s, proposal.changeId));
+    await expect(
+      as(key('director'), (s) => issueRecoveryLink(s, proposal.changeId)),
+    ).rejects.toMatchObject({
+      code: 'errors.access.linkAlreadyShown',
+    });
+    await acceptInvitation(db(), t.orgId, { token: link.token!, password: 'manoj-new-password-1' });
+    expect(await audited('access.recover', lost)).toBe(1);
+  });
+});

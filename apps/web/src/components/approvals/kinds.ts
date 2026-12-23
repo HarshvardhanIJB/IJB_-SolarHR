@@ -29,7 +29,8 @@ export type ModuleKey =
   | 'assets'
   | 'movements'
   | 'offboarding'
-  | 'performance';
+  | 'performance'
+  | 'access';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -299,6 +300,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'rules_version',
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
+  },
+  // A change to someone's access: decided by its second user on the change's own screen.
+  'core.access_change': {
+    key: 'access_change',
+    module: 'access',
+    screen: (id) => `/staff/settings/access/changes/${id}`,
   },
   'templates.template_version': {
     key: 'templates_template_version',

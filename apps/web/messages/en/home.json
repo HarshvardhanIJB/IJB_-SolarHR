@@ -80,7 +80,10 @@
       "exit-clearance": "Exit clearance",
       "settlements": "Final settlements",
       "bonus": "Bonus",
-      "gratuity": "Gratuity"
+      "gratuity": "Gratuity",
+      "access": "Access",
+      "roles": "Roles",
+      "my-access": "Your access"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -517,7 +520,8 @@
       "assets": "Assets",
       "movements": "Moves",
       "offboarding": "Exits",
-      "performance": "Performance"
+      "performance": "Performance",
+      "access": "Access"
     },
     "kinds": {
       "leave_request": {
@@ -731,6 +735,10 @@
       "offboarding_termination": {
         "name": "Termination",
         "needs": "{count, plural, one {# termination} other {# terminations}} to decide"
+      },
+      "access_change": {
+        "name": "Access change",
+        "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
       }
     },
     "delegations": {

@@ -96,6 +96,9 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'record-changes': (c) => c.records.changes.list(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
+  access: (c) => c.access.people.list(),
+  roles: (c) => c.access.roles.list(),
+  'my-access': (c) => c.access.mine(),
 };
 
 /**

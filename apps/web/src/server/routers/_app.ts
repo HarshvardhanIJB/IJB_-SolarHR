@@ -5,6 +5,7 @@ import {
   requireSettlementGates,
 } from '@solarhr/module-settlements';
 import { router } from '../trpc';
+import { access } from './access';
 import { approvals } from './approvals';
 import { assetsRouter } from './assets';
 import { attendance } from './attendance';
@@ -55,6 +56,7 @@ export const appRouter = router({
   org,
   people: peopleRouter,
   audit,
+  access,
   approvals,
   notifications,
   documents,

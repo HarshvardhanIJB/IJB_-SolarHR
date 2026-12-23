@@ -398,7 +398,15 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
+  {
+    id: 'access',
+    group: 'settings',
+    href: '/staff/settings/access',
+    anyOf: ['core.user.manage', 'core.role.manage'],
+  },
+  { id: 'roles', group: 'settings', href: '/staff/settings/roles', anyOf: ['core.role.read'] },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
+  { id: 'my-access', group: 'settings', href: '/staff/account/access' },
 ];
 
 /**

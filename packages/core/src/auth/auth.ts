@@ -317,9 +317,11 @@ export function createAuth(options: CreateAuthOptions) {
 export type Auth = ReturnType<typeof createAuth>;
 
 /**
- * Active staff in this org with this phone number, whether or not they have a password yet: a new
- * employee's login is made without one, and sets the first with the phone code (then the second factor).
- * Candidates, unknown numbers and disabled users are not eligible.
+ * Active staff in this org with this phone number, VERIFIED by its owner, whether or not they have a
+ * password yet: a new employee's login is made without one, and sets the first with the phone code
+ * (then the second factor). A number someone else typed in (an administrator's change, an import) is
+ * unverified, so the changer can never reset that person's password with a code sent to it.
+ * Candidates, unknown or unverified numbers and disabled users are not eligible.
  */
 export async function isPasswordResetEligible(
   db: Database,
@@ -333,6 +335,7 @@ export async function isPasswordResetEligible(
       and(
         eq(users.orgId, orgId),
         eq(users.phoneNumber, phone),
+        eq(users.phoneNumberVerified, true),
         eq(users.userType, 'staff'),
         eq(users.status, 'active'),
       ),

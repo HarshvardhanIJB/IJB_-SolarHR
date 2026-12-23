@@ -23,6 +23,7 @@ import {
   FileClock,
   Gauge,
   Home,
+  KeyRound,
   Landmark,
   Laptop,
   MessageSquareText,
@@ -119,6 +120,9 @@ const ICONS: Record<string, ReactNode> = {
   rules: <Scale />,
   grades: <Scale />,
   security: <ShieldCheck />,
+  access: <KeyRound />,
+  roles: <ListChecks />,
+  'my-access': <KeyRound />,
   suggestions: <MessageSquareText />,
 };
 
