@@ -99,6 +99,32 @@ const STAFF = [
 
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
+  // Incentives (WP-44): the demo story has no incentive chapter yet, so nothing was entered, computed or paid.
+  // These come off when a chapter brings in inputs, a computed and approved cycle and a paid statement.
+  {
+    screen: '/staff/incentives',
+    text: 'No cycle yet',
+    sort: 'd',
+    why: 'The demo story never opens an incentive cycle: it would need a scheme version approved by a second person, inputs, and three different people to compute, verify and approve the cycle. Not made up here; a story chapter is the fix.',
+  },
+  {
+    screen: '/staff/incentives/inputs',
+    text: 'No inputs yet',
+    sort: 'd',
+    why: 'No sales figure, milestone or referral was entered in the story: an input names the person it pays and who entered it, so inventing them belongs in a story chapter, not in the screen.',
+  },
+  {
+    screen: '/staff/me/incentives',
+    text: 'No incentive statements yet',
+    sort: 'd',
+    why: 'A statement exists only after a cycle is paid by a locked pay run; the story has no incentive cycle (see /staff/incentives).',
+  },
+  {
+    screen: '/staff/incentives/team',
+    text: 'Nothing for your team yet',
+    sort: 'd',
+    why: 'The team view lists approved incentive lines of the manager’s team; the story has no incentive cycle (see /staff/incentives).',
+  },
   {
     screen: '/staff/settings/go-live',
     text: 'No opening balances have been brought in yet.',

@@ -177,7 +177,8 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       at: null,
       rowCount: 0,
       outsideBand: 0,
-      href: step.href,
+      // The access screen is only linked for those who may open it.
+      href: step.mode === 'access' && !canSeeLogins(s) ? null : step.href,
       // Sign-ins can be made as soon as the people are in; every other step waits for the one before it.
       ready: step.mode === 'access' ? out.get('people')?.state === 'committed' : previousDone,
       missing: step.mode === 'access' ? [] : await missingFor(s, step.key),
