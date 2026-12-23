@@ -2,7 +2,9 @@
 
 import { Checkbox, DatePicker, Field, Input, Select, Textarea } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import type { Kind, SchemeSpec } from '@solarhr/module-incentives/client';
+import type { Kind } from '@solarhr/module-incentives/client';
+// A type only: nothing of the server module reaches the browser.
+import type { SchemeSpec } from '@solarhr/module-incentives';
 
 /*
  * The fields of one scheme version, for the kind chosen. Tables (thresholds, slabs, roles) are typed
