@@ -1,0 +1,60 @@
+import { eq } from '@solarhr/db/orm';
+import { backupSettings } from '@solarhr/db';
+import { writeAudit, ValidationError, type ScopedSession } from '@solarhr/core';
+import { z } from 'zod';
+import { requireOrgWide } from './permissions';
+import { DEFAULT_RETENTION } from './constants';
+import type { RetentionPolicy } from './retention';
+
+export const retentionInput = z.object({
+  keepDaily: z.number().int().min(1).max(60),
+  keepWeekly: z.number().int().min(0).max(52),
+  keepMonthly: z.number().int().min(0).max(60),
+});
+
+type Tx = Pick<ScopedSession, 'tx' | 'actor'>;
+
+/** The retention setting of the organisation; the starting values until someone changes them. */
+export async function readRetention(
+  s: Tx,
+): Promise<RetentionPolicy & { lastAlertKey: string | null }> {
+  const [row] = await s.tx
+    .select()
+    .from(backupSettings)
+    .where(eq(backupSettings.orgId, s.actor.orgId));
+  return row
+    ? {
+        keepDaily: row.keepDaily,
+        keepWeekly: row.keepWeekly,
+        keepMonthly: row.keepMonthly,
+        lastAlertKey: row.lastAlertKey,
+      }
+    : { ...DEFAULT_RETENTION, lastAlertKey: null };
+}
+
+/** Changes how many daily, weekly and monthly backups are kept. Audited; takes effect at the next prune. */
+export async function saveRetention(s: ScopedSession, input: z.input<typeof retentionInput>) {
+  requireOrgWide(s, 'backup.settings.manage');
+  const parsed = retentionInput.safeParse(input);
+  if (!parsed.success) throw new ValidationError('errors.backup.retention.invalid');
+  const before = await readRetention(s);
+  await s.tx
+    .insert(backupSettings)
+    .values({ orgId: s.actor.orgId, ...parsed.data, updatedBy: s.actor.userId })
+    .onConflictDoUpdate({
+      target: backupSettings.orgId,
+      set: { ...parsed.data, updatedBy: s.actor.userId, updatedAt: new Date() },
+    });
+  await writeAudit(s.tx, s.actor, {
+    action: 'update',
+    entityType: 'backup.settings',
+    entityId: s.actor.orgId,
+    before: {
+      keepDaily: before.keepDaily,
+      keepWeekly: before.keepWeekly,
+      keepMonthly: before.keepMonthly,
+    },
+    after: parsed.data,
+  });
+  return parsed.data;
+}

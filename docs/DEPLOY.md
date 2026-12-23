@@ -432,3 +432,60 @@ the worker rendered a PDF (peak 440 MB with the single-process browser flags) in
 release step peaked at about 600 MB (run with a 1 GB limit). On a real amd64 host expect the native numbers in the table above
 (release about 310 MB, worker 266 MB while rendering). If Railway's 0.5 GB limit does kill the release
 step or a render, say so: both have headroom to trim.
+
+## Backup and restore (a real site)
+
+In demo mode (`DEMO_MODE=true`) backups are off: the site holds invented people only. A real site backs
+up every night and tests the restore. Nothing here depends on one host.
+
+### What runs
+
+| When (India time) | Job | What it does |
+| --- | --- | --- |
+| 02:00 daily | `backup.nightly` (worker) | Dumps the database with `pg_dump` in one snapshot, seals the file with `BACKUP_ENCRYPTION_KEY` (AES-256-GCM), stores it under `backups/` in the site bucket (and in the second bucket when set) with a manifest: migration level, row count of every table, audit-trail extent, checksum. Lists every uploaded document object with size and checksum, copies new ones to the second bucket, then prunes old backups. |
+| 03:00 daily | `backup.restore-test` (worker) | Restores the newest backup into a scratch database named `solarhr_restore_<time>_<random>`, checks the migration level and every table's row count against the manifest, that one encrypted identifier opens with the site's keys, and that the audit trail is whole and still append-only, then drops the scratch database. |
+| every 6 hours | `backup.watch` (worker) | Tells administrators (in the app and by email) when the newest good backup is more than 26 hours old or the last restore test failed. Each problem is said once. |
+
+The administrator's screen is **Settings → Backup and restore** (`/staff/settings/backup`): last backup (age, size,
+database version), last restore test and each check, uploaded documents (count, size, copied, problems), what is
+not set up, and the retention setting (starts at 7 daily, 4 weekly, 12 monthly; the newest backup and the newest
+one a restore test passed on are always kept). Pruning deletes only objects that a backup run lists and whose key
+starts with `backups/`; it never lists or sweeps the bucket, and it never touches documents.
+
+### Variables
+
+Set on **both** `web` and `worker` (the web screen reads whether they are set; the worker uses them):
+
+| Variable | What it is |
+| --- | --- |
+| `BACKUP_ENCRYPTION_KEY` | The backup key: `openssl rand -base64 32`. **Not stored in the database.** Keep a copy outside the host (a password manager): without it no backup can be opened, and with it anyone holding a backup can read it. Changing it makes older backups unreadable by the new key (the manifest names the key's fingerprint, so the restore test says "different key"). |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_FORCE_PATH_STYLE` | A **second bucket**, ideally at another provider or in another region. All five of the first group or none. Dumps, manifests and new document objects are copied there. Without it the screen says so: the site bucket then holds the documents and the backups together, so losing it loses both. |
+| `PG_BIN_DIR` (optional) | The folder holding `pg_dump` and `pg_restore` 17, when they are not in `/usr/lib/postgresql/17/bin` or on the PATH. The worker image installs PostgreSQL 17 client tools from the PostgreSQL project's repository (`Dockerfile.worker`); they must be at least as new as the server. |
+
+A real site with no `BACKUP_ENCRYPTION_KEY` says so: the worker logs `backup: NOT CONFIGURED`, the screen shows "No backup key is set",
+and the release log prints a loud warning (`releaseBackupWarning` in `@solarhr/module-backup`, called by the release step).
+
+### Restoring (a person does this; nothing in the product restores over the live database)
+
+1. Decide what you are restoring and why. Stop the `web` and `worker` services so nothing writes while you work.
+2. In the backup screen or the bucket, find the backup (`backups/<time>-<id>/dump.shrbak` and `manifest.json`). Download both from the site bucket or the second bucket.
+3. Check the file: its SHA-256 must equal `dump.checksum` in the manifest (`shasum -a 256 dump.shrbak`).
+4. Open it with the key: `BACKUP_ENCRYPTION_KEY=… pnpm --filter @solarhr/module-backup open-backup dump.shrbak restore.dump`.
+5. Create an **empty new database** on a PostgreSQL 17 server (never restore into the live one): `createdb solarhr_restored`.
+6. `pg_restore --no-owner --exit-on-error --dbname solarhr_restored restore.dump`.
+7. Compare with the manifest: the migration level (`select count(*) from drizzle.__drizzle_migrations`), a few row counts, and one person's record on screen.
+8. Point `DATABASE_URL` of `web` and `worker` at the restored database (keep the old one until you are sure), start the services, sign in, open the backup screen.
+9. Uploaded documents are in the bucket, not the dump: if the bucket was lost, copy the objects back from the second bucket (same keys).
+10. Write down what happened and when, and run **a backup straight away**.
+
+### Nightly replica: what to ask of a host
+
+A nightly dump protects against loss and mistakes with up to a day of data at risk. A replica shortens that and is a hosting feature, not something this product builds. When choosing a host ask:
+
+- **Point-in-time recovery** (continuous archiving, WAL): the longest window offered and the price; can a recovery be made into a *new* database without touching the live one?
+- **A read replica or standby** in another zone or region: automatic failover or manual, and how long a promotion takes.
+- **Snapshots of the database volume**: how often, how long kept, and whether they are stored away from the database's own disk.
+- **Bucket versioning and cross-region copy** for the document bucket (so a deleted or overwritten document can be recovered), or at least a second bucket the product can copy to (it already does, with `BACKUP_S3_*`).
+- **Which PostgreSQL version** runs and when it is upgraded: the worker's client tools must match.
+- **Whether the database role may create databases** (the restore test makes and drops a scratch database; without it the test fails with a clear message and a person must test by hand).
+- **Egress and storage prices** for a nightly dump of a few hundred MB.
