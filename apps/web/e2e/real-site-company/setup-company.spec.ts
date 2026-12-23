@@ -1,20 +1,21 @@
-import { randomBytes } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { provisionStaffUser, systemActor } from '@solarhr/core';
 import { createTestClient } from '@solarhr/db/testing';
 import { hydrated } from '../auth/fixtures';
 import { enrolTotp, finishEnrolment, signInStaff } from '../auth/flows';
 
 /*
- * "Can a company enter the rest of itself": on the empty real site (its own server and database,
- * made by the setup screen in `from-empty.spec.ts`), one administrator proposes and a second
+ * "Can a company enter the rest of itself": on the real site (its own server and database, made by
+ * the setup screen in `real-site/from-empty.spec.ts`), one administrator proposes and a second
  * approves, at 1440 px and at 360 px: a legal entity (PAN and bank sealed, shown masked), a
  * location, a document type, and a limit in the leave route. Words are asserted, not pictures.
- * Invented people only. The two people are made directly in the database: the access screens are
- * another package's.
+ *
+ * It runs after the whole access chain (project `real-site-company` depends on the last of it): the
+ * access tests need the site to have ONE administrator until they appoint the second, so nobody is
+ * made here. The two people are the ones that chain leaves: the first administrator the setup screen
+ * made and the second the chain appointed (found by their role). Only their authenticators are reset
+ * so this file can enrol its own, as the access chain does.
  */
 
-const SLUG = 'example-real';
 const realUrl = (() => {
   const url = new URL(
     process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
@@ -31,52 +32,45 @@ interface Person {
   password: string;
 }
 
-const suffix = randomBytes(3).toString('hex');
-const proposer: Person = {
-  email: `proposer-${suffix}@example.test`,
-  password: `Test-pass-${suffix}-${suffix}`,
-};
-const approver: Person = {
-  email: `approver-${suffix}@example.test`,
-  password: `Test-pass-${suffix}-${suffix}-b`,
-};
+/** The first administrator, made by the setup screen. */
+const OWNER: Person = { email: 'owner@example.test', password: 'a long test password, not secret' };
+/** The password the access chain's second administrator chose through their invitation. */
+const SECOND_PASSWORD = 'asha picks a long enough password';
 
 const SIZES = [
   { name: 'desktop', width: 1440, height: 900 },
   { name: 'phone', width: 360, height: 780 },
 ] as const;
 
-function phone(): string {
-  return `+9190${Array.from(randomBytes(8), (b) => b % 10).join('')}`;
-}
-
-async function makeAdministrator(person: Person, name: string) {
+/**
+ * The two administrators the site has now, their second factors reset so each can enrol again here.
+ * The second is whoever else holds the administrator role (the access chain appointed them).
+ */
+async function administrators(): Promise<{ first: Person; second: Person }> {
   const client = createTestClient(realUrl, { max: 2 });
   try {
-    // The setup screen must have run (another file of this project, possibly on another worker).
-    let orgId: string | null = null;
-    for (let i = 0; i < 300 && !orgId; i += 1) {
-      const found = await client.pool.query(
-        `select o.id from orgs o where o.slug = $1 and exists (select 1 from users u where u.org_id = o.id)`,
-        [SLUG],
-      );
-      orgId = (found.rows[0]?.id as string | undefined) ?? null;
-      if (!orgId) await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
-    if (!orgId) throw new Error('The real site was not set up in time');
-    const id = orgId;
-    const { id: userId } = await provisionStaffUser(client.db, systemActor(id), {
-      name,
-      email: person.email,
-      phoneNumber: phone(),
-      password: person.password,
-    });
-    await client.pool.query(
-      `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
-       select $1, $2, r.id, 'all', (now() at time zone 'Asia/Kolkata')::date
-       from roles r where r.org_id = $1 and r.key = 'admin'`,
-      [id, userId],
+    const found = await client.pool.query<{ id: string; email: string }>(
+      `select distinct u.id, u.email from users u
+         join role_assignments ra on ra.user_id = u.id
+         join roles r on r.id = ra.role_id
+        where r.key = 'admin' and u.email <> $1
+          and (ra.effective_to is null or ra.effective_to >= current_date)`,
+      [OWNER.email],
     );
+    const second = found.rows[0];
+    if (!second)
+      throw new Error('the access chain appoints a second administrator before this test');
+    for (const email of [OWNER.email, second.email]) {
+      const user = await client.pool.query<{ id: string }>(
+        `select id from users where email = $1`,
+        [email],
+      );
+      await client.pool.query(`delete from two_factors where user_id = $1`, [user.rows[0]!.id]);
+      await client.pool.query(`update users set two_factor_enabled = false where id = $1`, [
+        user.rows[0]!.id,
+      ]);
+    }
+    return { first: OWNER, second: { email: second.email, password: SECOND_PASSWORD } };
   } finally {
     await client.close();
   }
@@ -182,10 +176,9 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
   baseURL,
 }) => {
   test.setTimeout(1_200_000);
-  await makeAdministrator(proposer, 'Pia Proposer');
-  await makeAdministrator(approver, 'Arun Approver');
-  const maker = await signedIn(browser, baseURL!, proposer);
-  const checker = await signedIn(browser, baseURL!, approver);
+  const { first, second } = await administrators();
+  const maker = await signedIn(browser, baseURL!, first);
+  const checker = await signedIn(browser, baseURL!, second);
 
   for (const [index, size] of SIZES.entries()) {
     await maker.setViewportSize(size);

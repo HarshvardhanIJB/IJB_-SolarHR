@@ -157,6 +157,7 @@ jobs:
             // A real site from empty: the setup screen and every navigation entry on an empty company.
             'real-site': ['real'],
             'real-site-access': ['real'],
+            'real-site-company': ['real'],
             access: ['real'],
             setup: ['real'],
             showcase: ['basics'],
@@ -501,7 +502,7 @@ jobs:
               help) projects='help*' only=E2E_HELP_ONLY ;;
               inc) projects='inc inc-*' only=E2E_INC_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
-              real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone' only=E2E_REAL ;;
+              real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;
               *)
                 echo "::error::Unknown group: $group"
