@@ -29,6 +29,9 @@ const ROLES: { role: string; name: string; themes: Theme[] }[] = [
   { role: 'office_admin', name: 'Om Demo-Shell', themes: ['light'] },
   { role: 'employee', name: 'Esha Demo-Shell', themes: ['light'] },
   { role: 'former_employee', name: 'Faiz Demo-Shell', themes: ['light'] },
+  // Helpdesk (WP-53): someone from outside the company who sits on a committee; holds only
+  // `confidential.case.read`, and has no person record.
+  { role: 'external_member', name: 'Ekta Demo-Shell', themes: ['light'] },
 ];
 /** Roles that have no staff frame: candidates use the portal. */
 const NO_STAFF_FRAME = ['candidate'];
@@ -58,6 +61,7 @@ const EXIT_ENTRIES: Record<string, string[]> = {
   office_admin: ['Exit clearance'],
   employee: [],
   former_employee: [],
+  external_member: [],
 };
 /** A login linked to a person also gets their own exit page. */
 const EXIT_ENTRIES_WITH_PERSON = ['Leaving'];
