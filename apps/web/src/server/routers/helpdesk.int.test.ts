@@ -81,6 +81,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.helpdesk.confidential.matters.withdraw({ matterId: ID }),
   'helpdesk.confidential.matters.appeal': (c) =>
     c.helpdesk.confidential.matters.appeal({ matterId: ID, words: 'Router test' }),
+  'helpdesk.confidential.matters.respondentAppeal': (c) =>
+    c.helpdesk.confidential.matters.respondentAppeal({ matterId: ID, words: 'Router test' }),
   'helpdesk.confidential.matters.conflict': (c) =>
     c.helpdesk.confidential.matters.conflict({ matterId: ID, reason: 'Router test' }),
   'helpdesk.confidential.matters.openToMember': (c) =>
@@ -141,6 +143,7 @@ const external = Object.keys(calls).filter((k) =>
     'matters.conciliation',
     'matters.withdraw',
     'matters.appeal',
+    'matters.respondentAppeal',
     'matters.conflict',
     'matters.openToMember',
     'matters.attach',

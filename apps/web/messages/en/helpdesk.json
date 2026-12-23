@@ -271,12 +271,14 @@
     "kinds": {
       "note": "Note for the committee",
       "notice": "Notice",
-      "decision": "Decision"
+      "decision": "Decision",
+      "appeal": "Record an appeal"
     },
     "compose": {
       "note": "Your note",
       "notice": "Your notice",
       "decision": "Your decision",
+      "appeal": "The appeal, as made",
       "reply": "Your reply",
       "statement": "Add to what you wrote"
     },
@@ -295,6 +297,7 @@
       "statement": "Statement",
       "reply": "Reply",
       "decision": "Decision",
+      "appeal": "Appeal",
       "notice": "Notice",
       "stage": "Stage",
       "note": "Note",
@@ -307,6 +310,8 @@
     "appeal": "File the appeal",
     "appealWords": "Why you are appealing",
     "appealHint": "You may appeal once.",
+    "respondentAppealWords": "Why you are appealing the decision",
+    "respondentAppealHint": "You may appeal once. The committee moves the matter to appeal.",
     "appealLate": "If the time for appeal has passed, say why",
     "clockDue": "This stage is due {date}",
     "clockLate": "This stage was due {date} and is {days, plural, one {# day} other {# days}} late",
@@ -429,6 +434,9 @@
     "confidential_presidingOnly": "Only the presiding member can do this.",
     "confidential_fileSize": "The file is empty or larger than 5 MB.",
     "confidential_fileType": "Only PDF, picture or text files can be attached.",
+    "confidential_alreadyAppealed": "An appeal has already been made.",
+    "confidential_appealNotFiled": "No appeal has been recorded for this matter yet.",
+    "confidential_noDecisionServed": "You can appeal once a decision has been served on you.",
     "confidential_audienceNeeded": "Choose who reads it.",
     "confidential_committeeWrites": "The committee writes notes, notices and decisions.",
     "committee_notYourself": "You cannot propose a change about yourself.",

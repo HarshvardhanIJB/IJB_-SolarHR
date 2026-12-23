@@ -63,7 +63,8 @@ describe('stage clocks', () => {
     expect(nextStages('posh', 'received')).toEqual(['acknowledged']);
     expect(nextStages('grievance', 'under_review')).toEqual(['hearing', 'decided']);
     expect(nextStages('grievance', 'withdrawn')).toEqual([]);
-    expect(nextStages('posh', 'closed')).toEqual([]);
+    expect(nextStages('posh', 'closed')).toEqual(['appeal']);
+    expect(nextStages('posh', 'appeal')).toEqual(['closed']);
   });
 });
 

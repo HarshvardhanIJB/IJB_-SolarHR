@@ -39,6 +39,7 @@ import {
   declareConflict,
   escalateLateMatters,
   fileAppeal,
+  fileRespondentAppeal,
   getMatter,
   listCommittees,
   listMatters,
@@ -116,6 +117,16 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       return `${e.message} ${e.cause?.message ?? ''}`;
     }
   };
+
+  const rawAppealBy = (s: ScopedSession, author: string) =>
+    s.tx.insert(caseEntries).values({
+      orgId: t.orgId,
+      caseId: posh,
+      kind: 'appeal',
+      audience: 'respondent',
+      authorUserId: author,
+      body: 'An appeal.',
+    });
 
   /** A raw session of the application's own role with this user set: what a scoped transaction is, nothing more. */
   const asUser = <R>(userId: string, work: (q: (text: string) => Promise<number>) => Promise<R>) =>
@@ -532,6 +543,71 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       ).toMatch(rls);
       // The state of a matter is never read by the person complained about.
       expect(await as(bala, (s) => s.tx.select().from(caseState))).toEqual([]);
+    });
+
+    it('lets the person complained about appeal once a decision is served on them, and only once', async () => {
+      const rls = /row-level security/i;
+      const rawAppeal = (s: ScopedSession) =>
+        s.tx.insert(caseEntries).values({
+          orgId: t.orgId,
+          caseId: posh,
+          kind: 'appeal',
+          audience: 'respondent',
+          authorUserId: uid(bala),
+          body: 'An appeal.',
+        });
+      // Not before a decision has been served on them.
+      expect(await refusedByDatabase(as(bala, rawAppeal))).toMatch(rls);
+      expect(
+        await code(
+          as(bala, (s) => fileRespondentAppeal(s, { matterId: posh, words: 'I appeal.' })),
+        ),
+      ).toBe('errors.confidential.noDecisionServed');
+      // A decision for the person who raised it only is not served on them.
+      await as(chair, (s) =>
+        addEntry(s, {
+          matterId: posh,
+          kind: 'decision',
+          body: 'Decision A.',
+          audience: 'complainant',
+        }),
+      );
+      expect(await refusedByDatabase(as(bala, rawAppeal))).toMatch(rls);
+      // Served on them: they may, once.
+      await as(chair, (s) =>
+        addEntry(s, {
+          matterId: posh,
+          kind: 'decision',
+          body: 'Decision B.',
+          audience: 'respondent',
+        }),
+      );
+      expect((await as(bala, (s) => getMatter(s, posh))).can.respondentAppeal).toBe(true);
+      await as(bala, (s) =>
+        fileRespondentAppeal(s, { matterId: posh, words: 'I appeal the decision.' }),
+      );
+      expect((await as(bala, (s) => getMatter(s, posh))).can.respondentAppeal).toBe(false);
+      expect(
+        await code(as(bala, (s) => fileRespondentAppeal(s, { matterId: posh, words: 'Again.' }))),
+      ).toBe('errors.confidential.alreadyAppealed');
+      expect(await refusedByDatabase(as(bala, rawAppeal))).toMatch(rls);
+      // The committee reads it and may record one for either party; nobody else can write one.
+      expect((await as(chair, (s) => getMatter(s, posh))).entries.map((e) => e.kind)).toContain(
+        'appeal',
+      );
+      await as(chair, (s) =>
+        addEntry(s, {
+          matterId: posh,
+          kind: 'appeal',
+          body: 'Recorded for the complainant.',
+          audience: 'complainant',
+        }),
+      );
+      expect(await refusedByDatabase(as(hr, (s) => rawAppealBy(s, uid(hr))))).toMatch(rls);
+      // The stage does not move until the committee moves it, and only for a matter that is closed.
+      expect(await code(as(chair, (s) => advanceStage(s, { matterId: posh, to: 'appeal' })))).toBe(
+        'errors.confidential.stageNotAllowed',
+      );
     });
 
     it('keeps attachments inside the matter: readable only through it, by those who may read it', async () => {

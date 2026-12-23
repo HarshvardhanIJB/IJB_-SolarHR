@@ -37,6 +37,7 @@ function useMatterActions(id: string) {
     conciliation: m.conciliation.useMutation({ onSuccess: done }),
     withdraw: m.withdraw.useMutation({ onSuccess: done }),
     appeal: m.appeal.useMutation({ onSuccess: done }),
+    respondentAppeal: m.respondentAppeal.useMutation({ onSuccess: done }),
     conflict: m.conflict.useMutation({ onSuccess: done }),
     open: m.openToMember.useMutation({ onSuccess: done }),
     attach: m.attach.useMutation({ onSuccess: done }),
@@ -47,7 +48,7 @@ type Actions = ReturnType<typeof useMatterActions>;
 function Composer({ detail, actions }: { detail: MatterDetail; actions: Actions }) {
   const t = useTranslations('helpdesk.matter');
   const [body, setBody] = useState('');
-  const [kind, setKind] = useState<'note' | 'notice' | 'decision'>('note');
+  const [kind, setKind] = useState<'note' | 'notice' | 'decision' | 'appeal'>('note');
   const [audience, setAudience] = useState<Audience>('complainant');
   const committee = detail.can.act;
   if (!committee && !detail.can.write && !detail.can.reply) return null;
@@ -91,7 +92,7 @@ function Composer({ detail, actions }: { detail: MatterDetail; actions: Actions 
               aria-label={t('kind')}
               value={kind}
               onValueChange={(v) => setKind(v as typeof kind)}
-              options={(['note', 'notice', 'decision'] as const).map((k) => ({
+              options={(['note', 'notice', 'decision', 'appeal'] as const).map((k) => ({
                 value: k,
                 label: t(`kinds.${k}` as never),
               }))}
@@ -170,8 +171,40 @@ function PartyActions({ detail, actions }: { detail: MatterDetail; actions: Acti
   const t = useTranslations('helpdesk.matter');
   const [appeal, setAppeal] = useState('');
   const [late, setLate] = useState('');
+  const [mine, setMine] = useState('');
   return (
     <div className="flex flex-col gap-4" data-testid="matter-party-actions">
+      {detail.can.respondentAppeal && (
+        <form
+          className="flex flex-col gap-3"
+          data-testid="matter-respondent-appeal"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (mine.trim().length >= 3)
+              actions.respondentAppeal.mutate({
+                matterId: detail.id,
+                words: mine.trim(),
+                lateReason: late.trim() || null,
+              });
+          }}
+        >
+          <Field label={t('respondentAppealWords')} hint={t('respondentAppealHint')}>
+            <Textarea rows={4} value={mine} onChange={(e) => setMine(e.target.value)} />
+          </Field>
+          <Field label={t('appealLate')}>
+            <Textarea rows={2} value={late} onChange={(e) => setLate(e.target.value)} />
+          </Field>
+          <div>
+            <Button
+              type="submit"
+              disabled={mine.trim().length < 3}
+              loading={actions.respondentAppeal.isPending}
+            >
+              {t('appeal')}
+            </Button>
+          </div>
+        </form>
+      )}
       <div className="flex flex-wrap gap-2">
         {detail.can.conciliation && (
           <Button

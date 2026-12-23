@@ -57,6 +57,7 @@ export const ENTRY_KINDS = [
   'note',
   'conflict',
   'access',
+  'appeal',
 ] as const;
 export const ENTRY_AUDIENCES = ['committee', 'complainant', 'respondent', 'parties'] as const;
 

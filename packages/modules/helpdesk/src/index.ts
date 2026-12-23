@@ -27,6 +27,7 @@ export {
   declareConflict,
   escalateLateMatters,
   fileAppeal,
+  fileRespondentAppeal,
   getMatter,
   listMatters,
   openToMember,

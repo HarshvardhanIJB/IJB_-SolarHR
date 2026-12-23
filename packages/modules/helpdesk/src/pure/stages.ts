@@ -45,7 +45,8 @@ const POSH_NEXT: Record<string, readonly MatterStage[]> = {
   report: ['action'],
   action: ['closed'],
   appeal: ['closed'],
-  closed: [],
+  // The committee moves a closed matter to appeal once an appeal has been recorded (by either party).
+  closed: ['appeal'],
 };
 
 const GRIEVANCE_NEXT: Record<string, readonly MatterStage[]> = {
@@ -55,7 +56,7 @@ const GRIEVANCE_NEXT: Record<string, readonly MatterStage[]> = {
   hearing: ['decided'],
   decided: ['closed'],
   appeal: ['closed'],
-  closed: [],
+  closed: ['appeal'],
   withdrawn: [],
 };
 

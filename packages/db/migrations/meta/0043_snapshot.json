@@ -1,5 +1,5 @@
 {
-  "id": "123f4975-f641-4c76-ac41-56b6d86584f6",
+  "id": "cf82a17a-7856-46fe-a6a3-c431e60350a5",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -56045,7 +56045,7 @@
       "checkConstraints": {
         "case_entries_kind_ck": {
           "name": "case_entries_kind_ck",
-          "value": "\"case_entries\".\"kind\" in ('statement', 'reply', 'decision', 'notice', 'stage', 'note', 'conflict', 'access')"
+          "value": "\"case_entries\".\"kind\" in ('statement', 'reply', 'decision', 'notice', 'stage', 'note', 'conflict', 'access', 'appeal')"
         },
         "case_entries_audience_ck": {
           "name": "case_entries_audience_ck",

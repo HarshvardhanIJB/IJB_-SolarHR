@@ -47,7 +47,7 @@ CREATE TABLE "case_entries" (
 	"body" text NOT NULL,
 	"data" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "case_entries_kind_ck" CHECK ("case_entries"."kind" in ('statement', 'reply', 'decision', 'notice', 'stage', 'note', 'conflict', 'access')),
+	CONSTRAINT "case_entries_kind_ck" CHECK ("case_entries"."kind" in ('statement', 'reply', 'decision', 'notice', 'stage', 'note', 'conflict', 'access', 'appeal')),
 	CONSTRAINT "case_entries_audience_ck" CHECK ("case_entries"."audience" in ('committee', 'complainant', 'respondent', 'parties'))
 );
 --> statement-breakpoint
@@ -380,15 +380,34 @@ LANGUAGE sql STABLE AS $$
     OR (p_audience IN ('respondent', 'parties') AND public.conf_is_served(p_case))
 $$;
 --> statement-breakpoint
+-- A decision has been served on the person complained about (the entry addressed to them exists), and they have or have not
+-- already appealed: both asked of the whole table, which the respondent cannot read.
+CREATE FUNCTION conf_decision_served(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.case_entries e
+    WHERE e.case_id = p_case AND e.org_id = public.conf_org() AND e.kind = 'decision' AND e.audience IN ('respondent', 'parties')
+  )
+$$;
+--> statement-breakpoint
+CREATE FUNCTION conf_has_appealed(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.case_entries e
+    WHERE e.case_id = p_case AND e.org_id = public.conf_org() AND e.kind = 'appeal' AND e.author_user_id = public.conf_uid()
+  )
+$$;
+--> statement-breakpoint
 -- What each kind of party may write: the committee its notes, notices, decisions and stage changes; the person who raised
 -- it their statements, a note and a stage (withdrawal, appeal) addressed to themselves and the committee; the served
--- respondent a reply addressed to them and the committee. Never in another's name, never before service.
+-- respondent a reply, and one appeal once a decision has been served on them, addressed to them and the committee. Never in another's name, never before service.
 CREATE FUNCTION conf_entry_write_ok(p_case uuid, p_audience text, p_author uuid, p_kind text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT p_author = public.conf_uid() AND (
-    (public.conf_is_reader(p_case) AND p_kind IN ('note', 'notice', 'decision', 'stage', 'conflict', 'access'))
+    (public.conf_is_reader(p_case) AND p_kind IN ('note', 'notice', 'decision', 'stage', 'conflict', 'access', 'appeal'))
     OR (public.conf_is_complainant(p_case) AND p_audience = 'complainant' AND p_kind IN ('statement', 'note', 'stage'))
-    OR (public.conf_is_served(p_case) AND p_audience = 'respondent' AND p_kind = 'reply')
+    OR (public.conf_is_served(p_case) AND p_audience = 'respondent' AND (p_kind = 'reply'
+        OR (p_kind = 'appeal' AND public.conf_decision_served(p_case) AND NOT public.conf_has_appealed(p_case))))
   )
 $$;
 --> statement-breakpoint

@@ -13,6 +13,7 @@ import {
   committeeYear,
   declareConflict,
   fileAppeal,
+  fileRespondentAppeal,
   getCase,
   getFaq,
   getMatter,
@@ -229,7 +230,7 @@ const matters = router({
     .input(
       z.object({
         matterId: id,
-        kind: z.enum(['statement', 'reply', 'note', 'notice', 'decision']),
+        kind: z.enum(['statement', 'reply', 'note', 'notice', 'decision', 'appeal']),
         body: text(8000),
         audience: audience.optional(),
       }),
@@ -258,6 +259,9 @@ const matters = router({
   appeal: confRead
     .input(z.object({ matterId: id, words: text(8000), lateReason: text(2000).nullish() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => fileAppeal(s, input))),
+  respondentAppeal: confRead
+    .input(z.object({ matterId: id, words: text(8000), lateReason: text(2000).nullish() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => fileRespondentAppeal(s, input))),
   conflict: confRead
     .input(z.object({ matterId: id, reason: text(2000) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => declareConflict(s, input))),

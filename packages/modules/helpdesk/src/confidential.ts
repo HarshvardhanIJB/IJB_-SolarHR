@@ -138,6 +138,8 @@ export interface MatterDetail extends MatterSummary {
     withdraw: boolean;
     declareConflict: boolean;
     openToMember: boolean;
+    /** The person complained about may appeal: a decision has been served on them and they have not yet. */
+    respondentAppeal: boolean;
   };
 }
 
@@ -546,6 +548,10 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
         relation.reader &&
         preview.actingPresiding?.userId === me &&
         members.length > readers.length,
+      respondentAppeal:
+        relation.served &&
+        entryRows.some((e) => e.kind === 'decision') &&
+        !entryRows.some((e) => e.kind === 'appeal' && e.authorUserId === me),
     },
   };
 }
@@ -554,7 +560,7 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
 
 export interface EntryInput {
   matterId: string;
-  kind: 'statement' | 'reply' | 'note' | 'notice' | 'decision';
+  kind: 'statement' | 'reply' | 'note' | 'notice' | 'decision' | 'appeal';
   body: string;
   /** The committee chooses who reads what it writes; everyone else writes to the committee. */
   audience?: EntryAudience | undefined;
@@ -566,7 +572,10 @@ function audienceFor(relation: Relation, input: EntryInput): EntryAudience {
       throw new ValidationError('errors.confidential.committeeWrites');
     }
     const audience = input.audience ?? (input.kind === 'note' ? 'committee' : 'complainant');
-    if ((input.kind === 'notice' || input.kind === 'decision') && audience === 'committee') {
+    if (
+      (input.kind === 'notice' || input.kind === 'decision' || input.kind === 'appeal') &&
+      audience === 'committee'
+    ) {
       throw new ValidationError('errors.confidential.audienceNeeded');
     }
     return audience;
@@ -694,6 +703,15 @@ export async function advanceStage(s: ScopedSession, input: AdvanceInput): Promi
     // Conciliation happens only because the person who complained asked for it.
     if (!asked) throw new ConflictError('errors.confidential.conciliationNotRequested');
   }
+  if (input.to === 'appeal') {
+    // The committee moves a matter to appeal once an appeal has been recorded, and only once.
+    if (st.appealUsed) throw new ConflictError('errors.confidential.alreadyAppealed');
+    const [filed] = await s.tx
+      .select({ id: caseEntries.id })
+      .from(caseEntries)
+      .where(and(eq(caseEntries.caseId, row.id), eq(caseEntries.kind, 'appeal')));
+    if (!filed) throw new ConflictError('errors.confidential.appealNotFiled');
+  }
   await moveTo(s, row.id, st, input.to, input.note);
   await audit(s, row.id, 'confidential.stage', { from: st.stage, to: input.to });
   await ping(s, [await complainantOf(s, row.id)]);
@@ -807,6 +825,53 @@ export async function fileAppeal(
   }
   await moveTo(s, row.id, st, 'appeal');
   await audit(s, row.id, 'confidential.appeal');
+  await ping(s, await readerIds(s, row.id));
+}
+
+/**
+ * The person complained about appeals once a decision has been served on them: one entry of kind
+ * appeal (the database allows it only after a served decision and only once). The days run from the
+ * day the decision was served; a late one is accepted with a reason. The committee moves the stage.
+ */
+export async function fileRespondentAppeal(
+  s: ScopedSession,
+  input: { matterId: string; words: string; lateReason?: string | null | undefined },
+): Promise<void> {
+  const me = actingUser(s);
+  const row = await loadMatter(s, input.matterId);
+  const relation = await relationTo(s, row);
+  if (!relation.served) throw new NotFoundError('errors.confidential.notFound');
+  const entries = await s.tx
+    .select({
+      kind: caseEntries.kind,
+      authorUserId: caseEntries.authorUserId,
+      createdAt: caseEntries.createdAt,
+    })
+    .from(caseEntries)
+    .where(and(eq(caseEntries.orgId, s.actor.orgId), eq(caseEntries.caseId, row.id)));
+  const decisions = entries.filter((e) => e.kind === 'decision');
+  if (decisions.length === 0) throw new ConflictError('errors.confidential.noDecisionServed');
+  if (entries.some((e) => e.kind === 'appeal' && e.authorUserId === me)) {
+    throw new ConflictError('errors.confidential.alreadyAppealed');
+  }
+  const today = await orgToday(s);
+  const limits = await readStageLimits(s, today);
+  const days = row.kind === 'posh' ? limits.posh.appealDays : limits.grievance.appealDays;
+  const servedOn = await orgToday(
+    s,
+    new Date(Math.max(...decisions.map((d) => d.createdAt.getTime()))),
+  );
+  const late = appealOpen({ closedOn: servedOn, today, appealDays: days, appealUsed: false })
+    ? null
+    : text(input.lateReason ?? '', 'errors.confidential.lateReasonNeeded');
+  await writeEntry(s, {
+    caseId: row.id,
+    kind: 'appeal',
+    audience: 'respondent',
+    body: text(input.words),
+    data: late ? { lateReason: late } : {},
+  });
+  await audit(s, row.id, 'confidential.appeal_respondent');
   await ping(s, await readerIds(s, row.id));
 }
 
