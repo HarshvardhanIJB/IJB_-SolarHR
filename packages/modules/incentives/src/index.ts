@@ -24,3 +24,36 @@ export {
   type RawInput,
   type Share,
 } from './inputs';
+export { registerIncentivesModule } from './register';
+export { seedIncentives, seedIncentivesDemo, INCENTIVE_COMPONENT, demoIncentiveId } from './seed';
+export { DEMO_SCHEMES, DEMO_EFFECTIVE_FROM } from './demo-schemes';
+export {
+  computeCycleNow,
+  createCycle,
+  getCycle,
+  getCycleLine,
+  listCycles,
+  nextPeriod,
+  type CycleListRow,
+  type CyclePersonRow,
+} from './cycles';
+export { approveCycle, sendBackCycle, sendForVerification, verifyCycle } from './stages';
+export {
+  incentiveClawbacksDue,
+  incentivesDue,
+  type IncentiveClawbacks,
+  type IncentiveDue,
+} from './due';
+export {
+  getMyStatement,
+  myStatements,
+  runStatements,
+  statementLink,
+  teamIncentives,
+  type MyStatementRow,
+  type StatementDeps,
+  type StatementInput,
+  type TeamRow,
+} from './statements';
+export { parseIncentiveLine } from './payroll';
+export { inputImportSpec } from './excel';

@@ -1,8 +1,8 @@
 /*
  * Plain constants safe to import from browser code (no database, no server modules).
  */
-export const SCHEME_ENTITY_VERIFY = 'incentives.cycle_verification';
-export const SCHEME_ENTITY_APPROVE = 'incentives.cycle_approval';
+export const VERIFY_ENTITY = 'incentives.cycle_verification';
+export const APPROVE_ENTITY = 'incentives.cycle_approval';
 
 export const AUDIT = {
   scheme: 'incentives.scheme',
@@ -15,7 +15,7 @@ export const AUDIT = {
 /** The payroll input source this module registers, and the recovery type of a clawback. */
 export const PAYROLL_SOURCE_KEY = 'incentives';
 export const PAYROLL_SOURCE_LABEL = 'Incentives';
-export const RECOVERY_TYPE = 'incentive';
+export const RECOVERY_TYPE = 'other';
 
 export const STATEMENT_TEMPLATE = 'incentive_statement';
 export const STATEMENT_DOCUMENT_TYPE = 'incentive_statement';

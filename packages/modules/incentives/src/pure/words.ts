@@ -98,3 +98,16 @@ export function describeTerms(t: SchemeTerms): Step[] {
 }
 
 export { formatMilli };
+
+/** Why an actor may not take a stage: the translation key of the reason, or null when they may. */
+export function refuseStage(
+  action: 'verify' | 'approve',
+  actor: string,
+  who: { preparedBy: string | null; verifiedBy: string | null },
+): string | null {
+  if (action === 'verify')
+    return actor === who.preparedBy ? 'errors.incentives.stage.verifierIsPreparer' : null;
+  return actor === who.preparedBy || actor === who.verifiedBy
+    ? 'errors.incentives.stage.approverActedBefore'
+    : null;
+}
