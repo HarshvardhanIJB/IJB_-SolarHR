@@ -2,6 +2,7 @@ import '@solarhr/module-org';
 import '@solarhr/module-people';
 import '@solarhr/module-rules';
 import './excel';
+import { registerIncentiveApproverCheck } from './approver-check';
 import { registerIncentivePayrollSource } from './payroll';
 import { registerCycleApprovals } from './stages';
 
@@ -12,5 +13,6 @@ export function registerIncentivesModule(): void {
   if (done) return;
   done = true;
   registerCycleApprovals();
+  registerIncentiveApproverCheck();
   registerIncentivePayrollSource();
 }

@@ -101,6 +101,7 @@ export const CYCLE_TONE: Record<string, Tone> = {
   approved: 'positive',
   paid: 'positive',
   cancelled: 'neutral',
+  closed: 'neutral',
 };
 
 /** What the signed-in user may do here. The server applies permission and scope again on every call. */

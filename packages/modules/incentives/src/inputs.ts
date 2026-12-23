@@ -54,6 +54,8 @@ export interface PreparedInput {
   shares: { personId: string; bps?: number; role?: string }[];
   evidence: string;
   dedupeKey: string;
+  isEvent: boolean;
+  subjectKey: string;
 }
 
 const fail = (code: string): never => {
@@ -67,6 +69,19 @@ async function ownPersonId(s: ScopedSession): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Whether the signed-in user sits in the department on the date: a figure about it pays them. */
+async function inOwnDepartment(
+  s: ScopedSession,
+  departmentId: string,
+  date: string,
+): Promise<boolean> {
+  if (!s.actor.userId) return false;
+  const result = await s.tx.execute<{ yes: boolean }>(
+    sql`select incentive_user_in_department(${s.actor.userId}::uuid, ${departmentId}::uuid, ${date}::date) as yes`,
+  );
+  return result.rows[0]?.yes === true;
 }
 
 /** Checks one input and works out what would be stored; writes nothing. Throws `errors.incentives.*`. */
@@ -137,6 +152,8 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
     if (own !== null && beneficiaries.includes(own))
       throw new ValidationError('errors.incentives.ownInput');
   }
+  if (departmentId !== null && (await inOwnDepartment(s, departmentId, occurredOn)))
+    throw new ValidationError('errors.incentives.ownTeam');
   if (departmentId !== null) {
     const [d] = await s.tx
       .select({ id: departments.id })
@@ -145,9 +162,12 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
     if (!d) throw new NotFoundError();
   }
   const subject = personId ?? departmentId ?? '';
-  const dedupeKey = [raw.measure, subject, ref.toLowerCase(), raw.periodFrom, raw.periodTo].join(
-    '|',
-  );
+  const isEvent = kind === 'deal' || kind === 'milestone' || kind === 'referral';
+  // A deal, milestone or referral is paid once, whatever period it is entered for or by whom: its key
+  // is the measure and the reference alone. A plain measure is one figure of a subject for a period.
+  const dedupeKey = isEvent
+    ? [raw.measure, ref.toLowerCase()].join('|')
+    : [raw.measure, subject, ref.toLowerCase(), raw.periodFrom, raw.periodTo].join('|');
   return {
     scheme,
     kind,
@@ -162,6 +182,8 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
     shares,
     evidence,
     dedupeKey,
+    isEvent,
+    subjectKey: subject,
   };
 }
 
@@ -199,6 +221,26 @@ async function store(
       ),
     );
   if (dupe) throw new ConflictError('errors.incentives.duplicateInput');
+  if (!prepared.isEvent) {
+    // One figure of a subject and reference at a time: periods never overlap (the database says so too).
+    const [overlap] = await s.tx
+      .select({ id: incentiveInputs.id })
+      .from(incentiveInputs)
+      .where(
+        and(
+          eq(incentiveInputs.orgId, s.actor.orgId),
+          eq(incentiveInputs.schemeId, prepared.scheme.id),
+          eq(incentiveInputs.measureKey, prepared.measureKey),
+          eq(incentiveInputs.subjectKey, prepared.subjectKey),
+          eq(incentiveInputs.isEvent, false),
+          sql`lower(${incentiveInputs.ref}) = ${prepared.ref.toLowerCase()}`,
+          sql`${incentiveInputs.voidedAt} is null`,
+          lte(incentiveInputs.periodFrom, prepared.periodTo),
+          gte(incentiveInputs.periodTo, prepared.periodFrom),
+        ),
+      );
+    if (overlap) throw new ConflictError('errors.incentives.duplicateInput');
+  }
   if (await lockedCycle(s, prepared.scheme.id, prepared.occurredOn))
     throw new ConflictError('errors.incentives.cycleLocked');
   const today = await orgToday(s.tx, s.actor.orgId);
@@ -219,6 +261,8 @@ async function store(
       evidence: prepared.evidence,
       source,
       dedupeKey: prepared.dedupeKey,
+      isEvent: prepared.isEvent,
+      subjectKey: prepared.subjectKey,
       enteredBy: s.actor.userId!,
       enteredOn: today,
       createdBy: s.actor.userId,
@@ -276,6 +320,8 @@ export async function voidInput(
     if (own !== null && beneficiaries.includes(own))
       throw new ValidationError('errors.incentives.ownInput');
   }
+  if (row.departmentId !== null && (await inOwnDepartment(s, row.departmentId, row.occurredOn)))
+    throw new ValidationError('errors.incentives.ownTeam');
   const used = await s.tx
     .select({ status: incentiveCycles.status })
     .from(incentiveCycleInputs)

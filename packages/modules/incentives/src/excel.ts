@@ -142,6 +142,30 @@ async function resolveRows(
       const key = `${scheme.id}|${ref.toLowerCase()}`;
       const had = grouped.get(key);
       if (had) {
+        // Every row of one reference says the same about the deal: a different value, period, date or
+        // evidence is a mistake to put right, not something to ignore.
+        const rawValue = text(row.values.value);
+        const differs = (
+          [
+            ['measure', base.measure !== had.raw.measure],
+            ['periodFrom', base.periodFrom !== had.raw.periodFrom],
+            ['periodTo', base.periodTo !== had.raw.periodTo],
+            [
+              'occurredOn',
+              (base.occurredOn ?? base.periodTo) !== (had.raw.occurredOn ?? had.raw.periodTo),
+            ],
+            ['value', rawValue !== '' && rawValue !== had.raw.value],
+            ['evidence', base.evidence !== had.raw.evidence],
+          ] as const
+        ).find(([, different]) => different);
+        if (differs) {
+          error(
+            row.rowNumber,
+            differs[0],
+            `This row says something different from the first row of ${ref} (rows ${had.rows[0]}): every row of one reference has the same period, date, value and evidence.`,
+          );
+          continue;
+        }
         had.raw.shares.push(share);
         had.rows.push(row.rowNumber);
       } else {

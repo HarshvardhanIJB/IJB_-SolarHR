@@ -60,6 +60,11 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
   const cycle = trpc.incentives.cycles.get.useQuery({ cycleId }, { retry: false });
   const [open, setOpen] = useState<PersonRow | null>(null);
   const [back, setBack] = useState(false);
+  // A reason asked for before one of the audited steps: closing, cancelling, taking a line off payroll.
+  const [reasonFor, setReasonFor] = useState<{
+    kind: 'close' | 'cancel' | 'release';
+    lineId?: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const done = (title: string) => ({
     onSuccess: () => {
@@ -74,6 +79,7 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
   const send = trpc.incentives.cycles.send.useMutation(done(t('sent')));
   const verify = trpc.incentives.cycles.verify.useMutation(done(t('verified')));
   const approve = trpc.incentives.cycles.approve.useMutation(done(t('approved')));
+  const approveRelease = trpc.incentives.cycles.approveRelease.useMutation(done(t('released')));
 
   if (cycle.isLoadingError)
     return (
@@ -137,6 +143,25 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
     access.prepare && !waiting && (c.status === 'draft' || c.status === 'computed');
   const actions = (
     <>
+      {access.approve && c.zero && (
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={() => setReasonFor({ kind: 'close' })}
+          data-testid="close-cycle"
+        >
+          {t('closeZero')}
+        </Button>
+      )}
+      {access.prepare && (c.status === 'draft' || c.status === 'computed') && !waiting && (
+        <Button
+          disabled={busy}
+          onClick={() => setReasonFor({ kind: 'cancel' })}
+          data-testid="cancel-cycle"
+        >
+          {t('cancel')}
+        </Button>
+      )}
       {canCompute && (
         <Button
           leading={<Calculator />}
@@ -274,6 +299,51 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
                   : t('waitingApprovalText')}
               </Banner>
             )}
+            {c.zero && (
+              <Banner tone="info" title={t('closeZeroTitle')}>
+                {t('closeZeroText')}
+              </Banner>
+            )}
+            {c.periodChanged && (
+              <Banner tone="warning" title={t('periodChangedTitle')}>
+                {t('periodChangedText')}
+              </Banner>
+            )}
+            {c.stuck.length > 0 && (
+              <Banner tone="warning" title={t('stuckTitle')}>
+                {t('stuckText')}
+              </Banner>
+            )}
+            {c.stuck.map((l) => (
+              <div
+                key={l.lineId}
+                className="flex flex-wrap items-center justify-between gap-2"
+                data-testid="stuck-line"
+              >
+                <span className="text-callout">
+                  {l.name} · {money(l.amountPaise)}
+                  {l.requested && l.reason ? ` · ${t('releaseAsked', { reason: l.reason })}` : ''}
+                </span>
+                {!l.requested && access.prepare && (
+                  <Button
+                    onClick={() => setReasonFor({ kind: 'release', lineId: l.lineId })}
+                    data-testid="ask-release"
+                  >
+                    {t('askRelease')}
+                  </Button>
+                )}
+                {l.requested && !l.requestedByMe && access.approve && (
+                  <Button
+                    variant="primary"
+                    loading={approveRelease.isPending}
+                    onClick={() => approveRelease.mutate({ lineId: l.lineId })}
+                    data-testid="approve-release"
+                  >
+                    {t('approveRelease')}
+                  </Button>
+                )}
+              </div>
+            ))}
             {c.status === 'approved' && (
               <Banner tone="info" title={t('approvedTitle')}>
                 {c.route === 'off_cycle' ? t('approvedOffCycle') : t('approvedRegular')}
@@ -331,6 +401,15 @@ export function CycleRecord({ cycleId }: { cycleId: string }) {
         </TabPanel>
       </RecordPage>
       <WorkingSheet cycleId={cycleId} row={open} onClose={() => setOpen(null)} />
+      <ReasonSheet
+        step={reasonFor}
+        cycleId={cycleId}
+        onClose={() => setReasonFor(null)}
+        onDone={() => {
+          void utils.incentives.invalidate();
+          void utils.approvals.invalidate();
+        }}
+      />
       <SendBackSheet
         open={back}
         cycleId={cycleId}
@@ -461,6 +540,83 @@ function SendBackSheet({
               onChange={(e) => setComment(e.target.value)}
               aria-label={t('reason')}
               data-testid="send-back-reason"
+            />
+          </Field>
+          {error && <Banner tone="negative" title={error} />}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Asks why, then does one of the audited steps: close a cycle with nothing to pay, cancel one, take a line off payroll. */
+function ReasonSheet({
+  step,
+  cycleId,
+  onClose,
+  onDone,
+}: {
+  step: { kind: 'close' | 'cancel' | 'release'; lineId?: string } | null;
+  cycleId: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('incentives.reason');
+  const tc = useTranslations('incentives.common');
+  const cycleText = useTranslations('incentives.cycle');
+  const errorText = useIncentiveError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const finish = (title: string) => ({
+    onSuccess: () => {
+      toast({ title, tone: 'positive' as const });
+      setReason('');
+      setError(null);
+      onDone();
+      onClose();
+    },
+    onError: (e: unknown) => setError(errorText(e)),
+  });
+  const close = trpc.incentives.cycles.close.useMutation(finish(cycleText('closed')));
+  const cancel = trpc.incentives.cycles.cancel.useMutation(finish(cycleText('cancelled')));
+  const release = trpc.incentives.cycles.requestRelease.useMutation(
+    finish(cycleText('releaseAsk')),
+  );
+  const pending = close.isPending || cancel.isPending || release.isPending;
+  const submit = () => {
+    setError(null);
+    if (step?.kind === 'close') close.mutate({ cycleId, reason });
+    else if (step?.kind === 'cancel') cancel.mutate({ cycleId, reason });
+    else if (step?.kind === 'release' && step.lineId)
+      release.mutate({ lineId: step.lineId, reason });
+  };
+  return (
+    <Sheet open={step !== null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        title={t('title')}
+        description={t('body')}
+        footer={
+          <>
+            <Button onClick={onClose}>{tc('cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={pending}
+              onClick={submit}
+              data-testid="reason-submit"
+            >
+              {t('submit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <Field label={t('label')} required>
+            <Textarea
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              aria-label={t('label')}
+              data-testid="reason-text"
             />
           </Field>
           {error && <Banner tone="negative" title={error} />}

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import {
   KINDS,
   approveCycle,
+  approveRelease,
+  cancelCycle,
+  closeZeroCycle,
   computeCycleNow,
   createCycle,
   createScheme,
@@ -17,6 +20,7 @@ import {
   listSchemes,
   myStatements,
   proposeVersion,
+  requestRelease,
   schemeSpecSchema,
   sendBackCycle,
   sendForVerification,
@@ -141,6 +145,18 @@ export const incentivesRouter = router({
     approve: permissionProcedure(p['incentives.cycle.approve'])
       .input(z.object({ cycleId: id, comment: comment.optional() }))
       .mutation(({ ctx, input }) => ctx.scope((s) => approveCycle(s, input))),
+    close: permissionProcedure(p['incentives.cycle.approve'])
+      .input(z.object({ cycleId: id, reason: comment }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => closeZeroCycle(s, input))),
+    cancel: permissionProcedure(p['incentives.cycle.prepare'])
+      .input(z.object({ cycleId: id, reason: comment }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => cancelCycle(s, input))),
+    requestRelease: permissionProcedure(p['incentives.cycle.prepare'])
+      .input(z.object({ lineId: id, reason: comment }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => requestRelease(s, input))),
+    approveRelease: permissionProcedure(p['incentives.cycle.approve'])
+      .input(z.object({ lineId: id }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => approveRelease(s, input))),
     sendBack: permissionProcedure(p['incentives.cycle.read'])
       .input(z.object({ cycleId: id, comment }))
       .mutation(({ ctx, input }) => ctx.scope((s) => sendBackCycle(s, input))),

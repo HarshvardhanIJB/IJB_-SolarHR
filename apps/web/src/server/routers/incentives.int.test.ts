@@ -80,6 +80,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'incentives.cycles.send': (c) => c.incentives.cycles.send({ cycleId: ID }),
   'incentives.cycles.verify': (c) => c.incentives.cycles.verify({ cycleId: ID }),
   'incentives.cycles.approve': (c) => c.incentives.cycles.approve({ cycleId: ID }),
+  'incentives.cycles.close': (c) =>
+    c.incentives.cycles.close({ cycleId: ID, reason: 'Router test' }),
+  'incentives.cycles.cancel': (c) =>
+    c.incentives.cycles.cancel({ cycleId: ID, reason: 'Router test' }),
+  'incentives.cycles.requestRelease': (c) =>
+    c.incentives.cycles.requestRelease({ lineId: ID, reason: 'Router test' }),
+  'incentives.cycles.approveRelease': (c) => c.incentives.cycles.approveRelease({ lineId: ID }),
   'incentives.cycles.sendBack': (c) =>
     c.incentives.cycles.sendBack({ cycleId: ID, comment: 'Router test' }),
   'incentives.mine.list': (c) => c.incentives.mine.list(),
@@ -103,14 +110,25 @@ const inputs = [
   'incentives.inputs.enter',
   'incentives.inputs.void',
 ];
-const prepare = ['incentives.cycles.create', 'incentives.cycles.compute', 'incentives.cycles.send'];
+const prepare = [
+  'incentives.cycles.create',
+  'incentives.cycles.compute',
+  'incentives.cycles.send',
+  'incentives.cycles.cancel',
+  'incentives.cycles.requestRelease',
+];
+const approve = [
+  'incentives.cycles.approve',
+  'incentives.cycles.close',
+  'incentives.cycles.approveRelease',
+];
 
 /** Who may call what: the others are FORBIDDEN. An id that is not a record is "not found", never "forbidden". */
 const MAY: Record<string, string[]> = {
   employee: [],
   interviewer: [],
   manager: ['incentives.team.list'],
-  director: [...readSchemes, ...readCycles, 'incentives.cycles.approve', 'incentives.team.list'],
+  director: [...readSchemes, ...readCycles, ...approve, 'incentives.team.list'],
   hrexec: [...readSchemes, ...readCycles, ...inputs, ...prepare],
   hradmin: [
     ...readSchemes,
@@ -119,7 +137,7 @@ const MAY: Record<string, string[]> = {
     ...readCycles,
     ...inputs,
     ...prepare,
-    'incentives.cycles.approve',
+    ...approve,
   ],
   payroll: [...readSchemes, ...readCycles, 'incentives.cycles.verify', 'incentives.inputs.list'],
   admin: Object.keys(calls),

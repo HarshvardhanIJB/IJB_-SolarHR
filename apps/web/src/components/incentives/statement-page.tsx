@@ -90,6 +90,11 @@ export function StatementPage({ cycleId }: { cycleId: string }) {
     >
       <TabPanel value="working">
         <div className="flex flex-col gap-4" data-testid="statement-working">
+          {s.held && (
+            <Banner tone="warning" title={t('heldTitle')}>
+              {t('heldText')}
+            </Banner>
+          )}
           {s.status === 'approved' && (
             <Banner tone="info" title={t('approvedTitle')}>
               {t('approvedText')}

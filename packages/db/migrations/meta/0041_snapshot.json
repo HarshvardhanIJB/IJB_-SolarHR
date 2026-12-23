@@ -1,5 +1,5 @@
 {
-  "id": "c4885302-ce62-4f5f-b4f6-b5dafd24fe1b",
+  "id": "3dc2ddfd-3e78-4b23-8c09-088df3141777",
   "prevId": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "version": "7",
   "dialect": "postgresql",
@@ -56094,6 +56094,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "closed_reason": {
+          "name": "closed_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -56122,6 +56128,56 @@
         }
       },
       "indexes": {
+        "incentive_cycles_period_uq": {
+          "name": "incentive_cycles_period_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scheme_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"incentive_cycles\".\"status\" <> 'cancelled'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "incentive_cycles_serial_uq": {
+          "name": "incentive_cycles_serial_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "serial",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"incentive_cycles\".\"status\" <> 'cancelled'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "incentive_cycles_status_idx": {
           "name": "incentive_cycles_status_idx",
           "columns": [
@@ -56179,25 +56235,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "incentive_cycles_period_uq": {
-          "name": "incentive_cycles_period_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "scheme_id",
-            "period_from"
-          ]
-        },
-        "incentive_cycles_serial_uq": {
-          "name": "incentive_cycles_serial_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "serial"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -56213,7 +56251,7 @@
       "checkConstraints": {
         "incentive_cycles_status_ck": {
           "name": "incentive_cycles_status_ck",
-          "value": "\"incentive_cycles\".\"status\" in ('draft', 'computed', 'verified', 'approved', 'paid', 'cancelled')"
+          "value": "\"incentive_cycles\".\"status\" in ('draft', 'computed', 'verified', 'approved', 'paid', 'cancelled', 'closed')"
         },
         "incentive_cycles_route_ck": {
           "name": "incentive_cycles_route_ck",
@@ -56323,6 +56361,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "is_event": {
+          "name": "is_event",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "subject_key": {
+          "name": "subject_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         },
         "entered_by": {
           "name": "entered_by",
@@ -56636,6 +56688,56 @@
           "primaryKey": false,
           "notNull": false
         },
+        "recovered_paise": {
+          "name": "recovered_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "held": {
+          "name": "held",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "release_requested_by": {
+          "name": "release_requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_reason": {
+          "name": "release_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_approved_by": {
+          "name": "release_approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_on": {
+          "name": "released_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_ref": {
+          "name": "claimed_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_on": {
+          "name": "claimed_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -56777,6 +56879,10 @@
         "incentive_lines_amount_ck": {
           "name": "incentive_lines_amount_ck",
           "value": "\"incentive_lines\".\"amount_paise\" >= 0"
+        },
+        "incentive_lines_recovered_ck": {
+          "name": "incentive_lines_recovered_ck",
+          "value": "\"incentive_lines\".\"recovered_paise\" >= 0 and \"incentive_lines\".\"recovered_paise\" <= \"incentive_lines\".\"amount_paise\""
         }
       },
       "isRLSEnabled": false

@@ -53,6 +53,7 @@ export const INCENTIVE_CYCLE_STATUSES = [
   'approved',
   'paid',
   'cancelled',
+  'closed',
 ] as const;
 export const INCENTIVE_ROUTES = ['next_regular', 'off_cycle'] as const;
 export const INCENTIVE_LINE_KINDS = ['earning', 'adjustment', 'clawback'] as const;
@@ -115,6 +116,10 @@ export const incentiveInputs = pgTable(
     source: text('source').notNull().default('entry'),
     /** The same fact entered twice has the same key and is refused. */
     dedupeKey: text('dedupe_key').notNull(),
+    /** A deal, milestone or referral: paid once whatever its period (the key is the measure and reference alone). */
+    isEvent: boolean('is_event').notNull().default(false),
+    /** Who or which team the figure is about (person id, department id), for the overlap rule of plain measures. */
+    subjectKey: text('subject_key').notNull().default(''),
     enteredBy: uuid('entered_by').notNull(),
     enteredOn: date('entered_on').notNull(),
     voidedAt: timestamp('voided_at', { withTimezone: true }),
@@ -174,12 +179,19 @@ export const incentiveCycles = pgTable(
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     paidOn: date('paid_on'),
     sentBackReason: text('sent_back_reason'),
+    /** Why a cycle with nothing to pay was closed (a second person did it), or why it was cancelled. */
+    closedReason: text('closed_reason'),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
-    unique('incentive_cycles_period_uq').on(t.orgId, t.schemeId, t.periodFrom),
-    unique('incentive_cycles_serial_uq').on(t.orgId, t.serial),
+    // A cancelled cycle gives its period back: the scheme's next cycle may open on it again.
+    uniqueIndex('incentive_cycles_period_uq')
+      .on(t.orgId, t.schemeId, t.periodFrom)
+      .where(sql`${t.status} <> 'cancelled'`),
+    uniqueIndex('incentive_cycles_serial_uq')
+      .on(t.orgId, t.serial)
+      .where(sql`${t.status} <> 'cancelled'`),
     index('incentive_cycles_status_idx').on(t.orgId, t.status, t.periodTo),
     check('incentive_cycles_status_ck', sql`${t.status} in (${list(INCENTIVE_CYCLE_STATUSES)})`),
     check('incentive_cycles_route_ck', sql`${t.route} in (${list(INCENTIVE_ROUTES)})`),
@@ -237,6 +249,20 @@ export const incentiveLines = pgTable(
     /** The payroll run that paid it. */
     paidRunId: uuid('paid_run_id'),
     paidOn: date('paid_on'),
+    /** A clawback: what payroll has taken so far (the engine carries the rest and takes it in later runs). */
+    recoveredPaise: paise('recovered_paise')
+      .notNull()
+      .default(sql`0`),
+    /** Taken by a run that held the person's pay: not yet released to them. */
+    held: boolean('held').notNull().default(false),
+    /** A line no payroll run can take: asked to leave payroll by one person, approved by another; still owed. */
+    releaseRequestedBy: uuid('release_requested_by'),
+    releaseReason: text('release_reason'),
+    releaseApprovedBy: uuid('release_approved_by'),
+    releasedOn: date('released_on'),
+    /** Taken over by a final settlement (the reference it carries): payroll no longer offers it. */
+    claimedRef: text('claimed_ref'),
+    claimedOn: date('claimed_on'),
     ...timestamps(),
   },
   (t) => [
@@ -244,6 +270,10 @@ export const incentiveLines = pgTable(
     index('incentive_lines_person_idx').on(t.orgId, t.personId, t.paidOn),
     check('incentive_lines_kind_ck', sql`${t.kind} in (${list(INCENTIVE_LINE_KINDS)})`),
     check('incentive_lines_amount_ck', sql`${t.amountPaise} >= 0`),
+    check(
+      'incentive_lines_recovered_ck',
+      sql`${t.recoveredPaise} >= 0 and ${t.recoveredPaise} <= ${t.amountPaise}`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

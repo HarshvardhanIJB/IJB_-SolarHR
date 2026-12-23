@@ -49,6 +49,8 @@ export interface MyStatementRow {
   status: 'approved' | 'paid';
   paidOn: string | null;
   netPaise: string;
+  /** Payroll took it but holds the person's pay: not paid to them yet. */
+  held: boolean;
   document: 'none' | 'queued' | 'ready';
 }
 
@@ -73,6 +75,8 @@ export async function myStatements(s: ScopedSession): Promise<MyStatementRow[]> 
       and(
         eq(incentiveLines.orgId, s.actor.orgId),
         eq(incentiveLines.personId, me),
+        // A person a cycle pays nothing has no statement of it.
+        sql`${incentiveLines.amountPaise} > 0`,
         inArray(incentiveCycles.status, ['approved', 'paid']),
       ),
     )
@@ -96,6 +100,7 @@ export async function myStatements(s: ScopedSession): Promise<MyStatementRow[]> 
       status: cycle.status === 'paid' ? 'paid' : 'approved',
       paidOn: cycle.paidOn,
       netPaise: net.toString(),
+      held: (had?.held ?? false) || line.held,
       document: doc === 'ready' ? 'ready' : doc ? 'queued' : 'none',
     });
   }
@@ -133,6 +138,7 @@ export async function getMyStatement(s: ScopedSession, cycleId: string) {
         eq(incentiveLines.orgId, s.actor.orgId),
         eq(incentiveLines.cycleId, cycleId),
         eq(incentiveLines.personId, me),
+        sql`${incentiveLines.amountPaise} > 0`,
       ),
     )
     .orderBy(incentiveLines.kind);
@@ -207,6 +213,7 @@ export async function getMyStatement(s: ScopedSession, cycleId: string) {
       steps: l.steps as Step[],
     })),
     netPaise: lines.reduce((n, l) => n + signed(l.amountPaise, l.kind), 0n).toString(),
+    held: lines.some((l) => l.held),
     document:
       doc?.status === 'ready' ? ('ready' as const) : doc ? ('queued' as const) : ('none' as const),
   };
@@ -360,12 +367,14 @@ export async function runStatements(
         const working = lines
           .flatMap((l) => (l.steps as Step[]).filter((x) => x.code !== 'result').map(stepText))
           .join(' ');
-        const [entity] = await s.tx
+        // The letterhead is the legal entity the person was paid by (the one of their line), else the first.
+        const [first] = await s.tx
           .select({ id: legalEntities.id })
           .from(legalEntities)
           .where(eq(legalEntities.orgId, orgId))
           .orderBy(legalEntities.code)
           .limit(1);
+        const entityId = lines.find((l) => l.legalEntityId !== null)?.legalEntityId ?? first!.id;
         const today = await orgToday(s.tx, orgId);
         const data: MergeData = {
           employeeName: person.fullName,
@@ -385,7 +394,7 @@ export async function runStatements(
           {
             templateKey: STATEMENT_TEMPLATE,
             data,
-            legalEntityId: entity!.id,
+            legalEntityId: entityId,
             ownerEntityType: 'people.person',
             ownerEntityId: person.id,
             ...(person.userId ? { subjectUserId: person.userId } : {}),

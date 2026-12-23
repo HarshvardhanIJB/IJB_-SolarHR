@@ -10,10 +10,24 @@ import {
   incentiveInputs,
   incentiveLines,
   incentiveSchemes,
+  incentiveStatements,
 } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { AUDIT } from './constants';
-import { orgToday, ownPerson, personLines, requirePermission, visiblePeople } from './context';
+import {
+  orgToday,
+  ownPerson,
+  personLines,
+  requirePermission,
+  trustedSession,
+  visiblePeople,
+} from './context';
 import { incentivePermissions as p } from './permissions';
 import {
   addDays,
@@ -194,7 +208,7 @@ async function gatherInputs(
         lt(incentiveInputs.occurredOn, cycle.periodFrom),
         gte(incentiveInputs.occurredOn, earliestVersion),
         sql`not exists (select 1 from incentive_cycle_inputs ci join incentive_cycles c on c.id = ci.cycle_id
-              where ci.input_id = ${incentiveInputs.id} and c.status = 'paid')`,
+              where ci.input_id = ${incentiveInputs.id} and c.status in ('paid', 'closed'))`,
       ),
     )
     .orderBy(asc(incentiveInputs.id));
@@ -254,6 +268,50 @@ async function ownPersonIdOrNull(s: ScopedSession): Promise<string | null> {
   }
 }
 
+/** The cycle's dates as the scheme's approved versions give them now (a version approved later may cut it). */
+export async function periodNow(s: ScopedSession, cycle: CycleRow): Promise<Cycle | null> {
+  const scheme = await schemeRow(s, cycle.schemeId);
+  return cycleContaining(cycle.periodFrom, await cycleRules(s, scheme));
+}
+
+/** True when a version approved after the cycle was opened moves its dates. */
+export async function periodChanged(s: ScopedSession, cycle: CycleRow): Promise<boolean> {
+  if (!['draft', 'computed', 'verified'].includes(cycle.status)) return false;
+  const now = await periodNow(s, cycle);
+  return (
+    now === null ||
+    now.from !== cycle.periodFrom ||
+    now.to !== cycle.periodTo ||
+    now.days !== cycle.days ||
+    now.naturalDays !== cycle.naturalDays
+  );
+}
+
+export async function assertPeriodUnchanged(s: ScopedSession, cycle: CycleRow): Promise<void> {
+  if (await periodChanged(s, cycle)) throw new ConflictError('errors.incentives.periodChanged');
+}
+
+/** Lines of the cycle that pay the person something, as the "pays you" checks count them. */
+export async function paysPerson(
+  s: ScopedSession,
+  cycleId: string,
+  personId: string,
+): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: incentiveLines.id })
+    .from(incentiveLines)
+    .where(
+      and(
+        eq(incentiveLines.orgId, s.actor.orgId),
+        eq(incentiveLines.cycleId, cycleId),
+        eq(incentiveLines.personId, personId),
+        sql`${incentiveLines.amountPaise} > 0`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 /** Works the cycle on its stored terms and the inputs now. Needs `incentives.cycle.prepare`. */
 export async function computeCycleNow(
   s: ScopedSession,
@@ -274,6 +332,7 @@ export async function computeCycleNow(
       ),
     );
   if (waiting) throw new ConflictError('errors.incentives.waitingForVerification');
+  await assertPeriodUnchanged(s, cycle);
   const scheme = await schemeRow(s, cycle.schemeId);
   const kind = scheme.kind as Kind;
   const found = await termsOn(s, scheme, cycle.periodFrom);
@@ -290,12 +349,9 @@ export async function computeCycleNow(
   const eventKind = kind === 'deal' || kind === 'milestone' || kind === 'referral';
   const currentFacts = await toFacts(s, gathered.current, false);
   const lateFacts = await toFacts(s, gathered.late, true);
-  const usedFacts = eventKind ? [...currentFacts, ...lateFacts] : currentFacts;
 
   // The people: everyone employed in the window, plus anyone the inputs name.
-  const windowFrom = eventKind
-    ? minDate(cyc.from, lateFacts.map((f) => f.occurredOn).sort()[0] ?? cyc.from)
-    : cyc.from;
+  const windowFrom = minDate(cyc.from, lateFacts.map((f) => f.occurredOn).sort()[0] ?? cyc.from);
   const employed = await s.tx
     .selectDistinct({ personId: employments.personId })
     .from(employments)
@@ -307,7 +363,7 @@ export async function computeCycleNow(
       ),
     );
   const named = new Set(
-    usedFacts.flatMap((f) => [
+    [...currentFacts, ...lateFacts].flatMap((f) => [
       ...(f.personId ? [f.personId] : []),
       ...f.shares.map((x) => x.personId),
     ]),
@@ -315,7 +371,7 @@ export async function computeCycleNow(
   const candidates = [...new Set([...employed.map((e) => e.personId)])];
   const seats = await seatFacts(s, candidates, windowFrom, cyc.to);
 
-  // What each person earned from this scheme earlier in the cap year.
+  // What each person earned from this scheme earlier in the cap year (paid lines, adjustments too).
   const from = yearStart(cyc.from, terms.capYear);
   const earnedRows = await s.tx
     .select({
@@ -328,7 +384,7 @@ export async function computeCycleNow(
       and(
         eq(incentiveLines.orgId, s.actor.orgId),
         eq(incentiveCycles.schemeId, scheme.id),
-        eq(incentiveCycles.status, 'paid'),
+        inArray(incentiveCycles.status, ['paid', 'closed']),
         gte(incentiveCycles.periodFrom, from),
         lt(incentiveCycles.periodFrom, cyc.from),
         inArray(incentiveLines.kind, ['earning', 'adjustment']),
@@ -347,12 +403,13 @@ export async function computeCycleNow(
       earnedThisYearPaise: earned.get(personId) ?? 0n,
     };
   });
-  const result = computeCycle({ terms, cycle: cyc, people, inputs: usedFacts });
+  const result = computeCycle({ terms, cycle: cyc, people, inputs: currentFacts });
 
   // Replace the lines and the snapshot of inputs.
   await s.tx.delete(incentiveLines).where(eq(incentiveLines.cycleId, cycle.id));
   await s.tx.delete(incentiveCycleInputs).where(eq(incentiveCycleInputs.cycleId, cycle.id));
   const byId = new Map(people.map((x) => [x.personId, x]));
+  const earning = new Map<string, bigint>();
   let count = 0;
   for (const r of result.people) {
     const facts = byId.get(r.personId)!;
@@ -369,19 +426,22 @@ export async function computeCycleNow(
       steps: r.steps,
       facts: toJson(facts),
     });
+    earning.set(r.personId, r.amountPaise);
     count += 1;
   }
 
-  // A late input for a paid cycle: the difference arrives here as an adjustment line.
-  if (!eventKind && lateFacts.length > 0) {
-    const paidCycles = await s.tx
+  // A late input for a cycle already paid (or closed): what it adds, worked on the terms of that
+  // cycle, arrives here as an adjustment line. An input that adds nothing is left open, not used up.
+  const applied = new Set<string>();
+  if (lateFacts.length > 0) {
+    const priors = await s.tx
       .select()
       .from(incentiveCycles)
       .where(
         and(
           eq(incentiveCycles.orgId, s.actor.orgId),
           eq(incentiveCycles.schemeId, scheme.id),
-          eq(incentiveCycles.status, 'paid'),
+          inArray(incentiveCycles.status, ['paid', 'closed']),
         ),
       );
     const used = await s.tx
@@ -392,15 +452,22 @@ export async function computeCycleNow(
         and(
           eq(incentiveCycleInputs.orgId, s.actor.orgId),
           eq(incentiveCycles.schemeId, scheme.id),
-          eq(incentiveCycles.status, 'paid'),
+          inArray(incentiveCycles.status, ['paid', 'closed']),
         ),
       );
     const everUsed = used.map((u) => fromJson<InputFact>(u.snapshot));
-    for (const prior of paidCycles) {
+    for (const prior of priors) {
       const here = lateFacts.filter(
         (f) => f.occurredOn >= prior.periodFrom && f.occurredOn <= prior.periodTo,
       );
       if (here.length === 0 || !prior.terms) continue;
+      const priorTerms = fromJson<SchemeTerms>(prior.terms);
+      const priorCycle: Cycle = {
+        from: prior.periodFrom,
+        to: prior.periodTo,
+        days: prior.days,
+        naturalDays: prior.naturalDays,
+      };
       const priorLines = await s.tx
         .select()
         .from(incentiveLines)
@@ -411,55 +478,84 @@ export async function computeCycleNow(
             eq(incentiveLines.kind, 'earning'),
           ),
         );
-      const adjusted = await s.tx
-        .select()
-        .from(incentiveLines)
-        .where(
-          and(
-            eq(incentiveLines.orgId, s.actor.orgId),
-            eq(incentiveLines.adjustsCycleId, prior.id),
-            ne(incentiveLines.cycleId, cycle.id),
-            eq(incentiveLines.kind, 'adjustment'),
-          ),
+      let adj: Map<string, { amountPaise: bigint; steps: Step[] }>;
+      if (eventKind) {
+        // Priced on the terms in force when the cycle of its date was paid, not today's.
+        const late = computeCycle({ terms: priorTerms, cycle: priorCycle, people, inputs: here });
+        adj = new Map(
+          late.people
+            .filter((r) => r.amountPaise > 0n)
+            .map((r) => [r.personId, { amountPaise: r.amountPaise, steps: r.steps }]),
         );
-      const paid = new Map<string, bigint>();
-      for (const l of [...priorLines, ...adjusted])
-        paid.set(l.personId, (paid.get(l.personId) ?? 0n) + l.amountPaise);
-      const priorPeople = priorLines
-        .filter((l) => l.facts)
-        .map((l) => fromJson<PersonFacts>(l.facts));
-      const priorInputs = everUsed.filter(
-        (f) => f.occurredOn >= prior.periodFrom && f.occurredOn <= prior.periodTo,
-      );
-      const adj = lateAdjustments(
-        {
-          terms: fromJson<SchemeTerms>(prior.terms),
-          cycle: {
-            from: prior.periodFrom,
-            to: prior.periodTo,
-            days: prior.days,
-            naturalDays: prior.naturalDays,
+      } else {
+        const adjusted = await s.tx
+          .select()
+          .from(incentiveLines)
+          .where(
+            and(
+              eq(incentiveLines.orgId, s.actor.orgId),
+              eq(incentiveLines.adjustsCycleId, prior.id),
+              ne(incentiveLines.cycleId, cycle.id),
+              eq(incentiveLines.kind, 'adjustment'),
+            ),
+          );
+        const paid = new Map<string, bigint>();
+        for (const l of [...priorLines, ...adjusted])
+          paid.set(l.personId, (paid.get(l.personId) ?? 0n) + l.amountPaise);
+        adj = lateAdjustments(
+          {
+            terms: priorTerms,
+            cycle: priorCycle,
+            people: priorLines.filter((l) => l.facts).map((l) => fromJson<PersonFacts>(l.facts)),
+            inputs: everUsed.filter(
+              (f) => f.occurredOn >= prior.periodFrom && f.occurredOn <= prior.periodTo,
+            ),
           },
-          people: priorPeople,
-          inputs: priorInputs,
-        },
-        here,
-        paid,
-      );
+          here,
+          paid,
+        );
+      }
       for (const [personId, a] of adj) {
+        // The yearly cap is applied once over what is paid this year, this cycle's earning and its
+        // adjustments together.
+        let amount = a.amountPaise;
+        const steps = [...a.steps];
+        if (terms.capPerYearPaise > 0n) {
+          const used = (earned.get(personId) ?? 0n) + (earning.get(personId) ?? 0n);
+          const left = terms.capPerYearPaise > used ? terms.capPerYearPaise - used : 0n;
+          if (amount > left) {
+            amount = left;
+            steps.push({
+              code: 'cap.year',
+              params: { remainingPaise: left.toString(), year: terms.capYear },
+            });
+          }
+        }
+        for (const f of here)
+          if (
+            f.personId === personId ||
+            f.shares.some((x) => x.personId === personId) ||
+            (f.personId === null && f.team !== null && f.team === byId.get(personId)?.team)
+          )
+            applied.add(f.id);
+        if (amount === 0n) continue;
+        earning.set(personId, (earning.get(personId) ?? 0n) + amount);
         await s.tx.insert(incentiveLines).values({
           orgId: s.actor.orgId,
           cycleId: cycle.id,
           personId,
           kind: 'adjustment',
           adjustsCycleId: prior.id,
-          legalEntityId: priorLines.find((l) => l.personId === personId)?.legalEntityId ?? null,
-          amountPaise: a.amountPaise,
+          legalEntityId:
+            priorLines.find((l) => l.personId === personId)?.legalEntityId ??
+            seats.get(personId)?.legalEntityId ??
+            null,
+          amountPaise: amount,
           rawPaise: a.amountPaise,
           steps: [
             { code: 'late.for', params: { serial: prior.serial } },
-            ...a.steps,
-            { code: 'result', params: { amountPaise: a.amountPaise.toString() } },
+            ...steps.filter((x) => x.code !== 'result'),
+            { code: 'result', params: { amountPaise: amount.toString() } },
           ],
         });
       }
@@ -469,9 +565,7 @@ export async function computeCycleNow(
   // Retention: a leaver within the clawback period owes the award back.
   if (kind === 'retention') await addClawbacks(s, scheme, cycle, cyc);
 
-  for (const f of usedFacts.length > 0 || lateFacts.length > 0
-    ? [...currentFacts, ...lateFacts]
-    : []) {
+  for (const f of [...currentFacts, ...lateFacts.filter((x) => applied.has(x.id))]) {
     await s.tx.insert(incentiveCycleInputs).values({
       orgId: s.actor.orgId,
       cycleId: cycle.id,
@@ -482,13 +576,8 @@ export async function computeCycleNow(
   }
 
   const me = await ownPersonIdOrNull(s);
-  if (me !== null) {
-    const own = await s.tx
-      .select({ id: incentiveLines.id })
-      .from(incentiveLines)
-      .where(and(eq(incentiveLines.cycleId, cycle.id), eq(incentiveLines.personId, me)));
-    if (own.length > 0) throw new ValidationError('errors.incentives.stage.ownPayout');
-  }
+  if (me !== null && (await paysPerson(s, cycle.id, me)))
+    throw new ValidationError('errors.incentives.stage.ownPayout');
 
   await s.tx
     .update(incentiveCycles)
@@ -719,6 +808,31 @@ export async function getCycle(s: ScopedSession, cycleId: string) {
     events.map((e) => e.actorUserId),
   );
   const stale = await isStale(s, cycle);
+  const moved = await periodChanged(s, cycle);
+  const pays = lines.some((l) => l.amountPaise > 0n);
+  const stuck =
+    cycle.status === 'approved'
+      ? lines
+          .filter(
+            (l) =>
+              l.kind !== 'clawback' &&
+              l.amountPaise > 0n &&
+              l.paidRunId === null &&
+              l.claimedRef === null &&
+              l.releaseApprovedBy === null &&
+              visible.has(l.personId),
+          )
+          .map((l) => ({
+            lineId: l.id,
+            personId: l.personId,
+            name: names.get(l.personId)?.fullName ?? '',
+            kind: l.kind,
+            amountPaise: l.amountPaise.toString(),
+            requested: l.releaseRequestedBy !== null,
+            reason: l.releaseReason,
+            requestedByMe: l.releaseRequestedBy !== null && l.releaseRequestedBy === s.actor.userId,
+          }))
+      : [];
   const [open] = await s.tx
     .select({ entityType: approvalRequests.entityType })
     .from(approvalRequests)
@@ -751,6 +865,10 @@ export async function getCycle(s: ScopedSession, cycleId: string) {
     route: cycle.route,
     stale,
     awaiting,
+    periodChanged: moved,
+    zero: cycle.status === 'computed' && !pays,
+    closedReason: cycle.closedReason,
+    stuck,
     computeCount: cycle.computeCount,
     sentBackReason: cycle.sentBackReason,
     preparedBy: cycle.preparedBy,
@@ -847,3 +965,223 @@ export async function getCycleLine(s: ScopedSession, cycleId: string, personId: 
 }
 
 export { addDays };
+
+// ---------------------------------------------------------------------------------- finishing a cycle
+
+/**
+ * Marks an approved cycle paid once every earning and adjustment line is taken: paid by a run, released
+ * from payroll by two people or taken over by a settlement. A clawback never holds a cycle (it goes on
+ * being recovered, by payroll or by the settlement of a leaver). Statements are queued for the people
+ * payroll paid. Returns whether the cycle became paid.
+ */
+export async function settleCycleIfComplete(
+  s: ScopedSession,
+  cycleId: string,
+  on: string,
+): Promise<boolean> {
+  const t = trustedSession(s);
+  const [cycle] = await t.tx
+    .select()
+    .from(incentiveCycles)
+    .where(and(eq(incentiveCycles.orgId, s.actor.orgId), eq(incentiveCycles.id, cycleId)))
+    .for('update');
+  if (!cycle || cycle.status !== 'approved') return false;
+  const [open] = await t.tx
+    .select({ id: incentiveLines.id })
+    .from(incentiveLines)
+    .where(
+      and(
+        eq(incentiveLines.cycleId, cycleId),
+        ne(incentiveLines.kind, 'clawback'),
+        sql`${incentiveLines.amountPaise} > 0`,
+        isNull(incentiveLines.paidRunId),
+        isNull(incentiveLines.releaseApprovedBy),
+        isNull(incentiveLines.claimedRef),
+      ),
+    )
+    .limit(1);
+  if (open) return false;
+  await t.tx
+    .update(incentiveCycles)
+    .set({ status: 'paid', paidOn: on })
+    .where(eq(incentiveCycles.id, cycleId));
+  const payees = await t.tx
+    .selectDistinct({ personId: incentiveLines.personId })
+    .from(incentiveLines)
+    .where(
+      and(
+        eq(incentiveLines.cycleId, cycleId),
+        inArray(incentiveLines.kind, ['earning', 'adjustment']),
+        sql`${incentiveLines.amountPaise} > 0`,
+        sql`${incentiveLines.paidRunId} is not null`,
+      ),
+    );
+  if (payees.length > 0)
+    await t.tx
+      .insert(incentiveStatements)
+      .values(payees.map((x) => ({ orgId: s.actor.orgId, cycleId, personId: x.personId })))
+      .onConflictDoNothing();
+  await writeEvent(s, cycleId, 'paid', { from: 'approved', to: 'paid' });
+  await s.audit({
+    action: 'incentives.cycle.paid',
+    entityType: AUDIT.cycle,
+    entityId: cycleId,
+    before: { status: 'approved' },
+    after: { status: 'paid' },
+  });
+  return true;
+}
+
+/**
+ * Closes a computed cycle that has nothing to pay (a month without sales, a retention cycle before its
+ * date), by a second person who gives the reason, so the scheme's next period can open. Needs
+ * `incentives.cycle.approve`; never the person who computed it.
+ */
+export async function closeZeroCycle(
+  s: ScopedSession,
+  input: { cycleId: string; reason: string },
+): Promise<void> {
+  requirePermission(s, p['incentives.cycle.approve']);
+  const reason = input.reason.trim();
+  if (reason.length < 3) throw new ValidationError('errors.incentives.commentRequired');
+  const cycle = await cycleRow(s, input.cycleId, { lock: true });
+  if (cycle.status !== 'computed') throw new ConflictError('errors.incentives.notComputed');
+  if (!s.actor.userId) throw new AccessDeniedError();
+  if (cycle.preparedBy === s.actor.userId)
+    throw new AccessDeniedError('errors.incentives.stage.approverActedBefore');
+  if (await isStale(s, cycle)) throw new ConflictError('errors.incentives.stale');
+  await assertPeriodUnchanged(s, cycle);
+  const [pays] = await s.tx
+    .select({ id: incentiveLines.id })
+    .from(incentiveLines)
+    .where(and(eq(incentiveLines.cycleId, cycle.id), sql`${incentiveLines.amountPaise} > 0`))
+    .limit(1);
+  if (pays) throw new ConflictError('errors.incentives.notZero');
+  await trustedSession(s)
+    .tx.update(incentiveCycles)
+    .set({
+      status: 'closed',
+      approvedBy: s.actor.userId,
+      approvedAt: new Date(),
+      closedReason: reason,
+    })
+    .where(and(eq(incentiveCycles.id, cycle.id), eq(incentiveCycles.status, 'computed')));
+  await writeEvent(s, cycle.id, 'closed', { from: 'computed', to: 'closed', note: reason });
+  await s.audit({
+    action: 'incentives.cycle.close',
+    entityType: AUDIT.cycle,
+    entityId: cycle.id,
+    before: { status: 'computed' },
+    after: { status: 'closed', reason },
+  });
+}
+
+/** Cancels a draft or computed cycle (for instance after a new version moved its dates), so it can be opened again. */
+export async function cancelCycle(
+  s: ScopedSession,
+  input: { cycleId: string; reason: string },
+): Promise<void> {
+  requirePermission(s, p['incentives.cycle.prepare']);
+  const reason = input.reason.trim();
+  if (reason.length < 3) throw new ValidationError('errors.incentives.commentRequired');
+  const cycle = await cycleRow(s, input.cycleId, { lock: true });
+  if (cycle.status !== 'draft' && cycle.status !== 'computed')
+    throw new ConflictError('errors.incentives.cannotCancel');
+  const [waiting] = await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityId, cycle.id),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  if (waiting) throw new ConflictError('errors.incentives.waitingForVerification');
+  await trustedSession(s)
+    .tx.update(incentiveCycles)
+    .set({ status: 'cancelled', closedReason: reason })
+    .where(eq(incentiveCycles.id, cycle.id));
+  await writeEvent(s, cycle.id, 'cancelled', { from: cycle.status, to: 'cancelled', note: reason });
+  await s.audit({
+    action: 'incentives.cycle.cancel',
+    entityType: AUDIT.cycle,
+    entityId: cycle.id,
+    before: { status: cycle.status },
+    after: { status: 'cancelled', reason },
+  });
+}
+
+async function unpaidLine(s: ScopedSession, lineId: string) {
+  const [row] = await s.tx
+    .select({ line: incentiveLines, cycle: incentiveCycles })
+    .from(incentiveLines)
+    .innerJoin(incentiveCycles, eq(incentiveCycles.id, incentiveLines.cycleId))
+    .where(and(eq(incentiveLines.orgId, s.actor.orgId), eq(incentiveLines.id, lineId)))
+    .for('update', { of: incentiveLines });
+  if (!row) throw new NotFoundError();
+  const { line, cycle } = row;
+  if (
+    cycle.status !== 'approved' ||
+    line.kind === 'clawback' ||
+    line.amountPaise <= 0n ||
+    line.paidRunId !== null ||
+    line.claimedRef !== null ||
+    line.releaseApprovedBy !== null
+  )
+    throw new ConflictError('errors.incentives.notReleasable');
+  return { line, cycle };
+}
+
+/** Asks for a line no payroll run can take to leave payroll; another person approves. Needs `incentives.cycle.prepare`. */
+export async function requestRelease(
+  s: ScopedSession,
+  input: { lineId: string; reason: string },
+): Promise<void> {
+  requirePermission(s, p['incentives.cycle.prepare']);
+  const reason = input.reason.trim();
+  if (reason.length < 3) throw new ValidationError('errors.incentives.commentRequired');
+  const { line, cycle } = await unpaidLine(s, input.lineId);
+  const me = await ownPersonIdOrNull(s);
+  if (me !== null && me === line.personId)
+    throw new AccessDeniedError('errors.incentives.stage.ownPayout');
+  await trustedSession(s)
+    .tx.update(incentiveLines)
+    .set({ releaseRequestedBy: s.actor.userId, releaseReason: reason })
+    .where(eq(incentiveLines.id, line.id));
+  await writeEvent(s, cycle.id, 'release_requested', { note: reason });
+  await s.audit({
+    action: 'incentives.line.release_request',
+    entityType: AUDIT.line,
+    entityId: line.id,
+    after: { cycleId: cycle.id, reason },
+  });
+}
+
+/**
+ * A second person approves it: the line leaves payroll and stays owed to the person (it is reported
+ * by `incentivesDue` for a settlement), and no longer holds the cycle. Needs `incentives.cycle.approve`.
+ */
+export async function approveRelease(s: ScopedSession, input: { lineId: string }): Promise<void> {
+  requirePermission(s, p['incentives.cycle.approve']);
+  const { line, cycle } = await unpaidLine(s, input.lineId);
+  if (!line.releaseRequestedBy) throw new ConflictError('errors.incentives.notReleasable');
+  if (line.releaseRequestedBy === s.actor.userId)
+    throw new AccessDeniedError('errors.incentives.stage.approverActedBefore');
+  const me = await ownPersonIdOrNull(s);
+  if (me !== null && me === line.personId)
+    throw new AccessDeniedError('errors.incentives.stage.ownPayout');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  await trustedSession(s)
+    .tx.update(incentiveLines)
+    .set({ releaseApprovedBy: s.actor.userId, releasedOn: today })
+    .where(eq(incentiveLines.id, line.id));
+  await writeEvent(s, cycle.id, 'released', { note: line.releaseReason });
+  await s.audit({
+    action: 'incentives.line.release',
+    entityType: AUDIT.line,
+    entityId: line.id,
+    after: { cycleId: cycle.id, requestedBy: line.releaseRequestedBy },
+  });
+  await settleCycleIfComplete(s, cycle.id, today);
+}

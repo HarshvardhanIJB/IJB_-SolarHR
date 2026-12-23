@@ -23,7 +23,8 @@
     "verified": "Verified",
     "approved": "Approved",
     "paid": "Paid",
-    "cancelled": "Cancelled"
+    "cancelled": "Cancelled",
+    "closed": "Closed, nothing to pay"
   },
   "inputStatus": {
     "open": "Not in a cycle yet",
@@ -93,7 +94,14 @@
     "stage_ownPayout": "This cycle pays you, so you cannot take part in it.",
     "stage_verifierIsPreparer": "You computed this cycle, so someone else has to verify it.",
     "stage_approverActedBefore": "You took an earlier step of this cycle, so someone else has to approve it.",
-    "stage_onlyComputer": "Only the person who computed the cycle sends it for verification."
+    "stage_onlyComputer": "Only the person who computed the cycle sends it for verification.",
+    "ownTeam": "Nobody enters or voids a figure for their own team: it would pay them.",
+    "periodChanged": "A new version of the scheme moved the dates of this cycle. Cancel it and open it again.",
+    "cannotCancel": "Only a draft or computed cycle can be cancelled.",
+    "notZero": "This cycle has something to pay, so it cannot be closed without paying.",
+    "notReleasable": "This line cannot leave payroll: it is not an unpaid earning of an approved cycle, or it has already been asked for.",
+    "nothingToClaim": "There is nothing owed to claim.",
+    "stage_ownScheme": "This version of the scheme would pay you, so someone else has to approve it."
   },
   "words": {
     "measure_actual": "{measure}: {valueMilli}.",
@@ -116,7 +124,7 @@
     "factor_byDay": "Eligible {eligibleDays} of {days} days in the cycle.",
     "factor_cutoff": "Eligibility judged on {on}: {eligible, select, yes {eligible, paid in full.} other {not eligible, nothing payable.}}",
     "cap_cycle": "Held to the cap for one cycle: {capPaise}.",
-    "cap_year": "Held to what is left of the yearly cap: {remainingPaise}.",
+    "cap_year": "Held to what is left of the yearly cap ({year, select, fy {financial year} other {calendar year}}): {remainingPaise}.",
     "clawback": "Retention paid for {awardedOn} is taken back: left on {leftOn}, {amountPaise}.",
     "result": "Amount: {amountPaise}.",
     "rule_kind": "{kind, select, target {A target-based incentive.} slab {A slab incentive.} deal {A per-deal incentive.} milestone {A project milestone incentive.} referral {A referral incentive.} other {A retention incentive.}}",
@@ -407,13 +415,32 @@
       "verified": "Verified",
       "approved": "Approved",
       "sent_back": "Sent back",
-      "paid": "Paid"
+      "paid": "Paid",
+      "closed": "Closed, nothing to pay",
+      "cancelled": "Cancelled",
+      "release_requested": "Asked to take a line off payroll",
+      "released": "A line taken off payroll"
     },
     "title": "Incentive cycle",
     "waitingVerificationTitle": "Waiting for verification",
     "waitingVerificationText": "Someone else from payroll has to verify this cycle before it can be approved.",
     "waitingApprovalTitle": "Waiting for approval",
-    "waitingApprovalText": "Someone who neither computed nor verified this cycle has to approve it."
+    "waitingApprovalText": "Someone who neither computed nor verified this cycle has to approve it.",
+    "closeZero": "Close, nothing to pay",
+    "cancel": "Cancel this cycle",
+    "closeZeroTitle": "Nothing to pay in this cycle",
+    "closeZeroText": "A second person can close it with a reason, so the scheme’s next period can open.",
+    "periodChangedTitle": "The dates of this cycle moved",
+    "periodChangedText": "A new version of the scheme was approved inside this period. Cancel the cycle and open it again.",
+    "stuckTitle": "Lines payroll cannot take",
+    "stuckText": "These are earned and still owed. One person asks for a line to leave payroll and another approves it; it is then reported as owed for a settlement and no longer holds the cycle.",
+    "askRelease": "Take off payroll",
+    "approveRelease": "Approve taking off payroll",
+    "releaseAsked": "Asked: {reason}",
+    "closed": "The cycle is closed.",
+    "cancelled": "The cycle is cancelled.",
+    "released": "The line is off payroll and still owed.",
+    "releaseAsk": "Taking off payroll is asked for."
   },
   "working": {
     "title": "The working",
@@ -436,7 +463,8 @@
     "status": "State",
     "amount": "Amount",
     "emptyTitle": "No incentive statements yet",
-    "emptyText": "A statement appears here once a cycle that includes you is approved."
+    "emptyText": "A statement appears here once a cycle that includes you is approved.",
+    "held": "Held by payroll"
   },
   "statement": {
     "loading": "Loading the statement",
@@ -456,7 +484,9 @@
     "yourShare": "your share {share}",
     "team": "your team’s",
     "late": "late",
-    "title": "Incentive statement"
+    "title": "Incentive statement",
+    "heldTitle": "Held by payroll",
+    "heldText": "Payroll has this amount, but your pay is on hold in that run. It is paid to you when the hold is released."
   },
   "team": {
     "title": "Team incentives",
@@ -468,5 +498,11 @@
     "amount": "Amount",
     "emptyTitle": "Nothing for your team yet",
     "emptyText": "Approved and paid incentives of your team appear here."
+  },
+  "reason": {
+    "title": "Say why",
+    "body": "Give the reason in a few words. It is kept in the history of the cycle.",
+    "label": "Reason",
+    "submit": "Confirm"
   }
 }

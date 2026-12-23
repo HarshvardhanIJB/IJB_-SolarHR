@@ -310,7 +310,10 @@ function applyCaps(
     const remaining = left > 0n ? left : 0n;
     if (out > remaining) {
       out = remaining;
-      steps.push({ code: 'cap.year', params: { remainingPaise: str(remaining) } });
+      steps.push({
+        code: 'cap.year',
+        params: { remainingPaise: str(remaining), year: terms.capYear },
+      });
     }
   }
   return out;

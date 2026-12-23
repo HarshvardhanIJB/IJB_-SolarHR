@@ -32,12 +32,17 @@ export { applyIncentivesReference, INCENTIVE_COMPONENT } from './reference';
 export { stableId as demoIncentiveId } from './ids';
 export { DEMO_SCHEMES, DEMO_EFFECTIVE_FROM } from './demo-schemes';
 export {
+  approveRelease,
+  cancelCycle,
+  closeZeroCycle,
   computeCycleNow,
   createCycle,
   getCycle,
   getCycleLine,
   listCycles,
   nextPeriod,
+  requestRelease,
+  settleCycleIfComplete,
   type CycleListRow,
   type CyclePersonRow,
 } from './cycles';
@@ -59,7 +64,7 @@ export {
   type StatementInput,
   type TeamRow,
 } from './statements';
-export { parseIncentiveLine } from './payroll';
+export { parseIncentiveLine, recordRunTaken, type TakenLine } from './payroll';
 export { inputImportSpec } from './excel';
 
 // Importing the package declares its approval entities and plugs into payroll (web and worker both import it).

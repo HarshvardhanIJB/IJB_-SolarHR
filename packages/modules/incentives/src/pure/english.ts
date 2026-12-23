@@ -60,7 +60,8 @@ const SENTENCES: Record<string, (p: Record<string, string>) => string> = {
   'factor.cutoff': (p) =>
     `Eligibility judged on ${p.on}: ${p.eligible === 'yes' ? 'eligible, paid in full' : 'not eligible, nothing payable'}.`,
   'cap.cycle': (p) => `Held to the cap for one cycle: ${p.capPaise}.`,
-  'cap.year': (p) => `Held to what is left of the yearly cap: ${p.remainingPaise}.`,
+  'cap.year': (p) =>
+    `Held to what is left of the yearly cap (the ${p.year === 'fy' ? 'financial' : 'calendar'} year): ${p.remainingPaise}.`,
   clawback: (p) =>
     `Retention paid for ${p.awardedOn} is taken back: left on ${p.leftOn}, ${p.amountPaise}.`,
   result: (p) => `Amount: ${p.amountPaise}.`,

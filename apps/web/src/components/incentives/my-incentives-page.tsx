@@ -57,8 +57,11 @@ export function MyIncentivesPage() {
           header: t('status'),
           meta: { label: t('status') },
           cell: (info) => (
-            <Badge tone={CYCLE_TONE[info.getValue()] ?? 'neutral'} icon={false}>
-              {status(info.getValue() as never)}
+            <Badge
+              tone={info.row.original.held ? 'warning' : (CYCLE_TONE[info.getValue()] ?? 'neutral')}
+              icon={false}
+            >
+              {info.row.original.held ? t('held') : status(info.getValue() as never)}
             </Badge>
           ),
         }),
@@ -104,8 +107,11 @@ export function MyIncentivesPage() {
                   <span className="num shrink-0 text-callout">{money(r.netPaise)}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={CYCLE_TONE[r.status] ?? 'neutral'} icon={false}>
-                    {status(r.status as never)}
+                  <Badge
+                    tone={r.held ? 'warning' : (CYCLE_TONE[r.status] ?? 'neutral')}
+                    icon={false}
+                  >
+                    {r.held ? t('held') : status(r.status as never)}
                   </Badge>
                   <span className="text-caption text-text-2">
                     {periodText(r.periodFrom, r.periodTo)}

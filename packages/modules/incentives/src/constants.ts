@@ -27,3 +27,6 @@ export const COUNTRY = 'IN';
 
 export const MEASURE_KEY = /^[a-z][a-z0-9_]{0,31}$/;
 export const SCHEME_CODE = /^[a-z][a-z0-9]{0,23}$/;
+
+/** The comment of a system withdrawal that only makes room for a fresh request (the cycle is not moved by it). */
+export const RESUBMIT_COMMENT = 'Replaced by a new request.';

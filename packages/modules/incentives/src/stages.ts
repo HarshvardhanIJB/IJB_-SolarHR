@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNotNull, or, sql } from '@solarhr/db/orm';
 import { approvalRequests, incentiveCycles, incentiveLines, salaryComponents } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -10,11 +10,19 @@ import {
   rejectRequest,
   resubmitRequest,
   submitForApproval,
+  withdrawRequestAsSystem,
   type ScopedSession,
 } from '@solarhr/core';
-import { APPROVE_ENTITY, AUDIT, VERIFY_ENTITY } from './constants';
+import { APPROVE_ENTITY, AUDIT, RESUBMIT_COMMENT, VERIFY_ENTITY } from './constants';
 import { ownPerson, requirePermission, trustedSession } from './context';
-import { cycleRow, isStale, writeEvent, type CycleRow } from './cycles';
+import {
+  assertPeriodUnchanged,
+  cycleRow,
+  isStale,
+  paysPerson,
+  writeEvent,
+  type CycleRow,
+} from './cycles';
 import { incentivePermissions as p } from './permissions';
 import { fromJson, refuseStage, type SchemeTerms } from './pure';
 import { schemeRow } from './schemes';
@@ -36,21 +44,12 @@ async function ownPersonIdOrNull(s: ScopedSession): Promise<string | null> {
   }
 }
 
-/** Whoever the cycle pays cannot send, verify or approve it. */
+/** Whoever the cycle pays something cannot send, verify or approve it (a line of nothing does not count). */
 async function refusePayee(s: ScopedSession, cycleId: string): Promise<void> {
   const me = await ownPersonIdOrNull(s);
   if (me === null) return;
-  const [own] = await trustedSession(s)
-    .tx.select({ id: incentiveLines.id })
-    .from(incentiveLines)
-    .where(
-      and(
-        eq(incentiveLines.orgId, s.actor.orgId),
-        eq(incentiveLines.cycleId, cycleId),
-        eq(incentiveLines.personId, me),
-      ),
-    );
-  if (own) throw new AccessDeniedError('errors.incentives.stage.ownPayout');
+  if (await paysPerson(trustedSession(s), cycleId, me))
+    throw new AccessDeniedError('errors.incentives.stage.ownPayout');
 }
 
 function refuse(action: 'verify' | 'approve', actor: string | null, cycle: CycleRow): void {
@@ -83,7 +82,11 @@ async function submitStage(
   input: { entityType: string; cycleId: string; makerId: string; title: string },
 ): Promise<void> {
   const [sentBack] = await s.tx
-    .select({ id: approvalRequests.id })
+    .select({
+      id: approvalRequests.id,
+      makerId: approvalRequests.makerId,
+      submittedBy: approvalRequests.submittedBy,
+    })
     .from(approvalRequests)
     .where(
       and(
@@ -94,8 +97,16 @@ async function submitStage(
       ),
     );
   if (sentBack) {
-    await resubmitRequest(s, sentBack.id, { title: input.title, comment: null });
-    return;
+    // The one who sent it can go on with it; anyone else (another computer, a different verifier)
+    // replaces it with a request of their own, so nobody is stuck behind a person who is away.
+    if (sentBack.makerId === s.actor.userId || sentBack.submittedBy === s.actor.userId) {
+      await resubmitRequest(s, sentBack.id, { title: input.title, comment: null });
+      return;
+    }
+    await withdrawRequestAsSystem(trustedSession(s), sentBack.id, {
+      comment: RESUBMIT_COMMENT,
+      causedBy: { entityType: 'incentives.cycle', entityId: input.cycleId },
+    });
   }
   await submitForApproval(s, {
     entityType: input.entityType,
@@ -172,6 +183,7 @@ export async function sendForVerification(
   if (cycle.preparedBy !== s.actor.userId)
     throw new AccessDeniedError('errors.incentives.stage.onlyComputer');
   if (await isStale(s, cycle)) throw new ConflictError('errors.incentives.stale');
+  await assertPeriodUnchanged(s, cycle);
   await refusePayee(s, cycle.id);
   await assertPayable(s, cycle);
   const [open] = await s.tx
@@ -247,6 +259,21 @@ export async function sendBackCycle(
   } else if (cycle.status === 'approved') {
     requirePermission(s, p['incentives.cycle.approve']);
     refuse('approve', s.actor.userId, cycle);
+    const [taken] = await trustedSession(s)
+      .tx.select({ id: incentiveLines.id })
+      .from(incentiveLines)
+      .where(
+        and(
+          eq(incentiveLines.cycleId, cycle.id),
+          or(
+            isNotNull(incentiveLines.paidRunId),
+            isNotNull(incentiveLines.releaseApprovedBy),
+            isNotNull(incentiveLines.claimedRef),
+          ),
+        ),
+      )
+      .limit(1);
+    if (taken) throw new ConflictError('errors.incentives.cannotSendBack');
     await move(s, cycle, 'draft', { sentBackReason: comment }, 'sent_back', comment);
   } else throw new ConflictError('errors.incentives.cannotSendBack');
 }
@@ -270,6 +297,8 @@ export function registerCycleApprovals(): void {
       request: { entityId: string };
       comment: string | null;
     }) => {
+      // A request replaced by a fresh one (see submitStage) moves nothing.
+      if (comment === RESUBMIT_COMMENT) return;
       const cycle = await cycleRow(trusted, request.entityId, { lock: true });
       await move(
         session,
@@ -284,12 +313,14 @@ export function registerCycleApprovals(): void {
     entityType: VERIFY_ENTITY,
     subject: 'none',
     noSubjectReason: 'An incentive cycle covers many employees, not one person.',
+    systemWithdrawable: true,
     readPermission: p['incentives.cycle.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const cycle = await cycleRow(trusted, request.entityId, { lock: true });
       if (cycle.status !== 'computed') throw new ConflictError('errors.incentives.notComputed');
       refuse('verify', session.actor.userId, cycle);
       if (await isStale(trusted, cycle)) throw new ConflictError('errors.incentives.stale');
+      await assertPeriodUnchanged(trusted, cycle);
       await refusePayee(session, cycle.id);
       await move(
         session,
@@ -315,12 +346,14 @@ export function registerCycleApprovals(): void {
     entityType: APPROVE_ENTITY,
     subject: 'none',
     noSubjectReason: 'An incentive cycle covers many employees, not one person.',
+    systemWithdrawable: true,
     readPermission: p['incentives.cycle.read'],
     onApproved: async ({ session, trusted, request, comment }) => {
       const cycle = await cycleRow(trusted, request.entityId, { lock: true });
       if (cycle.status !== 'verified') throw new ConflictError('errors.incentives.notVerified');
       refuse('approve', session.actor.userId, cycle);
       if (await isStale(trusted, cycle)) throw new ConflictError('errors.incentives.stale');
+      await assertPeriodUnchanged(trusted, cycle);
       await refusePayee(session, cycle.id);
       await assertPayable(session, cycle);
       await move(

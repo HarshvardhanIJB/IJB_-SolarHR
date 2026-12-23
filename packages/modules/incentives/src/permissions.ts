@@ -17,6 +17,8 @@ export const incentivePermissions = definePermissions({
   'incentives.cycle.approve': 'Approve a verified cycle for payment, or send it back',
   'incentives.statement.own': 'See your own incentive statements',
   'incentives.team.read': 'See the incentives of the people in your team',
+  'incentives.due.claim':
+    'Take over what a person is owed in incentives for a final settlement, so payroll no longer pays it',
   'incentives.due.read':
     'Read what a person has earned and not been paid, and what may be taken back (for a settlement)',
 });
@@ -38,6 +40,7 @@ export const ROLE_GRANTS: Record<string, Grant[]> = {
     'incentives.cycle.prepare',
     'incentives.cycle.approve',
     'incentives.due.read',
+    'incentives.due.claim',
     'incentives.statement.own',
   ],
   hr_executive: [
@@ -54,6 +57,7 @@ export const ROLE_GRANTS: Record<string, Grant[]> = {
     'incentives.cycle.read',
     'incentives.cycle.verify',
     'incentives.due.read',
+    'incentives.due.claim',
     'incentives.statement.own',
   ],
   director: [
