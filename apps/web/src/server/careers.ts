@@ -5,6 +5,12 @@ import { getDb } from './db';
 const globalForOrg = globalThis as unknown as { solarhrCareersOrg?: Promise<string> };
 
 export function careersOrgId(): Promise<string> {
-  globalForOrg.solarhrCareersOrg ??= findOrgIdBySlug(getDb().db, getEnv().AUTH_ORG_SLUG);
+  // A failure (before setup there is no organisation yet) is not kept: the next visit asks again.
+  globalForOrg.solarhrCareersOrg ??= findOrgIdBySlug(getDb().db, getEnv().AUTH_ORG_SLUG).catch(
+    (error: unknown) => {
+      globalForOrg.solarhrCareersOrg = undefined;
+      throw error;
+    },
+  );
   return globalForOrg.solarhrCareersOrg;
 }

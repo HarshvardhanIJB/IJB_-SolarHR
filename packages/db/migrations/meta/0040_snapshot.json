@@ -1,5 +1,5 @@
 {
-  "id": "b786ffde-33c7-4de1-8059-afdc9d6ba3bc",
+  "id": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -9129,6 +9129,18 @@
         "verification_note": {
           "name": "verification_note",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_by": {
+          "name": "first_verified_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_at": {
+          "name": "first_verified_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

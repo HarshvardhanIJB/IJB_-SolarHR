@@ -15,6 +15,7 @@ import {
   type ReferenceContext,
 } from '@solarhr/core';
 import {
+  findOverlaps,
   parseBundle,
   RuleBook,
   serializeBundle,
@@ -27,7 +28,7 @@ import {
   statutoryBundleJson,
   type FieldProvenance,
 } from '@solarhr/rules/packs';
-import { hashValue, versionColumns } from './repository';
+import { hashValue, rowToVersion, versionColumns } from './repository';
 
 /*
  * Loads the statutory packs (WP-31) into an org's database, from `statutoryBundleJson()` and
@@ -47,6 +48,8 @@ export interface SeedSummary {
   versionsKept: number;
   /** Stored versions whose seed values in code differ from what is stored (left unchanged). */
   versionsDiffering: string[];
+  /** Shipped versions left out because an approved version on the site covers the same dates. */
+  versionsOverlapping: string[];
   /** Stored packs whose definition in code differs from what is stored (left unchanged). */
   packsDiffering: string[];
   /** Stored packs still identical to an earlier shipped definition, upgraded to the current one. */
@@ -88,6 +91,7 @@ export async function seedStatutoryRules(
     versionsAdded: 0,
     versionsKept: 0,
     versionsDiffering: [],
+    versionsOverlapping: [],
     packsDiffering: [],
     packsUpgraded: [],
     provenanceAdded: 0,
@@ -102,7 +106,9 @@ export async function seedStatutoryRules(
       await ctx.once(`rules:pack:${pack.key}`, async () => false);
       if (stableStringify(stored.definition) === stableStringify(pack)) continue;
       // Still exactly an earlier shipped default (nobody changed it): upgrade to the current one.
-      const earlier = superseded(pack.key);
+      // Demo only: a real site never has a stored definition changed by a release; a changed
+      // shipped definition reaches it as a numbered reference change that adds a version.
+      const earlier = ctx.demo ? superseded(pack.key) : [];
       if (earlier.some((d) => stableStringify(d) === stableStringify(stored.definition))) {
         await tx
           .update(rulePacks)
@@ -139,6 +145,9 @@ export async function seedStatutoryRules(
       r,
     ]),
   );
+  const approvedStored = [...storedVersions.values()]
+    .filter((r) => r.status === 'approved')
+    .map((r) => rowToVersion(r));
   for (const version of bundle.versions) {
     const stored = storedVersions.get(version.id);
     if (stored) {
@@ -151,6 +160,17 @@ export async function seedStatutoryRules(
     // A version the ledger has but the table does not was removed on purpose: not added again.
     // Each is inserted inside its own `once`, so the ledger never records a version that is missing.
     await ctx.once(`rules:rule-version:${version.id}`, async () => {
+      // An approved version on the site (an administrator's, or an earlier shipped one) covering
+      // the same pack, scope, regime and dates wins: the shipped one is left out, so the rule book
+      // still loads, and the summary names it.
+      const shipped = { ...version, status: 'approved' as const };
+      const clash = findOverlaps([...approvedStored, shipped]).some(
+        ([a, b]) => a.id === shipped.id || b.id === shipped.id,
+      );
+      if (clash) {
+        summary.versionsOverlapping.push(version.id);
+        return false;
+      }
       await tx.insert(ruleVersions).values({
         orgId,
         ...versionColumns({ ...version, status: 'approved', verified: false }),

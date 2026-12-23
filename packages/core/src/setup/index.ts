@@ -189,7 +189,8 @@ export async function runSetup(
         email: input.administrator.email.trim().toLowerCase(),
         emailVerified: true,
         phoneNumber: phone,
-        phoneNumberVerified: Boolean(phone),
+        // Typed on the setup screen, not proved by a code: unverified until the person confirms it.
+        phoneNumberVerified: false,
         userType: 'staff',
       })
       .returning({ id: users.id });

@@ -1,4 +1,4 @@
-import { eq } from '@solarhr/db/orm';
+import { eq, sql } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
 import {
   applyReferenceForRealSite,
@@ -17,6 +17,7 @@ import { referenceModules } from './reference-modules';
 
 export type RealReleaseOutcome =
   | { status: 'demo-database' }
+  | { status: 'wrong-slug' }
   | { status: 'waiting-for-setup'; setupCodeSet: boolean }
   | { status: 'applied'; result: ReferenceResult; setupCodeSet: boolean };
 
@@ -26,10 +27,22 @@ export async function realSiteRelease(
 ): Promise<RealReleaseOutcome> {
   if (await isDemoDatabase(db)) return { status: 'demo-database' };
   const [org] = await db.select({ id: orgs.id }).from(orgs).where(eq(orgs.slug, options.slug));
-  if (!org) return { status: 'waiting-for-setup', setupCodeSet: options.setupCodeSet };
-  const result = await db.transaction((tx) =>
-    applyReferenceForRealSite(tx as unknown as Database, org.id, referenceModules(), 'release'),
-  );
+  if (!org) {
+    // Organisations exist but none is this deployment's: a wrong AUTH_ORG_SLUG, never "not set up".
+    const [any] = await db.select({ id: orgs.id }).from(orgs).limit(1);
+    if (any) return { status: 'wrong-slug' };
+    return { status: 'waiting-for-setup', setupCodeSet: options.setupCodeSet };
+  }
+  const result = await db.transaction(async (tx) => {
+    // Two releases at once wait for each other here instead of colliding on the ledger.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`solarhr:reference:${org.id}`}))`);
+    return applyReferenceForRealSite(
+      tx as unknown as Database,
+      org.id,
+      referenceModules(),
+      'release',
+    );
+  });
   return { status: 'applied', result, setupCodeSet: options.setupCodeSet };
 }
 
@@ -40,6 +53,13 @@ export function realReleaseLines(outcome: RealReleaseOutcome): { info: string[];
       return {
         info: ['[release] demo mode is off on a demo database: no demo data, no reference data'],
         warn: [],
+      };
+    case 'wrong-slug':
+      return {
+        info: [],
+        warn: [
+          '[release] STOPPED: no organisation matches AUTH_ORG_SLUG, but this database holds one. Set AUTH_ORG_SLUG to its short name and deploy again',
+        ],
       };
     case 'waiting-for-setup':
       return outcome.setupCodeSet

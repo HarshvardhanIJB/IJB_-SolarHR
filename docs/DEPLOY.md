@@ -435,6 +435,11 @@ step or a render, say so: both have headroom to trim.
 
 ## 11. A real site (real staff, `DEMO_MODE` off)
 
+> **Not usable beyond setting up until user and role administration exists.** After setup there is
+> one administrator and no screen creates another staff login or gives anyone a role (joining gives
+> new staff only the employee role). Every approval needs a second person, so none can complete, and
+> nobody holds the HR or payroll reveal permissions. This is a separate package.
+
 A real site uses the same services and variables as the dev site above, with these differences. Nothing
 invented ever reaches it: the release applies **reference data** only (role grants, approval workflows,
 document types, letter and message templates, number formats, rule pack shapes, settings rows), once per
@@ -469,10 +474,12 @@ changed setting are left as they are. Each release that adds something writes on
    `/setup` already answers "not found" once used, whatever the variable says.
 6. Each later release log says `real site: reference data: <n> added (<kind> <n>, …), <n> already there; demo
    data: none`.
-7. Before the first real pay run: every statutory rule version arrives **unverified**. A real site cannot
-   send a pay run for checking while it uses an unverified version (the organisation setting
-   `require_verified_rules`, turned on by setup). A second person verifies each value in the rules studio,
-   after the company's CA has confirmed it.
+7. Before the first real pay run: every statutory rule version arrives **unverified**. While a version it
+   used is unverified, a real site cannot send a pay run, a final settlement or a bonus run on for checking
+   or approval (the organisation setting `require_verified_rules`, turned on by setup). A shipped value
+   counts as verified only when **two different people** have verified it in the rules studio, after the
+   company's CA has confirmed it; a value entered on the site needs one person other than the one who
+   entered it. (Until user administration exists there is no second person: see the note above.)
 
 ### What a real site starts without
 

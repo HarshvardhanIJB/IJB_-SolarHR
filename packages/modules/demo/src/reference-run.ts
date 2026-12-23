@@ -15,6 +15,7 @@ try {
   const lines = realReleaseLines(outcome);
   for (const line of lines.info) console.info(line);
   for (const line of lines.warn) console.warn(line);
+  if (outcome.status === 'wrong-slug') process.exitCode = 1;
 } finally {
   await client.close();
 }

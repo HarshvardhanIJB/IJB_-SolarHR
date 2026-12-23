@@ -48,6 +48,8 @@ export async function POST(request: Request): Promise<Response> {
       return json(403, { error: 'wrongCode' });
     case 'invalid':
       return json(422, { error: 'invalid', fields: outcome.errors });
+    case 'failed':
+      return json(500, { error: 'failed' });
     case 'done':
       return json(200, { ok: true });
   }

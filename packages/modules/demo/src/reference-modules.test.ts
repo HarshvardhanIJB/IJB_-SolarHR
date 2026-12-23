@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { REFERENCE_MODULES } from './reference-modules';
 import { seedSteps } from './seed-steps';
+import { declaringModules, SUPPLIED_ELSEWHERE } from './workspace-modules';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -24,5 +25,13 @@ describe('reference modules', () => {
     }
     const names = REFERENCE_MODULES.map((m) => m.reference.module);
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('has every module of the workspace that declares permissions or approval entities', () => {
+    const listed = new Set(REFERENCE_MODULES.map((m) => m.package));
+    const declaring = declaringModules(root);
+    expect(declaring.length).toBeGreaterThan(15);
+    const missing = declaring.filter((name) => !listed.has(name) && !SUPPLIED_ELSEWHERE[name]);
+    expect(missing).toEqual([]);
   });
 });

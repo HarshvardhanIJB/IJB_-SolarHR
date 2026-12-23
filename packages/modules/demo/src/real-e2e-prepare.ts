@@ -2,6 +2,7 @@ import '../../../../scripts/assert-node.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { realTestDatabaseName } from './real-e2e-name';
 
 /*
  * Browser test of a real site from empty (Playwright project `real-site`): a fresh database named by
@@ -14,8 +15,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const target = new URL(
   process.env['REAL_DATABASE_URL'] ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr_real',
 );
-const name = target.pathname.slice(1);
-if (!/^[a-z0-9_]+$/.test(name)) throw new Error(`Unsafe database name: ${name}`);
+const name = realTestDatabaseName(target.toString());
 
 const admin = new URL(target);
 admin.pathname = '/postgres';

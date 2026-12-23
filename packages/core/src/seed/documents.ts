@@ -6,7 +6,7 @@ import {
   sequenceFormats,
   type Database,
 } from '@solarhr/db';
-import type { ReferenceContext } from '../reference/index';
+import { defineTemplateKey, type ReferenceContext } from '../reference/index';
 import { grantOnce, workflowOnce } from '../reference/items';
 import { TEMPLATE_APPROVAL_ENTITY } from '../templates/service';
 import type { MergeField } from '../templates/fields';
@@ -272,7 +272,7 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
   const templates = [
     {
       seedName: 'template:offer_letter',
-      key: 'offer_letter',
+      key: defineTemplateKey('document', 'offer_letter'),
       name: 'Offer letter',
       description: 'Offer of employment to a selected candidate.',
       numberKind: 'offer',
@@ -285,7 +285,7 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
     },
     {
       seedName: 'template:hr_letter',
-      key: 'hr_letter',
+      key: defineTemplateKey('document', 'hr_letter'),
       name: 'HR letter',
       description: 'A plain letter from HR on the company letterhead.',
       numberKind: 'hr_letter',

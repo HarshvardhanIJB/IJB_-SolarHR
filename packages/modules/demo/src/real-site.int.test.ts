@@ -30,7 +30,10 @@ import {
   listTemplateKeys,
   permissionMatches,
   runSetup,
+  systemActor,
+  withScope,
   workflowOnce,
+  type ScopedSession,
   type SetupInput,
 } from '@solarhr/core';
 import {
@@ -40,6 +43,7 @@ import {
 } from '@solarhr/core/testing';
 import { realReleaseLines, realSiteRelease } from './real-site';
 import { referenceModules } from './reference-modules';
+import { declaringModules } from './workspace-modules';
 
 /*
  * A real site from an empty database: the release before setup, the setup screen's service,
@@ -49,6 +53,12 @@ import { referenceModules } from './reference-modules';
  */
 
 const gate = await databaseTestGate();
+// Every module that declares permissions or approval entities, found from the workspace, so the
+// completeness checks below see all of them (not only what the reference list happens to import).
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+for (const name of declaringModules(root)) {
+  if (name !== '@solarhr/module-demo') await import(name);
+}
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
 const SLUG = 'example-real';
 
@@ -66,6 +76,7 @@ const input: SetupInput = {
   administrator: {
     name: 'Example Owner',
     email: 'owner@example.test',
+    phoneNumber: '+919000077001',
     password: 'a long test password, not secret',
   },
 };
@@ -131,6 +142,9 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     expect(counts['legal_entities']).toBe(1);
     for (const empty of ['people', 'employments', 'positions', 'departments', 'locations'])
       expect(counts[empty], empty).toBe(0);
+    const [admin] = await db().select().from(users);
+    // Typed on the setup screen, not proved by a code.
+    expect(admin!.phoneNumberVerified).toBe(false);
     const [account] = await db().select().from(accounts);
     expect(account!.password).not.toContain(input.administrator.password);
     const audit = await db()
@@ -178,6 +192,7 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
           .where(eq(approvalWorkflows.orgId, orgId))
       ).map((w) => w.entityType),
     );
+    expect(listApprovalEntities().length).toBeGreaterThan(30);
     expect(listApprovalEntities().filter((entity) => !stored.has(entity))).toEqual([]);
   });
 
@@ -200,6 +215,8 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     );
     const keys = listTemplateKeys();
     expect(keys.length).toBeGreaterThan(5);
+    // Core's own letters too.
+    expect(keys.map((k) => k.key)).toEqual(expect.arrayContaining(['offer_letter', 'hr_letter']));
     const missing = keys.filter(({ kind, key }) =>
       kind === 'document' ? !documents.has(key) : !messages.has(key),
     );
@@ -233,21 +250,61 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
   it('holds no value labelled demo or invented', async () => {
     const columns = await db().execute<{ table: string; column: string }>(sql`
       select table_name as "table", column_name as "column" from information_schema.columns
-      where table_schema = 'public' and data_type in ('text', 'jsonb', 'character varying')
+      where table_schema = 'public'
+        and data_type in ('text', 'jsonb', 'character varying', 'ARRAY')
         and table_name not in ('reference_ledger', 'audit_log', '__drizzle_migrations')
-        -- The shipped statutory packs say in their notes which values are assumed ("demo value",
-        -- payments after leaving): they arrive unverified, for the CA to confirm (asserted above).
         and (table_name, column_name) not in (('rule_versions', 'change_note'),
                                               ('rule_field_provenance', 'note'))`);
     const found: string[] = [];
+    const labelled = '\\m(demo|invented)\\M';
     for (const { table, column } of columns.rows) {
       const rows = await db().execute<{ n: string }>(
         sql`select count(*)::text as n from ${sql.identifier(table)}
-            where ${sql.identifier(column)}::text ~* ${'\\m(demo|invented)\\M'}`,
+            where ${sql.identifier(column)}::text ~* ${labelled}`,
       );
       if (Number(rows.rows[0]?.n ?? 0) > 0) found.push(`${table}.${column}`);
     }
     expect(found).toEqual([]);
+    // The shipped statutory packs say in their notes which values are assumed ("demo value",
+    // payments after leaving): only there, on shipped (seed) versions, which arrive unverified.
+    const notes = await db().execute<{ origin: string; pack: string }>(sql`
+      select v.origin, v.pack_key as pack from rule_versions v where v.change_note ~* ${labelled}
+      union all
+      select v.origin, v.pack_key from rule_field_provenance f
+        join rule_versions v on v.id = f.version_id where f.note ~* ${labelled}`);
+    // The statutory packs are the ones the rules module's reference data added.
+    const statutory = new Set(
+      (
+        await db()
+          .select({ key: referenceLedger.key })
+          .from(referenceLedger)
+          .where(eq(referenceLedger.orgId, orgId))
+      )
+        .map((r) => r.key)
+        .filter((k) => k.startsWith('rules:pack:'))
+        .map((k) => k.slice('rules:pack:'.length)),
+    );
+    for (const row of notes.rows) {
+      expect(row.origin).toBe('seed');
+      expect(statutory.has(row.pack), row.pack).toBe(true);
+    }
+  });
+
+  it('lets the application role add to the ledger but never change or remove a row', async () => {
+    const attempt = (work: (s: ScopedSession) => Promise<unknown>) =>
+      withScope(db(), systemActor(orgId), work).then(
+        () => 'allowed',
+        (error: unknown) =>
+          String((error as { cause?: { message?: string } }).cause?.message ?? error),
+      );
+    expect(
+      await attempt((s) =>
+        s.tx.update(referenceLedger).set({ module: 'x' }).where(eq(referenceLedger.orgId, orgId)),
+      ),
+    ).toMatch(/permission denied/);
+    expect(
+      await attempt((s) => s.tx.delete(referenceLedger).where(eq(referenceLedger.orgId, orgId))),
+    ).toMatch(/permission denied/);
   });
 
   it('a second release changes nothing and says so in one line, counts only', async () => {
@@ -265,6 +322,20 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     ]);
     expect(lines.warn.join(' ')).toContain('SETUP_CODE is still set');
     expect(lines.info.join(' ')).not.toContain(input.organisationName);
+  });
+
+  it('refuses a release whose AUTH_ORG_SLUG matches no organisation of a database that has one', async () => {
+    const outcome = await realSiteRelease(db(), { slug: 'not-this-one', setupCodeSet: false });
+    expect(outcome.status).toBe('wrong-slug');
+    expect(realReleaseLines(outcome).warn.join(' ')).toContain('STOPPED');
+  });
+
+  it('two releases at once both finish, and nothing is applied twice', async () => {
+    const [a, b] = await Promise.all([
+      realSiteRelease(db(), { slug: SLUG, setupCodeSet: false }),
+      realSiteRelease(db(), { slug: SLUG, setupCodeSet: false }),
+    ]);
+    expect([a.status, b.status]).toEqual(['applied', 'applied']);
   });
 
   it('the release step itself (demo mode off) applies reference data and ends well', () => {
