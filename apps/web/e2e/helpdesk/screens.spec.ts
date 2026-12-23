@@ -6,13 +6,15 @@ import {
   settle,
   test,
 } from '../auth/fixtures';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 import { ASHA_STATE, DESK_STATE, HR_STATE } from './env';
 
 /*
  * The screens in light and dark at the project's width (1440 and 360): the person's own cases, the form
  * to ask, the FAQ, the confidential area and the wizard that raises a complaint, then the help desk queue
  * and the settings an administrator reads. WCAG 2.2 AA with no violations, no raw translation or code on
- * screen, no horizontal scroll, and the words of each screen asserted. No picture is compared. These
+ * screen, no horizontal scroll, the words of each screen asserted, and a picture of each (taken in a
+ * machine slot on the laptop; GitHub does not compare pictures). These
  * checks only read; the flow project changes data afterwards.
  */
 
@@ -98,6 +100,11 @@ for (const theme of ['light', 'dark'] as const) {
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
         expect(overflow, name).toBeLessThanOrEqual(0);
+        // The time left on a target moves with the clock; the rest of the page is the picture.
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
+          fixedText: DATE_TEXT,
+          mask: [page.locator('[data-testid="target-text"]')],
+        });
       });
     });
   }
