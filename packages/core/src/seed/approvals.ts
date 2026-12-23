@@ -1,16 +1,14 @@
-import { and, eq } from '@solarhr/db/orm';
-import { approvalWorkflows, rolePermissions, type Executor } from '@solarhr/db';
 import { approvalPermissions as a } from '../approvals/registry';
-import { insertWorkflowVersion, type WorkflowInput } from '../approvals/workflows';
+import type { WorkflowInput } from '../approvals/workflows';
 import { notificationPermissions as n } from '../notifications/service';
+import type { ReferenceContext } from '../reference/index';
+import { grantOnce, workflowOnce } from '../reference/items';
 
 /*
- * WP-02 seed additions: approval and notification permissions on the starter roles, and two
- * example workflows for the invented demo org. Thresholds here are demo data, not policy.
- * Idempotent like the rest of the seed.
+ * WP-02 reference data: approval and notification permissions on the starter roles, and two
+ * workflows. Their "(demo)" names and thresholds reach only the demo organisation; a real site gets
+ * the same steps with no thresholds (packages/core/src/reference/items.ts).
  */
-
-type SeedId = (name: string) => string;
 
 const rolePermissionAdditions: Record<string, string[]> = {
   admin: ['approvals.*', 'notifications.*'],
@@ -79,26 +77,10 @@ const workflows: { seedName: string; input: WorkflowInput }[] = [
   },
 ];
 
-export async function seedApprovals(tx: Executor, orgId: string, seedId: SeedId): Promise<void> {
-  for (const [roleKey, permissions] of Object.entries(rolePermissionAdditions)) {
-    for (const permission of permissions) {
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: seedId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: seedId(`role:${roleKey}`),
-          permission,
-        })
-        .onConflictDoNothing();
-    }
-  }
+/** Approval and notification grants on the starter roles, and the two core workflows. */
+export async function approvalsReference(ctx: ReferenceContext): Promise<void> {
+  await grantOnce(ctx, 'core', rolePermissionAdditions, '');
   for (const workflow of workflows) {
-    const id = seedId(workflow.seedName);
-    const [existing] = await tx
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (!existing) await insertWorkflowVersion(tx, orgId, workflow.input, { id });
+    await workflowOnce(ctx, 'core', workflow.seedName, workflow.input);
   }
 }

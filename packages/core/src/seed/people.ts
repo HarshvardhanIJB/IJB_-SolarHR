@@ -1,6 +1,5 @@
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   documentConsents,
   documentTypes,
   educationRecords,
@@ -15,12 +14,12 @@ import {
   personDetails,
   personIdentifiers,
   priorExperiences,
-  rolePermissions,
   type Executor,
 } from '@solarhr/db';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { isValidSensitive, sealSensitive, type SensitiveKind } from '../crypto/sensitive';
-import { insertWorkflowVersion } from '../approvals/workflows';
+import type { ReferenceContext } from '../reference/index';
+import { grantOnce, workflowOnce } from '../reference/items';
 
 /*
  * WP-12 seed additions for the invented demo org: permissions on the starter roles, extra document
@@ -483,64 +482,47 @@ function inventedValue(
   }
 }
 
+/** Reference data of WP-12: grants, the extra document types and the change workflows. */
+export async function peopleReference(ctx: ReferenceContext): Promise<void> {
+  await grantOnce(ctx, 'core', rolePermissionAdditions, '');
+  for (const type of extraDocumentTypes) {
+    await ctx.once(`core:document-type:${type.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(documentTypes)
+        .values({
+          id: ctx.id(`document-type:${type.key}`),
+          orgId: ctx.orgId,
+          key: type.key,
+          name: type.name,
+          allowedMediaTypes: [...type.allowedMediaTypes],
+          maxSizeBytes: type.maxSizeBytes,
+          expires: 'expires' in type ? type.expires : false,
+          reminderLeadDays: 'reminderLeadDays' in type ? [...type.reminderLeadDays] : [],
+          retentionDays: type.retentionDays,
+        })
+        .onConflictDoNothing()
+        .returning({ id: documentTypes.id });
+      return inserted.length > 0;
+    });
+  }
+  for (const workflow of workflows) {
+    await workflowOnce(ctx, 'core', workflow.seedName, {
+      entityType: workflow.entityType,
+      name: workflow.name,
+      effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+      fallbackRoleKey: 'admin',
+      steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
+    });
+  }
+}
+
+/** The invented profile data of the people the organisation seed placed in seats. */
 export async function seedPeople(
   tx: Executor,
   orgId: string,
   seedId: SeedId,
   cipher: FieldCipher,
 ): Promise<void> {
-  for (const [roleKey, list] of Object.entries(rolePermissionAdditions)) {
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: seedId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: seedId(`role:${roleKey}`),
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing();
-    }
-  }
-  for (const type of extraDocumentTypes) {
-    await tx
-      .insert(documentTypes)
-      .values({
-        id: seedId(`document-type:${type.key}`),
-        orgId,
-        key: type.key,
-        name: type.name,
-        allowedMediaTypes: [...type.allowedMediaTypes],
-        maxSizeBytes: type.maxSizeBytes,
-        expires: 'expires' in type ? type.expires : false,
-        reminderLeadDays: 'reminderLeadDays' in type ? [...type.reminderLeadDays] : [],
-        retentionDays: type.retentionDays,
-      })
-      .onConflictDoNothing();
-  }
-  for (const workflow of workflows) {
-    const id = seedId(workflow.seedName);
-    const [existing] = await tx
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      tx,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
-      },
-      { id },
-    );
-  }
-
   const [identityType] = await tx
     .select()
     .from(documentTypes)

@@ -1,4 +1,4 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /** Permission catalogue of transfers, promotions and redesignations (WP-55). */
 export const movementPermissions = definePermissions({
@@ -28,8 +28,9 @@ export const ROLE_GRANTS: Record<string, Grant[]> = {
 export const MOVE_ENTITY = 'movements.move';
 export const AUDIT = 'movements.move';
 export const LETTER_DOCUMENT_TYPE = 'movement_letter';
+/** Letter template keys the letters read; movements' reference data supplies each one. */
 export const LETTER_TEMPLATES = {
-  transfer: 'movement_transfer_letter',
-  promotion: 'movement_promotion_letter',
-  redesignation: 'movement_redesignation_letter',
+  transfer: defineTemplateKey('document', 'movement_transfer_letter'),
+  promotion: defineTemplateKey('document', 'movement_promotion_letter'),
+  redesignation: defineTemplateKey('document', 'movement_redesignation_letter'),
 } as const;

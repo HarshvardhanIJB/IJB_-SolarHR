@@ -1,33 +1,22 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   leaveHolidayCalendarVersions,
   leaveHolidayCalendars,
   leaveHolidays,
   leaveTypeVersions,
   leaveTypes,
-  roles,
-  rolePermissions,
   type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
-import { upsertDocumentType } from '@solarhr/core/documents';
-import {
-  ADJUSTMENT_ENTITY,
-  CALENDAR_ENTITY,
-  CANCELLATION_ENTITY,
-  SUPPORTING_DOCUMENT_TYPE,
-} from './constants';
+import { createReferenceContext } from '@solarhr/core';
 import { DEMO_EFFECTIVE_FROM, DEMO_LEAVE_TYPES } from './demo-policy';
-import { ROLE_GRANTS } from './permissions';
+import { applyLeaveReference } from './reference';
 import { registerLeaveModule } from './register';
 import { ensureLeavePacks } from './seed-packs';
 
 /*
- * Demo data for the invented organisation (WP-22): permissions on the starter roles, the approval
- * workflows this module adds (the leave request workflow itself is seeded by core), the supporting
- * document type, invented leave types, the leave policy pack with invented demo values and one
+ * Demo data for the invented organisation (WP-22): leave's reference data (./reference.ts, with
+ * the demo's ids), then invented leave types, the leave policy pack's invented demo version and one
  * published holiday calendar. Idempotent. Nothing here is a real company's policy.
  */
 
@@ -41,33 +30,6 @@ const demoId = (name: string) => {
     hex.slice(20, 32),
   ].join('-');
 };
-
-type Step = {
-  name: string;
-  approver: { kind: 'resolver' | 'role'; ref: string };
-  fallback: string;
-};
-const WORKFLOWS: { entityType: string; name: string; step: Step }[] = [
-  {
-    entityType: CANCELLATION_ENTITY,
-    name: 'End leave early (reporting manager)',
-    step: {
-      name: 'Reporting manager',
-      approver: { kind: 'resolver', ref: 'reporting_manager' },
-      fallback: 'hr_admin',
-    },
-  },
-  {
-    entityType: ADJUSTMENT_ENTITY,
-    name: 'Leave balance adjustment (HR)',
-    step: { name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, fallback: 'admin' },
-  },
-  {
-    entityType: CALENDAR_ENTITY,
-    name: 'Holiday calendar publishing (HR)',
-    step: { name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, fallback: 'admin' },
-  },
-];
 
 /** Invented demo holidays of the demo calendar (2026): two fixed national dates, one invented company day, two optional. */
 export const DEMO_HOLIDAYS = [
@@ -86,68 +48,8 @@ export async function seedLeave(
   options: { demoData?: boolean } = {},
 ): Promise<{ permissions: number; types: number }> {
   registerLeaveModule();
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-  for (const workflow of WORKFLOWS) {
-    const id = demoId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: workflow.step.fallback,
-        steps: [
-          {
-            name: workflow.step.name,
-            approver: workflow.step.approver,
-            slaHours: 48,
-            escalateAfterHours: 48,
-            escalateTo: { kind: 'role', ref: 'hr_admin' },
-          },
-        ],
-      },
-      { id },
-    );
-  }
-
-  await withScope(db, systemActor(orgId), async (s) => {
-    await upsertDocumentType(s, {
-      key: SUPPORTING_DOCUMENT_TYPE,
-      name: 'Leave supporting document',
-      allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-      maxSizeBytes: 5 * 1024 * 1024,
-      sensitive: false,
-      readPermission: 'leave.request.read',
-    });
-  });
+  const { ctx } = await createReferenceContext(db, orgId, 'leave', { mode: 'demo' });
+  const permissions = await applyLeaveReference(ctx);
 
   let types = 0;
   if (options.demoData !== false) {

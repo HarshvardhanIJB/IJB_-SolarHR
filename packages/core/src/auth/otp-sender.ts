@@ -13,6 +13,12 @@ export interface OtpMessage {
 export interface OtpSender {
   /** True for senders that must never run in production. */
   readonly developmentOnly: boolean;
+  /**
+   * True when this site has no way to send a text: every request for a phone code is refused in
+   * words ("not set up on this site") before a code is made. Staff still sign in with password and
+   * authenticator app.
+   */
+  readonly unavailable?: boolean;
   send(message: OtpMessage): Promise<void>;
 }
 
@@ -42,6 +48,20 @@ export function createDevOtpSender(options: { log: boolean }): DevOtpSender {
     },
     clear() {
       outbox.length = 0;
+    },
+  };
+}
+
+/**
+ * The sender of a production site with no SMS provider: nothing can be sent, and createAuth refuses
+ * every phone-code request before one is made (errors.auth.smsNotSetUp). Never pretends to send.
+ */
+export function createUnavailableOtpSender(): OtpSender {
+  return {
+    developmentOnly: false,
+    unavailable: true,
+    async send() {
+      throw new Error('Text messages are not set up on this site');
     },
   };
 }

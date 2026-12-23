@@ -15,6 +15,8 @@ import {
  * Makes sure the organisation has the three company-policy packs, and (demo organisations only,
  * `withDemoValues`) one approved, unverified demo version of each when the pack has no version
  * yet. Idempotent. Packs go through the rules repository, so they are validated like any pack.
+ * The packs themselves are reference data (./reference.ts adds each once); the demo seed calls
+ * this after it for the demo versions.
  */
 export async function ensureCompensationPacks(
   db: Database,

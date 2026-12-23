@@ -1,31 +1,25 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   assetKitItems,
   assetKits,
   assets,
   assetTypes,
   designations,
-  rolePermissions,
-  roles,
-  rulePacks,
   ruleVersions,
   type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion, systemActor, withScope } from '@solarhr/core';
-import { upsertDocumentType } from '@solarhr/core/documents';
+import { createReferenceContext, systemActor, withScope } from '@solarhr/core';
 import { ruleRepository } from '@solarhr/module-rules';
-import { DOCUMENT_TYPES, POLICY_PACK, RECOVERY_ENTITY, WRITE_OFF_ENTITY } from './constants';
+import { POLICY_PACK } from './constants';
 import { DEMO_TYPES, demoPolicyVersion } from './demo-policy';
-import { assetPolicyPack } from './packs';
-import { ROLE_GRANTS } from './permissions';
+import { applyAssetsReference } from './reference';
 import { registerAssetsModule } from './register-module';
 
 /*
- * Demo data of the assets module for the invented organisation: permissions on the starter roles,
- * the approval workflows (as data), document types, the asset policy pack with invented values,
- * asset types, two standard kits and some invented equipment in stock. Idempotent.
+ * Demo data of the assets module for the invented organisation: assets' reference data
+ * (./reference.ts, with the demo's ids), then the asset policy pack's invented demo version, asset
+ * types, two standard kits and some invented equipment in stock. Idempotent.
  */
 
 export const demoAssetId = (name: string) => {
@@ -117,84 +111,20 @@ export async function seedAssets(
   const demoData = options.demoData ?? true;
   const summary = { permissions: 0, types: 0, assets: 0 };
 
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoAssetId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      summary.permissions += inserted.length;
-    }
-  }
+  const { ctx } = await createReferenceContext(db, orgId, 'assets', { mode: 'demo' });
+  summary.permissions = await applyAssetsReference(ctx);
 
-  for (const workflow of [
-    { entityType: RECOVERY_ENTITY, name: 'Asset recovery at exit', step: 'HR review' },
-    { entityType: WRITE_OFF_ENTITY, name: 'Asset write-off', step: 'HR review' },
-  ]) {
-    const id = demoAssetId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: workflow.step, approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
-      },
-      { id },
-    );
-  }
+  if (!demoData) return summary;
 
   await withScope(db, systemActor(orgId), async (s) => {
-    const files = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-    for (const [key, name, media] of [
-      [DOCUMENT_TYPES.photo, 'Asset photo', files.slice(1)],
-      [DOCUMENT_TYPES.purchase, 'Asset purchase record', files],
-      [DOCUMENT_TYPES.handover, 'Asset handover', ['application/pdf']],
-    ] as const) {
-      await upsertDocumentType(s, {
-        key,
-        name,
-        allowedMediaTypes: [...media],
-        maxSizeBytes: 8 * 1024 * 1024,
-        sensitive: false,
-      });
-    }
-
-    const repo = ruleRepository(s);
-    const [pack] = await s.tx
-      .select({ key: rulePacks.key })
-      .from(rulePacks)
-      .where(and(eq(rulePacks.orgId, orgId), eq(rulePacks.key, POLICY_PACK)));
-    if (!pack) await repo.savePack(assetPolicyPack);
     const versions = await s.tx
       .select({ id: ruleVersions.id })
       .from(ruleVersions)
       .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, POLICY_PACK)));
-    if (demoData && versions.length === 0)
-      await repo.saveVersionRow(demoPolicyVersion(), { origin: 'seed' });
+    if (versions.length === 0) {
+      await ruleRepository(s).saveVersionRow(demoPolicyVersion(), { origin: 'seed' });
+    }
   });
-
-  if (!demoData) return summary;
 
   for (const type of DEMO_TYPES) {
     const inserted = await db

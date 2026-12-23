@@ -1,0 +1,83 @@
+import {
+  documentTypeOnce,
+  defineReferenceData,
+  grantOnce,
+  systemActor,
+  withScope,
+  workflowOnce,
+  type ReferenceContext,
+} from '@solarhr/core';
+import { upsertDocumentType } from '@solarhr/core/documents';
+import { packsReference } from '@solarhr/module-rules';
+import {
+  HOLIDAY_WORK_ENTITY,
+  REGULARISATION_ENTITY,
+  SELFIE_CONSENT_PURPOSE,
+  SELFIE_DOCUMENT_TYPE,
+} from './constants';
+import { ATTENDANCE_PACKS } from './packs';
+import { ROLE_GRANTS } from './permissions';
+import { registerAttendanceApprovals } from './register';
+
+/*
+ * Attendance's reference data (WP-20), applied once per organisation: grants on the starter roles,
+ * the two approval workflows, the selfie document type and the attendance policy pack (its shape
+ * only). Shifts, weekly-off patterns, rosters and the policy's values are the company's own: a real
+ * site enters them; the demo seed adds invented ones.
+ */
+
+const WORKFLOWS = [
+  { entityType: REGULARISATION_ENTITY, name: 'Attendance correction (reporting manager)' },
+  { entityType: HOLIDAY_WORK_ENTITY, name: 'Holiday work claim (reporting manager)' },
+];
+
+/** Returns how many role permissions were added. */
+export async function applyAttendanceReference(ctx: ReferenceContext): Promise<number> {
+  const permissions = await grantOnce(ctx, 'attendance', ROLE_GRANTS);
+  for (const workflow of WORKFLOWS) {
+    await workflowOnce(ctx, 'attendance', `attendance:workflow:${workflow.entityType}:v1`, {
+      entityType: workflow.entityType,
+      name: workflow.name,
+      effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+      fallbackRoleKey: 'hr_admin',
+      steps: [
+        {
+          name: 'Reporting manager',
+          approver: { kind: 'resolver', ref: 'reporting_manager' },
+          slaHours: 24,
+          escalateAfterHours: 24,
+          escalateTo: { kind: 'role', ref: 'hr_admin' },
+        },
+      ],
+    });
+  }
+  await documentTypeOnce(
+    ctx,
+    `attendance:document-type:${SELFIE_DOCUMENT_TYPE}`,
+    SELFIE_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: SELFIE_DOCUMENT_TYPE,
+          name: 'Punch selfie',
+          allowedMediaTypes: ['image/jpeg', 'image/png'],
+          maxSizeBytes: 2 * 1024 * 1024,
+          sensitive: true,
+          readPermission: 'attendance.selfie.view',
+          consentRequired: true,
+          consentPurpose: SELFIE_CONSENT_PURPOSE,
+          consentTextVersion: 'v1',
+        });
+      }),
+  );
+  await packsReference(ctx, 'attendance', ATTENDANCE_PACKS);
+  return permissions;
+}
+
+export const reference = defineReferenceData({
+  module: 'attendance',
+  register: registerAttendanceApprovals,
+  apply: async (ctx) => {
+    await applyAttendanceReference(ctx);
+  },
+});

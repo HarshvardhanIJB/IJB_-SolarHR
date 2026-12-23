@@ -1,24 +1,23 @@
 import { and, eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   documentTemplates,
   documentTemplateVersions,
   documentTypes,
-  rolePermissions,
   sequenceFormats,
-  type Executor,
+  type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '../approvals/workflows';
+import { defineTemplateKey, type ReferenceContext } from '../reference/index';
+import { grantOnce, workflowOnce } from '../reference/items';
 import { TEMPLATE_APPROVAL_ENTITY } from '../templates/service';
 import type { MergeField } from '../templates/fields';
 
 /*
- * WP-04 seed additions for the invented demo org: permissions on the starter roles, document
- * types, two built-in letter templates, a publishing workflow and a letter-number format. All
- * values here are demo data (retention periods, lead times), not policy. Idempotent.
+ * WP-04 reference data: permissions on the starter roles, document types, two built-in letter
+ * templates, a publishing workflow and a letter-number format, each applied once per organisation.
+ * Retention periods and lead times are starting values an administrator changes.
+ * In the demo the templates are recorded as made by the invented HR executive; on a real site by
+ * no one (the system).
  */
-
-type SeedId = (name: string) => string;
 
 const documentReader = ['documents.document.read'];
 
@@ -223,62 +222,57 @@ const letterBody = `
 </div>
 `.trim();
 
-export async function seedDocuments(tx: Executor, orgId: string, seedId: SeedId): Promise<void> {
-  for (const [roleKey, permissions] of Object.entries(rolePermissionAdditions)) {
-    for (const entry of permissions) {
-      const [permission, scopeLimit] = typeof entry === 'string' ? [entry, null] : entry;
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: seedId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: seedId(`role:${roleKey}`),
-          permission,
-          scopeLimit,
-        })
-        .onConflictDoNothing();
-    }
-  }
+export async function documentsReference(ctx: ReferenceContext): Promise<void> {
+  const { orgId } = ctx;
+  await grantOnce(ctx, 'core', rolePermissionAdditions, '');
 
   for (const type of types) {
-    await tx
-      .insert(documentTypes)
-      .values({
-        id: seedId(`document-type:${type.key}`),
-        orgId,
-        key: type.key,
-        name: type.name,
-        allowedMediaTypes: [...type.allowedMediaTypes],
-        maxSizeBytes: type.maxSizeBytes,
-        expires: 'expires' in type ? type.expires : false,
-        reminderLeadDays: 'reminderLeadDays' in type ? [...type.reminderLeadDays] : [],
-        retentionDays: type.retentionDays,
-        sensitive: 'sensitive' in type ? type.sensitive : false,
-        consentRequired: 'consentRequired' in type ? type.consentRequired : false,
-        consentPurpose: 'consentPurpose' in type ? type.consentPurpose : null,
-        consentTextVersion: 'consentTextVersion' in type ? type.consentTextVersion : null,
-      })
-      .onConflictDoNothing();
+    await ctx.once(`core:document-type:${type.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(documentTypes)
+        .values({
+          id: ctx.id(`document-type:${type.key}`),
+          orgId,
+          key: type.key,
+          name: type.name,
+          allowedMediaTypes: [...type.allowedMediaTypes],
+          maxSizeBytes: type.maxSizeBytes,
+          expires: 'expires' in type ? type.expires : false,
+          reminderLeadDays: 'reminderLeadDays' in type ? [...type.reminderLeadDays] : [],
+          retentionDays: type.retentionDays,
+          sensitive: 'sensitive' in type ? type.sensitive : false,
+          consentRequired: 'consentRequired' in type ? type.consentRequired : false,
+          consentPurpose: 'consentPurpose' in type ? type.consentPurpose : null,
+          consentTextVersion: 'consentTextVersion' in type ? type.consentTextVersion : null,
+        })
+        .onConflictDoNothing()
+        .returning({ id: documentTypes.id });
+      return inserted.length > 0;
+    });
   }
 
-  await tx
-    .insert(sequenceFormats)
-    .values({
-      id: seedId('sequence-format:hr_letter'),
-      orgId,
-      legalEntityId: null,
-      kind: 'hr_letter',
-      template: 'HRL/{ENTITY}/{FY_SHORT}/{SEQ:4}',
-      reset: 'yearly',
-      yearStartMonth: 4,
-    })
-    .onConflictDoNothing();
+  await ctx.once('core:sequence-format:hr_letter', async () => {
+    const inserted = await ctx.db
+      .insert(sequenceFormats)
+      .values({
+        id: ctx.id('sequence-format:hr_letter'),
+        orgId,
+        legalEntityId: null,
+        kind: 'hr_letter',
+        template: 'HRL/{ENTITY}/{FY_SHORT}/{SEQ:4}',
+        reset: 'yearly',
+        yearStartMonth: 4,
+      })
+      .onConflictDoNothing()
+      .returning({ id: sequenceFormats.id });
+    return inserted.length > 0;
+  });
 
-  const hrExecutive = seedId('user:hrexec');
+  const maker = ctx.demo ? ctx.id('user:hrexec') : null;
   const templates = [
     {
       seedName: 'template:offer_letter',
-      key: 'offer_letter',
+      key: defineTemplateKey('document', 'offer_letter'),
       name: 'Offer letter',
       description: 'Offer of employment to a selected candidate.',
       numberKind: 'offer',
@@ -291,7 +285,7 @@ export async function seedDocuments(tx: Executor, orgId: string, seedId: SeedId)
     },
     {
       seedName: 'template:hr_letter',
-      key: 'hr_letter',
+      key: defineTemplateKey('document', 'hr_letter'),
       name: 'HR letter',
       description: 'A plain letter from HR on the company letterhead.',
       numberKind: 'hr_letter',
@@ -303,33 +297,41 @@ export async function seedDocuments(tx: Executor, orgId: string, seedId: SeedId)
     },
   ];
   for (const template of templates) {
-    await tx
-      .insert(documentTemplates)
-      .values({
-        id: seedId(template.seedName),
-        orgId,
-        key: template.key,
-        kind: 'letter',
-        name: template.name,
-        description: template.description,
-        numberKind: template.numberKind,
-        documentTypeKey: template.documentTypeKey,
-        createdBy: hrExecutive,
-        updatedBy: hrExecutive,
-      })
-      .onConflictDoNothing();
-    const versionId = seedId(`${template.seedName}:v1`);
-    const [existing] = await tx
-      .select({ id: documentTemplateVersions.id })
-      .from(documentTemplateVersions)
-      .where(
-        and(eq(documentTemplateVersions.orgId, orgId), eq(documentTemplateVersions.id, versionId)),
-      );
-    if (!existing) {
-      await tx.insert(documentTemplateVersions).values({
+    await ctx.once(`core:template:${template.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(documentTemplates)
+        .values({
+          id: ctx.id(template.seedName),
+          orgId,
+          key: template.key,
+          kind: 'letter',
+          name: template.name,
+          description: template.description,
+          numberKind: template.numberKind,
+          documentTypeKey: template.documentTypeKey,
+          createdBy: maker,
+          updatedBy: maker,
+        })
+        .onConflictDoNothing()
+        .returning({ id: documentTemplates.id });
+      // The key is already held by a template of the organisation's own: adopt it, add nothing.
+      if (inserted.length === 0 && !(await ownsTemplate(ctx.db, ctx.id(template.seedName))))
+        return false;
+      const versionId = ctx.id(`${template.seedName}:v1`);
+      const [existing] = await ctx.db
+        .select({ id: documentTemplateVersions.id })
+        .from(documentTemplateVersions)
+        .where(
+          and(
+            eq(documentTemplateVersions.orgId, orgId),
+            eq(documentTemplateVersions.id, versionId),
+          ),
+        );
+      if (existing) return inserted.length > 0;
+      await ctx.db.insert(documentTemplateVersions).values({
         id: versionId,
         orgId,
-        templateId: seedId(template.seedName),
+        templateId: ctx.id(template.seedName),
         versionNo: 1,
         status: template.status,
         subject: template.subject,
@@ -337,31 +339,29 @@ export async function seedDocuments(tx: Executor, orgId: string, seedId: SeedId)
         fields: template.fields,
         options: {},
         publishedAt: template.status === 'published' ? new Date('2024-04-01T00:00:00+05:30') : null,
-        createdBy: hrExecutive,
-        updatedBy: hrExecutive,
+        createdBy: maker,
+        updatedBy: maker,
       });
-    }
+      return true;
+    });
   }
 
-  const workflowId = seedId('workflow:templates.template_version:v1');
-  const [workflow] = await tx
-    .select({ id: approvalWorkflows.id })
-    .from(approvalWorkflows)
-    .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, workflowId)));
-  if (!workflow) {
-    await insertWorkflowVersion(
-      tx,
-      orgId,
-      {
-        entityType: TEMPLATE_APPROVAL_ENTITY,
-        name: 'Template publishing (demo)',
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'hr_admin',
-        steps: [
-          { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
-        ],
-      },
-      { id: workflowId },
-    );
-  }
+  await workflowOnce(ctx, 'core', 'workflow:templates.template_version:v1', {
+    entityType: TEMPLATE_APPROVAL_ENTITY,
+    name: 'Template publishing (demo)',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'hr_admin',
+    steps: [
+      { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
+    ],
+  });
+}
+
+/** True when the template row with this id exists (the one this reference data made). */
+async function ownsTemplate(db: Database, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(eq(documentTemplates.id, id));
+  return Boolean(row);
 }
