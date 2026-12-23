@@ -276,7 +276,12 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await expect(
       maker.getByText(`Leave of more than ${limit} days also goes to HR approval.`).first(),
     ).toBeVisible();
-    await maker.getByRole('button', { name: 'Send for approval' }).click();
+    // Each limit has its own form; this one is the leave route's.
+    await maker
+      .locator('form')
+      .filter({ hasText: 'Days of leave above which HR also approves' })
+      .getByRole('button', { name: 'Send for approval' })
+      .click();
     await expect(maker.getByText(`Waiting for approval: a limit of ${limit}.`)).toBeVisible();
     await open(checker, '/staff/settings/approval-limits', 'Limits in approval routes');
     await approve(checker, 'approve');
