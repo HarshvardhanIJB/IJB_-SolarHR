@@ -67,3 +67,4 @@ export * from './approvals/index';
 export * from './notifications/index';
 export * from './reference/index';
 export { coreReference } from './seed/reference';
+export * from './setup/index';

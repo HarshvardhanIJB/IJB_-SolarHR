@@ -10,6 +10,7 @@ import {
   findOrgIdBySlug,
   getEnv,
   markDemoDatabase,
+  missingChannelsLine,
   NOT_A_DEMO_MESSAGE,
 } from '@solarhr/core';
 import { createDb } from '@solarhr/db';
@@ -23,9 +24,11 @@ import { seedSteps } from './seed-steps';
  *      Otherwise this step refuses before changing anything.
  *   1. DEMO_RESET=true (and DEMO_MODE=true): empties the database first. Remove the variable after.
  *   2. Migrates the database (drizzle-kit migrate, as `pnpm db:migrate` does), always.
- *   3. Only when DEMO_MODE=true: the idempotent demo seed (the packages listed in the root
+ *   3. DEMO_MODE off (a real site): every module's reference data, once per item, in one transaction
+ *      (src/real-site.ts); before the setup screen has been used, nothing (the log says so).
+ *      Only when DEMO_MODE=true: the idempotent demo seed (the packages listed in the root
  *      `db:seed` script, in that order), the suggestion permissions, and no second factor on the
- *      demo organisation. With DEMO_MODE off nothing is seeded, ever.
+ *      demo organisation. With DEMO_MODE off nothing invented is seeded, ever.
  *   4. Only when DEMO_MODE=true and DEMO_STORY is not `false`: the demo story (`src/story/run.ts`,
  *      its own process): months of invented history and work waiting for every demo role. A failed
  *      chapter is reported and the release goes on, like a failed seed step.
@@ -90,6 +93,10 @@ async function main(): Promise<void> {
     );
   }
   const env = getEnv();
+  {
+    const channels = missingChannelsLine('release');
+    if (channels) console.warn(channels);
+  }
 
   // Can the database be reached at all?
   const reach = new pg.Client({
@@ -173,7 +180,16 @@ async function main(): Promise<void> {
   }
 
   if (!env.DEMO_MODE) {
-    console.info('[release] demo mode is off: no demo data');
+    // A real site: every module's reference data, added once per item (src/real-site.ts).
+    console.info('[release] demo mode is off: no demo data; applying reference data');
+    try {
+      run(process.execPath, ['--import', 'tsx', 'src/reference-run.ts'], join(root, 'packages/modules/demo'));
+    } catch {
+      stop(
+        'reference data could not be applied (the error is printed just above)',
+        'Nothing of it was changed (one transaction). Fix the cause shown above and deploy again',
+      );
+    }
     return;
   }
 

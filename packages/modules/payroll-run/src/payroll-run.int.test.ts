@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, payrollHolds, payrollRunPeople, payrollRuns } from '@solarhr/db';
+import {
+  approvalRequests,
+  orgs,
+  payrollHolds,
+  payrollRunPeople,
+  payrollRuns,
+} from '@solarhr/db';
 import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -392,6 +398,27 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
         getPersonSheet(s, { runId, personId: who(rows, 'asha').personId }),
       );
       expect(sheet.issues.some((i) => i.code === 'RULE_UNVERIFIED')).toBe(true);
+    });
+
+    it('blocks a run on unverified rules only where the organisation requires verified rules (a real site)', async () => {
+      const off = await as(preparer, (s) => runChecks(s, { runId }));
+      expect(off.checks.find((c) => c.key === 'unverified_rules')!.severity).toBe('warning');
+      await db()
+        .update(orgs)
+        .set({ requireVerifiedRules: true })
+        .where(eq(orgs.id, preparer.orgId));
+      try {
+        const on = await as(preparer, (s) => runChecks(s, { runId }));
+        const check = on.checks.find((c) => c.key === 'unverified_rules')!;
+        expect(check.severity).toBe('blocking');
+        expect(check.rules.length).toBeGreaterThan(0);
+        expect(on.canSend).toBe(false);
+      } finally {
+        await db()
+          .update(orgs)
+          .set({ requireVerifiedRules: false })
+          .where(eq(orgs.id, preparer.orgId));
+      }
     });
 
     it('explains a part-month: days payable of days in the month, and the pay for them', async () => {

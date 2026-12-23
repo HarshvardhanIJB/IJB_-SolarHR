@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { eq } from '@solarhr/db/orm';
 import { referenceLedger, type Database } from '@solarhr/db';
+import { systemActor } from '../access/actor';
+import { writeAudit } from '../audit/audit';
 
 export * from './items';
 
@@ -172,6 +174,39 @@ export async function applyReferenceData(
     await module.apply(ctx);
   }
   return result;
+}
+
+/**
+ * A real site's application of reference data (release or setup screen): the same as
+ * `applyReferenceData` in real mode, plus ONE audit entry naming every key it added (keys are not
+ * secret, so an administrator can see that a release gave a starter role a new permission).
+ * Run it inside one transaction so a failure changes nothing.
+ */
+export async function applyReferenceForRealSite(
+  db: Database,
+  orgId: string,
+  modules: readonly ReferenceData[],
+  reason: 'release' | 'setup',
+): Promise<ReferenceResult> {
+  const result = await applyReferenceData(db, orgId, modules, { mode: 'real' });
+  if (result.applied.length > 0 || result.adopted.length > 0) {
+    await writeAudit(db, systemActor(orgId), {
+      action: 'reference.applied',
+      entityType: 'core.org',
+      entityId: orgId,
+      metadata: { reason, added: result.applied, alreadyThere: result.adopted.length },
+    });
+  }
+  return result;
+}
+
+/** One log line: counts by kind, never a value. */
+export function describeReferenceResult(result: ReferenceResult): string {
+  const counts = Object.entries(countByKind(result.applied))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([kind, count]) => `${kind} ${count}`)
+    .join(', ');
+  return `reference data: ${result.applied.length} added${counts ? ` (${counts})` : ''}, ${result.adopted.length} already there`;
 }
 
 /* Template keys the code reads. A module wraps each constant:

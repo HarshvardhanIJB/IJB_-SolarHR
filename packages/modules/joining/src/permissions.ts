@@ -1,9 +1,10 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /**
- * Permissions of the joining module (WP-18). Seeded onto the starter roles by `seed.ts`. A task owner
- * needs none to see and finish their own tasks, and a joiner none to read their welcome page and sign
- * their policies: they reach those because they own them, checked by the services under their own session.
+ * Permissions of the joining module (WP-18). Granted to the starter roles by `reference.ts`. A task
+ * owner needs none to see and finish their own tasks, and a joiner none to read their welcome page
+ * and sign their policies: they reach those because they own them, checked by the services under
+ * their own session.
  */
 export const joiningPermissions = definePermissions({
   'joining.record.read':
@@ -52,10 +53,10 @@ export const DOCUMENT_TYPES = {
 
 /** Core templates: two undertakings made with the person's details, and the two probation letters. */
 export const TEMPLATES = {
-  confidentiality: 'joining_undertaking_confidentiality',
-  conflict: 'joining_undertaking_conflict',
-  confirmationLetter: 'joining_confirmation_letter',
-  extensionLetter: 'joining_extension_letter',
+  confidentiality: defineTemplateKey('document', 'joining_undertaking_confidentiality'),
+  conflict: defineTemplateKey('document', 'joining_undertaking_conflict'),
+  confirmationLetter: defineTemplateKey('document', 'joining_confirmation_letter'),
+  extensionLetter: defineTemplateKey('document', 'joining_extension_letter'),
 } as const;
 
 /** The starter role every new employee's login gets. */
