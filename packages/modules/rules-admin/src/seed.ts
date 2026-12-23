@@ -4,6 +4,7 @@ import {
   ruleFieldProvenance,
   ruleRevisions,
   ruleVersions,
+  type Database,
   type Executor,
 } from '@solarhr/db';
 import {
@@ -11,7 +12,6 @@ import {
   defineReferenceData,
   systemActor,
   writeAudit,
-  type Database,
   type ReferenceContext,
 } from '@solarhr/core';
 import {
