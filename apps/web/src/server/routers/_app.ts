@@ -23,7 +23,7 @@ import { interviews } from './interviews';
 import { leave } from './leave';
 import { backupRouter } from './backup';
 import { loansRouter } from './loans';
-import { goLiveRouter } from './migration';
+import { goLiveRouter } from './go-live';
 import { me } from './me';
 import { movementsRouter } from './movements';
 import { offboardingRouter } from './offboarding';

@@ -20,9 +20,13 @@ export const retentionInput = z.object({
 type Tx = Pick<ScopedSession, 'tx' | 'actor'>;
 
 /** The retention setting of the organisation; the starting values until someone changes them. */
-export async function readRetention(
-  s: Tx,
-): Promise<RetentionPolicy & { lastAlertKey: string | null }> {
+export interface BackupSettings extends RetentionPolicy {
+  backupAt: string;
+  restoreTestAt: string;
+  lastAlertKey: string | null;
+}
+
+export async function readRetention(s: Tx): Promise<BackupSettings> {
   const [row] = await s.tx
     .select()
     .from(backupSettings)
