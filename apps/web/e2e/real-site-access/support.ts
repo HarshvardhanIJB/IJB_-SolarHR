@@ -121,8 +121,10 @@ export async function useInvitation(
   await expect(page.getByRole('heading', { name: 'Your password is saved' })).toBeVisible();
   await expect(page.getByText(`Sign in with ${who.email}`, { exact: false })).toBeVisible();
 
+  // A fresh load: from /staff/invitation, the same address with only `#token` added would not reload.
+  await page.goto('about:blank');
   await page.goto(link);
-  await expect(page.getByRole('heading', { name: 'This link has been used' })).toBeVisible();
+  await expect(page.getByText('This link has been used', { exact: true })).toBeVisible();
   await expect(page.getByTestId('invitation-state')).toContainText('Each invitation works once');
 
   await signInAndEnrol(page, who);
