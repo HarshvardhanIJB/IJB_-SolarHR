@@ -130,6 +130,7 @@ jobs:
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
             ['goals'],
+            ['inc'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -172,6 +173,7 @@ jobs:
             compliance: ['stat'],
             expenses: ['exp'],
             loans: ['loan'],
+            incentives: ['inc'],
             travel: ['trv'],
             settlements: ['fnf'],
             assets: ['ast'],
@@ -192,7 +194,7 @@ jobs:
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
             people: ['people', 'ast', 'joining', 'off'],
-            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
+            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv', 'inc'],
             company: ['home', 'ast'],
             settings: ['org', 'rules'],
             account: ['basics'],
@@ -483,6 +485,7 @@ jobs:
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
+              inc) projects='inc inc-*' only=E2E_INC_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               demo-sweep) projects='demo-sweep' ;;
               *)
