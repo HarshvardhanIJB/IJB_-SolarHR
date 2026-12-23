@@ -17,7 +17,7 @@ pnpm lint
 pnpm format         # rewrites files
 pnpm test           # Vitest, all projects
 pnpm build          # next build
-pnpm test:e2e       # Playwright; see Tier 3 (slots only)
+pnpm test:e2e       # Playwright; see Checks (slots only)
 pnpm dev            # web + worker
 pnpm db:up          # Postgres and MinIO (solarhr compose project only)
 pnpm db:down
@@ -28,11 +28,12 @@ pnpm db:seed
 
 `<pkg>` is the `name` in that package's `package.json`, for example `@solarhr/payroll` or `@solarhr/module-leave`.
 
-## Verification Tiering Rules
+## Checks
 
-- **Tier 1 (Every subtask - Fast <10s):** Run targeted Vitest tests ONLY for the modified package/file (`pnpm --filter <pkg> exec vitest run <path/to/test> --reporter=dot`) and `pnpm --filter <pkg> exec tsc --noEmit`.
-- **Tier 2 (End of feature - Medium):** Run `pnpm check` (type-check, lint, format, unit/integration tests). GitHub "Check" runs the same plus `pnpm build` on every push.
-- **Tier 3 (Browser tests and build):** These run on GitHub, not on the laptop: put `[e2e]`, `[e2e: <groups>]` or `[e2e: all]` in the last commit message of a push. Run `pnpm test:e2e` here ONLY in a machine slot, for screenshot comparison, speed limits (`orgchart-perf`, `pipeline-perf`) and pinned-date runs; never Lighthouse scripts. Do not rerun here what GitHub ran green on the same commit. `pnpm build` locally only when asked. Details: "The gate" in [docs/CONVENTIONS.md](docs/CONVENTIONS.md).
+- Run the tests for what you changed, once: `pnpm --filter <pkg> exec vitest run <path/to/test> --reporter=dot` and `pnpm --filter <pkg> exec tsc --noEmit`.
+- Run the full suite, `pnpm check`, once at the end. GitHub "Check" runs the same plus `pnpm build` on every push, so do not rerun here what it ran green on the same commit.
+- Don't benchmark, compare old and new, or re-run passing tests unless I ask.
+- Browser tests run on GitHub, not on the laptop: put `[e2e]`, `[e2e: <groups>]` or `[e2e: all]` in the last commit message of a push. Run `pnpm test:e2e` here only in a machine slot, for screenshot comparison, speed limits (`orgchart-perf`, `pipeline-perf`) and pinned-date runs; never Lighthouse scripts. Run `pnpm build` locally only when asked. Details: "The gate" in [docs/CONVENTIONS.md](docs/CONVENTIONS.md).
 
 ## Core Domain Invariants
 
@@ -67,6 +68,9 @@ pnpm db:seed
 
 ## Delegation
 
-- Route all workspace file searches to `scout` (`haiku`). Migrations here are in `packages/db/migrations/`.
-- Route all Vitest, tsc and `pnpm check` runs to `verifier` (`haiku`).
+- Do small searches and single checks yourself. Use `scout` for searches across many files (migrations are in `packages/db/migrations/`) and `verifier` for long runs such as `pnpm check`.
 - Before `reviewer`, write the change to `.claude/review.diff` and name any new files; it cannot run commands.
+
+## Scope
+
+- Do what I asked. If you notice other work worth doing, list it at the end and leave it alone.
