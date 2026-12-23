@@ -5,10 +5,13 @@ import {
   entityProposalSchema,
   getEntityOverview,
   getLocationDependents,
+  limitProposalSchema,
   legalEntitiesResource,
   listCompanyChanges,
+  listLimits,
   locationProposalSchema,
   proposeEntityChange,
+  proposeLimit,
   proposeLocationChange,
 } from '@solarhr/core';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
@@ -23,6 +26,20 @@ import { authedProcedure, permissionProcedure, router } from '../trpc';
 const id = z.uuid();
 
 export const company = router({
+  /** Limits in approval routes (the conditions the shipped routes had), set or not. */
+  limits: router({
+    list: permissionProcedure('approvals.workflow.manage').query(({ ctx }) =>
+      ctx.scope((s) => listLimits(s)),
+    ),
+    /** Proposals about limits (waiting, decided). */
+    changes: permissionProcedure('approvals.workflow.manage').query(({ ctx }) =>
+      ctx.scope((s) => listCompanyChanges(s, { subject: 'workflow_limit' })),
+    ),
+    /** Proposes a limit; a second user approves it and the route gets a new version. */
+    propose: permissionProcedure('approvals.workflow.manage')
+      .input(limitProposalSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeLimit(s, input))),
+  }),
   /** Whether anyone else could approve a proposal; for the words on the screens. */
   approvers: authedProcedure.query(({ ctx }) => ctx.scope((s) => companyApprovers(s))),
   entities: router({

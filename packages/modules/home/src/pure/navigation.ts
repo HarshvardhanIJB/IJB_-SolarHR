@@ -561,6 +561,13 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     labelKey: 'company.nav.locations',
   },
   {
+    id: 'company-limits',
+    href: '/staff/settings/approval-limits',
+    anyOf: ['approvals.workflow.manage'],
+    group: 'company.nav.section',
+    labelKey: 'company.nav.limits',
+  },
+  {
     id: 'company-document-types',
     href: '/staff/settings/document-types',
     anyOf: ['documents.type.manage'],

@@ -2,6 +2,8 @@ import { and, eq, gt, gte, inArray, isNull, ne, or } from '@solarhr/db/orm';
 import { employments, people, positions, type Executor } from '@solarhr/db';
 import {
   AccessDeniedError,
+  assertEntityOpenOn,
+  assertLocationOpenOn,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -92,6 +94,20 @@ export async function startEmployment(
   );
   if (!node) throw new NotFoundError();
   if (node.status === 'closed') throw new ValidationError('errors.org.positionClosed');
+  await assertEntityOpenOn(
+    s.tx,
+    s.actor.orgId,
+    node.legalEntityId,
+    input.startDate,
+    'errors.org.entityClosed',
+  );
+  await assertLocationOpenOn(
+    s.tx,
+    s.actor.orgId,
+    node.locationId,
+    input.startDate,
+    'errors.org.locationClosed',
+  );
   const [person] = await s.tx
     .select({ id: people.id })
     .from(people)

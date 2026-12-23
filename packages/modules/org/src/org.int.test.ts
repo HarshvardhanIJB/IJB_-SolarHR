@@ -3,6 +3,8 @@ import { eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   employments,
+  legalEntities,
+  locations,
   people,
   positionDescriptions,
   positions,
@@ -554,5 +556,41 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
         endEmployment(s, moved.previous.id, { endDate: '2026-02-01' }),
       ),
     ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('refuses, in words, a seat or an employment on an entity or location closed before the date', async () => {
+    const db = t.client.db;
+    const entity = t.id('entity:DHP');
+    const place = t.id('location:PUN-HO');
+    await db
+      .update(legalEntities)
+      .set({ closedOn: '2025-01-31' })
+      .where(eq(legalEntities.id, entity));
+    await db.update(locations).set({ closedOn: '2025-01-31' }).where(eq(locations.id, place));
+    try {
+      // A new seat on a closed entity or place, from a date after its last day, is refused.
+      const newSeat = (extra: { legalEntityId?: string; locationId?: string }) =>
+        as('hradmin', (s) =>
+          proposeChange(s, {
+            kind: 'create',
+            effectiveFrom: '2025-06-01',
+            values: {
+              title: 'Seat on a closed place',
+              departmentId: t.id('department:ENG'),
+              gradeId: t.id('grade:L5'),
+              ...extra,
+            },
+          }),
+        );
+      expect(await errorOf(newSeat({ legalEntityId: entity }))).toMatchObject({
+        code: 'errors.org.entityClosed',
+      });
+      expect(await errorOf(newSeat({ locationId: place }))).toMatchObject({
+        code: 'errors.org.locationClosed',
+      });
+    } finally {
+      await db.update(legalEntities).set({ closedOn: null }).where(eq(legalEntities.id, entity));
+      await db.update(locations).set({ closedOn: null }).where(eq(locations.id, place));
+    }
   });
 });

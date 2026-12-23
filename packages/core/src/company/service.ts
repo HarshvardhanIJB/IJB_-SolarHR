@@ -25,6 +25,7 @@ import {
 } from '../crypto/sensitive';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { legalEntitiesResource, locationsResource } from '../resources';
+import { applyLimit, findLimitSlot, planLimit, type LimitProposal } from './limits';
 import {
   entityProposalSchema,
   locationProposalSchema,
@@ -75,6 +76,44 @@ function dayBefore(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
+}
+
+// ── closed entities and locations ────────────────────────────────────────────────────────────────
+
+/**
+ * Refuses a new record on a legal entity that was closed before `date` (its `closed_on` is the last
+ * day it is in use). The server does this whatever a picker shows. A module passes its own error
+ * code so the message reads in its own words.
+ */
+export async function assertEntityOpenOn(
+  ex: Executor,
+  orgId: string,
+  entityId: string | null | undefined,
+  date: string,
+  code = 'errors.company.entityClosedOn',
+): Promise<void> {
+  if (!entityId) return;
+  const [entity] = await ex
+    .select({ closedOn: legalEntities.closedOn })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.id, entityId)));
+  if (entity?.closedOn && entity.closedOn < date) throw new ValidationError(code);
+}
+
+/** The same for a location. */
+export async function assertLocationOpenOn(
+  ex: Executor,
+  orgId: string,
+  locationId: string | null | undefined,
+  date: string,
+  code = 'errors.company.locationClosedOn',
+): Promise<void> {
+  if (!locationId) return;
+  const [location] = await ex
+    .select({ closedOn: locations.closedOn })
+    .from(locations)
+    .where(and(eq(locations.orgId, orgId), eq(locations.id, locationId)));
+  if (location?.closedOn && location.closedOn < date) throw new ValidationError(code);
 }
 
 // ── what uses an entity or a location ────────────────────────────────────────────────────────────
@@ -317,6 +356,32 @@ export interface CompanyChangeView {
   createdAt: string;
   createdBy: string | null;
   approvalRequestId: string | null;
+  /** What the change is about, from the proposed values that are not identifiers (never a PAN or a number). */
+  details: Record<string, string>;
+}
+
+const SAFE_DETAILS = [
+  'code',
+  'legalName',
+  'name',
+  'placeKind',
+  'city',
+  'stateCode',
+  'pincode',
+  'slot',
+  'value',
+] as const;
+
+/** The proposed values a reader may see: names, places and a limit; never an identifier. */
+function detailsOf(row: CompanyChangeRow): Record<string, string> {
+  const payload = (row.payload ?? {}) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const key of SAFE_DETAILS) {
+    const value = payload[key];
+    if (typeof value === 'string' || typeof value === 'number') out[key] = String(value);
+  }
+  if (row.effectiveOn && row.kind === 'close') out['closedOn'] = row.effectiveOn;
+  return out;
 }
 
 async function withApprovalIds(
@@ -351,6 +416,7 @@ async function withApprovalIds(
     createdAt: row.createdAt.toISOString(),
     createdBy: row.createdBy,
     approvalRequestId: latest.get(row.id) ?? null,
+    details: detailsOf(row),
   }));
 }
 
@@ -429,6 +495,12 @@ async function assertCodeFree(
 /** Fields of a proposal that are not values of the record itself (the PAN and bank are sealed separately). */
 const NOT_PAYLOAD = new Set(['kind', 'entityId', 'locationId', 'reason', 'pan', 'salaryBank']);
 
+const SUBJECT_WORDS: Record<CompanyChangeRow['subject'], string> = {
+  entity: 'legal entity',
+  location: 'location',
+  workflow_limit: 'approval route',
+};
+
 const VERB: Record<CompanyChangeRow['kind'], string> = {
   create: 'Add',
   update: 'Change',
@@ -440,7 +512,7 @@ const VERB: Record<CompanyChangeRow['kind'], string> = {
 async function record(
   s: ScopedSession,
   values: {
-    subject: 'entity' | 'location';
+    subject: CompanyChangeRow['subject'];
     kind: CompanyChangeRow['kind'];
     targetId: string | null;
     label: string;
@@ -475,11 +547,7 @@ async function record(
     entityType: COMPANY_APPROVAL_ENTITY,
     entityId: request.id,
     makerId: s.actor.userId!,
-    title:
-      `${VERB[values.kind]} ${values.subject === 'entity' ? 'legal entity' : 'location'}: ${values.label}`.slice(
-        0,
-        200,
-      ),
+    title: `${VERB[values.kind]} ${SUBJECT_WORDS[values.subject]}: ${values.label}`.slice(0, 200),
     facts: {
       subject: values.subject,
       kind: values.kind,
@@ -714,6 +782,24 @@ export async function proposeLocationChange(s: ScopedSession, raw: LocationPropo
     effectiveOn: today,
     reason,
     legalEntityId: input.legalEntityId ?? location.legalEntityId,
+  });
+}
+
+/**
+ * Proposes a limit in an approval route ("leave of more than 5 days also goes to HR"). A second user
+ * approves it; the approval writes a new version of the route. Needs `approvals.workflow.manage`.
+ */
+export async function proposeLimit(s: ScopedSession, raw: LimitProposal) {
+  const plan = await planLimit(s, raw);
+  return record(s, {
+    subject: 'workflow_limit',
+    kind: 'set_limit',
+    targetId: plan.workflowId,
+    label: plan.label,
+    payload: { slot: plan.slot.key, value: plan.value },
+    effectiveOn: await companyToday(s.tx, s.actor.orgId),
+    reason: plan.reason,
+    legalEntityId: null,
   });
 }
 
@@ -1007,6 +1093,16 @@ async function applyChange(
         summary = { removed: true };
       }
     }
+  } else if (change.subject === 'workflow_limit') {
+    entityType = 'approvals.workflow';
+    const slot = findLimitSlot(payload['slot']);
+    const written = await applyLimit(trusted, tx, {
+      slot: slot.key,
+      value: Number(payload['value']),
+      by,
+    });
+    entityId = written.workflowId;
+    summary = { slot: slot.key, value: payload['value'], version: written.version };
   } else {
     throw new ValidationError('errors.company.invalid');
   }

@@ -1,0 +1,209 @@
+import { randomBytes } from 'node:crypto';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { provisionStaffUser, systemActor } from '@solarhr/core';
+import { createTestClient } from '@solarhr/db/testing';
+import { hydrated } from '../auth/fixtures';
+import { enrolTotp, finishEnrolment, signInStaff } from '../auth/flows';
+
+/*
+ * "Can a company enter the rest of itself": on the empty real site (its own server and database,
+ * made by the setup screen in `from-empty.spec.ts`), one administrator proposes and a second
+ * approves, at 1440 px and at 360 px: a legal entity (PAN and bank sealed, shown masked), a
+ * location, a document type, and a limit in the leave route. Words are asserted, not pictures.
+ * Invented people only. The two people are made directly in the database: the access screens are
+ * another package's.
+ */
+
+const SLUG = 'example-real';
+const realUrl = (() => {
+  const url = new URL(
+    process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
+  );
+  url.pathname = `${url.pathname}_real`;
+  return url.toString();
+})();
+
+test.describe.configure({ mode: 'serial' });
+
+interface Person {
+  email: string;
+  password: string;
+}
+
+const suffix = randomBytes(3).toString('hex');
+const proposer: Person = {
+  email: `proposer-${suffix}@example.test`,
+  password: `Test-pass-${suffix}-${suffix}`,
+};
+const approver: Person = {
+  email: `approver-${suffix}@example.test`,
+  password: `Test-pass-${suffix}-${suffix}-b`,
+};
+
+const SIZES = [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'phone', width: 360, height: 780 },
+] as const;
+
+function phone(): string {
+  return `+9190${Array.from(randomBytes(8), (b) => b % 10).join('')}`;
+}
+
+async function makeAdministrator(person: Person, name: string) {
+  const client = createTestClient(realUrl, { max: 2 });
+  try {
+    // The setup screen must have run (another file of this project, possibly on another worker).
+    let orgId: string | null = null;
+    for (let i = 0; i < 300 && !orgId; i += 1) {
+      const found = await client.pool.query(
+        `select o.id from orgs o where o.slug = $1 and exists (select 1 from users u where u.org_id = o.id)`,
+        [SLUG],
+      );
+      orgId = (found.rows[0]?.id as string | undefined) ?? null;
+      if (!orgId) await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    if (!orgId) throw new Error('The real site was not set up in time');
+    const id = orgId;
+    const { id: userId } = await provisionStaffUser(client.db, systemActor(id), {
+      name,
+      email: person.email,
+      phoneNumber: phone(),
+      password: person.password,
+    });
+    await client.pool.query(
+      `insert into role_assignments (org_id, user_id, role_id, scope_type, effective_from)
+       select $1, $2, r.id, 'all', (now() at time zone 'Asia/Kolkata')::date
+       from roles r where r.org_id = $1 and r.key = 'admin'`,
+      [id, userId],
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+async function signedIn(browser: Browser, baseURL: string, person: Person): Promise<Page> {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await signInStaff(page, person);
+  await enrolTotp(page, person);
+  await finishEnrolment(page);
+  await hydrated(page);
+  return page;
+}
+
+async function choose(page: Page, label: string | RegExp, option: string) {
+  await page.getByRole('combobox', { name: label }).first().click();
+  await page.getByRole('option', { name: option }).click();
+}
+
+/** Opens a screen as a person and waits until it is ready. */
+async function open(page: Page, path: string, heading: string) {
+  await page.goto(path);
+  await hydrated(page);
+  await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+}
+
+test('one administrator proposes and a second approves, at 1440 px and at 360 px', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(1_200_000);
+  await makeAdministrator(proposer, 'Pia Proposer');
+  await makeAdministrator(approver, 'Arun Approver');
+  const maker = await signedIn(browser, baseURL!, proposer);
+  const checker = await signedIn(browser, baseURL!, approver);
+
+  for (const [index, size] of SIZES.entries()) {
+    await maker.setViewportSize(size);
+    await checker.setViewportSize(size);
+    const n = index + 1;
+    const entityName = `Second Solar Works ${n} Private Limited`;
+    const pan = `BBBBB222${n}B`;
+    const account = `5566778899${n}0`;
+
+    // 1. A legal entity, with its identifiers.
+    await open(maker, '/staff/settings/company', 'Legal entities');
+    await maker.getByRole('button', { name: 'Add legal entity' }).first().click();
+    await maker.getByLabel('Code', { exact: true }).fill(`SW${n}`);
+    await maker.getByLabel('Legal name', { exact: true }).fill(entityName);
+    await maker.getByLabel('PAN', { exact: true }).fill(pan);
+    await maker.getByLabel('Address line 1', { exact: true }).fill('2 Example Road');
+    await maker.getByLabel('City', { exact: true }).fill('Nagpur');
+    await choose(maker, 'State', 'Maharashtra (MH)');
+    await maker.getByLabel('Pincode', { exact: true }).fill('440001');
+    await maker.getByRole('button', { name: 'Add a registration' }).click();
+    await maker.getByLabel('Number', { exact: true }).fill(`PF/TEST/00${n}`);
+    await maker.getByLabel(/^Bank/).first().fill('Example Bank');
+    await maker.getByLabel(/^IFSC/).fill('EXMP0000001');
+    await maker.getByLabel(/^Account name/).fill('Second Solar salary');
+    await maker.getByLabel(/^Account number/).fill(account);
+    await maker.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(maker.getByText('Sent for approval').first()).toBeVisible();
+    // Nothing exists yet; the proposer is told why they cannot approve it themselves.
+    await expect(maker.getByText('Waiting for a decision')).toBeVisible();
+    await expect(
+      maker.getByText('You made this change. A second person has to approve it.').first(),
+    ).toBeVisible();
+
+    await open(checker, '/staff/settings/company', 'Legal entities');
+    await expect(checker.getByText(entityName).first()).toBeVisible();
+    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await expect(checker.getByText(entityName).first()).toBeVisible();
+    await checker.reload();
+    await hydrated(checker);
+    await expect(checker.getByText(entityName).first()).toBeVisible();
+    // Masked on screen: the full PAN and account number appear nowhere.
+    await checker.getByText(entityName).first().click();
+    await expect(checker.getByText(`XXXXXX${pan.slice(-4)}`).first()).toBeVisible();
+    await expect(checker.locator('body')).not.toContainText(pan);
+    await checker.getByRole('tab', { name: 'Registrations and bank' }).click();
+    await expect(checker.getByText(`XXXXXX${account.slice(-4)}`)).toBeVisible();
+    await expect(checker.locator('body')).not.toContainText(account);
+    await expect(checker.getByText(`PF/TEST/00${n}`)).toBeVisible();
+
+    // 2. A location, with the state that decides professional tax.
+    await open(maker, '/staff/settings/locations', 'Locations');
+    await maker.getByRole('button', { name: 'Add location' }).first().click();
+    await maker.getByLabel('Code', { exact: true }).fill(`NGP-${n}`);
+    await maker.getByLabel('Name', { exact: true }).fill(`Nagpur office ${n}`);
+    await choose(maker, 'Legal entity', `SW${n} · ${entityName}`);
+    await maker.getByLabel('City', { exact: true }).fill('Nagpur');
+    await choose(maker, 'State', 'Maharashtra (MH)');
+    await maker.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(maker.getByText('Sent for approval').first()).toBeVisible();
+    await open(checker, '/staff/settings/locations', 'Locations');
+    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await expect(checker.getByText(`Nagpur office ${n}`).first()).toBeVisible();
+
+    // 3. A document type: no approval, a screen for what the company keeps.
+    await open(maker, '/staff/settings/document-types', 'Document types');
+    await maker.getByRole('button', { name: 'Add document type' }).first().click();
+    await maker.getByLabel('Name', { exact: true }).fill(`Site permit ${n}`);
+    await maker.getByRole('button', { name: 'Save' }).click();
+    await expect(maker.getByText(`Site permit ${n}`).first()).toBeVisible();
+
+    // 4. A limit in the leave route: the step applies to everyone until a number is set.
+    await open(maker, '/staff/settings/approval-limits', 'Limits in approval routes');
+    if (n === 1) {
+      await expect(
+        maker.getByText('Every leave request goes to HR approval until a limit is set.'),
+      ).toBeVisible();
+    }
+    const limit = n === 1 ? '5' : '7';
+    await maker
+      .getByLabel('Days of leave above which HR also approves', { exact: true })
+      .fill(limit);
+    await expect(
+      maker.getByText(`Leave of more than ${limit} days also goes to HR approval.`).first(),
+    ).toBeVisible();
+    await maker.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(maker.getByText(`Waiting for approval: a limit of ${limit}.`)).toBeVisible();
+    await open(checker, '/staff/settings/approval-limits', 'Limits in approval routes');
+    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await expect(
+      checker.getByText(`Leave of more than ${limit} days also goes to HR approval.`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+  }
+});

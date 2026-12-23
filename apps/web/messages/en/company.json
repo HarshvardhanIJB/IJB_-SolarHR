@@ -265,7 +265,42 @@
   },
   "limits": {
     "title": "Limits in approval routes",
-    "subtitle": "Some approval steps apply only above a limit. Propose the limit here; a second person approves it. Requests already in flight keep their route."
+    "subtitle": "Some approval steps apply only above a limit. Propose the limit here; a second person approves it. Requests already in flight keep their route.",
+    "empty": "No limit to set",
+    "emptyBody": "None of the approval routes has a step that waits for a limit.",
+    "currentNone": "No limit is set: this step applies to every request.",
+    "proposed": "Waiting for approval: a limit of {n}.",
+    "valueLabel": "Limit",
+    "propose": "Send for approval",
+    "reason": "Reason",
+    "willDo": "After approval the route will work like this:",
+    "oldKept": "Requests already in flight keep the route they started on.",
+    "slots": {
+      "leave_hr_days": {
+        "title": "Leave: HR approval",
+        "unit": "days",
+        "field": "Days of leave above which HR also approves",
+        "now": "Leave of more than {n} days also goes to HR approval.",
+        "none": "Every leave request goes to HR approval until a limit is set.",
+        "will": "Leave of more than {n} days also goes to HR approval. Shorter leave is approved by the reporting manager alone."
+      },
+      "requisition_director_rank": {
+        "title": "Manpower requisition: Director approval",
+        "unit": "grade rank",
+        "field": "Grade rank at or above which the Director also approves (0 is the most senior)",
+        "now": "A requisition for grade rank {n} or more senior also goes to the Director.",
+        "none": "Every requisition goes to the Director until a limit is set.",
+        "will": "A requisition for grade rank {n} or more senior (0 is the most senior) also goes to the Director. The others stop at HR."
+      },
+      "offer_director_rank": {
+        "title": "Offer: Director approval for senior grades",
+        "unit": "grade rank",
+        "field": "Grade rank at or above which the Director also approves (0 is the most senior)",
+        "now": "An offer for grade rank {n} or more senior also goes to the Director.",
+        "none": "Every offer goes to the Director for its grade until a limit is set.",
+        "will": "An offer for grade rank {n} or more senior (0 is the most senior) also goes to the Director. The others do not need this step."
+      }
+    }
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
@@ -294,7 +329,12 @@
       "entityHasOpenLocations": "Close the entity's open locations first.",
       "inUse": "Something already uses this, so it cannot be removed. Close it instead.",
       "nothingChanged": "Nothing was changed.",
-      "notPending": "This request has already been decided."
+      "notPending": "This request has already been decided.",
+      "entityClosedOn": "That legal entity was closed before this date.",
+      "locationClosedOn": "That location was closed before this date.",
+      "limitUnknown": "That limit does not exist.",
+      "limitRange": "That value is outside what this limit allows.",
+      "limitRoute": "That approval route is not set up on this site."
     },
     "documents": {
       "typeInUse": "Documents were filed under this type, so it cannot be removed. Stop offering it instead.",
@@ -304,6 +344,29 @@
       "badLeadTimes": "Use whole numbers of days for reminders.",
       "badRetention": "Use a whole number of days.",
       "consentDefinitionMissing": "A consent needs its purpose and text version."
+    }
+  },
+  "pending": {
+    "title": "Waiting for a decision",
+    "waiting": "Waiting for approval",
+    "kind": {
+      "create": "Add",
+      "update": "Change",
+      "close": "Close",
+      "delete": "Remove",
+      "set_limit": "Set a limit"
+    },
+    "field": {
+      "code": "Code",
+      "legalName": "Legal name",
+      "name": "Name",
+      "placeKind": "Kind",
+      "city": "City",
+      "stateCode": "State",
+      "pincode": "Pincode",
+      "value": "Limit",
+      "closedOn": "Last day in use",
+      "slot": "Limit"
     }
   }
 }

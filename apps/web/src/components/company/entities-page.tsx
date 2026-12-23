@@ -17,6 +17,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
 import { EntityForm } from './entity-form';
+import { PendingChanges } from './pending-changes';
 import {
   CompanySectionNav,
   NoApproverNotice,
@@ -101,7 +102,6 @@ export function EntitiesPage() {
       {t('new')}
     </Button>
   ) : undefined;
-  const newCreates = waiting.filter((c) => c.kind === 'create');
 
   return (
     <>
@@ -121,11 +121,13 @@ export function EntitiesPage() {
                 {errorText(list.error)}
               </LoadError>
             )}
-            {newCreates.length > 0 && (
-              <p className="mt-3 text-callout text-text-2" role="status">
-                {t('waiting')}: {newCreates.map((c) => c.label).join(', ')}
-              </p>
-            )}
+            <PendingChanges
+              changes={changes.data ?? []}
+              onDecided={() => {
+                void utils.company.invalidate();
+                void utils.org.entities.invalidate();
+              }}
+            />
           </>
         }
         table={

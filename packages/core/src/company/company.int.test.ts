@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
+  approvalRequests,
+  approvalRequestSteps,
+  approvalWorkflows,
   auditLog,
   companyChangeRequests,
   legalEntities,
@@ -14,6 +17,10 @@ import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } f
 import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
 import { withScope } from '../access/scope';
 import { approveRequest } from '../approvals/engine';
+import { defineApprovalEntity } from '../approvals/registry';
+import { submitForApproval } from '../approvals/engine';
+import { insertWorkflowVersion } from '../approvals/workflows';
+import { withoutDemoValues } from '../reference/items';
 import { AccessDeniedError, ConflictError } from '../errors';
 import {
   removeDocumentType,
@@ -27,6 +34,8 @@ import {
   entityDependents,
   getEntityOverview,
   listCompanyChanges,
+  listLimits,
+  proposeLimit,
   listEntities,
   listLocations,
   locationDependents,
@@ -369,5 +378,127 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
       await errorOf(as('employee', (s) => removeDocumentType(s, 'unused_type'))),
     ).toBeDefined();
     await as('hradmin', (s) => removeDocumentType(s, 'unused_type'));
+  });
+
+  describe('limits in approval routes', () => {
+    // A stand-in for the leave module's entity: the route is what is tested, not leave.
+    const LEAVE = 'leave.request';
+    const demoRoute = {
+      entityType: LEAVE,
+      name: 'Leave approval (demo)',
+      effectiveFrom: new Date('2025-01-01T00:00:00Z'),
+      fallbackRoleKey: 'hr_admin',
+      steps: [
+        { name: 'Reporting manager', approver: { kind: 'role' as const, ref: 'hiring_manager' } },
+        {
+          name: 'HR approval',
+          approver: { kind: 'role' as const, ref: 'hr_admin' },
+          conditions: [{ fact: 'days', op: 'gt' as const, value: 5 }],
+        },
+      ],
+    };
+
+    const submitLeave = (days: number) =>
+      as('employee', async (s) =>
+        submitForApproval(s, {
+          entityType: LEAVE,
+          entityId: randomUUID(),
+          makerId: s.actor.userId!,
+          title: `Leave, ${days} days`,
+          facts: { days },
+        }),
+      );
+    const stepStatus = async (requestId: string, name: string) => {
+      const rows = await db
+        .select()
+        .from(approvalRequestSteps)
+        .where(eq(approvalRequestSteps.requestId, requestId));
+      return rows.find((row) => row.name === name)?.status;
+    };
+
+    it('a route shipped without its limit applies the step to every request, and a limit changes who approves', async () => {
+      defineApprovalEntity({
+        entityType: LEAVE,
+        subject: 'none',
+        noSubjectReason: 'A stand-in for the leave request in this test.',
+        onApproved: async () => {},
+        onRejected: async () => {},
+        onSentBack: async () => {},
+        onWithdrawn: async () => {},
+      });
+      // What a real site is shipped: the demo route without its number.
+      await insertWorkflowVersion(
+        db,
+        t.orgId,
+        withoutDemoValues({ ...demoRoute, effectiveFrom: new Date('2025-01-01T00:00:00Z') }),
+      );
+      const before = await as('hradmin', (s) => listLimits(s));
+      expect(before.find((l) => l.slot === 'leave_hr_days')).toMatchObject({
+        value: null,
+        pending: null,
+      });
+
+      const inFlight = await submitLeave(3);
+      // No limit yet: even a 3-day request goes to HR approval.
+      expect(await stepStatus(inFlight.id, 'HR approval')).not.toBe('skipped');
+
+      // Only a holder of the workflow permission may propose; a second user decides.
+      expect(
+        await errorOf(as('employee', (s) => proposeLimit(s, { slot: 'leave_hr_days', value: 5 }))),
+      ).toBeInstanceOf(AccessDeniedError);
+      expect(
+        await errorOf(as('hradmin', (s) => proposeLimit(s, { slot: 'no_such_slot', value: 5 }))),
+      ).toMatchObject({ code: 'errors.company.limitUnknown' });
+      expect(
+        await errorOf(as('hradmin', (s) => proposeLimit(s, { slot: 'leave_hr_days', value: -1 }))),
+      ).toMatchObject({ code: 'errors.company.limitRange' });
+      const proposed = await as('hradmin', (s) =>
+        proposeLimit(s, { slot: 'leave_hr_days', value: 5 }),
+      );
+      const versionsBefore = await db
+        .select()
+        .from(approvalWorkflows)
+        .where(eq(approvalWorkflows.entityType, LEAVE));
+      // Proposing changes nothing; the same limit cannot wait twice.
+      expect(
+        await errorOf(as('hradmin', (s) => proposeLimit(s, { slot: 'leave_hr_days', value: 6 }))),
+      ).toBeInstanceOf(ConflictError);
+      expect(
+        await errorOf(as('hradmin', (s) => approveRequest(s, proposed.approvalRequestId, {}))),
+      ).toBeDefined();
+      await as('admin', (s) => approveRequest(s, proposed.approvalRequestId, {}));
+
+      // A new version: the old one is closed, not edited.
+      const versions = await db
+        .select()
+        .from(approvalWorkflows)
+        .where(eq(approvalWorkflows.entityType, LEAVE));
+      expect(versions.length).toBe(versionsBefore.length + 1);
+      const [pinned] = await db
+        .select()
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, inFlight.id));
+      const old = versions.find((v) => v.id === pinned!.workflowId)!;
+      expect(old.effectiveTo).not.toBeNull();
+
+      // The request in flight keeps the route it started on; new requests follow the limit.
+      expect(await stepStatus(inFlight.id, 'HR approval')).not.toBe('skipped');
+      const short = await submitLeave(3);
+      const long = await submitLeave(6);
+      expect(await stepStatus(short.id, 'HR approval')).toBe('skipped');
+      expect(await stepStatus(long.id, 'HR approval')).not.toBe('skipped');
+
+      const after = await as('hradmin', (s) => listLimits(s));
+      expect(after.find((l) => l.slot === 'leave_hr_days')).toMatchObject({
+        value: 5,
+        pending: null,
+      });
+      // The decided request keeps no sealed or proposed value beyond its name.
+      const [decided] = await db
+        .select()
+        .from(companyChangeRequests)
+        .where(eq(companyChangeRequests.id, proposed.request.id));
+      expect(decided).toMatchObject({ status: 'approved', payload: {} });
+    });
   });
 });

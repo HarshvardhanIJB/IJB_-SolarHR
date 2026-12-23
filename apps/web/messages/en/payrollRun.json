@@ -773,7 +773,8 @@
     "formerNotPayable": "What is due to that person is not paid through payroll after they left: ask HR.",
     "formerSettlementUnpaid": "That person's final settlement is approved and not yet paid. A supplementary run of the month they left pays it, with its contributions and taxes worked out; pay it there instead.",
     "formerCheckMissing": "A check that stands in front of payments after leaving is not running, so nobody can be added. Ask whoever runs the system.",
-    "alreadyInRun": "That person is already in this run."
+    "alreadyInRun": "That person is already in this run.",
+    "entityClosed": "That legal entity is closed, so no pay group can be added for it."
   },
   "common": {
     "loading": "Loading",

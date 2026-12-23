@@ -29,6 +29,7 @@ import { trpc } from '../../trpc/client';
 import type { AppRouter } from '../../server/routers/_app';
 import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
+import { PendingChanges } from './pending-changes';
 import {
   CompanySectionNav,
   NoApproverNotice,
@@ -316,6 +317,13 @@ export function LocationsPage() {
             {sent && <SentBanner onDismiss={() => setSent(false)} />}
             {canManage && <NoApproverNotice />}
             {noEntities && canManage && <Banner tone="info" title={t('needEntity')} />}
+            <PendingChanges
+              changes={changes.data ?? []}
+              onDecided={() => {
+                void utils.company.invalidate();
+                void utils.org.locations.invalidate();
+              }}
+            />
             {Boolean(list.error) && (
               <LoadError query={{ refetch: list.refetch }} title={tc('loadFailed')}>
                 {errorText(list.error)}
