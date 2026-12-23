@@ -11,7 +11,7 @@ import {
   listDirectory,
   listIdentifiers,
   listPersonDocuments,
-  latestEmploymentId,
+  manageableEmploymentId,
   peopleNames,
   personActivity,
   personCompleteness,
@@ -133,7 +133,7 @@ export const peopleRouter = router({
       .input(personId.extend({ values: section }))
       .mutation(async ({ ctx, input }) => {
         await ctx.scope(async (s) => {
-          const employmentId = await latestEmploymentId(s, input.personId);
+          const employmentId = await manageableEmploymentId(s, input.personId);
           if (!employmentId) return;
           // The exit date and reason are the exit case's now (WP-54): the job tab no longer sets them.
           const values = { ...(input.values as Record<string, unknown>) };
@@ -145,7 +145,7 @@ export const peopleRouter = router({
       }),
     issueCode: authedProcedure.input(personId).mutation(({ ctx, input }) =>
       ctx.scope(async (s) => {
-        const employmentId = await latestEmploymentId(s, input.personId);
+        const employmentId = await manageableEmploymentId(s, input.personId);
         if (!employmentId) throw new ValidationError('errors.people.noEmployment');
         return issueEmployeeCode(s, employmentId);
       }),

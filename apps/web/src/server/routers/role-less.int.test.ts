@@ -1,16 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TRPCError } from '@trpc/server';
 import { eq } from '@solarhr/db/orm';
 import { orgs, people, roleAssignments, rolePermissions, roles } from '@solarhr/db';
-import { businessDate, provisionStaffUser, systemActor } from '@solarhr/core';
+import {
+  businessDate,
+  hasPermission,
+  loadActor,
+  provisionStaffUser,
+  systemActor,
+  type Actor,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { addLogin } from '@solarhr/module-helpdesk/testing';
+import { seedHomeForTest } from '@solarhr/module-home/testing';
 import { publicOpeningsOn } from '@solarhr/module-recruitment';
 import { respondWith } from '../invite-route';
-import { createCallerFactory, type Context, type SessionUser } from '../trpc';
+import { createCallerFactory, type Context, type ProcedureMeta, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
+import { OPEN_PROCEDURES, type OpenProcedure } from './open-procedures';
 
 /*
  * A staff login that holds no employee role and has no person record: an external committee member
@@ -167,5 +178,804 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
   it('has people to look for, so the checks above can fail', () => {
     expect(names.length).toBeGreaterThan(3);
     expect(names).toContain(joinerName);
+  });
+});
+
+/*
+ * Every procedure of the application, called as the same two kinds of login on a database that holds
+ * the whole demo company (docs/handoffs/role-less-audit.md has the reading this proves).
+ *
+ * Nothing here is written per procedure. The procedures come from the router; the smallest input each
+ * accepts is built from its own input schema; a procedure is "guarded" when it records the permissions
+ * it asks for (`ProcedureMeta`), and otherwise must be listed in `open-procedures.ts`. So a procedure
+ * added tomorrow is called and judged too, and one added without a permission fails the first test
+ * below until somebody says, on its line in that file, what stands between its caller and other
+ * people's data.
+ *
+ * Each call is made with an identifier nobody has and again with identifiers of real records (a
+ * person, a login, an exit case, whatever the demo company holds), because a read that hides nothing
+ * looks the same as one that hides everything until it is asked for something that exists.
+ */
+
+type Outcome = { ok: true; value: unknown } | { ok: false; code: string; message: string };
+
+interface Procedure {
+  path: string;
+  mutation: boolean;
+  inputs: readonly unknown[];
+  /** The permissions it asks for before reading its input; null when it asks for none. */
+  permissions: readonly string[] | null;
+  kind: OpenProcedure | undefined;
+}
+
+const procedures = (): Procedure[] =>
+  Object.entries(appRouter._def.procedures as Record<string, unknown>).map(([path, procedure]) => {
+    const def = (procedure as { _def: { type?: string; inputs?: unknown[]; meta?: ProcedureMeta } })
+      ._def;
+    return {
+      path,
+      mutation: def.type === 'mutation',
+      inputs: def.inputs ?? [],
+      permissions: def.meta?.permissions ?? null,
+      kind: OPEN_PROCEDURES[path],
+    };
+  });
+
+// ── the smallest input a schema accepts ─────────────────────────────────────────────────────────
+
+const OMIT = Symbol('omit');
+
+interface SchemaDef {
+  type?: string;
+  format?: string;
+  innerType?: unknown;
+  in?: unknown;
+  shape?: Record<string, unknown>;
+  element?: unknown;
+  options?: unknown[];
+  entries?: Record<string, unknown>;
+  values?: unknown[];
+  items?: unknown[];
+  left?: unknown;
+  right?: unknown;
+  getter?: () => unknown;
+}
+
+const defOf = (schema: unknown): SchemaDef => {
+  const s = schema as { _zod?: { def?: SchemaDef }; def?: SchemaDef; _def?: SchemaDef } | null;
+  return s?._zod?.def ?? s?.def ?? s?._def ?? {};
+};
+
+const accepts = (schema: unknown, value: unknown): boolean => {
+  try {
+    return (schema as { safeParse: (v: unknown) => { success: boolean } }).safeParse(value).success;
+  } catch {
+    return false;
+  }
+};
+
+/** What fills the identifiers and the search text of one call. */
+interface Fill {
+  id: (key: string) => string;
+  search: string;
+}
+
+const SEARCH_KEY = /^(q|query|search|term)$/i;
+const PERSON_KEY = /person/i;
+const LOGIN_KEY = /user|delegate/i;
+const TEXTS = [
+  'Audit probe',
+  '2026-01-15',
+  '2026-01',
+  '09:30',
+  '100',
+  'probe@example.test',
+  '+919000000000',
+  'AB',
+  'A',
+  'ABCDE1234F',
+  'Audit probe text, long enough for any rule about a minimum length.',
+  'x'.repeat(24),
+  'https://example.test/',
+  '/staff/home',
+  'AAAA',
+  '2026-01-15T09:30:00.000Z',
+  '2026',
+  '123456',
+  '9000000000',
+  'audit-probe',
+  'audit_probe',
+  'ABCD0123456',
+  '#aabbcc',
+  'A1',
+  'a',
+  '1',
+  '0',
+  '',
+];
+const NUMBERS = [1, 0, 2026, 10, 100, 12, 2000, 50, 1000, 0.5, -1];
+
+function text(schema: unknown, key: string, fill: Fill): string {
+  const identifier =
+    defOf(schema).format === 'uuid' || (accepts(schema, ID) && !accepts(schema, 'not an id'));
+  if (identifier) return fill.id(key);
+  const candidates = [...(SEARCH_KEY.test(key) ? [fill.search] : []), ...TEXTS];
+  return candidates.find((candidate) => accepts(schema, candidate)) ?? 'Audit probe';
+}
+
+function smallest(schema: unknown, key: string, fill: Fill): unknown {
+  const def = defOf(schema);
+  const firstOf = (candidates: readonly unknown[]) => candidates.find((c) => accepts(schema, c));
+  switch (def.type) {
+    case 'optional':
+    case 'default':
+    case 'prefault':
+    case 'catch':
+    case 'undefined':
+    case 'void':
+      return OMIT;
+    case 'nullable': {
+      const inner = smallest(def.innerType, key, fill);
+      return inner === OMIT ? null : inner;
+    }
+    case 'nonoptional':
+    case 'readonly':
+      return smallest(def.innerType, key, fill);
+    case 'pipe':
+      return smallest(def.in, key, fill);
+    case 'lazy':
+      return smallest(def.getter?.(), key, fill);
+    case 'object': {
+      const out: Record<string, unknown> = {};
+      for (const [name, sub] of Object.entries(def.shape ?? {})) {
+        const value = smallest(sub, name, fill);
+        if (value !== OMIT) out[name] = value;
+      }
+      return out;
+    }
+    case 'array': {
+      const item = smallest(def.element, key, fill);
+      return item !== OMIT && accepts(schema, [item]) ? [item] : [];
+    }
+    case 'tuple':
+      return (def.items ?? []).map((item) => smallest(item, key, fill));
+    case 'intersection':
+      return {
+        ...(smallest(def.left, key, fill) as object),
+        ...(smallest(def.right, key, fill) as object),
+      };
+    case 'union': {
+      for (const option of def.options ?? []) {
+        const value = smallest(option, key, fill);
+        if (value !== OMIT && accepts(schema, value)) return value;
+      }
+      return firstOf([...TEXTS, ...NUMBERS, {}, [], null]) ?? OMIT;
+    }
+    case 'record':
+    case 'any':
+    case 'unknown':
+      return {};
+    case 'enum':
+      return Object.values(def.entries ?? {})[0];
+    case 'literal':
+      return (def.values ?? [])[0];
+    case 'boolean':
+      return false;
+    case 'null':
+      return null;
+    case 'date':
+      return new Date('2026-01-15T04:00:00.000Z');
+    case 'bigint':
+      return 1n;
+    case 'number':
+    case 'int':
+      return firstOf(NUMBERS) ?? 1;
+    case 'string':
+    case 'template_literal':
+      return text(schema, key, fill);
+    default:
+      // A kind of schema this walker does not know: whatever the schema itself accepts.
+      return firstOf([{}, fill.id(key), ...TEXTS, ...NUMBERS, [], false, null]) ?? {};
+  }
+}
+
+/** The input of one call, and whether the procedure's own schema accepts it. */
+function inputFor(procedure: Procedure, fill: Fill): { input: unknown; valid: boolean } {
+  let input: unknown = undefined;
+  for (const parser of procedure.inputs) {
+    const part = smallest(parser, '', fill);
+    if (part === OMIT) continue;
+    const both = typeof part === 'object' && part !== null && typeof input === 'object' && input;
+    input = both ? { ...(input as object), ...(part as object) } : part;
+  }
+  return { input, valid: procedure.inputs.every((parser) => accepts(parser, input)) };
+}
+
+// ── calling, and reading what came back ──────────────────────────────────────────────────────────
+
+async function invoke(caller: unknown, path: string, input: unknown): Promise<Outcome> {
+  const names = path.split('.');
+  let target = caller as Record<string, unknown>;
+  for (const name of names.slice(0, -1)) target = target[name] as Record<string, unknown>;
+  try {
+    const procedure = target[names[names.length - 1]!] as (input?: unknown) => Promise<unknown>;
+    return { ok: true, value: await procedure(input) };
+  } catch (error) {
+    if (error instanceof TRPCError) return { ok: false, code: error.code, message: error.message };
+    return { ok: false, code: 'THROWN', message: String(error) };
+  }
+}
+
+const answer = (outcome: Outcome) => (outcome.ok ? 'OK' : `${outcome.code} ${outcome.message}`);
+const asText = (value: unknown): string =>
+  JSON.stringify(value ?? null, (_key, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v)) ?? '';
+
+const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** A number under a name like these counts people or their records. */
+const COUNT_KEY =
+  /count|total|headcount|filled|approved|pending|open|waiting|overdue|members|people|joiners|unread/i;
+
+function countAboveZero(value: unknown, key = ''): string | null {
+  if (typeof value === 'number')
+    return value > 0 && (key === '' || COUNT_KEY.test(key)) ? key : null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = countAboveZero(item, key);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    for (const [name, inner] of Object.entries(value)) {
+      const found = countAboveZero(inner, name);
+      if (found !== null) return found || name;
+    }
+  }
+  return null;
+}
+
+/** Writes lines where a session can read them without the log (a note on the run's page). */
+function note(level: 'notice' | 'error', title: string, lines: readonly string[]): void {
+  if (!process.env.GITHUB_ACTIONS || lines.length === 0) return;
+  const body = lines
+    .join('\n')
+    .slice(0, 6000)
+    .replace(/%/g, '%25')
+    .replace(/\r/g, '%0D')
+    .replace(/\n/g, '%0A');
+  console.log(`::${level} title=${title}::${body}`);
+}
+
+/**
+ * Tables of records about people, a real row of each of which is offered to every procedure that
+ * takes an identifier (those the demo company has no row of are left out).
+ */
+const RECORD_TABLES = [
+  'people',
+  'users',
+  'employments',
+  'positions',
+  'candidates',
+  'applications',
+  'job_openings',
+  'requisitions',
+  'interviews',
+  'assessments',
+  'background_checks',
+  'candidate_references',
+  'hiring_decisions',
+  'resume_extractions',
+  'candidate_duplicates',
+  'talent_pool_views',
+  'offers',
+  'appointment_letters',
+  'onboarding_cases',
+  'onboarding_items',
+  'joinings',
+  'joining_tasks',
+  'joining_letters',
+  'joining_probation_reviews',
+  'joining_acknowledgements',
+  'joining_policies',
+  'exit_cases',
+  'exit_letters',
+  'exit_case_changes',
+  'exit_clearance_items',
+  'assets',
+  'asset_holdings',
+  'asset_handovers',
+  'asset_clearances',
+  'asset_clearance_lines',
+  'asset_reports',
+  'asset_write_offs',
+  'approval_requests',
+  'approval_delegations',
+  'access_changes',
+  'documents',
+  'signing_requests',
+  'document_templates',
+  'document_render_requests',
+  'movements',
+  'movement_letters',
+  'person_change_requests',
+  'person_identifiers',
+  'person_bank_accounts',
+  'pay_revisions',
+  'payroll_runs',
+  'period_close_periods',
+  'confidential_cases',
+  'case_attachments',
+  'helpdesk_cases',
+  'notifications',
+];
+
+/**
+ * Procedures known to answer differently for an identifier that exists and one that does not, to a
+ * login that may see neither ("existence by answer", section 5.1 of the hand-off note): no field of
+ * the record comes back. Listed so that the list cannot grow unnoticed; an entry leaves when its
+ * procedure answers "not found" both ways.
+ */
+const EXISTENCE_BY_ANSWER = new Set([
+  'assets.register.writeOffAsset',
+  'assets.handover.returnItem',
+  'assets.clearance.person',
+  'assets.clearance.setDate',
+  'assets.clearance.setLine',
+  'assets.clearance.submit',
+  'assets.clearance.cancel',
+  'pipeline.candidates.get',
+  'pipeline.candidates.timeline',
+  'pipeline.candidates.mentionable',
+  'pipeline.candidates.addNote',
+  'pipeline.candidates.setTags',
+  'pipeline.candidates.updateProfile',
+  'pipeline.candidates.withdrawConsent',
+  'pipeline.extraction.decide',
+  'pipeline.messages.preview',
+  'pipeline.messages.send',
+  'interviews.decision.withdraw',
+  'interviews.assessments.recordResult',
+  'interviews.assessments.cancel',
+  'interviews.assessments.fileUrl',
+  'interviews.checks.references.outcome',
+  'interviews.checks.references.remove',
+  'interviews.checks.background.update',
+  'interviews.checks.background.reportUrl',
+  'joining.probation.letterLink',
+  'offboarding.resume',
+  'offboarding.restoreAccess',
+  'offboarding.settlement.open',
+  'offboarding.rehire',
+  'offboarding.letters.signatories',
+  'offboarding.letters.prepare',
+  'offboarding.letters.link',
+  'offboarding.mine.letter',
+  'offboarding.change.request',
+  'offboarding.change.caseOf',
+  'offboarding.mine.answer',
+  'offboarding.interview.record',
+  'hiring.applications.enter',
+  'hiring.requisitions.create',
+  'approvals.delegations.create',
+  'access.account.recoveryLink',
+  'access.changes.get',
+]);
+
+/**
+ * Open procedures whose answer may carry identifiers and names because the record is the caller's own
+ * making. One today: a delegation of the caller's own approvals, which names the login they chose.
+ */
+const OWN_MAKING = new Set(['approvals.delegations.create']);
+
+/**
+ * Tables a login with no role may change by calling everything: the delegation of its own approvals
+ * (checked below to be its own), the note to the delegate, its own notification preferences, and the
+ * audit of these.
+ */
+const MAY_CHANGE = new Set([
+  'approval_delegations',
+  'audit_log',
+  'notifications',
+  'notification_deliveries',
+  'notification_preferences',
+]);
+
+describe.skipIf(!gate.available)('every procedure, for a login with no role (database)', () => {
+  let t: SeededTestDatabase;
+  let noRole: { userId: string; actor: Actor; name: string; email: string };
+  let outside: { userId: string; actor: Actor; name: string; email: string };
+  let personId: string;
+  let loginId: string;
+  let search: string;
+  let exitCaseId: string;
+  let records: { table: string; id: string }[];
+  /** Every name, e-mail address and phone number of a person, a login or a candidate. */
+  let said: string[];
+
+  const query = <R extends Record<string, unknown>>(sql: string, values: unknown[] = []) =>
+    t.client.pool.query<R>(sql, values).then((result) => result.rows);
+
+  const contextFor = (userId: string): Context => ({
+    pingDb: () => t.client.ping(),
+    getDb: () => t.client.db,
+    getSessionUser: async (): Promise<SessionUser> => ({
+      userId,
+      orgId: t.orgId,
+      userType: 'staff',
+      twoFactorEnabled: true,
+    }),
+    request: { requestId: 'test-request', ipAddress: '10.4.4.4' },
+  });
+  const as = (userId: string) => createCaller(contextFor(userId));
+
+  async function fingerprints(): Promise<Map<string, string>> {
+    const tables = await query<{ name: string }>(
+      `select table_name as name from information_schema.tables
+        where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`,
+    );
+    const out = new Map<string, string>();
+    for (const { name } of tables) {
+      const [row] = await query<{ h: string }>(
+        `select md5(coalesce(string_agg(md5(x::text), '' order by md5(x::text)), '')) as h
+           from "${name}" x`,
+      );
+      out.set(name, row!.h);
+    }
+    return out;
+  }
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    const db = t.client.db;
+    await db.update(orgs).set({ requireStaffMfa: false }).where(eq(orgs.id, t.orgId));
+    await seedHomeForTest(t);
+
+    // The two logins: one with no role at all, one holding the real external committee member role.
+    const made = await provisionStaffUser(db, systemActor(t.orgId), {
+      name: 'Yamini No-Roles',
+      email: 'yamini.no-roles@demo.solarhr.test',
+      password: 'a long enough test password',
+    });
+    const member = await addLogin(t, { name: 'Xavier Outside-Member', roleKey: 'external_member' });
+    const login = async (userId: string) => {
+      const [row] = await query<{ name: string; email: string }>(
+        `select name, email from users where id = $1`,
+        [userId],
+      );
+      return {
+        userId,
+        actor: await loadActor(db, { orgId: t.orgId, userId }),
+        name: row!.name,
+        email: row!.email,
+      };
+    };
+    noRole = await login(made.id);
+    outside = await login(member.userId);
+
+    // A real exit case, so that offboarding is asked about a record that exists.
+    const raised = await invoke(as(t.userId('hrexec')), 'offboarding.raise', {
+      personId: t.id('person:POS-0007'),
+      reason: 'end_of_contract',
+      noticeStart: businessDate('Asia/Kolkata'),
+      lastDay: '2030-01-15',
+    });
+    // If the demo company already has that exit under way, any case still awaiting approval will do.
+    const [waiting] = raised.ok
+      ? [(raised.value as { id: string }).id]
+      : (
+          await query<{ id: string }>(
+            `select id from exit_cases where org_id = $1 and stage = 'pending' limit 1`,
+            [t.orgId],
+          )
+        ).map((row) => row.id);
+    expect(waiting, `an exit case to ask about (raising one: ${answer(raised)})`).toBeTruthy();
+    exitCaseId = waiting!;
+
+    const [person] = await query<{ id: string; full_name: string }>(
+      `select p.id, p.full_name from people p
+         join employments e on e.person_id = p.id and e.end_date is null
+        where p.org_id = $1 and p.active and p.id <> $2 order by p.full_name limit 1`,
+      [t.orgId, t.id('person:POS-0007')],
+    );
+    personId = person!.id;
+    search = person!.full_name.split(/\s+/)[0]!.slice(0, 4);
+    loginId = t.userId('hradmin');
+
+    const withId = new Set(
+      (
+        await query<{ name: string }>(
+          `select c.table_name as name from information_schema.columns c
+             join information_schema.columns o
+               on o.table_schema = c.table_schema and o.table_name = c.table_name
+              and o.column_name = 'org_id'
+            where c.table_schema = 'public' and c.column_name = 'id' and c.data_type = 'uuid'`,
+        )
+      ).map((row) => row.name),
+    );
+    records = [];
+    for (const table of RECORD_TABLES) {
+      if (!withId.has(table)) continue;
+      const id =
+        table === 'people'
+          ? personId
+          : table === 'users'
+            ? loginId
+            : table === 'exit_cases'
+              ? exitCaseId
+              : (
+                  await query<{ id: string }>(
+                    `select id from "${table}" where org_id = $1 limit 1`,
+                    [t.orgId],
+                  )
+                )[0]?.id;
+      if (id) records.push({ table, id });
+    }
+
+    const columns = await query<{ table_name: string; column_name: string }>(
+      `select table_name, column_name from information_schema.columns
+        where table_schema = 'public'
+          and table_name in ('people', 'users', 'candidates', 'applications')
+          and data_type in ('text', 'character varying')
+          and column_name ~ '(^|_)(name|email|phone|mobile)(_|$)'`,
+    );
+    const values = new Set<string>();
+    for (const { table_name, column_name } of columns) {
+      const rows = await query<{ v: string }>(
+        `select distinct "${column_name}" as v from "${table_name}"
+          where org_id = $1 and "${column_name}" is not null`,
+        [t.orgId],
+      );
+      for (const { v } of rows) {
+        const digits = v.replace(/\D/g, '').length;
+        if (v.length >= 6 && (v.includes(' ') || v.includes('@') || digits >= 10)) values.add(v);
+      }
+    }
+    said = [...values];
+  }, 600_000);
+  afterAll(() => t?.drop());
+
+  it('lists every procedure that asks for no permission, each with what guards it', () => {
+    const open = procedures()
+      .filter((procedure) => procedure.permissions === null)
+      .map((procedure) => procedure.path)
+      .sort();
+    const listed = Object.keys(OPEN_PROCEDURES).sort();
+    // In the router but not in the list: a new procedure without a permission. Give it one
+    // (`permissionProcedure`), or add its line to open-procedures.ts saying what its service does.
+    expect(
+      open.filter((path) => !(path in OPEN_PROCEDURES)),
+      'procedures that ask for no permission and are not in open-procedures.ts',
+    ).toEqual([]);
+    // In the list but no longer open: removed, renamed, or now behind a permission.
+    expect(
+      listed.filter((path) => !open.includes(path)),
+      'lines of open-procedures.ts whose procedure is gone or now asks for a permission',
+    ).toEqual([]);
+  });
+
+  it('has real records to ask about, so the checks below can fail', () => {
+    expect(records.map((record) => record.table)).toEqual(
+      expect.arrayContaining(['people', 'users', 'employments', 'positions', 'exit_cases']),
+    );
+    expect(said.length).toBeGreaterThan(20);
+    expect(hasPermission(outside.actor, 'confidential.case.read')).toBe(true);
+    expect(outside.actor.grants.map((grant) => grant.permission)).toEqual([
+      'confidential.case.read',
+    ]);
+    expect(noRole.actor.grants).toEqual([]);
+  });
+
+  it('gives a login with no role, and an external committee member, nothing of anyone else', async () => {
+    const before = await fingerprints();
+    const findings: string[] = [];
+    const answered = new Map<string, Set<string>>();
+    const byExistence = new Set<string>();
+    let calls = 0;
+
+    const real = (other: string): Fill => ({
+      id: (key) => (PERSON_KEY.test(key) ? personId : LOGIN_KEY.test(key) ? loginId : other),
+      search,
+    });
+
+    const sweep = async (who: typeof noRole, label: string, mutations: boolean) => {
+      const caller = as(who.userId);
+      const own = new Set(
+        [
+          ID,
+          t.orgId,
+          who.userId,
+          ...(
+            await query<{ id: string; role_id: string }>(
+              `select id, role_id from role_assignments where user_id = $1`,
+              [who.userId],
+            )
+          ).flatMap((row) => [row.id, row.role_id]),
+        ].map((id) => id.toLowerCase()),
+      );
+
+      const judge = (
+        procedure: Procedure,
+        past: boolean,
+        outcome: Outcome,
+        asked: string,
+        input: unknown,
+      ) => {
+        const where = `${label}: ${procedure.path}${asked}`;
+        if (!outcome.ok) {
+          if (outcome.code === 'INTERNAL_SERVER_ERROR' || outcome.code === 'THROWN')
+            findings.push(`${where} failed instead of refusing: ${outcome.message.slice(0, 120)}`);
+          // The door says "forbidden"; the demo's door says "not found" while demo mode is off.
+          else if (
+            (!past || procedure.kind === 'candidate') &&
+            outcome.code !== 'FORBIDDEN' &&
+            outcome.code !== 'NOT_FOUND'
+          )
+            findings.push(`${where} answered ${outcome.code} at a door that should refuse`);
+          return;
+        }
+        if (!past || procedure.kind === 'candidate') {
+          findings.push(`${where} answered a login that holds none of its permissions`);
+          return;
+        }
+        answered.set(label, (answered.get(label) ?? new Set<string>()).add(procedure.path));
+        if (procedure.mutation && procedure.kind !== 'own')
+          findings.push(`${where} changed something (only "own" procedures may succeed)`);
+        if (OWN_MAKING.has(procedure.path)) return;
+        const body = asText(outcome.value);
+        // An identifier the call itself sent says nothing by coming back (a list of what was refused).
+        const sent = new Set((asText(input).match(UUIDS) ?? []).map((id) => id.toLowerCase()));
+        const ids = [...new Set(body.match(UUIDS) ?? [])].filter(
+          (id) => !own.has(id.toLowerCase()) && !sent.has(id.toLowerCase()),
+        );
+        if (ids.length > 0)
+          findings.push(`${where} returned ${ids.length} identifier(s) of records, e.g. ${ids[0]}`);
+        const names = said.filter((s) => s !== who.name && s !== who.email && body.includes(s));
+        if (names.length > 0)
+          findings.push(`${where} returned names or contacts: ${names.slice(0, 3).join(', ')}`);
+        const counted = countAboveZero(outcome.value);
+        if (counted !== null) findings.push(`${where} returned a count above zero (${counted})`);
+      };
+
+      for (const procedure of procedures()) {
+        if (procedure.kind === 'public' || procedure.mutation !== mutations) continue;
+        const past =
+          procedure.permissions === null ||
+          procedure.permissions.some((permission) => hasPermission(who.actor, permission));
+        // Learn what the input holds: any identifier, and any that is not a person's or a login's.
+        const holds = { id: false, other: false };
+        const base = inputFor(procedure, {
+          id: (key) => {
+            holds.id = true;
+            if (!PERSON_KEY.test(key) && !LOGIN_KEY.test(key)) holds.other = true;
+            return ID;
+          },
+          search,
+        });
+        if (!base.valid) {
+          findings.push(`${procedure.path}: no input its own schema accepts could be built`);
+          continue;
+        }
+        const first = await invoke(caller, procedure.path, base.input);
+        calls += 1;
+        judge(procedure, past, first, '', base.input);
+        // A door that refuses before reading the input refuses whatever the input is.
+        if (!past || !holds.id || procedure.kind === 'candidate') continue;
+        // The outside member's one permission opens only the confidential area: elsewhere it is the
+        // login with no role again, and one real person and login are enough.
+        const everyRecord =
+          holds.other && (who === noRole || procedure.path.startsWith('helpdesk.'));
+        const offered = everyRecord ? records : records.slice(0, 1);
+        for (const record of offered) {
+          const { input } = inputFor(procedure, real(record.id));
+          const outcome = await invoke(caller, procedure.path, input);
+          calls += 1;
+          judge(procedure, past, outcome, ` (a real row of ${record.table})`, input);
+          if (answer(outcome) !== answer(first)) byExistence.add(procedure.path);
+        }
+      }
+    };
+
+    // Reads first, for both logins, so that what a mutation of their own leaves behind (a delegation)
+    // is not what a later read is judged on.
+    await sweep(noRole, 'no role', false);
+    await sweep(outside, 'external member', false);
+    await sweep(noRole, 'no role', true);
+    await sweep(outside, 'external member', true);
+
+    for (const path of [...byExistence].sort())
+      if (!EXISTENCE_BY_ANSWER.has(path))
+        findings.push(`${path} answers differently for a record that exists and one that does not`);
+
+    // Nothing in the database changed, but what is these two logins' own.
+    const after = await fingerprints();
+    const changed = [...after.keys()].filter((table) => after.get(table) !== before.get(table));
+    for (const table of changed)
+      if (!MAY_CHANGE.has(table)) findings.push(`table ${table} changed`);
+    const foreign = await query<{ n: number }>(
+      `select count(*)::int as n from approval_delegations
+        where created_by = any($1::uuid[]) and delegator_id <> created_by`,
+      [[noRole.userId, outside.userId]],
+    );
+    if (foreign[0]!.n > 0) findings.push('a delegation was made of somebody else’s approvals');
+
+    note('notice', 'Role-less sweep', [
+      `${procedures().length} procedures, ${calls} calls, ${records.length} kinds of real record: ${records.map((r) => r.table).join(' ')}`,
+      ...[...answered].map(
+        ([label, paths]) => `answered ${label} (${paths.size}): ${[...paths].join(' ')}`,
+      ),
+      `existence by answer seen (${byExistence.size}): ${[...byExistence].sort().join(' ')}`,
+      `tables changed: ${changed.join(' ') || 'none'}`,
+    ]);
+    note('error', 'Role-less sweep findings', findings);
+    if (findings.length > 0)
+      expect.fail(
+        `${findings.length} finding(s):\n${findings
+          .slice(0, 36)
+          .map((line) => line.slice(0, 280))
+          .join('\n')}`,
+      );
+  }, 1_200_000);
+
+  it('answers the same whether a person has an employment and whatever stage an exit case is in', async () => {
+    const [unemployed] = await query<{ id: string }>(
+      `select p.id from people p where p.org_id = $1
+          and not exists (select 1 from employments e where e.person_id = p.id) limit 1`,
+      [t.orgId],
+    );
+    const peopleToAsk = [personId, ...(unemployed ? [unemployed.id] : [])];
+    const shapes: [string, (id: string) => unknown, string[]][] = [
+      ['people.job.update', (id) => ({ personId: id, values: {} }), peopleToAsk],
+      ['people.job.issueCode', (id) => ({ personId: id }), peopleToAsk],
+      ['offboarding.decide', (id) => ({ caseId: id, action: 'reject' }), [exitCaseId]],
+      [
+        'offboarding.decide',
+        (id) => ({ caseId: id, action: 'approve', lastDay: '2030-01-15' }),
+        [exitCaseId],
+      ],
+      ['offboarding.withdraw', (id) => ({ caseId: id }), [exitCaseId]],
+      ['offboarding.mine.withdraw', (id) => ({ caseId: id }), [exitCaseId]],
+    ];
+    const ask = async (stage: string) => {
+      for (const who of [noRole, outside]) {
+        const caller = as(who.userId);
+        for (const [path, input, ids] of shapes) {
+          const nobodys = await invoke(caller, path, input(ID));
+          expect(answer(nobodys), `${path}, an id nobody has`).toMatch(/^NOT_FOUND /);
+          for (const id of ids)
+            expect(answer(await invoke(caller, path, input(id))), `${path}, ${stage}`).toBe(
+              answer(nobodys),
+            );
+        }
+      }
+    };
+    await ask('awaiting approval');
+    // The same case once it is no longer awaiting approval, and set aside.
+    await t.client.pool.query(
+      `update exit_cases set stage = 'set_aside', set_aside_on = current_date where id = $1`,
+      [exitCaseId],
+    );
+    await ask('set aside');
+  });
+
+  it('leaves HR and an employee what they had', async () => {
+    // HR still gets past the check to the job facts of a real person: any answer but a refusal.
+    const hr = await invoke(as(t.userId('hradmin')), 'people.job.update', {
+      personId,
+      values: {},
+    });
+    expect(['FORBIDDEN', 'NOT_FOUND', 'UNAUTHORIZED'], answer(hr)).not.toContain(
+      hr.ok ? 'OK' : hr.code,
+    );
+    // An employee still may not change job facts, their own included.
+    const [mine] = await query<{ id: string }>(`select id from people where user_id = $1`, [
+      t.userId('employee'),
+    ]);
+    const employee = as(t.userId('employee'));
+    for (const id of [personId, ...(mine ? [mine.id] : [])]) {
+      const outcome = await invoke(employee, 'people.job.update', { personId: id, values: {} });
+      expect(['FORBIDDEN', 'NOT_FOUND'], answer(outcome)).toContain(
+        outcome.ok ? 'OK' : outcome.code,
+      );
+    }
   });
 });

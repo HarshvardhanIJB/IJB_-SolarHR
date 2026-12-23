@@ -1,134 +1,138 @@
-# What a signed-in staff login with no role can reach: the list (steps 1 and 2)
+# What a signed-in staff login with no role can reach
 
-Branch `claude/lucid-cray-0370b2`, cut from `main` at `97ce1977`. This note holds the list and the classification only. The test, the fixes and the build rule (steps 3 to 5) are held until `main` contains access administration and helpdesk.
+Branch `claude/lucid-cray-0370b2`, on `main` at `be8d4050` (batch A: access administration and helpdesk). All five steps of the brief are done here: the list, the classification, the test, the fixes and the rule.
 
 ## 1. Status
 
-- **Done:** every tRPC procedure with no permission requirement at the procedure level is listed (438 on this `main`), and every plain route under `apps/web/src/app/api/` (9). Each of the 438 is classed (a), (b), (c) or (d) by reading the service it calls, with the file and line of the check.
-- **Result:** 363 (a), 67 (b), 7 (c), 1 (d). Of the 7 (c), two return names (`home.organisation`, already fixed on batch A, and `home.delegations.candidates`, new); five return only a yes or no through the shape of the answer.
-- **Not on this `main`, left for later:** the `access` router (5 unguarded procedures by the first count) and the helpdesk router. Neither was read. Nothing was read from the batch A branch.
-- **Nothing was run.** No test, no typecheck, no build. Every class below comes from reading code. Step 3's test is what will prove it.
-- **No code was changed.** This branch adds this file only.
+- **The list.** 967 procedures in 41 router files. 490 ask for a permission before they read their input. 443 ask for none and are open to any signed-in staff login (the 438 of the first count plus 5 in `access`); each is classed below. 28 are for candidates only and 6 need no sign-in.
+- **The classes, after the fixes:** 371 (a), 71 (b), 1 (d), **0 (c)**.
+- **What was (c):** seven. Two returned names and were fixed on batch A (`home.organisation`, `home.delegations.candidates`). Five returned a yes or no about another person's record and are fixed here (`people.job.update`, `people.job.issueCode`, `offboarding.decide`, `offboarding.withdraw`, `offboarding.mine.withdraw`). Section 4 says what each returned.
+- **The test** (`apps/web/src/server/routers/role-less.int.test.ts`, second block) calls every procedure as a login with no role and as an external committee member, with an identifier nobody has and with identifiers of real records, and fails on anything of anyone else's in an answer. Section 10.
+- **The rule.** A procedure records the permissions it asks for (`ProcedureMeta` in `apps/web/src/server/trpc.ts`). One that asks for none must have a line in `apps/web/src/server/routers/open-procedures.ts` saying what guards it, or the same test fails. Section 10.
+- **Two decisions for the owner**, as recommendations with their cost, not built: the 43 "existence by answer" procedures, and who may be handed approvals. Section 11.
+- **Nothing was run on the laptop** but Prettier and ESLint on the changed files. Everything else is GitHub's "Check" on this branch.
 
-The two logins the question is about:
+The two logins:
 
 - **Login A:** `userType: 'staff'`, active, no role (`actor.grants` is empty), no person record.
-- **Login B:** the same, holding only `confidential.case.read` (the `external_member` role). A grant covers a permission only when it is `*`, a `prefix.*` pattern, or the exact key (`packages/core/src/access/permissions.ts:36-39`), and no code on this `main` asks for a `confidential.*` key, so Login B gets the same answer as Login A everywhere below.
+- **Login B:** the same, holding the `external_member` role: one permission, `confidential.case.read`. A grant covers a permission only when it is `*`, a `prefix.*` pattern, or the exact key (`packages/core/src/access/permissions.ts:36-39`). Outside the helpdesk router no code asks for a `confidential.*` key, so Login B gets what Login A gets everywhere else.
 
 The classes:
 
-- **(a)** the code reaches a permission or scope check before it reads or writes anything about another person, on every branch.
+- **(a)** the code reaches a permission or scope check (or the "is a colleague" check of batch A) before it reads or writes anything about another person, on every branch.
 - **(b)** no permission check, but it can only return or change the caller's own records: a filter on the caller's user id, on the person linked to the caller, or on a relationship (the caller is the named approver, signer, interviewer, task owner or maker of that record).
-- **(c)** it returns or changes something about another person to any signed-in staff login, or a branch skips the check. I count a yes or no about a person or about the state of a person's record as (c), and mark those "yes/no only".
+- **(c)** it returns or changes something about another person to any signed-in staff login, or a branch skips the check. A yes or no about a person, or about the state of a person's record, counts.
 - **(d)** no check and not own-only, but what comes back names no person. This class is mine, not the brief's: one procedure fits neither (a), (b) nor (c).
 
 ## 2. How this was done
 
-**The list.** A script read every file in `apps/web/src/server/routers/` and took every key inside a `router({ ... })` whose value is a procedure chain, with the kind of procedure it is built on. It found 909 procedures: 415 on `permissionProcedure(...)`, 25 on a local wrapper that requires one of several permissions, 28 on a local candidate-only wrapper, 3 public (plus `health`), and **438 on `authedProcedure` or a local staff-only wrapper**. The 438 agree, router by router, with the first count of 443 less the 5 in `access`.
+**The list.** A script read every router file and took every key inside a `router({ ... })` whose value is a procedure chain, with the kind of procedure it is built on. `authedProcedure` (`apps/web/src/server/trpc.ts`) proves only "signed in, active, two-step verification enrolled where required"; the local `staffProcedure` wrappers add only `userType === 'staff'`. Neither is a permission check.
 
-`authedProcedure` (`apps/web/src/server/trpc.ts:86-117`) proves only "signed in, active, two-step verification enrolled where required". The local `staffProcedure` in `approvals.ts:28`, `home.ts:25` and `joining.ts:68` adds only `userType === 'staff'`. Neither is a permission check.
+**What counts as a check.** `ScopedSession` (`packages/core/src/access/scope.ts`): `s.list`, `s.get`, `s.create`, `s.update`, `s.remove` and `s.where` all go through `requireGrants` (`scope.ts:120-124`), which throws when the actor holds no grant for the permission, also for resources read organisation-wide (`scope.ts:135`). `s.allows` returns false without a grant (`scope.ts:171`). `s.tx` is the raw transaction: row-level security confines it to the organisation only, so a raw read with no check before it and no filter on the caller is a leak. `hasPermission` / `grantsFor` are checks when a miss leads to a refusal or an empty answer. `requireStaff` and `requireUser` in the modules prove only that a staff user id exists and are not checks.
 
-**What counts as a check.** `ScopedSession` (`packages/core/src/access/scope.ts`): `s.list`, `s.get`, `s.create`, `s.update`, `s.remove` and `s.where` all go through `requireGrants` (`scope.ts:120-124`), which throws when the actor holds no grant for the permission, also for resources read organisation-wide (`scope.ts:135` runs before the organisation-wide shortcut). `s.allows` returns false without a grant (`scope.ts:171`). `s.tx` is the raw transaction: row-level security confines it to the organisation only, so a raw read with no check before it and no filter on the caller is a leak. `hasPermission` / `grantsFor` are checks when a miss leads to a refusal or an empty answer. `requireStaff` and `requireUser` in the modules prove only that a staff user id exists and are not checks.
+**The reading.** Eleven read-only passes, one per group of routers, each opened the router body and the service behind every procedure and returned one line per procedure: class, service function, the line of the deciding check, and that line's text copied out. I did period-close, payroll-run, demo, me, access, helpdesk and the plain routes myself. Then:
 
-**The reading.** Eleven read-only passes, one per group of routers, each opened the router body and the service behind every procedure and returned one line per procedure: class, service function, the line of the deciding check, and that line's text copied out. I did period-close, payroll-run, demo, me and the plain routes myself. Then, for all 438:
-
-1. A script confirmed that the copied text really is at the cited file and line. All 430 lines cited for an (a) or (b) matched.
+1. A script confirmed that the copied text really is at the cited file and line: all 442 lines cited for an (a) or (b), re-checked after the merge of `main` and after my own edits.
 2. A second script listed every service function that awaits a read or write before its first check, so I could look at what is read early.
-3. I read myself every place a pass reported as (c), as doubtful, or as a read before the check, and every shared gate many procedures rest on. That is: `trpc.ts`, `scope.ts`, `actor.ts`; the candidate loader and export check in recruitment, the interview loader, the requisition and application entry paths; the seven assets places a pass had marked (c); the people router body, the employment guards, the directory and its visibility rule, the per-person access computation and the reveal path; the joining task, buddy, probation-letter and joiner gates; consent, the document-owner resolver and all six registered owners, the signing-request gate, the import list and the render status; the exit-case loader, decide, withdraw, interview and letter link in offboarding; delegation creation and the approval view gate; and the whole of the home screen's gatherers, the organisation space, the joiners query and the delegate search.
+3. I read myself every place a pass reported as (c), as doubtful, or as a read before the check, and every shared gate many procedures rest on.
 
-I changed 9 classes from what the passes returned: seven assets procedures from (c) to (a) (they reveal only that a record id exists, section 5.1) and two offboarding withdraw procedures from (a) to (c) (yes/no only). The notes of `home.get`, the two people procedures and `offboarding.decide` are mine, written after my own reading.
+I changed 9 classes from what the passes returned: seven assets procedures from (c) to (a) (they reveal only that a record id exists, section 5.1) and two offboarding withdraw procedures from (a) to (c) (yes/no only, since fixed).
 
-**What that leaves.** For most (a) and (b) rows the note is the reading pass's, and I verified the cited line, not every sentence of the note. Section 10 says what is not known.
+**The proof.** The reading is now checked by the test of section 10 on every push: it calls all 961 procedures that need a sign-in as both logins. For most (a) and (b) rows the note in section 8 is still the reading pass's words; what the test adds is that, whatever the note says, nothing of anyone else's came back.
 
 ## 3. Counts by router
 
 | Router (tRPC root) | File | Unguarded procedures | (a) | (b) | (c) | (d) | Existence by answer |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `access` | `access.ts` | 5 | 1 | 4 | 0 | 0 | 2 |
 | `approvals` | `approvals.ts` | 14 | 2 | 12 | 0 | 0 | 1 |
 | `assets` | `assets.ts` | 45 | 40 | 5 | 0 | 0 | 7 |
 | `compensation` | `compensation.ts` | 3 | 0 | 3 | 0 | 0 | 0 |
 | `demo` | `demo.ts` | 1 | 0 | 1 | 0 | 0 | 0 |
 | `documents` | `documents.ts` | 13 | 12 | 1 | 0 | 0 | 0 |
 | `hiring` | `hiring.ts` | 41 | 41 | 0 | 0 | 0 | 2 |
-| `home` | `home.ts` | 10 | 1 | 7 | 2 | 0 | 0 |
+| `home` | `home.ts` | 10 | 3 | 7 | 0 | 0 | 0 |
 | `imports` | `imports.ts` | 5 | 4 | 0 | 0 | 1 | 0 |
 | `interviews` | `interviews.ts` | 47 | 45 | 2 | 0 | 0 | 8 |
 | `joining` | `joining.ts` | 46 | 35 | 11 | 0 | 0 | 1 |
 | `me` | `me.ts` | 1 | 0 | 1 | 0 | 0 | 0 |
 | `movements` | `movements.ts` | 12 | 7 | 5 | 0 | 0 | 0 |
 | `notifications` | `notifications.ts` | 6 | 0 | 6 | 0 | 0 | 0 |
-| `offboarding` | `offboarding.ts` | 36 | 31 | 2 | 3 | 0 | 12 |
+| `offboarding` | `offboarding.ts` | 36 | 34 | 2 | 0 | 0 | 12 |
 | `offers` | `offers.ts` | 22 | 22 | 0 | 0 | 0 | 0 |
 | `onboarding` | `onboarding.ts` | 29 | 29 | 0 | 0 | 0 | 0 |
 | `payrollRun` | `payroll-run.ts` | 1 | 1 | 0 | 0 | 0 | 0 |
-| `people` | `people.ts` | 29 | 26 | 1 | 2 | 0 | 0 |
+| `people` | `people.ts` | 29 | 28 | 1 | 0 | 0 | 0 |
 | `periodClose` | `period-close.ts` | 5 | 5 | 0 | 0 | 0 | 0 |
 | `pipeline` | `pipeline.ts` | 43 | 43 | 0 | 0 | 0 | 10 |
 | `records` | `records.ts` | 12 | 6 | 6 | 0 | 0 | 0 |
 | `signing` | `signing.ts` | 8 | 5 | 3 | 0 | 0 | 0 |
 | `templates` | `templates.ts` | 9 | 8 | 1 | 0 | 0 | 0 |
-| **Total** | | **438** | **363** | **67** | **7** | **1** | **41** |
+| **Total** | | **443** | **371** | **71** | **0** | **1** | **43** |
 
-## 4. Every (c): what leaks and exactly what it returns
+## 4. Every (c) that was found: what it returned, and its fix
 
-### 4.1 Returns names
+### 4.1 Returned names (fixed on batch A)
 
-**`home.organisation`** (query). Already fixed on batch A (`9e6921f7`); listed here because it is still present on this `main`. Do not fix it again.
-`loadOrganisation` (`packages/modules/home/src/organisation.ts:64`) calls `listNewJoiners` (`packages/modules/people/src/joiners.ts:23`), whose only test is "staff and active" (`joiners.ts:28`). To Login A and Login B it returns `joiners`: **full name, job title, department and joining date** of every active person whose joining took effect between the 1st of this month and today. It also returns `vacancies`: slug, title, department and location of up to 8 live published openings, read with no check (`organisation.ts:82`, `packages/modules/recruitment/src/applications/public.ts:98`). The vacancies name no person and are what the public careers page shows; whether a login with no role should see them inside the staff site is a product decision. Holidays, policies and headcount come back null; upcoming joiners come back empty.
+**`home.organisation`** (query). `loadOrganisation` (`packages/modules/home/src/organisation.ts`) called `listNewJoiners`, whose only test was "staff and active". To Login A and Login B it returned `joiners`: **full name, job title, department and joining date** of every active person whose joining took effect between the 1st of the month and today.
+Fix (batch A): joiners are answered only to a colleague, someone with a current employment or holding `people.celebrations.read` (`isColleague`, `packages/modules/people/src/joiners.ts:25-37`). Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists.
 
-**`home.delegations.candidates`** (query). New.
-`delegateCandidates` (`packages/modules/home/src/inbox.ts:217`) runs a raw query on `users` with no permission check (`inbox.ts:224-236`) and returns the **user id and name** of up to 20 active staff logins whose name contains the typed text (2 to 60 characters, `apps/web/src/server/routers/home.ts:70`). Asking again with other two-letter texts lists every active staff login. Titles come back null for a login with no grant (the directory beside it returns nothing). The code comment says this is deliberate for employees ("so a manager can pick a colleague in another team"); it was written when every staff login was an employee. A fix has to keep that for employees: the permission an ordinary employee already holds for seeing colleagues' names is the one to test (`people.profile.basic.read` is what the directory asks for, `packages/modules/people/src/directory.ts:52`; whether the employee role holds it was not checked).
+**`home.delegations.candidates`** (query). `delegateCandidates` (`packages/modules/home/src/inbox.ts`) ran a raw query on `users` with no check and returned the **user id and name** of up to 20 active staff logins whose name contained any typed text of 2 or more letters; repeating it listed every staff login.
+Fix (batch A): nobody is returned unless the caller is a colleague (`inbox.ts:223`).
 
-### 4.2 Yes/no only (no name, pay, document or count comes back)
+### 4.2 Returned a yes or no (fixed here)
 
-These five answer differently depending on a fact about another person's record, before any check. Each needs the caller to already know a person id or an exit case id, which Logins A and B have no listing for.
+No name, pay, document or count came back from these, and each needed the caller to already know a person id or an exit case id. Each answered differently, before any check, depending on a fact about another person's record.
 
-| Procedure | What a login with no grants learns | Where |
+| Procedure | What a login with no grants learned | The fix |
 | --- | --- | --- |
-| `people.job.update` (mutation) | Whether a person id has an employment record. With none it answers `{ ok: true }` as if the edit was saved; with one it answers not-found. Nothing is changed. | The router looks the employment up first: `apps/web/src/server/routers/people.ts:136-137`; `latestEmploymentId`, `packages/modules/people/src/employment.ts:44-56`; the check it skips is `requireEmploymentManage`, `employment.ts:36-39` |
-| `people.job.issueCode` (mutation) | The same fact: with no employment it answers `errors.people.noEmployment`; with one, not-found. No code is issued. | `people.ts:148-149`; same two functions |
-| `offboarding.decide` (mutation) | Whether an exit case id exists and whether it is awaiting approval: not awaiting answers `errors.offboarding.notPending`; awaiting, with action approve and a last day, answers `errors.offboarding.notApprover`; a missing id answers not-found. Nothing is changed (the approval engine refuses anyone who is not the assigned approver, `packages/core/src/approvals/engine.ts:660-667`). | `decideExit`, `packages/modules/offboarding/src/cases.ts:743-764`: the stage test at 750 comes before any check |
-| `offboarding.withdraw` (mutation) | Whether an exit case id is one that was set aside: set aside answers access-denied; any other existing case, and a missing id, answer not-found. Nothing is changed. | `withdrawExit`, `cases.ts:622-649`: the branch on stage at 629 comes before any check |
-| `offboarding.mine.withdraw` (mutation) | The same; it calls the same service. | same |
+| `people.job.update` (mutation) | Whether a person id had an employment record: with none it answered `{ ok: true }` as if the edit was saved, with one it answered not-found. | The right over the person (`people.employment.manage` in scope) is decided before the employment is looked up: `manageableEmploymentId`, `packages/modules/people/src/employment.ts:62-70`, used by the router (`apps/web/src/server/routers/people.ts:136`, `148`). Both cases now answer not-found. `latestEmploymentId` itself is unchanged: imports and offboarding use it after their own checks. |
+| `people.job.issueCode` (mutation) | The same fact: `errors.people.noEmployment` against not-found. | Same function. |
+| `offboarding.decide` (mutation) | Whether an exit case id existed and was awaiting approval: `errors.offboarding.notPending`, `errors.offboarding.notApprover` (with a last day) or not-found. | `decideExit` asks first whether the caller has anything to do with the case (`tiedTo`, `packages/modules/offboarding/src/cases.ts:576-593`): its raiser, its person, a holder of `offboarding.case.raise`, `.approve` or `.read`, or someone its approval request is shown to. Anyone else is told not-found before the stage is looked at (`cases.ts:777`). Deciding itself is still the approval engine's. |
+| `offboarding.withdraw` and `offboarding.mine.withdraw` (mutations, one service) | Whether an exit case id was one that was set aside: access-denied against not-found. | The same question first (`cases.ts:655`). People tied to the case get what they got before. |
+
+What changes for people who do hold rights: an HR user calling `people.job.update` or `issueCode` with a person id that does not exist is now told not-found (it used to answer "ok" or "no employment"). Nothing else: the module tests of offboarding (14 files) and people run unchanged.
 
 ## 5. Weak, but not (c)
 
-### 5.1 Existence by answer (41 procedures, marked **E** in the list)
+### 5.1 Existence by answer (43 procedures, marked **E** in the list)
 
-These read a row by its id before the check and answer not-found when the id does not exist and access-denied (or a conflict) when it does. A login with no grants learns that a record id exists and nothing else: no field of the record comes back and nothing is changed. I class them (a) because the check does stand between the caller and the data. They are worth closing in the same way everywhere (answer not-found in both cases), and a rule in step 5 could ask for it.
+These read a row by its id before the check and answer not-found when the id does not exist and access-denied (or a conflict) when it does. A login with no grants learns that a record id exists and nothing else: no field of the record comes back and nothing is changed. I class them (a) because the check does stand between the caller and the data. The recommendation is in section 11.
 
-- **assets (7):** `register.writeOffAsset`, `handover.returnItem`, `clearance.person`, `clearance.setDate`, `clearance.setLine`, `clearance.submit`, `clearance.cancel`. Read by me (`packages/modules/assets/src/register.ts:803-811`, `handover.ts:515-521`, `clearance.ts:264-271`, `288-302`, `871-879`).
+- **assets (7):** `register.writeOffAsset`, `handover.returnItem`, `clearance.person`, `clearance.setDate`, `clearance.setLine`, `clearance.submit`, `clearance.cancel`. Read by me.
 - **pipeline (10):** everything that goes through `loadCandidate` (`packages/modules/recruitment/src/candidates/service.ts:88-105`, read by me): `candidates.get`, `.timeline`, `.mentionable`, `.addNote`, `.setTags`, `.updateProfile`, `.withdrawConsent`, `messages.preview` and `messages.send` when given a candidate id; and `extraction.decide` (as reported).
-- **interviews (8):** `decision.withdraw`, `assessments.recordResult`, `.cancel`, `.fileUrl`, `checks.references.outcome`, `.remove`, `checks.background.update`, `.reportUrl` (as reported). Everything that goes through the interview loader answers not-found either way and is not in this group.
-- **joining (1):** `probation.letterLink`: a letter that has a document answers access-denied, any other id not-found (`packages/modules/joining/src/probation.ts:747-758`, read by me).
-- **offboarding (12):** everything that loads the case or letter and then calls `requireInScope`: `resume`, `restoreAccess`, `settlement.open`, `rehire`, `letters.signatories`, `letters.prepare`, `letters.link`, `mine.letter`, `change.request`, `change.caseOf`, `mine.answer`, `interview.record`. The loader is `caseRow` (`packages/modules/offboarding/src/load.ts:109-121`, read by me); the individual procedures are as reported.
-- **hiring (2):** `applications.enter` tells whether an opening id exists and whether it is open for applications, before the permission test (`packages/modules/recruitment/src/applications/service.ts:694-702`, `269-300`, read by me). `requisitions.create` tells whether a user id belongs to the organisation (`assertUserInOrg`, `requisitions/service.ts:302-303`) before its first check.
-- **approvals (1):** `delegations.create` tells whether a user id is an active staff login (`errors.approvals.delegateNotStaff`, `packages/core/src/approvals/delegations.ts:81-92`, read by me).
+- **interviews (8):** `decision.withdraw`, `assessments.recordResult`, `.cancel`, `.fileUrl`, `checks.references.outcome`, `.remove`, `checks.background.update`, `.reportUrl` (as reported).
+- **joining (1):** `probation.letterLink` (read by me).
+- **offboarding (12):** everything that loads the case or letter and then calls `requireInScope`: `resume`, `restoreAccess`, `settlement.open`, `rehire`, `letters.signatories`, `letters.prepare`, `letters.link`, `mine.letter`, `change.request`, `change.caseOf`, `mine.answer`, `interview.record`. This one is deliberate: `requireInScope` says "without the right at all: said as that; out of the right's scope: the case is not there" (`packages/modules/offboarding/src/cases.ts`), and an existing test expects it (`apps/web/src/server/routers/offboarding.int.test.ts`, "refuses a person with no rights every procedure, on records that exist").
+- **hiring (2):** `applications.enter` tells whether an opening id exists and is open for applications; `requisitions.create` tells whether a user id belongs to the organisation. Read by me.
+- **approvals (1):** `delegations.create` tells whether a user id is an active staff login. Read by me.
+- **access (2):** `account.recoveryLink` tells whether an access-change id is a recovery (not-found against access-denied, `packages/core/src/auth/admin/invitations.ts:369-370`); `changes.get` answers not-found in both cases but with two different messages (`packages/core/src/auth/admin/reads.ts:596-598`). Read by me.
 
-This list is "at least": it holds what the passes reported and what I saw. I did not hunt for the pattern in every (a) row.
+The test holds this list (`EXISTENCE_BY_ANSWER`) and fails when a procedure outside it starts to answer differently for a real and a made-up id. The list is "at least": it holds what the passes reported, what I saw, and whatever the test finds with the demo company's records.
 
 ### 5.2 Other things seen on the way
 
-1. **`approvals.delegations.create`** (b). Any staff login may hand its own approvals to any active staff login for a period, with free text as the reason; the router never passes another delegator (`apps/web/src/server/routers/approvals.ts:165-175`). For Login A or B there are no approvals to hand over, so nothing of anyone else's moves, but a row naming the other person is written and shows in that person's own delegations list (`approvals.delegations.list`, `home.delegations.list`) with the reason text. Together with `home.delegations.candidates` this is how a login with no role could put a line of its own text in front of any member of staff.
-2. **Rows locked before the check.** Several of the "existence" procedures read the row `for update` before checking (`assets handover.ts:519`, `clearance.ts:269`, `offboarding cases.ts:749`, `joining joinings.ts:439`, `tasks.ts:275`). A login with no grants can hold a row lock on another person's record for the length of one request. No data moves.
-3. **Tasks owned by a role.** A joining task with no assignee belongs to anyone holding the role key named on it (`packages/modules/joining/src/tasks.ts:217-219`, `287-290`), with no permission involved. If a task template ever names `external_member`, Login B would see those tasks with the joiner's name, joining date and position. That is configuration, not code, and nothing on this `main` names that role.
-4. **`/api/interviews/[id]/invite.ics`** does not apply the two-step-verification enrolment rule that `authedProcedure` applies (`apps/web/src/server/invite-route.ts:21-33` against `apps/web/src/server/trpc.ts:99-109`). It is not a role-less matter: the file is still behind the interview gate.
-5. **`interviews.mine.list`** (b) filters on the panel seat only, without `recruitment.interview.participate`, while the other panel procedures ask for both (`packages/modules/recruitment/src/interviews/service.ts:623` against `693`). As reported.
+1. **Who may be handed approvals** (`approvals.delegations.create`). Section 11, decision 2.
+2. **Rows locked before the check.** Several of the "existence" procedures read the row `for update` before checking. A login with no grants can hold a row lock on another person's record for the length of one request. No data moves.
+3. **Tasks owned by a role.** A joining task with no assignee belongs to anyone holding the role key named on it (`packages/modules/joining/src/tasks.ts:217-219`, `287-290`), with no permission involved. If a task template ever names `external_member`, Login B would see those tasks with the joiner's name, joining date and position. That is configuration, not code.
+4. **`/api/interviews/[id]/invite.ics`** does not apply the two-step-verification enrolment rule that `authedProcedure` applies. It is not a role-less matter: the file is still behind the interview gate, and the existing test asks for it as both logins.
+5. **`interviews.mine.list`** (b) filters on the panel seat only, without `recruitment.interview.participate`, while the other panel procedures ask for both. As reported.
 6. **Import and export.** Only one spec is registered (`core.departments`). The export gate is the spec's own permission only (`packages/core/src/excel/run.ts:50`); a future spec that exports people must scope its rows itself. As reported.
-7. **`movements.resubmit`** (b) lets the creator of a move resubmit it after losing `movements.move.propose` (`packages/modules/movements/src/propose.ts:195`). As reported.
-8. **Relationship rows return other people's details by design.** `approvals.request.get`, `home.inbox.detail` and `movements.get` return the subject's name and the request's facts to its maker, submitter, assigned approver or delegate, with no permission. Logins A and B hold no such relationship unless somebody assigns them a step or they receive a delegation. An `external_member` could be named as an approver or delegate by configuration; nothing in the code stops that.
+7. **`movements.resubmit`** (b) lets the creator of a move resubmit it after losing `movements.move.propose`. As reported.
+8. **Relationship rows return other people's details by design.** `approvals.request.get`, `home.inbox.detail`, `movements.get` and `access.changes.get` return the subject's name and the request's facts to its maker, submitter, assigned approver or delegate, with no permission. Logins A and B hold no such relationship unless somebody assigns them a step or hands them a delegation (decision 2).
+9. **The confidential area.** All 39 helpdesk procedures ask for a permission at the procedure, so Login A is refused all of them. Login B's one permission opens the 15 `helpdesk.confidential.matters.*` procedures that ask for `confidential.case.read`; which matters it may then read is decided in the database (a party or a current committee member, `conf_is_reader` and the policies of migration 0042), not by a permission. That is covered by the helpdesk module's own `restricted.int.test.ts` and by `helpdesk.int.test.ts`; the test here calls all of them as an external member who sits on no committee and is party to nothing.
 
 ## 6. The one (d)
 
-**`imports.specs`** (query): returns every registered import spec (key, title, version, and each column's key, header, type, required flag and note) with two booleans saying whether the caller may import or export it (`apps/web/src/server/routers/imports.ts:50-64`). It reads no table and names no person. On this `main` that is the layout of the departments workbook.
+**`imports.specs`** (query): returns every registered import spec (key, title, version, and each column's key, header, type, required flag and note) with two booleans saying whether the caller may import or export it. It reads no table and names no person.
 
 ## 7. Plain routes under `apps/web/src/app/api/`
 
 | Route | Serves staff data? | What decides |
 | --- | --- | --- |
-| `GET /api/interviews/[id]/invite.ics` | **Yes**: the candidate's name, the opening, the round, the place or video link, and the panel's names and e-mail addresses, as a calendar file | **(a)**. `handleStaffInvite` (`apps/web/src/server/invite-route.ts:15-50`) requires a signed-in active staff login, then `getStaffInvite` (`packages/modules/recruitment/src/interviews/service.ts:1487`) goes through `loadInterviewFor` (`service.ts:670-714`): the caller must hold `recruitment.interview.read` in scope, or sit on the panel and hold `recruitment.interview.participate`; otherwise not-found, for a missing id too. See 5.2 item 4 |
-| `GET /api/candidate/interviews/[id]/invite.ics` | No (the candidate's own invite) | A staff login is refused with 403 at `invite-route.ts:24-25` |
-| `GET /api/demo/suggestions/export` | Suggestion text typed by staff, as CSV; demo mode only | Guarded: a one-procedure router on `permissionProcedure('demo.suggestion.read')` (`apps/web/src/app/api/demo/suggestions/export/route.ts:11`) |
+| `GET /api/interviews/[id]/invite.ics` | **Yes**: the candidate's name, the opening, the round, the place or video link, and the panel's names and e-mail addresses, as a calendar file | **(a)**. `apps/web/src/server/invite-route.ts` requires a signed-in active staff login, then `getStaffInvite` goes through `loadInterviewFor` (`packages/modules/recruitment/src/interviews/service.ts`): the caller must hold `recruitment.interview.read` in scope, or sit on the panel and hold `recruitment.interview.participate`; otherwise not-found, for a missing id too |
+| `GET /api/candidate/interviews/[id]/invite.ics` | No (the candidate's own invite) | A staff login is refused with 403 |
+| `GET /api/demo/suggestions/export` | Suggestion text typed by staff, as CSV; demo mode only | Guarded: `permissionProcedure('demo.suggestion.read')` |
 | `GET, POST /api/trpc/[trpc]` | The transport for everything in section 8 | Each procedure decides |
 | `GET, POST /api/auth/[...all]` | No: sign-in, one-time codes, two-step verification (Better Auth) | Not read beyond the route file |
 | `POST /api/setup` | No: first run of a real site, answers 404 once set up | Setup code; not read beyond the route file |
@@ -136,11 +140,23 @@ This list is "at least": it holds what the passes reported and what I saw. I did
 | `POST /api/careers/resume` | No: a candidate's own upload | Not read beyond the route file |
 | `GET /api/health` | No | None needed |
 
-There is no route handler outside `app/api`, and no server action (`'use server'`) in `apps/web/src`. Staff pages load data through tRPC only: the one server-side caller (`apps/web/src/lib/server-session.ts:75-100`) calls `me.get` and `home.nav`, both (b).
+There is no route handler outside `app/api`, and no server action (`'use server'`) in `apps/web/src`. Staff pages load data through tRPC only.
 
-## 8. The full list, by router
+## 8. The full list of open procedures, by router
 
-Columns: the tRPC path; query (Q) or mutation (M); the class; the service function and where it is; the line of the deciding check or filter (for (a) and (b)); a note. **E** after the class marks "existence by answer" (section 5.1). Every path is relative to the repository root. "Login A" is the staff login with no role; "Login B" is the `external_member`.
+Columns: the tRPC path; query (Q) or mutation (M); the class; the service function and where it is; the line of the deciding check or filter (for (a) and (b)); a note. **E** after the class marks "existence by answer" (section 5.1). The class is the one after the fixes; a row that was (c) says so in its note. Every path is relative to the repository root. "Login A" is the staff login with no role; "Login B" is the `external_member`.
+
+### `access`: 5 procedures, 1 (a), 4 (b)
+
+Router file: `apps/web/src/server/routers/access.ts`.
+
+| Procedure | | Class | Service function | Check or filter | Note |
+| --- | --- | --- | --- | --- | --- |
+| `access.account.recoveryLink` | M | (b) **E** | `issueRecoveryLink` `packages/core/src/auth/admin/invitations.ts:359` | `packages/core/src/auth/admin/invitations.ts:370` | Relationship: only the second user who approved that recovery (access_changes.decided_by), who must still be eligible to approve (invitations.ts:395-399). Existence by answer: an id that is not a recovery answers not-found (369), a recovery decided by someone else answers access-denied |
+| `access.changes.get` | Q | (a) **E** | `getAccessChange` `packages/core/src/auth/admin/reads.ts:555` | `packages/core/src/auth/admin/reads.ts:593` | core.user.manage or core.role.manage held organisation-wide; otherwise only whoever may see the change's approval request (its proposer and approvers, reads.ts:595-598), else not-found. The row is read by id first (561-590) and nothing of it is returned before the check |
+| `access.phone.sendCode` | M | (b) | `sendOwnPhoneCode` `packages/core/src/auth/admin/own-phone.ts:61` | `packages/core/src/auth/admin/own-phone.ts:43` | Own login only (myLogin, own-phone.ts:32-49): sends a code to the caller's own number; refused without a second factor or a number |
+| `access.phone.verify` | M | (b) | `verifyOwnPhone` `packages/core/src/auth/admin/own-phone.ts:105` | `packages/core/src/auth/admin/own-phone.ts:43` | Own login only (myLogin): checks the code sent to the caller's own number and marks that number verified |
+| `access.mine` | Q | (b) | `myAccess` `packages/core/src/auth/admin/reads.ts:499` | `packages/core/src/auth/admin/reads.ts:510` | Own login only: the caller's name, e-mail, masked phone, roles and the access changes about them (reads.ts:243-251, 532), with the name of whoever proposed each |
 
 ### `approvals`: 14 procedures, 2 (a), 12 (b)
 
@@ -301,7 +317,7 @@ Router file: `apps/web/src/server/routers/hiring.ts`.
 | `hiring.applications.enter` | M | (a) **E** | `enterApplication` `packages/modules/recruitment/src/applications/service.ts:683` | `packages/modules/recruitment/src/applications/service.ts:697` | allows(create) returns false without grant, then NotFound (service.ts:702). Before it, assertOpenForApplications (service.ts:694) reads the opening and can throw ConflictError (service.ts:297-298). |
 | `hiring.applications.resumeUrl` | M | (a) | `resumeOf, then requestDownload` `packages/modules/recruitment/src/applications/service.ts:795` | `packages/modules/recruitment/src/applications/service.ts:796` | resumeOf's s.get is the first check, so a no-grant login stops there. Only then does requestDownload (packages/core/src/documents/service.ts:461) run loadReadable (service.ts:268, s.get on documents) and its sensitive/readPermission checks (service.ts:270-278). |
 
-### `home`: 10 procedures, 1 (a), 7 (b), 2 (c)
+### `home`: 10 procedures, 3 (a), 7 (b)
 
 Router file: `apps/web/src/server/routers/home.ts`.
 
@@ -309,14 +325,14 @@ Router file: `apps/web/src/server/routers/home.ts`.
 | --- | --- | --- | --- | --- | --- |
 | `home.get` | Q | (a) | `loadHome` `packages/modules/home/src/home.ts:454` | `packages/modules/home/src/context.ts:28` | A composite: loadHome (home.ts:454) gathers about twenty parts, each inside settle(), which turns a refusal into null. Own-only parts: punch state, approvals assigned to the caller, the caller's own requests and sent-back requests, own tasks, own welcome and acknowledgements, own handovers and move letters, letters the caller must sign, first name. Every part about other people is behind a permission in its own module and comes back null or empty without one: onboarding cases (onboarding cases.ts:464), payroll runs, statutory filings (statutory calendar.ts:670), expenses (expenses work.ts:20, 27), settlements (settlements work.ts:39), exits (offboarding read.ts:1018-1073), performance (flags from hasPermission, performance work.ts:49-53), celebrations (people scope.ts:42), headcount and who is out (org chart service.ts:340), probation (joining probation.ts:164), verification (period-close verification.ts:81-87). I read each gatherer in home.ts and the head of each service named here |
 | `home.team` | Q | (b) | `loadTeam` `packages/modules/home/src/team.ts:125` | `packages/modules/home/src/team.ts:141` | Relationship: teamIds are the caller's reporting line (org/src/resolvers.ts:136-137, personPosition of the caller's seats; empty with no seat). membersOf (team.ts:107), calendar entries (team.ts:146) and waiting items (team.ts:208) also filter on teamIds. Gated parts (teamGrid attendance/src/records.ts:333, probation, periods, leave calendar) return null or empty. Login A gets an empty team. |
-| `home.organisation` | Q | **(c)** | `loadOrganisation` `packages/modules/home/src/organisation.ts:64` | none | ALREADY FIXED ON BATCH A, DO NOT FIX AGAIN. loadOrganisation (organisation.ts:64) returns, to any active staff login with no grant and no person record: joiners = full name, job title, department and joining date of every active person whose joining took effect from the 1st of this month to today (listNewJoiners, people joiners.ts:23; its only test is userType staff and active, joiners.ts:28; read at organisation.ts:85). It also returns vacancies = slug, title, department and location of up to 8 live published openings (publicOpeningsOn, recruitment applications/public.ts:98, no check; organisation.ts:82, 117-122); these name no person and are the same openings the public careers page lists. Holidays, policies and headcount are null for such a login; upcoming joiners are empty because the directory returns nothing without a grant |
+| `home.organisation` | Q | (a) | `loadOrganisation` `packages/modules/home/src/organisation.ts:64` | `packages/modules/people/src/joiners.ts:61` | FIXED ON BATCH A (was (c)). Joiners are answered only to a colleague: someone with a current employment, or holding people.celebrations.read (isColleague, people joiners.ts:25-37). Before the fix it returned the full name, job title, department and joining date of everyone who joined this month to any active staff login. Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists; the existing test checks they are only those. Holidays, policies and headcount are null for such a login |
 | `home.nav` | Q | (b) | `navigationFor` `packages/modules/home/src/access.ts:45` | `packages/core/src/approvals/queries.ts:54` | Own: approval count from inboxCounts (queries.ts:116), the caller's own person lookup (access.ts:26) and the reporting-line flag. Returns entry ids and link ids only, no permission keys. |
 | `home.inbox.list` | Q | (b) | `inboxView` `packages/modules/home/src/inbox.ts:56` | `packages/core/src/approvals/queries.ts:54` | Own inbox via listInbox (inbox.ts:61). makerName and delegatedBy are names of users on the caller's own items (inbox.ts:74-77, 94-95); summaries of those requests (inbox.ts:78). |
 | `home.inbox.bulkApprove` | M | (b) | `bulkApprove` `packages/modules/home/src/bulk.ts:19` | `packages/modules/home/src/bulk.ts:32` | Only ids in the caller's own inbox (bulk.ts:25-28) and of bulk-safe kinds; each is approved through approveRequest (engine.ts:1002), relationship test at engine.ts:905. |
 | `home.inbox.detail` | Q | (b) | `requestDetailView` `packages/modules/home/src/detail.ts:45` | `packages/core/src/approvals/engine.ts:656` | Same relationship-only visibility as approvals.request.get. Returns steps, approver and actor names, trail and can-flags. Facts (home/src/facts.ts:86-94) come back unavailable or empty for Login A because the module's reads are scoped. |
 | `home.inbox.mine` | Q | (b) | `mineView` `packages/modules/home/src/inbox.ts:118` | `packages/core/src/approvals/queries.ts:329` | Own requests only (listMyRequests). closedByHr (home/src/closed-by-hr.ts:10-28) returns ids only. |
 | `home.delegations.list` | Q | (b) | `delegationsView` `packages/modules/home/src/inbox.ts:176` | `packages/core/src/approvals/delegations.ts:156` | Own delegations (listMyDelegations); counterpart names (inbox.ts:182-185) only for those rows. |
-| `home.delegations.candidates` | Q | **(c)** | `delegateCandidates` `packages/modules/home/src/inbox.ts:217` | none | delegateCandidates (inbox.ts:217) returns, to any signed-in staff login, the user id and name (title null) of up to 20 active staff logins whose name contains the typed text (2 to 60 characters, home.ts:70), from a raw query on users with no permission check (inbox.ts:224-236, 252-255). The directory lookup beside it (inbox.ts:223) adds nothing without a grant. Repeating it with two-letter texts lists every active staff login by name and user id. The code comment says it is meant so a manager can pick a colleague in another team |
+| `home.delegations.candidates` | Q | (a) | `delegateCandidates` `packages/modules/home/src/inbox.ts:217` | `packages/modules/home/src/inbox.ts:223` | FIXED ON BATCH A (was (c)). Answers nobody unless the caller is a colleague (isColleague, people joiners.ts:25-37). Before the fix it returned the user id and name of up to 20 active staff logins matching any typed text of 2 or more letters to any signed-in staff login |
 
 ### `imports`: 5 procedures, 4 (a), 1 (d)
 
@@ -477,15 +493,15 @@ Router file: `apps/web/src/server/routers/notifications.ts`.
 | `notifications.preferences.get` | Q | (b) | `getNotificationPreferences` `packages/core/src/notifications/service.ts:241` | `packages/core/src/notifications/service.ts:249` | own-only, column notificationPreferences.userId; returns every declared event and channel (config: eventKey, channel, mandatory) with the caller's own enabled flag (252-267) |
 | `notifications.preferences.set` | M | (b) | `setNotificationPreference` `packages/core/src/notifications/service.ts:271` | `packages/core/src/notifications/service.ts:275` | own-only: upsert keyed on that userId (283-300, column userId at 287); mandatory channels cannot be switched off (280-282); audited (301) |
 
-### `offboarding`: 36 procedures, 31 (a), 2 (b), 3 (c)
+### `offboarding`: 36 procedures, 34 (a), 2 (b)
 
 Router file: `apps/web/src/server/routers/offboarding.ts`.
 
 | Procedure | | Class | Service function | Check or filter | Note |
 | --- | --- | --- | --- | --- | --- |
 | `offboarding.mine.get` | Q | (a) | `myExit` `packages/modules/offboarding/src/read.ts:743` | `packages/modules/offboarding/src/read.ts:745` | Key offboarding.exit.own. Then own person only (myPersonId, people.user_id). |
-| `offboarding.mine.resign` | M | (a) | `resign` `packages/modules/offboarding/src/cases.ts:369` | `packages/modules/offboarding/src/cases.ts:375` | Key offboarding.exit.own. Then raises a case for the caller's own person only (cases.ts:376). |
-| `offboarding.mine.withdraw` | M | **(c)** | `withdrawExit` `packages/modules/offboarding/src/cases.ts:622` | none | YES/NO ONLY. Same service and same answers as offboarding.withdraw (withdrawExit, cases.ts:622-649) |
+| `offboarding.mine.resign` | M | (a) | `resign` `packages/modules/offboarding/src/cases.ts:370` | `packages/modules/offboarding/src/cases.ts:376` | Key offboarding.exit.own. Then raises a case for the caller's own person only (cases.ts:377). |
+| `offboarding.mine.withdraw` | M | (a) | `withdrawExit` `packages/modules/offboarding/src/cases.ts:622` | `packages/modules/offboarding/src/cases.ts:655` | FIXED HERE (was (c), yes/no only). Same service as offboarding.withdraw |
 | `offboarding.mine.interview` | Q | (a) | `interviewFor` `packages/modules/offboarding/src/interview.ts:76` | `packages/modules/offboarding/src/interview.ts:82` | Own branch (own = myPersonId, interview.ts:79) ungated. Others need interview.read or record (interview.ts:83), else NotFound (interview.ts:84). |
 | `offboarding.mine.answer` | M | (a) **E** | `submitInterview` `packages/modules/offboarding/src/interview.ts:124` | `packages/modules/offboarding/src/interview.ts:136` | Own branch needs offboarding.exit.own and shownToPerson (interview.ts:134). A login with no person hits 136 (offboarding.interview.record). |
 | `offboarding.mine.letter` | M | (a) **E** | `letterLink` `packages/modules/offboarding/src/letters.ts:386` | `packages/modules/offboarding/src/letters.ts:401` | Returns a download URL (letters.ts:403). Own branch: signed letters only (letters.ts:398-399). Named signer (letters.ts:400, exit_letters.signer_user_id) skips permission. Others need offboarding.letter.issue. |
@@ -495,13 +511,13 @@ Router file: `apps/web/src/server/routers/offboarding.ts`.
 | `offboarding.forPerson` | Q | (a) | `exitOfPerson` `packages/modules/offboarding/src/read.ts:876` | `packages/modules/offboarding/src/read.ts:888` | accessTo (packages/modules/people/src/scope.ts:150-186) grants per people.profile.read / basic.read. Self branch is own only and returns the own exit summary (read.ts:904-918). Login A gets NotFound. |
 | `offboarding.options` | Q | (a) | `exitOptions` `packages/modules/offboarding/src/read.ts:1117` | `packages/modules/offboarding/src/read.ts:1122` | Key offboarding.case.raise. Then returns personName and title (read.ts:1134-1135) after s.allows (read.ts:1125). |
 | `offboarding.candidates` | Q | (a) | `exitCandidates` `packages/modules/offboarding/src/read.ts:922` | `packages/modules/offboarding/src/read.ts:927` | Key offboarding.case.raise. The name search (read.ts:930-937, trusted SQL on people.full_name) runs only after it. |
-| `offboarding.raise` | M | (a) | `raiseExit` `packages/modules/offboarding/src/cases.ts:467` | `packages/modules/offboarding/src/cases.ts:473` | Key offboarding.case.raise. s.allows scope at cases.ts:480 before any write. |
-| `offboarding.decide` | M | **(c)** | `decideExit` `packages/modules/offboarding/src/cases.ts:743` | none | YES/NO ONLY. decideExit (cases.ts:743) locks the case by id (cases.ts:749) and tests its stage (cases.ts:750-751) before any permission or relationship check. An exit case that exists and is not awaiting approval answers the conflict errors.offboarding.notPending; with action approve and a lastDay, one that is awaiting approval answers errors.offboarding.notApprover (cases.ts:763-764); a missing id answers not-found. Any signed-in staff login learns whether an exit case id exists and whether it is awaiting approval. Nothing is changed: the approval engine refuses anyone who is not the assigned approver (core approvals engine.ts:660-667) |
-| `offboarding.resubmit` | M | (b) | `resubmitExit` `packages/modules/offboarding/src/cases.ts:570` | `packages/modules/offboarding/src/cases.ts:581` | Own only: exit_cases.raised_by (raiserOf, cases.ts:567). No permission check anywhere in the path; only the raiser acts. |
-| `offboarding.withdraw` | M | **(c)** | `withdrawExit` `packages/modules/offboarding/src/cases.ts:622` | none | YES/NO ONLY. withdrawExit (cases.ts:622) locks the case by id (cases.ts:628) and branches on its stage before any check: a case that was set aside answers access-denied (requireInScope, cases.ts:630, offboarding.case.raise); any other existing case answers not-found (raiser test, cases.ts:646), as does a missing id. Any signed-in staff login learns whether an exit case id is one that was set aside. Nothing is changed |
-| `offboarding.resume` | M | (a) **E** | `resumeExit` `packages/modules/offboarding/src/cases.ts:271` | `packages/modules/offboarding/src/cases.ts:278` | Gate cases.ts:728 (can, then s.allows). Before it only a lock read of the case (cases.ts:277), nothing returned. |
-| `offboarding.close` | M | (a) | `closeSentBack` `packages/modules/offboarding/src/cases.ts:683` | `packages/modules/offboarding/src/cases.ts:688` | Key offboarding.case.raise. requireInScope again at cases.ts:690 before any write. |
-| `offboarding.dismiss` | M | (a) | `dismissProposal` `packages/modules/offboarding/src/cases.ts:653` | `packages/modules/offboarding/src/cases.ts:658` | Key offboarding.case.raise. requireInScope at cases.ts:660 before the write. |
+| `offboarding.raise` | M | (a) | `raiseExit` `packages/modules/offboarding/src/cases.ts:468` | `packages/modules/offboarding/src/cases.ts:474` | Key offboarding.case.raise. s.allows scope at cases.ts:481 before any write. |
+| `offboarding.decide` | M | (a) | `decideExit` `packages/modules/offboarding/src/cases.ts:743` | `packages/modules/offboarding/src/cases.ts:777` | FIXED HERE (was (c), yes/no only). decideExit now answers not-found, before looking at the case's stage, to anyone with nothing to do with the case: not its raiser, not its person, no right over exit cases (offboarding.case.raise, .approve or .read) and not someone its approval request is shown to (tiedTo, cases.ts:576-593). Before the fix the stage was tested first: a case not awaiting approval answered errors.offboarding.notPending, one awaiting approval answered errors.offboarding.notApprover (with a last day) and a missing id not-found, so any signed-in staff login learned whether an exit case id existed and was awaiting approval. Deciding itself is still the approval engine's: only the assigned approver |
+| `offboarding.resubmit` | M | (b) | `resubmitExit` `packages/modules/offboarding/src/cases.ts:596` | `packages/modules/offboarding/src/cases.ts:607` | Own only: exit_cases.raised_by (raiserOf, cases.ts:568). No permission check anywhere in the path; only the raiser acts. |
+| `offboarding.withdraw` | M | (a) | `withdrawExit` `packages/modules/offboarding/src/cases.ts:622` | `packages/modules/offboarding/src/cases.ts:655` | FIXED HERE (was (c), yes/no only). withdrawExit now answers not-found first to anyone with nothing to do with the case (tiedTo, cases.ts:576-593). Before the fix a case that was set aside answered access-denied and every other case not-found, so any signed-in staff login learned whether an exit case id was one that was set aside. Unchanged for people tied to the case: a set-aside case needs offboarding.case.raise in scope (cases.ts:657); otherwise only its raiser withdraws it (cases.ts:673) |
+| `offboarding.resume` | M | (a) **E** | `resumeExit` `packages/modules/offboarding/src/cases.ts:272` | `packages/modules/offboarding/src/cases.ts:279` | Gate cases.ts:755 (can, then s.allows). Before it only a lock read of the case (cases.ts:278), nothing returned. |
+| `offboarding.close` | M | (a) | `closeSentBack` `packages/modules/offboarding/src/cases.ts:710` | `packages/modules/offboarding/src/cases.ts:715` | Key offboarding.case.raise. requireInScope again at cases.ts:717 before any write. |
+| `offboarding.dismiss` | M | (a) | `dismissProposal` `packages/modules/offboarding/src/cases.ts:680` | `packages/modules/offboarding/src/cases.ts:685` | Key offboarding.case.raise. requireInScope at cases.ts:687 before the write. |
 | `offboarding.change.request` | M | (a) **E** | `requestChange` `packages/modules/offboarding/src/changes.ts:77` | `packages/modules/offboarding/src/changes.ts:74` | Check is in mayAsk (changes.ts:67-75). Own branch needs offboarding.exit.own (changes.ts:70). Case lock read (changes.ts:83) precedes it, not returned. |
 | `offboarding.change.withdraw` | M | (b) | `withdrawChange` `packages/modules/offboarding/src/changes.ts:164` | `packages/modules/offboarding/src/changes.ts:170` | Own only: exit_case_changes.requested_by. No permission check; only the requester's change can be withdrawn. |
 | `offboarding.change.caseOf` | Q | (a) **E** | `caseOfChange` `packages/modules/offboarding/src/changes.ts:362` | `packages/modules/offboarding/src/changes.ts:371` | Returns only caseId. Requester branch (changes.ts:370, requested_by) ungated; others need offboarding.case.read. NotFound (changes.ts:368) vs AccessDenied reveals a change id's existence. |
@@ -518,7 +534,7 @@ Router file: `apps/web/src/server/routers/offboarding.ts`.
 | `offboarding.letters.link` | M | (a) **E** | `letterLink` `packages/modules/offboarding/src/letters.ts:386` | `packages/modules/offboarding/src/letters.ts:401` | Same as mine.letter: returns a download URL (letters.ts:403) for the letter's document. |
 | `offboarding.interview.get` | Q | (a) | `interviewFor` `packages/modules/offboarding/src/interview.ts:76` | `packages/modules/offboarding/src/interview.ts:82` | Same as mine.interview: own branch ungated; others need interview.read or record, else NotFound (interview.ts:84). |
 | `offboarding.interview.record` | M | (a) **E** | `submitInterview` `packages/modules/offboarding/src/interview.ts:124` | `packages/modules/offboarding/src/interview.ts:136` | Same as mine.answer: own branch needs offboarding.exit.own (interview.ts:134). |
-| `offboarding.rehire` | M | (a) **E** | `setRehire` `packages/modules/offboarding/src/interview.ts:178` | `packages/modules/offboarding/src/interview.ts:182` | Case lock read (interview.ts:181) precedes, not returned. Gate is cases.ts:728. Writes rehire fields only after the check. |
+| `offboarding.rehire` | M | (a) **E** | `setRehire` `packages/modules/offboarding/src/interview.ts:178` | `packages/modules/offboarding/src/interview.ts:182` | Case lock read (interview.ts:181) precedes, not returned. Gate is cases.ts:755. Writes rehire fields only after the check. |
 
 ### `offers`: 22 procedures, 22 (a)
 
@@ -593,7 +609,7 @@ Router file: `apps/web/src/server/routers/payroll-run.ts`.
 | --- | --- | --- | --- | --- | --- |
 | `payrollRun.stages.sendBack` | M | (a) | `sendBackRun` `packages/modules/payroll-run/src/stages.ts:323` | `packages/modules/payroll-run/src/stages.ts:328` | payroll.run.verify, .approve or .lock, else AccessDeniedError (line 332) |
 
-### `people`: 29 procedures, 26 (a), 1 (b), 2 (c)
+### `people`: 29 procedures, 28 (a), 1 (b)
 
 Router file: `apps/web/src/server/routers/people.ts`.
 
@@ -612,9 +628,9 @@ Router file: `apps/web/src/server/routers/people.ts`.
 | `people.profile.completeness` | Q | (a) | `personCompleteness` `packages/modules/people/src/completeness.ts:140` | `packages/modules/people/src/completeness.ts:144` | people.profile.read at full level (scope.ts:229 NotFound) |
 | `people.profile.timeline` | Q | (a) | `careerTimeline` `packages/modules/people/src/timeline.ts:214` | `packages/modules/people/src/timeline.ts:215` | people.profile.read (timeline.ts:216 AccessDenied for basic); no grant gives NotFound |
 | `people.profile.activity` | Q | (a) | `personActivity` `packages/modules/people/src/activity.ts:44` | `packages/modules/people/src/activity.ts:49` | people.activity.read (activity.ts:50); no grant gives NotFound |
-| `people.job.update` | M | **(c)** | `latestEmploymentId (raw read, no check)` `packages/modules/people/src/employment.ts:44` | none | YES/NO ONLY. The router (people.ts:133-134) looks up the person's latest employment (latestEmploymentId, employment.ts:44-56, raw read, no check) before anything is checked. A person id with no employment answers { ok: true } as if the edit was saved; one with an employment reaches requireEmploymentManage (employment.ts:36-39) and answers not-found. Any signed-in staff login learns whether a person id has an employment record. Nothing is changed |
-| `people.job.issueCode` | M | **(c)** | `latestEmploymentId (raw read, no check)` `packages/modules/people/src/employment.ts:44` | none | YES/NO ONLY. Same lookup before any check (people.ts:148-149): a person id with no employment answers the validation error errors.people.noEmployment; one with an employment reaches requireEmploymentManage (employment.ts:36-39) and answers not-found. Any signed-in staff login learns whether a person id has an employment record. No code is issued |
-| `people.job.issueMissingCodes` | M | (a) | `issueMissingEmployeeCodes` `packages/modules/people/src/employment.ts:244` | `packages/modules/people/src/employment.ts:245` | people.employment.manage; personCondition throws AccessDenied (scope.ts:42) with no grant |
+| `people.job.update` | M | (a) | `latestEmploymentId (raw read, no check)` `packages/modules/people/src/employment.ts:44` | `packages/modules/people/src/employment.ts:66` | FIXED HERE (was (c), yes/no only). people.employment.manage over the person, decided before the employment is looked up (manageableEmploymentId, employment.ts:62-70). Before the fix the router looked the employment up first: a person id with no employment answered { ok: true } as if saved, one with an employment answered not-found, so any signed-in staff login learned whether a person id had an employment record |
+| `people.job.issueCode` | M | (a) | `latestEmploymentId (raw read, no check)` `packages/modules/people/src/employment.ts:44` | `packages/modules/people/src/employment.ts:66` | FIXED HERE (was (c), yes/no only). Same check first (manageableEmploymentId). Before the fix a person id with no employment answered errors.people.noEmployment and one with an employment answered not-found |
+| `people.job.issueMissingCodes` | M | (a) | `issueMissingEmployeeCodes` `packages/modules/people/src/employment.ts:258` | `packages/modules/people/src/employment.ts:259` | people.employment.manage; personCondition throws AccessDenied (scope.ts:42) with no grant |
 | `people.identifiers.list` | Q | (a) | `listIdentifiers` `packages/modules/people/src/sealed.ts:195` | `packages/modules/people/src/sealed.ts:199` | people.profile.read at full level, then people.identifier.read (sealed.ts:191 requireIdentifierAccess) |
 | `people.identifiers.propose` | M | (a) | `proposeIdentifier` `packages/modules/people/src/sealed.ts:270` | `packages/modules/people/src/sealed.ts:275` | people.identifier.manage (sealed.ts:276 AccessDenied) |
 | `people.identifiers.reveal` | M | (a) | `revealIdentifier (via reveal)` `packages/modules/people/src/sealed.ts:570` | `packages/modules/people/src/sealed.ts:544` | sensitive.<kind>.reveal plus people.identifier.read (scope.ts:142-146, sealed.ts:545, 588); raw read of the sealed value at sealed.ts:576-586 precedes the check, |
@@ -741,34 +757,109 @@ Router file: `apps/web/src/server/routers/templates.ts`.
 | `templates.render.request` | M | (a) | `queueRender` `packages/core/src/templates/render-queue.ts:51` | `packages/core/src/templates/render-queue.ts:56` | key templates.document.generate (hasPermission, no scope); then owner resolver (61) must return the owner (person from it, 90); legal entity via s.get (64); merge data stored encrypted for the worker (77-87) |
 | `templates.render.status` | Q | (b) | `getRenderStatus` `packages/core/src/templates/render-queue.ts:116` | `packages/core/src/templates/render-queue.ts:124` | own-only, column documentRenderRequests.requestedBy; returns status, resultDocumentId, letterNumber, errorCode of that request (128-133); others get NotFound (127) |
 
-## 9. Procedures outside the 438
+## 9. Procedures outside the 443
 
 ### 9.1 Candidate-only (28): refused to every staff login at the procedure
 
-Each uses a local `candidateProcedure` that throws unless `userType` is `candidate` (`careers.ts:21`, `interviews.ts:86`, `offers.ts:52`, `onboarding.ts:91`, `pipeline.ts:75`, all under `apps/web/src/server/routers/`). A staff login, with or without a role, is refused before any service runs. What they return to a candidate was not part of this question and was not read.
+Each uses a local `candidateProcedure` that throws unless `userType` is `candidate` (`careers.ts`, `interviews.ts`, `offers.ts`, `onboarding.ts`, `pipeline.ts`, all under `apps/web/src/server/routers/`). A staff login, with or without a role, is refused before any service runs; the sweep checks that. What they return to a candidate was not part of this question and was not read.
 
 `careers.me`, `careers.mine`, `careers.submit`, `interviews.screening.forApplicant`, `interviews.candidate.list`, `interviews.candidate.respond`, `offers.candidate.list`, `offers.candidate.get`, `offers.candidate.letter`, `offers.candidate.accept`, `offers.candidate.decline`, `offers.candidate.requestRevision`, `onboarding.candidate.case`, `onboarding.candidate.section`, `onboarding.candidate.taxAmounts`, `onboarding.candidate.save`, `onboarding.candidate.submit`, `onboarding.candidate.agreement`, `onboarding.candidate.document.get`, `onboarding.candidate.document.requestUpload`, `onboarding.candidate.document.completeUpload`, `onboarding.candidate.document.link`, `onboarding.candidate.document.toFollow`, `onboarding.candidate.form.prepare`, `onboarding.candidate.form.preview`, `onboarding.candidate.form.sign`, `onboarding.candidate.form.link`, `pipeline.mine`.
 
-### 9.2 No sign-in at all (4)
+### 9.2 No sign-in at all (6)
 
-`health` (database reachability only), `careers.list`, `careers.get` (published openings, the public careers page) and `careers.consent` (the consent wording). None serves staff data.
+`health` (database reachability only), `careers.list`, `careers.get` (published openings, the public careers page), `careers.consent` (the consent wording), and `access.invitation.check` and `access.invitation.accept` (the screen that takes an invitation's token: rate-limited, token only). None serves staff data to a signed-in login; the sweep does not call them.
 
-### 9.3 Permission at the procedure (440): not read
+### 9.3 Permission at the procedure (490)
 
-415 procedures use `permissionProcedure(...)` and 25 use a local wrapper that requires one of several permissions (`anyOf` in `expenses.ts:84`, `performance.ts:97`, `settlements.ts:97`, `travel.ts:73`; `demoPermission` in `demo.ts:27`). Logins A and B hold none of those permissions on `main`, so all 440 refuse them at the procedure. Whether each service then applies the right scope for a login that does hold the permission is a different question and was not looked at. By router file: `attendance` 24, `audit` 1, `compensation` 43, `demo` 3, `expenses` 36, `leave` 38, `loans` 9, `org-chart` 3, `org-structure` 28, `org` 7, `payroll-outputs` 31, `payroll-run` 39, `performance` 46, `period-close` 20, `rules` 26, `settlements` 36, `statutory` 28, `travel` 22.
+455 procedures use `permissionProcedure(...)` and 35 use a local wrapper that requires one of several permissions (`anyOf` in `expenses.ts`, `performance.ts`, `settlements.ts`, `travel.ts` and `helpdesk.ts`; `demoPermission` in `demo.ts`; `accessReader` in `access.ts`). Each now records its permissions on the procedure, which is how the test knows it is guarded. Login A holds none of those permissions, so all 490 refuse it at the door; the sweep checks that for every one. Login B holds `confidential.case.read`, which opens the 15 `helpdesk.confidential.matters.*` procedures that ask for it (section 5.2, item 9). Whether each service applies the right scope for a login that does hold its permission is a different question and was not looked at. By router file: `access` 11, `attendance` 24, `audit` 1, `compensation` 43, `demo` 3, `expenses` 36, `helpdesk` 39, `leave` 38, `loans` 9, `org-chart` 3, `org-structure` 28, `org` 7, `payroll-outputs` 31, `payroll-run` 39, `performance` 46, `period-close` 20, `rules` 26, `settlements` 36, `statutory` 28, `travel` 22.
 
-## 10. What I could not determine
+## 10. The test and the rule
 
-- **Nothing was executed.** Every class is from reading. A check that reads right but behaves differently (a subject resolver, a policy in the database, a module registered in a different order) would not show here. Step 3's test is the proof; this list tells it what to call and what to expect.
-- **Most notes are the reading passes' words.** I verified by script that each cited line exists and holds the quoted check, and I read myself the places named in section 2. I did not re-read every one of the 430 (a) and (b) paths end to end. An (a) whose check is real but which also returns something beside the check (a lookup list, a count) is the kind of miss that could remain; `assets.options`, `offboarding.options`, `movements.options`, `joining.settings.get` and `onboarding.settings.get` return lookup lists and were reported as checked first.
-- **Not read:** the row-level-security policies and migrations; `loadSummaries` beyond the point where it applies the visibility condition (`packages/modules/people/src/summary.ts:125`); `requestSigningDownload` and `signDocument` beyond their party checks; `packages/modules/onboarding/src/sections.ts`, `items.ts`; the worker's render path; the 440 procedures guarded at the procedure; the 28 candidate-only procedures; the `access` and helpdesk routers.
-- **`onboarding.formPreview`** is behind `onboarding.case.read`, not `onboarding.document.read`, and renders a form from what the candidate typed (`packages/modules/onboarding/src/desk.ts:544-545`). Whether identity numbers appear unmasked in that preview was not checked. It does not reach Login A or B; it is about what a holder of `onboarding.case.read` sees.
-- **The control (an ordinary employee linked to a person).** I did not check which permissions the `employee` role holds, so I cannot yet say which (a) rows an employee passes or what the right permission is for each fix. That belongs to step 4.
-- **Whether a role-less login should see published vacancies** inside the staff site (`home.organisation`) is a product decision, not something the code answers.
+Both are in `apps/web/src/server/routers/role-less.int.test.ts` (the second block; batch A's block above it is unchanged), with two small supports: `ProcedureMeta` in `apps/web/src/server/trpc.ts` and the list `apps/web/src/server/routers/open-procedures.ts`.
 
-## 11. Held until `main` has access administration and helpdesk
+**The rule (step 5).** `permissionProcedure` now records the permissions it asks for on the procedure (`meta.permissions`), through a new `anyPermissionProcedure(...)`; the seven local wrappers that ask for one of several permissions record theirs the same way (`anyOf` in expenses, performance, settlements, travel and helpdesk, `demoPermission`, `accessReader`). A procedure with no recorded permission is open, and every open procedure must have a line in `open-procedures.ts` saying which it is: `checked` (its service asks for a permission), `own` (only the caller's own records), `reference` (names nobody), `candidate` or `public`. The first test fails when an open procedure has no line, and when a line's procedure is gone or has gained a permission. So a new procedure written on `authedProcedure` cannot land without somebody writing down what guards it, and the second test then checks that what they wrote is true for a login with no role.
 
-- **Step 3, the test.** Queries to call as Logins A and B with the smallest valid input: all 438 less the mutations; expected answer per row is in section 8 (refused for (a); empty, null or not-found for (b); the leaks in section 4 for (c)). The five yes/no rows need two inputs each (an id with and without the fact) and an assertion that the two answers are the same.
-- **Step 4, the fixes.** Six to make: `home.delegations.candidates` (check before the raw query), `people.job.update` and `people.job.issueCode` (check the person before looking up the employment), `offboarding.decide`, `offboarding.withdraw` and `offboarding.mine.withdraw` (decide who is asking before branching on the stage). `home.organisation` is already fixed on batch A.
-- **Step 5, the rule.** Facts from this list that a rule can use: the 438 split cleanly into procedures whose service checks a named permission (363), procedures that filter on the caller (67), and 8 others; three routers already say which is which in a comment but nothing enforces it; the three local `staffProcedure` wrappers and the five `candidateProcedure` wrappers are the same few lines repeated.
-- **Also to add then:** the `access` and helpdesk routers, classed the same way.
+What the rule does not do: it does not read the service. A line saying `checked` for a service that checks nothing is caught only by what the sweep can see (below). It is a list beside the code, not a marker on each procedure; putting `.meta({ own: true })` on 443 procedures was not small.
+
+**The sweep (step 3).** Nothing is written per procedure. For each of the 961 procedures that need a sign-in, the smallest input its own schema accepts is built from that schema, and it is called as Login A and as Login B (the real `external_member` role), on a database holding the whole demo company:
+
+- once with an identifier nobody has, and again with identifiers of real records: a real person and login in every person and login field, and, in every other identifier field, one real row of each of about 55 kinds of record (an exit case raised for the purpose, and whatever the demo company holds of candidates, applications, offers, joinings, assets, documents, approval requests and so on);
+- reads first for both logins, then mutations.
+
+It fails when:
+
+- a guarded procedure does anything but refuse at its door, or a candidate's procedure answers a staff login;
+- any answer holds the identifier of a record that is neither the caller's own nor one the call itself sent, the name, e-mail address or phone number of any person, login or candidate, or a count above zero;
+- a mutation succeeds that is not classed `own`;
+- a procedure fails with an internal error where it should refuse;
+- a procedure outside the known 43 answers differently for a real and a made-up identifier;
+- any table of the database changed, other than the delegation of the caller's own approvals, the note to the delegate, the caller's own notification preferences and the audit of these;
+
+Two further tests: the five fixed procedures must answer not-found, with the same message, for an identifier nobody has, for a real person with and without an employment, and for a real exit case both while it awaits approval and once set aside; and HR still gets past the check on `people.job.update` while an employee is still refused.
+
+**Fails before the fixes, passes after.** On the code before the fixes `people.job.update` succeeds for a made-up person id (a mutation not classed `own`), `people.job.issueCode` answers differently for a real and a made-up person, and `offboarding.decide` and both withdraws answer conflict or access-denied for the real case where the made-up id gets not-found. `home.organisation` and `home.delegations.candidates` were already closed on `main`; the sweep would report names for both on the code before batch A.
+
+**What the sweep cannot see.** It asks with the records the demo company and one raised exit case provide; a kind of record with no row is only asked about with a made-up id. It builds one input per procedure, leaving optional fields out, so a branch that only an optional field opens is not taken. A count is recognised by the name of its field. It proves nothing about a login that does hold a role.
+
+## 11. Two decisions, as recommendations
+
+### Decision 1: should the 43 "existence by answer" procedures answer the same for a made-up id and a real one the caller may not see?
+
+**Recommendation: yes, as its own small package, and in the cheaper direction.** There are two ways to make the answers agree, and they cost differently:
+
+- **Refuse first, then look** (the caller without the right is told "forbidden" whether or not the id exists). The permission test that today sits behind the row read moves in front of it. No procedure's meaning changes for anyone who holds the right, and the existing tests that expect "forbidden" on real records keep passing. This fits every procedure with no own-record branch.
+- **"Not found" both ways.** Needed only where the same procedure also serves the record's own person, signer or requester without a permission, because there the code must read the row to know who is asking.
+
+Cost by module (no migration anywhere):
+
+| Module | Procedures | What changes | Existing tests |
+| --- | ---: | --- | --- |
+| assets | 7 | One `hasPermission` line before the row read in six functions (`register.ts`, `handover.ts`, `clearance.ts`); the helpers that hold the check today stay | `wp55.int.test.ts` not read for what it expects of made-up ids; to be seen on a run |
+| recruitment: pipeline | 10 | One edit: `loadCandidate` asks for the permission before it reads the candidate; one more in `extraction.decide` | Not read |
+| recruitment: interviews | 8 | One early permission line in eight functions (decision, assessments, references, background checks), or one shared loader for "a row of an application I may act on" | Not read |
+| recruitment: hiring | 2 | `applications.enter`: `hasPermission` before the opening is read; `requisitions.create`: the two "is this user in the organisation" tests move after the create check | Not read |
+| joining | 1 | `probation.letterLink` has an own-record branch: "not found" both ways | Not read |
+| offboarding | 12 | Seven have no own-record branch (`resume`, `restoreAccess`, `settlement.open`, `rehire`, `letters.signatories`, `letters.prepare`, and `change.caseOf` apart from its requester): `can()` before the case is loaded. Five serve the case's own person or signer (`letters.link`, `mine.letter`, `change.request`, `mine.answer`, `interview.record`): "not found" both ways, with the `tiedTo` test added here | The five need six lines of `offboarding.int.test.ts` changed: that test expects "forbidden" for them on real records, and its `HIDDEN` list would gain them. This is the one place an existing expectation changes, so it needs the owner's word |
+| core: approvals | 1 | Part of decision 2 | |
+| core: access | 2 | `account.recoveryLink`: "not found" unless the caller decided that recovery; `changes.get`: one message for both not-found cases | `access.int.test.ts` not read for the message it expects |
+
+About 35 small edits in 8 places. When it is done, `EXISTENCE_BY_ANSWER` in the test is emptied and the test then refuses any difference at all.
+
+What it buys is modest: an identifier is a random UUID, and Logins A and B have no listing to get one from. The reason to do it anyway is that the same pattern is where the five (c) of this audit came from (a branch on the record before the question "who is asking"), and an empty list is a rule the test can hold for every new procedure.
+
+### Decision 2: should `approvals.delegations.create` require the delegate to be someone who could hold approvals at all?
+
+**Recommendation: yes, and it matters more than decision 1.** Today the delegate must only be an active staff login (`packages/core/src/approvals/delegations.ts:81-92`). A delegate gets the delegator's pending approvals in their own inbox and may decide them (`packages/core/src/approvals/queries.ts:50-60`, `engine.ts`), and reads each request's details and its subject's name. The picker offers an external committee member to a colleague by name: batch A's test asserts exactly that ("A colleague still picks a delegate by name"). So any employee, on purpose or by a wrong click, can hand their leave, expense or exit approvals, with the names and facts in them, to somebody from outside the company. The same is true of a login whose roles were all taken away.
+
+The other direction is harmless but untidy: a login with no role can make a delegation of its own (empty) approvals to anyone, which writes a row and a notification naming that person with free text as the reason.
+
+What I would build:
+
+1. **Who may be a delegate, and who may delegate:** a colleague, by the rule batch A already wrote (`isColleague`: a current employment, or `people.celebrations.read`). Refused when the delegation is made.
+2. **A delegation counts only while that is still true.** Roles are taken away after delegations are made, so the inbox and the decision must ignore a delegation whose delegate is not a colleague on the day, not only refuse it at creation.
+3. **The picker** (`home.delegations.candidates`) stops offering logins that are not colleagues.
+
+Cost: the rule lives in `@solarhr/module-people` and the engine in `@solarhr/core`, which may not import a module, so core needs a small registered resolver ("may this login hold approvals today"), the way the subject resolver is registered: about 40 lines in core, 20 in people, and the three call sites. One existing assertion changes (the batch A line that expects the external member among a colleague's delegates), so this too needs the owner's word. No migration. Delegations already made to a login that is not a colleague simply stop counting.
+
+## 12. What the `employee` role holds
+
+Read for the fixes; none of them needed a new permission or changed what an employee holds.
+
+- core: read of legal entities, locations and departments; `core.user.read` (self). org: `org.grade.read`, `org.designation.read`, `org.cost_centre.read`.
+- people: `people.profile.read`, `people.identifier.read`, `people.bank.read` (all self), `people.celebrations.read`. documents: `documents.document.read`, `.upload`, `documents.sensitive.read` (all self).
+- attendance: `attendance.punch.self`, `attendance.regularisation.request`, and self-scoped reads of records, regularisations and holiday work. leave: `leave.request.create`, `leave.holiday.read`, `leave.type.read`, and self-scoped reads of balances and requests.
+- loans: `loans.loan.request`, `loans.loan.read` (self). expenses: `expenses.claim.read` (self), `expenses.settings.read`. travel: `travel.trip.read` (self). payslips: `payroll.payslip.own`. period close: `period.overtime.read` (self).
+- performance: own goals, own review, peer and feedback giving, own one-on-ones. offboarding: `offboarding.exit.own`. recruitment: `recruitment.interview.participate`.
+- helpdesk: `helpdesk.case.raise`, `helpdesk.case.read`, `helpdesk.faq.read`, `confidential.case.raise`, `confidential.case.read`.
+
+So an ordinary employee holds no `people.employment.manage` and no right over exit cases: for `people.job.*` they are refused as before, and for `offboarding.decide` and the withdraws they are let through only by being the case's raiser, its person or an approver its request is shown to, as before.
+
+## 13. What is still weak, and what I could not check
+
+- **The reading behind most rows is the passes' words.** The cited lines are verified by script and the outcome by the sweep; the sentences of each note are not all mine.
+- **The sweep was written without being run on the laptop** (laptop rules). What it found on GitHub, and what had to be adjusted for it, is in the session's report for this branch, not here.
+- **Counts are recognised by field name**, and optional inputs are left out (section 10).
+- **Not read:** the row-level-security policies and migrations; the worker's render path; what the 490 guarded procedures do for a login that does hold their permission; what the 28 candidate procedures return to a candidate.
+- **`onboarding.formPreview`** is behind `onboarding.case.read`, not `onboarding.document.read`, and renders a form from what the candidate typed. Whether identity numbers appear unmasked in that preview was not checked. It does not reach Login A or B.
+- **Whether a login with no role should see published vacancies** inside the staff site (`home.organisation`) is a product decision.
+- **An HR user with a made-up person id** now gets not-found from `people.job.update` where it used to get "ok" (section 4.2). I judged that right; it is a change for a login that holds the right.
