@@ -24,6 +24,32 @@ export async function ready(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/**
+ * A table or list has stopped moving: its rows fade in one after another (a spring with a stagger),
+ * and a colour read half-way through the fade is a blend with the page, not the colour the screen
+ * settles on. Waits until no finite animation runs and every element the motion library fades has
+ * reached full opacity (no fixed waits).
+ */
+export async function rowsSettled(page: Page) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const running = document
+            .getAnimations()
+            .filter(
+              (a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity,
+            ).length;
+          const fading = [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')].filter(
+            (el) => getComputedStyle(el).opacity !== '1',
+          ).length;
+          return running + fading;
+        }),
+      { message: 'rows are still fading in', timeout: 15_000 },
+    )
+    .toBe(0);
+}
+
 export const canvasOf = (page: Page) => page.getByTestId('org-chart-canvas');
 
 /** A seat card by holder name or title. */
