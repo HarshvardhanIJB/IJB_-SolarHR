@@ -6,6 +6,7 @@ export { schemePack, KIND_LABEL } from './packs';
 export { schemeSpecSchema, specToValues, readTerms, valuesToSpec, type SchemeSpec } from './spec';
 export {
   createScheme,
+  cycleRules,
   getScheme,
   listSchemes,
   proposeVersion,

@@ -116,6 +116,23 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The list holds the matters a person raised or sits on the committee of: the employee raised the grievance, the director and the manager sit on its committee. HR, the administrator, payroll and the others are outside every matter by design (not even HR reads it), so an empty list is the right thing for them to see.',
   },
   {
+    screen: '/staff/me/incentives',
+    text: 'No incentive statements yet',
+    who: [
+      'admin',
+      'hradmin',
+      'hrexec',
+      'payroll',
+      'payrollexec',
+      'manager',
+      'director',
+      'itsupport',
+      'officeadmin',
+    ],
+    sort: 'b',
+    why: 'A statement is made for a person an approved or paid cycle pays something. The story pays the employee and the interviewer (a referral each, paid) and the site crew; these sign-ins sit on no scheme, so an empty list is the right thing for them to see.',
+  },
+  {
     screen: '/staff/confidential/[id]',
     text: 'No files',
     sort: 'b',
