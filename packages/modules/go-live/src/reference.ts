@@ -11,8 +11,8 @@ import { registerGoLiveModule } from './register';
 
 /** Returns how many role permissions were added. */
 export async function applyGoLiveReference(ctx: ReferenceContext): Promise<number> {
-  const permissions = await grantOnce(ctx, 'go_live', ROLE_GRANTS);
-  await workflowOnce(ctx, 'go_live', `go_live:workflow:${BATCH_ENTITY}:v1`, {
+  const permissions = await grantOnce(ctx, 'go-live', ROLE_GRANTS);
+  await workflowOnce(ctx, 'go-live', `go-live:workflow:${BATCH_ENTITY}:v1`, {
     entityType: BATCH_ENTITY,
     name: 'Go-live import approval',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
@@ -23,7 +23,7 @@ export async function applyGoLiveReference(ctx: ReferenceContext): Promise<numbe
 }
 
 export const reference = defineReferenceData({
-  module: 'go_live',
+  module: 'go-live',
   register: registerGoLiveModule,
   apply: async (ctx) => {
     await applyGoLiveReference(ctx);
