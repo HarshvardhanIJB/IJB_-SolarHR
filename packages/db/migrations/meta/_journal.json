@@ -295,6 +295,13 @@
       "when": 1798023099659,
       "tag": "0041_access_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798027770678,
+      "tag": "0042_helpdesk",
+      "breakpoints": true
     }
   ]
 }

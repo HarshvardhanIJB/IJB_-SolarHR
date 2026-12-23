@@ -147,6 +147,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   // Team
+  { id: 'my-help', group: 'my_space', href: '/staff/help', anyOf: ['helpdesk.case.read'] },
+  {
+    id: 'confidential',
+    group: 'my_space',
+    href: '/staff/confidential',
+    // Everyone may raise a concern in confidence, so the entry says nothing about who is a party to what.
+    anyOf: ['confidential.case.read'],
+  },
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
@@ -395,6 +403,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/payroll/gratuity',
     anyOf: ['settlements.gratuity.read'],
   },
+  // Help desk and committees
+  {
+    id: 'help-queue',
+    group: 'people',
+    href: '/staff/help/queue',
+    anyOf: ['helpdesk.case.work'],
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
@@ -405,6 +420,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['core.user.manage', 'core.role.manage'],
   },
   { id: 'roles', group: 'settings', href: '/staff/settings/roles', anyOf: ['core.role.read'] },
+  {
+    id: 'help-settings',
+    group: 'settings',
+    href: '/staff/settings/help',
+    anyOf: ['helpdesk.category.manage'],
+  },
+  {
+    id: 'committees',
+    group: 'settings',
+    href: '/staff/settings/committees',
+    anyOf: ['confidential.committee.manage'],
+  },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
   { id: 'my-access', group: 'settings', href: '/staff/account/access' },
 ];

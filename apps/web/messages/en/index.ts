@@ -10,6 +10,7 @@ import compensation from './compensation.json';
 import demo from './demo.json';
 import documents from './documents.json';
 import expenses from './expenses.json';
+import helpdesk from './helpdesk.json';
 import hiring from './hiring.json';
 import home from './home.json';
 import interviews from './interviews.json';
@@ -55,6 +56,7 @@ const en = {
   joining,
   offers,
   onboarding,
+  helpdesk,
   leave,
   loans,
   movements,

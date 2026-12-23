@@ -39,3 +39,4 @@ export * from './performance';
 export * from './revisions-loans';
 export * from './travel';
 export * from './access-admin';
+export * from './helpdesk';

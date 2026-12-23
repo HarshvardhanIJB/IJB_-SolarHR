@@ -6,6 +6,7 @@ import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
+import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
 import { performanceWork } from '@solarhr/module-performance';
 import {
   balancesFor,
@@ -43,6 +44,7 @@ import {
   filingRows,
   payrollRows,
   performanceRows,
+  helpdeskRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -279,6 +281,17 @@ async function performanceNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return performanceRows(await performanceWork(s));
 }
 
+async function helpdeskNeeds(s: ScopedSession): Promise<NeedRow[]> {
+  const help = await helpdeskWork(s);
+  // Only a committee member has anything to ask of the confidential area (no query for anyone else).
+  const confidential = help.committeeMember ? await settle(() => confidentialWork(s)) : null;
+  return helpdeskRows({
+    waitingOnMe: help.waitingOnMe,
+    desk: help.desk,
+    confidential: confidential ?? null,
+  });
+}
+
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -482,6 +495,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const assetMoves = await settle(() => assetAndMoveNeeds(s));
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
+  const help = await settle(() => helpdeskNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -506,6 +520,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(settlementsDue ?? []),
     ...(exits ?? []),
     ...(performance ?? []),
+    ...(help ?? []),
   ];
   return {
     today: day.today,
