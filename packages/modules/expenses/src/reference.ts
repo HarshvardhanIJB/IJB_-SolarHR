@@ -1,6 +1,7 @@
 import { and, eq, isNull } from '@solarhr/db/orm';
 import { sequenceFormats } from '@solarhr/db';
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -94,7 +95,7 @@ export async function applyExpensesReference(ctx: ReferenceContext): Promise<num
   }
 
   for (const [key, name] of DOCUMENT_TYPES) {
-    await ctx.once(`expenses:document-type:${key}`, () =>
+    await documentTypeOnce(ctx, `expenses:document-type:${key}`, key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
           key,

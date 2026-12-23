@@ -1,5 +1,5 @@
 import { and, eq } from '@solarhr/db/orm';
-import { approvalWorkflows, rolePermissions, roles } from '@solarhr/db';
+import { approvalWorkflows, documentTypes, rolePermissions, roles } from '@solarhr/db';
 import { insertWorkflowVersion, type WorkflowInput } from '../approvals/workflows';
 import type { ReferenceContext } from './index';
 
@@ -77,12 +77,20 @@ export async function workflowOnce(
   });
 }
 
+/** A number or an amount (a decimal string of paise): the kind of value a threshold compares with. */
+function isThreshold(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(isThreshold);
+  return typeof value === 'number' || (typeof value === 'string' && /^-?\d+$/.test(value));
+}
+
 /**
  * A workflow as a real site gets it: no "(demo)" in its name and no invented thresholds. A
  * condition comparing a fact with a number or an amount (the demo's "₹12 lakh or more", "more than
- * five days") is company policy: it is dropped, so that step applies to every request until an
- * administrator sets a threshold. A condition on a yes/no fact the code works out (`hasException`,
- * `needsFinance`), or on a value read from the rules, is the module's own logic and stays.
+ * five days", "grade rank 3 or above") is company policy: the condition is dropped and its STEP
+ * STAYS, so that step applies to every request (stricter, never looser) until an administrator
+ * sets a threshold in the workflow screen. A condition on a yes/no fact (`hasException`,
+ * `outOfBand = yes`) or on a value read from the rules is the module's own logic and stays.
+ * Every step is kept, in order.
  */
 export function withoutDemoValues(input: WorkflowInput): WorkflowInput {
   return {
@@ -90,11 +98,32 @@ export function withoutDemoValues(input: WorkflowInput): WorkflowInput {
     name: input.name.replace(/\s*\(demo\)\s*/gi, ' ').trim(),
     steps: input.steps.map((step) => {
       const kept = (step.conditions ?? []).filter(
-        (c) => typeof c.value === 'boolean' || c.valueFrom !== undefined,
+        (c) => c.valueFrom !== undefined || !isThreshold(c.value),
       );
       const rest = { ...step };
       delete rest.conditions;
       return kept.length > 0 ? { ...rest, conditions: kept } : rest;
     }),
   };
+}
+
+/**
+ * A document type once: `apply` (usually core's `upsertDocumentType`, which would overwrite) runs
+ * only when the organisation has no type with that key yet; an existing one is adopted unchanged.
+ */
+export async function documentTypeOnce(
+  ctx: ReferenceContext,
+  key: string,
+  typeKey: string,
+  apply: () => Promise<unknown>,
+): Promise<boolean> {
+  return ctx.once(key, async () => {
+    const [existing] = await ctx.db
+      .select({ id: documentTypes.id })
+      .from(documentTypes)
+      .where(and(eq(documentTypes.orgId, ctx.orgId), eq(documentTypes.key, typeKey)));
+    if (existing) return false;
+    await apply();
+    return true;
+  });
 }

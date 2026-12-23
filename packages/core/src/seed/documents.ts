@@ -4,6 +4,7 @@ import {
   documentTemplateVersions,
   documentTypes,
   sequenceFormats,
+  type Database,
 } from '@solarhr/db';
 import type { ReferenceContext } from '../reference/index';
 import { grantOnce, workflowOnce } from '../reference/items';
@@ -313,6 +314,9 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
         })
         .onConflictDoNothing()
         .returning({ id: documentTemplates.id });
+      // The key is already held by a template of the organisation's own: adopt it, add nothing.
+      if (inserted.length === 0 && !(await ownsTemplate(ctx.db, ctx.id(template.seedName))))
+        return false;
       const versionId = ctx.id(`${template.seedName}:v1`);
       const [existing] = await ctx.db
         .select({ id: documentTemplateVersions.id })
@@ -351,4 +355,13 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
       { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
     ],
   });
+}
+
+/** True when the template row with this id exists (the one this reference data made). */
+async function ownsTemplate(db: Database, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(eq(documentTemplates.id, id));
+  return Boolean(row);
 }

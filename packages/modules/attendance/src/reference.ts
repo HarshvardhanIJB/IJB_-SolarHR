@@ -1,4 +1,5 @@
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -50,20 +51,24 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
       ],
     });
   }
-  await ctx.once(`attendance:document-type:${SELFIE_DOCUMENT_TYPE}`, () =>
-    withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
-      await upsertDocumentType(s, {
-        key: SELFIE_DOCUMENT_TYPE,
-        name: 'Punch selfie',
-        allowedMediaTypes: ['image/jpeg', 'image/png'],
-        maxSizeBytes: 2 * 1024 * 1024,
-        sensitive: true,
-        readPermission: 'attendance.selfie.view',
-        consentRequired: true,
-        consentPurpose: SELFIE_CONSENT_PURPOSE,
-        consentTextVersion: 'v1',
-      });
-    }),
+  await documentTypeOnce(
+    ctx,
+    `attendance:document-type:${SELFIE_DOCUMENT_TYPE}`,
+    SELFIE_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: SELFIE_DOCUMENT_TYPE,
+          name: 'Punch selfie',
+          allowedMediaTypes: ['image/jpeg', 'image/png'],
+          maxSizeBytes: 2 * 1024 * 1024,
+          sensitive: true,
+          readPermission: 'attendance.selfie.view',
+          consentRequired: true,
+          consentPurpose: SELFIE_CONSENT_PURPOSE,
+          consentTextVersion: 'v1',
+        });
+      }),
   );
   await packsReference(ctx, 'attendance', ATTENDANCE_PACKS);
   return permissions;

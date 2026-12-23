@@ -1,4 +1,5 @@
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -88,7 +89,7 @@ export async function applySettlementsReference(ctx: ReferenceContext): Promise<
     });
   }
   for (const type of DOCUMENT_TYPES) {
-    await ctx.once(`settlements:document-type:${type.key}`, () =>
+    await documentTypeOnce(ctx, `settlements:document-type:${type.key}`, type.key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
           key: type.key,

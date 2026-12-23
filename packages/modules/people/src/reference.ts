@@ -1,4 +1,5 @@
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -43,16 +44,20 @@ export async function applyPeopleReference(ctx: ReferenceContext): Promise<numbe
     fallbackRoleKey: 'admin',
     steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
   });
-  await ctx.once(`people:document-type:${CHANGE_DOCUMENT_TYPE}`, () =>
-    withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
-      await upsertDocumentType(s, {
-        key: CHANGE_DOCUMENT_TYPE,
-        name: 'Supporting document for a record change',
-        allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
-        maxSizeBytes: 5 * 1024 * 1024,
-        sensitive: true,
-      });
-    }),
+  await documentTypeOnce(
+    ctx,
+    `people:document-type:${CHANGE_DOCUMENT_TYPE}`,
+    CHANGE_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: CHANGE_DOCUMENT_TYPE,
+          name: 'Supporting document for a record change',
+          allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: true,
+        });
+      }),
   );
   return permissions;
 }

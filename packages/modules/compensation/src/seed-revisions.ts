@@ -1,5 +1,5 @@
 import { documentTemplates, documentTemplateVersions } from '@solarhr/db';
-import { systemActor, withScope, type ReferenceContext } from '@solarhr/core';
+import { documentTypeOnce, systemActor, withScope, type ReferenceContext } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
 import { REVISION_LETTER_DOCUMENT_TYPE, REVISION_LETTER_TEMPLATE } from './permissions';
 
@@ -43,16 +43,20 @@ const BODY = `
 
 export async function revisionLetterReference(ctx: ReferenceContext): Promise<void> {
   const { db, orgId } = ctx;
-  await ctx.once(`compensation:document-type:${REVISION_LETTER_DOCUMENT_TYPE}`, () =>
-    withScope(db, systemActor(orgId), async (s) => {
-      await upsertDocumentType(s, {
-        key: REVISION_LETTER_DOCUMENT_TYPE,
-        name: 'Pay revision letter',
-        allowedMediaTypes: ['application/pdf'],
-        maxSizeBytes: 5 * 1024 * 1024,
-        sensitive: true,
-      });
-    }),
+  await documentTypeOnce(
+    ctx,
+    `compensation:document-type:${REVISION_LETTER_DOCUMENT_TYPE}`,
+    REVISION_LETTER_DOCUMENT_TYPE,
+    () =>
+      withScope(db, systemActor(orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: REVISION_LETTER_DOCUMENT_TYPE,
+          name: 'Pay revision letter',
+          allowedMediaTypes: ['application/pdf'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: true,
+        });
+      }),
   );
   await ctx.once(`compensation:template:${REVISION_LETTER_TEMPLATE}`, async () => {
     const templateId = rid(ctx, `template:${REVISION_LETTER_TEMPLATE}`);

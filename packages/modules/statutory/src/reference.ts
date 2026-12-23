@@ -1,5 +1,6 @@
 import { statutorySettings } from '@solarhr/db';
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -51,7 +52,7 @@ const DOCUMENT_TYPES = [
 export async function applyStatutoryReference(ctx: ReferenceContext): Promise<number> {
   const permissions = await grantOnce(ctx, 'statutory', ROLE_GRANTS);
   for (const type of DOCUMENT_TYPES) {
-    await ctx.once(`statutory:document-type:${type.key}`, () =>
+    await documentTypeOnce(ctx, `statutory:document-type:${type.key}`, type.key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
           key: type.key,

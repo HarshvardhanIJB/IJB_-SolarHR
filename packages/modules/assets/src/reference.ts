@@ -1,4 +1,5 @@
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -46,7 +47,7 @@ export async function applyAssetsReference(ctx: ReferenceContext): Promise<numbe
   }
 
   for (const [key, name, media] of TYPES) {
-    await ctx.once(`assets:document-type:${key}`, () =>
+    await documentTypeOnce(ctx, `assets:document-type:${key}`, key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
           key,

@@ -8,6 +8,7 @@ import {
   roles,
 } from '@solarhr/db';
 import {
+  documentTypeOnce,
   defineReferenceData,
   ensureRole,
   systemActor,
@@ -199,23 +200,27 @@ export async function applyOffboardingReference(
     });
   }
 
-  await ctx.once(`offboarding:document-type:${LETTER_DOCUMENT_TYPE}`, () =>
-    withScope(ctx.db, systemActor(orgId), async (s) => {
-      // Only when missing: core's upsert rewrites and audits the row on every call.
-      const [type] = await s.tx
-        .select({ id: documentTypes.id })
-        .from(documentTypes)
-        .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, LETTER_DOCUMENT_TYPE)));
-      if (type) return false;
-      await upsertDocumentType(s, {
-        key: LETTER_DOCUMENT_TYPE,
-        name: 'Exit letter',
-        allowedMediaTypes: ['application/pdf'],
-        maxSizeBytes: 5 * 1024 * 1024,
-        sensitive: false,
-      });
-      return true;
-    }),
+  await documentTypeOnce(
+    ctx,
+    `offboarding:document-type:${LETTER_DOCUMENT_TYPE}`,
+    LETTER_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(orgId), async (s) => {
+        // Only when missing: core's upsert rewrites and audits the row on every call.
+        const [type] = await s.tx
+          .select({ id: documentTypes.id })
+          .from(documentTypes)
+          .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, LETTER_DOCUMENT_TYPE)));
+        if (type) return false;
+        await upsertDocumentType(s, {
+          key: LETTER_DOCUMENT_TYPE,
+          name: 'Exit letter',
+          allowedMediaTypes: ['application/pdf'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: false,
+        });
+        return true;
+      }),
   );
 
   await packsReference(ctx, 'offboarding', [offboardingPolicyPack]);

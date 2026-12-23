@@ -1,5 +1,6 @@
 import { payrollOutputSettings } from '@solarhr/db';
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -58,7 +59,7 @@ const DOCUMENT_TYPES = [
 export async function applyPayrollOutputsReference(ctx: ReferenceContext): Promise<number> {
   const permissions = await grantOnce(ctx, 'payroll-outputs', ROLE_GRANTS);
   for (const type of DOCUMENT_TYPES) {
-    await ctx.once(`payroll-outputs:document-type:${type.key}`, () =>
+    await documentTypeOnce(ctx, `payroll-outputs:document-type:${type.key}`, type.key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
           key: type.key,

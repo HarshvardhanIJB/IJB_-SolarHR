@@ -6,6 +6,7 @@ import {
   joiningSettings,
   joiningTaskTemplates,
   roles,
+  type Database,
 } from '@solarhr/db';
 import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
 import type { MergeField } from '@solarhr/core/templates';
@@ -399,6 +400,8 @@ export async function applyJoiningReference(
         })
         .onConflictDoNothing()
         .returning({ id: documentTemplates.id });
+      // The key is already held by a template of the organisation's own: adopt it, add nothing.
+      if (inserted.length === 0 && !(await ownsTemplate(db, id))) return false;
       const versionId = ctx.id(`joining:template:${def.key}:v1`);
       const [existing] = await db
         .select({ id: documentTemplateVersions.id })
@@ -453,3 +456,12 @@ export const reference = defineReferenceData({
     await applyJoiningReference(ctx);
   },
 });
+
+/** True when the template row with this id exists (the one this reference data made). */
+async function ownsTemplate(db: Database, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(eq(documentTemplates.id, id));
+  return Boolean(row);
+}

@@ -7,6 +7,7 @@ import {
   onboardingSettings,
   onboardingTaxHeads,
   onboardingWordings,
+  type Database,
 } from '@solarhr/db';
 import { defineReferenceData, grantOnce, type ReferenceContext } from '@solarhr/core';
 import { DOCUMENT_TYPES, ROLE_GRANTS } from './permissions';
@@ -406,6 +407,8 @@ export async function applyOnboardingReference(
         })
         .onConflictDoNothing()
         .returning({ id: documentTemplates.id });
+      // The key is already held by a template of the organisation's own: adopt it, add nothing.
+      if (inserted.length === 0 && !(await ownsTemplate(ctx.db, id))) return false;
       const versionId = ctx.id(`onboarding:template:${def.key}:v1`);
       const [existing] = await ctx.db
         .select({ id: documentTemplateVersions.id })
@@ -441,3 +444,12 @@ export const reference = defineReferenceData({
     await applyOnboardingReference(ctx);
   },
 });
+
+/** True when the template row with this id exists (the one this reference data made). */
+async function ownsTemplate(db: Database, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(eq(documentTemplates.id, id));
+  return Boolean(row);
+}

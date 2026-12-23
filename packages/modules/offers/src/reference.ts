@@ -5,6 +5,7 @@ import {
   documentTypes,
   messageTemplates,
   sequenceFormats,
+  type Database,
 } from '@solarhr/db';
 import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
 import {
@@ -109,6 +110,8 @@ async function letterTemplateOnce(ctx: ReferenceContext, t: (typeof letterTempla
       })
       .onConflictDoNothing()
       .returning({ id: documentTemplates.id });
+    // The key is already held by a template of the organisation's own: adopt it, add nothing.
+    if (inserted.length === 0 && !(await ownsTemplate(ctx.db, id))) return false;
     const versionId = ctx.id(`offers:template:${t.key}:v1`);
     const [existing] = await ctx.db
       .select({ id: documentTemplateVersions.id })
@@ -266,3 +269,12 @@ export const reference = defineReferenceData({
     await applyOffersReference(ctx);
   },
 });
+
+/** True when the template row with this id exists (the one this reference data made). */
+async function ownsTemplate(db: Database, id: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(eq(documentTemplates.id, id));
+  return Boolean(row);
+}

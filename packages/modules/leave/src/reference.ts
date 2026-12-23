@@ -1,4 +1,5 @@
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -72,17 +73,21 @@ export async function applyLeaveReference(ctx: ReferenceContext): Promise<number
       ],
     });
   }
-  await ctx.once(`leave:document-type:${SUPPORTING_DOCUMENT_TYPE}`, () =>
-    withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
-      await upsertDocumentType(s, {
-        key: SUPPORTING_DOCUMENT_TYPE,
-        name: 'Leave supporting document',
-        allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-        maxSizeBytes: 5 * 1024 * 1024,
-        sensitive: false,
-        readPermission: 'leave.request.read',
-      });
-    }),
+  await documentTypeOnce(
+    ctx,
+    `leave:document-type:${SUPPORTING_DOCUMENT_TYPE}`,
+    SUPPORTING_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: SUPPORTING_DOCUMENT_TYPE,
+          name: 'Leave supporting document',
+          allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: false,
+          readPermission: 'leave.request.read',
+        });
+      }),
   );
   await packsReference(ctx, 'leave', LEAVE_PACKS);
   return permissions;

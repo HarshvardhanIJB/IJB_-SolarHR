@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { eq } from '@solarhr/db/orm';
+import { eq, sql } from '@solarhr/db/orm';
 import { referenceLedger, type Database } from '@solarhr/db';
 import { systemActor } from '../access/actor';
 import { writeAudit } from '../audit/audit';
@@ -132,6 +132,9 @@ export async function createReferenceContext(
       }
       if (done.has(key)) return false;
       const outcome = (await apply()) === false ? 'adopted' : 'applied';
+      // A `withScope` inside `apply` on an open transaction is a savepoint, and its
+      // `set local role solarhr_app` outlives it: back to the owner's rights for what follows.
+      await resetRole(db);
       await db
         .insert(referenceLedger)
         .values({ orgId, key, module, outcome })
@@ -142,6 +145,11 @@ export async function createReferenceContext(
     },
   };
   return { ctx, result };
+}
+
+/** Ends a role a nested `withScope` left behind on this transaction (harmless outside one). */
+async function resetRole(db: Database): Promise<void> {
+  await db.execute(sql`reset role`);
 }
 
 async function ledgerKeys(db: Database, orgId: string): Promise<Set<string>> {
@@ -172,6 +180,7 @@ export async function applyReferenceData(
       result,
     });
     await module.apply(ctx);
+    await resetRole(db);
   }
   return result;
 }

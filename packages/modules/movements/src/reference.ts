@@ -1,5 +1,6 @@
 import { documentTemplates, documentTemplateVersions } from '@solarhr/db';
 import {
+  documentTypeOnce,
   defineReferenceData,
   grantOnce,
   systemActor,
@@ -90,16 +91,20 @@ export async function applyMovementsReference(
     steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
   });
 
-  await ctx.once(`movements:document-type:${LETTER_DOCUMENT_TYPE}`, () =>
-    withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
-      await upsertDocumentType(s, {
-        key: LETTER_DOCUMENT_TYPE,
-        name: 'Movement letter',
-        allowedMediaTypes: ['application/pdf'],
-        maxSizeBytes: 5 * 1024 * 1024,
-        sensitive: false,
-      });
-    }),
+  await documentTypeOnce(
+    ctx,
+    `movements:document-type:${LETTER_DOCUMENT_TYPE}`,
+    LETTER_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: LETTER_DOCUMENT_TYPE,
+          name: 'Movement letter',
+          allowedMediaTypes: ['application/pdf'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          sensitive: false,
+        });
+      }),
   );
 
   for (const [kind, letter] of Object.entries(LETTERS) as [
