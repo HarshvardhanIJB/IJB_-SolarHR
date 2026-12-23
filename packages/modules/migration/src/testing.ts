@@ -206,11 +206,12 @@ export async function filledTemplate(
   sheet.getRow(1).eachCell((cell, column) => columns.set(String(cell.value), column));
   rows.forEach((values, index) => {
     const row = sheet.getRow(2 + index);
-    for (const [header, value] of Object.entries(values)) {
-      const column = columns.get(header);
-      if (!column) throw new Error(`The template of ${specKey} has no column "${header}"`);
-      row.getCell(column).value = value;
+    for (const header of Object.keys(values)) {
+      if (!columns.has(header))
+        throw new Error(`The template of ${specKey} has no column "${header}"`);
     }
+    // Every column is written: what a row does not give is blank (row 2 holds the template's example).
+    for (const [header, column] of columns) row.getCell(column).value = values[header] ?? null;
     row.commit();
   });
   return Buffer.from(await workbook.xlsx.writeBuffer());

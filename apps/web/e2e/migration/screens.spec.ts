@@ -29,6 +29,27 @@ interface Screen {
   prepare: (page: Page) => Promise<void>;
 }
 
+/** Opens a screen; when it does not come up, says what the page showed (status, address, text, console). */
+async function open(page: Page, path: string): Promise<void> {
+  const errors = collectErrors(page);
+  let status = 0;
+  page.on('response', (r) => {
+    if (r.url().endsWith(path)) status = r.status();
+  });
+  try {
+    await page.goto(path);
+  } catch (error) {
+    const text = (await page.evaluate(() => document.body?.innerText ?? '').catch(() => '')).slice(
+      0,
+      600,
+    );
+    throw new Error(
+      `${path} did not come up: status ${status}, now at ${page.url()}, page says "${text.replace(/\s+/g, ' ')}", console: ${errors.slice(0, 5).join(' | ')}`,
+      { cause: error },
+    );
+  }
+}
+
 const screens: Screen[] = [
   {
     name: 'backup',
@@ -109,7 +130,7 @@ for (const theme of ['light', 'dark'] as const) {
       }, info) => {
         test.setTimeout(120_000);
         await setTheme(page, theme);
-        await page.goto(screen.path);
+        await open(page, screen.path);
         await screen.prepare(page);
         await settle(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });

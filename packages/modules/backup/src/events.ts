@@ -3,7 +3,7 @@ import { defineNotificationEvent } from '@solarhr/core';
 /** Told to administrators; the words never carry a record, only the facts of the backup. */
 export const backupEvents = {
   stale: defineNotificationEvent({
-    key: 'backup.stale',
+    key: 'backup.health.stale',
     variables: ['hours'],
     defaultChannels: ['in_app', 'email'],
     english: {
@@ -12,7 +12,7 @@ export const backupEvents = {
     },
   }),
   restoreFailed: defineNotificationEvent({
-    key: 'backup.restore_failed',
+    key: 'backup.restore.failed',
     variables: ['reason'],
     defaultChannels: ['in_app', 'email'],
     english: {

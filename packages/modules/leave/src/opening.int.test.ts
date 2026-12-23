@@ -51,8 +51,8 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     sheet.getRow(1).eachCell((cell, column) => columns.set(String(cell.value), column));
     rows.forEach((values, index) => {
       const row = sheet.getRow(2 + index);
-      for (const [header, value] of Object.entries(values))
-        row.getCell(columns.get(header)!).value = value;
+      // Row 2 holds the template's example: every column is written, blank where the row gives nothing.
+      for (const [header, column] of columns) row.getCell(column).value = values[header] ?? null;
       row.commit();
     });
     return Buffer.from(await workbook.xlsx.writeBuffer());
