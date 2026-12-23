@@ -549,8 +549,8 @@ function ActionDialog({
   const second = action === 'recover' || record.guarded;
   return (
     <ReasonDialog
-      title={ta(`${action}Title` as never, { name: record.name })}
-      description={`${ta(`${action}Body` as never)} ${second ? t('needsSecond') : t('atOnce')}`}
+      title={ta(`${action}Title` as 'disableTitle', { name: record.name })}
+      description={`${ta(`${action}Body` as 'disableBody')} ${second ? t('needsSecond') : t('atOnce')}`}
       confirm={second ? t('propose') : ta(action)}
       destructive={action === 'disable' || action === 'recover'}
       pending={pending}
