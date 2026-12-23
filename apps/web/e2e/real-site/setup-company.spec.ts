@@ -23,7 +23,8 @@ const realUrl = (() => {
   return url.toString();
 })();
 
-test.describe.configure({ mode: 'serial' });
+// A retry would meet the first run's entities (their codes are taken): none.
+test.describe.configure({ mode: 'serial', retries: 0 });
 
 interface Person {
   email: string;
