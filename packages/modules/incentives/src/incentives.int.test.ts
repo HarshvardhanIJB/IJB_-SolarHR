@@ -362,7 +362,12 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
 
   describe('payroll', () => {
     it('pays the cycle as an earning of the August run, to the paisa, and marks it paid', async () => {
-      await closeAttendancePeriod(t, team, { from: '2026-07-26', to: '2026-08-25', now: clock });
+      await closeAttendancePeriod(t, team, {
+        from: '2026-07-26',
+        to: '2026-08-25',
+        holidays: ['2026-08-15'],
+        now: clock,
+      });
       const run = await as(preparer, (s) =>
         createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-08' }),
       );

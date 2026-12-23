@@ -110,13 +110,15 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
       if (seen.has(sh.personId + (sh.role ?? ''))) fail('shareTwice');
       seen.add(sh.personId + (sh.role ?? ''));
       if (kind === 'deal') {
-        if (!sh.bps || !Number.isInteger(sh.bps) || sh.bps < 1 || sh.bps > 10_000)
-          fail('badShares');
-        shares.push({ personId: sh.personId, bps: sh.bps });
+        const bps = sh.bps;
+        if (bps === undefined || !Number.isInteger(bps) || bps < 1 || bps > 10_000)
+          throw new ValidationError('errors.incentives.badShares');
+        shares.push({ personId: sh.personId, bps });
       } else {
         const roles = terms.milestone?.roleShares.map((r) => r.role) ?? [];
-        if (!sh.role || !roles.includes(sh.role)) fail('badRole');
-        shares.push({ personId: sh.personId, role: sh.role });
+        const role = sh.role;
+        if (!role || !roles.includes(role)) throw new ValidationError('errors.incentives.badRole');
+        shares.push({ personId: sh.personId, role });
       }
     }
     if (kind === 'deal' && shares.reduce((n, x) => n + (x.bps ?? 0), 0) !== 10_000)

@@ -408,7 +408,8 @@
       "approved": "Approved",
       "sent_back": "Sent back",
       "paid": "Paid"
-    }
+    },
+    "title": "Incentive cycle"
   },
   "working": {
     "title": "The working",
@@ -450,7 +451,8 @@
     "noInputs": "No input of yours is behind this amount.",
     "yourShare": "your share {share}",
     "team": "your team’s",
-    "late": "late"
+    "late": "late",
+    "title": "Incentive statement"
   },
   "team": {
     "title": "Team incentives",
