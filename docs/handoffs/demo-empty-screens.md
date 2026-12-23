@@ -16,6 +16,7 @@
   - a day of earned leave given back to Divya;
   - the director's delegation of a coming week to the HR admin.
 - **Other chapters:**
+  - helpdesk: every demo sign-in has asked HR something (two requests wait past their first-reply target; each queue worker owns one); the employee's grievance, acknowledged by the grievance committee (director presiding, manager); both committees are seated.
   - time: someone of the engineering team is out on each release day and the working day after it: the interviewer, sick, with a medical certificate, or the next in `OUT_PLANS` when less than two days of that leave would be left (when nobody has the days, nobody is out and the release log says so); one unexplained absence a month becomes loss of pay; HR works out each period's overtime in both companies, and the reporting manager or a second HR person decides it; past leave for the payroll executive and the director;
   - expenses: one claim a month paid within the month, and own claims for the HR admin, HR executive, director and payroll executive;
   - statutory: each closed month's PF return filed and paid (both confirmed) by the 12th, and last month's wage register;

@@ -11,13 +11,13 @@ import {
 import { createReferenceContext } from '@solarhr/core';
 import { applyHelpdeskReference } from './reference';
 import { ensureHelpdeskDemoLimits } from './seed-packs';
-import { seatCommitteeMember } from './seat';
+import { seatDemoCommittees } from './seat';
 import { registerHelpdeskModule } from './register';
 
 /*
  * `seedHelpdeskReference` calls the reference data (`reference.ts`: what a real site needs, nothing
  * invented). `seedHelpdeskDemo` adds invented material for the demo organisation only: FAQ articles,
- * a help case and a demo grievance committee. Both are idempotent.
+ * a help case and the demo committees. Both are idempotent.
  */
 
 const demoId = (name: string) => {
@@ -140,27 +140,7 @@ export async function seedHelpdeskDemo(
     }
   }
 
-  // A demo grievance committee: invented members, added the way a real one is (one proposes, another approves).
-  const admin = await byEmail('admin');
-  const hradmin = await byEmail('hradmin');
-  const director = await byEmail('director');
-  if (admin && hradmin) {
-    for (const [user, role] of [
-      [director, 'presiding'],
-      [await byEmail('manager'), 'member'],
-    ] as const) {
-      if (!user) continue;
-      const seated = await seatCommitteeMember(db, {
-        orgId,
-        kind: 'grievance',
-        userId: user,
-        role,
-        proposedBy: admin,
-        decidedBy: hradmin,
-        reason: 'Demo committee',
-      });
-      if (seated) summary.members += 1;
-    }
-  }
+  // Demo committees: invented members, added the way a real change is (one proposes, another approves).
+  summary.members += await seatDemoCommittees(db, orgId);
   return summary;
 }
