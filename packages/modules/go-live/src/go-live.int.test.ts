@@ -498,11 +498,11 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(BigInt(r.pay!.monthlyGrossPaise)).toBe(expected);
   });
 
-  it('shows no pay total to someone without the pay permission', async () => {
+  it('shows no pay total to someone without the pay reveal permission', async () => {
     const hr = await t.actor('hradmin');
     const withoutPay = {
       ...hr,
-      grants: hr.grants.filter((g) => !g.permission.startsWith('compensation.')),
+      grants: hr.grants.filter((g) => g.permission !== 'sensitive.salary.reveal'),
     };
     const r = await asActor(withoutPay, (s) => reconciliation(s));
     expect(r.pay).toBeNull();

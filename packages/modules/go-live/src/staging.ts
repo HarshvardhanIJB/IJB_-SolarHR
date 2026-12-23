@@ -444,27 +444,40 @@ let registered = false;
 export function registerGoLiveApproval(): void {
   if (registered) return;
   registered = true;
-  for (const entityType of [BATCH_ENTITY, PAY_ENTITY]) {
-    defineApprovalEntity({
-      entityType,
-      subject: 'none',
-      noSubjectReason:
-        'A go-live file brings in many records at once; it is not a change about one person.',
-      readPermission: p['go_live.checklist.read'],
-      onApproved: async ({ trusted, request, session }) => {
-        await commitApproved(trusted, session.actor, request.entityId);
-      },
-      onRejected: async ({ trusted, request }) => {
-        await settle(trusted, request.entityId, 'rejected');
-      },
-      onSentBack: async ({ trusted, request }) => {
-        await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
-      },
-      onWithdrawn: async ({ trusted, request }) => {
-        await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
-      },
-    });
-  }
+  // Both kinds act the same way; they differ in their route (pay goes to payroll) and in who may approve.
+  const hooks: Pick<
+    Parameters<typeof defineApprovalEntity>[0],
+    'onApproved' | 'onRejected' | 'onSentBack' | 'onWithdrawn'
+  > = {
+    onApproved: async ({ trusted, request, session }) => {
+      await commitApproved(trusted, session.actor, request.entityId);
+    },
+    onRejected: async ({ trusted, request }) => {
+      await settle(trusted, request.entityId, 'rejected');
+    },
+    onSentBack: async ({ trusted, request }) => {
+      await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
+    },
+    onWithdrawn: async ({ trusted, request }) => {
+      await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
+    },
+  };
+  defineApprovalEntity({
+    entityType: BATCH_ENTITY,
+    subject: 'none',
+    noSubjectReason:
+      'A go-live file brings in many records at once; it is not a change about one person.',
+    readPermission: p['go_live.checklist.read'],
+    ...hooks,
+  });
+  defineApprovalEntity({
+    entityType: PAY_ENTITY,
+    subject: 'none',
+    noSubjectReason:
+      'A go-live file brings in many records at once; it is not a change about one person.',
+    readPermission: p['go_live.checklist.read'],
+    ...hooks,
+  });
 }
 
 export interface BatchView {

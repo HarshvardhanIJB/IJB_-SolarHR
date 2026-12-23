@@ -50,7 +50,8 @@ const MAY: Record<string, string[]> = {
     'goLive.decideException',
   ],
   hradmin: Object.keys(calls),
-  admin: Object.keys(calls),
+  // The administrator does not hold the pay reveal permission, so cannot decide on pay.
+  admin: Object.keys(calls).filter((path) => path !== 'goLive.decideException'),
 };
 
 describe.skipIf(!gate.available)('go-live router permissions (database)', () => {
