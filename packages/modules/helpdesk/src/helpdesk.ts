@@ -833,52 +833,76 @@ export interface HelpdeskWork {
   waitingOnMe: number;
   /** The desk: open cases the caller may work, those unassigned and those breaching a target. */
   desk: { open: number; mine: number; unassigned: number; breaching: number } | null;
+  /** Sits on a committee now: only then does the home ask the confidential area anything. */
+  committeeMember: boolean;
+}
+
+interface HomeRow extends Record<string, unknown> {
+  waiting: number;
+  open: number;
+  mine: number;
+  unassigned: number;
+  breaching: number;
+  member: boolean;
 }
 
 /**
- * What the home asks: one read of the cases that matter to the person (their own waiting for them,
- * and for the desk the open ones they may work), the targets only when there are desk cases to read.
+ * What the home asks, in ONE query (the home keeps a budget): the cases waiting for the person, and for
+ * the desk the open ones they may work with how many are unowned, theirs and past a target, counted
+ * in the database with the same clock rule as `activeMinutes`; and whether they sit on a committee.
  */
 export async function helpdeskWork(s: ScopedSession): Promise<HelpdeskWork> {
   const me = actingUser(s);
   const works = hasPermission(s.actor, p['helpdesk.case.work']);
-  const mineWaiting = and(
-    eq(helpdeskCases.requesterUserId, me),
-    eq(helpdeskCases.status, 'waiting_employee'),
-  );
-  const rows = await s.tx
-    .select({ row: helpdeskCases, category: helpdeskCategories })
-    .from(helpdeskCases)
-    .innerJoin(helpdeskCategories, eq(helpdeskCategories.id, helpdeskCases.categoryId))
-    .where(
-      and(
-        eq(helpdeskCases.orgId, s.actor.orgId),
-        works
-          ? or(mineWaiting, inArray(helpdeskCases.status, ['open', 'waiting_employee']))
-          : mineWaiting,
-      ),
+  const groups = [...roleKeysOfActor(s.actor)];
+  const inGroup = groups.length
+    ? sql`k.owner_role_key in (${sql.join(
+        groups.map((g) => sql`${g}`),
+        sql`, `,
+      )})`
+    : sql`false`;
+  const desk = sql`(${works}::boolean and (not k.sensitive or ${inGroup}))`;
+  const result = await s.tx.execute<HomeRow>(sql`
+    with base as (
+      select c.requester_user_id, c.owner_user_id, c.status, c.first_response_minutes,
+             k.sensitive, k.owner_role_key, t.first_response_hours, t.resolution_hours,
+             greatest(0, floor(
+               extract(epoch from (${clockNow().toISOString()}::timestamptz - c.opened_at)) / 60
+               - c.paused_minutes
+               - case when c.waiting_since is not null
+                   then extract(epoch from (${clockNow().toISOString()}::timestamptz - c.waiting_since)) / 60
+                   else 0 end
+             )) as running
+        from helpdesk_cases c
+        join helpdesk_categories k on k.id = c.category_id
+        left join helpdesk_category_targets t on t.category_id = c.category_id and t.priority = c.priority
+       where c.org_id = ${s.actor.orgId}::uuid and c.status in ('open', 'waiting_employee')
     )
-    .limit(2000);
-  const waitingOnMe = rows.filter(
-    (r) => r.row.requesterUserId === me && r.row.status === 'waiting_employee',
-  ).length;
-  if (!works) return { waitingOnMe, desk: null };
-  const deskRows = rows.filter(
-    (r) =>
-      (r.row.status === 'open' || r.row.status === 'waiting_employee') &&
-      mayWork(s.actor, r.category),
-  );
-  if (deskRows.length === 0)
-    return { waitingOnMe, desk: { open: 0, mine: 0, unassigned: 0, breaching: 0 } };
-  const targets = await loadTargets(s);
-  const now = clockNow();
+    select
+      (count(*) filter (where requester_user_id = ${me}::uuid and status = 'waiting_employee'))::int as waiting,
+      (count(*) filter (where ${desk}))::int as open,
+      (count(*) filter (where ${desk} and owner_user_id = ${me}::uuid))::int as mine,
+      (count(*) filter (where ${desk} and owner_user_id is null))::int as unassigned,
+      (count(*) filter (where ${desk} and first_response_hours is not null and (
+          (first_response_minutes is null and running > first_response_hours * 60)
+          or running > resolution_hours * 60)))::int as breaching,
+      exists (
+        select 1 from committee_members m
+         where m.org_id = ${s.actor.orgId}::uuid and m.user_id = ${me}::uuid and m.left_at is null
+      ) as member
+    from base
+  `);
+  const r = result.rows[0];
   return {
-    waitingOnMe,
-    desk: {
-      open: deskRows.length,
-      mine: deskRows.filter((r) => r.row.ownerUserId === me).length,
-      unassigned: deskRows.filter((r) => r.row.ownerUserId === null).length,
-      breaching: deskRows.filter((r) => readClock(r.row, targets, now).breaching).length,
-    },
+    waitingOnMe: r?.waiting ?? 0,
+    desk: works
+      ? {
+          open: r?.open ?? 0,
+          mine: r?.mine ?? 0,
+          unassigned: r?.unassigned ?? 0,
+          breaching: r?.breaching ?? 0,
+        }
+      : null,
+    committeeMember: r?.member === true,
   };
 }

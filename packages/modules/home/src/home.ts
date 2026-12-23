@@ -283,8 +283,13 @@ async function performanceNeeds(s: ScopedSession): Promise<NeedRow[]> {
 
 async function helpdeskNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const help = await helpdeskWork(s);
-  const confidential = await settle(() => confidentialWork(s));
-  return helpdeskRows({ ...help, confidential: confidential ?? null });
+  // Only a committee member has anything to ask of the confidential area (no query for anyone else).
+  const confidential = help.committeeMember ? await settle(() => confidentialWork(s)) : null;
+  return helpdeskRows({
+    waitingOnMe: help.waitingOnMe,
+    desk: help.desk,
+    confidential: confidential ?? null,
+  });
 }
 
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {

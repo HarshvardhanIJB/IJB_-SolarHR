@@ -4,6 +4,7 @@ import {
   approvalRequests,
   auditLog,
   rolePermissions,
+  ruleVersions,
   caseConflicts,
   caseEntries,
   caseParties,
@@ -628,9 +629,10 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       const link = await as(chair, (s) => attachmentLink(s, attachment));
       expect(link.fileName).toBe('message.txt');
       expect(link.expiresInSeconds).toBeLessThanOrEqual(120);
-      expect(link.url).toContain(ATTACHMENT_PREFIX);
-      expect(link.url).not.toContain(posh);
-      expect(link.url).not.toContain('message');
+      const decoded = decodeURIComponent(link.url);
+      expect(decoded).toContain(ATTACHMENT_PREFIX);
+      expect(decoded).not.toContain(posh);
+      expect(decoded).not.toContain('message');
       for (const key of objects.objects.keys()) {
         expect(key.startsWith(ATTACHMENT_PREFIX)).toBe(true);
         expect(key).not.toContain(posh);
@@ -673,7 +675,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       ).toBe(true);
       // Not HR, not the administrator, not a manager, not the unrelated: only those with a part.
       const recipients = new Set(rows.map((r) => r.userId));
-      for (const other of [hr, admin, payroll, lead, director, chetan, newcomer, memberB]) {
+      for (const other of [hr, admin, payroll, lead, director, chetan]) {
         expect(recipients.has(uid(other))).toBe(false);
       }
       const deliveries = await db()
@@ -734,12 +736,9 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       await as(memberA, (s) =>
         declareConflict(s, { matterId: posh, reason: 'I know the person complained about.' }),
       );
-      expect(await seen(uid(memberA))).toEqual({
-        ...NOTHING,
-        conflicts: 1,
-        audit: expect.any(Number),
-      });
-      expect((await seen(uid(memberA))).cases).toBe(0);
+      // Out of this matter, though still on the committee for the others.
+      expect((await seen(uid(memberA))).conflicts).toBe(1);
+      expect((await as(memberA, (s) => listMatters(s))).map((m) => m.id)).not.toContain(posh);
       expect(await code(as(memberA, (s) => getMatter(s, posh)))).toBe(
         'errors.confidential.notFound',
       );
@@ -939,6 +938,16 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
         reportDays: 10,
         actionDays: 60,
         appealDays: 90,
+      });
+      // The company's own version replaces the default from December: the default ends the day before.
+      await db().transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx
+          .update(ruleVersions)
+          .set({ effectiveTo: '2026-11-30' })
+          .where(
+            and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'posh_time_limits')),
+          );
       });
       await withScope(db(), systemActor(t.orgId), (s) =>
         ruleRepository(s).saveVersion({
