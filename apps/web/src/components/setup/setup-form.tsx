@@ -43,7 +43,17 @@ const EMPTY: Values = {
 };
 
 /** Field errors arrive as translation keys under `errors.*`; this screen words the ones it can. */
-const FIELD_ERROR: Record<string, string> = {
+type FieldError =
+  | 'required'
+  | 'entityCode'
+  | 'pan'
+  | 'stateCode'
+  | 'pincode'
+  | 'passwordLength'
+  | 'email'
+  | 'phone';
+
+const FIELD_ERROR: Record<string, FieldError> = {
   'errors.setup.required': 'required',
   'errors.setup.entityCode': 'entityCode',
   'errors.setup.pan': 'pan',
@@ -137,9 +147,11 @@ export function SetupForm({ minLength }: { minLength: number }) {
         const { fields } = (await response.json()) as { fields?: Record<string, string> };
         const next: Partial<Record<FieldName, string>> = {};
         for (const [name, key] of Object.entries(fields ?? {})) {
-          next[name as FieldName] = t(`errors.${FIELD_ERROR[key] ?? 'required'}`, {
-            min: minLength,
-          });
+          const reason = FIELD_ERROR[key] ?? 'required';
+          next[name as FieldName] =
+            reason === 'passwordLength'
+              ? t('errors.passwordLength', { min: minLength })
+              : t(`errors.${reason}`);
         }
         setErrors(next);
       } else setProblem('generic');

@@ -57,7 +57,7 @@ export interface SetupInput {
   administrator: {
     name: string;
     email: string;
-    phoneNumber?: string | null;
+    phoneNumber?: string | null | undefined;
     password: string;
   };
 }
