@@ -120,13 +120,17 @@ describe.skipIf(!gate.available)(
       expect(run.credited).toBeGreaterThan(0);
       const credits = await accrualEntries(t);
       expect(credits.length).toBeGreaterThan(0);
-      expect(credits.every((e) => e.effectiveOn > OPENING_DATE)).toBe(true);
       const ids = (
         await t.client.db
           .select({ id: people.id })
           .from(people)
           .where(inArray(people.workEmail, first))
       ).map((p) => p.id);
+      // For a person with an opening balance, nothing on or before its date is credited again (the periods
+      // before it are inside the opening); a person without one is credited from their joining as usual.
+      const ofOpened = credits.filter((e) => e.leaveTypeId === el!.id && ids.includes(e.personId));
+      expect(ofOpened.length).toBeGreaterThan(0);
+      expect(ofOpened.every((e) => e.effectiveOn > OPENING_DATE)).toBe(true);
       const balance = async (personId: string) =>
         (
           await t.client.db
