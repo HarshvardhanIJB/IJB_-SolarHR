@@ -45,7 +45,7 @@ test('a login for an imported person, its invitation used once, then the first a
   // The person, in their own browser: the link once, then sign-in and the second factor.
   const asha = await useInvitation(browser, link, ASHA, { width: 1440, height: 900 }, baseURL!);
   await asha.goto('/staff/account/access');
-  await expect(asha.getByRole('heading', { name: 'Your access' })).toBeVisible();
+  await expect(asha.getByRole('heading', { name: 'Your access', exact: true })).toBeVisible();
   await expect(asha.getByTestId('login-origin')).toContainText(
     `Your login was created by ${ADMIN.name} on`,
   );

@@ -52,7 +52,7 @@ test('a login for an imported person made and used on a phone', async ({
 
   const bala = await useInvitation(browser, link, BALA, { width: 360, height: 780 }, baseURL!);
   await bala.goto('/staff/account/access');
-  await expect(bala.getByRole('heading', { name: 'Your access' })).toBeVisible();
+  await expect(bala.getByRole('heading', { name: 'Your access', exact: true })).toBeVisible();
   await expect(bala.getByTestId('login-origin')).toContainText(
     `Your login was created by ${ADMIN.name} on`,
   );
