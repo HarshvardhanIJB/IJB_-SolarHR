@@ -40,6 +40,7 @@ export async function backupContextFor(
     now: () => new Date(),
     primary: primaryStore,
     second: secondStore,
+    secondId: 'test-second',
     keys: ringOf(randomBytes(32)),
     tools: locateTools(getEnv().PG_BIN_DIR),
     ...overrides,

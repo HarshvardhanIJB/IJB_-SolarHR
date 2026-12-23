@@ -84,7 +84,7 @@ function referenceIssues(rows: ParsedRow[]): RowIssue[] {
       error('employeeCode', 'Give the employee code or the work email of the person.');
     else if (gaveCode && !row.refs['employeeCode'])
       error('employeeCode', 'No person with this employee code in your scope.');
-    else if (!gaveCode && !row.refs['workEmail'])
+    else if (gaveEmail && !row.refs['workEmail'])
       error('workEmail', 'No person with this work email in your scope.');
     else if (
       row.refs['employeeCode'] &&
@@ -174,6 +174,15 @@ export const payHistoryImportSpec = defineImportSpec<PayHistorySummary>({
       });
     const today = await orgToday(s.tx, s.actor.orgId);
     const book = await policyBook(s);
+    // Once a pay run has been locked, pay dated inside it would be corrected next month as arrears. History
+    // belongs before the first pay run of this system, so a row dated on or after the first locked
+    // period's start is refused, never imported.
+    const lockedFrom = (
+      await s.tx.execute<{ d: string | null }>(
+        sql`select min(period_from)::text as d from payroll_runs
+             where org_id = ${s.actor.orgId}::uuid and locked_at is not null`,
+      )
+    ).rows[0]?.d;
     const groups = byEmployment(rows);
     const existing = groups.size
       ? await s.tx
@@ -223,6 +232,14 @@ export const payHistoryImportSpec = defineImportSpec<PayHistorySummary>({
           continue;
         }
         previous = date;
+        if (lockedFrom && date >= lockedFrom) {
+          error(
+            row,
+            'effectiveFrom',
+            'This date is in a month that has already been paid by a locked pay run. Imported history comes before the first pay run: a change from this date is a pay revision.',
+          );
+          continue;
+        }
         if (date > today) {
           error(row, 'effectiveFrom', 'The date is in the future. Imported pay is history.');
           continue;

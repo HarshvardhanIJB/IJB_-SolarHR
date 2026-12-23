@@ -75,6 +75,8 @@ export const backupRuns = pgTable(
     checks: jsonb('checks'),
     /** Plain reason, never a connection string or key. */
     error: text('error'),
+    /** Restore test: the scratch database it made, written down before it is created and cleared once it is dropped, so an interrupted run can be cleaned up. */
+    scratchDatabase: text('scratch_database'),
     /** Set when retention removed the objects. The row stays. */
     prunedAt: timestamp('pruned_at', { withTimezone: true }),
     ...timestamps(),
@@ -96,6 +98,10 @@ export const backupDocumentObjects = pgTable(
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     /** When the object was copied to the second bucket (null: not copied). */
     copiedAt: timestamp('copied_at', { withTimezone: true }),
+    /** Which second bucket it went to (a short digest of its address), so a changed bucket is copied to again. */
+    copiedTo: text('copied_to'),
+    /** Set when the document was purged for retention: the object is gone from both buckets and no longer counts. */
+    purgedAt: timestamp('purged_at', { withTimezone: true }),
     /** Set when the bucket no longer has the object, or holds different bytes. */
     problem: text('problem'),
     ...timestamps(),

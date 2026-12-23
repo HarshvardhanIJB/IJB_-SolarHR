@@ -155,6 +155,37 @@ export function createS3ObjectStore(config: S3StoreConfig): StreamingObjectStore
         },
       };
     },
+    async abortStaleUploads(searchPrefix, olderThan) {
+      const { sdk, internal } = await load();
+      let aborted = 0;
+      let keyMarker: string | undefined;
+      let uploadIdMarker: string | undefined;
+      do {
+        const page = await internal.send(
+          new sdk.ListMultipartUploadsCommand({
+            Bucket: config.bucket,
+            Prefix: full(searchPrefix),
+            KeyMarker: keyMarker,
+            UploadIdMarker: uploadIdMarker,
+          }),
+        );
+        for (const upload of page.Uploads ?? []) {
+          if (upload.Initiated && upload.Initiated < olderThan && upload.Key && upload.UploadId) {
+            await internal.send(
+              new sdk.AbortMultipartUploadCommand({
+                Bucket: config.bucket,
+                Key: upload.Key,
+                UploadId: upload.UploadId,
+              }),
+            );
+            aborted += 1;
+          }
+        }
+        keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+        uploadIdMarker = page.IsTruncated ? page.NextUploadIdMarker : undefined;
+      } while (keyMarker || uploadIdMarker);
+      return aborted;
+    },
     async getStream(key) {
       const { sdk, internal } = await load();
       try {

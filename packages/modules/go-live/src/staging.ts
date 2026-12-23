@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, inArray, isNotNull, lt, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from '@solarhr/db/orm';
 import { goLiveBatches, importRuns, orgs, users, type Database } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -33,6 +33,7 @@ import {
   BATCH_AUDIT,
   ABANDONED_AFTER_DAYS,
   BATCH_ENTITY,
+  PAY_ENTITY,
   PAYLOAD_PURPOSE,
   PAY_TOTAL_PURPOSE,
   STEPS,
@@ -53,6 +54,15 @@ import { decodeRows, encodeRows, monthlyPaise } from './pure';
 export type BatchRow = typeof goLiveBatches.$inferSelect;
 
 const MAX_ISSUES = 200;
+/** A reason of 5 to 300 characters, as a reveal asks for. */
+function cleanReason(reason: string): string {
+  const trimmed = reason.trim();
+  if (trimmed.length < 5 || trimmed.length > 300) {
+    throw new ValidationError('errors.goLive.reasonNeeded');
+  }
+  return trimmed;
+}
+
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 export function stepOfSpec(specKey: string): StepKey {
@@ -272,7 +282,7 @@ export async function submitBatch(
   } else {
     requestId = (
       await submitForApproval(s, {
-        entityType: BATCH_ENTITY,
+        entityType: batch.step === 'pay' ? PAY_ENTITY : BATCH_ENTITY,
         entityId: id,
         makerId: batch.createdBy ?? s.actor.userId!,
         title,
@@ -284,6 +294,8 @@ export async function submitBatch(
     .update(goLiveBatches)
     .set({
       status: 'awaiting_approval',
+      // What an approver decided before a send-back is theirs alone and is not carried into the next round.
+      exceptionDecisions: null,
       approvalRequestId: requestId,
       submittedAt: new Date(),
       updatedBy: s.actor.userId,
@@ -305,7 +317,7 @@ export async function submitBatch(
 
 function sqlOpenRequest(orgId: string, entityId: string) {
   return sql`select id, status from approval_requests
-    where org_id = ${orgId}::uuid and entity_type = ${BATCH_ENTITY} and entity_id = ${entityId}
+    where org_id = ${orgId}::uuid and entity_type in (${BATCH_ENTITY}, ${PAY_ENTITY}) and entity_id = ${entityId}
     order by created_at desc limit 1`;
 }
 
@@ -339,6 +351,8 @@ async function settle(
 }
 
 /** Runs inside the approver's decision: the rows go in all together, or the decision rolls back. */
+const REVEAL = 'sensitive.salary.reveal';
+
 async function commitApproved(
   trusted: ScopedSession,
   approver: Actor,
@@ -350,13 +364,9 @@ async function commitApproved(
     throw new ConflictError('errors.goLive.notAwaiting');
   }
   if (batch.step === 'pay') {
-    // Pay is approved by someone who may see pay and has been able to open the rows, and every pay
-    // outside its band has been accepted by them, row by row.
-    if (!holdsOrgWide(approver, 'compensation.pay.read')) throw new AccessDeniedError();
-    const open = (batch.exceptionRows ?? []).filter(
-      (row) => !batch.exceptionDecisions?.[String(row)],
-    );
-    if (open.length > 0) throw new ConflictError('errors.goLive.exceptionsOpen');
+    // Pay is approved by someone who may see pay in clear (the reveal permission, which is not the
+    // administrator's by default), after opening the rows with a reason.
+    if (!holdsOrgWide(approver, REVEAL)) throw new AccessDeniedError();
   }
   const spec = specFor(batch.specKey);
   const rows = decodeRows(
@@ -382,6 +392,20 @@ async function commitApproved(
     ? await loadActor(trusted.tx, { orgId: batch.orgId, userId: batch.createdBy })
     : trusted.actor;
   const writer = new Session(trusted.tx, uploader, getFieldCipher());
+  // The checks of the upload are made again now: what was clean then may not be (pay set up since,
+  // a balance posted, a structure changed), and every pay outside its band, as it stands today, has to
+  // have been accepted by THIS approver: a decision of someone else, or from an earlier round, does not count.
+  const issues = (await spec.fileRules?.(rows, { s: writer, now: new Date() })) ?? [];
+  if (issues.some((issue) => issue.severity === 'error')) {
+    throw new ConflictError('errors.goLive.stale');
+  }
+  if (batch.step === 'pay') {
+    const outside = issues.filter((i) => i.code === OUTSIDE_BAND_CODE).map((i) => i.row);
+    const unaccepted = [...new Set([...outside, ...(batch.exceptionRows ?? [])])].filter(
+      (row) => batch.exceptionDecisions?.[String(row)]?.by !== approverId,
+    );
+    if (unaccepted.length > 0) throw new ConflictError('errors.goLive.exceptionsOpen');
+  }
   const summary = (await spec.commit({ s: writer, now: new Date() }, rows)) as Record<
     string,
     unknown
@@ -420,25 +444,27 @@ let registered = false;
 export function registerGoLiveApproval(): void {
   if (registered) return;
   registered = true;
-  defineApprovalEntity({
-    entityType: BATCH_ENTITY,
-    subject: 'none',
-    noSubjectReason:
-      'A migration file brings in many records at once; it is not a change about one person.',
-    readPermission: p['go_live.checklist.read'],
-    onApproved: async ({ trusted, request, session }) => {
-      await commitApproved(trusted, session.actor, request.entityId);
-    },
-    onRejected: async ({ trusted, request }) => {
-      await settle(trusted, request.entityId, 'rejected');
-    },
-    onSentBack: async ({ trusted, request }) => {
-      await settle(trusted, request.entityId, 'dry_run_clean');
-    },
-    onWithdrawn: async ({ trusted, request }) => {
-      await settle(trusted, request.entityId, 'dry_run_clean');
-    },
-  });
+  for (const entityType of [BATCH_ENTITY, PAY_ENTITY]) {
+    defineApprovalEntity({
+      entityType,
+      subject: 'none',
+      noSubjectReason:
+        'A go-live file brings in many records at once; it is not a change about one person.',
+      readPermission: p['go_live.checklist.read'],
+      onApproved: async ({ trusted, request, session }) => {
+        await commitApproved(trusted, session.actor, request.entityId);
+      },
+      onRejected: async ({ trusted, request }) => {
+        await settle(trusted, request.entityId, 'rejected');
+      },
+      onSentBack: async ({ trusted, request }) => {
+        await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
+      },
+      onWithdrawn: async ({ trusted, request }) => {
+        await settle(trusted, request.entityId, 'dry_run_clean', { exceptionDecisions: null });
+      },
+    });
+  }
 }
 
 export interface BatchView {
@@ -528,9 +554,11 @@ export async function decideException(
   batchId: string,
   row: number,
   accept: boolean,
+  reason: string,
 ): Promise<void> {
   requireOrgWide(s, p['go_live.checklist.read']);
-  if (!holdsOrgWide(s.actor, 'compensation.pay.read')) throw new AccessDeniedError();
+  if (!holdsOrgWide(s.actor, REVEAL)) throw new AccessDeniedError();
+  const why = cleanReason(reason);
   const batch = await loadBatch(s, batchId, true);
   if (batch.createdBy === s.actor.userId) throw new AccessDeniedError();
   if (batch.status !== 'awaiting_approval') throw new ConflictError('errors.goLive.notAwaiting');
@@ -546,7 +574,7 @@ export async function decideException(
     action: accept ? 'go_live.exception.accept' : 'go_live.exception.reopen',
     entityType: BATCH_AUDIT,
     entityId: batchId,
-    metadata: { row },
+    metadata: { row, reason: why, amountsShown: true },
   });
 }
 
@@ -567,7 +595,11 @@ export interface ReviewRow {
  * someone who holds the pay permission organisation-wide, and each opening is audited (no amount in
  * the entry). Leave days need only the checklist permission.
  */
-export async function reviewRows(s: ScopedSession, batchId: string): Promise<ReviewRow[]> {
+export async function reviewRows(
+  s: ScopedSession,
+  batchId: string,
+  reason = '',
+): Promise<ReviewRow[]> {
   requireOrgWide(s, p['go_live.checklist.read']);
   const batch = await loadBatch(s, batchId);
   if (batch.status !== 'awaiting_approval' && batch.status !== 'dry_run_clean') {
@@ -575,7 +607,9 @@ export async function reviewRows(s: ScopedSession, batchId: string): Promise<Rev
   }
   if (!batch.payloadEnc) throw new ConflictError('errors.goLive.notAwaiting');
   const isPay = batch.step === 'pay';
-  if (isPay && !holdsOrgWide(s.actor, 'compensation.pay.read')) throw new AccessDeniedError();
+  // Pay in clear is a reveal: the reveal permission, a reason, and an audit entry that says amounts were shown.
+  if (isPay && !holdsOrgWide(s.actor, REVEAL)) throw new AccessDeniedError();
+  const why = isPay ? cleanReason(reason) : null;
   const rows = decodeRows(
     await getFieldCipher().decrypt(batch.payloadEnc, {
       orgId: batch.orgId,
@@ -605,10 +639,10 @@ export async function reviewRows(s: ScopedSession, batchId: string): Promise<Rev
     for (const r of found.rows) names.set(r.key, r.name);
   }
   await s.audit({
-    action: 'go_live.rows.view',
+    action: isPay ? 'go_live.rows.reveal' : 'go_live.rows.view',
     entityType: BATCH_AUDIT,
     entityId: batchId,
-    metadata: { rows: rows.length },
+    metadata: { rows: rows.length, ...(isPay ? { amountsShown: true, reason: why } : {}) },
   });
   const outside = new Set(batch.exceptionRows ?? []);
   return rows.map((r) => {
@@ -650,6 +684,8 @@ export async function sweepAbandonedBatches(
             inArray(goLiveBatches.status, ['dry_run_clean', 'dry_run_errors']),
             lt(goLiveBatches.createdAt, limit),
             isNotNull(goLiveBatches.payloadEnc),
+            // A file that was ever sent belongs to its approval (sent back, it waits for its uploader); only a never-sent file is abandoned.
+            isNull(goLiveBatches.approvalRequestId),
           ),
         );
       for (const batch of old) {
@@ -660,4 +696,79 @@ export async function sweepAbandonedBatches(
     });
   }
   return swept;
+}
+
+/**
+ * "We have no opening balances": the company starts its leave from nothing. It is declared as a file
+ * with no rows, held and approved like any other, so that it takes a second person; once it is
+ * committed the leave step is complete and nightly accrual may run. Declared once.
+ */
+export async function declareNoOpeningBalances(s: ScopedSession): Promise<UploadResult> {
+  requireOrgWide(s, p['go_live.batch.upload']);
+  const spec = specFor('leave.opening');
+  if (!hasPermission(s.actor, spec.permissions.import)) throw new AccessDeniedError();
+  await assertPreviousCommitted(s, 'leave');
+  const sha = createHash('sha256')
+    .update(`go-live:no-opening-balances:${s.actor.orgId}`)
+    .digest('hex');
+  const [same] = await s.tx
+    .select()
+    .from(goLiveBatches)
+    .where(
+      and(
+        eq(goLiveBatches.orgId, s.actor.orgId),
+        eq(goLiveBatches.specKey, spec.key),
+        eq(goLiveBatches.fileSha256, sha),
+        inArray(goLiveBatches.status, ['dry_run_clean', 'awaiting_approval', 'committed']),
+      ),
+    );
+  if (same) {
+    return {
+      batchId: same.id,
+      status: same.status,
+      alreadyUploaded: true,
+      rowCount: 0,
+      errors: [],
+      warnings: [],
+      annotated: null,
+    };
+  }
+  const orgId = s.actor.orgId;
+  const [row] = await s.tx
+    .insert(goLiveBatches)
+    .values({
+      orgId,
+      step: 'leave',
+      specKey: spec.key,
+      fileName: '(no opening balances)',
+      fileSha256: sha,
+      status: 'dry_run_clean',
+      rowCount: 0,
+      warningCount: 0,
+      issues: [],
+      sourceTotals: { rows: 0, leaveMilliByType: {} },
+      exceptionRows: [],
+      payloadEnc: await getFieldCipher().encrypt(encodeRows([]), {
+        orgId,
+        purpose: PAYLOAD_PURPOSE,
+      }),
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning({ id: goLiveBatches.id });
+  await s.audit({
+    action: 'go_live.declare_none',
+    entityType: BATCH_AUDIT,
+    entityId: row!.id,
+    metadata: { specKey: spec.key },
+  });
+  return {
+    batchId: row!.id,
+    status: 'dry_run_clean',
+    alreadyUploaded: false,
+    rowCount: 0,
+    errors: [],
+    warnings: [],
+    annotated: null,
+  };
 }

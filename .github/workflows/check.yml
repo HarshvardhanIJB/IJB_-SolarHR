@@ -115,6 +115,21 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # A second, empty server for the test that restores a backup onto a fresh server (a role of another
+      # name, none of this site's roles): the proof the written restore steps work with the key alone.
+      restore-server:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: restorer
+          POSTGRES_PASSWORD: restorer
+          POSTGRES_DB: restorer
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U restorer -d restorer"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
       minio:
         image: bitnamilegacy/minio:2025.7.23-debian-12-r3
         env:
@@ -141,6 +156,7 @@ jobs:
       # Every test file migrates a database of its own; more than three at once runs Postgres out of locks.
       VITEST_MAX_WORKERS: '3'
       PG_BIN_DIR: /usr/lib/postgresql/17/bin
+      RESTORE_SERVER_URL: postgres://restorer:restorer@localhost:5434/restorer
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

@@ -152,6 +152,8 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     const bytes = await file([
       row(email, 'CL', '2031-01-01', 2),
       row(email, 'SL', '2026-03-31', 0),
+      row(email, 'SL', '2026-03-31', 0.0004),
+      { ...row(email, 'EL', '2026-03-31', 2), 'Employee code': 'NO-SUCH-CODE' },
       row('nobody@invented.example.test', 'SL', '2026-03-31', 2),
       row(email, 'ZZ', '2026-03-31', 2),
     ]);
@@ -161,9 +163,11 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     expect(dry.ok).toBe(false);
     const text = dry.errors.map((e) => e.message).join(' | ');
     expect(text).toMatch(/future/);
-    expect(text).toMatch(/Days must be more than 0/);
+    expect(text).toMatch(/Days must be at least 0.001/);
     expect(text).toMatch(/No person with this work email/);
-    expect(dry.errors.length).toBeGreaterThanOrEqual(4);
+    // A code that matches no one is an error even when the e-mail alone would have found the person.
+    expect(text).toMatch(/No person with this employee code/);
+    expect(dry.errors.length).toBeGreaterThanOrEqual(6);
   });
 
   it('is for people who hold the opening-balance permission', async () => {

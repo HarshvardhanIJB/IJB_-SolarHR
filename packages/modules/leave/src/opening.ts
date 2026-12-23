@@ -77,7 +77,7 @@ function referenceIssues(rows: ParsedRow[]): RowIssue[] {
       error('employeeCode', 'Give the employee code or the work email of the person.');
     else if (gaveCode && !row.refs['employeeCode'])
       error('employeeCode', 'No person with this employee code in your scope.');
-    else if (!gaveCode && !row.refs['workEmail'])
+    else if (gaveEmail && !row.refs['workEmail'])
       error('workEmail', 'No person with this work email in your scope.');
     else if (
       row.refs['employeeCode'] &&
@@ -206,9 +206,10 @@ export const openingBalanceImportSpec = defineImportSpec<OpeningSummary>({
       note: 'Days of leave left on that date; halves are fine.',
       example: 12.5,
       validate: (value) =>
-        typeof value === 'number' && value > 0 && value <= 400
+        // After rounding to thousandths of a day: 0.0004 would round to nothing and fail at approval.
+        typeof value === 'number' && Math.round(value * 1000) >= 1 && value <= 400
           ? undefined
-          : 'Days must be more than 0 and at most 400. Leave a person out when the balance is nil.',
+          : 'Days must be at least 0.001 and at most 400. Leave a person out when the balance is nil.',
     },
   ],
   async fileRules(rows, ctx) {
@@ -241,6 +242,8 @@ export const openingBalanceImportSpec = defineImportSpec<OpeningSummary>({
     return [...issues, ...(await ledgerConflicts(ctx.s, rows))];
   },
   async commit({ s }, rows): Promise<OpeningSummary> {
+    // "No opening balances", declared and approved like any other file: nothing to write.
+    if (rows.length === 0) return { posted: 0, milliDaysByType: {} };
     const conflicts = await ledgerConflicts(s, rows);
     if (conflicts.length > 0) throw new Error('errors.leave.openingConflict');
     const trusted = trustedSession(s);

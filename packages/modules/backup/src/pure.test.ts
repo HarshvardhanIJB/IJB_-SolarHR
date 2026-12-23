@@ -4,7 +4,7 @@ import { BACKUP_PREFIX, SCRATCH_PREFIX } from './constants';
 import { backupConfigFrom, configGaps, releaseBackupWarning } from './context';
 import { BackupError } from './errors';
 import { assertDroppable, databaseNameOf, newScratchName, withDatabaseName } from './guard';
-import { scrubToolText } from './pg-tools';
+import { restoreFailureText, scrubToolText } from './pg-tools';
 import { selectKeep } from './retention';
 import {
   CHUNK_SIZE,
@@ -22,8 +22,23 @@ import { backupIsDue, localClock, restoreTestIsDue, type TickFacts } from './sch
 import { dumpArgs } from './dump';
 import { pgEnvFor, runTool } from './pg-tools';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const LIVE = 'postgres://solarhr:secret@db.internal:5432/solarhr';
+
+/** The failure code of what a call throws (undefined when it does not throw a BackupError). */
+function codeOf(call: () => unknown): string | undefined {
+  try {
+    call();
+  } catch (error) {
+    return error instanceof BackupError ? error.code : undefined;
+  }
+  return undefined;
+}
 
 describe('sealing a backup', () => {
   const ring = (key: Buffer, id = 'k1') => ringOf(key, id);
@@ -50,7 +65,7 @@ describe('sealing a backup', () => {
     const sealed = sealBackup(plain, ring(key).current);
     const flipped = Buffer.from(sealed);
     flipped[flipped.length - 40] = (flipped[flipped.length - 40] ?? 0) ^ 1;
-    expect(() => openBackup(flipped, ring(key))).toThrow(BackupError);
+    expect(codeOf(() => openBackup(flipped, ring(key)))).toBe('wrong_key');
     expect(() => openBackup(sealed.subarray(0, sealed.length - 30), ring(key))).toThrow(
       /cut short/,
     );
@@ -64,6 +79,54 @@ describe('sealing a backup', () => {
     const sealer = new ChunkSealer(ring(key).current);
     const unfinished = Buffer.concat(sealer.write(plain));
     expect(() => openBackup(unfinished, ring(key))).toThrow(/cut short/);
+    expect(codeOf(() => openBackup(unfinished, ring(key)))).toBe('unreadable');
+  });
+
+  /** The chunk records of a sealed file: the header, then each record (length, final flag, ciphertext). */
+  const records = (sealed: Buffer) => {
+    const head = sealed.subarray(0, 8 + 1 + sealed[8]! + 12);
+    const out: Buffer[] = [];
+    for (let at = head.length; at < sealed.length;) {
+      const length = sealed.readUInt32BE(at);
+      out.push(sealed.subarray(at, at + 5 + length));
+      at += 5 + length;
+    }
+    return { head, out };
+  };
+
+  it('refuses two chunks swapped, and a file spliced from two backups made with the same key', () => {
+    const key = randomBytes(32);
+    const first = sealBackup(randomBytes(CHUNK_SIZE * 3 + 9), ring(key).current);
+    const second = sealBackup(randomBytes(CHUNK_SIZE * 3 + 9), ring(key).current);
+    const a = records(first);
+    const b = records(second);
+    expect(a.out).toHaveLength(4);
+    // Two whole chunks of the same size, in the wrong order.
+    const swapped = Buffer.concat([a.head, a.out[1]!, a.out[0]!, a.out[2]!, a.out[3]!]);
+    expect(codeOf(() => openBackup(swapped, ring(key)))).toBe('wrong_key');
+    // The first half of one backup and the second half of another: each chunk is right for its own file only.
+    const spliced = Buffer.concat([a.head, a.out[0]!, a.out[1]!, b.out[2]!, b.out[3]!]);
+    expect(codeOf(() => openBackup(spliced, ring(key)))).toBe('wrong_key');
+    // And the head of one with the records of another.
+    expect(codeOf(() => openBackup(Buffer.concat([a.head, ...b.out]), ring(key)))).toBe(
+      'wrong_key',
+    );
+  });
+
+  it('says what the restore stopped at, never the tool’s own text with row values in it', () => {
+    const leaky =
+      'pg_restore: error: COPY failed for table "person_details": ERROR:  duplicate key value violates unique constraint\n' +
+      'DETAIL:  Key (work_email)=(someone@invented.example.test) already exists.\n' +
+      'CONTEXT:  COPY person_details, line 3: "someone@invented.example.test\t9876543210"';
+    const text = restoreFailureText(leaky);
+    expect(text).toContain('person_details');
+    expect(text).not.toMatch(/invented\.example|9876543210|DETAIL|CONTEXT/);
+    expect(restoreFailureText('pg_restore: error: role "old_owner" does not exist')).toContain(
+      'old_owner',
+    );
+    // Nothing it can name: a fixed sentence, not the text.
+    const unknown = restoreFailureText('something with 9876543210 in it');
+    expect(unknown).not.toContain('9876543210');
   });
 
   it('names the key that sealed it, so a keyring can hold old and new keys', () => {
@@ -182,6 +245,21 @@ describe('streaming: a dump several times larger than a chunk, with bounded memo
       { stdinStream: fine() },
     );
     expect(ok.code).toBe(0);
+  });
+
+  it('a tool whose output cannot be taken is stopped and the call fails, not left waiting', async () => {
+    await expect(
+      runTool(
+        process.execPath,
+        ['-e', 'const b=Buffer.alloc(65536,1);for(let i=0;i<500;i++)process.stdout.write(b)'],
+        {},
+        {
+          onStdout: async () => {
+            throw new Error('the bucket refused the part');
+          },
+        },
+      ),
+    ).rejects.toThrow(/the bucket refused the part/);
   });
 
   it('a tool that writes a lot is read with back-pressure, one piece at a time', async () => {
@@ -460,4 +538,50 @@ describe('tool output', () => {
   it('keeps the prefix constant', () => {
     expect(BACKUP_PREFIX).toBe('backups/');
   });
+});
+
+describe('the restore scripts a person runs by hand', () => {
+  const packageDir = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+  const run = (script: string, args: string[], env: Record<string, string>) =>
+    spawnSync(process.execPath, ['--import', 'tsx', join('src', script), ...args], {
+      cwd: packageDir,
+      env: { PATH: process.env['PATH'] ?? '', ...env },
+      encoding: 'utf8',
+    });
+
+  it('open-backup leaves no half-opened plain dump when the file is damaged, and never overwrites a file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'solarhr-open-'));
+    try {
+      const key = randomBytes(32);
+      const sealed = sealBackup(randomBytes(CHUNK_SIZE * 2 + 5), ringOf(key).current);
+      const damaged = Buffer.from(sealed);
+      damaged[damaged.length - 40] = (damaged[damaged.length - 40] ?? 0) ^ 1;
+      writeFileSync(join(dir, 'damaged.shrbak'), damaged);
+      writeFileSync(join(dir, 'good.shrbak'), sealed);
+      const env = { BACKUP_ENCRYPTION_KEY: key.toString('base64') };
+      const failed = run('open-run.ts', [join(dir, 'damaged.shrbak'), join(dir, 'out.dump')], env);
+      expect(failed.status).toBe(1);
+      expect(existsSync(join(dir, 'out.dump'))).toBe(false);
+      writeFileSync(join(dir, 'taken.dump'), 'mine');
+      const refused = run('open-run.ts', [join(dir, 'good.shrbak'), join(dir, 'taken.dump')], env);
+      expect(refused.status).toBe(1);
+      expect(readFileSync(join(dir, 'taken.dump'), 'utf8')).toBe('mine');
+      const ok = run('open-run.ts', [join(dir, 'good.shrbak'), join(dir, 'fine.dump')], env);
+      expect(ok.status, ok.stderr).toBe(0);
+      expect(readFileSync(join(dir, 'fine.dump')).length).toBe(CHUNK_SIZE * 2 + 5);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('restore-backup takes its target address from the environment, never from an argument', () => {
+    const key = randomBytes(32).toString('base64');
+    // An address on the command line is not accepted (it would be a manifest file name, and the target is missing).
+    const refused = run('restore-run.ts', ['dump.shrbak', 'postgres://u:pw@localhost/x'], {
+      BACKUP_ENCRYPTION_KEY: key,
+    });
+    expect(refused.status).toBe(2);
+    expect(refused.stderr).toMatch(/RESTORE_TARGET_URL/);
+    expect(`${refused.stdout}${refused.stderr}`).not.toContain('pw@');
+  }, 60_000);
 });

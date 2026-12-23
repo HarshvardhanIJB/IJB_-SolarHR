@@ -35,7 +35,7 @@ export interface DocumentSweep {
 /**
  * Documents live in the bucket, not the database. Every night each document object is listed with
  * its size and checksum (the ones the document store recorded), checked to still exist, and, when a
- * second bucket is set, copied there if it is new. Nothing is ever deleted from either bucket here.
+ * second bucket is set, copied there if it is new. The only deletion is the second bucket's copy of a document that was purged for retention.
  */
 export async function sweepDocumentObjects(
   ctx: BackupContext,
@@ -69,24 +69,34 @@ export async function sweepDocumentObjects(
     missing: 0,
   };
   const now = ctx.now();
+  const current = new Set(versions.map((v) => v.key));
   for (const version of versions) {
     sweep.totalBytes += version.size;
     let problem: string | null = null;
-    let copiedAt = byKey.get(version.key)?.copiedAt ?? null;
-    const head = await ctx.primary.head(version.key);
-    if (!head) {
-      problem = 'The object is not in the bucket.';
-    } else if (ctx.second && !copiedAt) {
-      const bytes = await ctx.primary.get(version.key);
-      if (!bytes) {
+    const before = byKey.get(version.key);
+    let copiedAt = before?.copiedTo === ctx.secondId ? (before?.copiedAt ?? null) : null;
+    let copiedTo = copiedAt ? ctx.secondId : null;
+    // One object that cannot be checked or copied is recorded and the sweep goes on: the second
+    // provider being down must never stop the database backup that follows.
+    try {
+      const head = await ctx.primary.head(version.key);
+      if (!head) {
         problem = 'The object is not in the bucket.';
-      } else if (sha256(bytes) !== version.sha) {
-        problem = 'The object in the bucket does not match its recorded checksum.';
-      } else {
-        await ctx.second.put(version.key, bytes, { contentType: 'application/octet-stream' });
-        copiedAt = now;
-        sweep.newlyCopied += 1;
+      } else if (ctx.second && !copiedAt) {
+        const bytes = await ctx.primary.get(version.key);
+        if (!bytes) {
+          problem = 'The object is not in the bucket.';
+        } else if (sha256(bytes) !== version.sha) {
+          problem = 'The object in the bucket does not match its recorded checksum.';
+        } else {
+          await ctx.second.put(version.key, bytes, { contentType: 'application/octet-stream' });
+          copiedAt = now;
+          copiedTo = ctx.secondId;
+          sweep.newlyCopied += 1;
+        }
       }
+    } catch {
+      problem = 'The object could not be checked or copied this time.';
     }
     if (problem) sweep.missing += 1;
     if (copiedAt) sweep.copiedToSecond += 1;
@@ -101,6 +111,8 @@ export async function sweepDocumentObjects(
           firstRunId: runId,
           lastSeenAt: now,
           copiedAt,
+          copiedTo,
+          purgedAt: null,
           problem,
         })
         .onConflictDoUpdate({
@@ -110,9 +122,29 @@ export async function sweepDocumentObjects(
             sha256: version.sha,
             lastSeenAt: now,
             copiedAt,
+            copiedTo,
+            purgedAt: null,
             problem,
           },
         }),
+    );
+  }
+  // A document purged for retention is gone from the site bucket; its copy goes from the second bucket
+  // too (only that copy: a backup, and anything the sweep never listed, is not touched).
+  for (const row of known) {
+    if (current.has(row.storageKey) || row.purgedAt) continue;
+    if (ctx.second && row.copiedTo === ctx.secondId) {
+      try {
+        await ctx.second.delete(row.storageKey);
+      } catch {
+        continue; // tried again at the next sweep
+      }
+    }
+    await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
+      s.tx
+        .update(backupDocumentObjects)
+        .set({ purgedAt: now, copiedAt: null, copiedTo: null, problem: null })
+        .where(eq(backupDocumentObjects.id, row.id)),
     );
   }
   return sweep;

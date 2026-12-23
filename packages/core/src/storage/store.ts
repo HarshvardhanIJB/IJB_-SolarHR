@@ -51,6 +51,8 @@ export interface StreamingObjectStore extends ObjectStore {
   startUpload(key: string, options: PutOptions, partSize?: number): Promise<ObjectUpload>;
   /** Null when the object does not exist. Reads in pieces, never the whole object at once. */
   getStream(key: string): Promise<AsyncIterable<Buffer> | null>;
+  /** Aborts unfinished multipart uploads under `prefix` that were started before `olderThan` (a worker that died mid-upload leaves them). Returns how many. */
+  abortStaleUploads(prefix: string, olderThan: Date): Promise<number>;
 }
 
 export function sha256Hex(bytes: Uint8Array): string {
@@ -91,6 +93,9 @@ export function createMemoryObjectStore(): StreamingObjectStore & {
           parts.length = 0;
         },
       };
+    },
+    async abortStaleUploads() {
+      return 0;
     },
     async getStream(key) {
       const found = objects.get(key);

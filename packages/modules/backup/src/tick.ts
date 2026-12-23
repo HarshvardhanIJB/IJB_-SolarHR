@@ -6,9 +6,13 @@ import type { BackupContext } from './context';
 import { runRestoreTest, type RestoreOutcome } from './restore-test';
 import { backupIsDue, restoreTestIsDue, type TickFacts } from './schedule';
 import { readRetention } from './settings';
+import { connectionOf } from './dump';
+import { recoverInterrupted } from './recover';
 import { runBackupWatch, type WatchOutcome } from './watch';
 
 export interface TickOutcome {
+  /** True when another worker (or an earlier look that is still running) holds the lock: nothing was done. */
+  skipped: boolean;
   backup: BackupOutcome | null;
   restoreTest: RestoreOutcome | null;
   watch: WatchOutcome;
@@ -54,10 +58,36 @@ async function factsOf(ctx: BackupContext): Promise<TickFacts> {
 export async function runBackupTick(
   ctx: BackupContext & { cipher: FieldCipher },
 ): Promise<TickOutcome> {
-  let backup: BackupOutcome | null = null;
-  let restoreTest: RestoreOutcome | null = null;
-  if (backupIsDue(await factsOf(ctx))) backup = await runBackup(ctx);
-  if (restoreTestIsDue(await factsOf(ctx))) restoreTest = await runRestoreTest(ctx);
-  const watch = await runBackupWatch(ctx);
-  return { backup, restoreTest, watch };
+  // One look at a time across every worker (a rolling deploy runs two for a while): a session lock on a
+  // connection of its own, held for the whole look and given back whatever happens.
+  const lock = await connectionOf(ctx.db);
+  lock.on('error', () => undefined);
+  try {
+    const got = (
+      await lock.query("select pg_try_advisory_lock(hashtext('solarhr:backup:tick')) as got")
+    ).rows[0]?.['got'];
+    if (got !== true) {
+      return {
+        skipped: true,
+        backup: null,
+        restoreTest: null,
+        watch: { problem: null, notified: 0 },
+      };
+    }
+    try {
+      await recoverInterrupted(ctx);
+      let backup: BackupOutcome | null = null;
+      let restoreTest: RestoreOutcome | null = null;
+      if (backupIsDue(await factsOf(ctx))) backup = await runBackup(ctx);
+      if (restoreTestIsDue(await factsOf(ctx))) restoreTest = await runRestoreTest(ctx);
+      const watch = await runBackupWatch(ctx);
+      return { skipped: false, backup, restoreTest, watch };
+    } finally {
+      await lock
+        .query("select pg_advisory_unlock(hashtext('solarhr:backup:tick'))")
+        .catch(() => undefined);
+    }
+  } finally {
+    lock.release();
+  }
 }

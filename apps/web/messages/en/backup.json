@@ -31,7 +31,10 @@
     "lastGood": "The newest good backup is {when}.",
     "staleTitle": "The newest backup is more than {hours} hours old",
     "staleText": "Administrators have been told. Check the worker’s log, and that the backup key and storage are set.",
-    "neverTitle": "No backup has succeeded yet"
+    "neverTitle": "No backup has succeeded yet",
+    "restoreTested": "A restore test passed on this backup: it is good",
+    "notYetTested": "Uploaded, not yet restore-tested: it counts as good only after a restore test passes",
+    "secondCopyFailed": "This backup did not reach the second bucket."
   },
   "test": {
     "none": "No restore test has run yet",

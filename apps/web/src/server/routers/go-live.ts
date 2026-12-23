@@ -3,6 +3,7 @@ import { createTemplate, getImportSpec } from '@solarhr/core/excel';
 import {
   STAGED_SPECS,
   checklist,
+  declareNoOpeningBalances,
   decideException,
   discardBatch,
   getBatch,
@@ -76,14 +77,30 @@ export const goLiveRouter = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => submitBatch(s, input.batchId))),
   /** The rows of a waiting batch, for the person who must decide on them (pay only for someone who may see pay). Audited. */
   rows: permissionProcedure(p['go_live.checklist.read'])
-    .input(z.object({ batchId: id }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => reviewRows(s, input.batchId))),
+    .input(z.object({ batchId: id, reason: z.string().max(300).optional() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => reviewRows(s, input.batchId, input.reason ?? '')),
+    ),
   /** The approver accepts, or leaves open, one pay outside its band. */
   decideException: permissionProcedure(p['go_live.checklist.read'])
-    .input(z.object({ batchId: id, row: z.number().int().min(1), accept: z.boolean() }))
+    .input(
+      z.object({
+        batchId: id,
+        row: z.number().int().min(1),
+        accept: z.boolean(),
+        reason: z.string().max(300),
+      }),
+    )
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) => decideException(s, input.batchId, input.row, input.accept)),
+      ctx.scope((s) => decideException(s, input.batchId, input.row, input.accept, input.reason)),
     ),
+  /** The company starts its leave from nothing: declared as a file with no rows, approved like any other. */
+  declareNone: permissionProcedure(p['go_live.batch.upload']).mutation(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const done = await declareNoOpeningBalances(s);
+      return { batchId: done.batchId, status: done.status, alreadyUploaded: done.alreadyUploaded };
+    }),
+  ),
   discard: permissionProcedure(p['go_live.batch.upload'])
     .input(z.object({ batchId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => discardBatch(s, input.batchId))),

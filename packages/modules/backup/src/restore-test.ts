@@ -7,7 +7,7 @@ import type { BackupContext } from './context';
 import { BackupError } from './errors';
 import { assertDroppable, databaseNameOf, newScratchName, withDatabaseName } from './guard';
 import { manifestSchema, type BackupManifest, type RestoreCheck } from './manifest';
-import { assertToolsFit, pgEnvFor, runTool, scrubToolText } from './pg-tools';
+import { assertToolsFit, pgEnvFor, restoreFailureText, runTool, scrubToolText } from './pg-tools';
 import { createHash } from 'node:crypto';
 import { keyFingerprint, openStream } from './seal';
 import { connectionOf } from './dump';
@@ -55,8 +55,16 @@ async function readFrom(
 }
 
 /** Creates the scratch database (CREATE DATABASE runs outside a transaction) and remembers its name. */
-async function createScratch(ctx: BackupContext, created: Set<string>): Promise<string> {
+async function createScratch(
+  ctx: BackupContext,
+  created: Set<string>,
+  runId: string,
+): Promise<string> {
   const name = newScratchName(ctx.now(), randomBytes(4).toString('hex'));
+  // Written down BEFORE the database is made: a worker that dies in between leaves a name to clean up, never a copy nobody knows of.
+  await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
+    s.tx.update(backupRuns).set({ scratchDatabase: name }).where(eq(backupRuns.id, runId)),
+  );
   try {
     await ctx.db.execute(sql.raw(`create database "${name}"`));
   } catch {
@@ -322,7 +330,7 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
       throw new BackupError('dump_missing', 'The backup file is not in the bucket any more.');
     }
     const plain = openStream(second, ctx.keys);
-    const scratchName = await createScratch(ctx, created);
+    const scratchName = await createScratch(ctx, created, runId);
     const scratchUrl = withDatabaseName(ctx.databaseUrl, scratchName);
     // The live database is never the target: the name is checked once more before the tool runs.
     if (scratchName === databaseNameOf(ctx.databaseUrl)) {
@@ -335,24 +343,36 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
       { stdinStream: plain },
     );
     if (result.code !== 0) {
-      throw new BackupError(
-        'restore_failed',
-        `The dump did not restore: ${scrubToolText(result.stderr)}`,
-      );
+      throw new BackupError('restore_failed', restoreFailureText(result.stderr));
     }
     checks = await inspectRestored(ctx, scratchUrl, manifest);
   } catch (error) {
+    if (!(error instanceof BackupError)) {
+      console.error(`[worker] restore test: unexpected error: ${scrubToolText(String(error))}`);
+    }
     failure =
       error instanceof BackupError
         ? error.message
-        : 'The restore test stopped on an unexpected error (see the worker log).';
+        : 'The restore test stopped on an unexpected error (it is in the worker log).';
     checks.push({
       name: error instanceof BackupError ? error.code : 'unexpected',
       status: 'failed',
       detail: failure,
     });
   } finally {
-    for (const name of created) await dropScratch(ctx, name, created).catch(() => undefined);
+    for (const name of created) {
+      try {
+        await dropScratch(ctx, name, created);
+        await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
+          s.tx.update(backupRuns).set({ scratchDatabase: null }).where(eq(backupRuns.id, runId)),
+        );
+      } catch (error) {
+        // Not swallowed: the name stays on the run and the next look at the clock drops it (recover.ts).
+        console.error(
+          `[worker] restore test: could not drop scratch database ${name}: ${scrubToolText(String(error))}`,
+        );
+      }
+    }
   }
   const firstBad = checks.find((c) => c.status === 'failed');
   const status = firstBad ? 'failed' : 'ok';

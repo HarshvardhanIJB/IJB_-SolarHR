@@ -83,6 +83,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
   const [result, setResult] = useState<Upload | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [review, setReview] = useState<RouterOutputs['goLive']['rows'] | null>(null);
+  const [reason, setReason] = useState('');
   const template = trpc.goLive.template.useMutation({
     onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64),
     onError: (e) => setFailure(errorText(e)),
@@ -111,6 +112,13 @@ function StepCard({ step, number }: { step: Step; number: number }) {
     },
     onError: (e) => setFailure(errorText(e)),
   });
+  const declareNone = trpc.goLive.declareNone.useMutation({
+    onSuccess: async () => {
+      setFailure(null);
+      await utils.goLive.checklist.invalidate();
+    },
+    onError: (e) => setFailure(errorText(e)),
+  });
   const rows = trpc.goLive.rows.useMutation({
     onSuccess: (r) => {
       setReview(r);
@@ -120,7 +128,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
   });
   const decide = trpc.goLive.decideException.useMutation({
     onSuccess: async () => {
-      if (step.batchId) rows.mutate({ batchId: step.batchId });
+      if (step.batchId) rows.mutate({ batchId: step.batchId, reason });
       await utils.goLive.checklist.invalidate();
     },
     onError: (e) => setFailure(errorText(e)),
@@ -155,6 +163,11 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           {step.approvedBy && <li>{t('row.approvedBy', { name: step.approvedBy })}</li>}
           {step.mode === 'later' && <li>{t('row.laterWhy')}</li>}
           {!step.ready && step.mode !== 'later' && <li>{t('row.waitsForPrevious')}</li>}
+          {step.noApprover && (
+            <li className="text-warning" data-testid="no-approver">
+              {t('row.noApprover')}
+            </li>
+          )}
           {step.missing.map((m) => (
             <li key={m.key} className="text-warning" data-testid={`missing-${m.key}`}>
               {t(`missing.${m.key}`)}{' '}
@@ -206,11 +219,31 @@ function StepCard({ step, number }: { step: Step; number: number }) {
               </label>
             </>
           )}
+          {canUpload && step.key === 'leave' && (
+            <Button
+              variant="secondary"
+              loading={declareNone.isPending}
+              onClick={() => declareNone.mutate()}
+            >
+              {t('row.declareNone')}
+            </Button>
+          )}
+          {waiting && step.key === 'pay' && (
+            <label className="flex flex-col text-callout">
+              <span>{t('row.reasonLabel')}</span>
+              <input
+                data-testid="reveal-reason"
+                className="h-9 rounded-control border border-border bg-surface px-3"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+          )}
           {waiting && (
             <Button
               variant="secondary"
               loading={rows.isPending}
-              onClick={() => rows.mutate({ batchId: step.batchId! })}
+              onClick={() => rows.mutate({ batchId: step.batchId!, reason })}
             >
               {t('row.openRows')}
             </Button>
@@ -333,6 +366,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
                               batchId: step.batchId!,
                               row: r.row,
                               accept: !r.accepted,
+                              reason,
                             })
                           }
                         >

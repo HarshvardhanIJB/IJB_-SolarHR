@@ -12,6 +12,7 @@ export interface DumpResult {
   /** The most plain bytes the sealer held at once. */
   peakSealerBytes: number;
   serverMajor: number;
+  ownerRole: string;
   migrationLevel: BackupManifest['migrationLevel'];
   tables: BackupManifest['tables'];
   audit: BackupManifest['audit'];
@@ -62,6 +63,7 @@ export async function takeDump(
       (await client.query('show server_version_num')).rows[0]?.['server_version_num'],
     );
     const serverMajor = Math.floor(serverNum / 10000);
+    const ownerRole = String((await client.query('select current_user as role')).rows[0]?.['role']);
     await assertToolsFit(tools, serverMajor);
 
     const names = (
@@ -103,6 +105,7 @@ export async function takeDump(
       plainBytes: sealer.plainBytes,
       peakSealerBytes: sealer.peakPending,
       serverMajor,
+      ownerRole,
       migrationLevel: {
         count: Number(migrations?.['n']),
         lastHash: migrations?.['last'] ? String(migrations['last']) : null,

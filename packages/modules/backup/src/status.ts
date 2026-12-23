@@ -19,6 +19,8 @@ export interface BackupStatus {
     sizeBytes: number | null;
     status: 'ok' | 'failed' | 'running';
     secondCopy: boolean;
+    /** A restore test passed on this very backup: only then is it "good"; before that it is uploaded, not yet tested. */
+    restoreTested: boolean;
     migrationLevel: number | null;
     error: string | null;
   } | null;
@@ -34,6 +36,8 @@ export interface BackupStatus {
   } | null;
   stale: boolean;
   staleAfterHours: number;
+  /** A second bucket is set, so a backup that did not reach it is a problem and not just a gap. */
+  secondBucketSet: boolean;
   /** The newest restore test is more than a day old (or none yet while there is a backup), by stored times. */
   restoreOverdue: boolean;
   /** When the nightly backup and the restore test are due, in the organisation's own time zone. */
@@ -97,7 +101,23 @@ export async function backupStatus(
       problems: sql<string>`count(${backupDocumentObjects.problem})::text`,
     })
     .from(backupDocumentObjects)
-    .where(eq(backupDocumentObjects.orgId, s.actor.orgId));
+    .where(
+      and(eq(backupDocumentObjects.orgId, s.actor.orgId), isNull(backupDocumentObjects.purgedAt)),
+    );
+  const [passed] = last
+    ? await s.tx
+        .select({ id: backupRuns.id })
+        .from(backupRuns)
+        .where(
+          and(
+            eq(backupRuns.orgId, s.actor.orgId),
+            eq(backupRuns.kind, 'restore_test'),
+            eq(backupRuns.status, 'ok'),
+            eq(backupRuns.testedRunId, last.id),
+          ),
+        )
+        .limit(1)
+    : [];
   const goodAge = good ? hoursBetween(now, good.startedAt) : null;
   const real = !config.demo;
   return {
@@ -111,6 +131,7 @@ export async function backupStatus(
           sizeBytes: last.sizeBytes,
           status: last.status,
           secondCopy: last.secondCopy,
+          restoreTested: passed !== undefined,
           migrationLevel: last.migrationLevel,
           error: last.error,
         }
@@ -136,6 +157,7 @@ export async function backupStatus(
       (!test || now.getTime() - test.startedAt.getTime() > STALE_AFTER_HOURS * 3_600_000),
     schedule: { backupAt: retention.backupAt, restoreTestAt: retention.restoreTestAt },
     staleAfterHours: STALE_AFTER_HOURS,
+    secondBucketSet: config.hasSecondBucket,
     retention: {
       keepDaily: retention.keepDaily,
       keepWeekly: retention.keepWeekly,

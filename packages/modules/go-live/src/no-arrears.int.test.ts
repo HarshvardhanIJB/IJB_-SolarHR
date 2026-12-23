@@ -167,5 +167,26 @@ describe.skipIf(!gate.available)('imported pay history and the first pay run (da
         key,
       ).toEqual([]);
     }
+
+    // Once a run is locked, pay dated inside a paid month is no longer history: it would be corrected
+    // next month as arrears, so the file is refused, naming the date.
+    const late = await as(hr, (s) =>
+      filledTemplate(s, 'compensation.pay_history', [
+        {
+          'Employee code': 'UMIGRAT004',
+          'Effective from': '2026-08-05',
+          'Annual pay (rupees)': 760000,
+          Reason: 'revision',
+        },
+      ]),
+    );
+    const refused = await runImport(db(), hr, payHistoryImportSpec, {
+      fileName: 'late.xlsx',
+      bytes: late,
+    });
+    expect(refused.status).toBe('rejected');
+    expect(JSON.stringify(refused.status === 'rejected' ? refused.report.errors : [])).toMatch(
+      /already been paid by a locked pay run/,
+    );
   }, 900_000);
 });

@@ -58,7 +58,10 @@
     "laterWhy": "Not available yet: imported people have no sign-in, and there is no way to give them one in bulk. A separate part will add it; nothing here needs to change.",
     "openImport": "Open the import page",
     "openRows": "Open the rows",
-    "outsideBandNote": "{count, plural, one {# pay is outside its grade’s band} other {# pays are outside their grade’s band}}. The person who approves decides on each one, or sends the file back."
+    "outsideBandNote": "{count, plural, one {# pay is outside its grade’s band} other {# pays are outside their grade’s band}}. The person who approves decides on each one, or sends the file back.",
+    "reasonLabel": "Why you are opening the pay (kept in the audit trail)",
+    "declareNone": "We have no opening balances",
+    "noApprover": "Nobody but the person who uploaded this file may open pay in clear, so nobody else can approve it. Give a second person the permission to reveal salaries first (the payroll role has it)."
   },
   "result": {
     "clean": "The dry run is clean: {count, plural, one {# row is} other {# rows are}} ready. Nothing has been saved yet.",
@@ -98,7 +101,9 @@
     "notReady": "This file is not ready to be sent: it is either not clean or already sent.",
     "notAwaiting": "This file is not waiting for approval.",
     "alreadyImported": "This exact file was already imported.",
-    "exceptionsOpen": "Some pays are outside their grade’s band and have not been accepted. Accept each one, or send the file back."
+    "exceptionsOpen": "Some pays are outside their grade’s band and have not been accepted. Accept each one, or send the file back.",
+    "stale": "Something changed since the file was checked, so it can no longer be approved as it is. Send it back and upload it again.",
+    "reasonNeeded": "Give a reason of at least five characters: opening pay in clear is recorded."
   },
   "missing": {
     "seats": "There are no seats yet. Bring in the organisation first.",

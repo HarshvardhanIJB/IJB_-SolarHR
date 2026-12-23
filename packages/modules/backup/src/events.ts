@@ -11,6 +11,15 @@ export const backupEvents = {
       body: 'The newest backup is {{hours}} hours old (or there is none). Open the backup screen to see why.',
     },
   }),
+  attention: defineNotificationEvent({
+    key: 'backup.health.attention',
+    variables: ['problem'],
+    defaultChannels: ['in_app', 'email'],
+    english: {
+      title: 'The backup needs attention',
+      body: '{{problem}}',
+    },
+  }),
   restoreFailed: defineNotificationEvent({
     key: 'backup.restore.failed',
     variables: ['reason'],

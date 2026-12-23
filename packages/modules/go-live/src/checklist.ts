@@ -38,6 +38,8 @@ export interface StepStatus {
   ready: boolean;
   /** What this step needs that does not exist yet, with the screen that makes it. Empty when nothing is missing. */
   missing: Missing[];
+  /** Pay only: nobody but the uploader may open the amounts and approve (nobody else holds the reveal permission), so the file cannot be approved. */
+  noApprover: boolean;
 }
 
 async function nameMap(s: ScopedSession, ids: (string | null)[]): Promise<Map<string, string>> {
@@ -95,6 +97,26 @@ async function missingFor(s: ScopedSession, step: StepKey): Promise<Missing[]> {
   return out;
 }
 
+/** How many people other than the uploader may open pay in clear (hold the reveal permission across the organisation). */
+async function payApprovers(s: ScopedSession, uploader: string | null): Promise<number> {
+  const today = businessDate('Asia/Kolkata');
+  return countOf(
+    s,
+    sql`select count(distinct ra.user_id)::int as n
+          from role_assignments ra
+          join roles r on r.id = ra.role_id
+          join role_permissions rp on rp.role_id = r.id
+          join users u on u.id = ra.user_id
+         where ra.org_id = ${s.actor.orgId}::uuid and ra.scope_type = 'all'
+           and ra.effective_from <= ${today}::date
+           and (ra.effective_to is null or ra.effective_to >= ${today}::date)
+           and rp.scope_limit is null
+           and rp.permission in ('sensitive.salary.reveal', 'sensitive.salary.*', 'sensitive.*', '*')
+           and u.status = 'active'
+           and (${uploader}::uuid is null or ra.user_id <> ${uploader}::uuid)`,
+  );
+}
+
 export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepStatus>> {
   const orgId = s.actor.orgId;
   const batches = await s.tx
@@ -145,6 +167,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       href: step.href,
       ready: previousDone,
       missing: step.mode === 'later' ? [] : await missingFor(s, step.key),
+      noApprover: false,
     };
     if (step.mode === 'org') {
       if (orgBatch) {
@@ -199,6 +222,13 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
           outsideBand: (best.exceptionRows ?? []).length,
         };
       }
+    }
+    if (
+      step.key === 'pay' &&
+      (status.state === 'dry_run_clean' || status.state === 'awaiting_approval')
+    ) {
+      const uploader = batches.find((b) => b.id === status.batchId)?.createdBy ?? s.actor.userId;
+      status = { ...status, noApprover: (await payApprovers(s, uploader)) === 0 };
     }
     out.set(step.key, status);
     if (step.mode !== 'later') previousDone = previousDone && status.state === 'committed';
@@ -292,7 +322,8 @@ export async function reconciliation(s: ScopedSession): Promise<Reconciliation> 
     .leaveMilliByType;
 
   let pay: Reconciliation['pay'] = null;
-  if (grantsFor(s.actor, 'compensation.pay.read').some((g) => g.scopeType === 'all')) {
+  // The pay total is pay in clear (with one person it is that person's salary): the reveal permission.
+  if (grantsFor(s.actor, 'sensitive.salary.reveal').some((g) => g.scopeType === 'all')) {
     const rows = await s.tx.execute<{ enc: string }>(sql`
       select a.annual_pay_enc as enc
         from pay_assignments a join employments e on e.id = a.employment_id

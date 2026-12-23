@@ -4,6 +4,7 @@ export * from './constants';
 export * from './permissions';
 export * from './pure';
 export {
+  declareNoOpeningBalances,
   decideException,
   discardBatch,
   getBatch,

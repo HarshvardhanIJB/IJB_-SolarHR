@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { getEnv, type Env } from '@solarhr/core';
 import { createS3ObjectStore } from '@solarhr/core/storage';
 import type { StreamingObjectStore } from '@solarhr/core/storage';
@@ -81,6 +82,8 @@ export interface BackupContext {
   now: () => Date;
   primary: StreamingObjectStore;
   second: StreamingObjectStore | null;
+  /** Which second bucket that is (a short digest of its address), so a changed bucket is copied to again. */
+  secondId: string | null;
   keys: BackupKeyring;
   tools: PgTools;
 }
@@ -88,6 +91,15 @@ export interface BackupContext {
 export function secondStoreFrom(config: BackupConfig): StreamingObjectStore | null {
   if (!config.second) return null;
   return createS3ObjectStore({ ...config.second });
+}
+
+/** A short digest naming the second bucket by its address, never the address itself. */
+export function secondIdOf(config: BackupConfig): string | null {
+  if (!config.second) return null;
+  return createHash('sha256')
+    .update(`${config.second.endpoint}|${config.second.bucket}`)
+    .digest('hex')
+    .slice(0, 12);
 }
 
 export function toolsFrom(config: BackupConfig): PgTools {

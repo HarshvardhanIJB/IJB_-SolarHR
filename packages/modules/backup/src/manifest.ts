@@ -23,6 +23,8 @@ export const manifestSchema = z.object({
   /** The id of the key in the keyring that sealed the dump, and a short fingerprint of that key. */
   keyId: z.string(),
   keyFingerprint: z.string(),
+  /** The database role the site connected as when the dump was made: a restore on a new server needs a role of that name, because the dump's default privileges name it. */
+  ownerRole: z.string().optional(),
   documents: z.object({
     objects: z.number().int(),
     totalBytes: z.number(),

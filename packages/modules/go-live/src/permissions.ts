@@ -15,6 +15,8 @@ export type GoLivePermission = keyof typeof goLivePermissions;
 export const ROLE_GRANTS: Record<string, GoLivePermission[]> = {
   admin: Object.keys(goLivePermissions) as GoLivePermission[],
   hr_admin: Object.keys(goLivePermissions) as GoLivePermission[],
+  // The second person on a pay file: sees the pay (reveal permission) and decides on it, but never uploads.
+  payroll: ['go_live.checklist.read'],
 };
 
 /** Migration works on the whole organisation: a grant limited to a team or department does not count. */

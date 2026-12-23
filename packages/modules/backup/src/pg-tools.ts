@@ -46,10 +46,36 @@ export function locateTools(binDir?: string): PgTools {
 /** Removes anything address-shaped and shortens, so an error text is safe to store and show. */
 export function scrubToolText(text: string): string {
   return text
+    .split('\n')
+    .filter((line) => !UNSAFE_LINE.test(line))
+    .join('\n')
     .replace(/postgres(ql)?:\/\/\S+/gi, '[address]')
     .replace(/password[^\n]*/gi, '[password line]')
     .trim()
     .slice(-400);
+}
+
+/** Lines of tool output that can carry a row's values (a failed COPY prints them in CONTEXT and DETAIL). */
+const UNSAFE_LINE = /^\s*(CONTEXT|DETAIL|HINT|QUERY|STATEMENT|Command was)\b/i;
+
+/**
+ * What is stored and shown when pg_restore fails: a fixed sentence and, at most, the kind and name of
+ * the object it stopped at (a table, a constraint), never the tool's own text: that can hold names,
+ * e-mails or phone numbers from the rows.
+ */
+export function restoreFailureText(stderr: string): string {
+  const role = /role "([A-Za-z0-9_-]{1,63})" does not exist/.exec(stderr);
+  if (role)
+    return `The dump did not restore: the database role "${role[1]}" does not exist on this server.`;
+  const toc =
+    /Error from TOC entry \d+; \d+ \d+ ([A-Z][A-Z ]*?) ([A-Za-z0-9_."-]{1,100})(?: |;|$)/m.exec(
+      stderr,
+    );
+  if (toc)
+    return `The dump did not restore: pg_restore stopped at ${toc[1]!.toLowerCase()} ${toc[2]}.`;
+  const copy = /COPY failed for table "([A-Za-z0-9_]{1,63})"/.exec(stderr);
+  if (copy) return `The dump did not restore: pg_restore stopped at the data of table ${copy[1]}.`;
+  return 'The dump did not restore: pg_restore stopped (its own text is not kept, because it can hold values from the rows).';
 }
 
 export interface ToolResult {
@@ -88,6 +114,7 @@ export function runTool(
     let failure: unknown;
     let chain: Promise<void> = Promise.resolve();
     child.stdout!.on('data', (chunk: Buffer) => {
+      if (failure !== undefined) return;
       if (!options.onStdout) {
         stdout = (stdout + chunk).slice(-4000);
         return;
@@ -102,6 +129,8 @@ export function runTool(
           (error: unknown) => {
             failure ??= error;
             child.kill('SIGKILL');
+            // Not left paused: the rest of its output is read and thrown away until it closes.
+            child.stdout!.resume();
           },
         );
     });

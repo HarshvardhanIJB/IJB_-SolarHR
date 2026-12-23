@@ -9,9 +9,10 @@ import {
   people,
   users,
 } from '@solarhr/db';
-import { approveRequest, loadActor, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, loadActor, sendBackRequest, withScope, type Actor } from '@solarhr/core';
+import { accrualHeldForGoLive, runAccrualJob } from '@solarhr/module-leave';
 import { dryRunImport, getImportSpec, runImport } from '@solarhr/core/excel';
-import { REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
+import { REVIEWER_EMAIL, createCompStaff } from '@solarhr/module-compensation/testing';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -28,6 +29,7 @@ import {
 import {
   checklist,
   decideException,
+  declareNoOpeningBalances,
   discardBatch,
   getBatch,
   listBatches,
@@ -91,6 +93,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     return runImport(db(), hr, getImportSpec(specKey), { fileName: `${specKey}.xlsx`, bytes });
   };
   const approve = (requestId: string) => as('admin', (s) => approveRequest(s, requestId));
+  const approveAsPayroll = (requestId: string) =>
+    as('payroll', (s) => approveRequest(s, requestId));
   const stateOf = async (key: string) => {
     const list = await as('hradmin', (s) => checklist(s));
     return list.find((x) => x.key === key)!;
@@ -230,6 +234,18 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     ).not.toMatch(/ZZZP[A-Z]\d{4}K/);
   }, 300_000);
 
+  it('holds nightly accrual until the leave step is committed, so imported people are not credited first', async () => {
+    expect(await as('hradmin', (s) => accrualHeldForGoLive(s))).toBe(true);
+    const run = await runAccrualJob(db(), { now: new Date('2026-05-10T04:00:00Z') });
+    expect(run.errors).toBe(0);
+    expect(run.credited).toBe(0);
+    const credited = await db()
+      .select({ n: sql<number>`count(*)::int` })
+      .from(leaveLedgerEntries)
+      .where(eq(leaveLedgerEntries.sourceType, 'accrual'));
+    expect(credited[0]!.n).toBe(0);
+  }, 120_000);
+
   it('4 leave: opening balances per person and type, refused where they contradict the ledger', async () => {
     // The company's leave types (the starter data has none without the demo set).
     await db()
@@ -255,6 +271,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     const { approvalRequestId } = await send(batch.batchId);
     await approve(approvalRequestId);
     expect((await stateOf('leave')).state).toBe('committed');
+    // With the leave step committed the hold is lifted.
+    expect(await as('hradmin', (s) => accrualHeldForGoLive(s))).toBe(false);
     const entries = await db()
       .select()
       .from(leaveLedgerEntries)
@@ -292,7 +310,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(batch.status, JSON.stringify(batch.errors.slice(0, 3))).toBe('dry_run_clean');
     expect(batch.warnings.some((w) => w.code === 'compensation.pay.outsideBand')).toBe(true);
     // The uploader sends it; the pay outside its band is the approver's to decide, row by row.
-    const { approvalRequestId } = await send(batch.batchId);
+    let { approvalRequestId } = await send(batch.batchId);
     const view = await as('hradmin', (s) => getBatch(s, batch.batchId));
     expect(view).toMatchObject({
       status: 'awaiting_approval',
@@ -301,31 +319,81 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     });
     const outside = view.exceptions[0]!.row;
     // The uploader cannot decide on it, and an approver who may not see pay can neither open the rows nor decide.
+    const reason = 'Checking the pay against the earlier records';
     expect(
-      await errorOf(as('hradmin', (s) => decideException(s, batch.batchId, outside, true))),
-    ).toBeDefined();
-    const admin = await t.actor('admin');
+      (
+        await errorOf(
+          as('hradmin', (s) => decideException(s, batch.batchId, outside, true, reason)),
+        )
+      )?.code,
+    ).toBe('errors.core.accessDenied');
+    const payroll = await t.actor('payroll');
     const blind = {
-      ...admin,
-      grants: admin.grants.filter((g) => !g.permission.startsWith('compensation.')),
+      ...payroll,
+      grants: payroll.grants.filter((g) => g.permission !== 'sensitive.salary.reveal'),
     };
-    expect(await errorOf(asActor(blind, (s) => reviewRows(s, batch.batchId)))).toBeDefined();
     expect(
-      await errorOf(asActor(blind, (s) => decideException(s, batch.batchId, outside, true))),
+      await errorOf(asActor(blind, (s) => reviewRows(s, batch.batchId, reason))),
     ).toBeDefined();
+    expect(
+      await errorOf(
+        asActor(blind, (s) => decideException(s, batch.batchId, outside, true, reason)),
+      ),
+    ).toBeDefined();
+    // The administrator holds no pay reveal by default: an approval by them is refused (the route is payroll's).
+    expect(await errorOf(approve(approvalRequestId))).toBeDefined();
     // With the exception still open, the approval is refused and the batch stays waiting.
-    expect((await errorOf(approve(approvalRequestId)))?.code).toBe('errors.goLive.exceptionsOpen');
+    expect((await errorOf(approveAsPayroll(approvalRequestId)))?.code).toBe(
+      'errors.goLive.exceptionsOpen',
+    );
     expect((await stateOf('pay')).state).toBe('awaiting_approval');
-    // The approver opens the rows, sees who is paid what from when, accepts the one exception.
-    const review = await as('admin', (s) => reviewRows(s, batch.batchId));
+    // A decision of another person does not count: someone else holding the pay permission accepts the
+    // exception, and the one who approves still finds it open.
+    const other = await createCompStaff(t, {
+      name: 'Esha Second Demo-Migrate',
+      roleKey: 'payroll',
+    });
+    await asActor(await other.actor(), (s) =>
+      decideException(s, batch.batchId, outside, true, reason),
+    );
+    expect((await errorOf(approveAsPayroll(approvalRequestId)))?.code).toBe(
+      'errors.goLive.exceptionsOpen',
+    );
+    // Sent back, the file is clean again with no decision left from the round before, and goes again.
+    await as('payroll', (s) =>
+      sendBackRequest(s, approvalRequestId, { comment: 'Please send it again' }),
+    );
+    const sentBack = await as('hradmin', (s) => getBatch(s, batch.batchId));
+    expect(sentBack.status).toBe('dry_run_clean');
+    expect(sentBack.exceptions).toEqual([{ row: outside, accepted: false }]);
+    approvalRequestId = (await send(batch.batchId)).approvalRequestId;
+    expect((await as('hradmin', (s) => getBatch(s, batch.batchId))).exceptions).toEqual([
+      { row: outside, accepted: false },
+    ]);
+    // Opening the pay needs a reason, and leaves an audit entry that says amounts were shown (and no amount).
+    expect((await errorOf(as('payroll', (s) => reviewRows(s, batch.batchId, ''))))?.code).toBe(
+      'errors.goLive.reasonNeeded',
+    );
+    expect(
+      (await errorOf(as('payroll', (s) => decideException(s, batch.batchId, outside, true, ' '))))
+        ?.code,
+    ).toBe('errors.goLive.reasonNeeded');
+    const review = await as('payroll', (s) => reviewRows(s, batch.batchId, reason));
+    const revealed = await db()
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'go_live.rows.reveal'));
+    expect(revealed).toHaveLength(1);
+    expect(revealed[0]!.metadata).toMatchObject({ amountsShown: true, reason });
+    expect(JSON.stringify(revealed[0]!.metadata)).not.toContain(String(filled[0]!.annualRupees!));
     expect(review).toHaveLength(rows.length);
     expect(review.every((r) => r.person.length > 0)).toBe(true);
     expect(review.filter((r) => r.outsideBand).map((r) => r.row)).toEqual([outside]);
-    await as('admin', (s) => decideException(s, batch.batchId, outside, true));
+    await as('payroll', (s) => decideException(s, batch.batchId, outside, true, reason));
     expect((await as('hradmin', (s) => getBatch(s, batch.batchId))).exceptions).toEqual([
       { row: outside, accepted: true },
     ]);
-    await approve(approvalRequestId);
+    await approveAsPayroll(approvalRequestId);
     expect((await stateOf('pay')).state).toBe('committed');
     const rowsIn = await db()
       .select()
@@ -456,6 +524,47 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(text).not.toContain(String(BigInt(filled[0]!.annualRupees!) * 100n));
   });
 
+  it("does not sweep a file that was sent back from approval: its sealed rows are still the uploader's", async () => {
+    const rowsFor = [
+      {
+        'Work email': filled[1]!.email!,
+        'Leave type code': 'XL',
+        'Balance as of': OPENING_DATE,
+        Days: 2,
+      },
+    ];
+    // XL has an opening already for filled[0] only; a different person has none.
+    const batch = await upload('hradmin', 'leave.opening', rowsFor, 'sent-back.xlsx');
+    expect(batch.status, JSON.stringify(batch.errors)).toBe('dry_run_clean');
+    const { approvalRequestId } = await send(batch.batchId);
+    await as('admin', (s) => sendBackRequest(s, approvalRequestId, { comment: 'Send it again' }));
+    expect((await as('hradmin', (s) => getBatch(s, batch.batchId))).status).toBe('dry_run_clean');
+    await sweepAbandonedBatches(db(), { now: new Date(Date.now() + 40 * 86_400_000) });
+    const [row] = await db()
+      .select()
+      .from(goLiveBatches)
+      .where(eq(goLiveBatches.id, batch.batchId));
+    expect(row!.payloadEnc).not.toBeNull();
+    expect(row!.status).toBe('dry_run_clean');
+    await as('hradmin', (s) => discardBatch(s, batch.batchId));
+  }, 120_000);
+
+  it('"no opening balances" is its own file, held and approved like any other', async () => {
+    const declared = await as('hradmin', (s) => declareNoOpeningBalances(s));
+    expect(declared).toMatchObject({
+      status: 'dry_run_clean',
+      rowCount: 0,
+      alreadyUploaded: false,
+    });
+    const again = await as('hradmin', (s) => declareNoOpeningBalances(s));
+    expect(again).toMatchObject({ batchId: declared.batchId, alreadyUploaded: true });
+    const { approvalRequestId } = await send(declared.batchId);
+    // Not by the one who declared it.
+    expect(await errorOf(as('hradmin', (s) => approveRequest(s, approvalRequestId)))).toBeDefined();
+    await approve(approvalRequestId);
+    expect((await as('hradmin', (s) => getBatch(s, declared.batchId))).status).toBe('committed');
+  }, 120_000);
+
   it('is for people with the migration permission: every service refuses the others', async () => {
     const employee = await t.actor('employee');
     const manager = await t.actor('manager');
@@ -477,8 +586,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
           ),
         () => asActor(actor, (s) => submitBatch(s, id)),
         () => asActor(actor, (s) => discardBatch(s, id)),
-        () => asActor(actor, (s) => reviewRows(s, id)),
-        () => asActor(actor, (s) => decideException(s, id, 2, true)),
+        () => asActor(actor, (s) => reviewRows(s, id, 'checking the file')),
+        () => asActor(actor, (s) => decideException(s, id, 2, true, 'checking the file')),
       ];
       for (const call of calls) expect(await errorOf(call())).toBeDefined();
     }

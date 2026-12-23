@@ -614,6 +614,10 @@
         "name": "Position change",
         "needs": "{count, plural, one {# position change} other {# position changes}} to decide"
       },
+      "go_live_pay_batch": {
+        "name": "Go-live pay import",
+        "needs": "{count, plural, one {# go-live pay import} other {# go-live pay imports}} to decide"
+      },
       "go_live_batch": {
         "name": "Go-live import",
         "needs": "{count, plural, one {# go-live import} other {# go-live imports}} to decide"

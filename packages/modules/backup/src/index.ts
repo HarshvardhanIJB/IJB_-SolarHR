@@ -9,6 +9,7 @@ export {
   backupConfigFrom,
   configGaps,
   releaseBackupWarning,
+  secondIdOf,
   secondStoreFrom,
   toolsFrom,
   keyFrom,
@@ -35,8 +36,10 @@ export {
   type RestoreOutcome,
   type RestoreTestContext,
 } from './restore-test';
+export { restoreSealedFile } from './restore-file';
 export { runBackupWatch, type WatchOutcome } from './watch';
 export { runBackupTick, type TickOutcome } from './tick';
+export { recoverInterrupted, type RecoverOutcome } from './recover';
 export {
   OVERDUE_AFTER_MS,
   RETRY_AFTER_MS,

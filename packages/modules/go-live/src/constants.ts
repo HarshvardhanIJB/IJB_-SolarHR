@@ -1,5 +1,7 @@
 /** The approval entity of an uploaded go-live file. */
 export const BATCH_ENTITY = 'go_live.batch';
+/** Pay goes to its own route: a second person who may see pay (`sensitive.salary.reveal`), not the administrator. */
+export const PAY_ENTITY = 'go_live.pay_batch';
 export const BATCH_AUDIT = 'go_live.batch';
 /** Seals the parsed rows of a batch while it waits for approval. */
 export const PAYLOAD_PURPOSE = 'go_live_batches.payload';

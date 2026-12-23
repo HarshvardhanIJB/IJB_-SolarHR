@@ -1,4 +1,4 @@
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { openStream, parseBackupKeyring } from './seal';
 
@@ -16,9 +16,17 @@ if (!input || !output) {
   );
   process.exit(2);
 }
+if (existsSync(output)) {
+  console.error(`${output} already exists: choose a new file name.`);
+  process.exit(1);
+}
+let created = false;
 try {
   const keyring = parseBackupKeyring(process.env['BACKUP_ENCRYPTION_KEY']);
-  const out = createWriteStream(output, { mode: 0o600 });
+  // Created only if it does not exist (`wx`), and removed again if anything fails: no half-opened plain dump is left.
+  const out = createWriteStream(output, { mode: 0o600, flags: 'wx' });
+  await once(out, 'open');
+  created = true;
   let written = 0;
   for await (const chunk of openStream(createReadStream(input) as AsyncIterable<Buffer>, keyring)) {
     written += chunk.length;
@@ -28,6 +36,7 @@ try {
   await once(out, 'finish');
   console.info(`Wrote ${written} bytes to ${output}.`);
 } catch (error) {
+  if (created) rmSync(output, { force: true });
   console.error(error instanceof Error ? error.message : 'Could not open the backup.');
   process.exit(1);
 }

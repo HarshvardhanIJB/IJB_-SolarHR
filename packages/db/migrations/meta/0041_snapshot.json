@@ -1,6 +1,6 @@
 {
-  "id": "88505217-5dcc-4427-a1cc-b00b2af33937",
-  "prevId": "f6b22657-e652-46eb-8768-59a6af029ebc",
+  "id": "ed7af562-c3d8-4388-b9a8-a6ba1724e003",
+  "prevId": "88505217-5dcc-4427-a1cc-b00b2af33937",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -55725,6 +55725,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "copied_to": {
+          "name": "copied_to",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "problem": {
           "name": "problem",
           "type": "text",
@@ -55909,6 +55921,12 @@
         },
         "error": {
           "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scratch_database": {
+          "name": "scratch_database",
           "type": "text",
           "primaryKey": false,
           "notNull": false

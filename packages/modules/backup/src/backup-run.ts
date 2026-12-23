@@ -10,6 +10,7 @@ import { BackupError } from './errors';
 import { sweepDocumentObjects } from './documents';
 import type { BackupManifest } from './manifest';
 import { selectKeep } from './retention';
+import { scrubToolText } from './pg-tools';
 import { keyFingerprint } from './seal';
 import { readRetention } from './settings';
 
@@ -51,7 +52,7 @@ export interface BackupOutcome {
 
 function messageOf(error: unknown): string {
   if (error instanceof BackupError) return error.message;
-  return 'The backup stopped on an unexpected error (see the worker log).';
+  return 'The backup stopped on an unexpected error (it is in the worker log).';
 }
 
 /**
@@ -69,7 +70,11 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
       .values({ id: runId, orgId: ctx.orgId, kind: 'backup', status: 'running', startedAt }),
   );
   try {
-    const sweep = await sweepDocumentObjects(ctx, runId);
+    // The sweep never prevents the dump: if it fails as a whole, the dump is taken and the failure is shown.
+    const sweep = await sweepDocumentObjects(ctx, runId).catch((error: unknown) => {
+      console.error(`[worker] backup: document sweep failed: ${scrubToolText(String(error))}`);
+      return { objects: 0, totalBytes: 0, copiedToSecond: 0, newlyCopied: 0, missing: 1 };
+    });
     const folder = `${BACKUP_PREFIX}${stamp(startedAt)}-${runId.slice(0, 8)}/`;
     const objectKey = `${folder}dump.shrbak`;
     const manifestKey = `${folder}manifest.json`;
@@ -112,6 +117,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
       dump: { objectKey, sizeBytes, checksum, plainBytes: dump.plainBytes },
       keyId: ctx.keys.current.id,
       keyFingerprint: keyFingerprint(ctx.keys.current.key),
+      ownerRole: dump.ownerRole,
       documents: {
         objects: sweep.objects,
         totalBytes: sweep.totalBytes,
@@ -168,6 +174,9 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
     const pruned = await pruneBackups(ctx).catch(() => 0);
     return { runId, status: 'ok', error: warning, secondCopy, pruned };
   } catch (error) {
+    if (!(error instanceof BackupError)) {
+      console.error(`[worker] backup: unexpected error: ${scrubToolText(String(error))}`);
+    }
     const text = messageOf(error);
     await withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
       await s.tx

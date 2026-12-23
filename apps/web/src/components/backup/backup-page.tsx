@@ -128,6 +128,14 @@ function Content({ status }: { status: Status }) {
                   <li>{t('backup.migration', { level: last.migrationLevel })}</li>
                 )}
                 <li>{last.secondCopy ? t('backup.secondCopy') : t('backup.noSecondCopy')}</li>
+                {last.status === 'ok' && (
+                  <li data-testid="restore-tested">
+                    {last.restoreTested ? t('backup.restoreTested') : t('backup.notYetTested')}
+                  </li>
+                )}
+                {last.status === 'ok' && status.secondBucketSet && !last.secondCopy && (
+                  <li className="text-negative">{t('backup.secondCopyFailed')}</li>
+                )}
                 {last.error && <li className="text-negative">{last.error}</li>}
                 {status.lastGood && (
                   <li>{t('backup.lastGood', { when: age(status.lastGood.ageHours) })}</li>

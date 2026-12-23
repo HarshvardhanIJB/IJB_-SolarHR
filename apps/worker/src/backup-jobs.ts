@@ -8,6 +8,7 @@ import {
   backupConfigFrom,
   keyFrom,
   runBackupTick,
+  secondIdOf,
   secondStoreFrom,
   toolsFrom,
   type BackupContext,
@@ -44,6 +45,7 @@ async function contextFor(db: Database, now: () => Date): Promise<BackupContext 
     now,
     primary: getStreamingObjectStore(),
     second: secondStoreFrom(config),
+    secondId: secondIdOf(config),
     keys: keyFrom(config),
     tools: toolsFrom(config),
   };
@@ -57,13 +59,20 @@ export async function registerBackupJobs(
     schedules: { backupTick?: string } | null;
   },
 ): Promise<void> {
-  await boss.createQueue(BACKUP_TICK_QUEUE, { policy: 'stately', retryLimit: 0 });
+  // pg-boss fails a job that stays active longer than the queue's `expireInSeconds` (15 minutes unless
+  // set; https://timgit.github.io/pg-boss/api/queues). A dump of a large database takes longer, so the
+  // queue allows six hours; the advisory lock in the tick stops two looks overlapping anyway.
+  await boss.createQueue(BACKUP_TICK_QUEUE, {
+    policy: 'stately',
+    retryLimit: 0,
+    expireInSeconds: 6 * 3600,
+  });
   await boss.work(BACKUP_TICK_QUEUE, async () => {
     const ctx = await contextFor(deps.db, deps.now);
     if (!ctx) return { skipped: true };
     const outcome = await runBackupTick({ ...ctx, cipher: getFieldCipher() });
     console.info(
-      `[worker] backup tick backup=${outcome.backup?.status ?? 'not due'} restoreTest=${outcome.restoreTest?.status ?? 'not due'} watch=${outcome.watch.problem ?? 'none'} notified=${outcome.watch.notified}`,
+      `[worker] backup tick skipped=${outcome.skipped} backup=${outcome.backup?.status ?? 'not due'} restoreTest=${outcome.restoreTest?.status ?? 'not due'} watch=${outcome.watch.problem ?? 'none'} notified=${outcome.watch.notified}`,
     );
     return {
       backup: outcome.backup?.status ?? null,

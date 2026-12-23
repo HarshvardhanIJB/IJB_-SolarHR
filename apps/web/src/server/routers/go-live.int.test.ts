@@ -27,8 +27,10 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.goLive.upload({ specKey: 'leave.opening', fileName: 'x.xlsx', contentBase64: 'AAAA' }),
   'goLive.submit': (c) => c.goLive.submit({ batchId: ID }),
   'goLive.discard': (c) => c.goLive.discard({ batchId: ID }),
-  'goLive.rows': (c) => c.goLive.rows({ batchId: ID }),
-  'goLive.decideException': (c) => c.goLive.decideException({ batchId: ID, row: 2, accept: true }),
+  'goLive.rows': (c) => c.goLive.rows({ batchId: ID, reason: 'Checking the file' }),
+  'goLive.decideException': (c) =>
+    c.goLive.decideException({ batchId: ID, row: 2, accept: true, reason: 'Checking the file' }),
+  'goLive.declareNone': (c) => c.goLive.declareNone(),
 };
 
 /** Who may call what; everyone else is FORBIDDEN. An id that is not a record is "not found", never "forbidden". */
@@ -38,7 +40,15 @@ const MAY: Record<string, string[]> = {
   manager: [],
   director: [],
   hrexec: [],
-  payroll: [],
+  // The second person on a pay file: sees the checklist and decides on what they open, never uploads.
+  payroll: [
+    'goLive.checklist',
+    'goLive.reconciliation',
+    'goLive.batches',
+    'goLive.batch',
+    'goLive.rows',
+    'goLive.decideException',
+  ],
   hradmin: Object.keys(calls),
   admin: Object.keys(calls),
 };
