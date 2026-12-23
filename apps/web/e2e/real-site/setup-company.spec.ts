@@ -115,6 +115,17 @@ async function sees(page: Page, what: string, check: () => Promise<void>) {
   }
 }
 
+/** Clicks the first Approve on the page and says what the server answered if it refused. */
+async function approve(page: Page, what: string) {
+  const answer = page.waitForResponse((r) => r.url().includes('approvals.request.approve'), {
+    timeout: 60_000,
+  });
+  await page.getByRole('button', { name: 'Approve' }).first().click();
+  const response = await answer;
+  const body = (await response.text()).slice(0, 1200);
+  expect(response.ok(), `${what}: the server answered ${response.status()} ${body}`).toBe(true);
+}
+
 /** Opens a screen as a person and waits until it is ready. */
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path);
@@ -169,7 +180,7 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
 
     await open(checker, '/staff/settings/company', 'Legal entities');
     await expect(checker.getByText(entityName).first()).toBeVisible();
-    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await approve(checker, 'approve');
     await sees(checker, 'the entity was approved', async () => {
       await expect(checker.getByText('Waiting for a decision')).toHaveCount(0, { timeout: 60_000 });
     });
@@ -207,7 +218,7 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await maker.getByRole('button', { name: 'Send for approval' }).click();
     await expect(maker.getByText('Sent for approval').first()).toBeVisible();
     await open(checker, '/staff/settings/locations', 'Locations');
-    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await approve(checker, 'approve');
     await expect(checker.getByText(`Nagpur office ${n}`).first()).toBeVisible();
 
     // 3. A document type: no approval, a screen for what the company keeps.
@@ -234,7 +245,7 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await maker.getByRole('button', { name: 'Send for approval' }).click();
     await expect(maker.getByText(`Waiting for approval: a limit of ${limit}.`)).toBeVisible();
     await open(checker, '/staff/settings/approval-limits', 'Limits in approval routes');
-    await checker.getByRole('button', { name: 'Approve' }).first().click();
+    await approve(checker, 'approve');
     await expect(
       checker.getByText(`Leave of more than ${limit} days also goes to HR approval.`, {
         exact: true,
