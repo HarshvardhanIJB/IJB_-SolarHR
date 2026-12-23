@@ -1,24 +1,24 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from '@solarhr/db/orm';
 import {
   candidateStatusMap,
   candidateTags,
   messageTemplates,
   recruitmentSettings,
   rejectionReasons,
-  rolePermissions,
-  roles,
   type Database,
   type Executor,
 } from '@solarhr/db';
+import { createReferenceContext, grantOnce, type ReferenceContext } from '@solarhr/core';
 import { ensureDefaultTemplate } from './internal';
 import { defaultCandidateStatus, stageKinds } from './state';
 
 /*
- * Reference data of the pipeline package (WP-14): permissions on the starter roles, the default
- * stage set, rejection reasons, candidate tags, message templates, the friendly status labels and
- * the organisation switches. Everything here is data an HR administrator edits afterwards. The
- * retention period is a demo value, not policy. Idempotent.
+ * Reference data of the pipeline package (WP-14), applied once per organisation as part of
+ * recruitment's (../reference.ts): permissions on the starter roles, the default stage set,
+ * rejection reasons, message templates, the friendly status labels and the organisation switches.
+ * Everything here is data an HR administrator edits afterwards. The pool retention period is a
+ * demo value: a real site starts with none (keep until HR sets one). Demo data: the candidate tags
+ * (the company's own labels). Idempotent.
  */
 
 const demoId = (name: string) => {
@@ -125,72 +125,77 @@ export interface PipelineSeedSummary {
   templates: number;
 }
 
-export async function seedPipelineReference(
-  tx: Executor,
-  orgId: string,
-): Promise<PipelineSeedSummary> {
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(rolePermissionAdditions)) {
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const permission of list) {
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-        })
-        .onConflictDoNothing();
-      permissions += 1;
-    }
-  }
-  await ensureDefaultTemplate(tx, orgId);
+/** Pipeline's reference items (keys `recruitment:<kind>:…`, ids in the `pipeline:` namespace). */
+export async function applyPipelineReference(ctx: ReferenceContext): Promise<number> {
+  const { orgId } = ctx;
+  const permissions = await grantOnce(ctx, 'recruitment', rolePermissionAdditions, 'pipeline:');
+  await ctx.once('recruitment:pipeline-template:default', async () => {
+    await ensureDefaultTemplate(ctx.db, orgId);
+  });
   for (const [index, name] of REJECTION_REASONS.entries()) {
-    await tx
-      .insert(rejectionReasons)
-      .values({
-        id: demoId(`reason:${index}`),
-        orgId,
-        key: name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '_')
-          .replace(/^_|_$/g, ''),
-        name,
-        position: index,
-      })
-      .onConflictDoNothing();
+    const key = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+    await ctx.once(`recruitment:rejection-reason:${key}`, async () => {
+      const inserted = await ctx.db
+        .insert(rejectionReasons)
+        .values({ id: ctx.id(`pipeline:reason:${index}`), orgId, key, name, position: index })
+        .onConflictDoNothing()
+        .returning({ id: rejectionReasons.id });
+      return inserted.length > 0;
+    });
   }
+  for (const t of MESSAGE_TEMPLATES) {
+    await ctx.once(`recruitment:message-template:${t.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(messageTemplates)
+        .values({ id: ctx.id(`pipeline:template:${t.key}`), orgId, ...t })
+        .onConflictDoNothing()
+        .returning({ id: messageTemplates.id });
+      return inserted.length > 0;
+    });
+  }
+  for (const kind of stageKinds) {
+    await ctx.once(`recruitment:status-label:${kind}`, async () => {
+      const inserted = await ctx.db
+        .insert(candidateStatusMap)
+        .values({ orgId, kind, labelKey: defaultCandidateStatus[kind] })
+        .onConflictDoNothing()
+        .returning({ kind: candidateStatusMap.kind });
+      return inserted.length > 0;
+    });
+  }
+  // Extraction stays off until an HR administrator turns it on. 24 months of pool retention is a
+  // demo value; a real site keeps candidates until HR sets a period.
+  await ctx.once('recruitment:setting:recruitment_settings', async () => {
+    const inserted = await ctx.db
+      .insert(recruitmentSettings)
+      .values({ orgId, extractionEnabled: false, poolRetentionMonths: ctx.demo ? 24 : null })
+      .onConflictDoNothing()
+      .returning({ orgId: recruitmentSettings.orgId });
+    return inserted.length > 0;
+  });
+  return permissions;
+}
+
+/** Demo data of the pipeline package: invented candidate tags. */
+export async function seedPipelineDemo(tx: Executor, orgId: string): Promise<void> {
   for (const [name, tint] of CANDIDATE_TAGS) {
     await tx
       .insert(candidateTags)
       .values({ id: demoId(`tag:${name}`), orgId, name, tint })
       .onConflictDoNothing();
   }
-  for (const t of MESSAGE_TEMPLATES) {
-    await tx
-      .insert(messageTemplates)
-      .values({ id: demoId(`template:${t.key}`), orgId, ...t })
-      .onConflictDoNothing();
-  }
-  for (const kind of stageKinds) {
-    await tx
-      .insert(candidateStatusMap)
-      .values({ orgId, kind, labelKey: defaultCandidateStatus[kind] })
-      .onConflictDoNothing();
-  }
-  // Extraction stays off until an HR administrator turns it on. 24 months is a demo value.
-  await tx
-    .insert(recruitmentSettings)
-    .values({ orgId, extractionEnabled: false, poolRetentionMonths: 24 })
-    .onConflictDoNothing();
-  return { permissions, templates: MESSAGE_TEMPLATES.length };
 }
 
 export async function seedPipeline(db: Database, orgId: string): Promise<PipelineSeedSummary> {
-  return db.transaction((tx) => seedPipelineReference(tx, orgId));
+  return db.transaction(async (tx) => {
+    const { ctx } = await createReferenceContext(tx as unknown as Database, orgId, 'recruitment', {
+      mode: 'demo',
+    });
+    const permissions = await applyPipelineReference(ctx);
+    await seedPipelineDemo(tx, orgId);
+    return { permissions, templates: MESSAGE_TEMPLATES.length };
+  });
 }
