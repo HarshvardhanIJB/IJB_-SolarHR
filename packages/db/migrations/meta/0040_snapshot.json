@@ -1,5 +1,5 @@
 {
-  "id": "8d02052c-e85c-47a2-8a8b-4a4513fca843",
+  "id": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -898,6 +898,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "require_verified_rules": {
+          "name": "require_verified_rules",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -9122,6 +9129,18 @@
         "verification_note": {
           "name": "verification_note",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_by": {
+          "name": "first_verified_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_at": {
+          "name": "first_verified_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -39218,6 +39237,84 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.reference_ledger": {
+      "name": "reference_ledger",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module": {
+          "name": "module",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "reference_outcome",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "reference_ledger_org_id_orgs_id_fk": {
+          "name": "reference_ledger_org_id_orgs_id_fk",
+          "tableFrom": "reference_ledger",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "reference_ledger_org_id_key_pk": {
+          "name": "reference_ledger_org_id_key_pk",
+          "columns": [
+            "org_id",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"reference_ledger\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"reference_ledger\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.statutory_challans": {
       "name": "statutory_challans",
       "schema": "",
@@ -55573,572 +55670,6 @@
         }
       },
       "isRLSEnabled": false
-    },
-    "public.access_changes": {
-      "name": "access_changes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_user_id": {
-          "name": "target_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "access_change_kind",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "access_change_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role_id": {
-          "name": "role_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scope_type": {
-          "name": "scope_type",
-          "type": "scope_type",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scope_ref": {
-          "name": "scope_ref",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "role_assignment_id": {
-          "name": "role_assignment_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "new_value": {
-          "name": "new_value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "needs_second_user": {
-          "name": "needs_second_user",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "proposed_by": {
-          "name": "proposed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "applied_at": {
-          "name": "applied_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approval_request_id": {
-          "name": "approval_request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "access_changes_target_idx": {
-          "name": "access_changes_target_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "target_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "access_changes_first_appointment_uq": {
-          "name": "access_changes_first_appointment_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"access_changes\".\"kind\" = 'first_appointment'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "access_changes_org_id_orgs_id_fk": {
-          "name": "access_changes_org_id_orgs_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "access_changes_target_user_id_users_id_fk": {
-          "name": "access_changes_target_user_id_users_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "target_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "access_changes_role_id_roles_id_fk": {
-          "name": "access_changes_role_id_roles_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "roles",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "access_changes_proposed_by_users_id_fk": {
-          "name": "access_changes_proposed_by_users_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "proposed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "access_changes_decided_by_users_id_fk": {
-          "name": "access_changes_decided_by_users_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "access_changes_approval_request_id_approval_requests_id_fk": {
-          "name": "access_changes_approval_request_id_approval_requests_id_fk",
-          "tableFrom": "access_changes",
-          "tableTo": "approval_requests",
-          "columnsFrom": [
-            "approval_request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"access_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"access_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "access_changes_role_ck": {
-          "name": "access_changes_role_ck",
-          "value": "(\"access_changes\".\"kind\" not in ('role_grant', 'first_appointment') or (\"access_changes\".\"role_id\" is not null and \"access_changes\".\"scope_type\" is not null)) and (\"access_changes\".\"kind\" <> 'role_remove' or \"access_changes\".\"role_assignment_id\" is not null)"
-        },
-        "access_changes_two_people_ck": {
-          "name": "access_changes_two_people_ck",
-          "value": "\"access_changes\".\"decided_by\" is null or \"access_changes\".\"proposed_by\" is null or \"access_changes\".\"decided_by\" <> \"access_changes\".\"proposed_by\""
-        },
-        "access_changes_not_own_ck": {
-          "name": "access_changes_not_own_ck",
-          "value": "(\"access_changes\".\"proposed_by\" is null or \"access_changes\".\"proposed_by\" <> \"access_changes\".\"target_user_id\") and (\"access_changes\".\"decided_by\" is null or \"access_changes\".\"decided_by\" <> \"access_changes\".\"target_user_id\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.account_guards": {
-      "name": "account_guards",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_ref": {
-          "name": "source_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "account_guards_org_id_orgs_id_fk": {
-          "name": "account_guards_org_id_orgs_id_fk",
-          "tableFrom": "account_guards",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "account_guards_user_id_users_id_fk": {
-          "name": "account_guards_user_id_users_id_fk",
-          "tableFrom": "account_guards",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "account_guards_uq": {
-          "name": "account_guards_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "user_id",
-            "source",
-            "source_ref"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"account_guards\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"account_guards\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.login_invitations": {
-      "name": "login_invitations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "access_change_id": {
-          "name": "access_change_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cancelled_at": {
-          "name": "cancelled_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "login_invitations_user_idx": {
-          "name": "login_invitations_user_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "login_invitations_change_uq": {
-          "name": "login_invitations_change_uq",
-          "columns": [
-            {
-              "expression": "access_change_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"login_invitations\".\"access_change_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "login_invitations_org_id_orgs_id_fk": {
-          "name": "login_invitations_org_id_orgs_id_fk",
-          "tableFrom": "login_invitations",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "login_invitations_user_id_users_id_fk": {
-          "name": "login_invitations_user_id_users_id_fk",
-          "tableFrom": "login_invitations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "login_invitations_created_by_users_id_fk": {
-          "name": "login_invitations_created_by_users_id_fk",
-          "tableFrom": "login_invitations",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "login_invitations_access_change_id_access_changes_id_fk": {
-          "name": "login_invitations_access_change_id_access_changes_id_fk",
-          "tableFrom": "login_invitations",
-          "tableTo": "access_changes",
-          "columnsFrom": [
-            "access_change_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "login_invitations_token_uq": {
-          "name": "login_invitations_token_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"login_invitations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"login_invitations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -56623,6 +56154,14 @@
         "withdrawn"
       ]
     },
+    "public.reference_outcome": {
+      "name": "reference_outcome",
+      "schema": "public",
+      "values": [
+        "applied",
+        "adopted"
+      ]
+    },
     "public.asset_family": {
       "name": "asset_family",
       "schema": "public",
@@ -56661,35 +56200,6 @@
         "disbursed",
         "repaying",
         "closed",
-        "rejected",
-        "withdrawn"
-      ]
-    },
-    "public.access_change_kind": {
-      "name": "access_change_kind",
-      "schema": "public",
-      "values": [
-        "login_created",
-        "invitation_created",
-        "role_grant",
-        "role_remove",
-        "first_appointment",
-        "disable",
-        "enable",
-        "end_sessions",
-        "reset_two_factor",
-        "change_phone",
-        "change_email",
-        "recover"
-      ]
-    },
-    "public.access_change_status": {
-      "name": "access_change_status",
-      "schema": "public",
-      "values": [
-        "pending",
-        "approved",
-        "applied",
         "rejected",
         "withdrawn"
       ]

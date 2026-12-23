@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
 import {
   employments,
+  orgs,
   payrollAdjustments,
   payrollHolds,
   payrollRunPeople,
@@ -446,9 +447,15 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       count: 0,
       link: { kind: 'person', section: 'pay' },
     });
+    // A real site (set up through the setup screen) does not let a run leave draft on rules nobody
+    // has verified; tests and the demo leave the setting off, where this stays a warning.
+    const [org] = await s.tx
+      .select({ strict: orgs.requireVerifiedRules })
+      .from(orgs)
+      .where(eq(orgs.id, s.actor.orgId));
     out({
       key: 'unverified_rules',
-      severity: 'warning',
+      severity: org?.strict && draft ? 'blocking' : 'warning',
       items: [],
       count: counted.filter((r) => r.issueCodes.includes('RULE_UNVERIFIED')).length,
       rules: await unverifiedRuleNames(s, run.totalsEnc),

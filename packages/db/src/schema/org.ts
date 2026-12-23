@@ -25,6 +25,11 @@ export const orgs = pgTable(
     timezone: text('timezone').notNull(),
     /** Staff must enrol TOTP before any authenticated procedure works. */
     requireStaffMfa: boolean('require_staff_mfa').notNull().default(true),
+    /**
+     * A pay run cannot leave draft while it uses a rule version nobody has verified. Turned on by the
+     * setup screen of a real site; tests and the demo leave it off.
+     */
+    requireVerifiedRules: boolean('require_verified_rules').notNull().default(false),
     ...timestamps(),
   },
   (t) => [orgIsolation(t.id)],

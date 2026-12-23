@@ -202,6 +202,10 @@ export function createAuth(options: CreateAuthOptions) {
           return;
         }
         if (!OTP_SEND_PATHS.has(ctx.path)) return;
+        // No SMS provider on this site: say so, for every number alike, before any code is made.
+        if (otpSender.unavailable) {
+          throw new APIError('BAD_REQUEST', { message: 'errors.auth.smsNotSetUp' });
+        }
         const phone = (ctx.body as { phoneNumber?: unknown } | undefined)?.phoneNumber;
         if (typeof phone !== 'string' || !PHONE_E164.test(phone)) return;
         const phoneKey = options.cipher.blindIndex(phone, { orgId, kind: 'phone' });

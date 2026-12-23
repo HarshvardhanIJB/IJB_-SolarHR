@@ -36,6 +36,8 @@ const EXPECTED: Record<string, string> = {
   WORKER_URL:
     'the worker’s private address, http://… (on Railway http://${{worker.RAILWAY_PRIVATE_DOMAIN}}:8080)',
   SITE_PASSWORD: 'at least 8 characters',
+  SETUP_CODE:
+    'a one-time code of at least 32 characters (openssl rand -base64 32), only until the setup screen has been used',
   QUIET_IDLE_MINUTES: 'a whole number of minutes, 1 to 240',
   WORKER_PORT: 'a port number, 1 to 65535',
   DEMO_MODE: 'true or false',
@@ -152,13 +154,42 @@ export function formatConfigProblems(problems: ConfigProblem[], who: string): st
   ].join('\n');
 }
 
+export type ExternalChannelName = 'email' | 'sms' | 'whatsapp';
+
+/**
+ * The message channels this deployment cannot send on, by name. No provider is integrated yet, so
+ * in production (outside demo mode, whose messages stay in an in-memory outbox) that is all of them.
+ * When a provider package lands, its variables decide here.
+ */
+export function missingChannels(
+  source: Record<string, string | undefined> = process.env,
+): ExternalChannelName[] {
+  const merged = mergeEnvSource(source);
+  if (merged['NODE_ENV'] !== 'production' || merged['DEMO_MODE'] === 'true') return [];
+  return ['email', 'sms', 'whatsapp'];
+}
+
+/** One line naming the missing channels and what that means, or null when none is missing. */
+export function missingChannelsLine(
+  who: string,
+  source: Record<string, string | undefined> = process.env,
+): string | null {
+  const missing = missingChannels(source);
+  if (missing.length === 0) return null;
+  return `[${who}] not set up on this site: ${missing.join(', ')} (no provider). Staff sign in with password and authenticator app; phone codes are refused in words; messages on these channels are not sent (they are marked failed, never "sent").`;
+}
+
 /** Prints the block and exits with status 1 when the configuration is wrong; returns when it is fine. */
 export function exitOnBadConfig(
   who: string,
   source: Record<string, string | undefined> = process.env,
 ): void {
   const problems = checkConfig(source);
-  if (problems.length === 0) return;
+  if (problems.length === 0) {
+    const channels = missingChannelsLine(who, source);
+    if (channels) console.warn(channels);
+    return;
+  }
   console.error(formatConfigProblems(problems, who));
   process.exit(1);
 }

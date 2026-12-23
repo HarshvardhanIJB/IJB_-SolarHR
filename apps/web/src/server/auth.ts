@@ -3,6 +3,7 @@ import {
   createAuth,
   createDemoOtpSender,
   createDevOtpSender,
+  createUnavailableOtpSender,
   demoPlugin,
   findOrgIdBySlug,
   getEnv,
@@ -16,7 +17,7 @@ import { testOtpSenderFromEnv } from './test-otp-sender';
 
 /*
  * The deployment's Better Auth instance, served at /api/auth/*. Later packages plug in:
- *   setOtpSender(smsSender)        — real SMS delivery (required in production)
+ *   setOtpSender(smsSender)        — real SMS delivery (without one, phone codes are refused)
  *   setSignInPolicy(policy)        — IP / geo restrictions
  * Both must be called before the first request.
  */
@@ -38,9 +39,9 @@ function defaultOtpSender(): OtpSender {
   // Browser tests only: writes codes to a file named by SOLARHR_E2E_OTP_FILE; throws in production.
   const testSender = testOtpSenderFromEnv(env.NODE_ENV);
   if (testSender) return testSender;
-  if (env.NODE_ENV === 'production') {
-    throw new Error('No OTP sender configured: call setOtpSender() with an SMS provider.');
-  }
+  // Production with no SMS provider: staff sign in with password and authenticator app; every
+  // phone-code request is refused in words (errors.auth.smsNotSetUp). The site still starts.
+  if (env.NODE_ENV === 'production') return createUnavailableOtpSender();
   // Codes reach the console only in development, never in test or production.
   return createDevOtpSender({ log: env.NODE_ENV === 'development' });
 }

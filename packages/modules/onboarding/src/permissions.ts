@@ -1,7 +1,7 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /**
- * Permission catalogue of the onboarding module (WP-17). Seeded onto the starter roles by `seed.ts`.
+ * Permission catalogue of onboarding (WP-17). Granted to the starter roles by `reference.ts`.
  * A candidate holds none of these: they reach their own case because they own it, checked by the
  * services under their own session.
  */
@@ -44,10 +44,10 @@ export const DOCUMENT_TYPES = {
 
 /** Core templates of the four statutory declarations. */
 export const FORM_TEMPLATES = {
-  pf_declaration: 'onboarding_pf_declaration',
-  pf_nomination: 'onboarding_pf_nomination',
-  gratuity_nomination: 'onboarding_gratuity_nomination',
-  esi_declaration: 'onboarding_esi_declaration',
+  pf_declaration: defineTemplateKey('document', 'onboarding_pf_declaration'),
+  pf_nomination: defineTemplateKey('document', 'onboarding_pf_nomination'),
+  gratuity_nomination: defineTemplateKey('document', 'onboarding_gratuity_nomination'),
+  esi_declaration: defineTemplateKey('document', 'onboarding_esi_declaration'),
 } as const;
 
 /** Wordings of consents and notices. */
@@ -60,7 +60,7 @@ export const TAX_HEADS_PURPOSE = 'onboarding_tax.heads';
 export const TAX_PREVIOUS_PURPOSE = 'onboarding_tax.previous';
 export const FORM_DATA_PURPOSE = 'onboarding_forms.data';
 
-/** Permission keys the seed grants to each starter role. */
+/** Permission keys the reference data grants to each starter role. */
 export const ROLE_GRANTS: Record<string, string[]> = {
   admin: ['onboarding.*'],
   hr_admin: [

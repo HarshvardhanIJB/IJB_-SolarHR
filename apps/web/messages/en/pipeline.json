@@ -71,6 +71,7 @@
       "unknownField": "The template uses a field that is not allowed.",
       "target": "Choose who the message goes to.",
       "openingNotPublished": "Choose an opening that is published.",
+      "channelNotSetUp": "E-mail and text messages are not set up on this site, so nothing can be sent.",
       "consentWithdrawn": "This candidate withdrew consent, so nothing can be sent.",
       "noAddress": "There is no address to send this message to.",
       "missingField": "The template needs a value this candidate does not have.",

@@ -1,3 +1,5 @@
+import { defineTemplateKey } from '@solarhr/core';
+
 /** Fixed names of the offboarding module (no policy value lives here: that is the pack's). */
 
 export const RESIGNATION_ENTITY = 'offboarding.resignation';
@@ -11,9 +13,10 @@ export const POLICY_PACK = 'offboarding_policy';
 export const COUNTRY = 'IN';
 
 export const LETTER_DOCUMENT_TYPE = 'exit_letter';
+/** Letter template keys the letters read; offboarding's reference data supplies each one. */
 export const LETTER_TEMPLATES = {
-  relieving: 'offboarding_relieving_letter',
-  experience: 'offboarding_experience_letter',
+  relieving: defineTemplateKey('document', 'offboarding_relieving_letter'),
+  experience: defineTemplateKey('document', 'offboarding_experience_letter'),
 } as const;
 
 /** The gate offboarding puts in front of settlements (registered on import). */

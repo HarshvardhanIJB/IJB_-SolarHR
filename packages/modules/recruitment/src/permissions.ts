@@ -1,6 +1,6 @@
 import { definePermissions } from '@solarhr/core';
 
-/** Permission catalogue of the recruitment module (WP-13). Seeded onto the starter roles. */
+/** Permission catalogue of the recruitment module (WP-13). Granted by `reference.ts`. */
 export const recruitmentPermissions = definePermissions({
   'recruitment.requisition.read': 'View hiring requisitions in scope',
   'recruitment.requisition.create': 'Create, edit and submit requisitions for seats in scope',
@@ -46,3 +46,9 @@ export const recruitmentPermissions = definePermissions({
     'Record references, start background checks and record their results in scope',
 });
 export type RecruitmentPermission = keyof typeof recruitmentPermissions;
+
+/** Director approval applies to grades at or above this rank (0 = C-Suite, 3 = L3). Demo value. */
+export const DEMO_DIRECTOR_GRADE_RANK = 3;
+
+/** The requisition workflow's name in the demo (a real site's has no "(by grade, demo)"). */
+export const REQUISITION_WORKFLOW_NAME = 'Manpower requisition approval (by grade, demo)';

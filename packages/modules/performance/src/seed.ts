@@ -1,23 +1,14 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq } from '@solarhr/db/orm';
-import {
-  approvalWorkflows,
-  departments,
-  performanceGoals,
-  rolePermissions,
-  roles,
-  type Database,
-} from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
-import { GOAL_CHANGE_ENTITY } from './constants';
-import { ROLE_GRANTS } from './permissions';
+import { asc, eq } from '@solarhr/db/orm';
+import { departments, performanceGoals, type Database } from '@solarhr/db';
+import { createReferenceContext } from '@solarhr/core';
+import { applyPerformanceReference } from './reference';
 import { registerPerformanceModule } from './register';
 
 /*
- * Demo data for the invented organisation (WP-50): permissions on the starter roles, the workflow of
- * a goal change after the lock date (data: the person's reporting manager, HR as the fallback) and a
- * few invented company and department goals so the screens are not empty. Idempotent. Nothing here
- * is a real company's plan.
+ * Demo data for the invented organisation (WP-50): performance's reference data (./reference.ts,
+ * with the demo's ids), then a few invented company and department goals so the screens are not
+ * empty. Idempotent. Nothing here is a real company's plan.
  */
 
 const demoId = (name: string) => {
@@ -48,57 +39,8 @@ export async function seedPerformance(
   options: { demoData?: boolean } = {},
 ): Promise<{ permissions: number; goals: number }> {
   registerPerformanceModule();
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-
-  const workflowId = demoId(`workflow:${GOAL_CHANGE_ENTITY}:v1`);
-  const [existing] = await db
-    .select({ id: approvalWorkflows.id })
-    .from(approvalWorkflows)
-    .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, workflowId)));
-  if (!existing) {
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: GOAL_CHANGE_ENTITY,
-        name: 'Goal change after the lock date (the manager agrees)',
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'hr_admin',
-        steps: [
-          {
-            name: 'Reporting manager',
-            approver: { kind: 'resolver', ref: 'reporting_manager' },
-            slaHours: 72,
-            escalateAfterHours: 72,
-            escalateTo: { kind: 'role', ref: 'hr_admin' },
-          },
-        ],
-      } as Parameters<typeof insertWorkflowVersion>[2],
-      { id: workflowId },
-    );
-  }
+  const { ctx } = await createReferenceContext(db, orgId, 'performance', { mode: 'demo' });
+  const permissions = await applyPerformanceReference(ctx);
 
   let goals = 0;
   if (options.demoData !== false) {

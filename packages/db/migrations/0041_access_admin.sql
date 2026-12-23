@@ -174,3 +174,63 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER users_access_guard BEFORE UPDATE ON users
   FOR EACH ROW EXECUTE FUNCTION users_access_guard();
+--> statement-breakpoint
+-- A role whose holders need a second user for changes to their sign-in: by its permissions, or the
+-- director role (its holders approve access changes). Mirrors the reads in core.
+CREATE FUNCTION access_role_is_sensitive(p_role uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM roles r
+     WHERE r.id = p_role
+       AND (r.key = 'director' OR EXISTS (
+         SELECT 1 FROM role_permissions rp
+          WHERE rp.role_id = r.id AND access_pattern_is_sensitive(rp.permission))))
+$$;
+--> statement-breakpoint
+-- The change the transaction names gives or ends exactly this role for exactly this login, is
+-- approved and not yet applied, and was decided by a second user (proposer and approver differ and
+-- neither is the person) or is the organisation's one first appointment (by someone else).
+CREATE FUNCTION access_role_change_is_approved(p_org uuid, p_user uuid, p_role uuid, p_change text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT p_change IS NOT NULL AND EXISTS (
+    SELECT 1 FROM access_changes c
+     WHERE c.id::text = p_change AND c.org_id = p_org AND c.target_user_id = p_user
+       AND c.role_id = p_role AND c.status = 'approved' AND c.applied_at IS NULL
+       AND c.proposed_by IS NOT NULL AND c.proposed_by <> p_user
+       AND ((c.kind IN ('role_grant', 'role_remove') AND c.needs_second_user
+             AND c.decided_by IS NOT NULL AND c.decided_by <> c.proposed_by
+             AND c.decided_by <> p_user)
+         OR c.kind = 'first_appointment'))
+$$;
+--> statement-breakpoint
+-- Role assignments the application role writes. Giving, changing or ending a sensitive role needs an
+-- approved change named in `solarhr.access_change` (see above); any other role (the employee starter
+-- role of a new login) is free. Code on the owner connection (provisioning, the exit flow, setup,
+-- seed) is not checked here.
+CREATE FUNCTION role_assignments_access_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  v_change text := nullif(current_setting('solarhr.access_change', true), '');
+BEGIN
+  IF current_user = 'solarhr_app' THEN
+    IF TG_OP IN ('UPDATE', 'DELETE') AND access_role_is_sensitive(OLD.role_id)
+       AND NOT access_role_change_is_approved(OLD.org_id, OLD.user_id, OLD.role_id, v_change) THEN
+      RAISE EXCEPTION 'role_assignments: a sensitive role changes only under an approved change by a second user'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF TG_OP IN ('INSERT', 'UPDATE') AND access_role_is_sensitive(NEW.role_id)
+       AND NOT access_role_change_is_approved(NEW.org_id, NEW.user_id, NEW.role_id, v_change) THEN
+      RAISE EXCEPTION 'role_assignments: a sensitive role is given only under an approved change by a second user'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER role_assignments_access_guard BEFORE INSERT OR UPDATE OR DELETE ON role_assignments
+  FOR EACH ROW EXECUTE FUNCTION role_assignments_access_guard();
