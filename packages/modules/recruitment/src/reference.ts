@@ -10,7 +10,8 @@ import {
 import { SOURCE_KEYS } from './sources/service';
 import { applyPipelineReference } from './pipeline/seed';
 import { applyInterviewReference } from './interviews/seed';
-import { registerRecruitmentModule } from './index';
+import { registerRequisitionApproval } from './requisitions/service';
+import { registerDecisionApproval } from './scorecards/decision';
 
 /*
  * Recruitment's reference data (WP-13 to WP-15), applied once per organisation: permissions on the
@@ -151,7 +152,12 @@ export async function applyRecruitmentReference(ctx: ReferenceContext): Promise<
 
 export const reference = defineReferenceData({
   module: 'recruitment',
-  register: registerRecruitmentModule,
+  // The two approval entities only: registerRecruitmentModule (index.ts) also adds the pipeline's
+  // hooks, which a second call would add twice.
+  register: () => {
+    registerRequisitionApproval();
+    registerDecisionApproval();
+  },
   apply: async (ctx) => {
     await applyRecruitmentReference(ctx);
   },
