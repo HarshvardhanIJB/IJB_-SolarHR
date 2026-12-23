@@ -135,8 +135,6 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'one-on-ones',
   // The categories are read by everyone who may raise a case; only the screen that changes them is the manager's.
   'help-settings',
-  // The area opens to anyone who may raise a complaint; its entry is shown only to a party or a committee member.
-  'confidential',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).

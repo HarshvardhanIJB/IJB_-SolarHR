@@ -41,3 +41,6 @@ export const CONFIDENTIAL_NOTICE = {
 export const MIN_WORDS_LENGTH = 3;
 export const MAX_BODY_LENGTH = 8000;
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+
+/** Every confidential attachment is stored under this prefix with a random key (no matter, name or file name in it). */
+export const ATTACHMENT_PREFIX = 'confidential-files/';

@@ -1,33 +1,23 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   committeeChanges,
   committeeMembers,
   committees,
   helpdeskCases,
   helpdeskCategories,
-  helpdeskCategoryTargets,
   helpdeskFaq,
   helpdeskMessages,
-  rolePermissions,
-  roles,
   users,
   type Database,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
-import { COMMITTEE_CHANGE_ENTITY } from './constants';
-import { EXTERNAL_ROLE_KEY, ROLE_GRANTS } from './permissions';
+import { applyHelpdeskReference } from './reference';
 import { registerHelpdeskModule } from './register';
-import { ensureHelpdeskPacks } from './seed-packs';
 
 /*
- * Two functions, kept apart on purpose. `seedHelpdeskReference` is what a real site needs and
- * nothing invented: permissions on the starter roles, the external member's role, the two
- * committees (empty: the owner decides who sits on them), the approval workflow of a committee
- * change, the categories with their targets and the unverified time-limit packs.
- * `seedHelpdeskDemo` adds invented material for the demo organisation: FAQ articles, a few help
- * cases and a demo committee. Both are idempotent.
+ * `seedHelpdeskReference` calls the reference data (`reference.ts`: what a real site needs, nothing
+ * invented). `seedHelpdeskDemo` adds invented material for the demo organisation only: FAQ articles,
+ * a help case and a demo grievance committee. Both are idempotent.
  */
 
 const demoId = (name: string) => {
@@ -41,162 +31,12 @@ const demoId = (name: string) => {
   ].join('-');
 };
 
-export const DEFAULT_CATEGORIES = [
-  { key: 'pay', name: 'Pay and payslips', owner: 'payroll', sensitive: false, sort: 10 },
-  { key: 'leave', name: 'Leave and attendance', owner: 'hr_executive', sensitive: false, sort: 20 },
-  {
-    key: 'letters',
-    name: 'Letters and documents',
-    owner: 'hr_executive',
-    sensitive: false,
-    sort: 30,
-  },
-  {
-    key: 'benefits',
-    name: 'Benefits and reimbursements',
-    owner: 'hr_executive',
-    sensitive: false,
-    sort: 40,
-  },
-  {
-    key: 'assets',
-    name: 'Laptop, phone and equipment',
-    owner: 'hr_executive',
-    sensitive: false,
-    sort: 50,
-  },
-  {
-    key: 'personal',
-    name: 'A personal or medical matter',
-    owner: 'hr_admin',
-    sensitive: true,
-    sort: 60,
-  },
-  { key: 'other', name: 'Something else', owner: 'hr_executive', sensitive: false, sort: 90 },
-] as const;
-
-/** Hours of working time: [first response, resolution] by priority. Settings, changed on the categories screen. */
-export const DEFAULT_TARGETS = {
-  low: [24, 120],
-  normal: [8, 72],
-  high: [4, 24],
-  urgent: [2, 8],
-} as const;
-
+/** Reference data for a seeded organisation (see `reference.ts`). */
 export async function seedHelpdeskReference(
   db: Database,
   orgId: string,
 ): Promise<{ permissions: number; categories: number; committees: number }> {
-  registerHelpdeskModule();
-  const summary = { permissions: 0, categories: 0, committees: 0 };
-
-  await db
-    .insert(roles)
-    .values({
-      id: demoId('role:external_member'),
-      orgId,
-      key: EXTERNAL_ROLE_KEY,
-      name: 'External committee member',
-      description: 'A person from outside the company who sits on a committee. Holds nothing else.',
-      isSystem: true,
-    })
-    .onConflictDoNothing();
-
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const permission of list) {
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: null,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      summary.permissions += inserted.length;
-    }
-  }
-
-  for (const [kind, name] of [
-    ['grievance', 'Grievance Committee'],
-    ['posh', 'Internal Committee'],
-  ] as const) {
-    const inserted = await db
-      .insert(committees)
-      .values({ id: demoId(`committee:${kind}`), orgId, kind, name })
-      .onConflictDoNothing()
-      .returning({ id: committees.id });
-    summary.committees += inserted.length;
-  }
-
-  for (const c of DEFAULT_CATEGORIES) {
-    const id = demoId(`category:${c.key}`);
-    const inserted = await db
-      .insert(helpdeskCategories)
-      .values({
-        id,
-        orgId,
-        key: c.key,
-        name: c.name,
-        ownerRoleKey: c.owner,
-        sensitive: c.sensitive,
-        sortOrder: c.sort,
-      })
-      .onConflictDoNothing()
-      .returning({ id: helpdeskCategories.id });
-    summary.categories += inserted.length;
-    for (const [priority, [first, resolution]] of Object.entries(DEFAULT_TARGETS)) {
-      await db
-        .insert(helpdeskCategoryTargets)
-        .values({
-          id: demoId(`target:${c.key}:${priority}`),
-          orgId,
-          categoryId: id,
-          priority,
-          firstResponseHours: first,
-          resolutionHours: resolution,
-        })
-        .onConflictDoNothing();
-    }
-  }
-
-  const workflowId = demoId(`workflow:${COMMITTEE_CHANGE_ENTITY}:v1`);
-  const [existing] = await db
-    .select({ id: approvalWorkflows.id })
-    .from(approvalWorkflows)
-    .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, workflowId)));
-  if (!existing) {
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: COMMITTEE_CHANGE_ENTITY,
-        name: 'Change to a committee (a second user approves)',
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [
-          {
-            name: 'HR administrator',
-            approver: { kind: 'role', ref: 'hr_admin' },
-            slaHours: 72,
-            escalateAfterHours: 72,
-            escalateTo: { kind: 'role', ref: 'admin' },
-          },
-        ],
-      } as Parameters<typeof insertWorkflowVersion>[2],
-      { id: workflowId },
-    );
-  }
-
-  await ensureHelpdeskPacks(db, orgId);
-  return summary;
+  return applyHelpdeskReference({ db, orgId });
 }
 
 const DEMO_FAQ = [

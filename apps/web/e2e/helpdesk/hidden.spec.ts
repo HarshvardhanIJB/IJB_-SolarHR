@@ -6,7 +6,7 @@ import { closeHelpDb, readMatter } from './support';
  * After the story: HR, the administrator and an HR desk worker sign in and look everywhere they can:
  * the matter the flow raised is nowhere. Its address is "not found", the same words as an address that
  * never existed; its reference and the words of the complaint appear on none of the pages they open;
- * the confidential entry is not in their navigation; their confidential area is empty.
+ * their confidential area is empty.
  */
 
 test.afterAll(async () => {
@@ -46,8 +46,6 @@ for (const [who, state] of PEOPLE_WHO_MUST_SEE_NOTHING) {
       await hydrated(page);
       await expect(page.getByTestId('matter-row')).toHaveCount(0);
       await expect(page.getByText('Nothing here')).toBeVisible();
-      // Not in the navigation: the entry is for parties and members only.
-      await expect(page.getByRole('link', { name: 'Confidential', exact: true })).toHaveCount(0);
       // The address of the matter is "not found", as for an address that never existed.
       for (const id of [matter.id, '00000000-0000-4000-8000-000000000001']) {
         await page.goto(`/staff/confidential/${id}`);

@@ -22,7 +22,7 @@ import { orgs } from './org';
  * Ordinary help cases (`helpdesk_*`): categories with an owner group, targets per category and
  * priority, cases with a conversation (public replies and internal notes), a FAQ.
  *
- * Confidential matters (`committees`, `committee_*`, `confidential_*`, `case_*`): a grievance or a
+ * Confidential matters (`committees`, `committee_*`, `confidential_cases`, `case_*`): a grievance or a
  * complaint of sexual harassment goes to a committee and to nobody else. Who may read a row is
  * decided in the database: migration 0043 adds a RESTRICTIVE row-level-security policy to every
  * table below that calls SECURITY DEFINER functions reading `app.user_id`. A case is a party's or a
@@ -47,7 +47,7 @@ export const COMMITTEE_KINDS = ['grievance', 'posh'] as const;
 export const MEMBER_ROLES = ['presiding', 'member', 'external'] as const;
 export const COMMITTEE_CHANGE_KINDS = ['add', 'remove'] as const;
 export const COMMITTEE_CHANGE_STATUSES = ['pending', 'approved', 'rejected', 'withdrawn'] as const;
-export const PARTY_ROLES = ['respondent', 'named'] as const;
+export const PARTY_ROLES = ['complainant', 'respondent', 'named'] as const;
 export const ENTRY_KINDS = [
   'statement',
   'reply',
@@ -266,7 +266,11 @@ export const committeeMembers = pgTable(
   ],
 );
 
-/** A confidential matter's header: no words of the complaint live here. */
+/**
+ * A confidential matter's header. It carries no identity, no date and no stage: only what a person
+ * served with the matter may know exists (its kind and its reference). Who raised it is a row of
+ * `case_parties` (role complainant); where it stands is `case_state`. Never updated (migration guard).
+ */
 export const confidentialCases = pgTable(
   'confidential_cases',
   {
@@ -276,9 +280,26 @@ export const confidentialCases = pgTable(
       .notNull()
       .references(() => committees.id),
     kind: text('kind').notNull(),
-    /** Random, never sequential: a number must not let anyone count the matters. */
+    /** Random, never sequential and never from the shared number sequences: it must not let anyone count the matters. */
     reference: text('reference').notNull(),
-    raisedBy: uuid('raised_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('confidential_cases_reference_uq').on(t.orgId, t.reference),
+    index('confidential_cases_committee_idx').on(t.orgId, t.committeeId),
+    check('confidential_cases_kind_ck', sql`${t.kind} in (${list(COMMITTEE_KINDS)})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Where a matter stands. Read by the person who raised it and by the committee, never by the person complained about. */
+export const caseState = pgTable(
+  'case_state',
+  {
+    caseId: uuid('case_id')
+      .primaryKey()
+      .references(() => confidentialCases.id),
+    orgId: orgRef(),
     stage: text('stage').notNull(),
     /** The organisation's date the current stage began (the service's clock). */
     stageStartedOn: date('stage_started_on').notNull(),
@@ -289,23 +310,19 @@ export const confidentialCases = pgTable(
     /** The presiding member was named: the rest of the committee has it, and the case says so. */
     presidingNamed: boolean('presiding_named').notNull().default(false),
     appealUsed: boolean('appeal_used').notNull().default(false),
-    /** `stage:startedOn` of the late stage already escalated to the presiding member (the sweep's mark). */
-    escalatedFor: text('escalated_for'),
     /** Date the case reached `closed` (an appeal is counted from it). */
     closedOn: date('closed_on'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** `stage:startedOn` of the late stage already escalated to the presiding member (the sweep's mark). */
+    escalatedFor: text('escalated_for'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [
-    unique('confidential_cases_reference_uq').on(t.orgId, t.reference),
-    index('confidential_cases_raised_idx').on(t.orgId, t.raisedBy),
-    index('confidential_cases_committee_idx').on(t.orgId, t.committeeId, t.stage),
-    check('confidential_cases_kind_ck', sql`${t.kind} in (${list(COMMITTEE_KINDS)})`),
-    orgIsolation(t.orgId),
-  ],
+  (t) => [index('case_state_stage_idx').on(t.orgId, t.stage), orgIsolation(t.orgId)],
 );
 
-/** People named in a matter. A respondent reads the matter only once `served_at` is set. */
+/**
+ * People in a matter: the one who raised it, the person complained about and anyone named. A party
+ * reads only their own row (a respondent only once `served_at` is set); the committee reads them all.
+ */
 export const caseParties = pgTable(
   'case_parties',
   {
@@ -323,6 +340,9 @@ export const caseParties = pgTable(
   (t) => [
     unique('case_parties_uq').on(t.caseId, t.userId),
     index('case_parties_user_idx').on(t.orgId, t.userId),
+    uniqueIndex('case_parties_one_complainant_uq')
+      .on(t.caseId)
+      .where(sql`${t.role} = 'complainant'`),
     check('case_parties_role_ck', sql`${t.role} in (${list(PARTY_ROLES)})`),
     check('case_parties_served_ck', sql`${t.servedAt} is null or ${t.role} = 'respondent'`),
     orgIsolation(t.orgId),
@@ -419,6 +439,7 @@ export type CommitteeRow = typeof committees.$inferSelect;
 export type CommitteeMemberRow = typeof committeeMembers.$inferSelect;
 export type CommitteeChangeRow = typeof committeeChanges.$inferSelect;
 export type ConfidentialCaseRow = typeof confidentialCases.$inferSelect;
+export type CaseStateRow = typeof caseState.$inferSelect;
 export type CasePartyRow = typeof caseParties.$inferSelect;
 export type CaseEntryRow = typeof caseEntries.$inferSelect;
 export type CaseAttachmentRow = typeof caseAttachments.$inferSelect;

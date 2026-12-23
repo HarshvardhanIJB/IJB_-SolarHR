@@ -227,7 +227,7 @@
     "lateReasonHint": "You are never turned away for this. The committee may ask.",
     "reviewTitle": "Who will be able to read it",
     "readersTitle": "Members of the {committee} who will read it",
-    "noReaders": "Nobody on this committee can read it. It cannot be sent until the committee has other members.",
+    "noReaders": "Nobody on this committee can read it yet, so it cannot be sent. Tell the HR administrator or the owner of the system, who sets up the committee.",
     "excludedTitle": "Left out of it",
     "presidingNamedTitle": "The presiding member is named",
     "presidingNamedText": "The rest of the committee will read it, and it will say so.",
@@ -344,7 +344,7 @@
       "named": "named in it",
       "manager": "the manager",
       "self": "raised it",
-      "other": "joined after it began or declared a conflict"
+      "other": "cannot read it"
     },
     "partyRoles": {
       "respondent": "person complained about",
@@ -413,8 +413,8 @@
     "confidential_notFound": "This does not exist, or it is not yours to see.",
     "confidential_wordsNeeded": "Please write a little more.",
     "confidential_tooLong": "That is too long.",
-    "confidential_noCommittee": "This committee has not been set up yet.",
-    "confidential_noReaders": "Nobody on this committee can read it, so it cannot be sent yet.",
+    "confidential_noCommittee": "This committee has not been set up yet, so nothing was sent. Please tell the HR administrator or the owner of the system.",
+    "confidential_noReaders": "Nobody on this committee can read it yet, so nothing was sent. Please tell the HR administrator or the owner of the system: they set up who sits on the committee.",
     "confidential_noSuchPerson": "That person could not be found.",
     "confidential_incidentDateNeeded": "Say when it happened.",
     "confidential_incidentInFuture": "The date of the incident cannot be in the future.",

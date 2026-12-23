@@ -19,6 +19,7 @@ export {
 } from './committee';
 export {
   addAttachment,
+  attachmentLink,
   addEntry,
   advanceStage,
   committeeYear,
@@ -27,11 +28,9 @@ export {
   escalateLateMatters,
   fileAppeal,
   getMatter,
-  hasConfidentialArea,
   listMatters,
   openToMember,
   raiseMatter,
-  readAttachment,
   readersFor,
   requestConciliation,
   runConfidentialSweep,

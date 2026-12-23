@@ -2,7 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  auditLog,
+  rolePermissions,
+  caseConflicts,
   caseEntries,
+  caseParties,
+  caseState,
   committeeChanges,
   committeeMembers,
   committees,
@@ -14,11 +19,13 @@ import {
 import {
   approveRequest,
   systemActor,
+  usersResource,
   withScope,
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
 import { createMemoryObjectStore, setObjectStore } from '@solarhr/core/storage';
+import { personActivity } from '@solarhr/module-people';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -38,12 +45,13 @@ import {
   openToMember,
   proposeChange,
   raiseMatter,
-  readAttachment,
+  attachmentLink,
   readersFor,
   readStageLimits,
   requestConciliation,
   serveMatter,
   setHelpdeskClockOverride,
+  ATTACHMENT_PREFIX,
   POSH_DEFAULTS,
 } from './index';
 import {
@@ -86,6 +94,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
   let newcomer: Actor;
   let posh = '';
   let attachment = '';
+  const objects = createMemoryObjectStore();
   const db = (): Database => t.client.db;
   const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(db(), actor, work);
@@ -125,6 +134,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
   const seen = (userId: string) =>
     asUser(userId, async (q) => ({
       cases: await q('from confidential_cases'),
+      state: await q('from case_state'),
       parties: await q('from case_parties'),
       entries: await q('from case_entries'),
       attachments: await q('from case_attachments'),
@@ -134,6 +144,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
     }));
   const NOTHING = {
     cases: 0,
+    state: 0,
     parties: 0,
     entries: 0,
     attachments: 0,
@@ -144,7 +155,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
-    setObjectStore(createMemoryObjectStore());
+    setObjectStore(objects);
     await seedHelpdeskForTest(t);
     setHelpdeskClockOverride(() => clock);
     team = await createTeamFixture(db(), t.orgId, { prefix: 'HLP', joinerStart: '2026-10-12' });
@@ -223,14 +234,16 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(await seen(uid(asha))).toEqual({
         ...NOTHING,
         cases: 1,
-        parties: 2,
+        state: 1,
+        parties: 1, // only her own row: who else is named is the committee's to see
         entries: 2,
         audit: 1,
       });
       for (const reader of [chair, memberA, external]) {
         const rows = await seen(uid(reader));
         expect(rows.cases).toBe(1);
-        expect(rows.parties).toBe(2);
+        expect(rows.state).toBe(1);
+        expect(rows.parties).toBe(3);
         expect(rows.entries).toBe(3);
         expect(rows.audit).toBeGreaterThanOrEqual(2);
       }
@@ -342,6 +355,185 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(del).toMatch(/permission denied|append-only/i);
     });
 
+    it('fails closed: with nobody signed in every restricted table is empty and refuses every write', async () => {
+      const nobody = <R>(
+        work: (tx: Parameters<Parameters<Database['transaction']>[0]>[0]) => Promise<R>,
+      ) =>
+        db().transaction(async (tx) => {
+          await tx.execute(
+            sql`select set_config('app.org_id', ${t.orgId}, true), set_config('app.user_id', '', true)`,
+          );
+          await tx.execute(sql`set local role solarhr_app`);
+          return work(tx);
+        });
+      for (const table of [
+        'confidential_cases',
+        'case_state',
+        'case_parties',
+        'case_entries',
+        'case_attachments',
+        'case_conflicts',
+        'case_access_grants',
+      ]) {
+        const n = await nobody(async (tx) => {
+          const r = await tx.execute<{ n: number }>(
+            sql.raw(`select count(*)::int as n from ${table}`),
+          );
+          return r.rows[0]!.n;
+        });
+        expect(n, table).toBe(0);
+      }
+      const audit = await nobody(async (tx) => {
+        const r = await tx.execute<{ n: number }>(
+          sql.raw(
+            `select count(*)::int as n from audit_log where entity_type like 'confidential.%'`,
+          ),
+        );
+        return r.rows[0]!.n;
+      });
+      expect(audit).toBe(0);
+      const refused = async (statement: string) =>
+        refusedByDatabase(nobody((tx) => tx.execute(sql.raw(statement))));
+      const ghost = '00000000-0000-4000-8000-0000000000aa';
+      const [committee] = await db()
+        .select({ id: committees.id })
+        .from(committees)
+        .where(eq(committees.kind, 'posh'));
+      expect(
+        await refused(
+          `insert into confidential_cases (id, org_id, committee_id, kind, reference) values ('${ghost}', '${t.orgId}', '${committee!.id}', 'posh', 'IC-ZZZZ-ZZZZ')`,
+        ),
+      ).toMatch(/row-level security/i);
+      expect(
+        await refused(
+          `insert into case_parties (org_id, case_id, user_id, role) values ('${t.orgId}', '${posh}', '${uid(chetan)}', 'complainant')`,
+        ),
+      ).toMatch(/row-level security/i);
+      expect(
+        await refused(
+          `insert into case_entries (org_id, case_id, kind, audience, author_user_id, body) values ('${t.orgId}', '${posh}', 'note', 'committee', '${uid(chair)}', 'x')`,
+        ),
+      ).toMatch(/row-level security/i);
+    });
+
+    it('refuses writes that are not the writer’s to make, at the database', async () => {
+      const entry =
+        (caseId: string, author: Actor, kind: string, audience: string) => (s: ScopedSession) =>
+          s.tx.insert(caseEntries).values({
+            orgId: t.orgId,
+            caseId,
+            kind,
+            audience: audience as 'committee',
+            authorUserId: uid(author),
+            body: 'A forged line.',
+          });
+      const rls = /row-level security/i;
+      // A complainant cannot write to the committee's side, forge a decision, or write into another matter.
+      expect(await refusedByDatabase(as(asha, entry(posh, asha, 'note', 'committee')))).toMatch(
+        rls,
+      );
+      expect(
+        await refusedByDatabase(as(asha, entry(posh, asha, 'decision', 'complainant'))),
+      ).toMatch(rls);
+      expect(await refusedByDatabase(as(asha, entry(posh, asha, 'statement', 'parties')))).toMatch(
+        rls,
+      );
+      const other = await as(chetan, (s) =>
+        raiseMatter(s, {
+          kind: 'posh',
+          words: 'A different person’s matter.',
+          incidentOn: '2026-12-05',
+          respondents: [],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      expect(
+        await refusedByDatabase(as(asha, entry(other.id, asha, 'statement', 'complainant'))),
+      ).toMatch(rls);
+      // The person complained about cannot write before service, nor to the committee's side after it.
+      const stranger = await as(chetan, (s) =>
+        raiseMatter(s, {
+          kind: 'posh',
+          words: 'A matter naming the other colleague, not served.',
+          incidentOn: '2026-12-05',
+          respondents: [uid(lead)],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      expect(
+        await refusedByDatabase(as(lead, entry(stranger.id, lead, 'reply', 'respondent'))),
+      ).toMatch(rls);
+      expect(await refusedByDatabase(as(bala, entry(posh, bala, 'reply', 'committee')))).toMatch(
+        rls,
+      );
+      expect(await refusedByDatabase(as(bala, entry(posh, bala, 'note', 'respondent')))).toMatch(
+        rls,
+      );
+      // Someone with no part cannot insert anything into a matter, a party row, a state or a conflict.
+      for (const outsider of [hr, admin, chetan, lead]) {
+        expect(
+          await refusedByDatabase(as(outsider, entry(posh, outsider, 'statement', 'complainant'))),
+        ).toMatch(rls);
+        expect(
+          await refusedByDatabase(
+            as(outsider, (s) =>
+              s.tx.insert(caseParties).values({
+                orgId: t.orgId,
+                caseId: posh,
+                userId: uid(outsider),
+                role: 'complainant',
+              }),
+            ),
+          ),
+        ).toMatch(rls);
+        expect(
+          await refusedByDatabase(
+            as(outsider, (s) =>
+              s.tx
+                .insert(caseParties)
+                .values({ orgId: t.orgId, caseId: posh, userId: uid(admin), role: 'named' }),
+            ),
+          ),
+        ).toMatch(rls);
+        expect(
+          await refusedByDatabase(
+            as(outsider, (s) =>
+              s.tx.insert(caseState).values({
+                caseId: posh,
+                orgId: t.orgId,
+                stage: 'closed',
+                stageStartedOn: '2026-12-10',
+                raisedOn: '2026-12-10',
+              }),
+            ),
+          ),
+        ).toMatch(/row-level security|duplicate key/i);
+        expect(
+          await refusedByDatabase(
+            as(outsider, (s) =>
+              s.tx
+                .insert(caseConflicts)
+                .values({ orgId: t.orgId, caseId: posh, userId: uid(outsider), reason: 'No.' }),
+            ),
+          ),
+        ).toMatch(rls);
+      }
+      // A header can be started by anyone but nobody can take a seat in someone else's.
+      expect(
+        await refusedByDatabase(
+          as(chetan, (s) =>
+            s.tx
+              .insert(caseParties)
+              .values({ orgId: t.orgId, caseId: posh, userId: uid(chetan), role: 'complainant' }),
+          ),
+        ),
+      ).toMatch(rls);
+      // The state of a matter is never read by the person complained about.
+      expect(await as(bala, (s) => s.tx.select().from(caseState))).toEqual([]);
+    });
+
     it('keeps attachments inside the matter: readable only through it, by those who may read it', async () => {
       const [before] = await db()
         .select({ n: sql<number>`count(*)::int` })
@@ -356,12 +548,22 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect((await seen(uid(chair))).attachments).toBe(1);
       expect((await seen(uid(bala))).attachments).toBe(0);
       expect(await seen(uid(hr))).toEqual(NOTHING);
-      const read = await as(chair, (s) => readAttachment(s, attachment));
-      expect(read.bytes.toString()).toBe('a message');
-      expect(await code(as(hr, (s) => readAttachment(s, attachment)))).toBe(
+      // A short-lived link, issued only after the row was read for this person; the key is random.
+      const link = await as(chair, (s) => attachmentLink(s, attachment));
+      expect(link.fileName).toBe('message.txt');
+      expect(link.expiresInSeconds).toBeLessThanOrEqual(120);
+      expect(link.url).toContain(ATTACHMENT_PREFIX);
+      expect(link.url).not.toContain(posh);
+      expect(link.url).not.toContain('message');
+      for (const key of objects.objects.keys()) {
+        expect(key.startsWith(ATTACHMENT_PREFIX)).toBe(true);
+        expect(key).not.toContain(posh);
+        expect(key).not.toContain('message');
+      }
+      expect(await code(as(hr, (s) => attachmentLink(s, attachment)))).toBe(
         'errors.confidential.notFound',
       );
-      expect(await code(as(bala, (s) => readAttachment(s, attachment)))).toBe(
+      expect(await code(as(bala, (s) => attachmentLink(s, attachment)))).toBe(
         'errors.confidential.notFound',
       );
       // No document of the documents module was made: nothing to list, search or export there.
@@ -419,6 +621,37 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(
         await asUser(uid(hr), (q) => q(`from audit_log where action like 'confidential.%'`)),
       ).toBe(0);
+    });
+
+    it('shows no confidential audit entry to HR, the administrator or an audit reader, through any read', async () => {
+      for (const who of [hr, admin]) {
+        expect(
+          await asUser(uid(who), (q) =>
+            q(
+              `from audit_log where entity_type like 'confidential.%' or action like 'confidential.%'`,
+            ),
+          ),
+        ).toBe(0);
+        expect(
+          await as(who, (s) => s.tx.select().from(auditLog).where(eq(auditLog.entityId, posh))),
+        ).toEqual([]);
+      }
+      // The general audit screen's read (the activity of one record) and the person-activity read.
+      await db()
+        .insert(rolePermissions)
+        .values(
+          ['people.profile.read', 'people.activity.read'].map((permission) => ({
+            orgId: t.orgId,
+            roleId: t.id('role:hr_admin'),
+            permission,
+          })),
+        )
+        .onConflictDoNothing();
+      const reader = await t.actor('hradmin');
+      const activity = await as(reader, (s) => s.activity(usersResource, uid(asha)));
+      expect(activity.filter((r) => r.entityType.startsWith('confidential.'))).toEqual([]);
+      const items = await as(reader, (s) => personActivity(s, team.persons.asha));
+      expect(items.filter((i) => i.action.startsWith('confidential.'))).toEqual([]);
     });
 
     it('excludes a member who declares a conflict, from then on', async () => {
@@ -502,7 +735,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
           aboutManager: false,
         }),
       );
-      expect((await seen(uid(chair))).cases).toBe(1); // only the first matter: this one is not theirs
+      // The matter naming the chairperson is not theirs, though they read the others.
       const view = await as(memberB, (s) => getMatter(s, raised.id));
       expect(view.presidingNamed).toBe(true);
       expect(view.actingPresiding).toBe('Member A Demo-Committee');

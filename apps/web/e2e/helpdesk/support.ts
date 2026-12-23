@@ -39,17 +39,22 @@ export async function removeHelpData(): Promise<void> {
     await c.query('set local session_replication_role = replica');
     const params = [org, `% ${SUFFIX}`];
     const people = `select id from users where org_id = $1 and name like $2`;
-    const matters = `select id from confidential_cases where org_id = $1 and raised_by in (${people})`;
+    const found = await c.query<{ case_id: string }>(
+      `select case_id from case_parties where org_id = $1 and role = 'complainant' and user_id in (${people})`,
+      params,
+    );
+    const matters = found.rows.map((r) => r.case_id);
     for (const table of [
       'case_attachments',
       'case_entries',
       'case_conflicts',
       'case_access_grants',
+      'case_state',
       'case_parties',
     ]) {
-      await c.query(`delete from ${table} where case_id in (${matters})`, params);
+      await c.query(`delete from ${table} where case_id = any($1::uuid[])`, [matters]);
     }
-    await c.query(`delete from confidential_cases where id in (${matters})`, params);
+    await c.query(`delete from confidential_cases where id = any($1::uuid[])`, [matters]);
     const changes = `select id from committee_changes where org_id = $1 and (user_id in (${people}) or proposed_by in (${people}))`;
     const requests = `select id from approval_requests where org_id = $1 and entity_type = 'helpdesk.committee_change' and entity_id in (${changes})`;
     for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps']) {

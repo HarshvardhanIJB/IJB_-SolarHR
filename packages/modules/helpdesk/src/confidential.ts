@@ -1,14 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   caseAccessGrants,
   caseAttachments,
   caseConflicts,
   caseEntries,
   caseParties,
+  caseState,
   committeeMembers,
   confidentialCases,
   orgs,
+  type CaseStateRow,
   type ConfidentialCaseRow,
   type Database,
 } from '@solarhr/db';
@@ -31,6 +33,7 @@ import {
   CONFIDENTIAL_PATH,
   EVENTS,
   MAX_ATTACHMENT_BYTES,
+  ATTACHMENT_PREFIX,
   MAX_BODY_LENGTH,
   MIN_WORDS_LENGTH,
 } from './constants';
@@ -102,7 +105,7 @@ export interface EntryView {
 export interface PartyView {
   userId: string;
   name: string;
-  role: 'respondent' | 'named';
+  role: 'complainant' | 'respondent' | 'named';
   served: boolean;
 }
 
@@ -145,14 +148,26 @@ const text = (value: string, code = 'errors.confidential.wordsNeeded'): string =
   return trimmed;
 };
 
+/** A matter as the caller reads it: the header, and its state when they are allowed that (never the person complained about). */
+interface Matter extends ConfidentialCaseRow {
+  state: CaseStateRow | null;
+}
+
 /** Reads one matter the caller may read; a matter they may not read does not exist. */
-async function loadMatter(s: ScopedSession, id: string): Promise<ConfidentialCaseRow> {
+async function loadMatter(s: ScopedSession, id: string): Promise<Matter> {
   const [row] = await s.tx
-    .select()
+    .select({ c: confidentialCases, st: caseState })
     .from(confidentialCases)
+    .leftJoin(caseState, eq(caseState.caseId, confidentialCases.id))
     .where(and(eq(confidentialCases.orgId, s.actor.orgId), eq(confidentialCases.id, id)));
   if (!row) throw new NotFoundError('errors.confidential.notFound');
-  return row;
+  return { ...row.c, state: row.st };
+}
+
+/** The state of a matter, for those who read it; anyone else has none, and the matter is not theirs to move. */
+function stateOf(row: Matter): CaseStateRow {
+  if (!row.state) throw new NotFoundError('errors.confidential.notFound');
+  return row.state;
 }
 
 interface Relation {
@@ -161,13 +176,13 @@ interface Relation {
   served: boolean;
 }
 
-async function relationTo(s: ScopedSession, row: ConfidentialCaseRow): Promise<Relation> {
-  const result = await s.tx.execute<{ reader: boolean; served: boolean }>(
-    sql`select conf_is_reader(${row.id}::uuid) as reader, conf_is_served(${row.id}::uuid) as served`,
+async function relationTo(s: ScopedSession, row: { id: string }): Promise<Relation> {
+  const result = await s.tx.execute<{ complainant: boolean; reader: boolean; served: boolean }>(
+    sql`select conf_is_complainant(${row.id}::uuid) as complainant, conf_is_reader(${row.id}::uuid) as reader, conf_is_served(${row.id}::uuid) as served`,
   );
   const r = result.rows[0];
   return {
-    complainant: row.raisedBy === s.actor.userId,
+    complainant: r?.complainant === true,
     reader: r?.reader === true,
     served: r?.served === true,
   };
@@ -245,27 +260,28 @@ async function limitsOrNull(s: ScopedSession, today: string): Promise<StageLimit
 }
 
 function summarise(
-  row: ConfidentialCaseRow,
+  row: Matter,
   relation: Relation,
   limits: StageLimits | null,
   today: string,
 ): MatterSummary {
   const viewer = viewerOf(relation);
   const committee = viewer === 'member';
+  const st = viewer === 'respondent' ? null : row.state;
   return {
     id: row.id,
     reference: row.reference,
     kind: row.kind as CommitteeKind,
     viewer,
-    stage: viewer === 'respondent' ? null : row.stage,
-    stageStartedOn: viewer === 'respondent' ? null : row.stageStartedOn,
-    raisedOn: viewer === 'respondent' ? null : row.raisedOn,
+    stage: st?.stage ?? null,
+    stageStartedOn: st?.stageStartedOn ?? null,
+    raisedOn: st?.raisedOn ?? null,
     clock:
-      committee && limits
-        ? stageClock(row.kind as CommitteeKind, row.stage, row.stageStartedOn, today, limits)
+      committee && limits && st
+        ? stageClock(row.kind as CommitteeKind, st.stage, st.stageStartedOn, today, limits)
         : null,
-    presidingNamed: committee && row.presidingNamed,
-    filedLate: committee && row.filedLate,
+    presidingNamed: committee && (st?.presidingNamed ?? false),
+    filedLate: committee && (st?.filedLate ?? false),
   };
 }
 
@@ -345,24 +361,30 @@ export async function raiseMatter(
   if (manager && manager !== me && !parties.has(manager)) parties.set(manager, 'named');
 
   const committee = preview.committee;
-  const [row] = await s.tx
-    .insert(confidentialCases)
-    .values({
-      orgId: s.actor.orgId,
-      committeeId: committee.id,
-      kind: input.kind,
-      reference: randomReference(input.kind === 'posh' ? 'IC' : 'GR'),
-      raisedBy: me,
-      stage: FIRST_STAGE[input.kind],
-      stageStartedOn: today,
-      raisedOn: today,
-      incidentOn: input.incidentOn ?? null,
-      filedLate,
-      aboutManager: input.aboutManager,
-      presidingNamed: preview.presidingNamed,
-    })
-    .returning({ id: confidentialCases.id, reference: confidentialCases.reference });
-  const caseId = row!.id;
+  // The header carries no identity: the person who raised it is a party, added at once to the empty header.
+  const caseId = randomUUID();
+  const reference = randomReference(input.kind === 'posh' ? 'IC' : 'GR');
+  await s.tx.insert(confidentialCases).values({
+    id: caseId,
+    orgId: s.actor.orgId,
+    committeeId: committee.id,
+    kind: input.kind,
+    reference,
+  });
+  await s.tx
+    .insert(caseParties)
+    .values({ orgId: s.actor.orgId, caseId, userId: me, role: 'complainant' });
+  await s.tx.insert(caseState).values({
+    caseId,
+    orgId: s.actor.orgId,
+    stage: FIRST_STAGE[input.kind],
+    stageStartedOn: today,
+    raisedOn: today,
+    incidentOn: input.incidentOn ?? null,
+    filedLate,
+    aboutManager: input.aboutManager,
+    presidingNamed: preview.presidingNamed,
+  });
   for (const [userId, role] of parties) {
     await s.tx
       .insert(caseParties)
@@ -386,15 +408,12 @@ export async function raiseMatter(
     body: FIRST_STAGE[input.kind],
     data: { to: FIRST_STAGE[input.kind] },
   });
-  await audit(s, caseId, 'confidential.raise', {
-    kind: input.kind,
-    stage: FIRST_STAGE[input.kind],
-  });
+  await audit(s, caseId, 'confidential.raise', { stage: FIRST_STAGE[input.kind] });
   await ping(
     s,
     preview.readers.map((r) => r.userId),
   );
-  return { id: caseId, reference: row!.reference, readers: preview.readers };
+  return { id: caseId, reference, readers: preview.readers };
 }
 
 /* ── Reading ───────────────────────────────────────────────────────────────────────────────────── */
@@ -403,8 +422,9 @@ export async function raiseMatter(
 export async function listMatters(s: ScopedSession): Promise<MatterSummary[]> {
   actingUser(s);
   const rows = await s.tx
-    .select()
+    .select({ c: confidentialCases, st: caseState })
     .from(confidentialCases)
+    .leftJoin(caseState, eq(caseState.caseId, confidentialCases.id))
     .where(eq(confidentialCases.orgId, s.actor.orgId))
     .orderBy(desc(confidentialCases.createdAt))
     .limit(200);
@@ -412,7 +432,10 @@ export async function listMatters(s: ScopedSession): Promise<MatterSummary[]> {
   const today = await orgToday(s);
   const limits = await limitsOrNull(s, today);
   const out: MatterSummary[] = [];
-  for (const row of rows) out.push(summarise(row, await relationTo(s, row), limits, today));
+  for (const r of rows) {
+    const row: Matter = { ...r.c, state: r.st };
+    out.push(summarise(row, await relationTo(s, row), limits, today));
+  }
   return out;
 }
 
@@ -448,38 +471,39 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
     ...partyRows.map((q) => q.userId),
   ]);
 
-  const parties: PartyView[] = partyRows.map((q) => ({
-    userId: q.userId,
-    name: names.get(q.userId) ?? '',
-    role: q.role as PartyView['role'],
-    served: q.servedAt !== null,
-  }));
+  // The people named are the committee's to see: a party reads only their own row, and is not shown it.
+  const parties: PartyView[] = relation.reader
+    ? partyRows.map((q) => ({
+        userId: q.userId,
+        name: names.get(q.userId) ?? '',
+        role: q.role as PartyView['role'],
+        served: q.servedAt !== null,
+      }))
+    : [];
   const readerSet = new Set(readerList);
   const readers = members.filter((m) => readerSet.has(m.userId));
   const excluded = members
     .filter((m) => !readerSet.has(m.userId))
     .map((m) => ({
       ...m,
-      reason: (parties.some((q) => q.userId === m.userId)
-        ? 'named'
-        : m.userId === row.raisedBy
-          ? 'self'
-          : 'other') as ExclusionReason,
+      reason: (parties.some((q) => q.userId === m.userId) ? 'named' : 'other') as ExclusionReason,
     }));
   const preview = partitionReaders(
     members,
     new Map(excluded.map((m) => [m.userId, m.reason] as const)),
   );
-  const closed = row.stage === 'closed' || row.stage === 'withdrawn';
+  const st = row.state;
+  const closed = st ? st.stage === 'closed' || st.stage === 'withdrawn' : false;
   const canAppealNow =
-    (relation.complainant || relation.served) &&
-    row.stage === 'closed' &&
+    relation.complainant &&
+    st !== null &&
+    st.stage === 'closed' &&
     limits !== null &&
     appealOpen({
-      closedOn: row.closedOn,
+      closedOn: st.closedOn,
       today,
       appealDays: row.kind === 'posh' ? limits.posh.appealDays : limits.grievance.appealDays,
-      appealUsed: row.appealUsed,
+      appealUsed: st.appealUsed,
     });
 
   return {
@@ -513,8 +537,8 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
       reply: relation.served && !closed,
       act: relation.reader,
       serve: relation.reader ? parties.filter((q) => q.role === 'respondent' && !q.served) : [],
-      advanceTo: relation.reader ? [...nextStages(row.kind as CommitteeKind, row.stage)] : [],
-      conciliation: relation.complainant && row.kind === 'posh' && row.stage === 'acknowledged',
+      advanceTo: relation.reader && st ? [...nextStages(row.kind as CommitteeKind, st.stage)] : [],
+      conciliation: relation.complainant && row.kind === 'posh' && st?.stage === 'acknowledged',
       appeal: canAppealNow,
       withdraw: relation.complainant && row.kind === 'grievance' && !closed,
       declareConflict: relation.reader,
@@ -564,7 +588,7 @@ export async function addEntry(s: ScopedSession, input: EntryInput): Promise<str
   const row = await loadMatter(s, input.matterId);
   const relation = await relationTo(s, row);
   const audience = audienceFor(relation, input);
-  if (row.stage === 'withdrawn') throw new ConflictError('errors.confidential.closed');
+  if (row.state?.stage === 'withdrawn') throw new ConflictError('errors.confidential.closed');
   const id = await writeEntry(s, {
     caseId: row.id,
     kind: input.kind,
@@ -585,12 +609,11 @@ async function notifyAfterWrite(
 ): Promise<void> {
   const recipients: string[] = [];
   if (relation.reader) {
-    const [row] = await s.tx
-      .select({ raisedBy: confidentialCases.raisedBy })
-      .from(confidentialCases)
-      .where(eq(confidentialCases.id, caseId));
-    if (row && (audience === 'complainant' || audience === 'parties'))
-      recipients.push(row.raisedBy);
+    const [who] = await s.tx
+      .select({ userId: caseParties.userId })
+      .from(caseParties)
+      .where(and(eq(caseParties.caseId, caseId), eq(caseParties.role, 'complainant')));
+    if (who && (audience === 'complainant' || audience === 'parties')) recipients.push(who.userId);
     if (audience === 'respondent' || audience === 'parties') {
       const served = await s.tx
         .select({ userId: caseParties.userId, servedAt: caseParties.servedAt })
@@ -653,7 +676,8 @@ export async function advanceStage(s: ScopedSession, input: AdvanceInput): Promi
   const relation = await relationTo(s, row);
   if (!relation.reader) throw new NotFoundError('errors.confidential.notFound');
   const kind = row.kind as CommitteeKind;
-  if (!nextStages(kind, row.stage).includes(input.to)) {
+  const st = stateOf(row);
+  if (!nextStages(kind, st.stage).includes(input.to)) {
     throw new ConflictError('errors.confidential.stageNotAllowed');
   }
   if (input.to === 'conciliation') {
@@ -670,21 +694,31 @@ export async function advanceStage(s: ScopedSession, input: AdvanceInput): Promi
     // Conciliation happens only because the person who complained asked for it.
     if (!asked) throw new ConflictError('errors.confidential.conciliationNotRequested');
   }
-  await moveTo(s, row, input.to, input.note);
-  await audit(s, row.id, 'confidential.stage', { from: row.stage, to: input.to });
-  await ping(s, [row.raisedBy]);
+  await moveTo(s, row.id, st, input.to, input.note);
+  await audit(s, row.id, 'confidential.stage', { from: st.stage, to: input.to });
+  await ping(s, [await complainantOf(s, row.id)]);
+}
+
+/** The login that raised a matter: asked only by those who may read the party rows. */
+async function complainantOf(s: ScopedSession, caseId: string): Promise<string> {
+  const [who] = await s.tx
+    .select({ userId: caseParties.userId })
+    .from(caseParties)
+    .where(and(eq(caseParties.caseId, caseId), eq(caseParties.role, 'complainant')));
+  if (!who) throw new NotFoundError('errors.confidential.notFound');
+  return who.userId;
 }
 
 async function moveTo(
   s: ScopedSession,
-  row: ConfidentialCaseRow,
+  caseId: string,
+  from: CaseStateRow,
   to: MatterStage,
   note?: string,
-  audience: EntryAudience = 'complainant',
 ): Promise<void> {
   const today = await orgToday(s);
   await s.tx
-    .update(confidentialCases)
+    .update(caseState)
     .set({
       stage: to,
       stageStartedOn: today,
@@ -692,13 +726,13 @@ async function moveTo(
       ...(to === 'closed' || to === 'withdrawn' ? { closedOn: today } : {}),
       ...(to === 'appeal' ? { appealUsed: true } : {}),
     })
-    .where(eq(confidentialCases.id, row.id));
+    .where(eq(caseState.caseId, caseId));
   await writeEntry(s, {
-    caseId: row.id,
+    caseId,
     kind: 'stage',
-    audience,
+    audience: 'complainant',
     body: note?.trim() ? note.trim() : to,
-    data: { from: row.stage, to },
+    data: { from: from.stage, to },
   });
 }
 
@@ -708,7 +742,7 @@ export async function requestConciliation(s: ScopedSession, matterId: string): P
   const row = await loadMatter(s, matterId);
   const relation = await relationTo(s, row);
   if (!relation.complainant) throw new NotFoundError('errors.confidential.notFound');
-  if (row.kind !== 'posh' || row.stage !== 'acknowledged') {
+  if (row.kind !== 'posh' || stateOf(row).stage !== 'acknowledged') {
     throw new ConflictError('errors.confidential.stageNotAllowed');
   }
   await writeEntry(s, {
@@ -728,15 +762,16 @@ export async function withdrawMatter(s: ScopedSession, matterId: string): Promis
   const row = await loadMatter(s, matterId);
   const relation = await relationTo(s, row);
   if (!relation.complainant) throw new NotFoundError('errors.confidential.notFound');
-  if (row.kind !== 'grievance' || row.stage === 'closed' || row.stage === 'withdrawn') {
+  const st = stateOf(row);
+  if (row.kind !== 'grievance' || st.stage === 'closed' || st.stage === 'withdrawn') {
     throw new ConflictError('errors.confidential.stageNotAllowed');
   }
-  await moveTo(s, row, 'withdrawn');
+  await moveTo(s, row.id, st, 'withdrawn');
   await audit(s, row.id, 'confidential.withdraw');
   await ping(s, await readerIds(s, row.id));
 }
 
-/** One appeal, by the person who complained or the person complained about, within the time the pack gives. */
+/** One appeal, by the person who raised the matter, within the time the pack gives. */
 export async function fileAppeal(
   s: ScopedSession,
   input: { matterId: string; words: string; lateReason?: string | null | undefined },
@@ -744,21 +779,20 @@ export async function fileAppeal(
   actingUser(s);
   const row = await loadMatter(s, input.matterId);
   const relation = await relationTo(s, row);
-  if (!relation.complainant && !relation.served)
-    throw new NotFoundError('errors.confidential.notFound');
-  if (row.stage !== 'closed' || row.appealUsed) {
+  if (!relation.complainant) throw new NotFoundError('errors.confidential.notFound');
+  const st = stateOf(row);
+  if (st.stage !== 'closed' || st.appealUsed) {
     throw new ConflictError('errors.confidential.stageNotAllowed');
   }
   const today = await orgToday(s);
   const limits = await readStageLimits(s, today);
   const days = row.kind === 'posh' ? limits.posh.appealDays : limits.grievance.appealDays;
-  const audience: EntryAudience = relation.complainant ? 'complainant' : 'respondent';
-  const inTime = appealOpen({ closedOn: row.closedOn, today, appealDays: days, appealUsed: false });
+  const inTime = appealOpen({ closedOn: st.closedOn, today, appealDays: days, appealUsed: false });
   const late = inTime ? null : text(input.lateReason ?? '', 'errors.confidential.lateReasonNeeded');
   await writeEntry(s, {
     caseId: row.id,
     kind: 'statement',
-    audience,
+    audience: 'complainant',
     body: text(input.words),
     data: { appeal: true },
   });
@@ -766,12 +800,12 @@ export async function fileAppeal(
     await writeEntry(s, {
       caseId: row.id,
       kind: 'note',
-      audience,
+      audience: 'complainant',
       body: late,
       data: { lateReason: true },
     });
   }
-  await moveTo(s, row, 'appeal', undefined, audience);
+  await moveTo(s, row.id, st, 'appeal');
   await audit(s, row.id, 'confidential.appeal');
   await ping(s, await readerIds(s, row.id));
 }
@@ -822,8 +856,8 @@ export async function openToMember(
     .select({ id: caseParties.id })
     .from(caseParties)
     .where(and(eq(caseParties.caseId, row.id), eq(caseParties.userId, input.userId)));
-  if (named || input.userId === row.raisedBy)
-    throw new ConflictError('errors.confidential.excluded');
+  // Everyone in the matter, the person who raised it included, is a party and cannot be let in as a reader.
+  if (named) throw new ConflictError('errors.confidential.excluded');
   const reason = text(input.reason, 'errors.confidential.reasonNeeded');
   await s.tx.insert(caseAccessGrants).values({
     orgId: s.actor.orgId,
@@ -872,7 +906,8 @@ export async function addAttachment(
   const extension = fileName.split('.').pop()?.toLowerCase() ?? '';
   const mediaType = ALLOWED_TYPES[extension];
   if (!mediaType) throw new ValidationError('errors.confidential.fileType');
-  const key = `confidential/${s.actor.orgId}/${row.id}/${randomUUID()}`;
+  // The key is random: it carries no matter, name or file name (those are in the restricted table).
+  const key = `${ATTACHMENT_PREFIX}${randomUUID()}`;
   await getObjectStore().put(key, input.bytes, { contentType: mediaType });
   const [saved] = await s.tx
     .insert(caseAttachments)
@@ -894,23 +929,28 @@ export async function addAttachment(
   return saved!.id;
 }
 
-/** The bytes of an attachment, only to someone who can read the row (a row they cannot read does not exist). */
-export async function readAttachment(
+/**
+ * A short-lived signed link to an attachment, issued only after its row has been read under row-level
+ * security (a row the caller may not read does not exist). The link names the random key and nothing else.
+ */
+export async function attachmentLink(
   s: ScopedSession,
   attachmentId: string,
-): Promise<{ fileName: string; mediaType: string; bytes: Buffer }> {
+): Promise<{ fileName: string; mediaType: string; url: string; expiresInSeconds: number }> {
   actingUser(s);
   const [row] = await s.tx
     .select()
     .from(caseAttachments)
     .where(and(eq(caseAttachments.orgId, s.actor.orgId), eq(caseAttachments.id, attachmentId)));
   if (!row) throw new NotFoundError('errors.confidential.notFound');
-  const bytes = await getObjectStore().get(row.storageKey);
-  if (!bytes || createHash('sha256').update(bytes).digest('hex') !== row.sha256) {
-    throw new NotFoundError('errors.confidential.notFound');
-  }
+  const expiresInSeconds = 60;
+  const url = await getObjectStore().presignGet(row.storageKey, {
+    expiresInSeconds,
+    fileName: row.fileName,
+    contentType: row.mediaType,
+  });
   await audit(s, row.caseId, 'confidential.attachment_read');
-  return { fileName: row.fileName, mediaType: row.mediaType, bytes };
+  return { fileName: row.fileName, mediaType: row.mediaType, url, expiresInSeconds };
 }
 
 /* ── For the committee: the year in counts, and what needs doing ────────────────────────────────── */
@@ -930,12 +970,13 @@ export async function committeeYear(
   const limits = await readStageLimits(s, today);
   const rows = await s.tx
     .select({
-      raisedOn: confidentialCases.raisedOn,
-      stage: confidentialCases.stage,
+      raisedOn: caseState.raisedOn,
+      stage: caseState.stage,
       kind: confidentialCases.kind,
       id: confidentialCases.id,
     })
     .from(confidentialCases)
+    .innerJoin(caseState, eq(caseState.caseId, confidentialCases.id))
     .where(and(eq(confidentialCases.orgId, s.actor.orgId), eq(confidentialCases.kind, input.kind)));
   const mine: typeof rows = [];
   for (const r of rows) {
@@ -982,19 +1023,17 @@ export async function escalateLateMatters(
 ): Promise<number> {
   const [org] = await db.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const today = businessDate(org?.timezone ?? 'Asia/Kolkata', options.at ?? clockNow());
-  const open = await db.select().from(confidentialCases).where(eq(confidentialCases.orgId, orgId));
+  const open = await db
+    .select({ c: confidentialCases, st: caseState })
+    .from(caseState)
+    .innerJoin(confidentialCases, eq(confidentialCases.id, caseState.caseId))
+    .where(eq(caseState.orgId, orgId));
   let sent = 0;
   const limits = await withScope(db, systemActor(orgId), (s) => readStageLimits(s, today));
-  for (const row of open) {
-    const clock = stageClock(
-      row.kind as CommitteeKind,
-      row.stage,
-      row.stageStartedOn,
-      today,
-      limits,
-    );
-    const mark = `${row.stage}:${row.stageStartedOn}`;
-    if (!clock.late || row.escalatedFor === mark) continue;
+  for (const { c: row, st } of open) {
+    const clock = stageClock(row.kind as CommitteeKind, st.stage, st.stageStartedOn, today, limits);
+    const mark = `${st.stage}:${st.stageStartedOn}`;
+    if (!clock.late || st.escalatedFor === mark) continue;
     const members = await db
       .select()
       .from(committeeMembers)
@@ -1016,14 +1055,13 @@ export async function escalateLateMatters(
           .where(eq(caseConflicts.caseId, row.id))),
       ].map((r) => r.u),
     );
-    out.add(row.raisedBy);
     const eligible = members.filter((m) => !out.has(m.userId));
     const presiding = eligible.find((m) => m.role === 'presiding') ?? eligible[0];
     if (!presiding) continue;
     await db
-      .update(confidentialCases)
+      .update(caseState)
       .set({ escalatedFor: mark })
-      .where(inArray(confidentialCases.id, [row.id]));
+      .where(inArray(caseState.caseId, [row.id]));
     await withScope(db, systemActor(orgId), (s) =>
       notify(s, {
         event: EVENTS.confidential,
@@ -1048,32 +1086,4 @@ export async function runConfidentialSweep(
     escalated += await escalateLateMatters(db, org.id, options.now ? { at: options.now } : {});
   }
   return { escalated };
-}
-
-/**
- * Whether the confidential area is the person's: they sit on a committee, or the database lets them
- * read at least one matter (as the person who raised it, or as the person it was served on). Nobody
- * else is shown the entry, so its presence says nothing to anyone who has no part.
- */
-export async function hasConfidentialArea(s: ScopedSession): Promise<boolean> {
-  const me = s.actor.userId;
-  if (!me || !hasPermission(s.actor, p['confidential.case.read'])) return false;
-  const [member] = await s.tx
-    .select({ id: committeeMembers.id })
-    .from(committeeMembers)
-    .where(
-      and(
-        eq(committeeMembers.orgId, s.actor.orgId),
-        eq(committeeMembers.userId, me),
-        isNull(committeeMembers.leftAt),
-      ),
-    )
-    .limit(1);
-  if (member) return true;
-  const [matter] = await s.tx
-    .select({ id: confidentialCases.id })
-    .from(confidentialCases)
-    .where(eq(confidentialCases.orgId, s.actor.orgId))
-    .limit(1);
-  return Boolean(matter);
 }

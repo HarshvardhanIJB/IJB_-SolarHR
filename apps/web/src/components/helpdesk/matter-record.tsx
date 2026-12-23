@@ -474,13 +474,8 @@ function FilesPanel({ detail, actions }: { detail: MatterDetail; actions: Action
     setFailed(null);
     try {
       const file = await utils.helpdesk.confidential.matters.attachment.fetch({ id });
-      const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: file.mediaType }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.fileName;
-      link.click();
-      URL.revokeObjectURL(url);
+      // A short-lived signed link, issued only after the file's row was read for this person.
+      window.location.assign(file.url);
     } catch (error) {
       setFailed(errorText(error));
     }

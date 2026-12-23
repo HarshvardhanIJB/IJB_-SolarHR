@@ -30,7 +30,7 @@ import {
   queue,
   raiseCase,
   raiseMatter,
-  readAttachment,
+  attachmentLink,
   readersFor,
   reopenCase,
   reply,
@@ -283,16 +283,9 @@ const matters = router({
         }),
       ),
     ),
-  attachment: confRead.input(z.object({ id })).query(({ ctx, input }) =>
-    ctx.scope(async (s) => {
-      const file = await readAttachment(s, input.id);
-      return {
-        fileName: file.fileName,
-        mediaType: file.mediaType,
-        base64: file.bytes.toString('base64'),
-      };
-    }),
-  ),
+  attachment: confRead
+    .input(z.object({ id }))
+    .query(({ ctx, input }) => ctx.scope((s) => attachmentLink(s, input.id))),
   year: confRead
     .input(z.object({ kind, year: z.number().int().min(2000).max(2100) }))
     .query(({ ctx, input }) => ctx.scope((s) => committeeYear(s, input))),

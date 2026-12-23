@@ -8,7 +8,8 @@
     "./pure": "./src/pure/index.ts",
     "./client": "./src/client.ts",
     "./seed": "./src/seed.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./reference": "./src/reference.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
