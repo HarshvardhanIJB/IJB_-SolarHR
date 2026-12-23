@@ -47,3 +47,11 @@ export * from './bundle';
 export * from './excel';
 export * from './formula-test';
 export { seedStatutoryRules, type SeedSummary } from './seed';
+export { packsReference } from './reference-packs';
+export { rulesReference } from './seed';
+export {
+  assertRulesVerified,
+  requiresVerifiedRules,
+  UnverifiedRulesError,
+  unverifiedPackLabels,
+} from './verified-gate';

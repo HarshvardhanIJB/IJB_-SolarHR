@@ -27,6 +27,7 @@ export * from './joining';
 export * from './payroll-run';
 export * from './payroll-outputs';
 export * from './demo-suggestions';
+export * from './reference';
 export * from './statutory';
 export * from './expenses';
 export * from './assets';

@@ -1,8 +1,8 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /**
- * Permission catalogue of the compensation module (WP-30). Seeded onto the starter roles by
- * `seed.ts` (this module never edits core's seed). Revealing a salary uses core's
+ * Permission catalogue of the compensation module (WP-30). Granted to the starter roles by
+ * `reference.ts` (this module never edits core's seed). Revealing a salary uses core's
  * `sensitive.salary.reveal`. Editing grade policy is a rule draft: `rules.version.manage`.
  */
 export const compensationPermissions = definePermissions({
@@ -57,9 +57,9 @@ export const AUDIT = {
 
 /** Document type, template key and owner of the revision letter. */
 export const REVISION_LETTER_DOCUMENT_TYPE = 'pay_revision_letter';
-export const REVISION_LETTER_TEMPLATE = 'pay_revision_letter';
+export const REVISION_LETTER_TEMPLATE = defineTemplateKey('document', 'pay_revision_letter');
 
-/** Permission keys the seed grants to each starter role. */
+/** Permission keys the reference data (reference.ts) grants to each starter role. */
 export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]> = {
   admin: ['compensation.*'],
   hr_admin: [

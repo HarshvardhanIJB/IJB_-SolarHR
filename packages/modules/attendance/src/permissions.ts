@@ -23,7 +23,7 @@ export const attendancePermissions = definePermissions({
 export type AttendancePermission = keyof typeof attendancePermissions;
 const p = attendancePermissions;
 
-/** Permission keys the seed grants to each starter role ([key, scopeLimit] caps the scope). */
+/** Permission keys reference.ts grants to each starter role ([key, scopeLimit] caps the scope). */
 export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]> = {
   admin: ['attendance.*'],
   hr_admin: [

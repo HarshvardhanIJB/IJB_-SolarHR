@@ -1,6 +1,6 @@
 # SolarHR — Working Conventions
 
-Moved from the root `CLAUDE.md`, which holds commands, verification tiers and core invariants. These rules still apply in full. When to run each check (including Playwright) follows the verification tiers in `CLAUDE.md`.
+Moved from the root `CLAUDE.md`, which holds commands, check rules and core invariants. These rules still apply in full. When to run each check (including Playwright) follows "Checks" in `CLAUDE.md`.
 
 ## If you are a sub-chat
 

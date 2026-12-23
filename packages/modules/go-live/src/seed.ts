@@ -1,10 +1,11 @@
 import type { Database } from '@solarhr/db';
-import { applyGoLiveReference, goLiveReferenceId } from './reference';
+import { createReferenceContext } from '@solarhr/core';
+import { applyGoLiveReference } from './reference';
+import { registerGoLiveModule } from './register';
 
-/* Permissions and the approval route are reference data (reference.ts); there is no demo data here. */
-
-export const goLiveSeedId = goLiveReferenceId;
-
+/* The go-live module's data is only its reference data (./reference.ts); there is no demo data. Idempotent. */
 export async function seedGoLive(db: Database, orgId: string): Promise<{ permissions: number }> {
-  return applyGoLiveReference({ db, orgId });
+  registerGoLiveModule();
+  const { ctx } = await createReferenceContext(db, orgId, 'go_live', { mode: 'demo' });
+  return { permissions: await applyGoLiveReference(ctx) };
 }

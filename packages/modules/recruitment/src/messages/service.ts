@@ -19,6 +19,7 @@ import {
   DELIVERY_MAX_ATTEMPTS,
   getEnv,
   hasPermission,
+  missingChannels,
   NotFoundError,
   ValidationError,
 } from '@solarhr/core';
@@ -381,6 +382,9 @@ export async function sendMessage(
   if (x.recipient.consentWithdrawn)
     throw new ConflictError('errors.pipeline.message.consentWithdrawn');
   if (!x.destination) throw new ValidationError('errors.pipeline.message.noAddress');
+  // A real site with no provider for this channel: say so instead of queueing what cannot be sent.
+  if (missingChannels().includes(x.channel))
+    throw new ConflictError('errors.pipeline.message.channelNotSetUp');
   if (x.missing.length > 0) throw new ValidationError('errors.pipeline.message.missingField');
   if (x.channel === 'sms' && x.body.length > MESSAGE_LIMITS.sms) {
     throw new ValidationError('errors.pipeline.message.tooLong');

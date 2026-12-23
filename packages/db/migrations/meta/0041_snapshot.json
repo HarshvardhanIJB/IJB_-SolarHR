@@ -1,6 +1,6 @@
 {
-  "id": "2051e107-6768-499b-8ac6-0fa2db7f298d",
-  "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
+  "id": "88505217-5dcc-4427-a1cc-b00b2af33937",
+  "prevId": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -898,6 +898,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "require_verified_rules": {
+          "name": "require_verified_rules",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -9122,6 +9129,18 @@
         "verification_note": {
           "name": "verification_note",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_by": {
+          "name": "first_verified_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_verified_at": {
+          "name": "first_verified_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -39218,6 +39237,84 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.reference_ledger": {
+      "name": "reference_ledger",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module": {
+          "name": "module",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "reference_outcome",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "applied_at": {
+          "name": "applied_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "reference_ledger_org_id_orgs_id_fk": {
+          "name": "reference_ledger_org_id_orgs_id_fk",
+          "tableFrom": "reference_ledger",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "reference_ledger_org_id_key_pk": {
+          "name": "reference_ledger_org_id_key_pk",
+          "columns": [
+            "org_id",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"reference_ledger\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"reference_ledger\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.statutory_challans": {
       "name": "statutory_challans",
       "schema": "",
@@ -56765,6 +56862,14 @@
         "superseded",
         "rejected",
         "withdrawn"
+      ]
+    },
+    "public.reference_outcome": {
+      "name": "reference_outcome",
+      "schema": "public",
+      "values": [
+        "applied",
+        "adopted"
       ]
     },
     "public.asset_family": {

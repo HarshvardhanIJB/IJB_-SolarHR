@@ -1,13 +1,12 @@
 import type { Database } from '@solarhr/db';
-import { applyBackupReference, backupReferenceId } from './reference';
+import { createReferenceContext } from '@solarhr/core';
+import { applyBackupReference } from './reference';
 
 /*
- * Permissions and the starting retention are reference data (reference.ts); there is no demo data:
- * backups are off in demo mode. Kept under its old names for the demo seed and the tests.
+ * The backup module's data is only its reference data (./reference.ts); there is no demo data:
+ * backups are off in demo mode. Applied with the demo's ids. Idempotent.
  */
-
-export const backupSeedId = backupReferenceId;
-
 export async function seedBackup(db: Database, orgId: string): Promise<{ permissions: number }> {
-  return applyBackupReference({ db, orgId });
+  const { ctx } = await createReferenceContext(db, orgId, 'backup', { mode: 'demo' });
+  return { permissions: await applyBackupReference(ctx) };
 }

@@ -1,43 +1,38 @@
 import { createHash } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
-  documentTemplates,
-  documentTemplateVersions,
-  documentTypes,
   joiningPlanTemplates,
   joiningPolicies,
   joiningPolicyVersions,
-  joiningSettings,
-  joiningTaskTemplates,
-  rolePermissions,
-  roles,
   type Database,
   type Executor,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
+import { createReferenceContext, systemActor, withScope } from '@solarhr/core';
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
-import { systemActor, withScope } from '@solarhr/core';
-import type { MergeField } from '@solarhr/core/templates';
 import type { Condition } from './applicability';
 import { simplePdf } from './pdf';
-import {
-  CONVERSION_APPROVAL,
-  DOCUMENT_TYPES,
-  PROBATION_APPROVAL,
-  ROLE_GRANTS,
-  TASK_ROLES,
-  TEMPLATES,
-} from './permissions';
+import { DOCUMENT_TYPES, TEMPLATES } from './permissions';
+import { applyJoiningReference, when } from './reference';
 import './register';
 
+export {
+  DEMO_POLICY_REMINDER_DAYS,
+  DEMO_PROBATION_DUE_SOON_DAYS,
+  DEMO_PROBATION_MAX_TOTAL_MONTHS,
+  DEMO_PROBATION_REMINDER_DAYS,
+  DEMO_SIGNING_WINDOW_DAYS,
+  DEMO_TASK_REMINDER_DAYS,
+  DEMO_TASKS,
+  DEMO_WELCOME_DAYS_AFTER_JOINING,
+  TEMPLATE_DEFS,
+} from './reference';
+
 /*
- * Reference data of joining (WP-18): permissions on the starter roles, two roles for task owners,
- * the numbers (reminder days, the welcome window, the limit on probation), task templates, welcome
- * plans, policies with short invented texts, undertaking templates, the two probation letter
- * templates (as drafts: HR publishes them through the template approval), document types and the
- * two approval workflows. Every value here is an invented demo value that an administrator replaces
- * with the company's own: policy lives in data, never in code. Idempotent.
+ * Demo data of joining (WP-18): joining's reference data (./reference.ts: roles for task owners,
+ * grants, the settings row, task templates, document types, templates and workflows, with the
+ * demo's ids and names), then the invented welcome plans and the policy library with short
+ * invented texts. Every value here is an invented demo value that an administrator replaces with
+ * the company's own: policy lives in data, never in code. Idempotent.
  */
 
 const demoId = (name: string) => {
@@ -51,131 +46,8 @@ const demoId = (name: string) => {
   ].join('-');
 };
 
-export const DEMO_TASK_REMINDER_DAYS = [3, 1, 0];
-export const DEMO_POLICY_REMINDER_DAYS = [3, 1, 0];
-export const DEMO_PROBATION_REMINDER_DAYS = [30, 14, 7];
-export const DEMO_PROBATION_DUE_SOON_DAYS = 30;
-export const DEMO_WELCOME_DAYS_AFTER_JOINING = 14;
-export const DEMO_PROBATION_MAX_TOTAL_MONTHS = 12;
-export const DEMO_SIGNING_WINDOW_DAYS = 30;
 const FROM = '2024-04-01';
 const PDF = 'application/pdf';
-const MB = 1024 * 1024;
-
-const when = (
-  fact: Condition['fact'],
-  op: Condition['op'],
-  value: Condition['value'],
-): Condition => ({
-  fact,
-  op,
-  value,
-});
-
-interface DemoTask {
-  key: string;
-  title: string;
-  description: string;
-  ownerKind: 'hr' | 'reporting_manager' | 'role' | 'buddy' | 'joiner';
-  ownerRoleKey?: string;
-  dueOffsetDays: number;
-  blocks?: boolean;
-  conditions?: Condition[];
-}
-
-/** Invented demo templates: what to prepare for a joiner. The company edits these in the settings. */
-export const DEMO_TASKS: DemoTask[] = [
-  {
-    key: 'laptop',
-    title: 'Issue a laptop',
-    description: 'Set up a laptop with the standard software and keep it ready for the first day.',
-    ownerKind: 'role',
-    ownerRoleKey: 'it_support',
-    dueOffsetDays: -2,
-    blocks: true,
-  },
-  {
-    key: 'email_account',
-    title: 'Create the email account',
-    description: 'Create the work email account the joiner will be given on the first day.',
-    ownerKind: 'role',
-    ownerRoleKey: 'it_support',
-    dueOffsetDays: -3,
-    blocks: true,
-  },
-  {
-    key: 'sim_card',
-    title: 'Issue a SIM card',
-    description: 'Hand over the company SIM card with the first-day kit.',
-    ownerKind: 'role',
-    ownerRoleKey: 'it_support',
-    dueOffsetDays: 0,
-  },
-  {
-    key: 'identity_card',
-    title: 'Prepare the identity card',
-    description: 'Print the identity card from the photograph in the joiner’s documents.',
-    ownerKind: 'role',
-    ownerRoleKey: 'office_admin',
-    dueOffsetDays: -1,
-  },
-  {
-    key: 'desk',
-    title: 'Arrange a desk',
-    description: 'Reserve a desk near the team and label it.',
-    ownerKind: 'role',
-    ownerRoleKey: 'office_admin',
-    dueOffsetDays: -2,
-    conditions: [when('postingKind', 'eq', 'office')],
-  },
-  {
-    key: 'protective_equipment',
-    title: 'Issue protective equipment',
-    description: 'Helmet, shoes, gloves and vest for the site visit.',
-    ownerKind: 'role',
-    ownerRoleKey: 'office_admin',
-    dueOffsetDays: -2,
-    blocks: true,
-    conditions: [when('postingKind', 'eq', 'site')],
-  },
-  {
-    key: 'induction',
-    title: 'Plan the induction',
-    description: 'Book the induction sessions for the first week and tell the joiner the times.',
-    ownerKind: 'hr',
-    dueOffsetDays: -3,
-    blocks: true,
-  },
-  {
-    key: 'team_introduction',
-    title: 'Introduce the joiner to the team',
-    description: 'Tell the team who is joining and plan a short introduction on the first morning.',
-    ownerKind: 'reporting_manager',
-    dueOffsetDays: -1,
-  },
-  {
-    key: 'first_week_plan',
-    title: 'Set the first-week goals',
-    description: 'Write down what the joiner should learn and deliver in the first week.',
-    ownerKind: 'reporting_manager',
-    dueOffsetDays: -1,
-  },
-  {
-    key: 'buddy_welcome',
-    title: 'Welcome your buddy on the first day',
-    description:
-      'Meet the joiner at the start of the day, show them around and answer first questions.',
-    ownerKind: 'buddy',
-    dueOffsetDays: 0,
-  },
-  {
-    key: 'bring_originals',
-    title: 'Bring your original certificates',
-    description: 'Bring the originals of the documents HR asked to see.',
-    ownerKind: 'joiner',
-    dueOffsetDays: 0,
-  },
-];
 
 interface DemoPlan {
   key: string;
@@ -318,199 +190,15 @@ export const DEMO_POLICIES: DemoPolicy[] = [
   },
 ];
 
-const person = (extra: MergeField[] = []): MergeField[] => [
-  { key: 'employeeName', label: 'Employee name', type: 'text', required: true, sensitive: false },
-  { key: 'positionTitle', label: 'Position', type: 'text', required: false, sensitive: false },
-  { key: 'department', label: 'Department', type: 'text', required: false, sensitive: false },
-  ...extra,
-];
-const text = (key: string, label: string): MergeField => ({
-  key,
-  label,
-  type: 'text',
-  required: false,
-  sensitive: false,
-});
-
-interface DemoTemplate {
-  key: string;
-  name: string;
-  subject: string;
-  fields: MergeField[];
-  bodyHtml: string;
-  documentTypeKey: string;
-  publish: boolean;
-}
-
-export const TEMPLATE_DEFS: DemoTemplate[] = [
-  {
-    key: TEMPLATES.confidentiality,
-    name: 'Confidentiality and intellectual property undertaking (invented demo wording)',
-    subject: 'Confidentiality and intellectual property undertaking',
-    documentTypeKey: DOCUMENT_TYPES.copy,
-    publish: true,
-    fields: person([text('joiningDate', 'Date of joining')]),
-    bodyHtml: `<p class="subject">Confidentiality and intellectual property undertaking</p>
-<table class="details">
-<tr><td class="label">Name</td><td>{{employeeName}}</td></tr>
-<tr><td class="label">Position</td><td>{{positionTitle}}</td></tr>
-<tr><td class="label">Department</td><td>{{department}}</td></tr>
-<tr><td class="label">Date of joining</td><td>{{joiningDate}}</td></tr>
-</table>
-<p>I, the undersigned, promise {{@entityName}} that I will keep confidential everything I learn about its customers, projects, prices and methods, during my employment and afterwards.</p>
-<p>I agree that work I create for the company in the course of my employment belongs to the company.</p>
-<p class="muted">This is an invented demo wording. The company's own wording replaces it.</p>`,
-  },
-  {
-    key: TEMPLATES.conflict,
-    name: 'Conflict of interest declaration (invented demo wording)',
-    subject: 'Conflict of interest declaration',
-    documentTypeKey: DOCUMENT_TYPES.copy,
-    publish: true,
-    fields: person([
-      text('joiningDate', 'Date of joining'),
-      {
-        key: 'disclosure',
-        label: 'Disclosure',
-        type: 'multiline',
-        required: false,
-        sensitive: false,
-        maxLength: 2000,
-      },
-    ]),
-    bodyHtml: `<p class="subject">Conflict of interest declaration</p>
-<table class="details">
-<tr><td class="label">Name</td><td>{{employeeName}}</td></tr>
-<tr><td class="label">Position</td><td>{{positionTitle}}</td></tr>
-<tr><td class="label">Department</td><td>{{department}}</td></tr>
-<tr><td class="label">Date of joining</td><td>{{joiningDate}}</td></tr>
-</table>
-<p>I declare any interest of mine or of my close family in a supplier, customer or competitor of {{@entityName}}, or any other work I do, that could conflict with my duties.</p>
-<h3>My disclosure</h3>
-<p style="white-space:pre-line">{{disclosure}}</p>
-<p class="muted">This is an invented demo wording. The company's own wording replaces it.</p>`,
-  },
-  {
-    key: TEMPLATES.confirmationLetter,
-    name: 'Confirmation letter (invented demo wording, draft)',
-    subject: 'Confirmation of employment',
-    documentTypeKey: DOCUMENT_TYPES.letter,
-    publish: false,
-    fields: person([
-      text('employeeCode', 'Employee code'),
-      text('joiningDate', 'Date of joining'),
-      text('confirmationDate', 'Date of confirmation'),
-    ]),
-    bodyHtml: `<p class="subject">Confirmation of employment</p>
-<p>Dear {{employeeName}},</p>
-<p>We are pleased to confirm your employment as {{positionTitle}} in {{department}} (employee code {{employeeCode}}), who joined on {{joiningDate}}, with effect from {{confirmationDate}}.</p>
-<p>All other terms of your appointment stay as they are. Thank you for your work so far.</p>
-<p>For {{@entityName}}</p>`,
-  },
-  {
-    key: TEMPLATES.extensionLetter,
-    name: 'Probation extension letter (invented demo wording, draft)',
-    subject: 'Extension of probation',
-    documentTypeKey: DOCUMENT_TYPES.letter,
-    publish: false,
-    fields: person([
-      text('employeeCode', 'Employee code'),
-      text('previousEndDate', 'Earlier end of probation'),
-      text('newEndDate', 'New end of probation'),
-      text('extensionMonths', 'Months added'),
-    ]),
-    bodyHtml: `<p class="subject">Extension of probation</p>
-<p>Dear {{employeeName}},</p>
-<p>Your probation as {{positionTitle}} in {{department}} (employee code {{employeeCode}}) was due to end on {{previousEndDate}}. We have extended it by {{extensionMonths}} month(s); it now ends on {{newEndDate}}.</p>
-<p>Your manager will review your progress again before the new date.</p>
-<p>For {{@entityName}}</p>`,
-  },
-];
-
 export interface JoiningSeedSummary {
   permissions: number;
   tasks: number;
   policies: number;
 }
 
-async function seedReference(tx: Executor, orgId: string): Promise<JoiningSeedSummary> {
-  let permissions = 0;
-  for (const role of TASK_ROLES) {
-    await tx
-      .insert(roles)
-      .values({
-        id: demoId(`role:${role.key}`),
-        orgId,
-        key: role.key,
-        name: role.name,
-        description: 'Owns joining tasks',
-        isSystem: false,
-      })
-      .onConflictDoNothing();
-  }
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await tx
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-
-  await tx
-    .insert(joiningSettings)
-    .values({
-      id: demoId('settings'),
-      orgId,
-      taskReminderDays: DEMO_TASK_REMINDER_DAYS,
-      policyReminderDays: DEMO_POLICY_REMINDER_DAYS,
-      probationReminderDays: DEMO_PROBATION_REMINDER_DAYS,
-      probationDueSoonDays: DEMO_PROBATION_DUE_SOON_DAYS,
-      welcomeDaysAfterJoining: DEMO_WELCOME_DAYS_AFTER_JOINING,
-      probationMaxTotalMonths: DEMO_PROBATION_MAX_TOTAL_MONTHS,
-      signingWindowDays: DEMO_SIGNING_WINDOW_DAYS,
-    })
-    .onConflictDoNothing();
-
-  let tasks = 0;
+/** The invented welcome plans (what the first days look like). */
+async function seedPlans(tx: Executor, orgId: string) {
   let order = 0;
-  for (const task of DEMO_TASKS) {
-    order += 10;
-    const inserted = await tx
-      .insert(joiningTaskTemplates)
-      .values({
-        id: demoId(`task:${task.key}`),
-        orgId,
-        key: task.key,
-        title: task.title,
-        description: task.description,
-        ownerKind: task.ownerKind,
-        ownerRoleKey: task.ownerRoleKey ?? null,
-        dueOffsetDays: task.dueOffsetDays,
-        conditions: (task.conditions ?? []) as unknown[],
-        blocksConversion: task.blocks ?? false,
-        sortOrder: order,
-        effectiveFrom: FROM,
-      })
-      .onConflictDoNothing()
-      .returning({ id: joiningTaskTemplates.id });
-    tasks += inserted.length;
-  }
-  order = 0;
   for (const plan of DEMO_PLANS) {
     order += 10;
     await tx
@@ -527,73 +215,7 @@ async function seedReference(tx: Executor, orgId: string): Promise<JoiningSeedSu
       })
       .onConflictDoNothing();
   }
-
-  const types = [
-    { key: DOCUMENT_TYPES.policy, name: 'Joining: company policy' },
-    { key: DOCUMENT_TYPES.copy, name: 'Joining: policy or undertaking signed by a person' },
-    { key: DOCUMENT_TYPES.report, name: 'Joining: joining report' },
-    { key: DOCUMENT_TYPES.letter, name: 'Joining: confirmation and probation letters' },
-  ];
-  for (const type of types) {
-    await tx
-      .insert(documentTypes)
-      .values({
-        id: demoId(`document-type:${type.key}`),
-        orgId,
-        key: type.key,
-        name: type.name,
-        allowedMediaTypes: [PDF],
-        maxSizeBytes: 8 * MB,
-        retentionDays: 2920,
-        sensitive: false,
-      })
-      .onConflictDoNothing();
-  }
-
-  for (const def of TEMPLATE_DEFS) {
-    const id = demoId(`template:${def.key}`);
-    await tx
-      .insert(documentTemplates)
-      .values({
-        id,
-        orgId,
-        key: def.key,
-        kind: 'letter',
-        name: def.name,
-        description:
-          'Invented demo wording. The company replaces it with its own through the template service.',
-        numberKind: null,
-        documentTypeKey: def.documentTypeKey,
-      })
-      .onConflictDoNothing();
-    const versionId = demoId(`template:${def.key}:v1`);
-    const [existing] = await tx
-      .select({ id: documentTemplateVersions.id })
-      .from(documentTemplateVersions)
-      .where(
-        and(eq(documentTemplateVersions.orgId, orgId), eq(documentTemplateVersions.id, versionId)),
-      );
-    if (!existing)
-      await tx.insert(documentTemplateVersions).values({
-        id: versionId,
-        orgId,
-        templateId: id,
-        versionNo: 1,
-        status: def.publish ? 'published' : 'draft',
-        subject: def.subject,
-        bodyHtml: def.bodyHtml,
-        fields: def.fields as never,
-        options: {},
-        ...(def.publish ? { publishedAt: new Date('2024-04-01T00:00:00+05:30') } : {}),
-      });
-  }
-  return { permissions, tasks, policies: DEMO_POLICIES.length };
 }
-
-const WORKFLOWS = [
-  { entityType: CONVERSION_APPROVAL, name: 'Conversion of a joiner into an employee (HR review)' },
-  { entityType: PROBATION_APPROVAL, name: 'Probation decision (HR review)' },
-];
 
 /**
  * The policy library: policies with a version each. Document policies are made as short PDFs and
@@ -666,36 +288,15 @@ export async function seedJoining(
   orgId: string,
   deps: DocumentDeps = {},
 ): Promise<JoiningSeedSummary> {
-  const summary = await db.transaction((tx) => seedReference(tx, orgId));
-  for (const workflow of WORKFLOWS) {
-    const id = demoId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [
-          {
-            name: 'HR review',
-            approver: { kind: 'role', ref: 'hr_admin' },
-            mode: 'any',
-            conditions: [],
-            slaHours: 48,
-            escalateAfterHours: 24,
-          },
-        ],
-      },
-      { id },
-    );
-  }
+  // Reference data and welcome plans in one transaction (its ledger rows too); then the policies.
+  const { permissions, tasks } = await db.transaction(async (tx) => {
+    const { ctx } = await createReferenceContext(tx as unknown as Database, orgId, 'joining', {
+      mode: 'demo',
+    });
+    const added = await applyJoiningReference(ctx);
+    await seedPlans(tx, orgId);
+    return added;
+  });
   await seedPolicies(db, orgId, deps);
-  return summary;
+  return { permissions, tasks, policies: DEMO_POLICIES.length };
 }

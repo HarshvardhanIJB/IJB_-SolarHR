@@ -45,6 +45,7 @@ import { OFF_HR_STATE } from './e2e/offboarding/env';
 import { PERFORMANCE_CLOCK_FILE, PERF_ASHA_STATE } from './e2e/performance/env';
 import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
 import { HR_STATE as LOAN_HR_STATE, PAYER_STATE as LOAN_PAYER_STATE } from './e2e/loans/env';
+import { REAL_SETUP_CODE } from './e2e/real-site/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -96,6 +97,20 @@ const demoDatabaseUrl = (() => {
   return url.toString();
 })();
 if (demoRun) process.env.E2E_DEMO_BASE = `http://localhost:${demoPort}`;
+
+// A real site from empty (project `real-site`): its own server and an empty database with demo mode
+// off and a setup code, so the setup screen exists. Started only when the project is asked for.
+const realPort = port + 2;
+const realRun =
+  process.env.E2E_REAL === 'true' ||
+  process.argv.some((argument) => ['real-site', '--project=real-site'].includes(argument));
+const realDatabaseUrl = (() => {
+  const url = new URL(
+    process.env.DATABASE_URL ?? 'postgres://solarhr:solarhr@localhost:5433/solarhr',
+  );
+  url.pathname = `${url.pathname}_real`;
+  return url.toString();
+})();
 
 export default defineConfig({
   testDir: './e2e',
@@ -1909,6 +1924,19 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // A real site from empty: the setup screen, then every navigation entry (own server; see above).
+    {
+      name: 'real-site',
+      testMatch: /real-site\/.*\.spec\.ts/,
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // Demo mode of the hosted dev site (own server and database; see above). Appended last.
     {
       name: 'demo',
@@ -2000,6 +2028,26 @@ export default defineConfig({
               NEXT_DIST_DIR: '.next-demo',
               DEMO_MODE: 'true',
               SITE_PASSWORD: 'e2e-site-password',
+            },
+          },
+        ]
+      : []),
+    ...(realRun
+      ? [
+          {
+            command: `pnpm --filter @solarhr/module-demo e2e:prepare-real && pnpm exec next dev --port ${realPort}`,
+            url: `http://localhost:${realPort}/api/health`,
+            reuseExistingServer: false,
+            timeout: 600_000,
+            env: {
+              ...(process.env as Record<string, string>),
+              DATABASE_URL: realDatabaseUrl,
+              REAL_DATABASE_URL: realDatabaseUrl,
+              APP_URL: `http://localhost:${realPort}`,
+              NEXT_DIST_DIR: '.next-real',
+              DEMO_MODE: 'false',
+              AUTH_ORG_SLUG: 'example-real',
+              SETUP_CODE: REAL_SETUP_CODE,
             },
           },
         ]

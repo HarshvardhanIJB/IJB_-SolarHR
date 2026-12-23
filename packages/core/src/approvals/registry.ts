@@ -137,6 +137,11 @@ export function findApprovalEntity(entityType: string): ApprovalEntityDef | unde
   return entities.get(entityType);
 }
 
+/** Every registered entity type (the reference-data completeness test checks each has a workflow). */
+export function listApprovalEntities(): string[] {
+  return [...entities.keys()].sort();
+}
+
 /** Entity types whose open requests are hidden from their subject (`hiddenFromSubject`). */
 export function entityTypesHiddenFromSubject(): string[] {
   return [...entities.values()].filter((def) => def.hiddenFromSubject).map((def) => def.entityType);

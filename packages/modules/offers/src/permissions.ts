@@ -1,7 +1,7 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /**
- * Permission catalogue of the offers module (WP-16). Seeded onto the starter roles by `seed.ts`.
+ * Permission catalogue of the offers module (WP-16). Granted to starter roles by `reference.ts`.
  * Revealing an offered or current salary uses core's `sensitive.salary.reveal` in scope; reading the
  * peers' comparison needs compensation's `compensation.pay.read`.
  */
@@ -18,7 +18,7 @@ export const offersPermissions = definePermissions({
 export type OffersPermission = keyof typeof offersPermissions;
 export const p = offersPermissions;
 
-/** Approval entity types. The workflows are data (seeded here, edited by approvals managers). */
+/** Approval entity types. The workflows are data (reference.ts, edited by approvals managers). */
 export const OFFER_APPROVAL = 'offers.offer_version';
 export const OFFER_WITHDRAWAL_APPROVAL = 'offers.offer_withdrawal';
 
@@ -38,17 +38,20 @@ export const AUDIT = {
 /** Document owner type of offers and appointment letters (the owner registry in core). */
 export const OFFER_OWNER_TYPE = 'offers.offer';
 
-export const OFFER_LETTER_TEMPLATE = 'offers_offer_letter';
-export const APPOINTMENT_LETTER_TEMPLATE = 'offers_appointment_letter';
+export const OFFER_LETTER_TEMPLATE = defineTemplateKey('document', 'offers_offer_letter');
+export const APPOINTMENT_LETTER_TEMPLATE = defineTemplateKey(
+  'document',
+  'offers_appointment_letter',
+);
 export const OFFER_LETTER_DOCUMENT_TYPE = 'offers_offer_letter';
 export const APPOINTMENT_LETTER_DOCUMENT_TYPE = 'offers_appointment_letter';
 
 /** Message template keys (candidate messages, WP-14's service). */
 export const OFFER_MESSAGE_KEYS = {
-  sentEmail: 'offer_sent',
-  sentSms: 'offer_sent_sms',
-  reminderEmail: 'offer_reminder',
-  reminderSms: 'offer_reminder_sms',
+  sentEmail: defineTemplateKey('message', 'offer_sent'),
+  sentSms: defineTemplateKey('message', 'offer_sent_sms'),
+  reminderEmail: defineTemplateKey('message', 'offer_reminder'),
+  reminderSms: defineTemplateKey('message', 'offer_reminder_sms'),
 } as const;
 
 /** Purposes of sealed values (core's cipher binds each envelope to one). */
@@ -56,7 +59,7 @@ export const PAY_PURPOSE = 'offer_versions.annual_pay';
 export const CURRENT_PAY_PURPOSE = 'offer_versions.current_pay';
 export const BREAKDOWN_PURPOSE = 'offer_versions.breakdown';
 
-/** Permission keys the seed grants to each starter role. */
+/** Permission keys the reference data grants to each starter role. */
 export const ROLE_GRANTS: Record<string, string[]> = {
   admin: ['offers.*'],
   hr_admin: [

@@ -66,6 +66,11 @@ export const envSchema = z.object({
    * For a hosted dev site with invented data only. See docs/DEPLOY.md.
    */
   DEMO_MODE: flag,
+  /**
+   * One-time setup code of a real site: the setup screen (/setup) asks for it before it creates the
+   * first organisation and administrator. Useless after setup; delete the variable then.
+   */
+  SETUP_CODE: z.string().min(32).optional(),
   /** When set, the whole site asks for this password once, before any page or API route. */
   SITE_PASSWORD: z.string().min(8).optional(),
   /**
