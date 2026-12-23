@@ -484,8 +484,33 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       const hr = await bare.actor('hradmin');
       const list = await withScope(bare.client.db, hr, (s) => checklist(s));
       const missing = (key: string) => list.find((x) => x.key === key)!.missing;
-      expect(missing('leave')).toEqual([{ key: 'leaveTypes', href: '/staff/leave/types' }]);
+      // Only this module is seeded here, so HR holds none of the permissions the target screens ask
+      // for: what is missing is said, and no link is offered to a screen they could not open.
+      expect(missing('leave')).toEqual([{ key: 'leaveTypes', href: null }]);
       expect(missing('pay')).toEqual([
+        { key: 'structures', href: null },
+        { key: 'payGroups', href: null },
+      ]);
+      // With the permission of each screen's own read, the link is offered.
+      const grant = (permission: string) => ({
+        ...hr.grants[0]!,
+        permission,
+        scopeType: 'all' as const,
+        scopeRef: null,
+      });
+      const widened = {
+        ...hr,
+        grants: [
+          ...hr.grants,
+          grant('leave.type.read'),
+          grant('compensation.structure.read'),
+          grant('payroll.group.read'),
+        ],
+      };
+      const linked = await withScope(bare.client.db, widened, (s) => checklist(s));
+      const linkedMissing = (key: string) => linked.find((x) => x.key === key)!.missing;
+      expect(linkedMissing('leave')).toEqual([{ key: 'leaveTypes', href: '/staff/leave/types' }]);
+      expect(linkedMissing('pay')).toEqual([
         { key: 'structures', href: '/staff/compensation/structures' },
         { key: 'payGroups', href: '/staff/payroll/groups' },
       ]);
