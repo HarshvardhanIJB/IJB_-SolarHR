@@ -1,5 +1,6 @@
 import { sql } from '@solarhr/db/orm';
 import { grantsFor, type ScopedSession } from '@solarhr/core';
+import { today } from './scope';
 
 /*
  * Who has joined, for everyone in the organisation. New colleagues are meant to be met by all staff,
@@ -13,6 +14,26 @@ export interface NewJoiner {
   title: string | null;
   department: string | null;
   joiningDate: string;
+}
+
+/**
+ * A member of the company's staff, for reads that show colleagues past the directory's scope (new
+ * joiners, the people one may hand approvals to): someone with a current employment, or holding the
+ * colleague read every staff role has (`people.celebrations.read`). Not an external committee member
+ * or a login whose roles were all taken away.
+ */
+export async function isColleague(s: ScopedSession, day?: string): Promise<boolean> {
+  if (grantsFor(s.actor, 'people.celebrations.read').length > 0) return true;
+  if (s.actor.userType !== 'staff' || !s.actor.userId || !s.actor.active) return false;
+  const on = day ?? (await today(s.tx, s.actor.orgId));
+  const result = await s.tx.execute<{ current: boolean }>(sql`
+    select exists (
+      select 1 from people p
+        join employments e on e.person_id = p.id and e.org_id = p.org_id
+       where p.org_id = ${s.actor.orgId}::uuid and p.user_id = ${s.actor.userId}::uuid
+         and (e.end_date is null or e.end_date >= ${on}::date)
+    ) as current`);
+  return result.rows[0]?.current === true;
 }
 
 /**
@@ -37,9 +58,7 @@ export async function listNewJoiners(
   if (mine && mine.employments > 0 && mine.current === 0) return [];
   // A login that is nobody's current employment and holds no colleague read (an external committee
   // member, a login whose roles were all taken away) is not a colleague: it is told nobody.
-  const colleague =
-    (mine?.current ?? 0) > 0 || grantsFor(s.actor, 'people.celebrations.read').length > 0;
-  if (!colleague) return [];
+  if (!(await isColleague(s, range.today))) return [];
 
   const result = await s.tx.execute<{
     full_name: string;

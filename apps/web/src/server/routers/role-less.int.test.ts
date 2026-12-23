@@ -135,6 +135,9 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
       expect(await c.people.directory.list()).toEqual([]);
       expect(await c.people.directory.names()).toEqual([]);
       expect(await c.people.directory.search({ q: joinerName })).toEqual([]);
+      // The people one may hand approvals to: nobody (it would list every staff login by name).
+      for (const q of ['an', 'ar', 'ra', joinerName.slice(0, 3)])
+        expect(await c.home.delegations.candidates({ q }), q).toEqual([]);
       expect(namesIn(await c.approvals.inbox.list()), 'inbox').toEqual([]);
       expect(namesIn(await c.notifications.list()), 'notifications').toEqual([]);
       // Refused or not found: never a calendar file.
@@ -151,10 +154,13 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
     });
   }
 
-  it('shows a colleague (a login linked to a current person, no role) this month’s joiner and the Company entry', async () => {
+  it('shows a colleague (a login linked to a current person, no role) this month’s joiner, the Company entry and delegates', async () => {
     const c = as(colleague);
     const organisation = await c.home.organisation();
     expect(organisation.joiners.map((j) => j.name)).toContain(joinerName);
+    // A colleague still picks a delegate by name.
+    const delegates = await c.home.delegations.candidates({ q: 'Outside' });
+    expect(delegates.map((d) => d.userId)).toContain(external);
     expect((await c.home.nav()).entries).toContain('company');
   });
 

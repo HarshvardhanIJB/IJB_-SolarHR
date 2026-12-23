@@ -111,6 +111,8 @@ const realRun =
       '--project=real-site-access',
       'real-site-access-phone',
       '--project=real-site-access-phone',
+      '--project=real-site-access-screens',
+      '--project=real-site-access-screens-phone',
     ].includes(argument),
   );
 const realDatabaseUrl = (() => {
@@ -2009,6 +2011,35 @@ export default defineConfig({
       name: 'real-site-access-phone',
       testMatch: /real-site-access\/phone\.spec\.ts/,
       dependencies: ['real-site-access'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Pictures of access administration's own screens, after both flows above.
+    {
+      name: 'real-site-access-screens',
+      testMatch: /real-site-access\/screens\.spec\.ts/,
+      dependencies: ['real-site-access-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'real-site-access-screens-phone',
+      testMatch: /real-site-access\/screens\.spec\.ts/,
+      dependencies: ['real-site-access-screens'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
