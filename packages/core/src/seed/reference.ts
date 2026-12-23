@@ -2,6 +2,7 @@ import { roles, sequenceFormats } from '@solarhr/db';
 import { corePermissions as p } from '../access/permissions';
 import { defineReferenceData, type ReferenceContext } from '../reference/index';
 import { grantOnce } from '../reference/items';
+import { accessReference } from './access';
 import { approvalsReference } from './approvals';
 import { documentsReference } from './documents';
 import { organisationReference } from './org';
@@ -158,6 +159,7 @@ export const coreReference = defineReferenceData({
     await rolesReference(ctx);
     await formatsReference(ctx);
     await approvalsReference(ctx);
+    await accessReference(ctx);
     await documentsReference(ctx);
     await organisationReference(ctx);
     await peopleReference(ctx);

@@ -59,6 +59,11 @@
       "my-trips": "Trips",
       "team-trips": "Team trips",
       "my-goals": "Goals",
+      "my-help": "Help",
+      "help-queue": "Help desk",
+      "help-settings": "Help categories",
+      "confidential": "In confidence",
+      "committees": "Committees",
       "my-review": "My review",
       "my-feedback": "Feedback",
       "one-on-ones": "1:1 notes",
@@ -80,7 +85,10 @@
       "exit-clearance": "Exit clearance",
       "settlements": "Final settlements",
       "bonus": "Bonus",
-      "gratuity": "Gratuity"
+      "gratuity": "Gratuity",
+      "access": "Access",
+      "roles": "Roles",
+      "my-access": "Your access"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -272,7 +280,11 @@
     "review_calibration": "Calibrate the ratings of {detail}",
     "review_release": "Release the results of {detail}",
     "review_acknowledge": "Read and acknowledge your review for {detail}",
-    "goal_overdue": "{count, plural, one {# of your goals is past its due date} other {# of your goals are past their due date}}"
+    "goal_overdue": "{count, plural, one {# of your goals is past its due date} other {# of your goals are past their due date}}",
+    "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
+    "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
+    "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
+    "confidential_late": "A matter you may read is past a time limit"
   },
   "team": {
     "title": "Team",
@@ -517,7 +529,9 @@
       "assets": "Assets",
       "movements": "Moves",
       "offboarding": "Exits",
-      "performance": "Performance"
+      "performance": "Performance",
+      "access": "Access",
+      "helpdesk": "Committees"
     },
     "kinds": {
       "leave_request": {
@@ -688,6 +702,10 @@
         "name": "Record change",
         "needs": "{count, plural, one {# record change} other {# record changes}} to decide"
       },
+      "helpdesk_committee_change": {
+        "name": "Committee change",
+        "needs": "{count, plural, one {# committee change} other {# committee changes}} to decide"
+      },
       "performance_goal_change": {
         "name": "Goal change",
         "needs": "{count, plural, one {# goal change} other {# goal changes}} to decide"
@@ -731,6 +749,10 @@
       "offboarding_termination": {
         "name": "Termination",
         "needs": "{count, plural, one {# termination} other {# terminations}} to decide"
+      },
+      "access_change": {
+        "name": "Access change",
+        "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
       }
     },
     "delegations": {
