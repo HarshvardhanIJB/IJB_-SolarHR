@@ -95,6 +95,7 @@ export const PHONE_E164 = /^\+[1-9]\d{7,14}$/;
 
 const RESET_REQUEST_PATH = '/phone-number/request-password-reset';
 const OTP_SEND_PATHS = new Set(['/phone-number/send-otp', RESET_REQUEST_PATH]);
+const VERIFY_PATH = '/phone-number/verify';
 
 export function createAuth(options: CreateAuthOptions) {
   const policy = { ...defaultAuthPolicy, ...options.policy };
@@ -190,6 +191,16 @@ export function createAuth(options: CreateAuthOptions) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === VERIFY_PATH) {
+          // Staff never sign in by phone code, and a code must never mark a staff number verified
+          // (it may have been typed in by someone else, who would then receive the reset codes).
+          // Refused before the plugin's handler, which would otherwise mark it verified first.
+          const typed = (ctx.body as { phoneNumber?: unknown } | undefined)?.phoneNumber;
+          if (typeof typed === 'string' && (await isStaffNumber(db, orgId, typed))) {
+            throw new APIError('BAD_REQUEST', { message: 'Invalid OTP', code: 'INVALID_OTP' });
+          }
+          return;
+        }
         if (!OTP_SEND_PATHS.has(ctx.path)) return;
         const phone = (ctx.body as { phoneNumber?: unknown } | undefined)?.phoneNumber;
         if (typeof phone !== 'string' || !PHONE_E164.test(phone)) return;
@@ -340,6 +351,16 @@ export async function isPasswordResetEligible(
         eq(users.status, 'active'),
       ),
     )
+    .limit(1);
+  return Boolean(row);
+}
+
+/** True when the number belongs to a staff login of this org (in any state). */
+async function isStaffNumber(db: Database, orgId: string, phone: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.orgId, orgId), eq(users.phoneNumber, phone), eq(users.userType, 'staff')))
     .limit(1);
   return Boolean(row);
 }

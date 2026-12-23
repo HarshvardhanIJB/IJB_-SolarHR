@@ -19,7 +19,7 @@ import {
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../../testing';
 import { loadActor } from '../../access/actor';
 import { withScope, type ScopedSession } from '../../access/scope';
-import { approveRequest } from '../../approvals/engine';
+import { approveRequest, sendBackRequest } from '../../approvals/engine';
 import { isPasswordResetEligible } from '../auth';
 import {
   acceptInvitation,
@@ -612,6 +612,10 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     ).rejects.toMatchObject({
       code: 'errors.access.notTheApprover',
     });
+    // The proposer cannot make themselves a link another way: an invitation for a recovered login is refused.
+    await expect(as(key('hradmin'), (s) => createInvitation(s, lost))).rejects.toMatchObject({
+      code: 'errors.access.hasPassword',
+    });
     const link = await as(key('director'), (s) => issueRecoveryLink(s, proposal.changeId));
     await expect(
       as(key('director'), (s) => issueRecoveryLink(s, proposal.changeId)),
@@ -620,5 +624,50 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     });
     await acceptInvitation(db(), t.orgId, { token: link.token!, password: 'manoj-new-password-1' });
     expect(await audited('access.recover', lost)).toBe(1);
+  });
+  it('never invites a guarded login: it is recovered by two users instead', async () => {
+    const personId = await person('Om Guarded-Invite', 'om.guarded@demo.solarhr.test');
+    const [made] = await as(key('admin'), (s) => createLoginsFor(s, [personId]));
+    if (made?.status !== 'created') throw new Error('no login');
+    await as(key('admin'), (s) =>
+      markAccountGuarded(s.tx, s.actor, { userId: made.userId, source: 'helpdesk.committee' }),
+    );
+    await expect(as(key('hradmin'), (s) => createInvitation(s, made.userId))).rejects.toMatchObject(
+      {
+        code: 'errors.access.guardedInvite',
+      },
+    );
+    const recovery = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: made.userId, action: 'recover' }),
+    );
+    expect(recovery.status).toBe('pending');
+  });
+
+  it('checks a role grant again when it is approved, and closes a change that is sent back', async () => {
+    const target = await enrolledLogin('Priya Recheck-Grant');
+    const grant = await as(key('admin'), (s) =>
+      proposeRoleGrant(s, { userId: target, roleKey: 'payroll', scope: { scopeType: 'all' } }),
+    );
+    // While it waited, the person's second factor was reset: the grant is refused at approval.
+    await db().update(users).set({ twoFactorEnabled: false }).where(eq(users.id, target));
+    await expect(
+      as(key('director'), (s) => approveRequest(s, grant.approvalRequestId!)),
+    ).rejects.toMatchObject({ code: 'errors.access.notEnrolled' });
+    expect(await rolesOf(target)).toEqual(['employee']);
+    await db().update(users).set({ twoFactorEnabled: true }).where(eq(users.id, target));
+
+    await as(key('director'), (s) =>
+      sendBackRequest(s, grant.approvalRequestId!, { comment: 'Asked the wrong role' }),
+    );
+    const [closed] = await db()
+      .select()
+      .from(accessChanges)
+      .where(eq(accessChanges.id, grant.changeId));
+    expect(closed!.status).toBe('rejected');
+    // A new proposal for the same role is not blocked by the closed one.
+    const again = await as(key('admin'), (s) =>
+      proposeRoleGrant(s, { userId: target, roleKey: 'payroll', scope: { scopeType: 'all' } }),
+    );
+    expect(again.status).toBe('pending');
   });
 });

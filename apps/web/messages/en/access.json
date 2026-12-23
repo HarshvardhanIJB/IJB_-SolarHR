@@ -6,7 +6,7 @@
     "notEligible": "Only someone who manages roles, or a director, may approve a change to someone’s access, and never the person who proposed it or the person it is about.",
     "ownAccess": "Nobody changes their own access. Ask another administrator.",
     "disabled": "This login is disabled. Enable it first.",
-    "hasPassword": "This person has already set a password. If they have lost it, recover the login instead: that needs a second user.",
+    "hasPassword": "This person has set a password before. If they have lost it, recover the login instead: that needs a second user, and the link goes to them.",
     "noPassword": "This person has not set a password yet. Make them a new invitation instead.",
     "passwordLength": "The password is not long enough.",
     "invitationInvalid": "This invitation link is not valid. Ask your administrator for a new one.",
@@ -38,7 +38,9 @@
     "firstAppointmentDone": "The first administrator has already appointed one further administrator. Every change now needs two users.",
     "notFirstAdministrator": "Only the only administrator, before any further administrator was appointed, may do this.",
     "guardSource": "That guard is not named correctly.",
-    "tooManyTries": "Too many tries. Wait a quarter of an hour and try again."
+    "tooManyTries": "Too many tries. Wait a quarter of an hour and try again.",
+    "guardedInvite": "This login holds a sensitive role or sits on a committee. Recover it instead: that needs a second user, and the link goes to them.",
+    "notRunning": "This role has already ended."
   },
   "invitation": {
     "title": "Set up your sign-in",

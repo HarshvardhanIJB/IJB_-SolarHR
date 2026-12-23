@@ -34,10 +34,12 @@ export function InvitationFlow({ minLength }: { minLength: number }) {
     if (value) window.history.replaceState(null, '', window.location.pathname);
   }, []);
 
-  const status = trpc.access.invitation.status.useQuery(
-    { token: token ?? '' },
-    { enabled: Boolean(token && token.length >= 20), retry: false, refetchOnWindowFocus: false },
-  );
+  // Checked with a POST: a query would carry the token in the request's address, into server logs.
+  const status = trpc.access.invitation.check.useMutation();
+  const check = status.mutate;
+  useEffect(() => {
+    if (token && token.length >= 20) check({ token });
+  }, [token, check]);
   const accept = trpc.access.invitation.accept.useMutation({
     onSuccess: (result) => {
       setPassword('');
@@ -77,7 +79,7 @@ export function InvitationFlow({ minLength }: { minLength: number }) {
     );
   }
 
-  if (token === null || (token && status.isLoading)) {
+  if (token === null || (token.length >= 20 && !status.data && !status.isError)) {
     return (
       <AuthFrame title={t('title')} stepKey="loading">
         <Skeleton className="h-24 w-full" />

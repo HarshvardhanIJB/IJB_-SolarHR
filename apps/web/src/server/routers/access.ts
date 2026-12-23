@@ -43,7 +43,7 @@ import {
  *   one's own access .............................. signed in
  *   one change (to decide it) ...................... its approvers, its proposer, access readers
  *   a recovery's link ............................. the second user who approved it
- *   the invitation screen ......................... public, rate-limited, token only
+ *   the invitation screen ......................... public, rate-limited, token only, POST
  */
 
 const id = z.uuid();
@@ -86,7 +86,10 @@ const scope = z.discriminatedUnion('scopeType', [
   z.object({ scopeType: z.literal('department'), scopeRef: id }),
 ]);
 
-/** Ten tries per quarter of an hour per address, for the screen that takes an invitation's token. */
+/**
+ * Thirty tries per quarter of an hour per address, for the screen that takes an invitation's token
+ * (an office behind one address may onboard a dozen people at once; a token cannot be guessed).
+ */
 async function invitationGate(ctx: Pick<Context, 'getDb' | 'request'>): Promise<string> {
   const db = ctx.getDb();
   let orgId: string;
@@ -97,7 +100,7 @@ async function invitationGate(ctx: Pick<Context, 'getDb' | 'request'>): Promise<
   }
   const limit = await consumeRateLimit(db, orgId, `invitation:${ctx.request.ipAddress ?? 'none'}`, {
     window: 900,
-    max: 10,
+    max: 30,
   });
   if (!limit.allowed) {
     throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'errors.access.tooManyTries' });
@@ -201,7 +204,8 @@ export const access = router({
   }),
   mine: staffProcedure.query(({ ctx }) => ctx.scope((s) => myAccess(s))),
   invitation: router({
-    status: publicProcedure.input(z.object({ token })).query(async ({ ctx, input }) => {
+    /** A mutation (POST), never a query: a query would put the token in the address of the request. */
+    check: publicProcedure.input(z.object({ token })).mutation(async ({ ctx, input }) => {
       const orgId = await invitationGate(ctx);
       return invitationStatus(ctx.getDb(), orgId, input.token);
     }),

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
-import { and, eq, gt, isNull } from '@solarhr/db/orm';
+import { and, eq, gt, isNotNull, isNull } from '@solarhr/db/orm';
 import {
   accessChanges,
   accounts,
@@ -155,7 +155,13 @@ export async function createInvitation(
   if (me === userId) throw new AccessDeniedError('errors.access.ownAccess');
   const login = await loadLogin(s, userId);
   if (login.status !== 'active') throw new ConflictError('errors.access.disabled');
-  if (login.hasPassword) throw new ConflictError('errors.access.hasPassword');
+  // A login whose password was ever set (an invitation used, or a recovery that cleared it) is never
+  // invited by one person again: that would hand the inviter someone's account. It is recovered, by
+  // two users, and its link goes to the second. A guarded login is recovered the same way.
+  if (login.hasPassword || (await passwordEverSet(s.tx, userId))) {
+    throw new ConflictError('errors.access.hasPassword');
+  }
+  if (login.guarded) throw new ConflictError('errors.access.guardedInvite');
   const now = options.now ?? new Date();
   const issued = await issueInvitation(s.tx, s.actor, userId, options);
   await withOwnerRights(s.tx, () =>
@@ -170,6 +176,24 @@ export async function createInvitation(
     }),
   );
   return issued;
+}
+
+/** True when the login ever had a password: an invitation was used, or a recovery cleared one. */
+export async function passwordEverSet(tx: Executor, userId: string): Promise<boolean> {
+  const [used] = await withOwnerRights(tx, () =>
+    tx
+      .select({ id: loginInvitations.id })
+      .from(loginInvitations)
+      .where(and(eq(loginInvitations.userId, userId), isNotNull(loginInvitations.usedAt)))
+      .limit(1),
+  );
+  if (used) return true;
+  const [recovered] = await tx
+    .select({ id: accessChanges.id })
+    .from(accessChanges)
+    .where(and(eq(accessChanges.targetUserId, userId), eq(accessChanges.kind, 'recover')))
+    .limit(1);
+  return Boolean(recovered);
 }
 
 export type InvitationState = 'valid' | 'expired' | 'used' | 'cancelled' | 'invalid';

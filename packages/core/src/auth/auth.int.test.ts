@@ -385,6 +385,29 @@ describe.skipIf(!gate.available)('auth (database)', () => {
     expect(result.status).toBeGreaterThanOrEqual(400);
   });
 
+  it('never marks a staff number verified by a phone code: someone else may have typed it in', async () => {
+    const interviewer = t.userId('interviewer');
+    const phone = '+919000000005'; // seeded interviewer
+    await t.client.db
+      .update(users)
+      .set({ phoneNumberVerified: false })
+      .where(eq(users.id, interviewer));
+    await call('/phone-number/send-otp', { phoneNumber: phone });
+    const code = sender.latestCode(phone)!;
+    const result = await call('/phone-number/verify', { phoneNumber: phone, code });
+    expect(result.status).toBe(400);
+    expect(hasSession(result.cookie)).toBe(false);
+    const [row] = await t.client.db
+      .select({ verified: users.phoneNumberVerified })
+      .from(users)
+      .where(eq(users.id, interviewer));
+    expect(row!.verified).toBe(false);
+    await t.client.db
+      .update(users)
+      .set({ phoneNumberVerified: true })
+      .where(eq(users.id, interviewer));
+  });
+
   it('signs staff in with email + password and then requires TOTP once enrolled', async () => {
     const email = t.email('hradmin');
     const first = await call('/sign-in/email', { email, password: TEST_PASSWORD });

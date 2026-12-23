@@ -35,13 +35,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'access.roles.appointFirst': (c) => c.access.roles.appointFirst({ userId: ID }),
   'access.changes.get': (c) => c.access.changes.get({ changeId: ID }),
   'access.mine': (c) => c.access.mine(),
-  'access.invitation.status': (c) => c.access.invitation.status({ token: TOKEN }),
+  'access.invitation.check': (c) => c.access.invitation.check({ token: TOKEN }),
   'access.invitation.accept': (c) =>
     c.access.invitation.accept({ token: TOKEN, password: 'whatever-it-is-long' }),
 };
 
 /** Open to anyone, signed in or not: the screen that takes an invitation's token. */
-const PUBLIC = ['access.invitation.status', 'access.invitation.accept'];
+const PUBLIC = ['access.invitation.check', 'access.invitation.accept'];
 /** Every staff member: their own access, and the reads a change's approver needs (scoped inside). */
 const OWN = ['access.mine', 'access.changes.get', 'access.account.recoveryLink'];
 const READ = ['access.people.list', 'access.people.get', 'access.people.state'];
@@ -168,7 +168,7 @@ describe.skipIf(!gate.available)('access router (database)', () => {
     if (made?.status !== 'created' || !made.invitation?.token) throw new Error('no invitation');
     const token = made.invitation.token;
     const visitor = createCaller(contextFor(null));
-    expect(await visitor.access.invitation.status({ token })).toMatchObject({
+    expect(await visitor.access.invitation.check({ token })).toMatchObject({
       state: 'valid',
       name: 'Nisha Router-Import',
     });
@@ -179,7 +179,7 @@ describe.skipIf(!gate.available)('access router (database)', () => {
     expect(
       await code(visitor.access.invitation.accept({ token, password: 'nisha-picks-again-x' })),
     ).toBe('CONFLICT');
-    expect((await visitor.access.invitation.status({ token })).state).toBe('used');
+    expect((await visitor.access.invitation.check({ token })).state).toBe('used');
 
     // Signed in without a second factor: every procedure asks for enrolment first.
     await db.update(orgs).set({ requireStaffMfa: true }).where(eq(orgs.id, t.orgId));

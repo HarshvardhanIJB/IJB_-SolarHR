@@ -20,7 +20,7 @@ import { notify } from '../../notifications/service';
 import { PHONE_E164 } from '../auth';
 import { isOnlyAdministrator } from '../provision';
 import { accessEvents, changeWords } from './events';
-import { cancelInvitations } from './invitations';
+import { cancelInvitations, passwordEverSet } from './invitations';
 import {
   actorUserId,
   ADMIN_ROLE_KEY,
@@ -120,6 +120,8 @@ defineApprovalEntity({
     await applyChange(session, { ...change, decidedBy: approver }, login, now);
   },
   onRejected: async ({ session, request }) => closeChange(session, request.entityId, 'rejected'),
+  // A change sent back is over (there is nothing to edit and resubmit): it is proposed again if needed.
+  onSentBack: async ({ session, request }) => closeChange(session, request.entityId, 'rejected'),
   onWithdrawn: async ({ session, request }) => closeChange(session, request.entityId, 'withdrawn'),
 });
 
@@ -252,6 +254,8 @@ function assertNotOwn(me: string, target: string) {
 }
 
 async function assertNotLastAdministrator(tx: Executor, orgId: string, userId: string) {
+  // One at a time per organisation: two removals approved together would each still see the other.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`solarhr:last-admin:${orgId}`}))`);
   const today = await orgToday(tx, orgId);
   if (await isOnlyAdministrator(tx, orgId, userId, today)) {
     throw new ConflictError('errors.access.lastAdministrator');
@@ -451,7 +455,10 @@ async function validateAction(
       if (!login.twoFactorEnabled) throw new ConflictError('errors.access.noTwoFactor');
       return null;
     case 'recover':
-      if (!login.hasPassword) throw new ConflictError('errors.access.noPassword');
+      // For a lost password; also the way back for a login invited once already, or a guarded one.
+      if (!login.hasPassword && !login.guarded && !(await passwordEverSet(s.tx, login.id))) {
+        throw new ConflictError('errors.access.noPassword');
+      }
       return null;
     case 'change_phone': {
       const phone = raw?.trim() ?? '';
@@ -649,6 +656,30 @@ async function applyChange(
 
   switch (change.kind) {
     case 'role_grant': {
+      // What could have changed while it waited: the person left, lost their sign-in, or already holds it.
+      if (login.status !== 'active') throw new ConflictError('errors.access.disabled');
+      const [role] = await tx
+        .select({ key: roles.key })
+        .from(roles)
+        .where(eq(roles.id, change.roleId!));
+      if (role?.key !== STARTER_ROLE_KEY && !(login.hasPassword && login.twoFactorEnabled)) {
+        throw new ConflictError('errors.access.notEnrolled');
+      }
+      const [held] = await tx
+        .select({ id: roleAssignments.id })
+        .from(roleAssignments)
+        .where(
+          and(
+            eq(roleAssignments.userId, change.targetUserId),
+            eq(roleAssignments.roleId, change.roleId!),
+            eq(roleAssignments.scopeType, change.scopeType!),
+            change.scopeRef
+              ? eq(roleAssignments.scopeRef, change.scopeRef)
+              : isNull(roleAssignments.scopeRef),
+            or(isNull(roleAssignments.effectiveTo), gte(roleAssignments.effectiveTo, today)),
+          ),
+        );
+      if (held) throw new ConflictError('errors.access.alreadyHeld');
       await withOwnerRights(tx, () =>
         tx.insert(roleAssignments).values({
           orgId,
@@ -672,12 +703,17 @@ async function applyChange(
         .select({
           id: roleAssignments.id,
           from: roleAssignments.effectiveFrom,
+          to: roleAssignments.effectiveTo,
           key: roles.key,
         })
         .from(roleAssignments)
         .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
         .where(eq(roleAssignments.id, change.roleAssignmentId!));
       if (!assignment) throw new NotFoundError('errors.access.notFound');
+      // Ended meanwhile (an exit, another removal): its history is not rewritten.
+      if (assignment.to !== null && assignment.to < today) {
+        throw new ConflictError('errors.access.notRunning');
+      }
       if (assignment.key === ADMIN_ROLE_KEY) {
         await assertNotLastAdministrator(tx, orgId, change.targetUserId);
       }
