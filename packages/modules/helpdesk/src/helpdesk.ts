@@ -15,6 +15,7 @@ import {
   NotFoundError,
   ValidationError,
   hasPermission,
+  loadActor,
   notify,
   type Actor,
   type ScopedSession,
@@ -247,7 +248,8 @@ async function load(
     .where(and(eq(helpdeskCases.orgId, s.actor.orgId), eq(helpdeskCases.id, id)));
   if (!found) throw new NotFoundError('errors.helpdesk.notFound');
   const requester = found.row.requesterUserId === me;
-  const worker = mayWork(s.actor, found.category);
+  // Whoever raised a case reads it as its requester, whatever else they work: never its internal notes.
+  const worker = !requester && mayWork(s.actor, found.category);
   // A case the person may not see does not exist for them.
   if (!requester && !worker) throw new NotFoundError('errors.helpdesk.notFound');
   if (requester && !hasPermission(s.actor, p['helpdesk.case.read']) && !worker) {
@@ -368,6 +370,7 @@ export async function queue(
     .where(
       and(
         eq(helpdeskCases.orgId, s.actor.orgId),
+        sql`${helpdeskCases.requesterUserId} <> ${me}`,
         open,
         groups.length > 0
           ? or(
@@ -548,6 +551,16 @@ export async function reply(
       row.pausedMinutes + Math.floor((at.getTime() - row.waitingSince.getTime()) / 60_000);
   }
   await s.tx.update(helpdeskCases).set(patch).where(eq(helpdeskCases.id, row.id));
+  // Every change of status is audited, the move between open and waiting for the employee included.
+  if (patch.status && patch.status !== row.status) {
+    await s.audit({
+      action: `helpdesk.case.${patch.status}`,
+      entityType: AUDIT.helpCase,
+      entityId: row.id,
+      before: { status: row.status },
+      after: { status: patch.status },
+    });
+  }
   if (fromDesk) {
     await notify(s, {
       event: EVENTS.caseUpdate,
@@ -611,7 +624,7 @@ export async function resolveCase(
       updatedBy: me,
     })
     .where(eq(helpdeskCases.id, row.id));
-  await addMessage(s, row.id, 'system', 'Marked resolved.', me, at);
+  await addMessage(s, row.id, 'system', 'resolved', me, at);
   await s.audit({
     action: 'helpdesk.case.resolve',
     entityType: AUDIT.helpCase,
@@ -688,6 +701,17 @@ export async function assignCase(
   const me = actingUser(s);
   const loaded = await load(s, input.caseId);
   if (!loaded.worker) throw new NotFoundError('errors.helpdesk.notFound');
+  if (input.ownerUserId) {
+    // The owner is an active login that may work this category, and never the person who asked.
+    const owner = await loadActor(s.tx, { orgId: s.actor.orgId, userId: input.ownerUserId });
+    if (
+      input.ownerUserId === loaded.row.requesterUserId ||
+      !owner.active ||
+      !mayWork(owner, loaded.category)
+    ) {
+      throw new ValidationError('errors.helpdesk.ownerNotAllowed');
+    }
+  }
   await s.tx
     .update(helpdeskCases)
     .set({
@@ -696,7 +720,7 @@ export async function assignCase(
       updatedBy: me,
     })
     .where(eq(helpdeskCases.id, loaded.row.id));
-  await addMessage(s, loaded.row.id, 'system', 'Reassigned.', me, clockNow());
+  await addMessage(s, loaded.row.id, 'system', 'reassigned', me, clockNow());
   await s.audit({
     action: 'helpdesk.case.assign',
     entityType: AUDIT.helpCase,
@@ -861,7 +885,7 @@ export async function helpdeskWork(s: ScopedSession): Promise<HelpdeskWork> {
         sql`, `,
       )})`
     : sql`false`;
-  const desk = sql`(${works}::boolean and (not sensitive or ${inGroup}))`;
+  const desk = sql`(${works}::boolean and requester_user_id <> ${me}::uuid and (not sensitive or ${inGroup}))`;
   const result = await s.tx.execute<HomeRow>(sql`
     with base as (
       select c.requester_user_id, c.owner_user_id, c.status, c.first_response_minutes,

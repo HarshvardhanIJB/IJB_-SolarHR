@@ -21,7 +21,7 @@ import { dayFirst, useErrorText, whenText, type MatterDetail } from './hooks';
 import { MatterBadges, useStageText } from './matters-page';
 import { ErrorBanner } from './parts';
 
-type Audience = 'committee' | 'complainant' | 'respondent' | 'parties';
+type Audience = 'complainant' | 'respondent' | 'both';
 
 function useMatterActions(id: string) {
   const utils = trpc.useUtils();
@@ -50,7 +50,10 @@ function Composer({ detail, actions }: { detail: MatterDetail; actions: Actions 
   const [body, setBody] = useState('');
   const [kind, setKind] = useState<'note' | 'notice' | 'decision' | 'appeal'>('note');
   const [audience, setAudience] = useState<Audience>('complainant');
+  const [recipient, setRecipient] = useState('');
   const committee = detail.can.act;
+  // Only a respondent the matter has been served on may be written to.
+  const served = detail.parties.filter((p) => p.role === 'respondent' && p.served);
   if (!committee && !detail.can.write && !detail.can.reply) return null;
   const words = committee
     ? t(`compose.${kind}` as never)
@@ -67,6 +70,9 @@ function Composer({ detail, actions }: { detail: MatterDetail; actions: Actions 
             kind,
             body: text,
             audience: kind === 'note' ? 'committee' : audience,
+            ...(kind !== 'note' && audience !== 'complainant' && (recipient || served.length === 1)
+              ? { recipientUserId: recipient || served[0]!.userId }
+              : {}),
           }
         : {
             matterId: detail.id,
@@ -104,10 +110,25 @@ function Composer({ detail, actions }: { detail: MatterDetail; actions: Actions 
                 aria-label={t('audience')}
                 value={audience}
                 onValueChange={(v) => setAudience(v as Audience)}
-                options={(['complainant', 'respondent', 'parties'] as const).map((a) => ({
+                options={(
+                  [
+                    'complainant',
+                    ...(served.length > 0 ? (['respondent', 'both'] as const) : []),
+                  ] as const
+                ).map((a) => ({
                   value: a,
                   label: t(`audiences.${a}` as never),
                 }))}
+              />
+            </Field>
+          )}
+          {kind !== 'note' && audience !== 'complainant' && served.length > 1 && (
+            <Field label={t('recipient')} hint={t('recipientHint')}>
+              <Select
+                aria-label={t('recipient')}
+                value={recipient}
+                onValueChange={setRecipient}
+                options={served.map((p) => ({ value: p.userId, label: p.name }))}
               />
             </Field>
           )}
@@ -148,7 +169,9 @@ function Entries({ detail }: { detail: MatterDetail }) {
           title: (
             <span data-testid="matter-entry" data-kind={e.kind} data-audience={e.audience}>
               {e.mine ? t('you') : e.authorName} · {t(`entryKinds.${e.kind}` as never)}
-              {detail.can.act ? ` · ${t(`for.${e.audience}` as never)}` : ''}
+              {detail.can.act
+                ? ` · ${t(`for.${e.audience}` as never)}${e.recipientName ? ` ${e.recipientName}` : ''}`
+                : ''}
             </span>
           ),
           time: whenText(e.createdAt),
@@ -157,6 +180,9 @@ function Entries({ detail }: { detail: MatterDetail }) {
               <p className="text-body text-text">
                 {stageText(String((e.data as { to?: string } | null)?.to ?? e.body))}
               </p>
+            ) : e.kind === 'statement' &&
+              (e.data as { conciliation?: boolean } | null)?.conciliation ? (
+              <p className="text-body text-text">{t('conciliationAsked')}</p>
             ) : (
               <p className="whitespace-pre-wrap break-words text-body text-text">{e.body}</p>
             ),

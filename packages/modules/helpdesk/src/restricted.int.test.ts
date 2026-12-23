@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, sql } from '@solarhr/db/orm';
+import { and, desc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   auditLog,
   rolePermissions,
   ruleVersions,
+  caseAccessGrants,
+  caseAttachments,
   caseConflicts,
   caseEntries,
   caseParties,
@@ -53,7 +55,9 @@ import {
   requestConciliation,
   serveMatter,
   setHelpdeskClockOverride,
+  withdrawMatter,
   ATTACHMENT_PREFIX,
+  CONFIDENTIAL_NOTICE,
   POSH_DEFAULTS,
 } from './index';
 import {
@@ -94,6 +98,9 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
   let memberB: Actor; // named in the complaint
   let external: Actor;
   let newcomer: Actor;
+  let rival: Actor; // a second person complained about
+  let drifter: Actor; // proposed to a committee only to try the database's rules
+  let two = ''; // a matter naming two respondents
   let posh = '';
   let attachment = '';
   const objects = createMemoryObjectStore();
@@ -125,6 +132,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       caseId: posh,
       kind: 'appeal',
       audience: 'respondent',
+      recipientUserId: author,
       authorUserId: author,
       body: 'An appeal.',
     });
@@ -187,6 +195,8 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
     memberB = await addLogin(t, { name: 'Member B Demo-Committee', roleKey: 'employee' });
     external = await addLogin(t, { name: 'Outside Demo-Member', roleKey: 'external_member' });
     newcomer = await addLogin(t, { name: 'Newcomer Demo-Committee', roleKey: 'employee' });
+    rival = await addLogin(t, { name: 'Rival Demo-Respondent', roleKey: 'employee' });
+    drifter = await addLogin(t, { name: 'Drifter Demo-Committee', roleKey: 'employee' });
     const by = { proposedBy: uid(admin), decidedBy: uid(hr) };
     await seatMember(t, { kind: 'posh', userId: uid(chair), role: 'presiding', ...by });
     await seatMember(t, { kind: 'posh', userId: uid(memberA), role: 'member', ...by });
@@ -436,6 +446,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
             caseId,
             kind,
             audience: audience as 'committee',
+            recipientUserId: audience === 'respondent' ? uid(author) : null,
             authorUserId: uid(author),
             body: 'A forged line.',
           });
@@ -447,9 +458,9 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(
         await refusedByDatabase(as(asha, entry(posh, asha, 'decision', 'complainant'))),
       ).toMatch(rls);
-      expect(await refusedByDatabase(as(asha, entry(posh, asha, 'statement', 'parties')))).toMatch(
-        rls,
-      );
+      expect(
+        await refusedByDatabase(as(asha, entry(posh, asha, 'statement', 'respondent'))),
+      ).toMatch(rls);
       const other = await as(chetan, (s) =>
         raiseMatter(s, {
           kind: 'posh',
@@ -554,6 +565,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
           caseId: posh,
           kind: 'appeal',
           audience: 'respondent',
+          recipientUserId: uid(bala),
           authorUserId: uid(bala),
           body: 'An appeal.',
         });
@@ -609,6 +621,301 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(await code(as(chair, (s) => advanceStage(s, { matterId: posh, to: 'appeal' })))).toBe(
         'errors.confidential.stageNotAllowed',
       );
+    });
+
+    it('keeps two people complained about in one matter apart: each reads only what is addressed to them', async () => {
+      const rls = /row-level security/i;
+      const raised = await as(chetan, (s) =>
+        raiseMatter(s, {
+          kind: 'posh',
+          words: 'A matter naming two people.',
+          incidentOn: '2026-12-05',
+          respondents: [uid(bala), uid(rival)],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      two = raised.id;
+      const note = (to: Actor, caseId: string) => (s: ScopedSession) =>
+        s.tx.insert(caseEntries).values({
+          orgId: t.orgId,
+          caseId,
+          kind: 'notice',
+          audience: 'respondent',
+          recipientUserId: uid(to),
+          authorUserId: uid(chair),
+          body: 'Written too early.',
+        });
+      // Nothing can be addressed to a person the matter has not been served on: not by the service, not by the database.
+      expect(
+        await code(
+          as(chair, (s) =>
+            addEntry(s, {
+              matterId: two,
+              kind: 'notice',
+              body: 'Early.',
+              audience: 'respondent',
+              recipientUserId: uid(bala),
+            }),
+          ),
+        ),
+      ).toBe('errors.confidential.notServed');
+      expect(await refusedByDatabase(as(chair, note(bala, two)))).toMatch(rls);
+      for (const who of [bala, rival]) {
+        await as(chair, (s) =>
+          serveMatter(s, {
+            matterId: two,
+            respondentUserId: uid(who),
+            notice: `Notice for ${who === bala ? 'the first' : 'the second'} person.`,
+          }),
+        );
+      }
+      await as(chair, (s) =>
+        addEntry(s, {
+          matterId: two,
+          kind: 'decision',
+          body: 'Decision for the first only.',
+          audience: 'respondent',
+          recipientUserId: uid(bala),
+        }),
+      );
+      // A decision for both sides is two entries, written together.
+      await as(chair, (s) =>
+        addEntry(s, {
+          matterId: two,
+          kind: 'decision',
+          body: 'Decision for both sides.',
+          audience: 'both',
+          recipientUserId: uid(rival),
+        }),
+      );
+      await as(bala, (s) =>
+        addEntry(s, { matterId: two, kind: 'reply', body: 'The first person replies.' }),
+      );
+      const words = async (who: Actor) =>
+        (await as(who, (s) => getMatter(s, two))).entries.map((e) => e.body).join(' | ');
+      const first = await words(bala);
+      expect(first).toContain('Notice for the first person.');
+      expect(first).toContain('Decision for the first only.');
+      expect(first).toContain('The first person replies.');
+      expect(first).not.toContain('second');
+      expect(first).not.toContain('Decision for both sides.');
+      const second = await words(rival);
+      expect(second).toContain('Notice for the second person.');
+      expect(second).toContain('Decision for both sides.');
+      expect(second).not.toContain('first');
+      expect(second).not.toContain('replies');
+      // The person who raised it reads what is addressed to them (the complainant's copy of a decision), not the notices.
+      const raiser = await words(chetan);
+      expect(raiser).toContain('Decision for both sides.');
+      expect(raiser).not.toContain('Notice for');
+      const committee = await words(chair);
+      expect(committee).toContain('Notice for the first person.');
+      expect(committee).toContain('Notice for the second person.');
+      // The same at the database, as the application's own role.
+      expect((await seen(uid(bala))).entries).toBe(3);
+      expect((await seen(uid(rival))).entries).toBe(2);
+      // One cannot write in the other's name, nor to the other.
+      const as1 = (author: Actor, to: Actor) => (s: ScopedSession) =>
+        s.tx.insert(caseEntries).values({
+          orgId: t.orgId,
+          caseId: two,
+          kind: 'reply',
+          audience: 'respondent',
+          recipientUserId: uid(to),
+          authorUserId: uid(author),
+          body: 'Forged.',
+        });
+      expect(await refusedByDatabase(as(bala, as1(bala, rival)))).toMatch(rls);
+      expect(await refusedByDatabase(as(bala, as1(rival, bala)))).toMatch(rls);
+      // What was written before the service is not read at the service: an entry dated before it stays hidden.
+      await db()
+        .insert(caseEntries)
+        .values({
+          orgId: t.orgId,
+          caseId: two,
+          kind: 'notice',
+          audience: 'respondent',
+          recipientUserId: uid(bala),
+          authorUserId: uid(chair),
+          body: 'Written before service.',
+          createdAt: new Date('2020-01-01T00:00:00Z'),
+        });
+      expect((await seen(uid(bala))).entries).toBe(3);
+      expect(await words(bala)).not.toContain('Written before service.');
+      expect(await words(chair)).toContain('Written before service.');
+    });
+
+    it('tells the committee when a person complained about writes, without showing them who the committee is', async () => {
+      const [latest] = await db()
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, uid(chair)))
+        .orderBy(desc(notifications.createdAt))
+        .limit(1);
+      expect(latest!.title).toBe(CONFIDENTIAL_NOTICE.title);
+      expect(latest!.body).toBe(CONFIDENTIAL_NOTICE.body);
+      const before = (
+        await db()
+          .select()
+          .from(notifications)
+          .where(eq(notifications.userId, uid(external)))
+      ).length;
+      await as(rival, (s) =>
+        addEntry(s, { matterId: two, kind: 'reply', body: 'The second person replies.' }),
+      );
+      const after = await db()
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, uid(external)));
+      expect(after.length).toBe(before + 1);
+      // The roster is not the respondent's to read, by any route.
+      expect(
+        (await as(rival, (s) => s.tx.execute(sql`select * from conf_reader_ids(${two}::uuid)`)))
+          .rows,
+      ).toEqual([]);
+      expect(
+        await refusedByDatabase(
+          as(rival, (s) => s.tx.execute(sql`select * from conf_readers_of(${two}::uuid)`)),
+        ),
+      ).toMatch(/permission denied/i);
+      // Nobody who holds a case id learns anything about it from the helper functions.
+      const probe = await as(director, (s) =>
+        s.tx.execute<{ a: boolean; b: boolean }>(
+          sql`select conf_decision_served(${two}::uuid) as a, conf_case_open(${two}::uuid) as b`,
+        ),
+      );
+      expect(probe.rows[0]).toEqual({ a: false, b: false });
+    });
+
+    it('refuses what a party may not do, at the database, though the service would not let them either', async () => {
+      const rls = /row-level security/i;
+      // The person who raised a matter cannot add someone already served, or move the stage as they like.
+      expect(
+        await refusedByDatabase(
+          as(chetan, (s) =>
+            s.tx.insert(caseParties).values({
+              orgId: t.orgId,
+              caseId: two,
+              userId: uid(payroll),
+              role: 'respondent',
+              servedAt: new Date(),
+              servedBy: uid(chetan),
+            }),
+          ),
+        ),
+      ).toMatch(rls);
+      expect(
+        await refusedByDatabase(
+          as(chetan, (s) =>
+            s.tx.update(caseState).set({ stage: 'closed' }).where(eq(caseState.caseId, two)),
+          ),
+        ),
+      ).toMatch(/only withdraw a grievance or appeal once/i);
+      expect(
+        await refusedByDatabase(
+          as(chetan, (s) =>
+            s.tx.update(caseState).set({ appealUsed: true }).where(eq(caseState.caseId, two)),
+          ),
+        ),
+      ).toMatch(/only withdraw a grievance or appeal once/i);
+      expect(
+        await refusedByDatabase(
+          as(chetan, (s) =>
+            s.tx.update(caseState).set({ escalatedFor: 'x' }).where(eq(caseState.caseId, two)),
+          ),
+        ),
+      ).toMatch(/sweep/i);
+      // Only whoever holds the presiding member's powers opens a matter to a later member: the external member reads it, not that.
+      expect(
+        await refusedByDatabase(
+          as(external, (s) =>
+            s.tx.insert(caseAccessGrants).values({
+              orgId: t.orgId,
+              caseId: two,
+              userId: uid(drifter),
+              reason: 'Let in.',
+              grantedBy: uid(external),
+            }),
+          ),
+        ),
+      ).toMatch(rls);
+      // Someone with no part cannot change a state or a party row: it is not theirs to see, so nothing is updated.
+      expect(
+        await as(hr, (s) =>
+          s.tx
+            .update(caseState)
+            .set({ stage: 'closed' })
+            .where(eq(caseState.caseId, two))
+            .returning(),
+        ),
+      ).toEqual([]);
+      expect(
+        await as(hr, (s) =>
+          s.tx
+            .update(caseParties)
+            .set({ servedAt: new Date() })
+            .where(eq(caseParties.caseId, two))
+            .returning(),
+        ),
+      ).toEqual([]);
+      expect(
+        await as(chetan, (s) =>
+          s.tx
+            .update(caseParties)
+            .set({ servedAt: new Date() })
+            .where(eq(caseParties.caseId, two))
+            .returning(),
+        ),
+      ).toEqual([]);
+    });
+
+    it('does not let a served person write to a grievance that has been withdrawn', async () => {
+      const raised = await as(asha, (s) =>
+        raiseMatter(s, {
+          kind: 'grievance',
+          words: 'A grievance I will take back.',
+          respondents: [uid(bala)],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      await as(chair, (s) =>
+        serveMatter(s, { matterId: raised.id, respondentUserId: uid(bala), notice: 'Served.' }),
+      );
+      await as(bala, (s) =>
+        addEntry(s, { matterId: raised.id, kind: 'reply', body: 'Before it is withdrawn.' }),
+      );
+      await as(asha, (s) => withdrawMatter(s, raised.id));
+      const forgedReply = (s: ScopedSession) =>
+        s.tx.insert(caseEntries).values({
+          orgId: t.orgId,
+          caseId: raised.id,
+          kind: 'reply',
+          audience: 'respondent',
+          recipientUserId: uid(bala),
+          authorUserId: uid(bala),
+          body: 'After it is withdrawn.',
+        });
+      expect(await refusedByDatabase(as(bala, forgedReply))).toMatch(/row-level security/i);
+      expect(
+        await refusedByDatabase(
+          as(bala, (s) =>
+            s.tx.insert(caseAttachments).values({
+              orgId: t.orgId,
+              caseId: raised.id,
+              audience: 'respondent',
+              recipientUserId: uid(bala),
+              authorUserId: uid(bala),
+              fileName: 'late.txt',
+              mediaType: 'text/plain',
+              sizeBytes: 1,
+              sha256: 'x',
+              storageKey: 'x',
+            }),
+          ),
+        ),
+      ).toMatch(/row-level security/i);
     });
 
     it('keeps attachments inside the matter: readable only through it, by those who may read it', async () => {
@@ -675,7 +982,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       ).toBe(true);
       // Not HR, not the administrator, not a manager, not the unrelated: only those with a part.
       const recipients = new Set(rows.map((r) => r.userId));
-      for (const other of [hr, admin, payroll, lead, director, chetan]) {
+      for (const other of [hr, admin, payroll, lead, director]) {
         expect(recipients.has(uid(other))).toBe(false);
       }
       const deliveries = await db()
@@ -699,6 +1006,28 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(
         await asUser(uid(hr), (q) => q(`from audit_log where action like 'confidential.%'`)),
       ).toBe(0);
+    });
+
+    it('proves the audit query could return confidential rows: with the policy off, HR would read them', async () => {
+      const ask = `from audit_log where entity_type like 'confidential.%'`;
+      expect(await asUser(uid(chair), (q) => q(ask))).toBeGreaterThan(0);
+      const without = await db()
+        .transaction(async (tx) => {
+          await tx.execute(sql`drop policy confidential_audit on audit_log`);
+          await tx.execute(
+            sql`select set_config('app.org_id', ${t.orgId}, true), set_config('app.user_id', ${uid(hr)}, true)`,
+          );
+          await tx.execute(sql`set local role solarhr_app`);
+          const r = await tx.execute<{ n: number }>(sql.raw(`select count(*)::int as n ${ask}`));
+          // Put everything back: this is a control, not a change.
+          throw Object.assign(new Error('rollback'), { n: r.rows[0]!.n });
+        })
+        .catch((e: { n?: number; message: string }) => {
+          if (e.message !== 'rollback') throw e;
+          return e.n ?? -1;
+        });
+      expect(without).toBeGreaterThan(0);
+      expect(await asUser(uid(hr), (q) => q(ask))).toBe(0);
     });
 
     it('shows no confidential audit entry to HR, the administrator or an audit reader, through any read', async () => {
@@ -859,9 +1188,123 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       expect(view.stage).toBe('acknowledged');
       expect(view.can.withdraw).toBe(true);
     });
+    it('never leaves an open matter with nobody who can read it', async () => {
+      const raised = await as(asha, (s) =>
+        raiseMatter(s, {
+          kind: 'grievance',
+          words: 'A grievance only the presiding member can read.',
+          respondents: [],
+          named: [uid(lead), uid(memberA)],
+          aboutManager: false,
+        }),
+      );
+      // The only reader cannot step out by declaring a conflict, through the service or the database.
+      expect(
+        await code(
+          as(chair, (s) =>
+            declareConflict(s, { matterId: raised.id, reason: 'I know the person who raised it.' }),
+          ),
+        ),
+      ).toBe('errors.confidential.lastReader');
+      expect(
+        await refusedByDatabase(
+          as(chair, (s) =>
+            s.tx
+              .insert(caseConflicts)
+              .values({ orgId: t.orgId, caseId: raised.id, userId: uid(chair), reason: 'Out.' }),
+          ),
+        ),
+      ).toMatch(/row-level security/i);
+      // Nor can they be taken off the committee while it is open.
+      expect(
+        await code(
+          as(admin, (s) =>
+            proposeChange(s, {
+              committee: 'grievance',
+              change: 'remove',
+              userId: uid(chair),
+              reason: 'Leaving the company.',
+            }),
+          ),
+        ),
+      ).toBe('errors.committee.lastReader');
+    });
   });
 
   describe('committee membership', () => {
+    it('is changed only by two users, each in their own name, and joins when the change is applied', async () => {
+      const [poshCommittee] = await db()
+        .select({ id: committees.id })
+        .from(committees)
+        .where(and(eq(committees.orgId, t.orgId), eq(committees.kind, 'posh')));
+      const change =
+        (proposedBy: Actor, status: 'pending' | 'approved' = 'pending') =>
+        (s: ScopedSession) =>
+          s.tx
+            .insert(committeeChanges)
+            .values({
+              orgId: t.orgId,
+              committeeId: poshCommittee!.id,
+              kind: 'add',
+              userId: uid(drifter),
+              memberRole: 'member',
+              reason: 'Trying the rules.',
+              status,
+              proposedBy: uid(proposedBy),
+              ...(status === 'approved' ? { decidedBy: uid(hr), decidedAt: new Date() } : {}),
+            })
+            .returning({ id: committeeChanges.id });
+      // Proposed already approved, or in someone else's name: refused.
+      expect(await refusedByDatabase(as(admin, change(admin, 'approved')))).toMatch(
+        /proposed, not decided/i,
+      );
+      expect(await refusedByDatabase(as(admin, change(hr)))).toMatch(
+        /proposed by the user making it/i,
+      );
+      const [proposed] = await as(admin, change(admin));
+      const approve = (named: Actor) => (s: ScopedSession) =>
+        s.tx
+          .update(committeeChanges)
+          .set({ status: 'approved', decidedBy: uid(named), decidedAt: new Date() })
+          .where(eq(committeeChanges.id, proposed!.id));
+      // Not by the proposer, not by the person added, not in another's name.
+      expect(await refusedByDatabase(as(admin, approve(admin)))).toMatch(/second user/i);
+      expect(await refusedByDatabase(as(drifter, approve(drifter)))).toMatch(/second user/i);
+      expect(await refusedByDatabase(as(hr, approve(admin)))).toMatch(/second user/i);
+      await as(hr, approve(hr));
+      // Joining is when it is applied: a back-dated row is stamped now, so no older matter opens to the member.
+      const started = Date.now() - 1000;
+      const [member] = await as(hr, (s) =>
+        s.tx
+          .insert(committeeMembers)
+          .values({
+            orgId: t.orgId,
+            committeeId: poshCommittee!.id,
+            userId: uid(drifter),
+            role: 'member',
+            changeId: proposed!.id,
+            joinedAt: new Date('2001-01-01T00:00:00Z'),
+          })
+          .returning({ joinedAt: committeeMembers.joinedAt }),
+      );
+      expect(member!.joinedAt.getTime()).toBeGreaterThan(started);
+      expect((await seen(uid(drifter))).cases).toBe(0);
+      // A change is used once.
+      expect(
+        await refusedByDatabase(
+          as(hr, (s) =>
+            s.tx.insert(committeeMembers).values({
+              orgId: t.orgId,
+              committeeId: poshCommittee!.id,
+              userId: uid(drifter),
+              role: 'member',
+              changeId: proposed!.id,
+            }),
+          ),
+        ),
+      ).toMatch(/committee_members_change_uq|duplicate key|current_uq/i);
+    });
+
     it('cannot be changed by one user alone, nor by an administrator adding themselves', async () => {
       expect(
         await code(
@@ -895,7 +1338,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
             decidedBy: uid(admin),
           }),
       );
-      expect(selfApproved).toMatch(/committee_changes_decider_ck|violates check/i);
+      expect(selfApproved).toMatch(/proposed, not decided/i);
       const forgedMember = await refusedByDatabase(
         as(admin, (s) =>
           s.tx.insert(committeeMembers).values({
@@ -907,7 +1350,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
           }),
         ),
       );
-      expect(forgedMember).not.toBe('NOT REFUSED');
+      expect(forgedMember).toMatch(/added by one user and approved by another/i);
     });
 
     it('needs the external member to hold the committee’s permission and nothing else', async () => {
@@ -980,9 +1423,9 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
       // The complainant sees the stage, not the committee's clock.
       expect((await as(asha, (s) => getMatter(s, posh))).clock).toBeNull();
       const before = (await db().select().from(notifications)).length;
-      expect(await escalateLateMatters(db(), t.orgId, { at: clock })).toBe(2); // this one and the grievance
+      expect(await escalateLateMatters(db(), t.orgId, { at: clock })).toBe(3); // this one and two grievances
       expect(await escalateLateMatters(db(), t.orgId, { at: clock })).toBe(0);
-      expect((await db().select().from(notifications)).length).toBe(before + 2);
+      expect((await db().select().from(notifications)).length).toBe(before + 3);
     });
 
     it('never blocks a late complaint: it asks for the reason', async () => {

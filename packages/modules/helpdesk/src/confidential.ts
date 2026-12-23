@@ -7,7 +7,6 @@ import {
   caseEntries,
   caseParties,
   caseState,
-  committeeMembers,
   confidentialCases,
   orgs,
   type CaseStateRow,
@@ -74,7 +73,8 @@ import {
  */
 
 export type Viewer = 'complainant' | 'member' | 'respondent';
-export type EntryAudience = 'committee' | 'complainant' | 'respondent' | 'parties';
+/** Who an entry is for. One for a respondent names them: two respondents never read each other's. */
+export type EntryAudience = 'committee' | 'complainant' | 'respondent';
 
 export interface MatterSummary {
   id: string;
@@ -95,6 +95,8 @@ export interface EntryView {
   id: string;
   kind: string;
   audience: EntryAudience;
+  /** Whom an entry for a respondent is addressed to (the committee's view). */
+  recipientName: string | null;
   authorName: string;
   mine: boolean;
   body: string;
@@ -200,6 +202,14 @@ async function readerIds(s: ScopedSession, caseId: string): Promise<string[]> {
   return result.rows.map((r) => r.user_id);
 }
 
+/**
+ * Tells the readers that a party wrote, without showing the caller who the readers are: the database
+ * function writes the one fixed notification itself (a respondent may not read the roster).
+ */
+async function pingReaders(s: ScopedSession, caseId: string): Promise<void> {
+  await s.tx.execute(sql`select conf_ping_readers(${caseId}::uuid)`);
+}
+
 /** Every notification about a matter says the same fixed thing and points at the same place. */
 async function ping(s: ScopedSession, recipients: readonly string[]): Promise<void> {
   const to = [...new Set(recipients)].filter((id) => id !== s.actor.userId);
@@ -220,6 +230,8 @@ async function writeEntry(
     audience: EntryAudience;
     body: string;
     data?: Record<string, unknown>;
+    /** The person complained about an entry for a respondent is addressed to. */
+    recipientUserId?: string | null;
   },
 ): Promise<string> {
   const [entry] = await s.tx
@@ -229,6 +241,7 @@ async function writeEntry(
       caseId: row.caseId,
       kind: row.kind,
       audience: row.audience,
+      recipientUserId: row.recipientUserId ?? null,
       authorUserId: actingUser(s),
       body: row.body,
       data: row.data ?? null,
@@ -471,6 +484,7 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
     ...entryRows.map((e) => e.authorUserId),
     ...attachmentRows.map((a) => a.authorUserId),
     ...partyRows.map((q) => q.userId),
+    ...entryRows.map((e) => e.recipientUserId),
   ]);
 
   // The people named are the committee's to see: a party reads only their own row, and is not shown it.
@@ -514,6 +528,8 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
       id: e.id,
       kind: e.kind,
       audience: e.audience as EntryAudience,
+      recipientName:
+        relation.reader && e.recipientUserId ? (names.get(e.recipientUserId) ?? '') : null,
       authorName: names.get(e.authorUserId) ?? '',
       mine: e.authorUserId === me,
       body: e.body,
@@ -562,31 +578,68 @@ export interface EntryInput {
   matterId: string;
   kind: 'statement' | 'reply' | 'note' | 'notice' | 'decision' | 'appeal';
   body: string;
-  /** The committee chooses who reads what it writes; everyone else writes to the committee. */
-  audience?: EntryAudience | undefined;
+  /**
+   * The committee chooses who reads what it writes; everyone else writes to the committee. `both` is
+   * the person who raised it and one respondent: two entries, written together.
+   */
+  audience?: EntryAudience | 'both' | undefined;
+  /** The respondent an entry for a respondent is addressed to (the only served one when left out). */
+  recipientUserId?: string | null | undefined;
 }
 
-function audienceFor(relation: Relation, input: EntryInput): EntryAudience {
+interface Target {
+  audience: EntryAudience;
+  recipient: string | null;
+}
+
+/** The respondents the matter has been served on (what the committee may address). */
+async function servedRespondents(s: ScopedSession, caseId: string): Promise<string[]> {
+  const rows = await s.tx
+    .select({ userId: caseParties.userId, servedAt: caseParties.servedAt })
+    .from(caseParties)
+    .where(and(eq(caseParties.caseId, caseId), eq(caseParties.role, 'respondent')));
+  return rows.filter((r) => r.servedAt !== null).map((r) => r.userId);
+}
+
+/**
+ * What an entry is addressed to. Never to a person it has not been served on, and an entry for a
+ * respondent names that one respondent.
+ */
+async function targetsFor(
+  s: ScopedSession,
+  relation: Relation,
+  caseId: string,
+  input: Pick<EntryInput, 'kind' | 'audience' | 'recipientUserId'>,
+): Promise<Target[]> {
   if (relation.reader) {
     if (input.kind === 'statement' || input.kind === 'reply') {
       throw new ValidationError('errors.confidential.committeeWrites');
     }
     const audience = input.audience ?? (input.kind === 'note' ? 'committee' : 'complainant');
-    if (
-      (input.kind === 'notice' || input.kind === 'decision' || input.kind === 'appeal') &&
-      audience === 'committee'
-    ) {
-      throw new ValidationError('errors.confidential.audienceNeeded');
+    if (audience === 'committee' || audience === 'complainant') {
+      if (audience === 'committee' && input.kind !== 'note' && input.kind !== 'stage') {
+        throw new ValidationError('errors.confidential.audienceNeeded');
+      }
+      return [{ audience, recipient: null }];
     }
-    return audience;
+    const served = await servedRespondents(s, caseId);
+    const who = input.recipientUserId ?? (served.length === 1 ? (served[0] ?? null) : null);
+    if (!who) throw new ValidationError('errors.confidential.recipientNeeded');
+    if (!served.includes(who)) throw new ValidationError('errors.confidential.notServed');
+    return audience === 'both'
+      ? [
+          { audience: 'complainant', recipient: null },
+          { audience: 'respondent', recipient: who },
+        ]
+      : [{ audience: 'respondent', recipient: who }];
   }
   if (relation.complainant) {
     if (input.kind !== 'statement') throw new AccessDeniedError('errors.confidential.notFound');
-    return 'complainant';
+    return [{ audience: 'complainant', recipient: null }];
   }
   if (relation.served) {
     if (input.kind !== 'reply') throw new AccessDeniedError('errors.confidential.notFound');
-    return 'respondent';
+    return [{ audience: 'respondent', recipient: actingUser(s) }];
   }
   throw new NotFoundError('errors.confidential.notFound');
 }
@@ -596,42 +649,40 @@ export async function addEntry(s: ScopedSession, input: EntryInput): Promise<str
   actingUser(s);
   const row = await loadMatter(s, input.matterId);
   const relation = await relationTo(s, row);
-  const audience = audienceFor(relation, input);
+  const targets = await targetsFor(s, relation, row.id, input);
   if (row.state?.stage === 'withdrawn') throw new ConflictError('errors.confidential.closed');
-  const id = await writeEntry(s, {
-    caseId: row.id,
-    kind: input.kind,
-    audience,
-    body: text(input.body),
-  });
+  const body = text(input.body);
+  let first = '';
+  for (const target of targets) {
+    const id = await writeEntry(s, {
+      caseId: row.id,
+      kind: input.kind,
+      audience: target.audience,
+      recipientUserId: target.recipient,
+      body,
+    });
+    first ||= id;
+  }
   await audit(s, row.id, `confidential.${input.kind}`);
-  await notifyAfterWrite(s, row.id, relation, audience);
-  return id;
+  await notifyAfterWrite(s, row.id, relation, targets);
+  return first;
 }
 
-/** Who hears of a new entry: the committee hears of the parties' words; the parties hear of what is addressed to them. */
+/** Who hears of a new entry: the committee hears of the parties' words; a party hears of what is addressed to them. */
 async function notifyAfterWrite(
   s: ScopedSession,
   caseId: string,
   relation: Relation,
-  audience: EntryAudience,
+  targets: readonly Target[],
 ): Promise<void> {
+  if (!relation.reader) {
+    await pingReaders(s, caseId);
+    return;
+  }
   const recipients: string[] = [];
-  if (relation.reader) {
-    const [who] = await s.tx
-      .select({ userId: caseParties.userId })
-      .from(caseParties)
-      .where(and(eq(caseParties.caseId, caseId), eq(caseParties.role, 'complainant')));
-    if (who && (audience === 'complainant' || audience === 'parties')) recipients.push(who.userId);
-    if (audience === 'respondent' || audience === 'parties') {
-      const served = await s.tx
-        .select({ userId: caseParties.userId, servedAt: caseParties.servedAt })
-        .from(caseParties)
-        .where(and(eq(caseParties.caseId, caseId), eq(caseParties.role, 'respondent')));
-      recipients.push(...served.filter((q) => q.servedAt).map((q) => q.userId));
-    }
-  } else {
-    recipients.push(...(await readerIds(s, caseId)));
+  for (const target of targets) {
+    if (target.audience === 'complainant') recipients.push(await complainantOf(s, caseId));
+    if (target.audience === 'respondent' && target.recipient) recipients.push(target.recipient);
   }
   await ping(s, recipients);
 }
@@ -667,7 +718,13 @@ export async function serveMatter(s: ScopedSession, input: ServeInput): Promise<
     .set({ servedAt: clockNow(), servedBy: me })
     .where(eq(caseParties.id, party.id));
   // The notice is written after the person can read: the entry addressed to them is their copy.
-  await writeEntry(s, { caseId: row.id, kind: 'notice', audience: 'respondent', body: notice });
+  await writeEntry(s, {
+    caseId: row.id,
+    kind: 'notice',
+    audience: 'respondent',
+    recipientUserId: input.respondentUserId,
+    body: notice,
+  });
   await audit(s, row.id, 'confidential.serve');
   await ping(s, [input.respondentUserId]);
 }
@@ -767,11 +824,11 @@ export async function requestConciliation(s: ScopedSession, matterId: string): P
     caseId: row.id,
     kind: 'statement',
     audience: 'complainant',
-    body: 'I ask for conciliation.',
+    body: 'conciliation.requested',
     data: { conciliation: true },
   });
   await audit(s, row.id, 'confidential.conciliation_request');
-  await ping(s, await readerIds(s, row.id));
+  await pingReaders(s, row.id);
 }
 
 /** A grievance may be withdrawn by the person who raised it, until it is closed. */
@@ -786,7 +843,7 @@ export async function withdrawMatter(s: ScopedSession, matterId: string): Promis
   }
   await moveTo(s, row.id, st, 'withdrawn');
   await audit(s, row.id, 'confidential.withdraw');
-  await ping(s, await readerIds(s, row.id));
+  await pingReaders(s, row.id);
 }
 
 /** One appeal, by the person who raised the matter, within the time the pack gives. */
@@ -825,7 +882,7 @@ export async function fileAppeal(
   }
   await moveTo(s, row.id, st, 'appeal');
   await audit(s, row.id, 'confidential.appeal');
-  await ping(s, await readerIds(s, row.id));
+  await pingReaders(s, row.id);
 }
 
 /**
@@ -868,11 +925,12 @@ export async function fileRespondentAppeal(
     caseId: row.id,
     kind: 'appeal',
     audience: 'respondent',
+    recipientUserId: me,
     body: text(input.words),
     data: late ? { lateReason: late } : {},
   });
   await audit(s, row.id, 'confidential.appeal_respondent');
-  await ping(s, await readerIds(s, row.id));
+  await pingReaders(s, row.id);
 }
 
 /** A member declares a conflict and is out of this matter from then on. */
@@ -885,6 +943,10 @@ export async function declareConflict(
   const relation = await relationTo(s, row);
   if (!relation.reader) throw new NotFoundError('errors.confidential.notFound');
   const reason = text(input.reason, 'errors.confidential.reasonNeeded');
+  // An open matter is never left with nobody who can read it.
+  const others = (await readerIds(s, row.id)).filter((id) => id !== me);
+  const open = row.state ? row.state.stage !== 'closed' && row.state.stage !== 'withdrawn' : false;
+  if (open && others.length === 0) throw new ConflictError('errors.confidential.lastReader');
   // Written first: once the conflict is recorded the member can no longer write in the matter.
   await writeEntry(s, { caseId: row.id, kind: 'conflict', audience: 'committee', body: reason });
   await audit(s, row.id, 'confidential.conflict');
@@ -913,7 +975,9 @@ export async function openToMember(
       ? presiding.userId
       : [...members]
           .filter((m) => readers.has(m.userId))
-          .sort((a, b) => a.joinedAt.localeCompare(b.joinedAt))[0]?.userId;
+          .sort(
+            (a, b) => a.joinedAt.localeCompare(b.joinedAt) || a.userId.localeCompare(b.userId),
+          )[0]?.userId;
   if (acting !== me) throw new AccessDeniedError('errors.confidential.presidingOnly');
   const target = members.find((m) => m.userId === input.userId);
   if (!target) throw new NotFoundError('errors.confidential.noSuchPerson');
@@ -953,17 +1017,19 @@ export async function addAttachment(
     fileName: string;
     bytes: Uint8Array;
     audience?: EntryAudience | undefined;
+    recipientUserId?: string | null | undefined;
   },
 ): Promise<string> {
   const me = actingUser(s);
   const row = await loadMatter(s, input.matterId);
   const relation = await relationTo(s, row);
-  const audience = audienceFor(relation, {
-    matterId: row.id,
+  const [target] = await targetsFor(s, relation, row.id, {
     kind: relation.reader ? 'note' : relation.complainant ? 'statement' : 'reply',
-    body: 'file',
-    ...(input.audience ? { audience: input.audience } : {}),
+    audience: input.audience,
+    recipientUserId: input.recipientUserId,
   });
+  if (!target) throw new NotFoundError('errors.confidential.notFound');
+  if (row.state?.stage === 'withdrawn') throw new ConflictError('errors.confidential.closed');
   if (input.bytes.byteLength === 0 || input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
     throw new ValidationError('errors.confidential.fileSize');
   }
@@ -979,7 +1045,8 @@ export async function addAttachment(
     .values({
       orgId: s.actor.orgId,
       caseId: row.id,
-      audience,
+      audience: target.audience,
+      recipientUserId: target.recipient,
       authorUserId: me,
       fileName,
       mediaType,
@@ -990,7 +1057,7 @@ export async function addAttachment(
     })
     .returning({ id: caseAttachments.id });
   await audit(s, row.id, 'confidential.attach');
-  await notifyAfterWrite(s, row.id, relation, audience);
+  await notifyAfterWrite(s, row.id, relation, [target]);
   return saved!.id;
 }
 
@@ -1099,29 +1166,17 @@ export async function escalateLateMatters(
     const clock = stageClock(row.kind as CommitteeKind, st.stage, st.stageStartedOn, today, limits);
     const mark = `${st.stage}:${st.stageStartedOn}`;
     if (!clock.late || st.escalatedFor === mark) continue;
-    const members = await db
-      .select()
-      .from(committeeMembers)
-      .where(
-        and(
-          eq(committeeMembers.committeeId, row.committeeId),
-          sql`${committeeMembers.leftAt} is null`,
-        ),
-      );
-    const out = new Set(
-      [
-        ...(await db
-          .select({ u: caseParties.userId })
-          .from(caseParties)
-          .where(eq(caseParties.caseId, row.id))),
-        ...(await db
-          .select({ u: caseConflicts.userId })
-          .from(caseConflicts)
-          .where(eq(caseConflicts.caseId, row.id))),
-      ].map((r) => r.u),
+    // The same rule as the database's: who can actually read this matter.
+    const readers = await db.execute<{ user_id: string; role: string; joined_at: string }>(
+      sql`select user_id, role, joined_at from conf_readers_of(${row.id}::uuid)`,
     );
-    const eligible = members.filter((m) => !out.has(m.userId));
-    const presiding = eligible.find((m) => m.role === 'presiding') ?? eligible[0];
+    const eligible = [...readers.rows].sort(
+      (a, b) =>
+        Number(b.role === 'presiding') - Number(a.role === 'presiding') ||
+        String(a.joined_at).localeCompare(String(b.joined_at)) ||
+        a.user_id.localeCompare(b.user_id),
+    );
+    const presiding = eligible[0];
     if (!presiding) continue;
     await db
       .update(caseState)
@@ -1130,7 +1185,7 @@ export async function escalateLateMatters(
     await withScope(db, systemActor(orgId), (s) =>
       notify(s, {
         event: EVENTS.confidential,
-        recipients: [presiding.userId],
+        recipients: [presiding.user_id],
         vars: {},
         link: { path: CONFIDENTIAL_PATH },
       }),

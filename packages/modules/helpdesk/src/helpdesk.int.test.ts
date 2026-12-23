@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { auditLog } from '@solarhr/db';
+import { eq } from '@solarhr/db/orm';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -134,6 +136,15 @@ describe.skipIf(!gate.available)('help cases (database)', () => {
     // 9 hours before the pause, 1 hour after the answer: 10 hours of 72.
     expect(row.resolution!.minutes).toBe(72 * 60 - 600);
     expect(row.status).toBe('open');
+    // Every change of status is audited, the move into and out of waiting for the employee included.
+    const actions = (
+      await db()
+        .select({ action: auditLog.action })
+        .from(auditLog)
+        .where(eq(auditLog.entityId, caseId))
+    ).map((a) => a.action);
+    expect(actions).toContain('helpdesk.case.waiting_employee');
+    expect(actions).toContain('helpdesk.case.open');
   });
 
   it('never shows the employee an internal note, and shows the desk both', async () => {
@@ -226,6 +237,46 @@ describe.skipIf(!gate.available)('help cases (database)', () => {
     }
     // Payroll owns it and is a worker: sees it.
     expect((await as(payroll, (s) => queue(s))).map((r) => r.id)).toContain(pay);
+  });
+
+  it('does not make a desk worker the desk of their own case', async () => {
+    const raised = await as(desk, (s) =>
+      raiseCase(s, {
+        categoryId: leave,
+        subject: 'A question from a desk worker',
+        body: 'My own leave balance.',
+      }),
+    );
+    await as(hrAdmin, (s) =>
+      addNote(s, { caseId: raised.id, body: 'Internal: about the desk worker.' }),
+    );
+    const own = await as(desk, (s) => getCase(s, raised.id));
+    // They read it as the person who asked: no internal note, no way to resolve it, reassign it or note it.
+    expect(JSON.stringify(own)).not.toContain('about the desk worker');
+    expect(own.can).toMatchObject({ note: false, resolve: false, assign: false });
+    expect(await code(as(desk, (s) => resolveCase(s, { caseId: raised.id })))).toBe(
+      'errors.helpdesk.notFound',
+    );
+    expect(
+      await code(as(desk, (s) => assignCase(s, { caseId: raised.id, ownerUserId: null }))),
+    ).toBe('errors.helpdesk.notFound');
+    expect((await as(desk, (s) => queue(s))).map((r) => r.id)).not.toContain(raised.id);
+    // Somebody else on the desk still works it.
+    expect((await as(hrAdmin, (s) => queue(s))).map((r) => r.id)).toContain(raised.id);
+  });
+
+  it('gives a case only to an active login that may work its category, and never to the person who asked', async () => {
+    const raised = await as(asha, (s) =>
+      raiseCase(s, { categoryId: leave, subject: 'Who owns this', body: 'Please.' }),
+    );
+    for (const owner of [bala.userId!, asha.userId!, '00000000-0000-4000-8000-0000000000ee']) {
+      expect(
+        await code(as(desk, (s) => assignCase(s, { caseId: raised.id, ownerUserId: owner }))),
+        owner,
+      ).toBe('errors.helpdesk.ownerNotAllowed');
+    }
+    await as(desk, (s) => assignCase(s, { caseId: raised.id, ownerUserId: hrAdmin.userId! }));
+    expect((await as(hrAdmin, (s) => getCase(s, raised.id))).ownerName).not.toBeNull();
   });
 
   it('refuses a priority only the desk may set, and a case with no words', async () => {

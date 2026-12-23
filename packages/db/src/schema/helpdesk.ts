@@ -59,7 +59,12 @@ export const ENTRY_KINDS = [
   'access',
   'appeal',
 ] as const;
-export const ENTRY_AUDIENCES = ['committee', 'complainant', 'respondent', 'parties'] as const;
+/**
+ * Who an entry is for. An entry for a respondent names that respondent (`recipient_user_id`): two people
+ * complained about in one matter never read each other's notices, replies, files or decisions. A
+ * decision for both sides is two entries written together.
+ */
+export const ENTRY_AUDIENCES = ['committee', 'complainant', 'respondent'] as const;
 
 /** Ordinary help case categories. The owner group is a role key; a sensitive one is that group's alone. */
 export const helpdeskCategories = pgTable(
@@ -255,6 +260,7 @@ export const committeeMembers = pgTable(
       .references(() => committeeChanges.id),
   },
   (t) => [
+    unique('committee_members_change_uq').on(t.changeId),
     uniqueIndex('committee_members_current_uq')
       .on(t.committeeId, t.userId)
       .where(sql`${t.leftAt} is null`),
@@ -395,6 +401,8 @@ export const caseEntries = pgTable(
     kind: text('kind').notNull(),
     audience: text('audience').notNull(),
     authorUserId: uuid('author_user_id').notNull(),
+    /** The person complained about this entry is addressed to (audience `respondent`), otherwise null. */
+    recipientUserId: uuid('recipient_user_id'),
     body: text('body').notNull(),
     data: jsonb('data').$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -403,6 +411,10 @@ export const caseEntries = pgTable(
     index('case_entries_case_idx').on(t.caseId, t.createdAt),
     check('case_entries_kind_ck', sql`${t.kind} in (${list(ENTRY_KINDS)})`),
     check('case_entries_audience_ck', sql`${t.audience} in (${list(ENTRY_AUDIENCES)})`),
+    check(
+      'case_entries_recipient_ck',
+      sql`(${t.audience} = 'respondent') = (${t.recipientUserId} is not null)`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -418,6 +430,7 @@ export const caseAttachments = pgTable(
       .references(() => confidentialCases.id),
     audience: text('audience').notNull(),
     authorUserId: uuid('author_user_id').notNull(),
+    recipientUserId: uuid('recipient_user_id'),
     fileName: text('file_name').notNull(),
     mediaType: text('media_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
@@ -428,6 +441,10 @@ export const caseAttachments = pgTable(
   (t) => [
     index('case_attachments_case_idx').on(t.caseId),
     check('case_attachments_audience_ck', sql`${t.audience} in (${list(ENTRY_AUDIENCES)})`),
+    check(
+      'case_attachments_recipient_ck',
+      sql`(${t.audience} = 'respondent') = (${t.recipientUserId} is not null)`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

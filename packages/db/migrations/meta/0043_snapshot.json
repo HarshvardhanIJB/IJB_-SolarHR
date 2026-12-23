@@ -1,5 +1,5 @@
 {
-  "id": "cf82a17a-7856-46fe-a6a3-c431e60350a5",
+  "id": "1b151930-9c60-4672-beae-33295e9d2d7a",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -55713,6 +55713,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "file_name": {
           "name": "file_name",
           "type": "text",
@@ -55813,7 +55819,11 @@
       "checkConstraints": {
         "case_attachments_audience_ck": {
           "name": "case_attachments_audience_ck",
-          "value": "\"case_attachments\".\"audience\" in ('committee', 'complainant', 'respondent', 'parties')"
+          "value": "\"case_attachments\".\"audience\" in ('committee', 'complainant', 'respondent')"
+        },
+        "case_attachments_recipient_ck": {
+          "name": "case_attachments_recipient_ck",
+          "value": "(\"case_attachments\".\"audience\" = 'respondent') = (\"case_attachments\".\"recipient_user_id\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -55957,6 +55967,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "body": {
           "name": "body",
           "type": "text",
@@ -56049,7 +56065,11 @@
         },
         "case_entries_audience_ck": {
           "name": "case_entries_audience_ck",
-          "value": "\"case_entries\".\"audience\" in ('committee', 'complainant', 'respondent', 'parties')"
+          "value": "\"case_entries\".\"audience\" in ('committee', 'complainant', 'respondent')"
+        },
+        "case_entries_recipient_ck": {
+          "name": "case_entries_recipient_ck",
+          "value": "(\"case_entries\".\"audience\" = 'respondent') = (\"case_entries\".\"recipient_user_id\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -56701,7 +56721,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "committee_members_change_uq": {
+          "name": "committee_members_change_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "change_id"
+          ]
+        }
+      },
       "policies": {
         "org_isolation": {
           "name": "org_isolation",

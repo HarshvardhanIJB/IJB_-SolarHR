@@ -108,15 +108,32 @@ export async function seatCommittee(input: {
   ).rows;
   if (!committee) throw new Error('The Internal Committee is not seeded: run the helpdesk seed.');
   for (const m of input.members) {
-    const changeId = randomUUID();
-    await pool.query(
-      `insert into committee_changes (id, org_id, committee_id, kind, user_id, member_role, reason, status, proposed_by, decided_by, decided_at)
-       values ($1, $2, $3, 'add', $4, $5, 'Browser test committee', 'approved', $6, $7, now())`,
-      [changeId, org, committee.id, m.userId, m.role, input.proposedBy, input.decidedBy],
-    );
-    await pool.query(
-      `insert into committee_members (org_id, committee_id, user_id, role, change_id) values ($1, $2, $3, $4, $5)`,
-      [org, committee.id, m.userId, m.role, changeId],
-    );
+    // Proposed in one user's name, decided in another's: the database accepts nothing else.
+    const c = await pool.connect();
+    try {
+      await c.query('begin');
+      const changeId = randomUUID();
+      await c.query(`select set_config('app.user_id', $1, true)`, [input.proposedBy]);
+      await c.query(
+        `insert into committee_changes (id, org_id, committee_id, kind, user_id, member_role, reason, proposed_by)
+         values ($1, $2, $3, 'add', $4, $5, 'Browser test committee', $6)`,
+        [changeId, org, committee.id, m.userId, m.role, input.proposedBy],
+      );
+      await c.query(`select set_config('app.user_id', $1, true)`, [input.decidedBy]);
+      await c.query(
+        `update committee_changes set status = 'approved', decided_by = $2, decided_at = now() where id = $1`,
+        [changeId, input.decidedBy],
+      );
+      await c.query(
+        `insert into committee_members (org_id, committee_id, user_id, role, change_id) values ($1, $2, $3, $4, $5)`,
+        [org, committee.id, m.userId, m.role, changeId],
+      );
+      await c.query('commit');
+    } catch (error) {
+      await c.query('rollback');
+      throw error;
+    } finally {
+      c.release();
+    }
   }
 }

@@ -64,6 +64,10 @@
     "resolution": "Resolution",
     "clockPaused": "The clock is stopped while the case waits for the employee.",
     "system": "SolarHR",
+    "systemText": {
+      "resolved": "Marked resolved.",
+      "reassigned": "Reassigned."
+    },
     "internal": "Internal note",
     "reply": "Your reply",
     "wait": "Wait for the employee: stop the clock until they answer",
@@ -285,13 +289,15 @@
     "audiences": {
       "complainant": "The person who raised it",
       "respondent": "The person complained about",
-      "parties": "Both"
+      "both": "Both, as two separate entries"
     },
+    "recipient": "Which person complained about",
+    "recipientHint": "Each person complained about reads only what is addressed to them.",
+    "conciliationAsked": "I ask for conciliation.",
     "for": {
       "committee": "committee only",
       "complainant": "to the person who raised it",
-      "respondent": "to the person complained about",
-      "parties": "to both"
+      "respondent": "to the person complained about:"
     },
     "entryKinds": {
       "statement": "Statement",
@@ -437,6 +443,9 @@
     "confidential_alreadyAppealed": "An appeal has already been made.",
     "confidential_appealNotFiled": "No appeal has been recorded for this matter yet.",
     "confidential_noDecisionServed": "You can appeal once a decision has been served on you.",
+    "confidential_lastReader": "You are the only member who can read a matter that is still open. Another member must be able to read it before you step out.",
+    "confidential_recipientNeeded": "Choose which person complained about it is for.",
+    "confidential_notServed": "The matter has not been served on that person yet.",
     "confidential_audienceNeeded": "Choose who reads it.",
     "confidential_committeeWrites": "The committee writes notes, notices and decisions.",
     "committee_notYourself": "You cannot propose a change about yourself.",
@@ -446,11 +455,13 @@
     "committee_presidingTaken": "This committee already has a presiding member.",
     "committee_externalNeedsOwnLogin": "An external member needs a login that holds the committee's permission and nothing else.",
     "committee_externalOnly": "That login is for an external member and can only sit as one.",
+    "committee_lastReader": "This member is the only one who can read a matter that is still open. Add another member who can read it first.",
     "committee_notAMember": "They do not sit on this committee.",
     "committee_changePending": "A change for this person is already waiting.",
     "committee_changeDecided": "That change has already been decided.",
     "committee_secondUser": "A second person must approve a committee change.",
     "helpdesk_limitsMissing": "The time limits have not been set up.",
+    "helpdesk_ownerNotAllowed": "That person cannot own this case: they must be an active login that may work this category, and not the person who asked.",
     "helpdesk_categoryKey": "Give the category a short name.",
     "helpdesk_categoryName": "Give the category a name.",
     "helpdesk_ownerGroup": "Choose who owns it.",

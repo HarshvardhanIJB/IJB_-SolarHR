@@ -242,7 +242,11 @@ function Conversation({ detail }: { detail: CaseDetail }) {
               (m.authorName ?? t('system'))
             ),
           time: whenText(m.createdAt),
-          body: <p className="whitespace-pre-wrap break-words text-body text-text">{m.body}</p>,
+          body: (
+            <p className="whitespace-pre-wrap break-words text-body text-text">
+              {m.kind === 'system' ? t(`systemText.${m.body}` as never) : m.body}
+            </p>
+          ),
           tone: m.kind === 'internal' ? 'accent' : m.fromRequester ? 'neutral' : 'positive',
         }))}
       />

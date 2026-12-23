@@ -1,9 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq } from '@solarhr/db/orm';
 import {
-  committeeChanges,
-  committeeMembers,
-  committees,
   helpdeskCases,
   helpdeskCategories,
   helpdeskFaq,
@@ -12,6 +9,7 @@ import {
   type Database,
 } from '@solarhr/db';
 import { applyHelpdeskReference } from './reference';
+import { seatCommitteeMember } from './seat';
 import { registerHelpdeskModule } from './register';
 
 /*
@@ -137,48 +135,22 @@ export async function seedHelpdeskDemo(
   const admin = await byEmail('admin');
   const hradmin = await byEmail('hradmin');
   const director = await byEmail('director');
-  const [committee] = await db
-    .select({ id: committees.id })
-    .from(committees)
-    .where(and(eq(committees.orgId, orgId), eq(committees.kind, 'grievance')));
-  if (admin && hradmin && committee) {
-    for (const [key, user, role] of [
-      ['presiding', director, 'presiding'],
-      ['member', hrexec, 'member'],
+  if (admin && hradmin) {
+    for (const [user, role] of [
+      [director, 'presiding'],
+      [await byEmail('manager'), 'member'],
     ] as const) {
       if (!user) continue;
-      const [already] = await db
-        .select({ id: committeeMembers.id })
-        .from(committeeMembers)
-        .where(
-          and(
-            eq(committeeMembers.committeeId, committee.id),
-            inArray(committeeMembers.userId, [user]),
-          ),
-        );
-      if (already) continue;
-      const changeId = demoId(`change:grievance:${key}`);
-      await db
-        .insert(committeeChanges)
-        .values({
-          id: changeId,
-          orgId,
-          committeeId: committee.id,
-          kind: 'add',
-          userId: user,
-          memberRole: role,
-          reason: 'Demo committee',
-          status: 'approved',
-          proposedBy: admin,
-          decidedBy: hradmin,
-          decidedAt: new Date(),
-        })
-        .onConflictDoNothing();
-      await db
-        .insert(committeeMembers)
-        .values({ orgId, committeeId: committee.id, userId: user, role, changeId })
-        .onConflictDoNothing();
-      summary.members += 1;
+      const seated = await seatCommitteeMember(db, {
+        orgId,
+        kind: 'grievance',
+        userId: user,
+        role,
+        proposedBy: admin,
+        decidedBy: hradmin,
+        reason: 'Demo committee',
+      });
+      if (seated) summary.members += 1;
     }
   }
   return summary;

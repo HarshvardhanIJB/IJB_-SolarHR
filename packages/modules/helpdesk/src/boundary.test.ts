@@ -17,6 +17,22 @@ const RESTRICTED = [
   'caseAttachments',
   'caseConflicts',
   'caseAccessGrants',
+  'committeeChanges',
+  'committeeMembers',
+];
+/** The same tables as raw SQL names: a query written by hand is as much a way in as the schema import. */
+const RESTRICTED_SQL = [
+  'confidential_cases',
+  'case_state',
+  'case_parties',
+  'case_entries',
+  'case_attachments',
+  'case_conflicts',
+  'case_access_grants',
+  'committee_changes',
+  'committee_members',
+  'conf_readers_of',
+  'conf_ping_readers',
 ];
 
 function sources(dir: string): string[] {
@@ -42,11 +58,15 @@ describe('restricted tables', () => {
       .filter(
         (file) =>
           !file.startsWith('packages/modules/helpdesk/') &&
+          // Its browser tests seat and remove their own people straight in the tables, as the owner.
+          !file.startsWith('apps/web/e2e/helpdesk/') &&
           file !== 'packages/db/src/schema/helpdesk.ts',
       )
       .filter((file) => {
         const text = readFileSync(join(root, file), 'utf8');
-        return RESTRICTED.some((name) => new RegExp(`\\b${name}\\b`).test(text));
+        return [...RESTRICTED, ...RESTRICTED_SQL].some((name) =>
+          new RegExp(`\\b${name}\\b`).test(text),
+        );
       });
     expect(offenders).toEqual([]);
   });

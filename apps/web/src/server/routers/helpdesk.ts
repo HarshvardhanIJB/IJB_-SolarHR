@@ -97,7 +97,7 @@ const committeeManage = permissionProcedure('confidential.committee.manage');
 
 const priority = z.enum(PRIORITIES);
 const kind = z.enum(['grievance', 'posh']);
-const audience = z.enum(['committee', 'complainant', 'respondent', 'parties']);
+const audience = z.enum(['committee', 'complainant', 'respondent']);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const cases = router({
@@ -232,7 +232,8 @@ const matters = router({
         matterId: id,
         kind: z.enum(['statement', 'reply', 'note', 'notice', 'decision', 'appeal']),
         body: text(8000),
-        audience: audience.optional(),
+        audience: z.enum(['committee', 'complainant', 'respondent', 'both']).optional(),
+        recipientUserId: id.nullish(),
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => addEntry(s, input))),
@@ -275,11 +276,13 @@ const matters = router({
         fileName: text(120),
         base64: z.string().max(7_500_000),
         audience: audience.optional(),
+        recipientUserId: id.nullish(),
       }),
     )
     .mutation(({ ctx, input }) =>
       ctx.scope((s) =>
         addAttachment(s, {
+          recipientUserId: input.recipientUserId,
           matterId: input.matterId,
           fileName: input.fileName,
           bytes: Buffer.from(input.base64, 'base64'),

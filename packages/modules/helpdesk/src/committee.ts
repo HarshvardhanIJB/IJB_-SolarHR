@@ -91,6 +91,18 @@ export async function listCommittees(s: ScopedSession): Promise<CommitteeView[]>
 
 /* ── Changes to who sits on a committee: one user proposes, another approves ─────────────────── */
 
+/** Would taking this member off leave an open matter with nobody who can read it? */
+async function wouldOrphan(
+  s: ScopedSession,
+  committeeId: string,
+  userId: string,
+): Promise<boolean> {
+  const result = await s.tx.execute<{ o: boolean }>(
+    sql`select conf_would_orphan(${committeeId}::uuid, ${userId}::uuid) as o`,
+  );
+  return result.rows[0]?.o === true;
+}
+
 export interface ChangeInput {
   committee: CommitteeKind;
   change: 'add' | 'remove';
@@ -127,6 +139,8 @@ export async function proposeChange(s: ScopedSession, input: ChangeInput): Promi
     }
   } else if (!current) {
     throw new NotFoundError('errors.committee.notAMember');
+  } else if (await wouldOrphan(s, committee.id, input.userId)) {
+    throw new ConflictError('errors.committee.lastReader');
   }
   const [pending] = await s.tx
     .select({ id: committeeChanges.id })
@@ -286,6 +300,11 @@ async function decide(
     (!decider || decider === change.userId || decider === change.proposedBy)
   ) {
     throw new AccessDeniedError('errors.committee.secondUser');
+  }
+  if (status === 'approved' && change.kind === 'remove') {
+    if (await wouldOrphan(s, change.committeeId, change.userId)) {
+      throw new ConflictError('errors.committee.lastReader');
+    }
   }
   const stamp = clockNow();
   await s.tx

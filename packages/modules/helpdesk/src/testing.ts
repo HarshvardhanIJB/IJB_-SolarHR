@@ -1,15 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from '@solarhr/db/orm';
-import {
-  committeeChanges,
-  committeeMembers,
-  committees,
-  roleAssignments,
-  roles,
-  users,
-} from '@solarhr/db';
+import { roleAssignments, roles, users } from '@solarhr/db';
 import { loadActor, type Actor } from '@solarhr/core';
 import { nextTestPhone, type SeededTestDatabase } from '@solarhr/core/testing';
+import { seatCommitteeMember } from './seat';
 import { seedHelpdeskReference } from './seed';
 
 export {
@@ -58,9 +52,8 @@ export async function addLogin(
 }
 
 /**
- * Puts a user on a committee the way a real change would be recorded: proposed by one user and
- * approved by another (the database refuses anything else). For tests that need a committee
- * without walking the approval engine.
+ * Puts a user on a committee the way a real change is recorded: proposed by one user and decided by
+ * another, each in their own name (the database refuses anything else).
  */
 export async function seatMember(
   t: Pick<SeededTestDatabase, 'client' | 'orgId'>,
@@ -70,36 +63,9 @@ export async function seatMember(
     role: 'presiding' | 'member' | 'external';
     proposedBy: string;
     decidedBy: string;
-    joinedAt?: Date;
   },
 ): Promise<void> {
-  const db = t.client.db;
-  const [committee] = await db
-    .select({ id: committees.id })
-    .from(committees)
-    .where(and(eq(committees.orgId, t.orgId), eq(committees.kind, input.kind)));
-  const changeId = randomUUID();
-  await db.insert(committeeChanges).values({
-    id: changeId,
-    orgId: t.orgId,
-    committeeId: committee!.id,
-    kind: 'add',
-    userId: input.userId,
-    memberRole: input.role,
-    reason: 'Test committee',
-    status: 'approved',
-    proposedBy: input.proposedBy,
-    decidedBy: input.decidedBy,
-    decidedAt: new Date(),
-  });
-  await db.insert(committeeMembers).values({
-    orgId: t.orgId,
-    committeeId: committee!.id,
-    userId: input.userId,
-    role: input.role,
-    changeId,
-    ...(input.joinedAt ? { joinedAt: input.joinedAt } : {}),
-  });
+  await seatCommitteeMember(t.client.db, { orgId: t.orgId, ...input });
 }
 
 /** Gives a seeded login a role (organisation-wide) and returns the reloaded actor. */

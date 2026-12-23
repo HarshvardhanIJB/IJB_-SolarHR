@@ -16,13 +16,15 @@ CREATE TABLE "case_attachments" (
 	"case_id" uuid NOT NULL,
 	"audience" text NOT NULL,
 	"author_user_id" uuid NOT NULL,
+	"recipient_user_id" uuid,
 	"file_name" text NOT NULL,
 	"media_type" text NOT NULL,
 	"size_bytes" integer NOT NULL,
 	"sha256" text NOT NULL,
 	"storage_key" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "case_attachments_audience_ck" CHECK ("case_attachments"."audience" in ('committee', 'complainant', 'respondent', 'parties'))
+	CONSTRAINT "case_attachments_audience_ck" CHECK ("case_attachments"."audience" in ('committee', 'complainant', 'respondent')),
+	CONSTRAINT "case_attachments_recipient_ck" CHECK (("case_attachments"."audience" = 'respondent') = ("case_attachments"."recipient_user_id" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "case_attachments" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -44,11 +46,13 @@ CREATE TABLE "case_entries" (
 	"kind" text NOT NULL,
 	"audience" text NOT NULL,
 	"author_user_id" uuid NOT NULL,
+	"recipient_user_id" uuid,
 	"body" text NOT NULL,
 	"data" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "case_entries_kind_ck" CHECK ("case_entries"."kind" in ('statement', 'reply', 'decision', 'notice', 'stage', 'note', 'conflict', 'access', 'appeal')),
-	CONSTRAINT "case_entries_audience_ck" CHECK ("case_entries"."audience" in ('committee', 'complainant', 'respondent', 'parties'))
+	CONSTRAINT "case_entries_audience_ck" CHECK ("case_entries"."audience" in ('committee', 'complainant', 'respondent')),
+	CONSTRAINT "case_entries_recipient_ck" CHECK (("case_entries"."audience" = 'respondent') = ("case_entries"."recipient_user_id" is not null))
 );
 --> statement-breakpoint
 ALTER TABLE "case_entries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -114,6 +118,7 @@ CREATE TABLE "committee_members" (
 	"joined_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"left_at" timestamp with time zone,
 	"change_id" uuid NOT NULL,
+	CONSTRAINT "committee_members_change_uq" UNIQUE("change_id"),
 	CONSTRAINT "committee_members_role_ck" CHECK ("committee_members"."role" in ('presiding', 'member', 'external'))
 );
 --> statement-breakpoint
@@ -304,23 +309,28 @@ LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('app.user_id', true), ''
 CREATE FUNCTION conf_org() RETURNS uuid
 LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('app.org_id', true), '')::uuid $$;
 --> statement-breakpoint
--- A current member of the committee of the matter who may read it: joined before the matter was raised (or was let in by
--- the presiding member), is not a party to it (the person who raised it included) and has not declared a conflict.
+-- The members who may read a matter, whoever asks: current members of its committee who joined before it was raised (or
+-- were let in by the presiding member), are not a party to it (the person who raised it included) and have not declared
+-- a conflict. Not callable by the application role: the functions below answer about the caller only.
+CREATE FUNCTION conf_readers_of(p_case uuid) RETURNS TABLE (user_id uuid, role text, joined_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT m.user_id, m.role, m.joined_at
+  FROM public.confidential_cases c
+  JOIN public.committee_members m ON m.committee_id = c.committee_id AND m.org_id = c.org_id
+  WHERE c.id = p_case
+    AND m.left_at IS NULL
+    AND (m.joined_at <= c.created_at
+         OR EXISTS (SELECT 1 FROM public.case_access_grants g WHERE g.case_id = c.id AND g.user_id = m.user_id))
+    AND NOT EXISTS (SELECT 1 FROM public.case_parties p WHERE p.case_id = c.id AND p.user_id = m.user_id)
+    AND NOT EXISTS (SELECT 1 FROM public.case_conflicts k WHERE k.case_id = c.id AND k.user_id = m.user_id)
+$$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION conf_readers_of(uuid) FROM PUBLIC;
+--> statement-breakpoint
 CREATE FUNCTION conf_is_reader(p_case uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.confidential_cases c
-    JOIN public.committee_members m ON m.committee_id = c.committee_id AND m.org_id = c.org_id
-    WHERE c.id = p_case
-      AND c.org_id = public.conf_org()
-      AND m.user_id = public.conf_uid()
-      AND m.left_at IS NULL
-      AND (m.joined_at <= c.created_at
-           OR EXISTS (SELECT 1 FROM public.case_access_grants g WHERE g.case_id = c.id AND g.user_id = m.user_id))
-      AND NOT EXISTS (SELECT 1 FROM public.case_parties p WHERE p.case_id = c.id AND p.user_id = m.user_id)
-      AND NOT EXISTS (SELECT 1 FROM public.case_conflicts k WHERE k.case_id = c.id AND k.user_id = m.user_id)
-  )
+  SELECT EXISTS (SELECT 1 FROM public.confidential_cases c WHERE c.id = p_case AND c.org_id = public.conf_org())
+    AND EXISTS (SELECT 1 FROM public.conf_readers_of(p_case) r WHERE r.user_id = public.conf_uid())
 $$;
 --> statement-breakpoint
 CREATE FUNCTION conf_is_complainant(p_case uuid) RETURNS boolean
@@ -332,91 +342,157 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   )
 $$;
 --> statement-breakpoint
--- The person complained about, once the matter has been served on them.
-CREATE FUNCTION conf_is_served(p_case uuid) RETURNS boolean
+-- The person complained about, once the matter has been served on them; and when.
+CREATE FUNCTION conf_served_at(p_case uuid) RETURNS timestamptz
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.case_parties p
-    WHERE p.case_id = p_case AND p.org_id = public.conf_org() AND p.user_id = public.conf_uid()
-      AND p.role = 'respondent' AND p.served_at IS NOT NULL
-  )
+  SELECT p.served_at FROM public.case_parties p
+  WHERE p.case_id = p_case AND p.org_id = public.conf_org() AND p.user_id = public.conf_uid()
+    AND p.role = 'respondent' AND p.served_at IS NOT NULL
 $$;
+--> statement-breakpoint
+CREATE FUNCTION conf_is_served(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE AS $$ SELECT public.conf_served_at(p_case) IS NOT NULL $$;
 --> statement-breakpoint
 CREATE FUNCTION conf_can_see(p_case uuid) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT public.conf_is_reader(p_case) OR public.conf_is_complainant(p_case) OR public.conf_is_served(p_case)
 $$;
 --> statement-breakpoint
--- A header with nobody yet in it: the moment of raising, when the person adds themselves as the one who raised it.
+-- A header with nobody yet in it, made in this very transaction: the moment of raising, when the person adds themselves
+-- as the one who raised it. It answers nothing about a matter raised earlier.
 CREATE FUNCTION conf_case_open(p_case uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (SELECT 1 FROM public.confidential_cases c WHERE c.id = p_case AND c.org_id = public.conf_org())
-    AND NOT EXISTS (SELECT 1 FROM public.case_parties p WHERE p.case_id = p_case)
+  SELECT EXISTS (
+    SELECT 1 FROM public.confidential_cases c
+    WHERE c.id = p_case AND c.org_id = public.conf_org() AND c.created_at = now()
+  ) AND NOT EXISTS (SELECT 1 FROM public.case_parties p WHERE p.case_id = p_case)
 $$;
 --> statement-breakpoint
 -- Who can read a matter, by id: answered only to the person who raised it and to those who can read it themselves.
 CREATE FUNCTION conf_reader_ids(p_case uuid) RETURNS TABLE (user_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT m.user_id
-  FROM public.confidential_cases c
-  JOIN public.committee_members m ON m.committee_id = c.committee_id AND m.org_id = c.org_id
-  WHERE c.id = p_case
-    AND c.org_id = public.conf_org()
-    AND (public.conf_is_complainant(p_case) OR public.conf_is_reader(p_case))
-    AND m.left_at IS NULL
-    AND (m.joined_at <= c.created_at
-         OR EXISTS (SELECT 1 FROM public.case_access_grants g WHERE g.case_id = c.id AND g.user_id = m.user_id))
-    AND NOT EXISTS (SELECT 1 FROM public.case_parties p WHERE p.case_id = c.id AND p.user_id = m.user_id)
-    AND NOT EXISTS (SELECT 1 FROM public.case_conflicts k WHERE k.case_id = c.id AND k.user_id = m.user_id)
+  SELECT r.user_id FROM public.conf_readers_of(p_case) r
+  WHERE (public.conf_is_complainant(p_case) OR public.conf_is_reader(p_case))
+    AND EXISTS (SELECT 1 FROM public.confidential_cases c WHERE c.id = p_case AND c.org_id = public.conf_org())
 $$;
 --> statement-breakpoint
--- What a row written in a matter shows to the current user: the committee reads everything; the writer reads their own
--- words; the person who raised it reads what is addressed to them; the served respondent what is addressed to them.
-CREATE FUNCTION conf_entry_ok(p_case uuid, p_audience text, p_author uuid) RETURNS boolean
-LANGUAGE sql STABLE AS $$
-  SELECT public.conf_is_reader(p_case)
-    OR (p_author = public.conf_uid() AND public.conf_can_see(p_case))
-    OR (p_audience IN ('complainant', 'parties') AND public.conf_is_complainant(p_case))
-    OR (p_audience IN ('respondent', 'parties') AND public.conf_is_served(p_case))
+-- Whoever holds the presiding member's powers in this matter: the presiding member if they can read it, else the
+-- longest-serving member who can.
+CREATE FUNCTION conf_is_acting_presider(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT public.conf_uid() IS NOT NULL
+    AND EXISTS (SELECT 1 FROM public.confidential_cases c WHERE c.id = p_case AND c.org_id = public.conf_org())
+    AND public.conf_uid() = (
+      SELECT r.user_id FROM public.conf_readers_of(p_case) r
+      ORDER BY (r.role = 'presiding') DESC, r.joined_at, r.user_id LIMIT 1
+    )
 $$;
 --> statement-breakpoint
--- A decision has been served on the person complained about (the entry addressed to them exists), and they have or have not
--- already appealed: both asked of the whole table, which the respondent cannot read.
-CREATE FUNCTION conf_decision_served(p_case uuid) RETURNS boolean
+-- Tells the readers that something was written, without showing the caller who they are: the notification text is the
+-- one fixed sentence of the confidential event (kept equal to it by a test). Only the person who raised the matter, a
+-- served respondent or a reader may ask.
+CREATE FUNCTION conf_ping_readers(p_case uuid) RETURNS integer
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH ins AS (
+    INSERT INTO public.notifications (org_id, user_id, event_key, title, body, link)
+    SELECT public.conf_org(), r.user_id, 'helpdesk.confidential.update',
+           'An update in a confidential matter',
+           'There is an update in a confidential matter. Open the confidential area to read it.',
+           '{"path": "/staff/confidential"}'::jsonb
+    FROM public.conf_readers_of(p_case) r
+    WHERE public.conf_can_see(p_case)
+      AND r.user_id <> public.conf_uid()
+      AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = r.user_id AND u.status = 'active')
+    RETURNING 1
+  )
+  SELECT count(*)::int FROM ins
+$$;
+--> statement-breakpoint
+-- The person complained about is served, and an entry addressed to them is written after that and not before.
+CREATE FUNCTION conf_recipient_ok(p_case uuid, p_recipient uuid, p_at timestamptz) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (
+    SELECT 1 FROM public.case_parties p
+    WHERE p.case_id = p_case AND p.org_id = public.conf_org() AND p.user_id = p_recipient
+      AND p.role = 'respondent' AND p.served_at IS NOT NULL AND p_at >= p.served_at
+  )
+$$;
+--> statement-breakpoint
+CREATE FUNCTION conf_matter_withdrawn(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.case_state s WHERE s.case_id = p_case AND s.stage = 'withdrawn')
+$$;
+--> statement-breakpoint
+-- A decision addressed to the caller has been served, and they have or have not already appealed (about the caller only).
+CREATE FUNCTION conf_decision_served(p_case uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT public.conf_is_served(p_case) AND EXISTS (
     SELECT 1 FROM public.case_entries e
-    WHERE e.case_id = p_case AND e.org_id = public.conf_org() AND e.kind = 'decision' AND e.audience IN ('respondent', 'parties')
+    WHERE e.case_id = p_case AND e.org_id = public.conf_org() AND e.kind = 'decision'
+      AND e.audience = 'respondent' AND e.recipient_user_id = public.conf_uid()
   )
 $$;
 --> statement-breakpoint
 CREATE FUNCTION conf_has_appealed(p_case uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
+  SELECT public.conf_can_see(p_case) AND EXISTS (
     SELECT 1 FROM public.case_entries e
     WHERE e.case_id = p_case AND e.org_id = public.conf_org() AND e.kind = 'appeal' AND e.author_user_id = public.conf_uid()
   )
 $$;
 --> statement-breakpoint
--- What each kind of party may write: the committee its notes, notices, decisions and stage changes; the person who raised
--- it their statements, a note and a stage (withdrawal, appeal) addressed to themselves and the committee; the served
--- respondent a reply, and one appeal once a decision has been served on them, addressed to them and the committee. Never in another's name, never before service.
-CREATE FUNCTION conf_entry_write_ok(p_case uuid, p_audience text, p_author uuid, p_kind text) RETURNS boolean
+-- What a row written in a matter shows to the current user: the committee reads everything; the writer reads their own
+-- words; the person who raised it reads what is addressed to them; a served respondent reads only what is addressed to
+-- THEM and was written after the matter was served on them.
+CREATE FUNCTION conf_entry_ok(p_case uuid, p_audience text, p_author uuid, p_recipient uuid, p_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT public.conf_is_reader(p_case)
+    OR (p_author = public.conf_uid() AND public.conf_can_see(p_case))
+    OR (p_audience = 'complainant' AND public.conf_is_complainant(p_case))
+    OR (p_audience = 'respondent' AND p_recipient = public.conf_uid() AND p_at >= public.conf_served_at(p_case))
+$$;
+--> statement-breakpoint
+-- What each kind of party may write: the committee its notes, notices, decisions, appeals it records and stage changes
+-- (to a respondent only after service); the person who raised it their statements, a note and a stage (withdrawal,
+-- appeal) addressed to themselves and the committee; the served respondent a reply, and one appeal once a decision has
+-- been served on them, addressed to themselves and the committee, never to a withdrawn matter. Never in another's name.
+CREATE FUNCTION conf_entry_write_ok(p_case uuid, p_audience text, p_author uuid, p_kind text, p_recipient uuid, p_at timestamptz) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT p_author = public.conf_uid() AND (
-    (public.conf_is_reader(p_case) AND p_kind IN ('note', 'notice', 'decision', 'stage', 'conflict', 'access', 'appeal'))
+    (public.conf_is_reader(p_case)
+      AND p_kind IN ('note', 'notice', 'decision', 'stage', 'conflict', 'access', 'appeal')
+      AND (p_audience <> 'respondent' OR public.conf_recipient_ok(p_case, p_recipient, p_at)))
     OR (public.conf_is_complainant(p_case) AND p_audience = 'complainant' AND p_kind IN ('statement', 'note', 'stage'))
-    OR (public.conf_is_served(p_case) AND p_audience = 'respondent' AND (p_kind = 'reply'
-        OR (p_kind = 'appeal' AND public.conf_decision_served(p_case) AND NOT public.conf_has_appealed(p_case))))
+    OR (public.conf_is_served(p_case) AND p_audience = 'respondent' AND p_recipient = public.conf_uid()
+        AND p_at >= public.conf_served_at(p_case) AND NOT public.conf_matter_withdrawn(p_case)
+        AND (p_kind = 'reply'
+             OR (p_kind = 'appeal' AND public.conf_decision_served(p_case) AND NOT public.conf_has_appealed(p_case))))
   )
 $$;
 --> statement-breakpoint
-CREATE FUNCTION conf_file_write_ok(p_case uuid, p_audience text, p_author uuid) RETURNS boolean
+CREATE FUNCTION conf_file_write_ok(p_case uuid, p_audience text, p_author uuid, p_recipient uuid, p_at timestamptz) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT p_author = public.conf_uid() AND (
-    public.conf_is_reader(p_case)
+    (public.conf_is_reader(p_case) AND (p_audience <> 'respondent' OR public.conf_recipient_ok(p_case, p_recipient, p_at)))
     OR (public.conf_is_complainant(p_case) AND p_audience = 'complainant')
-    OR (public.conf_is_served(p_case) AND p_audience = 'respondent')
+    OR (public.conf_is_served(p_case) AND p_audience = 'respondent' AND p_recipient = public.conf_uid()
+        AND p_at >= public.conf_served_at(p_case) AND NOT public.conf_matter_withdrawn(p_case))
+  )
+$$;
+--> statement-breakpoint
+-- Would leaving (a member leaving the committee, or declaring a conflict) take away the last reader of an open matter?
+CREATE FUNCTION conf_orphans_case(p_case uuid, p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.case_state s WHERE s.case_id = p_case AND s.stage NOT IN ('closed', 'withdrawn'))
+    AND EXISTS (SELECT 1 FROM public.conf_readers_of(p_case) r WHERE r.user_id = p_user)
+    AND NOT EXISTS (SELECT 1 FROM public.conf_readers_of(p_case) r WHERE r.user_id <> p_user)
+$$;
+--> statement-breakpoint
+CREATE FUNCTION conf_would_orphan(p_committee uuid, p_user uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.confidential_cases c
+    WHERE c.committee_id = p_committee AND public.conf_orphans_case(c.id, p_user)
   )
 $$;
 --> statement-breakpoint
@@ -433,7 +509,7 @@ $$;
 CREATE POLICY "confidential_audit" ON "audit_log" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (CASE WHEN "audit_log"."entity_type" LIKE 'confidential.%' THEN conf_audit_ok("audit_log"."entity_id", "audit_log"."actor_user_id") ELSE true END);
 --> statement-breakpoint
 -- confidential_cases: the header carries no identity. Anyone signed in may start one (it is raised by adding yourself to it
--- as the person who raised it, which only an empty header allows); nobody updates one.
+-- as the person who raised it, which only an empty header made in this transaction allows); nobody updates one.
 CREATE POLICY "restricted_select" ON "confidential_cases" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_can_see("confidential_cases"."id"));
 --> statement-breakpoint
 CREATE POLICY "restricted_insert" ON "confidential_cases" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_uid() IS NOT NULL);
@@ -441,35 +517,36 @@ CREATE POLICY "restricted_insert" ON "confidential_cases" AS RESTRICTIVE FOR INS
 -- case_state: the person who raised it and the committee. Never the person complained about.
 CREATE POLICY "restricted_select" ON "case_state" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_is_reader("case_state"."case_id") OR conf_is_complainant("case_state"."case_id"));
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_state" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_is_complainant("case_state"."case_id"));
+CREATE POLICY "restricted_insert" ON "case_state" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_is_complainant("case_state"."case_id") AND "case_state"."escalated_for" IS NULL);
 --> statement-breakpoint
 CREATE POLICY "restricted_update" ON "case_state" AS RESTRICTIVE FOR UPDATE TO "solarhr_app" USING (conf_is_reader("case_state"."case_id") OR conf_is_complainant("case_state"."case_id")) WITH CHECK (conf_is_reader("case_state"."case_id") OR conf_is_complainant("case_state"."case_id"));
 --> statement-breakpoint
 -- case_parties: each party row is read by that party (a respondent once served) and by the committee. The person who raised
--- it adds themselves to an empty header; afterwards they or the committee add the others.
+-- it adds themselves to an empty header; afterwards they or the committee add the others, never already served.
 CREATE POLICY "restricted_select" ON "case_parties" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_is_reader("case_parties"."case_id") OR ("case_parties"."user_id" = conf_uid() AND ("case_parties"."role" = 'complainant' OR "case_parties"."served_at" IS NOT NULL)));
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_parties" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (("case_parties"."role" = 'complainant' AND "case_parties"."user_id" = conf_uid() AND conf_case_open("case_parties"."case_id")) OR ("case_parties"."role" <> 'complainant' AND (conf_is_complainant("case_parties"."case_id") OR conf_is_reader("case_parties"."case_id"))));
+CREATE POLICY "restricted_insert" ON "case_parties" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK ("case_parties"."served_at" IS NULL AND "case_parties"."served_by" IS NULL AND (("case_parties"."role" = 'complainant' AND "case_parties"."user_id" = conf_uid() AND conf_case_open("case_parties"."case_id")) OR ("case_parties"."role" <> 'complainant' AND (conf_is_complainant("case_parties"."case_id") OR conf_is_reader("case_parties"."case_id")))));
 --> statement-breakpoint
 CREATE POLICY "restricted_update" ON "case_parties" AS RESTRICTIVE FOR UPDATE TO "solarhr_app" USING (conf_is_reader("case_parties"."case_id")) WITH CHECK (conf_is_reader("case_parties"."case_id"));
 --> statement-breakpoint
--- case_conflicts and case_access_grants
+-- case_conflicts and case_access_grants: a conflict that would leave an open matter with no reader is refused; only
+-- whoever holds the presiding member's powers opens a matter to a member who joined later.
 CREATE POLICY "restricted_select" ON "case_conflicts" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_is_reader("case_conflicts"."case_id") OR "case_conflicts"."user_id" = conf_uid());
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_conflicts" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK ("case_conflicts"."user_id" = conf_uid() AND conf_is_reader("case_conflicts"."case_id"));
+CREATE POLICY "restricted_insert" ON "case_conflicts" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK ("case_conflicts"."user_id" = conf_uid() AND conf_is_reader("case_conflicts"."case_id") AND NOT conf_orphans_case("case_conflicts"."case_id", "case_conflicts"."user_id"));
 --> statement-breakpoint
 CREATE POLICY "restricted_select" ON "case_access_grants" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_is_reader("case_access_grants"."case_id") OR "case_access_grants"."user_id" = conf_uid());
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_access_grants" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_is_reader("case_access_grants"."case_id") AND "case_access_grants"."granted_by" = conf_uid());
+CREATE POLICY "restricted_insert" ON "case_access_grants" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_is_acting_presider("case_access_grants"."case_id") AND "case_access_grants"."granted_by" = conf_uid());
 --> statement-breakpoint
 -- case_entries and case_attachments
-CREATE POLICY "restricted_select" ON "case_entries" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_entry_ok("case_entries"."case_id", "case_entries"."audience", "case_entries"."author_user_id"));
+CREATE POLICY "restricted_select" ON "case_entries" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_entry_ok("case_entries"."case_id", "case_entries"."audience", "case_entries"."author_user_id", "case_entries"."recipient_user_id", "case_entries"."created_at"));
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_entries" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_entry_write_ok("case_entries"."case_id", "case_entries"."audience", "case_entries"."author_user_id", "case_entries"."kind"));
+CREATE POLICY "restricted_insert" ON "case_entries" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_entry_write_ok("case_entries"."case_id", "case_entries"."audience", "case_entries"."author_user_id", "case_entries"."kind", "case_entries"."recipient_user_id", "case_entries"."created_at"));
 --> statement-breakpoint
-CREATE POLICY "restricted_select" ON "case_attachments" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_entry_ok("case_attachments"."case_id", "case_attachments"."audience", "case_attachments"."author_user_id"));
+CREATE POLICY "restricted_select" ON "case_attachments" AS RESTRICTIVE FOR SELECT TO "solarhr_app" USING (conf_entry_ok("case_attachments"."case_id", "case_attachments"."audience", "case_attachments"."author_user_id", "case_attachments"."recipient_user_id", "case_attachments"."created_at"));
 --> statement-breakpoint
-CREATE POLICY "restricted_insert" ON "case_attachments" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_file_write_ok("case_attachments"."case_id", "case_attachments"."audience", "case_attachments"."author_user_id"));
+CREATE POLICY "restricted_insert" ON "case_attachments" AS RESTRICTIVE FOR INSERT TO "solarhr_app" WITH CHECK (conf_file_write_ok("case_attachments"."case_id", "case_attachments"."audience", "case_attachments"."author_user_id", "case_attachments"."recipient_user_id", "case_attachments"."created_at"));
 --> statement-breakpoint
 -- Append-only: statements, replies, decisions, attachments, conflicts and grants are never changed or removed; a header
 -- never changes; nothing is deleted.
@@ -498,9 +575,13 @@ CREATE TRIGGER helpdesk_messages_append_only BEFORE UPDATE OR DELETE ON helpdesk
 --> statement-breakpoint
 CREATE TRIGGER confidential_cases_append_only BEFORE UPDATE OR DELETE ON confidential_cases FOR EACH ROW EXECUTE FUNCTION case_append_only();
 --> statement-breakpoint
--- Who raised a matter, when and what it concerned never change after it is raised.
+-- Who raised a matter, when and what it concerned never change after it is raised. The application role may move the
+-- stage only as the rules allow: the person who raised it may withdraw a grievance or appeal once from closed; the
+-- sweep's mark is the owner connection's alone.
 CREATE FUNCTION case_state_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+  matter_kind text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'a confidential matter is never deleted' USING ERRCODE = 'insufficient_privilege';
@@ -508,6 +589,22 @@ BEGIN
   IF (NEW.case_id, NEW.org_id, NEW.raised_on, NEW.incident_on, NEW.filed_late, NEW.about_manager, NEW.presiding_named)
      IS DISTINCT FROM (OLD.case_id, OLD.org_id, OLD.raised_on, OLD.incident_on, OLD.filed_late, OLD.about_manager, OLD.presiding_named) THEN
     RAISE EXCEPTION 'what a matter concerns and when it was raised cannot be changed' USING ERRCODE = 'check_violation';
+  END IF;
+  IF current_user = 'solarhr_app' THEN
+    IF NEW.escalated_for IS DISTINCT FROM OLD.escalated_for THEN
+      RAISE EXCEPTION 'the escalation mark is the sweep''s alone' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT public.conf_is_reader(NEW.case_id) THEN
+      SELECT kind INTO matter_kind FROM public.confidential_cases WHERE id = NEW.case_id;
+      IF NOT (
+        (NEW.stage = 'withdrawn' AND matter_kind = 'grievance' AND OLD.stage NOT IN ('closed', 'withdrawn')
+          AND NEW.appeal_used = OLD.appeal_used)
+        OR (NEW.stage = 'appeal' AND OLD.stage = 'closed' AND NOT OLD.appeal_used AND NEW.appeal_used
+          AND NEW.closed_on IS NOT DISTINCT FROM OLD.closed_on)
+      ) THEN
+        RAISE EXCEPTION 'the person who raised a matter may only withdraw a grievance or appeal once' USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
   END IF;
   RETURN NEW;
 END
@@ -535,30 +632,48 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER case_parties_guard_ck BEFORE UPDATE OR DELETE ON case_parties FOR EACH ROW EXECUTE FUNCTION case_parties_guard();
 --> statement-breakpoint
--- Committee changes: one user proposes, another decides; the one added or removed never decides.
+-- Committee changes: one user proposes (pending, in their own name), another decides in their own name; the one added or
+-- removed never decides. This holds for every connection that says who it is (app.user_id).
 CREATE FUNCTION committee_changes_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'a committee change is never deleted' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL THEN
+      RAISE EXCEPTION 'a committee change is proposed, not decided' USING ERRCODE = 'check_violation';
+    END IF;
+    IF public.conf_uid() IS NULL OR NEW.proposed_by <> public.conf_uid() THEN
+      RAISE EXCEPTION 'a committee change is proposed by the user making it' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF (NEW.org_id, NEW.committee_id, NEW.kind, NEW.user_id, NEW.member_role, NEW.reason, NEW.proposed_by, NEW.created_at)
      IS DISTINCT FROM (OLD.org_id, OLD.committee_id, OLD.kind, OLD.user_id, OLD.member_role, OLD.reason, OLD.proposed_by, OLD.created_at) THEN
     RAISE EXCEPTION 'a proposed committee change cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
-  IF OLD.status <> 'pending' AND NEW.status <> OLD.status THEN
+  IF OLD.status <> 'pending' AND (NEW.status, NEW.decided_by, NEW.decided_at) IS DISTINCT FROM (OLD.status, OLD.decided_by, OLD.decided_at) THEN
     RAISE EXCEPTION 'a decided committee change is final' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.status = 'approved' AND (NEW.decided_by IS NULL OR NEW.decided_by = NEW.proposed_by OR NEW.decided_by = NEW.user_id) THEN
-    RAISE EXCEPTION 'a committee change is approved by a second user' USING ERRCODE = 'check_violation';
+  IF OLD.status = 'pending' AND NEW.status <> 'pending' THEN
+    IF NEW.status = 'withdrawn' THEN
+      IF NEW.decided_by IS NOT NULL OR public.conf_uid() IS DISTINCT FROM NEW.proposed_by THEN
+        RAISE EXCEPTION 'a committee change is withdrawn by the user who proposed it' USING ERRCODE = 'check_violation';
+      END IF;
+    ELSIF NEW.decided_by IS NULL OR NEW.decided_by IS DISTINCT FROM public.conf_uid()
+       OR NEW.decided_by = NEW.proposed_by OR NEW.decided_by = NEW.user_id THEN
+      RAISE EXCEPTION 'a committee change is decided by a second user, in their own name' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END
 $$;
 --> statement-breakpoint
-CREATE TRIGGER committee_changes_guard_ck BEFORE UPDATE OR DELETE ON committee_changes FOR EACH ROW EXECUTE FUNCTION committee_changes_guard();
+CREATE TRIGGER committee_changes_guard_ck BEFORE INSERT OR UPDATE OR DELETE ON committee_changes FOR EACH ROW EXECUTE FUNCTION committee_changes_guard();
 --> statement-breakpoint
--- A member exists only through a change another user approved; they leave only through one.
+-- A member exists only through a change another user approved, used once; they join when it is applied (never
+-- back-dated, so no older matter opens to them) and leave only through one, never taking the last reader of an open matter.
 CREATE FUNCTION committee_members_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -574,6 +689,8 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'a committee member is added by one user and approved by another' USING ERRCODE = 'check_violation';
     END IF;
+    NEW.joined_at := now();
+    NEW.left_at := NULL;
     RETURN NEW;
   END IF;
   IF (NEW.org_id, NEW.committee_id, NEW.user_id, NEW.role, NEW.joined_at, NEW.change_id)
@@ -581,13 +698,18 @@ BEGIN
      OR (OLD.left_at IS NOT NULL AND NEW.left_at IS DISTINCT FROM OLD.left_at) THEN
     RAISE EXCEPTION 'a committee member can only leave' USING ERRCODE = 'check_violation';
   END IF;
-  IF OLD.left_at IS NULL AND NEW.left_at IS NOT NULL AND NOT EXISTS (
-      SELECT 1 FROM committee_changes c
-      WHERE c.committee_id = OLD.committee_id AND c.user_id = OLD.user_id AND c.kind = 'remove'
-        AND c.status = 'approved' AND c.decided_by IS NOT NULL AND c.decided_by <> c.proposed_by
-        AND c.decided_at >= OLD.joined_at
-  ) THEN
-    RAISE EXCEPTION 'a committee member leaves through a change another user approved' USING ERRCODE = 'check_violation';
+  IF OLD.left_at IS NULL AND NEW.left_at IS NOT NULL THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM committee_changes c
+        WHERE c.committee_id = OLD.committee_id AND c.user_id = OLD.user_id AND c.kind = 'remove'
+          AND c.status = 'approved' AND c.decided_by IS NOT NULL AND c.decided_by <> c.proposed_by
+          AND c.decided_at >= OLD.joined_at
+    ) THEN
+      RAISE EXCEPTION 'a committee member leaves through a change another user approved' USING ERRCODE = 'check_violation';
+    END IF;
+    IF public.conf_would_orphan(OLD.committee_id, OLD.user_id) THEN
+      RAISE EXCEPTION 'this member is the only one who can read a matter that is still open' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END
