@@ -8,8 +8,10 @@ import {
   migrationBatches,
   payAssignments,
   people,
+  users,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, loadActor, withScope, type Actor } from '@solarhr/core';
+import { REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -139,7 +141,13 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     await as('hradmin', (s) => decideItems(s, id, keys, 'accepted'));
     const { approvalRequestId } = await as('hradmin', (s) => submitOrgBatch(s, id));
     expect((await stateOf('organisation')).state).toBe('awaiting_approval');
-    await approve(approvalRequestId);
+    // The organisation's route is HR review: with the starter data a second HR reviewer exists and decides.
+    const [reviewer] = await db()
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, REVIEWER_EMAIL));
+    const reviewerActor = await loadActor(db(), { orgId: t.orgId, userId: reviewer!.id });
+    await asActor(reviewerActor, (s) => approveRequest(s, approvalRequestId));
     expect((await stateOf('organisation')).state).toBe('committed');
     const rows = await db()
       .select({ n: sql<number>`count(*)::int` })

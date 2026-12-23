@@ -489,3 +489,17 @@ A nightly dump protects against loss and mistakes with up to a day of data at ri
 - **Which PostgreSQL version** runs and when it is upgraded: the worker's client tools must match.
 - **Whether the database role may create databases** (the restore test makes and drops a scratch database; without it the test fails with a clear message and a person must test by hand).
 - **Egress and storage prices** for a nightly dump of a few hundred MB.
+
+## Go-live checklist (bringing the company's records in)
+
+**Settings → Go-live checklist** (`/staff/settings/go-live`, HR administrator and administrator) lists the imports in their order. Each step has a state (not started, dry run clean, awaiting approval, committed), who uploaded and who approved it.
+
+1. **Organisation and positions**: the hierarchy import (its own review and approval).
+2. **People**: `people.employees`, personal and job details, found by work email or employee code.
+3. **Statutory identifiers**: `people.statutory`; each value then waits for its own approval, as always.
+4. **Leave balances**: `leave.opening`, one balance per person and leave type as of a date (an entry of its own kind, never an edit; refused where the ledger already holds entries it would count twice).
+5. **Pay**: `compensation.pay_history`, pay by effective date against the grade's structure. A pay outside its grade's band is an exception the uploader must accept before sending; the approver sees the count.
+
+How it works: download the template, fill it, upload it. The dry run reports every problem by row and column (and an annotated copy to download). A clean file is held as sealed rows (the file itself is never stored); the uploader sends it; **a second person approves it on the same screen** (or in the inbox), and only then do the rows go in, all or nothing. The same file is the same batch: uploading it again changes nothing. When a batch is committed or dropped its sealed rows are blanked. The totals card beside the steps (headcount by department, people whose seat has no reporting line, leave days by type, total monthly gross) is to be compared with your earlier records before going live; the pay total shows only to someone who may see pay.
+
+Not covered: year-to-date pay and tax from the earlier payroll tool (plan the pay go-live for the start of a tax year), and the company's own employee codes (codes are issued from the number sequence; imports find people by work email or code).
