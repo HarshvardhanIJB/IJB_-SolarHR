@@ -302,6 +302,23 @@ export async function moveSeat(
   if (to.status !== 'active') throw new ValidationError('errors.org.positionClosed');
   if (from.legalEntityId !== to.legalEntityId)
     throw new ValidationError('errors.org.otherEmployer');
+  // The seat moved to must be on an entity and a place that are open on the day.
+  await assertEntityOpenOn(
+    s.tx,
+    orgId,
+    to.legalEntityId,
+    input.onDate,
+    'errors.org.entityClosed',
+    'update',
+  );
+  await assertLocationOpenOn(
+    s.tx,
+    orgId,
+    to.locationId,
+    input.onDate,
+    'errors.org.locationClosed',
+    'update',
+  );
   const [taken] = await s.tx
     .select({ id: employments.id })
     .from(employments)

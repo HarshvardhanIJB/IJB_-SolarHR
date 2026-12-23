@@ -4,9 +4,112 @@ import { Badge, Card, CardHeader } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { ApprovalPanel } from '../org/approval-panel';
 import type { RouterOutputs } from '../org/hooks';
-import { stateLabel } from './shared';
+import { useStateLabel } from './shared';
 
-type Change = RouterOutputs['company']['entities']['changes'][number];
+export type Change = RouterOutputs['company']['entities']['changes'][number];
+
+/** The words for a field of a preview: a fixed one, or a registration of some kind and state. */
+function useFieldLabel() {
+  const t = useTranslations('company.pending');
+  const tk = useTranslations('company.entities.kinds');
+  const stateLabel = useStateLabel();
+  return (field: string): string => {
+    if (field.startsWith('registration.')) {
+      const [, kind, rest, authority] = field.split('.');
+      const base = tk((kind ?? 'other') as never);
+      const named = rest && rest !== 'authority' ? `${base} (${stateLabel(rest)})` : base;
+      return rest === 'authority' || authority === 'authority'
+        ? t('field.registrationAuthority', { name: named })
+        : t('field.registration', { name: named });
+    }
+    return t.has(`field.${field}` as never) ? t(`field.${field}` as never) : field;
+  };
+}
+
+/** The value of a field as it reads: a state with its name, a kind in words. */
+function useValueText() {
+  const t = useTranslations('company.pending');
+  const tc = useTranslations('company.common');
+  const stateLabel = useStateLabel();
+  return (field: string, value: string): string => {
+    if (field === 'stateCode') return stateLabel(value);
+    if (field === 'placeKind') return tc(`kind.${value}` as never);
+    if (field === 'allowedMediaTypes') return value;
+    if (value === 'true') return t('yes');
+    if (value === 'false') return t('no');
+    return value;
+  };
+}
+
+/** What a change does, field by field: the old value beside the new, a cleared field said so. */
+export function ChangePreview({ change }: { change: Change }) {
+  const t = useTranslations('company.pending');
+  const label = useFieldLabel();
+  const text = useValueText();
+  if (change.preview.length === 0) return null;
+  return (
+    <table className="mb-4 w-full text-left text-body" aria-label={t('previewLabel')}>
+      <thead>
+        <tr className="text-callout text-text-2">
+          <th className="pb-1 pr-4 font-medium">{t('colField')}</th>
+          <th className="pb-1 pr-4 font-medium">{t('colBefore')}</th>
+          <th className="pb-1 font-medium">{t('colAfter')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {change.preview.map((row) => (
+          <tr key={row.field} className="align-top">
+            <th scope="row" className="py-1 pr-4 font-normal text-text-2">
+              {label(row.field)}
+            </th>
+            <td className="py-1 pr-4">
+              {row.before === null ? (
+                <span className="text-text-2">{t('nothing')}</span>
+              ) : (
+                text(row.field, row.before)
+              )}
+            </td>
+            <td className="py-1">
+              {row.after === null ? (
+                <span className="text-negative-ink">{t('cleared')}</span>
+              ) : (
+                text(row.field, row.after)
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** One change as a card: what it is, what it changes, and the decision where its turn comes. */
+export function ChangeCard({ change, onDecided }: { change: Change; onDecided: () => void }) {
+  const t = useTranslations('company.pending');
+  return (
+    <Card>
+      <CardHeader
+        title={change.label}
+        subtitle={t(`kind.${change.kind}`)}
+        action={<Badge tone="warning">{t('waiting')}</Badge>}
+      />
+      {change.reason && (
+        <p className="mb-3 text-callout text-text-2">
+          {t('reason')}: {change.reason}
+        </p>
+      )}
+      <ChangePreview change={change} />
+      {change.approvalRequestId && (
+        <ApprovalPanel
+          requestId={change.approvalRequestId}
+          onDecided={onDecided}
+          allowSendBack={false}
+          rejectNeedsReason
+        />
+      )}
+    </Card>
+  );
+}
 
 /**
  * Proposals waiting for a decision: what each is about, and the approval below it, where the person
@@ -20,36 +123,14 @@ export function PendingChanges({
   onDecided: () => void;
 }) {
   const t = useTranslations('company.pending');
-  const waiting = changes.filter((c) => c.status === 'pending' || c.status === 'sent_back');
+  const waiting = changes.filter((c) => c.status === 'pending');
   if (waiting.length === 0) return null;
   return (
     <section aria-label={t('title')} className="mb-6 flex flex-col gap-4">
       <h2 className="text-title-2">{t('title')}</h2>
-      {waiting.map((change) => {
-        const details = Object.entries(change.details).filter(([key]) => key !== 'slot');
-        return (
-          <Card key={change.id}>
-            <CardHeader
-              title={change.label}
-              subtitle={t(`kind.${change.kind}`)}
-              action={<Badge tone="warning">{t('waiting')}</Badge>}
-            />
-            {details.length > 0 && (
-              <dl className="mb-4 grid gap-x-6 gap-y-1 sm:grid-cols-2">
-                {details.map(([key, value]) => (
-                  <div key={key} className="flex gap-2">
-                    <dt className="text-callout text-text-2">{t(`field.${key}` as never)}</dt>
-                    <dd className="text-body">{key === 'stateCode' ? stateLabel(value) : value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            {change.approvalRequestId && (
-              <ApprovalPanel requestId={change.approvalRequestId} onDecided={onDecided} />
-            )}
-          </Card>
-        );
-      })}
+      {waiting.map((change) => (
+        <ChangeCard key={change.id} change={change} onDecided={onDecided} />
+      ))}
     </section>
   );
 }

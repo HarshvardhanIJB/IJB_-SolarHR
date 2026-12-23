@@ -82,6 +82,16 @@ async function makeAdministrator(person: Person, name: string) {
   }
 }
 
+/** What the database holds, for the things a card on the screen may also say. */
+async function stored<T>(text: string, params: unknown[]): Promise<T[]> {
+  const client = createTestClient(realUrl, { max: 1 });
+  try {
+    return (await client.pool.query(text, params)).rows as T[];
+  } finally {
+    await client.close();
+  }
+}
+
 async function signedIn(browser: Browser, baseURL: string, person: Person): Promise<Page> {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   const page = await context.newPage();
@@ -157,9 +167,6 @@ async function approve(page: Page, what: string) {
   }
 }
 
-/** A table shows each row twice (a list for phones, a table for wide screens): the one on show. */
-const shown = (page: Page, text: string) => page.getByText(text).locator('visible=true').first();
-
 /** Opens a screen as a person and waits until it is ready. */
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path);
@@ -226,6 +233,15 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await sees(checker, 'the entity is in the list', () =>
       expect(row).toBeVisible({ timeout: 60_000 }),
     );
+    // Sealed in the database: the full PAN is in no column, the last four are kept for the mask.
+    const [sealed] = await stored<{
+      pan_enc: string | null;
+      pan_last4: string | null;
+      legal_name: string;
+    }>(`select pan_enc, pan_last4, legal_name from legal_entities where code = $1`, [`SW${n}`]);
+    expect(sealed?.pan_last4).toBe(pan.slice(-4));
+    expect(JSON.stringify(sealed)).not.toContain(pan);
+    expect(sealed?.pan_enc).toBeTruthy();
     // Masked on screen: the full PAN and account number appear nowhere.
     await row.click();
     await sees(checker, 'the entity opens', () =>
@@ -252,15 +268,57 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await maker.getByRole('button', { name: 'Send for approval' }).click();
     await expect(maker.getByText('Sent for approval').first()).toBeVisible();
     await open(checker, '/staff/settings/locations', 'Locations');
+    // What the approver reads before deciding: the state and the entity, before and after.
+    await expect(checker.getByText('Maharashtra (MH)').first()).toBeVisible();
     await approve(checker, 'approve');
-    await expect(shown(checker, `Nagpur office ${n}`)).toBeVisible();
+    // Stored, not only said by the card: the place exists, with its state, on the new entity.
+    await expect
+      .poll(
+        async () =>
+          (
+            await stored<{ state_code: string; entity: string }>(
+              `select l.state_code, e.code as entity from locations l
+               join legal_entities e on e.id = l.legal_entity_id where l.code = $1`,
+              [`NGP-${n}`],
+            )
+          )[0],
+        { timeout: 60_000 },
+      )
+      .toEqual({ state_code: 'MH', entity: `SW${n}` });
+    await checker.reload();
+    await hydrated(checker);
+    await expect(
+      checker
+        .getByRole(size.width < 600 ? 'button' : 'row', { name: new RegExp(`Nagpur office ${n}`) })
+        .first(),
+    ).toBeVisible();
 
-    // 3. A document type: no approval, a screen for what the company keeps.
+    // 3. A document type: proposed like the rest, approved by a second person.
     await open(maker, '/staff/settings/document-types', 'Document types');
     await maker.getByRole('button', { name: 'Add document type' }).first().click();
     await maker.getByLabel('Name', { exact: true }).fill(`Site permit ${n}`);
-    await maker.getByRole('button', { name: 'Save' }).click();
-    await expect(shown(maker, `Site permit ${n}`)).toBeVisible();
+    await maker.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(maker.getByText('Sent for approval').first()).toBeVisible();
+    expect(
+      await stored(`select 1 from document_types where key = $1`, [`site_permit_${n}`]),
+    ).toHaveLength(0);
+    await open(checker, '/staff/settings/document-types', 'Document types');
+    await approve(checker, 'approve');
+    await expect
+      .poll(
+        async () =>
+          (await stored(`select 1 from document_types where key = $1`, [`site_permit_${n}`]))
+            .length,
+        { timeout: 60_000 },
+      )
+      .toBe(1);
+    await maker.reload();
+    await hydrated(maker);
+    await expect(
+      maker
+        .getByRole(size.width < 600 ? 'button' : 'row', { name: new RegExp(`Site permit ${n}`) })
+        .first(),
+    ).toBeVisible();
 
     // 4. A limit in the leave route: the step applies to everyone until a number is set.
     await open(maker, '/staff/settings/approval-limits', 'Limits in approval routes');

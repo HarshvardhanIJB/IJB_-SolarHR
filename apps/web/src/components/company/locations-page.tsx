@@ -31,13 +31,15 @@ import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
 import { PendingChanges } from './pending-changes';
 import {
+  CloseBlockersNote,
   CompanySectionNav,
+  closeIsBlocked,
   NoApproverNotice,
   NoAccess,
   SentBanner,
   forbidden,
-  stateLabel,
-  stateOptions,
+  useStateLabel,
+  useStateOptions,
   useCompanyErrorText,
 } from './shared';
 
@@ -93,8 +95,11 @@ export function LocationsPage() {
   const t = useTranslations('company.locations');
   const tf = useTranslations('company.locations.form');
   const tc = useTranslations('company.common');
+  const tt = useTranslations('company.entities.tables');
   const { can } = useCan();
   const errorText = useCompanyErrorText();
+  const stateLabel = useStateLabel();
+  const stateOptions = useStateOptions();
   const utils = trpc.useUtils();
   const list = trpc.org.locations.list.useQuery(undefined, { retry: false });
   const entities = trpc.org.entities.list.useQuery(undefined, { retry: false });
@@ -117,6 +122,13 @@ export function LocationsPage() {
   const detail = trpc.company.locations.get.useQuery(
     { id: row?.id ?? '00000000-0000-0000-0000-000000000000' },
     { enabled: Boolean(row), retry: false },
+  );
+  const closeCheck = trpc.company.locations.closeCheck.useQuery(
+    {
+      id: row?.id ?? '00000000-0000-0000-0000-000000000000',
+      closedOn: closeDate ?? detail.data?.today ?? '2000-01-01',
+    },
+    { enabled: closing && Boolean(row) && Boolean(detail.data), retry: false },
   );
 
   const openEntities = (entities.data ?? []).filter((e) => !e.closedOn && e.active);
@@ -178,7 +190,7 @@ export function LocationsPage() {
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, tc, entities.data, pendingTargets],
+    [t, tc, entities.data, pendingTargets, stateLabel],
   );
 
   if (forbidden(list.error)) {
@@ -437,7 +449,7 @@ export function LocationsPage() {
                   <ul className="flex flex-col gap-1 text-callout">
                     {detail.data.dependents.map((d) => (
                       <li key={d.table} className="flex justify-between gap-2">
-                        <span>{d.table.replaceAll('_', ' ')}</span>
+                        <span>{tt.has(d.table as never) ? tt(d.table as never) : tt('other')}</span>
                         <span className="num">{d.count}</span>
                       </li>
                     ))}
@@ -474,7 +486,12 @@ export function LocationsPage() {
           footer={
             <>
               <Button onClick={() => setClosing(false)}>{tc('cancel')}</Button>
-              <Button variant="primary" loading={propose.isPending} onClick={sendClose}>
+              <Button
+                variant="primary"
+                loading={propose.isPending}
+                disabled={closeIsBlocked(closeCheck.data, closeDate ?? detail.data?.today ?? '')}
+                onClick={sendClose}
+              >
                 {tf('submit')}
               </Button>
             </>
@@ -491,6 +508,10 @@ export function LocationsPage() {
               />
             </Field>
           )}
+          <CloseBlockersNote
+            check={closeCheck.data}
+            closedOn={closeDate ?? detail.data?.today ?? ''}
+          />
         </DialogContent>
       </Dialog>
 

@@ -61,7 +61,7 @@ export interface DocumentTypeInput {
   active?: boolean | undefined;
 }
 
-function validateTypeInput(input: DocumentTypeInput): void {
+export function validateTypeInput(input: DocumentTypeInput): void {
   if (!/^[a-z][a-z0-9_]*$/.test(input.key)) throw new ValidationError('errors.documents.badKey');
   if (
     input.allowedMediaTypes.length === 0 ||
@@ -86,48 +86,61 @@ function validateTypeInput(input: DocumentTypeInput): void {
   }
 }
 
-/** Creates or changes a document type (by key). Needs `documents.type.manage`. */
+/**
+ * Creates or changes a document type (by key). Needs `documents.type.manage`. On a type that
+ * exists, a field the input leaves out keeps its stored value (every optional field, consent
+ * included): changing the name of "Identity proof" does not turn its consent off. A field given as
+ * `null` is cleared. Core's screens reach this only through an approved company change; reference
+ * data and tests call it directly.
+ */
 export async function upsertDocumentType(
   s: ScopedSession,
   input: DocumentTypeInput,
 ): Promise<DocumentTypeRow> {
-  validateTypeInput(input);
   const [existing] = await s.list(documentTypesResource, {
     where: eq(documentTypes.key, input.key),
     limit: 1,
   });
-  const values = {
+  const keep = <T>(given: T | undefined, stored: T | undefined, fallback: T): T =>
+    given !== undefined ? given : existing ? (stored as T) : fallback;
+  const merged: DocumentTypeInput = {
     key: input.key,
     name: input.name,
-    allowedMediaTypes: [...input.allowedMediaTypes],
+    allowedMediaTypes: input.allowedMediaTypes,
     maxSizeBytes: input.maxSizeBytes,
-    expires: input.expires ?? false,
-    reminderLeadDays: [...new Set(input.reminderLeadDays ?? [])].sort((a, b) => b - a),
-    retentionDays: input.retentionDays ?? null,
-    sensitive: input.sensitive ?? false,
-    readPermission: input.readPermission ?? null,
-    consentRequired: input.consentRequired ?? false,
-    consentPurpose: input.consentPurpose ?? null,
-    consentTextVersion: input.consentTextVersion ?? null,
-    active: input.active ?? true,
+    expires: keep(input.expires, existing?.expires, false),
+    reminderLeadDays: keep(input.reminderLeadDays, existing?.reminderLeadDays, []),
+    retentionDays: keep(input.retentionDays, existing?.retentionDays, null),
+    sensitive: keep(input.sensitive, existing?.sensitive, false),
+    readPermission: keep(input.readPermission, existing?.readPermission, null),
+    consentRequired: keep(input.consentRequired, existing?.consentRequired, false),
+    consentPurpose: keep(input.consentPurpose, existing?.consentPurpose, null),
+    consentTextVersion: keep(input.consentTextVersion, existing?.consentTextVersion, null),
+    active: keep(input.active, existing?.active, true),
+  };
+  validateTypeInput(merged);
+  const values = {
+    key: merged.key,
+    name: merged.name,
+    allowedMediaTypes: [...merged.allowedMediaTypes],
+    maxSizeBytes: merged.maxSizeBytes,
+    expires: merged.expires ?? false,
+    reminderLeadDays: [...new Set(merged.reminderLeadDays ?? [])].sort((a, b) => b - a),
+    retentionDays: merged.retentionDays ?? null,
+    sensitive: merged.sensitive ?? false,
+    readPermission: merged.readPermission ?? null,
+    consentRequired: merged.consentRequired ?? false,
+    consentPurpose: merged.consentPurpose ?? null,
+    consentTextVersion: merged.consentTextVersion ?? null,
+    active: merged.active ?? true,
   };
   return existing
     ? s.update(documentTypesResource, existing.id, values)
     : s.create(documentTypesResource, values);
 }
 
-/**
- * Removes a document type nothing was ever filed under. A type with documents (live, deleted or
- * purged) cannot be removed: stop offering it with `active: false` instead. Needs
- * `documents.type.manage`.
- */
-export async function removeDocumentType(s: ScopedSession, key: string): Promise<void> {
-  if (!hasPermission(s.actor, p['documents.type.manage'])) throw new AccessDeniedError();
-  const [type] = await s.list(documentTypesResource, {
-    where: eq(documentTypes.key, key),
-    limit: 1,
-  });
-  if (!type) throw new NotFoundError('errors.documents.unknownType');
+/** True when anything was ever filed under the type, or is waiting to be, or a template names it. */
+export async function documentTypeInUse(s: ScopedSession, type: DocumentTypeRow): Promise<boolean> {
   const orgId = s.actor.orgId;
   const [filed] = await s.tx
     .select({ id: documents.id })
@@ -152,10 +165,26 @@ export async function removeDocumentType(s: ScopedSession, key: string): Promise
   const [templated] = await s.tx
     .select({ id: documentTemplates.id })
     .from(documentTemplates)
-    .where(and(eq(documentTemplates.orgId, orgId), eq(documentTemplates.documentTypeKey, key)))
+    .where(and(eq(documentTemplates.orgId, orgId), eq(documentTemplates.documentTypeKey, type.key)))
     .limit(1);
-  if (filed || asked || consented || templated)
-    throw new ConflictError('errors.documents.typeInUse');
+  return Boolean(filed || asked || consented || templated);
+}
+
+/**
+ * Removes a document type nothing was ever filed under. A type with documents (live, deleted or
+ * purged), and a type the product itself files under, cannot be removed: stop offering it with `active: false` instead. Needs
+ * `documents.type.manage`.
+ */
+export async function removeDocumentType(s: ScopedSession, key: string): Promise<void> {
+  if (!hasPermission(s.actor, p['documents.type.manage'])) throw new AccessDeniedError();
+  const [type] = await s.list(documentTypesResource, {
+    where: eq(documentTypes.key, key),
+    limit: 1,
+  });
+  if (!type) throw new NotFoundError('errors.documents.unknownType');
+  // A type the product files under (shipped as reference data) is only ever changed.
+  if (type.shipped) throw new ConflictError('errors.documents.typeIsProduct');
+  if (await documentTypeInUse(s, type)) throw new ConflictError('errors.documents.typeInUse');
   await s.remove(documentTypesResource, type.id);
 }
 

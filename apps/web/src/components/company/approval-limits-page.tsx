@@ -73,7 +73,14 @@ function LimitCard({ limit, onSent }: { limit: Limit; onSent: () => void }) {
         {limit.value === null ? ts('none') : ts('now', { n: limit.value })}
       </p>
       {limit.pending ? (
-        <Banner tone="info" title={t('proposed', { n: limit.pending.value })}>
+        <Banner
+          tone="info"
+          title={
+            limit.pending.value === null
+              ? t('proposedUnset')
+              : t('proposed', { n: limit.pending.value })
+          }
+        >
           {t('oldKept')}
         </Banner>
       ) : (
@@ -105,11 +112,31 @@ function LimitCard({ limit, onSent }: { limit: Limit; onSent: () => void }) {
               <p className="mt-1 text-callout text-text-2">{t('oldKept')}</p>
             </div>
           )}
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" type="submit" loading={propose.isPending}>
               {t('propose')}
             </Button>
+            {limit.value !== null && (
+              <Button
+                loading={propose.isPending}
+                onClick={() =>
+                  propose.mutate(
+                    { slot: limit.slot, value: null },
+                    {
+                      onSuccess: () => {
+                        toast({ title: tc('sentTitle'), tone: 'positive' });
+                        onSent();
+                      },
+                      onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+                    },
+                  )
+                }
+              >
+                {t('unset')}
+              </Button>
+            )}
           </div>
+          {limit.value !== null && <p className="text-callout text-text-2">{t('unsetNote')}</p>}
         </form>
       )}
     </Card>

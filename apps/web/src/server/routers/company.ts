@@ -2,14 +2,20 @@ import { z } from 'zod';
 import {
   companyApprovers,
   corePermissions as p,
+  documentTypeProposalSchema,
+  entityCloseCheck,
   entityProposalSchema,
+  getCompanyChange,
   getEntityOverview,
   getLocationDependents,
+  isRealDate,
   limitProposalSchema,
   legalEntitiesResource,
   listCompanyChanges,
   listLimits,
+  locationCloseCheck,
   locationProposalSchema,
+  proposeDocumentTypeChange,
   proposeEntityChange,
   proposeLimit,
   proposeLocationChange,
@@ -40,12 +46,31 @@ export const company = router({
       .input(limitProposalSchema)
       .mutation(({ ctx, input }) => ctx.scope((s) => proposeLimit(s, input))),
   }),
+  /** Document types: every add, change and removal is proposed by one user and approved by another. */
+  documentTypes: router({
+    changes: permissionProcedure('documents.type.manage').query(({ ctx }) =>
+      ctx.scope((s) => listCompanyChanges(s, { subject: 'document_type' })),
+    ),
+    propose: permissionProcedure('documents.type.manage')
+      .input(documentTypeProposalSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeDocumentTypeChange(s, input))),
+  }),
+  /** One proposal with its before-and-after list, for the person it is sent to (any kind). */
+  changes: router({
+    get: authedProcedure
+      .input(z.object({ id }))
+      .query(({ ctx, input }) => ctx.scope((s) => getCompanyChange(s, input.id))),
+  }),
   /** Whether anyone else could approve a proposal; for the words on the screens. */
   approvers: authedProcedure.query(({ ctx }) => ctx.scope((s) => companyApprovers(s))),
   entities: router({
     get: permissionProcedure(p['core.entity.manage'])
       .input(z.object({ id }))
       .query(({ ctx, input }) => ctx.scope((s) => getEntityOverview(s, input.id))),
+    /** What is in the way of closing the entity on a day (open locations, seats, employments, runs). */
+    closeCheck: permissionProcedure(p['core.entity.manage'])
+      .input(z.object({ id, closedOn: z.string().refine(isRealDate) }))
+      .query(({ ctx, input }) => ctx.scope((s) => entityCloseCheck(s, input.id, input.closedOn))),
     /** Proposals about entities (waiting, decided). */
     changes: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
       ctx.scope((s) => listCompanyChanges(s, { subject: 'entity' })),
@@ -66,6 +91,10 @@ export const company = router({
     get: permissionProcedure(p['core.location.manage'])
       .input(z.object({ id }))
       .query(({ ctx, input }) => ctx.scope((s) => getLocationDependents(s, input.id))),
+    /** What is in the way of closing the location on a day. */
+    closeCheck: permissionProcedure(p['core.location.manage'])
+      .input(z.object({ id, closedOn: z.string().refine(isRealDate) }))
+      .query(({ ctx, input }) => ctx.scope((s) => locationCloseCheck(s, input.id, input.closedOn))),
     /** Proposals about locations (waiting, decided). */
     changes: permissionProcedure(p['core.location.manage']).query(({ ctx }) =>
       ctx.scope((s) => listCompanyChanges(s, { subject: 'location' })),

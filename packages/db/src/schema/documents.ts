@@ -53,6 +53,8 @@ export const documentTypes = pgTable(
     /** Version of the consent text in force; a consent recorded for another version does not count. */
     consentTextVersion: text('consent_text_version'),
     active: boolean('active').notNull().default(true),
+    /** The product itself files documents under this type (shipped as reference data): it is never removed. */
+    shipped: boolean('shipped').notNull().default(false),
     ...makers(),
     ...timestamps(),
   },

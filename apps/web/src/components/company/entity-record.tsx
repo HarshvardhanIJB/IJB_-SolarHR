@@ -30,29 +30,18 @@ import { ApprovalPanel } from '../org/approval-panel';
 import { useCan, type RouterOutputs } from '../org/hooks';
 import { EntityForm } from './entity-form';
 import {
+  CloseBlockersNote,
   CompanySectionNav,
+  closeIsBlocked,
   NoApproverNotice,
   NoAccess,
   SentBanner,
   forbidden,
-  stateLabel,
+  useStateLabel,
   useCompanyErrorText,
 } from './shared';
 
 type Overview = RouterOutputs['company']['entities']['get'];
-
-const TABLE_LABELS = new Set([
-  'payroll_pay_groups',
-  'payroll_runs',
-  'statutory_obligations',
-  'statutory_filings',
-  'statutory_owners',
-  'sequence_formats',
-  'number_sequences',
-  'locations',
-  'position_versions',
-  'documents',
-]);
 
 /** One legal entity: its details, registrations and bank, locations, and what already uses it. */
 export function EntityRecord({ id }: { id: string }) {
@@ -63,6 +52,7 @@ export function EntityRecord({ id }: { id: string }) {
   const tc = useTranslations('company.common');
   const { can } = useCan();
   const errorText = useCompanyErrorText();
+  const stateLabel = useStateLabel();
   const utils = trpc.useUtils();
   const overview = trpc.company.entities.get.useQuery({ id }, { retry: false });
   const entityList = trpc.org.entities.list.useQuery(undefined, { retry: false });
@@ -72,6 +62,10 @@ export function EntityRecord({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closeDate, setCloseDate] = useState<string | null>(null);
+  const closeCheck = trpc.company.entities.closeCheck.useQuery(
+    { id, closedOn: closeDate ?? overview.data?.today ?? '2000-01-01' },
+    { enabled: closing && Boolean(overview.data), retry: false },
+  );
   const [removing, setRemoving] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [reason, setReason] = useState('');
@@ -126,7 +120,6 @@ export function EntityRecord({ id }: { id: string }) {
   );
   const inUse = data.dependents.length > 0;
   const count = (table: string) => data.dependents.find((d) => d.table === table)?.count ?? 0;
-  const openLocations = data.locations.filter((l) => l.active).length;
 
   const notSet: string[] = [];
   if (data.registrations.length === 0) notSet.push(t('needRegistrations'));
@@ -256,6 +249,8 @@ export function EntityRecord({ id }: { id: string }) {
                     key={change.id}
                     requestId={change.approvalRequestId}
                     onDecided={refresh}
+                    allowSendBack={false}
+                    rejectNeedsReason
                   />
                 ) : null,
               )}
@@ -364,7 +359,7 @@ export function EntityRecord({ id }: { id: string }) {
                       <span className="num">{l.code}</span> · {l.name}
                     </span>
                     <Badge tone={l.active ? 'positive' : 'neutral'}>
-                      {l.active ? tc('active') : tc('close')}
+                      {l.active ? tc('active') : tc('closedLabel')}
                     </Badge>
                   </li>
                 ))}
@@ -383,7 +378,7 @@ export function EntityRecord({ id }: { id: string }) {
                 <ul className="flex flex-col gap-1">
                   {data.dependents.map((d) => (
                     <li key={d.table} className="flex justify-between gap-2">
-                      <span>{TABLE_LABELS.has(d.table) ? tt(d.table as never) : tt('other')}</span>
+                      <span>{tt.has(d.table as never) ? tt(d.table as never) : tt('other')}</span>
                       <span className="num">{d.count}</span>
                     </li>
                   ))}
@@ -420,7 +415,7 @@ export function EntityRecord({ id }: { id: string }) {
               <Button
                 variant="primary"
                 loading={propose.isPending}
-                disabled={openLocations > 0}
+                disabled={closeIsBlocked(closeCheck.data, closeDate ?? data.today)}
                 onClick={sendClose}
               >
                 {t('closeSubmit')}
@@ -437,9 +432,7 @@ export function EntityRecord({ id }: { id: string }) {
               clearable={false}
             />
           </Field>
-          {openLocations > 0 && (
-            <Banner tone="warning" title={t('openLocations')} className="mt-3" />
-          )}
+          <CloseBlockersNote check={closeCheck.data} closedOn={closeDate ?? data.today} />
         </DialogContent>
       </Dialog>
 

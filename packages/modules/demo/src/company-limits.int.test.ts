@@ -1,12 +1,21 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalWorkflows, roleAssignments, roles, users, type Database } from '@solarhr/db';
+import {
+  approvalWorkflows,
+  approvalWorkflowSteps,
+  roleAssignments,
+  roles,
+  users,
+  type Database,
+} from '@solarhr/db';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
 import {
   applyReferenceForRealSite,
   approveRequest,
   businessDate,
+  defineReferenceData,
+  grantOnce,
   companyApprovers,
   getEnv,
   getFieldCipher,
@@ -16,6 +25,7 @@ import {
   proposeLimit,
   runSetup,
   withScope,
+  workflowOnce,
   type SetupInput,
 } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
@@ -133,7 +143,7 @@ describe.skipIf(!gate.available)('limits in approval routes: a real site', () =>
     // The proposer cannot approve; the second person can.
     await expect(
       as(adminId, (s) => approveRequest(s, proposed.approvalRequestId, {})),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject({ code: 'errors.approvals.makerChecker' });
     await as(secondId, (s) => approveRequest(s, proposed.approvalRequestId, {}));
 
     const afterSet = await versions();
@@ -142,15 +152,56 @@ describe.skipIf(!gate.available)('limits in approval routes: a real site', () =>
     const limit = (await as(adminId, (s) => listLimits(s))).find((l) => l.slot === 'leave_hr_days');
     expect(limit).toMatchObject({ value: 5, pending: null });
 
-    // A later release applies only what is new: this route's key is in the ledger.
+    // A later release that DIFFERS from the first: it ships the same key for the leave route with a
+    // different route, and two things that are new. Only the new things are applied; the route in
+    // force, with the administrator's limit, stays as it is.
+    const later = defineReferenceData({
+      module: 'core',
+      async apply(ctx) {
+        await workflowOnce(ctx, 'core', 'workflow:leave.request:v1', {
+          entityType: 'leave.request',
+          name: 'Leave approval, as a later release would ship it',
+          effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+          fallbackRoleKey: 'hr_admin',
+          steps: [
+            { name: 'Reporting manager', approver: { kind: 'resolver', ref: 'reporting_manager' } },
+            { name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' } },
+            { name: 'Director', approver: { kind: 'role', ref: 'director' } },
+          ],
+        });
+        await grantOnce(ctx, 'core', { hr_admin: ['company.release.newpermission'] }, '');
+        await workflowOnce(ctx, 'core', 'workflow:company.release_item:v1', {
+          entityType: 'company.release_item',
+          name: 'A route a later release adds',
+          effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+          fallbackRoleKey: 'hr_admin',
+          steps: [{ name: 'Administrator', approver: { kind: 'role', ref: 'admin' } }],
+        });
+      },
+    });
     const release = await db().transaction((tx) =>
-      applyReferenceForRealSite(tx as unknown as Database, orgId, referenceModules(), 'release'),
+      applyReferenceForRealSite(
+        tx as unknown as Database,
+        orgId,
+        [...referenceModules(), later],
+        'release',
+      ),
     );
-    expect(release.applied).toEqual([]);
+    expect(release.applied).toEqual([
+      'core:grant:hr_admin:company.release.newpermission',
+      'core:workflow:company.release_item:v1',
+    ]);
     const afterRelease = await versions();
     expect(afterRelease.map((v) => [v.id, v.version, v.effectiveTo?.getTime() ?? null])).toEqual(
       afterSet.map((v) => [v.id, v.version, v.effectiveTo?.getTime() ?? null]),
     );
+    const inForce = afterRelease.find((v) => v.effectiveTo === null)!;
+    const steps = await db()
+      .select({ name: approvalWorkflowSteps.name })
+      .from(approvalWorkflowSteps)
+      .where(eq(approvalWorkflowSteps.workflowId, inForce.id))
+      .orderBy(approvalWorkflowSteps.stepOrder);
+    expect(steps.map((step) => step.name)).toEqual(['Reporting manager', 'HR approval']);
     const again = (await as(adminId, (s) => listLimits(s))).find((l) => l.slot === 'leave_hr_days');
     expect(again).toMatchObject({ value: 5 });
   });

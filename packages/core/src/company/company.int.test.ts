@@ -21,7 +21,7 @@ import { defineApprovalEntity } from '../approvals/registry';
 import { submitForApproval } from '../approvals/engine';
 import { insertWorkflowVersion } from '../approvals/workflows';
 import { withoutDemoValues } from '../reference/items';
-import { AccessDeniedError, ConflictError } from '../errors';
+import { AccessDeniedError } from '../errors';
 import {
   removeDocumentType,
   storeDocument,
@@ -110,7 +110,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
     // The proposer cannot approve their own change.
     expect(
       await errorOf(as('hradmin', (s) => approveRequest(s, proposed.approvalRequestId, {}))),
-    ).toBeDefined();
+    ).toMatchObject({ code: 'errors.approvals.makerChecker' });
     expect(await db.select().from(legalEntities).where(eq(legalEntities.code, 'NGP'))).toHaveLength(
       0,
     );
@@ -198,7 +198,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
           }),
         ),
       ),
-    ).toBeInstanceOf(ConflictError);
+    ).toMatchObject({ code: 'errors.company.codeTaken' });
   });
 
   it('an entity or location in use cannot be removed; one nothing uses can, and a closed one is not deleted', async () => {
@@ -236,7 +236,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
           proposeEntityChange(s, { kind: 'close', entityId: seededEntity, closedOn: today }),
         ),
       ),
-    ).toMatchObject({ code: 'errors.company.entityHasOpenLocations' });
+    ).toMatchObject({ code: expect.stringMatching(/^errors\.company\.closeBlocked:.*locations=/) });
     // The end date cannot be in the future.
     const [ngp] = await db.select().from(legalEntities).where(eq(legalEntities.code, 'NGP'));
     expect(
@@ -376,7 +376,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
     );
     expect(
       await errorOf(as('employee', (s) => removeDocumentType(s, 'unused_type'))),
-    ).toBeDefined();
+    ).toBeInstanceOf(AccessDeniedError);
     await as('hradmin', (s) => removeDocumentType(s, 'unused_type'));
   });
 
@@ -455,6 +455,12 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
       const proposed = await as('hradmin', (s) =>
         proposeLimit(s, { slot: 'leave_hr_days', value: 5 }),
       );
+      const waiting = await as('admin', (s) =>
+        listCompanyChanges(s, { subject: 'workflow_limit' }),
+      );
+      expect(waiting.find((c) => c.id === proposed.request.id)?.preview).toEqual([
+        { field: 'limit', before: null, after: '5' },
+      ]);
       const versionsBefore = await db
         .select()
         .from(approvalWorkflows)
@@ -462,10 +468,10 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
       // Proposing changes nothing; the same limit cannot wait twice.
       expect(
         await errorOf(as('hradmin', (s) => proposeLimit(s, { slot: 'leave_hr_days', value: 6 }))),
-      ).toBeInstanceOf(ConflictError);
+      ).toMatchObject({ code: 'errors.company.changePending' });
       expect(
         await errorOf(as('hradmin', (s) => approveRequest(s, proposed.approvalRequestId, {}))),
-      ).toBeDefined();
+      ).toMatchObject({ code: 'errors.approvals.makerChecker' });
       await as('admin', (s) => approveRequest(s, proposed.approvalRequestId, {}));
 
       // A new version: the old one is closed, not edited.

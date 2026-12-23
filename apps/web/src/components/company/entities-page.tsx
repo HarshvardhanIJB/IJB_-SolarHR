@@ -24,7 +24,7 @@ import {
   NoAccess,
   SentBanner,
   forbidden,
-  stateLabel,
+  useStateLabel,
   useCompanyErrorText,
 } from './shared';
 
@@ -38,6 +38,7 @@ export function EntitiesPage() {
   const router = useRouter();
   const { can } = useCan();
   const errorText = useCompanyErrorText();
+  const stateLabel = useStateLabel();
   const utils = trpc.useUtils();
   const list = trpc.org.entities.list.useQuery(undefined, { retry: false });
   const changes = trpc.company.entities.changes.useQuery(undefined, { retry: false });
@@ -86,7 +87,7 @@ export function EntitiesPage() {
         },
       }),
     ],
-    [t, tc, pendingTargets],
+    [t, tc, pendingTargets, stateLabel],
   );
 
   if (forbidden(list.error)) {

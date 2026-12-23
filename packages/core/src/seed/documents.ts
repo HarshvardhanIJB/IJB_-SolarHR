@@ -244,6 +244,7 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
           consentRequired: 'consentRequired' in type ? type.consentRequired : false,
           consentPurpose: 'consentPurpose' in type ? type.consentPurpose : null,
           consentTextVersion: 'consentTextVersion' in type ? type.consentTextVersion : null,
+          shipped: true,
         })
         .onConflictDoNothing()
         .returning({ id: documentTypes.id });

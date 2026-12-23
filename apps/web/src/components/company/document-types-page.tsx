@@ -18,15 +18,28 @@ import {
   createDataTableColumns,
   toast,
 } from '@solarhr/ui';
+import type { inferRouterInputs } from '@trpc/server';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
+import type { AppRouter } from '../../server/routers/_app';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
-import { CompanySectionNav, NoAccess, forbidden, useCompanyErrorText } from './shared';
+import { PendingChanges } from './pending-changes';
+import {
+  CompanySectionNav,
+  NoAccess,
+  NoApproverNotice,
+  SentBanner,
+  forbidden,
+  useCompanyErrorText,
+} from './shared';
 
 type DocType = RouterOutputs['documents']['types']['list'][number];
+type ProposeInput = inferRouterInputs<AppRouter>['company']['documentTypes']['propose'];
+type UpdateInput = Extract<ProposeInput, { kind: 'update' }>;
+type CreateInput = Extract<ProposeInput, { kind: 'create' }>;
 const helper = createDataTableColumns<DocType>();
 const MEDIA = [
   'application/pdf',
@@ -46,6 +59,9 @@ interface Values {
   reminders: string;
   retention: string;
   sensitive: boolean;
+  consentRequired: boolean;
+  consentPurpose: string;
+  consentTextVersion: string;
   media: string[];
   maxMb: string;
   active: boolean;
@@ -58,6 +74,9 @@ const empty: Values = {
   reminders: '',
   retention: '',
   sensitive: false,
+  consentRequired: false,
+  consentPurpose: '',
+  consentTextVersion: '',
   media: ['application/pdf', 'image/png', 'image/jpeg'],
   maxMb: '5',
   active: true,
@@ -78,12 +97,19 @@ const fromType = (type: DocType): Values => ({
   reminders: type.reminderLeadDays.join(', '),
   retention: type.retentionDays ? String(type.retentionDays) : '',
   sensitive: type.sensitive,
+  consentRequired: type.consentRequired,
+  consentPurpose: type.consentPurpose ?? '',
+  consentTextVersion: type.consentTextVersion ?? '',
   media: [...type.allowedMediaTypes],
   maxMb: String(Math.max(1, Math.round(type.maxSizeBytes / MB))),
   active: type.active,
 });
 
-/** Settings › Document types: the kinds of document the company keeps (a Collection with a Form). */
+/**
+ * Settings › Document types: the kinds of document the company keeps (a Collection with a Form).
+ * Every add, change and removal is proposed here and approved by a second person: a type decides
+ * who may read a document, whether it is sensitive, whether consent is needed and how long it is kept.
+ */
 export function DocumentTypesPage() {
   const t = useTranslations('company.documentTypes');
   const tf = useTranslations('company.documentTypes.form');
@@ -93,19 +119,29 @@ export function DocumentTypesPage() {
   const errorText = useCompanyErrorText();
   const utils = trpc.useUtils();
   const list = trpc.documents.types.list.useQuery(undefined, { retry: false });
+  const changes = trpc.company.documentTypes.changes.useQuery(undefined, { retry: false });
   const permissions = trpc.documents.types.readPermissions.useQuery(undefined, {
     retry: false,
     staleTime: 60_000,
   });
-  const upsert = trpc.documents.types.upsert.useMutation();
-  const remove = trpc.documents.types.remove.useMutation();
+  const propose = trpc.company.documentTypes.propose.useMutation();
   const [editing, setEditing] = useState<{ row: DocType | null } | null>(null);
   const [values, setValues] = useState<Values>(empty);
   const [touched, setTouched] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [sent, setSent] = useState(false);
   const canManage = can('documents.type.manage');
   const row = editing?.row ?? null;
+
+  const waiting = useMemo(
+    () => (changes.data ?? []).filter((c) => c.status === 'pending'),
+    [changes.data],
+  );
+  const pendingTargets = useMemo(
+    () => new Set(waiting.map((c) => c.targetId).filter(Boolean)),
+    [waiting],
+  );
 
   useEffect(() => {
     if (editing) {
@@ -139,19 +175,24 @@ export function DocumentTypesPage() {
         meta: { label: t('cols.retention') },
         cell: (c) => (c.getValue() ? t('days', { count: c.getValue() as number }) : t('forever')),
       }),
-      helper.accessor('active', {
+      helper.display({
+        id: 'status',
         header: t('cols.status'),
         meta: { label: t('cols.status') },
-        cell: (c) =>
-          c.getValue() ? (
+        cell: (c) => {
+          const type = c.row.original;
+          if (pendingTargets.has(type.id))
+            return <Badge tone="warning">{tc('pendingApproval')}</Badge>;
+          return type.active ? (
             <Badge tone="positive">{tc('active')}</Badge>
           ) : (
             <Badge tone="neutral">{t('stopped')}</Badge>
-          ),
+          );
+        },
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, tc, permissions.data],
+    [t, tc, permissions.data, pendingTargets],
   );
 
   if (forbidden(list.error)) {
@@ -178,42 +219,86 @@ export function DocumentTypesPage() {
   const badSize = !Number.isFinite(maxMb) || maxMb < 1 || maxMb > 100;
   const key = row ? '' : keyOf(values.name);
   const taken = !row && key !== '' && (list.data ?? []).some((d) => d.key === key);
+  const badConsent =
+    values.consentRequired && (!values.consentPurpose.trim() || !values.consentTextVersion.trim());
   const missing =
-    !values.name.trim() || values.media.length === 0 || badDays || badRetention || badSize || taken;
+    !values.name.trim() ||
+    values.media.length === 0 ||
+    badDays ||
+    badRetention ||
+    badSize ||
+    badConsent ||
+    taken;
+  const readPermission = values.readPermission === NONE ? null : values.readPermission;
+  const pendingOnRow = row ? pendingTargets.has(row.id) : false;
+
+  const sentOk = () => {
+    toast({ title: tc('sentTitle'), tone: 'positive' });
+    setEditing(null);
+    setSent(true);
+    void utils.company.invalidate();
+  };
 
   const submit = async () => {
     setTouched(true);
     setFailure(null);
     if (missing) return;
     try {
-      await upsert.mutateAsync({
-        key: row ? row.key : key,
-        name: values.name.trim(),
-        allowedMediaTypes: values.media,
-        maxSizeBytes: Math.round(maxMb * MB),
-        expires: values.expires,
-        reminderLeadDays: values.expires ? leadDays : [],
-        retentionDays,
-        sensitive: values.sensitive,
-        readPermission: values.readPermission === NONE ? null : values.readPermission,
-        active: values.active,
-      });
-      toast({ title: tc('save'), tone: 'positive' });
-      setEditing(null);
-      void utils.documents.types.invalidate();
+      if (row) {
+        // Only what differs is sent; what is left out keeps its stored value on the server.
+        const update: UpdateInput = { kind: 'update', key: row.key };
+        if (values.name.trim() !== row.name) update.name = values.name.trim();
+        if (values.media.slice().sort().join() !== [...row.allowedMediaTypes].sort().join())
+          update.allowedMediaTypes = values.media;
+        if (Math.round(maxMb * MB) !== row.maxSizeBytes)
+          update.maxSizeBytes = Math.round(maxMb * MB);
+        if (values.expires !== row.expires) update.expires = values.expires;
+        if (values.expires && leadDays.join() !== row.reminderLeadDays.join())
+          update.reminderLeadDays = leadDays;
+        if (retentionDays !== row.retentionDays) update.retentionDays = retentionDays;
+        if (values.sensitive !== row.sensitive) update.sensitive = values.sensitive;
+        if (readPermission !== row.readPermission) update.readPermission = readPermission;
+        if (values.consentRequired !== row.consentRequired)
+          update.consentRequired = values.consentRequired;
+        if ((values.consentPurpose.trim() || null) !== row.consentPurpose)
+          update.consentPurpose = values.consentPurpose.trim() || null;
+        if ((values.consentTextVersion.trim() || null) !== row.consentTextVersion)
+          update.consentTextVersion = values.consentTextVersion.trim() || null;
+        if (values.active !== row.active) update.active = values.active;
+        await propose.mutateAsync(update);
+      } else {
+        const create: CreateInput = {
+          kind: 'create',
+          key,
+          name: values.name.trim(),
+          allowedMediaTypes: values.media,
+          maxSizeBytes: Math.round(maxMb * MB),
+          expires: values.expires,
+          reminderLeadDays: values.expires ? leadDays : [],
+          retentionDays,
+          sensitive: values.sensitive,
+          readPermission,
+          consentRequired: values.consentRequired,
+        };
+        if (values.consentRequired) {
+          create.consentPurpose = values.consentPurpose.trim();
+          create.consentTextVersion = values.consentTextVersion.trim();
+        }
+        await propose.mutateAsync(create);
+      }
+      sentOk();
     } catch (e) {
       setFailure(errorText(e));
     }
   };
   const sendRemove = () =>
     row &&
-    remove.mutate(
-      { key: row.key },
+    propose.mutate(
+      { kind: 'delete', key: row.key },
       {
         onSuccess: () => {
           setRemoving(false);
-          setEditing(null);
-          void utils.documents.types.invalidate();
+          sentOk();
         },
         onError: (e) => {
           setRemoving(false);
@@ -239,6 +324,15 @@ export function DocumentTypesPage() {
         above={
           <>
             <CompanySectionNav />
+            {sent && <SentBanner onDismiss={() => setSent(false)} />}
+            {canManage && <NoApproverNotice />}
+            <PendingChanges
+              changes={changes.data ?? []}
+              onDecided={() => {
+                void utils.company.invalidate();
+                void utils.documents.types.invalidate();
+              }}
+            />
             {Boolean(list.error) && (
               <LoadError query={{ refetch: list.refetch }} title={tc('loadFailed')}>
                 {errorText(list.error)}
@@ -279,9 +373,10 @@ export function DocumentTypesPage() {
                 variant="primary"
                 type="submit"
                 form="doctype-form"
-                loading={upsert.isPending}
+                loading={propose.isPending}
+                disabled={pendingOnRow}
               >
-                {tc('save')}
+                {tf('submit')}
               </Button>
             </>
           }
@@ -295,6 +390,7 @@ export function DocumentTypesPage() {
               void submit();
             }}
           >
+            {pendingOnRow && <Banner tone="info" title={tf('changeWaiting')} />}
             <Field
               label={tf('name')}
               required
@@ -351,6 +447,37 @@ export function DocumentTypesPage() {
               checked={values.sensitive}
               onCheckedChange={(v) => set('sensitive', v)}
             />
+            <Switch
+              label={tf('consentRequired')}
+              checked={values.consentRequired}
+              onCheckedChange={(v) => set('consentRequired', v)}
+            />
+            {values.consentRequired && (
+              <>
+                <Field
+                  label={tf('consentPurpose')}
+                  required
+                  {...(touched && !values.consentPurpose.trim() ? { error: tc('required') } : {})}
+                >
+                  <Input
+                    value={values.consentPurpose}
+                    onChange={(e) => set('consentPurpose', e.target.value)}
+                  />
+                </Field>
+                <Field
+                  label={tf('consentTextVersion')}
+                  required
+                  {...(touched && !values.consentTextVersion.trim()
+                    ? { error: tc('required') }
+                    : {})}
+                >
+                  <Input
+                    value={values.consentTextVersion}
+                    onChange={(e) => set('consentTextVersion', e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
             <fieldset className="flex flex-col gap-2">
               <legend className="mb-1 text-callout font-medium">{tf('mediaTypes')}</legend>
               {MEDIA.map((media) => (
@@ -387,13 +514,20 @@ export function DocumentTypesPage() {
                 onCheckedChange={(v) => set('active', v)}
               />
             )}
-            {row && (
-              <div>
-                <Button variant="destructive" onClick={() => setRemoving(true)}>
-                  {tf('remove')}
-                </Button>
-              </div>
-            )}
+            {row &&
+              (row.shipped ? (
+                <p className="text-callout text-text-2">{tf('productType')}</p>
+              ) : (
+                <div>
+                  <Button
+                    variant="destructive"
+                    onClick={() => setRemoving(true)}
+                    disabled={pendingOnRow}
+                  >
+                    {tf('delete')}
+                  </Button>
+                </div>
+              ))}
             {failure && <Banner tone="negative" title={failure} />}
           </form>
         </SheetContent>

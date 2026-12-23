@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import type { AppRouter } from '../../server/routers/_app';
 import type { RouterOutputs } from '../org/hooks';
-import { stateOptions, useCompanyErrorText } from './shared';
+import { useCompanyErrorText, useStateOptions } from './shared';
 
 type Entity = RouterOutputs['org']['entities']['list'][number];
 type UpdateInput = Extract<
@@ -119,6 +119,7 @@ export function EntityForm({
   const tk = useTranslations('company.entities.kinds');
   const tc = useTranslations('company.common');
   const errorText = useCompanyErrorText();
+  const stateOptions = useStateOptions();
   const propose = trpc.company.entities.propose.useMutation();
   const [values, setValues] = useState<Values>(empty);
   const [registrations, setRegistrations] = useState<RegistrationRow[]>([]);

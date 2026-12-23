@@ -10,59 +10,48 @@ import { STATE_CODES } from '../rules/scope';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
 
-/** State and union territory names for the codes the rule packs use (professional tax, welfare fund). */
-export const STATE_NAMES: Record<string, string> = {
-  AP: 'Andhra Pradesh',
-  AR: 'Arunachal Pradesh',
-  AS: 'Assam',
-  BR: 'Bihar',
-  CG: 'Chhattisgarh',
-  DL: 'Delhi',
-  GA: 'Goa',
-  GJ: 'Gujarat',
-  HR: 'Haryana',
-  HP: 'Himachal Pradesh',
-  JH: 'Jharkhand',
-  JK: 'Jammu and Kashmir',
-  KA: 'Karnataka',
-  KL: 'Kerala',
-  MP: 'Madhya Pradesh',
-  MH: 'Maharashtra',
-  MN: 'Manipur',
-  ML: 'Meghalaya',
-  MZ: 'Mizoram',
-  NL: 'Nagaland',
-  OD: 'Odisha',
-  PB: 'Punjab',
-  RJ: 'Rajasthan',
-  SK: 'Sikkim',
-  TN: 'Tamil Nadu',
-  TS: 'Telangana',
-  TR: 'Tripura',
-  UP: 'Uttar Pradesh',
-  UK: 'Uttarakhand',
-  WB: 'West Bengal',
-};
+/** State and union territory names come from the messages (`company.states`), one per code. */
+export function useStateOptions() {
+  const t = useTranslations('company.states');
+  return STATE_CODES.map((code) => ({
+    value: code,
+    label: t.has(code as never) ? `${t(code as never)} (${code})` : code,
+  }));
+}
 
-export const stateOptions = STATE_CODES.map((code) => ({
-  value: code,
-  label: `${STATE_NAMES[code] ?? code} (${code})`,
-}));
+export function useStateLabel() {
+  const t = useTranslations('company.states');
+  return (code: string) => (t.has(code as never) ? `${t(code as never)} (${code})` : code);
+}
 
-export const stateLabel = (code: string) =>
-  STATE_NAMES[code] ? `${STATE_NAMES[code]} (${code})` : code;
-
-/** Words for an error from the server: `errors.<group>.<name>` is looked up under `company.errors`. */
+/**
+ * Words for an error from the server: `errors.<group>.<name>` is looked up under `company.errors`.
+ * A refused close names what is in the way and how many: `errors.company.closeBlocked:seats=3`,
+ * `errors.company.closeBefore:2026-03-01`.
+ */
 export function useCompanyErrorText() {
   const t = useTranslations('company.errors');
+  const parts = useTranslations('company.errors.parts');
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
-      const key = message.replace(/^errors\./, '');
-      if (key && key !== message && t.has(key as never)) return t(key as never);
+      const [code, detail] = message.split(':') as [string, string | undefined];
+      const key = code.replace(/^errors\./, '');
+      if (key === 'company.closeBlocked' && detail) {
+        const list = detail
+          .split(';')
+          .map((part) => part.split('='))
+          .filter(([kind]) => kind && parts.has(kind as never))
+          .map(([kind, count]) => parts(kind as never, { count: Number(count) }))
+          .join(', ');
+        return t('company.closeBlocked', { list });
+      }
+      if (key === 'company.closeBefore' && detail)
+        return t('company.closeBefore', { date: detail });
+      if (key && key !== code && t.has(key as never)) return t(key as never);
       return t('generic');
     },
-    [t],
+    [t, parts],
   );
 }
 
@@ -155,5 +144,45 @@ export function NoApproverNotice() {
     <Banner tone="warning" title={t('noApproverTitle')} className="mb-4">
       {t('noApproverBody')}
     </Banner>
+  );
+}
+
+/** What is in the way of closing something on the chosen day, and how many; nothing when clear. */
+export function CloseBlockersNote({
+  check,
+  closedOn,
+}: {
+  check: { blocking: { kind: string; count: number }[]; notBefore: string | null } | undefined;
+  closedOn: string;
+}) {
+  const t = useTranslations('company.errors');
+  const parts = useTranslations('company.errors.parts');
+  if (!check) return null;
+  const list = check.blocking
+    .filter((b) => parts.has(b.kind as never))
+    .map((b) => parts(b.kind as never, { count: b.count }))
+    .join(', ');
+  if (list) {
+    return <Banner tone="warning" title={t('company.closeBlocked', { list })} className="mt-3" />;
+  }
+  if (check.notBefore && closedOn < check.notBefore) {
+    return (
+      <Banner
+        tone="warning"
+        title={t('company.closeBefore', { date: check.notBefore })}
+        className="mt-3"
+      />
+    );
+  }
+  return null;
+}
+
+/** True when the check says the close cannot be proposed for that day. */
+export function closeIsBlocked(
+  check: { blocking: { kind: string; count: number }[]; notBefore: string | null } | undefined,
+  closedOn: string,
+): boolean {
+  return Boolean(
+    check && (check.blocking.length > 0 || (check.notBefore && closedOn < check.notBefore)),
   );
 }

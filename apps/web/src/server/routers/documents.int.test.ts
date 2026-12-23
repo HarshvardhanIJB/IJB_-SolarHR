@@ -101,7 +101,8 @@ describe.skipIf(!gate.available)(
       expect((await hr.documents.types.list()).map((type) => type.key)).toContain('identity_proof');
       expect(
         await code(
-          as('employee').documents.types.upsert({
+          as('employee').company.documentTypes.propose({
+            kind: 'create',
             key: 'x',
             name: 'X',
             allowedMediaTypes: ['application/pdf'],

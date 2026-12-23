@@ -304,7 +304,8 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   'core.company_change': {
     key: 'core_company_change',
     module: 'company',
-    screen: to('/staff/settings/company'),
+    // The change's own page names its kind and shows what it changes, before and after.
+    screen: (entityId) => `/staff/settings/company/changes/${entityId}`,
   },
   'templates.template_version': {
     key: 'templates_template_version',

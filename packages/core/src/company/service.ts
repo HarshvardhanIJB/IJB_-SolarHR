@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   companyChangeRequests,
@@ -6,16 +6,15 @@ import {
   legalEntityBankAccounts,
   legalEntityRegistrations,
   locations,
-  orgs,
   roleAssignments,
   roles,
+  users,
   type Executor,
 } from '@solarhr/db';
-import { businessDate, hasPermission } from '../access/actor';
+import { hasPermission } from '../access/actor';
 import { corePermissions as p } from '../access/permissions';
-import { defineResource, type ScopedSession } from '../access/scope';
+import type { ScopedSession } from '../access/scope';
 import { defineApprovalEntity } from '../approvals/registry';
-import { submitForApproval } from '../approvals/engine';
 import { findActiveWorkflow, getWorkflowSteps } from '../approvals/workflows';
 import {
   getFieldCipher,
@@ -24,8 +23,47 @@ import {
   type SealedValue,
 } from '../crypto/sensitive';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
-import { legalEntitiesResource, locationsResource } from '../resources';
+import {
+  bankAccountsResource,
+  legalEntitiesResource,
+  locationsResource,
+  registrationsResource,
+} from '../resources';
+import {
+  assertCanClose,
+  assertUnused,
+  closeBlockers,
+  entityDependents,
+  locationDependents,
+  type CloseBlockers,
+  type DependentCount,
+} from './closed';
+import { applyDocumentTypeChange } from './document-types';
 import { applyLimit, findLimitSlot, planLimit, type LimitProposal } from './limits';
+import {
+  asText,
+  bankChanges,
+  diffFields,
+  maskPan,
+  maskRegistration,
+  previewOf,
+  registrationChanges,
+  type FieldChange,
+  type OpenBank,
+  type OpenRegistration,
+} from './preview';
+import {
+  assertCodeFree,
+  assertNoOpenChange,
+  COMPANY_APPROVAL_ENTITY,
+  companyChangesResource,
+  companyToday,
+  dayBefore,
+  lockTarget,
+  parseOrInvalid,
+  record,
+  type CompanyChangeRow,
+} from './record';
 import {
   entityProposalSchema,
   locationProposalSchema,
@@ -36,142 +74,19 @@ import {
 /*
  * Company set-up: legal entities and locations (Settings › Company).
  *
- * Every change is a request: it is recorded with its identifiers already sealed, goes through the
+ * Every change is a request: it is recorded with its identifiers already sealed and with a
+ * before-and-after list of what it changes (identifiers masked to the last four), goes through the
  * approval engine (the person who proposes cannot approve) and only an approval writes the entity
  * or the location. An entity or a location that anything uses is closed with an end date, never
  * deleted; what uses it is found from the database's own columns, so a table a later module adds
  * is counted without anyone remembering to list it here.
  */
 
-export const COMPANY_APPROVAL_ENTITY = 'core.company_change';
-
-export type CompanyChangeRow = typeof companyChangeRequests.$inferSelect;
-
-export const companyChangesResource = defineResource({
-  type: 'core.company_change',
-  table: companyChangeRequests,
-  permissions: {
-    read: p['core.entity.read'],
-    create: p['core.entity.manage'],
-    update: p['core.entity.manage'],
-    delete: p['core.entity.manage'],
-  },
-  scope: { entity: companyChangeRequests.legalEntityId },
-  orgWideRead: true,
-});
-
 const SEAL_PAN = { kind: 'pan', purpose: 'legal_entities.pan' } as const;
 const SEAL_BANK = {
   kind: 'bank_account',
   purpose: 'legal_entity_bank_accounts.account_number',
 } as const;
-
-/** The day today in the organisation's own time zone. */
-export async function companyToday(ex: Executor, orgId: string): Promise<string> {
-  const [org] = await ex.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
-  return businessDate(org?.timezone ?? 'Asia/Kolkata');
-}
-
-function dayBefore(date: string): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
-// ── closed entities and locations ────────────────────────────────────────────────────────────────
-
-/**
- * Refuses a new record on a legal entity that was closed before `date` (its `closed_on` is the last
- * day it is in use). The server does this whatever a picker shows. A module passes its own error
- * code so the message reads in its own words.
- */
-export async function assertEntityOpenOn(
-  ex: Executor,
-  orgId: string,
-  entityId: string | null | undefined,
-  date: string,
-  code = 'errors.company.entityClosedOn',
-): Promise<void> {
-  if (!entityId) return;
-  const [entity] = await ex
-    .select({ closedOn: legalEntities.closedOn })
-    .from(legalEntities)
-    .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.id, entityId)));
-  if (entity?.closedOn && entity.closedOn < date) throw new ValidationError(code);
-}
-
-/** The same for a location. */
-export async function assertLocationOpenOn(
-  ex: Executor,
-  orgId: string,
-  locationId: string | null | undefined,
-  date: string,
-  code = 'errors.company.locationClosedOn',
-): Promise<void> {
-  if (!locationId) return;
-  const [location] = await ex
-    .select({ closedOn: locations.closedOn })
-    .from(locations)
-    .where(and(eq(locations.orgId, orgId), eq(locations.id, locationId)));
-  if (location?.closedOn && location.closedOn < date) throw new ValidationError(code);
-}
-
-// ── what uses an entity or a location ────────────────────────────────────────────────────────────
-
-export interface DependentCount {
-  /** Database table that holds the records. */
-  table: string;
-  count: number;
-}
-
-/** Tables that belong to the entity itself or only record requests about it: they never count as use. */
-const NOT_USE = new Set([
-  'legal_entity_registrations',
-  'legal_entity_bank_accounts',
-  'company_change_requests',
-  'approval_requests',
-]);
-
-/**
- * Counts, per table, the records that point at an entity (`legal_entity_id`) or a location
- * (`location_id`) of this organisation. Found from the column name so new modules are included.
- */
-async function referencing(
-  ex: Executor,
-  column: 'legal_entity_id' | 'location_id',
-  orgId: string,
-  id: string,
-): Promise<DependentCount[]> {
-  const found = await ex.execute<{ table_name: string }>(
-    sql`select distinct c.table_name from information_schema.columns c
-        join information_schema.tables t
-          on t.table_schema = c.table_schema and t.table_name = c.table_name and t.table_type = 'BASE TABLE'
-        where c.table_schema = 'public' and c.column_name = ${column}
-          and exists (select 1 from information_schema.columns o
-                      where o.table_schema = c.table_schema and o.table_name = c.table_name
-                        and o.column_name = 'org_id')
-        order by c.table_name`,
-  );
-  const names = found.rows.map((r) => r.table_name).filter((name) => !NOT_USE.has(name));
-  if (names.length === 0) return [];
-  const parts = names.map(
-    (name) =>
-      sql`select ${name}::text as table_name, count(*)::int as n from ${sql.identifier(name)}
-          where org_id = ${orgId} and ${sql.identifier(column)} = ${id}`,
-  );
-  const result = await ex.execute<{ table_name: string; n: number }>(
-    sql.join(parts, sql` union all `),
-  );
-  return result.rows
-    .filter((row) => Number(row.n) > 0)
-    .map((row) => ({ table: row.table_name, count: Number(row.n) }));
-}
-
-export const entityDependents = (ex: Executor, orgId: string, entityId: string) =>
-  referencing(ex, 'legal_entity_id', orgId, entityId);
-
-export const locationDependents = (ex: Executor, orgId: string, locationId: string) =>
-  referencing(ex, 'location_id', orgId, locationId);
 
 // ── reading ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -185,7 +100,7 @@ export function entityView(row: EntityRow) {
   delete rest['panLast4'];
   return {
     ...(rest as Omit<EntityRow, 'panEnc' | 'panBidx' | 'panLast4'>),
-    panMasked: row.panLast4 ? maskSensitive('pan', row.panLast4) : null,
+    panMasked: maskPan(row.panLast4),
   };
 }
 export type EntityView = ReturnType<typeof entityView>;
@@ -199,7 +114,16 @@ export interface EntityOverview {
   /** The organisation's date today, for the date a close may name at most. */
   today: string;
   entity: EntityView;
-  registrations: (typeof legalEntityRegistrations.$inferSelect)[];
+  registrations: {
+    id: string;
+    kind: (typeof legalEntityRegistrations.$inferSelect)['kind'];
+    stateCode: string | null;
+    /** In full, except the PAN part of a GSTIN. */
+    registrationNumber: string;
+    authority: string | null;
+    effectiveFrom: string;
+    effectiveTo: string | null;
+  }[];
   bankAccounts: {
     id: string;
     purpose: 'salary' | 'statutory' | 'general';
@@ -217,43 +141,26 @@ export interface EntityOverview {
   numberFormats: { own: number; orgWide: number };
 }
 
-/** One entity with what is set up for it and what already uses it. Needs `core.entity.read`. */
+/** One entity with what is set up for it and what already uses it. Needs `core.entity.manage`. */
 export async function getEntityOverview(s: ScopedSession, id: string): Promise<EntityOverview> {
   const entity = await s.get(legalEntitiesResource, id);
   const orgId = s.actor.orgId;
-  const registrations = await s.tx
-    .select()
-    .from(legalEntityRegistrations)
-    .where(
-      and(
-        eq(legalEntityRegistrations.orgId, orgId),
-        eq(legalEntityRegistrations.legalEntityId, id),
-      ),
-    )
-    .orderBy(asc(legalEntityRegistrations.kind), desc(legalEntityRegistrations.effectiveFrom));
-  const canSeeBank = hasPermission(s.actor, p['core.bank_account.read']);
-  const banks = canSeeBank
-    ? await s.tx
-        .select()
-        .from(legalEntityBankAccounts)
-        .where(
-          and(
-            eq(legalEntityBankAccounts.orgId, orgId),
-            eq(legalEntityBankAccounts.legalEntityId, id),
-          ),
-        )
-        .orderBy(desc(legalEntityBankAccounts.effectiveFrom))
+  // Registrations and bank accounts are read through their own scoped resources: a person scoped to
+  // one entity reads those of that entity only, however widely the entity list itself is read.
+  const registrations = await s.list(registrationsResource, {
+    where: eq(legalEntityRegistrations.legalEntityId, id),
+    orderBy: [asc(legalEntityRegistrations.kind), desc(legalEntityRegistrations.effectiveFrom)],
+  });
+  const banks = hasPermission(s.actor, p['core.bank_account.read'])
+    ? await s.list(bankAccountsResource, {
+        where: eq(legalEntityBankAccounts.legalEntityId, id),
+        orderBy: [desc(legalEntityBankAccounts.effectiveFrom)],
+      })
     : [];
-  const places = await s.tx
-    .select({
-      id: locations.id,
-      code: locations.code,
-      name: locations.name,
-      active: locations.active,
-    })
-    .from(locations)
-    .where(and(eq(locations.orgId, orgId), eq(locations.legalEntityId, id)))
-    .orderBy(asc(locations.code));
+  const places = await s.list(locationsResource, {
+    where: eq(locations.legalEntityId, id),
+    orderBy: [asc(locations.code)],
+  });
   const dependents = await entityDependents(s.tx, orgId, id);
   const formats = await s.tx.execute<{ own: number; org_wide: number }>(
     sql`select count(*) filter (where legal_entity_id = ${id})::int as own,
@@ -263,7 +170,15 @@ export async function getEntityOverview(s: ScopedSession, id: string): Promise<E
   return {
     today: await companyToday(s.tx, orgId),
     entity: entityView(entity),
-    registrations,
+    registrations: registrations.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      stateCode: r.stateCode,
+      registrationNumber: maskRegistration(r.kind, r.registrationNumber) ?? '',
+      authority: r.authority,
+      effectiveFrom: r.effectiveFrom,
+      effectiveTo: r.effectiveTo,
+    })),
     bankAccounts: banks.map((b) => ({
       id: b.id,
       purpose: b.purpose,
@@ -275,7 +190,7 @@ export async function getEntityOverview(s: ScopedSession, id: string): Promise<E
       effectiveFrom: b.effectiveFrom,
       effectiveTo: b.effectiveTo,
     })),
-    locations: places,
+    locations: places.map((l) => ({ id: l.id, code: l.code, name: l.name, active: l.active })),
     dependents,
     numberFormats: {
       own: Number(formats.rows[0]?.own ?? 0),
@@ -298,21 +213,41 @@ export async function getLocationDependents(s: ScopedSession, id: string) {
   };
 }
 
+/** What is in the way of closing an entity on a day, for the screen to say before anyone proposes it. */
+export async function entityCloseCheck(
+  s: ScopedSession,
+  entityId: string,
+  closedOn: string,
+): Promise<CloseBlockers> {
+  const entity = await s.get(legalEntitiesResource, entityId);
+  if (!(await s.allows(legalEntitiesResource, p['core.entity.manage'], entity)))
+    throw new AccessDeniedError();
+  return closeBlockers(s.tx, s.actor.orgId, { kind: 'entity', id: entity.id }, closedOn);
+}
+
+/** The same for a location. */
+export async function locationCloseCheck(
+  s: ScopedSession,
+  locationId: string,
+  closedOn: string,
+): Promise<CloseBlockers> {
+  const location = await s.get(locationsResource, locationId);
+  if (!(await s.allows(locationsResource, p['core.location.manage'], location)))
+    throw new AccessDeniedError();
+  return closeBlockers(s.tx, s.actor.orgId, { kind: 'location', id: location.id }, closedOn);
+}
+
 /**
  * Whether anyone other than the signed-in person could approve a company set-up change today: a
- * holder of the role of a step of the route, or of its fallback role. When nobody could, the
- * screens say that a second person with the right role is needed, rather than leave a proposal
- * waiting without explanation.
+ * holder of the role of a step of the route, or of its fallback role, whose login is not disabled.
+ * When nobody could, the screens say that a second person with the right role is needed, rather
+ * than leave a proposal waiting without explanation.
  */
 export async function companyApprovers(s: ScopedSession): Promise<{
   otherApprovers: number;
   roleKeys: string[];
 }> {
-  if (
-    !hasPermission(s.actor, p['core.entity.manage']) &&
-    !hasPermission(s.actor, p['core.location.manage'])
-  )
-    throw new AccessDeniedError();
+  if (!mayPropose(s)) throw new AccessDeniedError();
   const workflow = await findActiveWorkflow(s, COMPANY_APPROVAL_ENTITY, new Date());
   if (!workflow) return { otherApprovers: 0, roleKeys: [] };
   const steps = await getWorkflowSteps(s, workflow.id);
@@ -328,10 +263,12 @@ export async function companyApprovers(s: ScopedSession): Promise<{
     .selectDistinct({ userId: roleAssignments.userId })
     .from(roleAssignments)
     .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+    .innerJoin(users, eq(users.id, roleAssignments.userId))
     .where(
       and(
         eq(roleAssignments.orgId, s.actor.orgId),
         inArray(roles.key, roleKeys),
+        ne(users.status, 'disabled'),
         lte(roleAssignments.effectiveFrom, today),
         or(isNull(roleAssignments.effectiveTo), gte(roleAssignments.effectiveTo, today)),
       ),
@@ -356,32 +293,18 @@ export interface CompanyChangeView {
   createdAt: string;
   createdBy: string | null;
   approvalRequestId: string | null;
-  /** What the change is about, from the proposed values that are not identifiers (never a PAN or a number). */
-  details: Record<string, string>;
+  /** Every field the change touches, before and after (identifiers masked). Empty once decided. */
+  preview: FieldChange[];
 }
 
-const SAFE_DETAILS = [
-  'code',
-  'legalName',
-  'name',
-  'placeKind',
-  'city',
-  'stateCode',
-  'pincode',
-  'slot',
-  'value',
-] as const;
-
-/** The proposed values a reader may see: names, places and a limit; never an identifier. */
-function detailsOf(row: CompanyChangeRow): Record<string, string> {
-  const payload = (row.payload ?? {}) as Record<string, unknown>;
-  const out: Record<string, string> = {};
-  for (const key of SAFE_DETAILS) {
-    const value = payload[key];
-    if (typeof value === 'string' || typeof value === 'number') out[key] = String(value);
-  }
-  if (row.effectiveOn && row.kind === 'close') out['closedOn'] = row.effectiveOn;
-  return out;
+/** May this person propose or read company set-up changes of any kind? */
+function mayPropose(s: ScopedSession): boolean {
+  return (
+    hasPermission(s.actor, p['core.entity.manage']) ||
+    hasPermission(s.actor, p['core.location.manage']) ||
+    hasPermission(s.actor, 'approvals.workflow.manage') ||
+    hasPermission(s.actor, 'documents.type.manage')
+  );
 }
 
 async function withApprovalIds(
@@ -416,7 +339,7 @@ async function withApprovalIds(
     createdAt: row.createdAt.toISOString(),
     createdBy: row.createdBy,
     approvalRequestId: latest.get(row.id) ?? null,
-    details: detailsOf(row),
+    preview: row.status === 'pending' ? previewOf(row.payload) : [],
   }));
 }
 
@@ -426,11 +349,7 @@ export async function listCompanyChanges(
   options: { subject?: CompanyChangeRow['subject']; status?: CompanyChangeRow['status'][] } = {},
 ): Promise<CompanyChangeView[]> {
   // Proposals are for the people who may propose; reading the entity list is open to all staff.
-  if (
-    !hasPermission(s.actor, p['core.entity.manage']) &&
-    !hasPermission(s.actor, p['core.location.manage'])
-  )
-    throw new AccessDeniedError();
+  if (!mayPropose(s)) throw new AccessDeniedError();
   const rows = await s.list(companyChangesResource, {
     where: and(
       options.subject ? eq(companyChangeRequests.subject, options.subject) : undefined,
@@ -441,129 +360,15 @@ export async function listCompanyChanges(
   return withApprovalIds(s, rows);
 }
 
-async function assertNoOpenChange(
-  s: ScopedSession,
-  subject: CompanyChangeRow['subject'],
-  targetId: string,
-) {
-  const [open] = await s.tx
-    .select({ id: companyChangeRequests.id })
-    .from(companyChangeRequests)
-    .where(
-      and(
-        eq(companyChangeRequests.orgId, s.actor.orgId),
-        eq(companyChangeRequests.subject, subject),
-        eq(companyChangeRequests.targetId, targetId),
-        inArray(companyChangeRequests.status, ['pending', 'sent_back']),
-      ),
-    );
-  if (open) throw new ConflictError('errors.company.changePending');
+/** One change with its before-and-after list: what the person it is sent to reads before deciding. */
+export async function getCompanyChange(s: ScopedSession, id: string): Promise<CompanyChangeView> {
+  if (!mayPropose(s)) throw new AccessDeniedError();
+  const row = await s.get(companyChangesResource, id);
+  const [view] = await withApprovalIds(s, [row]);
+  return view!;
 }
 
-async function assertCodeFree(
-  s: ScopedSession,
-  subject: 'entity' | 'location',
-  code: string,
-): Promise<void> {
-  const orgId = s.actor.orgId;
-  const [taken] =
-    subject === 'entity'
-      ? await s.tx
-          .select({ id: legalEntities.id })
-          .from(legalEntities)
-          .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.code, code)))
-      : await s.tx
-          .select({ id: locations.id })
-          .from(locations)
-          .where(and(eq(locations.orgId, orgId), eq(locations.code, code)));
-  if (taken) throw new ConflictError('errors.company.codeTaken');
-  const [waiting] = await s.tx
-    .select({ id: companyChangeRequests.id })
-    .from(companyChangeRequests)
-    .where(
-      and(
-        eq(companyChangeRequests.orgId, orgId),
-        eq(companyChangeRequests.subject, subject),
-        eq(companyChangeRequests.kind, 'create'),
-        inArray(companyChangeRequests.status, ['pending', 'sent_back']),
-        sql`${companyChangeRequests.payload}->>'code' = ${code}`,
-      ),
-    );
-  if (waiting) throw new ConflictError('errors.company.codeTaken');
-}
-
-/** Fields of a proposal that are not values of the record itself (the PAN and bank are sealed separately). */
-const NOT_PAYLOAD = new Set(['kind', 'entityId', 'locationId', 'reason', 'pan', 'salaryBank']);
-
-const SUBJECT_WORDS: Record<CompanyChangeRow['subject'], string> = {
-  entity: 'legal entity',
-  location: 'location',
-  workflow_limit: 'approval route',
-};
-
-const VERB: Record<CompanyChangeRow['kind'], string> = {
-  create: 'Add',
-  update: 'Change',
-  close: 'Close',
-  delete: 'Remove',
-  set_limit: 'Set limit on',
-};
-
-async function record(
-  s: ScopedSession,
-  values: {
-    subject: CompanyChangeRow['subject'];
-    kind: CompanyChangeRow['kind'];
-    targetId: string | null;
-    label: string;
-    payload: Record<string, unknown>;
-    effectiveOn: string | null;
-    reason: string | null;
-    legalEntityId: string | null;
-  },
-) {
-  const [row] = await s.tx
-    .insert(companyChangeRequests)
-    .values({
-      orgId: s.actor.orgId,
-      ...values,
-      createdBy: s.actor.userId,
-      updatedBy: s.actor.userId,
-    })
-    .returning();
-  const request = row!;
-  await s.audit({
-    action: 'company.change.propose',
-    entityType: COMPANY_APPROVAL_ENTITY,
-    entityId: request.id,
-    after: {
-      subject: values.subject,
-      kind: values.kind,
-      targetId: values.targetId,
-      label: values.label,
-    },
-  });
-  const approval = await submitForApproval(s, {
-    entityType: COMPANY_APPROVAL_ENTITY,
-    entityId: request.id,
-    makerId: s.actor.userId!,
-    title: `${VERB[values.kind]} ${SUBJECT_WORDS[values.subject]}: ${values.label}`.slice(0, 200),
-    facts: {
-      subject: values.subject,
-      kind: values.kind,
-      ...(values.legalEntityId ? { legalEntityId: values.legalEntityId } : {}),
-    },
-  });
-  return { request, approvalRequestId: approval.id };
-}
-
-function parseOrInvalid<T>(parse: () => T): T {
-  try {
-    return parse();
-  } catch {
-    throw new ValidationError('errors.company.invalid');
-  }
-}
+// ── proposals ────────────────────────────────────────────────────────────────────────────────────
 
 async function sealBank(
   orgId: string,
@@ -576,10 +381,65 @@ async function sealBank(
   };
 }
 
+const ENTITY_FIELDS = [
+  'legalName',
+  'tradeName',
+  'cin',
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'stateCode',
+  'pincode',
+] as const;
+
+/** The salary bank and registrations in force, for the "before" of a change. */
+async function openSetup(s: ScopedSession, entityId: string) {
+  const orgId = s.actor.orgId;
+  const registrations: OpenRegistration[] = await s.tx
+    .select({
+      kind: legalEntityRegistrations.kind,
+      stateCode: legalEntityRegistrations.stateCode,
+      registrationNumber: legalEntityRegistrations.registrationNumber,
+      authority: legalEntityRegistrations.authority,
+    })
+    .from(legalEntityRegistrations)
+    .where(
+      and(
+        eq(legalEntityRegistrations.orgId, orgId),
+        eq(legalEntityRegistrations.legalEntityId, entityId),
+        isNull(legalEntityRegistrations.effectiveTo),
+      ),
+    );
+  const [bank] = await s.tx
+    .select({
+      bankName: legalEntityBankAccounts.bankName,
+      branch: legalEntityBankAccounts.branch,
+      ifsc: legalEntityBankAccounts.ifsc,
+      accountName: legalEntityBankAccounts.accountName,
+      accountNumberLast4: legalEntityBankAccounts.accountNumberLast4,
+    })
+    .from(legalEntityBankAccounts)
+    .where(
+      and(
+        eq(legalEntityBankAccounts.orgId, orgId),
+        eq(legalEntityBankAccounts.legalEntityId, entityId),
+        eq(legalEntityBankAccounts.purpose, 'salary'),
+        isNull(legalEntityBankAccounts.effectiveTo),
+      ),
+    );
+  return { registrations, bank: (bank ?? null) as OpenBank | null };
+}
+
+function requireBankManage(s: ScopedSession) {
+  // Writing a salary bank account is a bank-account change, not only an entity change.
+  if (!hasPermission(s.actor, p['core.bank_account.manage'])) throw new AccessDeniedError();
+}
+
 /**
  * Proposes a change to a legal entity: add, change, close (with the last day of use) or remove one
- * nothing uses. Needs `core.entity.manage`; an entity-scoped holder cannot add a new entity.
- * Returns the request and its approval request id; nothing is written until a second user approves.
+ * nothing uses. Needs `core.entity.manage` (and `core.bank_account.manage` for a salary bank); an
+ * entity-scoped holder cannot add a new entity. Returns the request and its approval request id;
+ * nothing is written until a second user approves.
  */
 export async function proposeEntityChange(s: ScopedSession, raw: EntityProposal) {
   const input = parseOrInvalid(() => entityProposalSchema.parse(raw));
@@ -590,28 +450,53 @@ export async function proposeEntityChange(s: ScopedSession, raw: EntityProposal)
   if (input.kind === 'create') {
     if (!(await s.allows(legalEntitiesResource, p['core.entity.manage'], { orgId })))
       throw new AccessDeniedError();
-    await assertCodeFree(s, 'entity', input.code);
+    if (input.salaryBank) requireBankManage(s);
+    await assertCodeFree(
+      s,
+      'entity',
+      input.code,
+      s.tx
+        .select({ id: legalEntities.id })
+        .from(legalEntities)
+        .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.code, input.code))),
+    );
     const cipher = getFieldCipher();
+    const pan = await sealSensitive(cipher, { orgId, ...SEAL_PAN, value: input.pan });
+    const registrations = input.registrations ?? [];
+    const bank = input.salaryBank ? await sealBank(orgId, input.salaryBank) : null;
     const payload: Record<string, unknown> = {
       code: input.code,
       legalName: input.legalName,
       tradeName: input.tradeName,
       cin: input.cin,
-      pan: await sealSensitive(cipher, { orgId, ...SEAL_PAN, value: input.pan }),
+      pan,
       addressLine1: input.addressLine1,
       addressLine2: input.addressLine2,
       city: input.city,
       stateCode: input.stateCode,
       pincode: input.pincode,
-      registrations: input.registrations ?? [],
-      ...(input.salaryBank ? { salaryBank: await sealBank(orgId, input.salaryBank) } : {}),
+      registrations,
+      ...(bank ? { salaryBank: bank } : {}),
     };
+    const preview: FieldChange[] = [
+      { field: 'code', before: null, after: input.code },
+      ...diffFields({}, payload, ENTITY_FIELDS),
+      { field: 'pan', before: null, after: maskPan(pan.last4) },
+      ...registrationChanges([], registrations),
+      ...(input.salaryBank
+        ? bankChanges(null, {
+            ...input.salaryBank,
+            accountLast4: (bank!['account'] as SealedValue).last4,
+          })
+        : []),
+    ];
     return record(s, {
       subject: 'entity',
       kind: 'create',
       targetId: null,
       label: input.legalName,
       payload,
+      preview,
       effectiveOn: today,
       reason,
       legalEntityId: null,
@@ -621,18 +506,20 @@ export async function proposeEntityChange(s: ScopedSession, raw: EntityProposal)
   const entity = await s.get(legalEntitiesResource, input.entityId);
   if (!(await s.allows(legalEntitiesResource, p['core.entity.manage'], entity)))
     throw new AccessDeniedError();
+  await lockTarget(s, 'entity', entity.id);
   if (entity.closedOn) throw new ConflictError('errors.company.entityClosed');
   await assertNoOpenChange(s, 'entity', entity.id);
 
   if (input.kind === 'close') {
     if (input.closedOn > today) throw new ValidationError('errors.company.closeInFuture');
-    await assertCanCloseEntity(s.tx, orgId, entity.id);
+    await assertCanClose(s.tx, orgId, { kind: 'entity', id: entity.id }, input.closedOn);
     return record(s, {
       subject: 'entity',
       kind: 'close',
       targetId: entity.id,
       label: entity.legalName,
       payload: {},
+      preview: [{ field: 'closedOn', before: null, after: input.closedOn }],
       effectiveOn: input.closedOn,
       reason,
       legalEntityId: entity.id,
@@ -646,50 +533,82 @@ export async function proposeEntityChange(s: ScopedSession, raw: EntityProposal)
       targetId: entity.id,
       label: entity.legalName,
       payload: {},
+      preview: [{ field: 'removed', before: entity.legalName, after: null }],
       effectiveOn: today,
       reason,
       legalEntityId: entity.id,
     });
   }
 
-  const cipher = getFieldCipher();
-  const { pan, salaryBank } = input;
+  // A change: only what was given is in the payload; what was left out stays as it is.
+  if (input.salaryBank) requireBankManage(s);
+  const given = input as Record<string, unknown>;
   const payload: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && !NOT_PAYLOAD.has(key)) payload[key] = value;
+  for (const field of ENTITY_FIELDS) {
+    if (given[field] === undefined) continue;
+    payload[field] = given[field] === '' ? null : given[field];
   }
-  if (pan) payload['pan'] = await sealSensitive(cipher, { orgId, ...SEAL_PAN, value: pan });
-  if (salaryBank) payload['salaryBank'] = await sealBank(orgId, salaryBank);
-  if (Object.keys(payload).length === 0) throw new ValidationError('errors.company.nothingChanged');
+  const preview: FieldChange[] = diffFields(
+    entity as Record<string, unknown>,
+    payload,
+    ENTITY_FIELDS,
+  );
+  // A changed field is stored only when it differs; the rest is not touched.
+  for (const field of Object.keys(payload)) {
+    if (!preview.some((change) => change.field === field)) delete payload[field];
+  }
+  const cipher = getFieldCipher();
+  if (input.pan) {
+    const pan = await sealSensitive(cipher, { orgId, ...SEAL_PAN, value: input.pan });
+    payload['pan'] = pan;
+    preview.push({ field: 'pan', before: maskPan(entity.panLast4), after: maskPan(pan.last4) });
+  }
+  const setup = await openSetup(s, entity.id);
+  if (input.registrations?.length) {
+    payload['registrations'] = input.registrations;
+    preview.push(...registrationChanges(setup.registrations, input.registrations));
+  }
+  if (input.salaryBank) {
+    const bank = await sealBank(orgId, input.salaryBank);
+    payload['salaryBank'] = bank;
+    preview.push(
+      ...bankChanges(setup.bank, {
+        ...input.salaryBank,
+        accountLast4: (bank['account'] as SealedValue).last4,
+      }),
+    );
+  }
+  if (preview.length === 0) throw new ValidationError('errors.company.nothingChanged');
   return record(s, {
     subject: 'entity',
     kind: 'update',
     targetId: entity.id,
-    label: input.legalName ?? entity.legalName,
+    label: (payload['legalName'] as string | undefined) ?? entity.legalName,
     payload,
+    preview,
     effectiveOn: today,
     reason,
     legalEntityId: entity.id,
   });
 }
 
-async function assertUnused(pending: Promise<DependentCount[]>) {
-  if ((await pending).length > 0) throw new ConflictError('errors.company.inUse');
-}
+const LOCATION_FIELDS = [
+  'name',
+  'placeKind',
+  'addressLine1',
+  'addressLine2',
+  'city',
+  'stateCode',
+  'pincode',
+] as const;
 
-async function assertCanCloseEntity(ex: Executor, orgId: string, entityId: string) {
-  const [open] = await ex
-    .select({ id: locations.id })
-    .from(locations)
-    .where(
-      and(
-        eq(locations.orgId, orgId),
-        eq(locations.legalEntityId, entityId),
-        eq(locations.active, true),
-      ),
-    )
-    .limit(1);
-  if (open) throw new ConflictError('errors.company.entityHasOpenLocations');
+async function entityCodeOf(ex: Executor, orgId: string, id: string | null) {
+  if (!id) return null;
+  const [row] = await ex
+    .select({ code: legalEntities.code, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.id, id)));
+  return row ? `${row.code} · ${row.name}` : null;
 }
 
 /** Proposes a change to a location (see proposeEntityChange). Needs `core.location.manage`. */
@@ -703,29 +622,48 @@ export async function proposeLocationChange(s: ScopedSession, raw: LocationPropo
   const assertEntityOpen = async (entityId: string) => {
     const entity = await s.get(legalEntitiesResource, entityId);
     if (entity.closedOn || !entity.active) throw new ConflictError('errors.company.entityClosed');
+    await lockTarget(s, 'entity', entityId);
   };
 
   if (input.kind === 'create') {
     if (!(await s.allows(locationsResource, manage, { orgId, legalEntityId: input.legalEntityId })))
       throw new AccessDeniedError();
     await assertEntityOpen(input.legalEntityId);
-    await assertCodeFree(s, 'location', input.code);
+    await assertCodeFree(
+      s,
+      'location',
+      input.code,
+      s.tx
+        .select({ id: locations.id })
+        .from(locations)
+        .where(and(eq(locations.orgId, orgId), eq(locations.code, input.code))),
+    );
+    const payload: Record<string, unknown> = {
+      code: input.code,
+      name: input.name,
+      placeKind: input.placeKind,
+      legalEntityId: input.legalEntityId,
+      addressLine1: input.addressLine1,
+      addressLine2: input.addressLine2,
+      city: input.city,
+      stateCode: input.stateCode,
+      pincode: input.pincode,
+    };
     return record(s, {
       subject: 'location',
       kind: 'create',
       targetId: null,
       label: input.name,
-      payload: {
-        code: input.code,
-        name: input.name,
-        placeKind: input.placeKind,
-        legalEntityId: input.legalEntityId,
-        addressLine1: input.addressLine1,
-        addressLine2: input.addressLine2,
-        city: input.city,
-        stateCode: input.stateCode,
-        pincode: input.pincode,
-      },
+      payload,
+      preview: [
+        { field: 'code', before: null, after: input.code },
+        {
+          field: 'legalEntity',
+          before: null,
+          after: await entityCodeOf(s.tx, orgId, input.legalEntityId),
+        },
+        ...diffFields({}, payload, LOCATION_FIELDS),
+      ],
       effectiveOn: today,
       reason,
       legalEntityId: input.legalEntityId,
@@ -734,17 +672,20 @@ export async function proposeLocationChange(s: ScopedSession, raw: LocationPropo
 
   const location = await s.get(locationsResource, input.locationId);
   if (!(await s.allows(locationsResource, manage, location))) throw new AccessDeniedError();
+  await lockTarget(s, 'location', location.id);
   if (location.closedOn) throw new ConflictError('errors.company.locationClosed');
   await assertNoOpenChange(s, 'location', location.id);
 
   if (input.kind === 'close') {
     if (input.closedOn > today) throw new ValidationError('errors.company.closeInFuture');
+    await assertCanClose(s.tx, orgId, { kind: 'location', id: location.id }, input.closedOn);
     return record(s, {
       subject: 'location',
       kind: 'close',
       targetId: location.id,
       label: location.name,
       payload: {},
+      preview: [{ field: 'closedOn', before: null, after: input.closedOn }],
       effectiveOn: input.closedOn,
       reason,
       legalEntityId: location.legalEntityId,
@@ -758,36 +699,61 @@ export async function proposeLocationChange(s: ScopedSession, raw: LocationPropo
       targetId: location.id,
       label: location.name,
       payload: {},
+      preview: [{ field: 'removed', before: location.name, after: null }],
       effectiveOn: today,
       reason,
       legalEntityId: location.legalEntityId,
     });
   }
 
+  const given = input as Record<string, unknown>;
   const payload: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && !NOT_PAYLOAD.has(key)) payload[key] = value;
+  for (const field of LOCATION_FIELDS) {
+    if (given[field] !== undefined) payload[field] = given[field] === '' ? null : given[field];
   }
-  if (Object.keys(payload).length === 0) throw new ValidationError('errors.company.nothingChanged');
+  const current = { ...location, placeKind: location.kind } as Record<string, unknown>;
+  const preview = diffFields(current, payload, LOCATION_FIELDS);
+  for (const field of Object.keys(payload)) {
+    if (!preview.some((change) => change.field === field)) delete payload[field];
+  }
+  let legalEntityId = location.legalEntityId;
   if (input.legalEntityId && input.legalEntityId !== location.legalEntityId) {
+    // Moving a place to another entity: the person must be allowed on the destination as well.
+    if (
+      !(await s.allows(locationsResource, manage, {
+        ...location,
+        legalEntityId: input.legalEntityId,
+      }))
+    )
+      throw new AccessDeniedError();
     await assertEntityOpen(input.legalEntityId);
     await assertUnused(locationDependents(s.tx, orgId, location.id));
+    payload['legalEntityId'] = input.legalEntityId;
+    legalEntityId = input.legalEntityId;
+    preview.push({
+      field: 'legalEntity',
+      before: await entityCodeOf(s.tx, orgId, location.legalEntityId),
+      after: await entityCodeOf(s.tx, orgId, input.legalEntityId),
+    });
   }
+  if (preview.length === 0) throw new ValidationError('errors.company.nothingChanged');
   return record(s, {
     subject: 'location',
     kind: 'update',
     targetId: location.id,
-    label: input.name ?? location.name,
+    label: (payload['name'] as string | undefined) ?? location.name,
     payload,
+    preview,
     effectiveOn: today,
     reason,
-    legalEntityId: input.legalEntityId ?? location.legalEntityId,
+    legalEntityId,
   });
 }
 
 /**
- * Proposes a limit in an approval route ("leave of more than 5 days also goes to HR"). A second user
- * approves it; the approval writes a new version of the route. Needs `approvals.workflow.manage`.
+ * Proposes a limit in an approval route ("leave of more than 5 days also goes to HR"), or taking
+ * one away. A second user approves it; the approval writes a new version of the route. Needs
+ * `approvals.workflow.manage`.
  */
 export async function proposeLimit(s: ScopedSession, raw: LimitProposal) {
   const plan = await planLimit(s, raw);
@@ -797,6 +763,7 @@ export async function proposeLimit(s: ScopedSession, raw: LimitProposal) {
     targetId: plan.workflowId,
     label: plan.label,
     payload: { slot: plan.slot.key, value: plan.value },
+    preview: [{ field: 'limit', before: asText(plan.before), after: asText(plan.value) }],
     effectiveOn: await companyToday(s.tx, s.actor.orgId),
     reason: plan.reason,
     legalEntityId: null,
@@ -815,13 +782,7 @@ function sealedOf(value: unknown): SealedValue {
 
 async function writeRegistrations(
   tx: Executor,
-  input: {
-    orgId: string;
-    entityId: string;
-    list: unknown;
-    from: string;
-    by: string | null;
-  },
+  input: { orgId: string; entityId: string; list: unknown; from: string; by: string | null },
 ) {
   for (const reg of (Array.isArray(input.list) ? input.list : []) as Payload[]) {
     const kind = reg['kind'] as (typeof legalEntityRegistrations.$inferInsert)['kind'];
@@ -934,6 +895,20 @@ function entityColumns(payload: Payload): Partial<typeof legalEntities.$inferIns
   return out;
 }
 
+/**
+ * A new location, or a location moved, needs an entity that is open now: the row is locked so a
+ * close approved at the same moment cannot slip in between.
+ */
+async function assertEntityOpenForPlace(tx: Executor, orgId: string, entityId: string) {
+  const [entity] = await tx
+    .select({ closedOn: legalEntities.closedOn, active: legalEntities.active })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.id, entityId)))
+    .for('update');
+  if (!entity) throw new NotFoundError();
+  if (entity.closedOn || !entity.active) throw new ConflictError('errors.company.entityClosed');
+}
+
 /** Writes an approved change. Runs inside the approval decision's transaction. */
 async function applyChange(
   trusted: ScopedSession,
@@ -949,24 +924,43 @@ async function applyChange(
     .where(and(eq(companyChangeRequests.orgId, orgId), eq(companyChangeRequests.id, changeId)))
     .for('update');
   if (!change) throw new NotFoundError();
-  if (change.status !== 'pending' && change.status !== 'sent_back')
-    throw new ConflictError('errors.company.notPending');
+  if (change.status !== 'pending') throw new ConflictError('errors.company.notPending');
   const payload = change.payload as Payload;
+  const preview = previewOf(payload);
   const by = change.createdBy;
   const today = await companyToday(tx, orgId);
   const from = change.effectiveOn ?? today;
+
+  // Decided first, with the second person's name: the database allows a change of `closed_on` only
+  // under a change decided like this, and the sealed values are blanked at the same moment.
+  await tx
+    .update(companyChangeRequests)
+    .set({
+      status: 'approved',
+      decidedAt: new Date(),
+      decidedBy: session.actor.userId,
+      payload: {},
+    })
+    .where(eq(companyChangeRequests.id, change.id));
+  await tx.execute(sql`select set_config('solarhr.company_change', ${change.id}, true)`);
+
   let entityId: string | null = change.targetId;
   let entityType = 'core.legal_entity';
   let summary: Record<string, unknown> = {};
 
   if (change.subject === 'entity') {
     if (change.kind === 'create') {
-      await assertCodeFreeInTx(tx, orgId, 'entity', String(payload['code']));
+      const code = String(payload['code']);
+      const [taken] = await tx
+        .select({ id: legalEntities.id })
+        .from(legalEntities)
+        .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.code, code)));
+      if (taken) throw new ConflictError('errors.company.codeTaken');
       const [created] = await tx
         .insert(legalEntities)
         .values({
           orgId,
-          code: String(payload['code']),
+          code,
           legalName: String(payload['legalName']),
           ...entityColumns(payload),
           addressLine1: String(payload['addressLine1']),
@@ -980,7 +974,6 @@ async function applyChange(
       entityId = created!.id;
       await writeRegistrations(tx, { orgId, entityId, list: payload['registrations'], from, by });
       await writeSalaryBank(tx, { orgId, entityId, bank: payload['salaryBank'], from, by });
-      summary = { code: payload['code'], legalName: payload['legalName'] };
     } else {
       const [entity] = await tx
         .select()
@@ -1008,16 +1001,12 @@ async function applyChange(
           from,
           by,
         });
-        summary = {
-          changed: Object.keys(payload).filter((k) => k !== 'pan' && k !== 'salaryBank'),
-        };
       } else if (change.kind === 'close') {
-        await assertCanCloseEntity(tx, orgId, entity.id);
+        await assertCanClose(tx, orgId, { kind: 'entity', id: entity.id }, from);
         await tx
           .update(legalEntities)
           .set({ active: false, closedOn: from, updatedBy: by })
           .where(eq(legalEntities.id, entity.id));
-        summary = { closedOn: from };
       } else if (change.kind === 'delete') {
         await assertUnused(entityDependents(tx, orgId, entity.id));
         await tx
@@ -1027,18 +1016,23 @@ async function applyChange(
           .delete(legalEntityBankAccounts)
           .where(eq(legalEntityBankAccounts.legalEntityId, entity.id));
         await tx.delete(legalEntities).where(eq(legalEntities.id, entity.id));
-        summary = { removed: true };
       }
     }
   } else if (change.subject === 'location') {
     entityType = 'core.location';
     if (change.kind === 'create') {
-      await assertCodeFreeInTx(tx, orgId, 'location', String(payload['code']));
+      const code = String(payload['code']);
+      const [taken] = await tx
+        .select({ id: locations.id })
+        .from(locations)
+        .where(and(eq(locations.orgId, orgId), eq(locations.code, code)));
+      if (taken) throw new ConflictError('errors.company.codeTaken');
+      await assertEntityOpenForPlace(tx, orgId, String(payload['legalEntityId']));
       const [created] = await tx
         .insert(locations)
         .values({
           orgId,
-          code: String(payload['code']),
+          code,
           name: String(payload['name']),
           kind: payload['placeKind'] as (typeof locations.$inferInsert)['kind'],
           legalEntityId: String(payload['legalEntityId']),
@@ -1052,7 +1046,6 @@ async function applyChange(
         })
         .returning({ id: locations.id });
       entityId = created!.id;
-      summary = { code: payload['code'], name: payload['name'], stateCode: payload['stateCode'] };
     } else {
       const [location] = await tx
         .select()
@@ -1073,6 +1066,7 @@ async function applyChange(
         if (has('stateCode')) patch.stateCode = String(payload['stateCode']);
         if (has('pincode')) patch.pincode = str(payload['pincode']);
         if (has('legalEntityId') && payload['legalEntityId'] !== location.legalEntityId) {
+          await assertEntityOpenForPlace(tx, orgId, String(payload['legalEntityId']));
           await assertUnused(locationDependents(tx, orgId, location.id));
           patch.legalEntityId = String(payload['legalEntityId']);
         }
@@ -1080,80 +1074,58 @@ async function applyChange(
           .update(locations)
           .set({ ...patch, updatedBy: by })
           .where(eq(locations.id, location.id));
-        summary = { changed: Object.keys(payload) };
       } else if (change.kind === 'close') {
+        await assertCanClose(tx, orgId, { kind: 'location', id: location.id }, from);
         await tx
           .update(locations)
           .set({ active: false, closedOn: from, updatedBy: by })
           .where(eq(locations.id, location.id));
-        summary = { closedOn: from };
       } else if (change.kind === 'delete') {
         await assertUnused(locationDependents(tx, orgId, location.id));
         await tx.delete(locations).where(eq(locations.id, location.id));
-        summary = { removed: true };
       }
     }
   } else if (change.subject === 'workflow_limit') {
     entityType = 'approvals.workflow';
     const slot = findLimitSlot(payload['slot']);
-    const written = await applyLimit(trusted, tx, {
-      slot: slot.key,
-      value: Number(payload['value']),
-      by,
-    });
+    const value = payload['value'] === null ? null : Number(payload['value']);
+    const written = await applyLimit(trusted, tx, { slot: slot.key, value, by });
     entityId = written.workflowId;
-    summary = { slot: slot.key, value: payload['value'], version: written.version };
+    summary = { slot: slot.key, version: written.version };
+  } else if (change.subject === 'document_type') {
+    entityType = 'documents.document_type';
+    const written = await applyDocumentTypeChange(trusted, change, payload);
+    entityId = written.targetId ?? change.targetId;
+    summary = written.summary;
   } else {
     throw new ValidationError('errors.company.invalid');
   }
 
-  await tx
-    .update(companyChangeRequests)
-    // The sealed values served their purpose: the request keeps its name, kind and date for the record.
-    .set({ status: 'approved', decidedAt: new Date(), targetId: entityId, payload: {} })
-    .where(eq(companyChangeRequests.id, change.id));
-  // No identifier of any kind is written to the audit entry: names, codes and dates only.
+  if (entityId !== change.targetId) {
+    await tx
+      .update(companyChangeRequests)
+      .set({ targetId: entityId })
+      .where(eq(companyChangeRequests.id, change.id));
+  }
+  // The audit entry says what changed, field by field, before and after: identifiers as the last
+  // four only, never the sealed values.
   await session.audit({
     action: `company.${change.subject}.${change.kind}`,
     entityType,
     entityId: entityId ?? change.id,
-    after: summary,
+    after: { ...summary, changes: preview },
     metadata: { changeId: change.id, requestId: approvalRequestId },
   });
-}
-
-async function assertCodeFreeInTx(
-  tx: Executor,
-  orgId: string,
-  subject: 'entity' | 'location',
-  code: string,
-) {
-  const [taken] =
-    subject === 'entity'
-      ? await tx
-          .select({ id: legalEntities.id })
-          .from(legalEntities)
-          .where(and(eq(legalEntities.orgId, orgId), eq(legalEntities.code, code)))
-      : await tx
-          .select({ id: locations.id })
-          .from(locations)
-          .where(and(eq(locations.orgId, orgId), eq(locations.code, code)));
-  if (taken) throw new ConflictError('errors.company.codeTaken');
 }
 
 async function setStatus(
   trusted: ScopedSession,
   changeId: string,
-  status: 'rejected' | 'sent_back' | 'withdrawn',
+  status: 'rejected' | 'withdrawn',
 ) {
   await trusted.tx
     .update(companyChangeRequests)
-    .set({
-      status,
-      decidedAt: status === 'sent_back' ? null : new Date(),
-      // A decided or withdrawn request keeps no sealed values; a request sent back keeps them to be amended.
-      ...(status === 'sent_back' ? {} : { payload: {} }),
-    })
+    .set({ status, decidedAt: new Date(), payload: {} })
     .where(
       and(
         eq(companyChangeRequests.orgId, trusted.actor.orgId),
@@ -1169,7 +1141,15 @@ defineApprovalEntity({
   readPermission: p['core.entity.read'],
   onApproved: ({ session, trusted, request }) =>
     applyChange(trusted, session, request.entityId, request.id),
-  onRejected: ({ trusted, request }) => setStatus(trusted, request.entityId, 'rejected'),
-  onSentBack: ({ trusted, request }) => setStatus(trusted, request.entityId, 'sent_back'),
+  onRejected: async ({ trusted, request, comment }) => {
+    // The second person says why, so the first can propose it again with that in mind.
+    if (!comment || comment.trim().length === 0)
+      throw new ValidationError('errors.company.rejectNeedsReason');
+    await setStatus(trusted, request.entityId, 'rejected');
+  },
+  // Nothing waits "sent back": the second person rejects with a reason and it is proposed again.
+  onSentBack: async () => {
+    throw new ValidationError('errors.company.noSendBack');
+  },
   onWithdrawn: ({ trusted, request }) => setStatus(trusted, request.entityId, 'withdrawn'),
 });

@@ -1,5 +1,5 @@
 {
-  "id": "8ccd055f-f5fd-4bf7-b8a1-811b15511c3a",
+  "id": "24ef47b4-e801-4b3b-a975-ab2ead9c437d",
   "prevId": "f6b22657-e652-46eb-8768-59a6af029ebc",
   "version": "7",
   "dialect": "postgresql",
@@ -5079,6 +5079,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "shipped": {
+          "name": "shipped",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_by": {
           "name": "created_by",
@@ -55764,6 +55771,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -55836,6 +55849,84 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "company_change_open_target_uq": {
+          "name": "company_change_open_target_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"company_change_requests\".\"status\" = 'pending' and \"company_change_requests\".\"target_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "company_change_open_code_uq": {
+          "name": "company_change_open_code_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"payload\"->>'code')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"company_change_requests\".\"status\" = 'pending' and \"company_change_requests\".\"kind\" = 'create'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "company_change_open_slot_uq": {
+          "name": "company_change_open_slot_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "(\"payload\"->>'slot')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"company_change_requests\".\"status\" = 'pending' and \"company_change_requests\".\"subject\" = 'workflow_limit'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -56434,7 +56525,8 @@
       "values": [
         "entity",
         "location",
-        "workflow_limit"
+        "workflow_limit",
+        "document_type"
       ]
     }
   },

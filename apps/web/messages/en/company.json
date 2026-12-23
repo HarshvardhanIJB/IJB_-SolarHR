@@ -32,7 +32,8 @@
     "sentBody": "A second person must approve this before it takes effect. Nothing has changed yet.",
     "sentLink": "See the request",
     "noAccessTitle": "You cannot open this screen",
-    "noAccessBody": "Ask an administrator for access to company set-up."
+    "noAccessBody": "Ask an administrator for access to company set-up.",
+    "closedLabel": "Closed"
   },
   "entities": {
     "title": "Legal entities",
@@ -155,7 +156,10 @@
       "locations": "Locations",
       "position_versions": "Seats",
       "documents": "Documents",
-      "other": "Other records"
+      "other": "Other records",
+      "leave_holiday_calendars": "Holiday calendars",
+      "role_assignments": "Roles held for this entity",
+      "employments": "Employments"
     }
   },
   "locations": {
@@ -211,7 +215,7 @@
   },
   "documentTypes": {
     "title": "Document types",
-    "subtitle": "The kinds of document the company keeps: who may read them, whether they expire and how long they are kept.",
+    "subtitle": "The kinds of document the company keeps: who may read them, whether they expire and how long they are kept. A change is proposed by one person and approved by another.",
     "search": "Search document types",
     "new": "Add document type",
     "emptyTitle": "No document type yet",
@@ -251,8 +255,16 @@
       "sizeHint": "Between 1 and 100.",
       "remove": "Remove this type",
       "removeTitle": "Remove this document type?",
-      "removeBody": "It can be removed because nothing was ever filed under it.",
-      "removeConfirm": "Remove"
+      "removeBody": "Nothing was ever filed under it, so it can be removed. A second person approves this.",
+      "removeConfirm": "Send for approval",
+      "consentRequired": "Consent is needed before a file is filed",
+      "consentPurpose": "What the consent is for",
+      "consentTextVersion": "Version of the consent wording",
+      "sentTitle": "Sent for approval",
+      "productType": "The product files documents under this type, so it can be changed but not removed.",
+      "delete": "Propose removing this type",
+      "changeWaiting": "A change to this type is waiting for approval.",
+      "submit": "Send for approval"
     },
     "media": {
       "application/pdf": "PDF",
@@ -300,7 +312,11 @@
         "none": "Every offer goes to the Director for its grade until a limit is set.",
         "will": "An offer for grade rank {n} or more senior (0 is the most senior) also goes to the Director. The others do not need this step."
       }
-    }
+    },
+    "unset": "Remove the limit",
+    "unsetNote": "Without a limit this step applies to every request again.",
+    "valueLabelNow": "Now: {n}",
+    "proposedUnset": "Waiting for approval: taking the limit away."
   },
   "errors": {
     "generic": "Something went wrong. Try again.",
@@ -334,7 +350,17 @@
       "locationClosedOn": "That location was closed before this date.",
       "limitUnknown": "That limit does not exist.",
       "limitRange": "That value is outside what this limit allows.",
-      "limitRoute": "That approval route is not set up on this site."
+      "limitRoute": "That approval route is not set up on this site.",
+      "badDate": "That is not a date that exists.",
+      "badTan": "A TAN has four letters, five digits and a letter.",
+      "badGstin": "A GSTIN has 15 characters.",
+      "badPfCode": "Check the PF establishment code.",
+      "badEsiCode": "An ESI code has 10 or 17 digits.",
+      "badCin": "A CIN has 21 characters.",
+      "closeBlocked": "It cannot be closed yet: {list}.",
+      "closeBefore": "It cannot be closed before {date}, the latest start or locked payroll on it.",
+      "rejectNeedsReason": "Say why you are rejecting it, so it can be proposed again.",
+      "noSendBack": "A company set-up change is not sent back: reject it with a reason and it can be proposed again."
     },
     "documents": {
       "typeInUse": "Documents were filed under this type, so it cannot be removed. Stop offering it instead.",
@@ -343,7 +369,14 @@
       "badMaxSize": "Use a file size above zero.",
       "badLeadTimes": "Use whole numbers of days for reminders.",
       "badRetention": "Use a whole number of days.",
-      "consentDefinitionMissing": "A consent needs its purpose and text version."
+      "consentDefinitionMissing": "A consent needs its purpose and text version.",
+      "typeIsProduct": "The product files documents under this type, so it cannot be removed."
+    },
+    "parts": {
+      "locations": "{count, plural, one {# open location} other {# open locations}}",
+      "seats": "{count, plural, one {# open seat} other {# open seats}}",
+      "employments": "{count, plural, one {# employment that continues} other {# employments that continue}}",
+      "runs": "{count, plural, one {# payroll run not finished} other {# payroll runs not finished}}"
     }
   },
   "pending": {
@@ -366,7 +399,85 @@
       "pincode": "Pincode",
       "value": "Limit",
       "closedOn": "Last day in use",
-      "slot": "Limit"
+      "slot": "Limit",
+      "tradeName": "Trade name",
+      "cin": "CIN",
+      "pan": "PAN",
+      "addressLine1": "Address line 1",
+      "addressLine2": "Address line 2",
+      "legalEntity": "Legal entity",
+      "removed": "Removed",
+      "limit": "Limit",
+      "registration": "{name} number",
+      "registrationAuthority": "{name} issuing office",
+      "bank": {
+        "bankName": "Salary bank",
+        "branch": "Salary bank branch",
+        "ifsc": "Salary bank IFSC",
+        "accountName": "Salary account name",
+        "accountNumber": "Salary account number"
+      },
+      "allowedMediaTypes": "Files allowed",
+      "maxSizeBytes": "Largest file (bytes)",
+      "expires": "Expires",
+      "reminderLeadDays": "Reminder days before expiry",
+      "retentionDays": "Kept for (days)",
+      "sensitive": "Identity document",
+      "readPermission": "Who may read it",
+      "consentRequired": "Consent needed",
+      "consentPurpose": "Consent purpose",
+      "consentTextVersion": "Consent wording version",
+      "active": "Offered for new uploads"
+    },
+    "previewLabel": "What this change does",
+    "colField": "Field",
+    "colBefore": "Now",
+    "colAfter": "After approval",
+    "nothing": "Nothing",
+    "cleared": "Cleared",
+    "yes": "Yes",
+    "no": "No",
+    "reason": "Reason",
+    "landingTitle": "Company set-up change",
+    "decidedTitle": "This change has been decided",
+    "decided": {
+      "approved": "It was approved and is in force.",
+      "rejected": "It was rejected. It can be proposed again.",
+      "withdrawn": "It was withdrawn.",
+      "pending": "It is waiting.",
+      "sent_back": "It is waiting."
     }
+  },
+  "states": {
+    "AP": "Andhra Pradesh",
+    "AR": "Arunachal Pradesh",
+    "AS": "Assam",
+    "BR": "Bihar",
+    "CG": "Chhattisgarh",
+    "DL": "Delhi",
+    "GA": "Goa",
+    "GJ": "Gujarat",
+    "HR": "Haryana",
+    "HP": "Himachal Pradesh",
+    "JH": "Jharkhand",
+    "JK": "Jammu and Kashmir",
+    "KA": "Karnataka",
+    "KL": "Kerala",
+    "MP": "Madhya Pradesh",
+    "MH": "Maharashtra",
+    "MN": "Manipur",
+    "ML": "Meghalaya",
+    "MZ": "Mizoram",
+    "NL": "Nagaland",
+    "OD": "Odisha",
+    "PB": "Punjab",
+    "RJ": "Rajasthan",
+    "SK": "Sikkim",
+    "TN": "Tamil Nadu",
+    "TS": "Telangana",
+    "TR": "Tripura",
+    "UP": "Uttar Pradesh",
+    "UK": "Uttarakhand",
+    "WB": "West Bengal"
   }
 }

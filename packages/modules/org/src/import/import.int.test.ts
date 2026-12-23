@@ -7,6 +7,7 @@ import {
   employments,
   grades,
   importRuns,
+  legalEntities,
   orgImportBatches,
   people,
   positions,
@@ -295,5 +296,40 @@ describe.skipIf(!gate.available)('hierarchy import: all or nothing', () => {
     )[0]!.m;
     expect(m).toBe(0);
     void and;
+  });
+
+  it('does not offer a closed entity: a row naming it is held for review and cannot be submitted', async () => {
+    const uploaded = await as('hradmin', (s) =>
+      uploadHierarchy(s, { fileName: 'closed.xlsx', bytes: await buildFixtureWorkbook() }),
+    );
+    const id = uploaded.batchId;
+    const state = await as('hradmin', (s) => getBatch(s, id));
+    await as('hradmin', (s) =>
+      setMapping(s, id, {
+        ...state.mapping,
+        entities: { alpha: t.id('entity:DHE'), beta: t.id('entity:DHP') },
+      }),
+    );
+    const open = (await as('hradmin', (s) => getBatch(s, id))).plan.items
+      .filter((i) => i.requiresDecision && i.status === 'open')
+      .map((i) => i.key);
+    await as('hradmin', (s) => decideItems(s, id, open, 'accepted'));
+    // The second entity is closed before the file is submitted.
+    await t.client.db
+      .update(legalEntities)
+      .set({ closedOn: '2024-01-01' })
+      .where(eq(legalEntities.id, t.id('entity:DHP')));
+    try {
+      const after = await as('hradmin', (s) => getBatch(s, id));
+      expect(after.plan.stats.blocking).toBeGreaterThan(0);
+      expect(await errorOf(as('hradmin', (s) => submitBatch(s, id)))).toMatchObject({
+        code: 'errors.org.import.openItems',
+      });
+    } finally {
+      await t.client.db
+        .update(legalEntities)
+        .set({ closedOn: null })
+        .where(eq(legalEntities.id, t.id('entity:DHP')));
+    }
   });
 });

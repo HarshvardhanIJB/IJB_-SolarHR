@@ -539,6 +539,23 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
       .select()
       .from(employments)
       .where(eq(employments.id, employmentId));
+    // The seat moved to must be on an entity that is open on the day: closed on 28 February, a move
+    // on 1 March is refused (a move on the last day itself would not be).
+    const [target] = await t.client.db
+      .select({ entityId: positionVersions.legalEntityId })
+      .from(positionVersions)
+      .where(eq(positionVersions.positionId, t.id('position:POS-0006')));
+    await t.client.db
+      .update(legalEntities)
+      .set({ closedOn: '2026-02-28' })
+      .where(eq(legalEntities.id, target!.entityId!));
+    await expect(move('2026-03-01', t.id('position:POS-0006'))).rejects.toMatchObject({
+      code: 'errors.org.entityClosed',
+    });
+    await t.client.db
+      .update(legalEntities)
+      .set({ closedOn: null })
+      .where(eq(legalEntities.id, target!.entityId!));
     const moved = await move('2026-03-01', t.id('position:POS-0006'));
     expect(moved.employment).toMatchObject({ id: employmentId, startDate: '2026-03-01' });
     expect(moved.previous).toMatchObject({
@@ -588,6 +605,34 @@ describe.skipIf(!gate.available)('organisation structure (database)', () => {
       expect(await errorOf(newSeat({ locationId: place }))).toMatchObject({
         code: 'errors.org.locationClosed',
       });
+      // A new employment on a seat whose entity or place is closed before the start is refused.
+      const vacant = (await as('hradmin', (s) => vacancies(s, { asOf: '2026-06-01' })))[0]!;
+      const seatEntity = (
+        await t.client.db
+          .select({ entityId: positionVersions.legalEntityId })
+          .from(positionVersions)
+          .where(eq(positionVersions.positionId, vacant.positionId))
+      )[0]!.entityId!;
+      await db
+        .update(legalEntities)
+        .set({ closedOn: '2025-12-31' })
+        .where(eq(legalEntities.id, seatEntity));
+      const newcomer = await as('hradmin', (s) => createPerson(s, { fullName: 'Nita Demo-Late' }));
+      expect(
+        await errorOf(
+          as('hradmin', (s) =>
+            startEmployment(s, {
+              personId: newcomer.id,
+              positionId: vacant.positionId,
+              startDate: '2026-06-01',
+            }),
+          ),
+        ),
+      ).toMatchObject({ code: 'errors.org.entityClosed' });
+      await db
+        .update(legalEntities)
+        .set({ closedOn: null })
+        .where(eq(legalEntities.id, seatEntity));
     } finally {
       await db.update(legalEntities).set({ closedOn: null }).where(eq(legalEntities.id, entity));
       await db.update(locations).set({ closedOn: null }).where(eq(locations.id, place));

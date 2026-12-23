@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, orgs, payrollHolds, payrollRunPeople, payrollRuns } from '@solarhr/db';
+import {
+  approvalRequests,
+  legalEntities,
+  orgs,
+  payrollHolds,
+  payrollRunPeople,
+  payrollRuns,
+} from '@solarhr/db';
 import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -21,6 +28,7 @@ import {
 } from '@solarhr/module-period-close';
 import {
   addOneOffPeople,
+  createPayGroup,
   createRun,
   digestOfRun,
   excludePerson,
@@ -1333,6 +1341,43 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
           (c) => c.key === 'attendance_reopened',
         ),
       ).toBeUndefined();
+    });
+  });
+
+  describe('an entity closed on its last day', () => {
+    it('takes no new pay group and no run for a period that begins after that day', async () => {
+      const entityId = team.fx.entityId;
+      // Closed on 30 September 2026: October's run begins after it, September's did not.
+      await t.client.db
+        .update(legalEntities)
+        .set({ closedOn: '2026-09-27' })
+        .where(eq(legalEntities.id, entityId));
+      try {
+        await expect(
+          as(preparer, (s) =>
+            createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-10' }),
+          ),
+        ).rejects.toMatchObject({ code: 'errors.payrollRun.entityClosedForPeriod' });
+        await expect(
+          as(team.hr, (s) =>
+            createPayGroup(s, {
+              legalEntityId: entityId,
+              code: 'CLOSED-GRP',
+              name: 'Group on a closed entity',
+              settings: {
+                effectiveFrom: '2026-10-01',
+                payDate: { kind: 'last_day' },
+                attendanceRule: 'period_ending_in_month',
+              },
+            }),
+          ),
+        ).rejects.toMatchObject({ code: 'errors.payrollRun.entityClosed' });
+      } finally {
+        await t.client.db
+          .update(legalEntities)
+          .set({ closedOn: null })
+          .where(eq(legalEntities.id, entityId));
+      }
     });
   });
 

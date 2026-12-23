@@ -21,8 +21,15 @@ import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from
  * the step applies to every request (`withoutDemoValues`, reference/items.ts). The administrator
  * proposes the limit here; a second user approves; the approval writes a NEW version of the workflow
  * (all else copied) and closes the old one at that moment. A request already in flight keeps the
- * version it was submitted under, so its route does not change under it. A later release never
- * replaces the new version: its reference key is in the ledger and is never applied again.
+ * version it was submitted under, so its route does not change under it. A limit can also be taken
+ * away (the step then applies to every request again), by a change approved the same way.
+ *
+ * What a later release does: the release applies each reference item once (its key is in the
+ * ledger), so the shipped first version of a route is never written again over the administrator's
+ * version. A release that ships a NEW numbered version of the same route (a deliberate change, key
+ * `<module>:change:000N`) becomes the route in force from its date and carries no limit unless it
+ * says so: the limit would have to be set again. Such a release must carry the limit forward; the
+ * handoff says so.
  *
  * This is not a workflow designer. Only the conditions the shipped workflows had can be given a
  * value: the list below. What a full editor would need is in the handoff.
@@ -78,7 +85,8 @@ export const LIMIT_SLOTS: readonly LimitSlot[] = [
 
 export const limitProposalSchema = z.object({
   slot: z.string().min(1).max(60),
-  value: z.number().int(),
+  /** The limit, or null to take the limit away (the step then applies to every request). */
+  value: z.number().int().nullable(),
   reason: z
     .string()
     .trim()
@@ -99,7 +107,7 @@ export interface LimitView {
   /** The limit in force, or null: the step applies to every request. */
   value: number | null;
   /** A proposed limit waiting for a second person. */
-  pending: { id: string; value: number } | null;
+  pending: { id: string; value: number | null } | null;
 }
 
 function requireManage(s: ScopedSession) {
@@ -142,7 +150,8 @@ export async function listLimits(s: ScopedSession): Promise<LimitView[]> {
     const current = await currentOf(s, slot);
     if (!current) continue;
     const pending = await pendingFor(s, slot.key);
-    const proposed = pending ? Number((pending.payload as { value?: unknown }).value) : null;
+    const raw = pending ? (pending.payload as { value?: unknown }).value : undefined;
+    const proposed = raw === null ? null : raw === undefined ? undefined : Number(raw);
     out.push({
       slot: slot.key,
       entityType: slot.entityType,
@@ -152,7 +161,7 @@ export async function listLimits(s: ScopedSession): Promise<LimitView[]> {
       min: slot.min,
       max: slot.max,
       value: current.value,
-      pending: pending && proposed !== null ? { id: pending.id, value: proposed } : null,
+      pending: pending && proposed !== undefined ? { id: pending.id, value: proposed } : null,
     });
   }
   return out;
@@ -165,7 +174,7 @@ export async function listLimits(s: ScopedSession): Promise<LimitView[]> {
 export async function routeWithLimit(
   s: ScopedSession,
   slot: LimitSlot,
-  value: number,
+  value: number | null,
   effectiveFrom: Date,
 ): Promise<WorkflowInput> {
   const current = await currentOf(s, slot);
@@ -182,7 +191,7 @@ export async function routeWithLimit(
         step.name === slot.stepName
           ? [
               ...step.conditions.filter((c) => c.fact !== slot.fact),
-              { fact: slot.fact, op: slot.op, value },
+              ...(value === null ? [] : [{ fact: slot.fact, op: slot.op, value }]),
             ]
           : step.conditions;
       return {
@@ -211,7 +220,7 @@ export function findLimitSlot(key: unknown): LimitSlot {
 export async function applyLimit(
   trusted: ScopedSession,
   ex: Executor,
-  input: { slot: string; value: number; by: string | null },
+  input: { slot: string; value: number | null; by: string | null },
 ): Promise<{ workflowId: string; version: number }> {
   const slot = findLimitSlot(input.slot);
   const route = await routeWithLimit(trusted, slot, input.value, new Date());
@@ -224,7 +233,9 @@ export async function applyLimit(
 /** What `proposeLimit` hands the request recorder. */
 export interface LimitProposalPlan {
   slot: LimitSlot;
-  value: number;
+  value: number | null;
+  /** The limit in force now, for the approver to read beside the new one. */
+  before: number | null;
   reason: string | null;
   workflowId: string;
   label: string;
@@ -240,7 +251,7 @@ export async function planLimit(s: ScopedSession, raw: LimitProposal): Promise<L
     throw new ValidationError('errors.company.invalid');
   }
   const slot = findLimitSlot(parsed.slot);
-  if (parsed.value < slot.min || parsed.value > slot.max)
+  if (parsed.value !== null && (parsed.value < slot.min || parsed.value > slot.max))
     throw new ValidationError('errors.company.limitRange');
   const current = await currentOf(s, slot);
   if (!current) throw new NotFoundError('errors.company.limitRoute');
@@ -249,6 +260,7 @@ export async function planLimit(s: ScopedSession, raw: LimitProposal): Promise<L
   return {
     slot,
     value: parsed.value,
+    before: current.value,
     reason: parsed.reason,
     workflowId: current.workflow.id,
     label: `${current.workflow.name}: ${slot.stepName}`,

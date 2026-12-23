@@ -1,3 +1,12 @@
 export * from './schema';
+export * from './closed';
+export { maskRegistration, type FieldChange } from './preview';
+export {
+  COMPANY_APPROVAL_ENTITY,
+  companyChangesResource,
+  companyToday,
+  type CompanyChangeRow,
+} from './record';
 export * from './service';
 export * from './limits';
+export * from './document-types';
