@@ -56,12 +56,8 @@ export function useCompanyErrorText() {
 }
 
 /** A part of a refused close ("3 open seats") from the messages, with its count. */
-function partText(
-  parts: { (key: never, values?: Record<string, number>): string },
-  kind: string,
-  count: number,
-): string {
-  return (parts as unknown as (key: string, values: { count: number }) => string)(kind, { count });
+function partText(parts: unknown, kind: string, count: number): string {
+  return (parts as (key: string, values: { count: number }) => string)(kind, { count });
 }
 
 export function forbidden(error: unknown): boolean {
