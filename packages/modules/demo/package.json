@@ -14,7 +14,8 @@
     "test": "vitest run",
     "release": "node --import tsx src/release-run.ts",
     "e2e:prepare": "tsx src/e2e-prepare.ts",
-    "story": "node --import tsx src/story/run.ts"
+    "story": "node --import tsx src/story/run.ts",
+    "e2e:prepare-real": "tsx src/real-e2e-prepare.ts"
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",

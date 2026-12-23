@@ -1,12 +1,12 @@
 import { and, eq } from '@solarhr/db/orm';
 import { documentTypes, sequenceFormats, sourceTypes } from '@solarhr/db';
+import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
+import { DEMO_DIRECTOR_GRADE_RANK, REQUISITION_WORKFLOW_NAME } from './permissions';
 import {
-  defineReferenceData,
-  grantOnce,
-  workflowOnce,
-  type ReferenceContext,
-} from '@solarhr/core';
-import { RESUME_DOCUMENT_TYPE, RESUME_MAX_BYTES, RESUME_MEDIA_TYPES } from './applications/validate';
+  RESUME_DOCUMENT_TYPE,
+  RESUME_MAX_BYTES,
+  RESUME_MEDIA_TYPES,
+} from './applications/validate';
 import { SOURCE_KEYS } from './sources/service';
 import { applyPipelineReference } from './pipeline/seed';
 import { applyInterviewReference } from './interviews/seed';
@@ -61,11 +61,6 @@ const SOURCE_NAMES: Record<(typeof SOURCE_KEYS)[number], string> = {
   walk_in: 'Walk-in',
   internal_move: 'Internal move',
 };
-
-/** Director approval applies to grades at or above this rank (0 = C-Suite, 3 = L3). Demo value. */
-export const DEMO_DIRECTOR_GRADE_RANK = 3;
-
-export const REQUISITION_WORKFLOW_NAME = 'Manpower requisition approval (by grade, demo)';
 
 /** Returns how many of recruitment's own role permissions were added (not the pipeline's). */
 export async function applyRecruitmentReference(ctx: ReferenceContext): Promise<number> {

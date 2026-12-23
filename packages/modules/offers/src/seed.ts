@@ -39,9 +39,8 @@ export async function seedOffers(db: Database, orgId: string): Promise<OffersSee
     );
     const permissions = await applyOffersReference(ctx);
     // Only workflows inserted now count (one found already there is recorded as adopted).
-    const workflowsAdded = result.applied.filter((key) =>
-      key.startsWith('offers:workflow:'),
-    ).length;
+    const isWorkflow = (key: string) => key.startsWith('offers:workflow:');
+    const workflowsAdded = result.applied.filter(isWorkflow).length;
 
     await tx
       .insert(offerSettings)

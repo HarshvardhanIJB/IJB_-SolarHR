@@ -6,12 +6,7 @@ import {
   messageTemplates,
   sequenceFormats,
 } from '@solarhr/db';
-import {
-  defineReferenceData,
-  grantOnce,
-  workflowOnce,
-  type ReferenceContext,
-} from '@solarhr/core';
+import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
 import {
   APPOINTMENT_LETTER_DOCUMENT_TYPE,
   APPOINTMENT_LETTER_TEMPLATE,
