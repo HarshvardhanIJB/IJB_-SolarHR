@@ -18,7 +18,7 @@ import { seedBackup } from './seed';
 import { backupContextFor, pgToolsAvailable } from './testing';
 import { ringOf } from './seal';
 import { runBackupTick } from './tick';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 /*
  * A backup made here is restored into a scratch database and checked. The tools are the PostgreSQL 17
@@ -103,6 +103,32 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
     expect(tested.status).toBe('failed');
     expect(tested.error).toMatch(/damaged/);
     expect(tested.checks.map((c) => c.name)).toEqual(['checksum_mismatch']);
+    expect(await scratchNames()).toHaveLength(0);
+  });
+
+  it('fails the restore test, and drops the scratch database, when the stream ends before its last chunk', async () => {
+    const ctx = await backupContextFor(t, { now: tick });
+    const made = await runBackup(ctx);
+    const [run] = await t.client.db.select().from(backupRuns).where(eq(backupRuns.id, made.runId));
+    const sealed = (await ctx.primaryStore.get(run!.objectKey!))!;
+    // Cut off the last chunk; the manifest is made to agree with the cut file so only the stream can tell.
+    const cut = sealed.subarray(0, sealed.length - 40);
+    ctx.primaryStore.objects.set(run!.objectKey!, {
+      bytes: cut,
+      contentType: 'application/octet-stream',
+    });
+    ctx.secondStore.objects.clear();
+    const tested = await runRestoreTest({
+      ...ctx,
+      cipher: getFieldCipher(),
+      manifestOverride: (m) => ({
+        ...m,
+        dump: { ...m.dump, checksum: createHash('sha256').update(cut).digest('hex') },
+      }),
+    });
+    expect(tested.status).toBe('failed');
+    expect(tested.error).toMatch(/cut short/);
+    expect(tested.checks.some((c) => c.status === 'ok')).toBe(false);
     expect(await scratchNames()).toHaveLength(0);
   });
 

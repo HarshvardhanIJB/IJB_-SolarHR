@@ -59,10 +59,17 @@ export interface ToolResult {
 }
 
 export interface ToolOptions {
-  /** Takes the tool's standard output as it arrives (a dump goes straight to the sealer, never to disk). */
-  onStdout?: (chunk: Buffer) => void;
-  /** Fed to the tool's standard input in order (a restore reads the opened dump from here, never from disk). */
-  stdin?: readonly Buffer[];
+  /**
+   * Takes the tool's standard output as it arrives (a dump goes straight to the sealer and the upload,
+   * never to disk). The tool is paused while a call is pending, so memory stays bounded.
+   */
+  onStdout?: (chunk: Buffer) => void | Promise<void>;
+  /**
+   * Fed to the tool's standard input as it is produced, with back-pressure (a restore reads the opened
+   * dump from here, never from disk). If the stream throws, the tool is killed and the call fails with
+   * that error: a cut stream never counts as a good restore.
+   */
+  stdinStream?: AsyncIterable<Buffer>;
 }
 
 export function runTool(
@@ -74,13 +81,29 @@ export function runTool(
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
       env: { PATH: process.env['PATH'] ?? '', ...env } as unknown as NodeJS.ProcessEnv,
-      stdio: [options.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      stdio: [options.stdinStream ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
+    let failure: unknown;
+    let chain: Promise<void> = Promise.resolve();
     child.stdout!.on('data', (chunk: Buffer) => {
-      if (options.onStdout) options.onStdout(chunk);
-      else stdout = (stdout + chunk).slice(-4000);
+      if (!options.onStdout) {
+        stdout = (stdout + chunk).slice(-4000);
+        return;
+      }
+      child.stdout!.pause();
+      chain = chain
+        .then(() => options.onStdout!(chunk))
+        .then(
+          () => {
+            child.stdout!.resume();
+          },
+          (error: unknown) => {
+            failure ??= error;
+            child.kill('SIGKILL');
+          },
+        );
     });
     child.stderr!.on('data', (chunk: Buffer) => (stderr = (stderr + chunk).slice(-4000)));
     child.on('error', (error: NodeJS.ErrnoException) => {
@@ -95,12 +118,31 @@ export function runTool(
         reject(new BackupError('dump_failed', scrubToolText(String(error.message))));
       }
     });
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    if (options.stdin) {
+    child.on('close', (code) => {
+      void chain.then(() => {
+        if (failure !== undefined) reject(failure);
+        else resolve({ code: code ?? 1, stdout, stderr });
+      });
+    });
+    if (options.stdinStream) {
       const input = child.stdin!;
       input.on('error', () => undefined); // the tool may stop reading when it fails; its exit code says why
-      for (const chunk of options.stdin) input.write(chunk);
-      input.end();
+      void (async () => {
+        try {
+          for await (const chunk of options.stdinStream!) {
+            if (!input.write(chunk)) {
+              await new Promise<void>((done) => {
+                input.once('drain', () => done());
+                input.once('close', () => done());
+              });
+            }
+          }
+          input.end();
+        } catch (error) {
+          failure ??= error;
+          child.kill('SIGKILL');
+        }
+      })();
     }
   });
 }

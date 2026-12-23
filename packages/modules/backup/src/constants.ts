@@ -4,8 +4,8 @@ export const BACKUP_PREFIX = 'backups/';
 export const SCRATCH_PREFIX = 'solarhr_restore_';
 /** A backup older than this many hours raises a notification (a nightly job, with slack). */
 export const STALE_AFTER_HOURS = 26;
-/** Largest dump the worker holds in memory to seal and upload. A bigger one needs multipart upload. */
-export const MAX_DUMP_BYTES = 200 * 1024 * 1024;
+/** The most memory a backup holds for the upload at once: one multipart part (S3 needs at least 5 MiB). */
+export const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 export const DEFAULT_RETENTION = { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 } as const;
 
 /** The one job: it looks at the clock every quarter of an hour and runs what is due. */

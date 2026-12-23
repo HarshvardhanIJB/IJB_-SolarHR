@@ -13,13 +13,15 @@ import {
   keyIdOf,
   openBackup,
   openBackupChunks,
+  openStream,
   parseBackupKeyring,
   ringOf,
   sealBackup,
 } from './seal';
 import { backupIsDue, localClock, restoreTestIsDue, type TickFacts } from './schedule';
 import { dumpArgs } from './dump';
-import { pgEnvFor } from './pg-tools';
+import { pgEnvFor, runTool } from './pg-tools';
+import { createHash } from 'node:crypto';
 
 const LIVE = 'postgres://solarhr:secret@db.internal:5432/solarhr';
 
@@ -87,6 +89,122 @@ describe('sealing a backup', () => {
     expect(() => parseBackupKeyring(Buffer.from('short').toString('base64'))).toThrow(/32 bytes/);
     expect(parseBackupKeyring(key.toString('base64')).current.key.equals(key)).toBe(true);
     expect(parseBackupKeyring(key.toString('base64')).current.id).toBe('k1');
+  });
+});
+
+describe('streaming: a dump several times larger than a chunk, with bounded memory', () => {
+  const PIECE = 64 * 1024;
+  async function* pieces(total: number, seed: Buffer): AsyncGenerator<Buffer> {
+    for (let sent = 0; sent < total; sent += PIECE) {
+      yield Buffer.concat([
+        seed,
+        randomBytes(Math.min(PIECE, total - sent) - seed.length),
+      ]).subarray(0, Math.min(PIECE, total - sent));
+    }
+  }
+  async function* slices(sealed: Buffer, size = 16 * 1024): AsyncGenerator<Buffer> {
+    for (let offset = 0; offset < sealed.length; offset += size) {
+      yield sealed.subarray(offset, offset + size);
+    }
+  }
+
+  async function sealAll(total: number, ring: ReturnType<typeof ringOf>) {
+    const sealer = new ChunkSealer(ring.current);
+    const parts: Buffer[] = [];
+    const plain = createHash('sha256');
+    for await (const piece of pieces(total, Buffer.from('x'))) {
+      plain.update(piece);
+      parts.push(...sealer.write(piece));
+    }
+    parts.push(...sealer.finish());
+    return { sealed: Buffer.concat(parts), sealer, plain: plain.digest('hex') };
+  }
+
+  it('seals and opens 24 MB holding no more than a couple of chunks', async () => {
+    const ring = ringOf(randomBytes(32));
+    const total = 24 * 1024 * 1024;
+    const { sealed, sealer, plain } = await sealAll(total, ring);
+    // Several times the chunk buffer, held at once never more than a chunk and a piece.
+    expect(total).toBeGreaterThan(CHUNK_SIZE * 100);
+    expect(sealer.peakPending).toBeLessThanOrEqual(CHUNK_SIZE + PIECE);
+    const stats = { peakBuffered: 0 };
+    const out = createHash('sha256');
+    let opened = 0;
+    for await (const chunk of openStream(slices(sealed), ring, stats)) {
+      out.update(chunk);
+      opened += chunk.length;
+    }
+    expect(opened).toBe(total);
+    expect(out.digest('hex')).toBe(plain);
+    expect(stats.peakBuffered).toBeLessThanOrEqual(2 * CHUNK_SIZE + 64);
+  });
+
+  it('a stream that is cut, extended, altered or missing its last chunk ends in failure', async () => {
+    const ring = ringOf(randomBytes(32));
+    const { sealed } = await sealAll(CHUNK_SIZE * 3 + 7, ring);
+    const drain = async (source: AsyncIterable<Buffer>, keyring = ring) => {
+      for await (const chunk of openStream(source, keyring)) void chunk;
+    };
+    await expect(drain(slices(sealed.subarray(0, sealed.length - 10)))).rejects.toThrow(
+      /cut short/,
+    );
+    // Without its last record (the one marked final): the stream ends early.
+    const lastLength = 5 + 7 + 16;
+    await expect(drain(slices(sealed.subarray(0, sealed.length - lastLength)))).rejects.toThrow(
+      /cut short/,
+    );
+    await expect(drain(slices(Buffer.concat([sealed, Buffer.from('x')])))).rejects.toThrow(
+      /extra bytes/,
+    );
+    const flipped = Buffer.from(sealed);
+    flipped[flipped.length - 40] = (flipped[flipped.length - 40] ?? 0) ^ 1;
+    await expect(drain(slices(flipped))).rejects.toThrow(/key does not fit/);
+    await expect(drain(slices(sealed), ringOf(randomBytes(32)))).rejects.toThrow(
+      /key does not fit/,
+    );
+  });
+
+  it('a tool fed from a stream that fails is killed and the call fails, never a good result', async () => {
+    async function* failing(): AsyncGenerator<Buffer> {
+      yield Buffer.from('some bytes');
+      throw new Error('the stream was cut');
+    }
+    await expect(
+      runTool(process.execPath, ['-e', 'process.stdin.resume()'], {}, { stdinStream: failing() }),
+    ).rejects.toThrow(/the stream was cut/);
+    async function* fine(): AsyncGenerator<Buffer> {
+      yield Buffer.from('all of it');
+    }
+    const ok = await runTool(
+      process.execPath,
+      ['-e', 'process.stdin.resume()'],
+      {},
+      { stdinStream: fine() },
+    );
+    expect(ok.code).toBe(0);
+  });
+
+  it('a tool that writes a lot is read with back-pressure, one piece at a time', async () => {
+    let running = 0;
+    let most = 0;
+    let bytes = 0;
+    const result = await runTool(
+      process.execPath,
+      ['-e', 'const b=Buffer.alloc(65536,1);for(let i=0;i<200;i++)process.stdout.write(b)'],
+      {},
+      {
+        onStdout: async (chunk) => {
+          running += 1;
+          most = Math.max(most, running);
+          bytes += chunk.length;
+          await new Promise((r) => setTimeout(r, 1));
+          running -= 1;
+        },
+      },
+    );
+    expect(result.code).toBe(0);
+    expect(bytes).toBe(200 * 65536);
+    expect(most).toBe(1);
   });
 });
 

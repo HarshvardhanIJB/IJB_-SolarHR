@@ -2,7 +2,7 @@ import type { PgBoss } from 'pg-boss';
 import { eq } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
 import { findOrgIdBySlug, getEnv, getFieldCipher } from '@solarhr/core';
-import { getObjectStore } from '@solarhr/core/storage';
+import { getStreamingObjectStore } from '@solarhr/core/storage';
 import {
   BACKUP_TICK_QUEUE,
   backupConfigFrom,
@@ -42,7 +42,7 @@ async function contextFor(db: Database, now: () => Date): Promise<BackupContext 
     timezone: org?.timezone ?? 'Asia/Kolkata',
     databaseUrl: env.DATABASE_URL,
     now,
-    primary: getObjectStore(),
+    primary: getStreamingObjectStore(),
     second: secondStoreFrom(config),
     keys: keyFrom(config),
     tools: toolsFrom(config),

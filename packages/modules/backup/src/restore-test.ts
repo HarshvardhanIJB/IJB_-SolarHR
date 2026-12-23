@@ -2,13 +2,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, sql } from '@solarhr/db/orm';
 import { backupRuns, createDb } from '@solarhr/db';
 import { systemActor, withScope, writeAudit, type FieldCipher } from '@solarhr/core';
-import type { ObjectStore } from '@solarhr/core/storage';
+import type { StreamingObjectStore } from '@solarhr/core/storage';
 import type { BackupContext } from './context';
 import { BackupError } from './errors';
 import { assertDroppable, databaseNameOf, newScratchName, withDatabaseName } from './guard';
 import { manifestSchema, type BackupManifest, type RestoreCheck } from './manifest';
 import { assertToolsFit, pgEnvFor, runTool, scrubToolText } from './pg-tools';
-import { keyFingerprint, openBackupChunks, sha256 } from './seal';
+import { createHash } from 'node:crypto';
+import { keyFingerprint, openStream } from './seal';
 import { connectionOf } from './dump';
 
 export interface RestoreOutcome {
@@ -28,7 +29,23 @@ export interface RestoreTestContext extends BackupContext {
 
 const ENCRYPTED_CANARY = { table: 'person_identifiers', purpose: 'person_identifiers.value' };
 
-async function readFrom(stores: (ObjectStore | null)[], key: string): Promise<Buffer | null> {
+/** The object as a stream from the first bucket that has it (the site bucket, then the second one). */
+async function streamFrom(
+  stores: (StreamingObjectStore | null)[],
+  key: string,
+): Promise<AsyncIterable<Buffer> | null> {
+  for (const store of stores) {
+    if (!store) continue;
+    const found = await store.getStream(key);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function readFrom(
+  stores: (StreamingObjectStore | null)[],
+  key: string,
+): Promise<Buffer | null> {
   for (const store of stores) {
     if (!store) continue;
     const bytes = await store.get(key);
@@ -260,11 +277,15 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
       throw new BackupError('unreadable', 'The backup’s manifest cannot be read.');
     }
     const manifest = ctx.manifestOverride ? ctx.manifestOverride(parsed.data) : parsed.data;
-    const sealed = await readFrom(stores, latest.objectKey);
-    if (!sealed) {
+    // First pass over the file: its checksum, a piece at a time. A damaged file is named as damaged here,
+    // before anything is restored.
+    const first = await streamFrom(stores, latest.objectKey);
+    if (!first) {
       throw new BackupError('dump_missing', 'The backup file is not in the bucket any more.');
     }
-    if (sha256(sealed) !== manifest.dump.checksum) {
+    const hash = createHash('sha256');
+    for await (const piece of first) hash.update(piece);
+    if (hash.digest('hex') !== manifest.dump.checksum) {
       throw new BackupError(
         'checksum_mismatch',
         'The backup file is damaged: its checksum does not match the manifest.',
@@ -284,14 +305,20 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
         `This backup was sealed with a different key (fingerprint ${manifest.keyFingerprint}); the key "${manifest.keyId}" on this site is ${ours}.`,
       );
     }
-    // Opened in memory and fed to pg_restore on its standard input: the plain dump is never written to disk.
-    const plain = openBackupChunks(sealed, ctx.keys);
 
     const serverNum = Number(
       (await ctx.db.execute(sql`show server_version_num`)).rows[0]?.['server_version_num'],
     );
     await assertToolsFit(ctx.tools, Math.floor(serverNum / 10000));
 
+    // Second pass: the object is opened a chunk at a time and fed to pg_restore on its standard input.
+    // The plain dump is never written to disk and never held whole; a stream that is cut, extended or
+    // altered throws before its last chunk's final flag, kills pg_restore and fails the test.
+    const second = await streamFrom(stores, latest.objectKey);
+    if (!second) {
+      throw new BackupError('dump_missing', 'The backup file is not in the bucket any more.');
+    }
+    const plain = openStream(second, ctx.keys);
     const scratchName = await createScratch(ctx, created);
     const scratchUrl = withDatabaseName(ctx.databaseUrl, scratchName);
     // The live database is never the target: the name is checked once more before the tool runs.
@@ -302,7 +329,7 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
       ctx.tools.restore,
       ['--no-owner', '--exit-on-error', '--dbname', scratchName],
       pgEnvFor(scratchUrl),
-      { stdin: plain },
+      { stdinStream: plain },
     );
     if (result.code !== 0) {
       throw new BackupError(

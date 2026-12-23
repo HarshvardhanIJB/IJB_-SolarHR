@@ -1,16 +1,39 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, isNull, desc } from '@solarhr/db/orm';
 import { backupRuns } from '@solarhr/db';
 import { businessDate, systemActor, withScope, writeAudit } from '@solarhr/core';
-import { BACKUP_PREFIX } from './constants';
+import type { ObjectUpload, StreamingObjectStore } from '@solarhr/core/storage';
+import { BACKUP_PREFIX, UPLOAD_PART_BYTES } from './constants';
 import type { BackupContext } from './context';
 import { takeDump } from './dump';
 import { BackupError } from './errors';
 import { sweepDocumentObjects } from './documents';
 import type { BackupManifest } from './manifest';
 import { selectKeep } from './retention';
-import { keyFingerprint, sha256 } from './seal';
+import { keyFingerprint } from './seal';
 import { readRetention } from './settings';
+
+/** Copies one object between buckets a piece at a time (a part of memory, not the object). */
+async function copyStreaming(
+  from: StreamingObjectStore,
+  to: StreamingObjectStore,
+  key: string,
+): Promise<void> {
+  const source = await from.getStream(key);
+  if (!source) throw new BackupError('dump_missing', 'The backup file is not in the bucket.');
+  const upload = await to.startUpload(
+    key,
+    { contentType: 'application/octet-stream' },
+    UPLOAD_PART_BYTES,
+  );
+  try {
+    for await (const piece of source) await upload.write(piece);
+    await upload.complete();
+  } catch (error) {
+    await upload.abort();
+    throw error;
+  }
+}
 
 const stamp = (at: Date) =>
   at
@@ -47,12 +70,37 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
   );
   try {
     const sweep = await sweepDocumentObjects(ctx, runId);
-    const dump = await takeDump(ctx.db, ctx.databaseUrl, ctx.tools, ctx.keys.current);
-    const sealed = dump.sealed;
-    const checksum = sha256(sealed);
     const folder = `${BACKUP_PREFIX}${stamp(startedAt)}-${runId.slice(0, 8)}/`;
     const objectKey = `${folder}dump.shrbak`;
     const manifestKey = `${folder}manifest.json`;
+    // pg_dump → sealer → multipart upload, a piece at a time: memory holds about one part, never the dump.
+    // Nothing is visible under the key until the upload completes; a failure aborts it and leaves nothing.
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    let upload: ObjectUpload;
+    try {
+      upload = await ctx.primary.startUpload(
+        objectKey,
+        { contentType: 'application/octet-stream' },
+        UPLOAD_PART_BYTES,
+      );
+    } catch {
+      throw new BackupError('storage_failed', 'The backup could not be written to the bucket.');
+    }
+    let dump;
+    try {
+      dump = await takeDump(ctx.db, ctx.databaseUrl, ctx.tools, ctx.keys.current, async (chunk) => {
+        hash.update(chunk);
+        sizeBytes += chunk.length;
+        await upload.write(chunk);
+      });
+      await upload.complete();
+    } catch (error) {
+      await upload.abort();
+      if (error instanceof BackupError) throw error;
+      throw new BackupError('storage_failed', 'The backup could not be written to the bucket.');
+    }
+    const checksum = hash.digest('hex');
     const manifest: BackupManifest = {
       format: 1,
       runId,
@@ -61,7 +109,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
       migrationLevel: dump.migrationLevel,
       tables: dump.tables,
       audit: dump.audit,
-      dump: { objectKey, sizeBytes: sealed.length, checksum, plainBytes: dump.plainBytes },
+      dump: { objectKey, sizeBytes, checksum, plainBytes: dump.plainBytes },
       keyId: ctx.keys.current.id,
       keyFingerprint: keyFingerprint(ctx.keys.current.key),
       documents: {
@@ -73,16 +121,16 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2), 'utf8');
     try {
-      await ctx.primary.put(objectKey, sealed, { contentType: 'application/octet-stream' });
       await ctx.primary.put(manifestKey, manifestBytes, { contentType: 'application/json' });
     } catch {
+      await ctx.primary.delete(objectKey).catch(() => undefined);
       throw new BackupError('storage_failed', 'The backup could not be written to the bucket.');
     }
     let secondCopy = false;
     let warning: string | null = null;
     if (ctx.second) {
       try {
-        await ctx.second.put(objectKey, sealed, { contentType: 'application/octet-stream' });
+        await copyStreaming(ctx.primary, ctx.second, objectKey);
         await ctx.second.put(manifestKey, manifestBytes, { contentType: 'application/json' });
         secondCopy = true;
       } catch {
@@ -97,7 +145,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
           finishedAt: ctx.now(),
           objectKey,
           manifestKey,
-          sizeBytes: sealed.length,
+          sizeBytes,
           checksum,
           keyFingerprint: manifest.keyFingerprint,
           migrationLevel: manifest.migrationLevel.count,
@@ -111,7 +159,7 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
         entityType: 'backup.run',
         entityId: runId,
         after: {
-          sizeBytes: sealed.length,
+          sizeBytes,
           secondCopy,
           migrationLevel: manifest.migrationLevel.count,
         },

@@ -1,14 +1,16 @@
 import type { Database } from '@solarhr/db';
-import { MAX_DUMP_BYTES } from './constants';
 import { BackupError } from './errors';
 import { assertToolsFit, pgEnvFor, runTool, scrubToolText, type PgTools } from './pg-tools';
 import type { BackupManifest } from './manifest';
 import { ChunkSealer, type BackupKey } from './seal';
 
+/** Takes the sealed dump a piece at a time (the upload); one call at a time, and pg_dump waits for each. */
+export type DumpSink = (chunk: Buffer) => Promise<void>;
+
 export interface DumpResult {
-  /** The sealed dump. The plain dump never touches a disk: it goes from pg_dump through the sealer into memory. */
-  sealed: Buffer;
   plainBytes: number;
+  /** The most plain bytes the sealer held at once. */
+  peakSealerBytes: number;
   serverMajor: number;
   migrationLevel: BackupManifest['migrationLevel'];
   tables: BackupManifest['tables'];
@@ -36,13 +38,15 @@ export function dumpArgs(snapshot: string): string[] {
  * One consistent picture of the database: a read-only repeatable-read transaction exports a
  * snapshot, the row counts are taken in it, and pg_dump reads that same snapshot, so the manifest's
  * counts are exactly what the dump holds, even while the site is in use. pg_dump writes to its
- * standard output, which is sealed chunk by chunk as it arrives: no plain dump is ever written to disk.
+ * standard output, which is sealed chunk by chunk as it arrives and handed to `sink` (the upload) with
+ * back-pressure: no plain dump is ever written to disk, and no more than a chunk or two is in memory.
  */
 export async function takeDump(
   db: Database,
   databaseUrl: string,
   tools: PgTools,
   key: BackupKey,
+  sink: DumpSink,
 ): Promise<DumpResult> {
   const client = await connectionOf(db);
   try {
@@ -81,33 +85,19 @@ export async function takeDump(
     ).rows[0];
 
     const sealer = new ChunkSealer(key);
-    const parts: Buffer[] = [];
-    let size = 0;
-    let tooLarge = false;
-    const keep = (chunks: Buffer[]) => {
-      for (const chunk of chunks) {
-        parts.push(chunk);
-        size += chunk.length;
-      }
-      tooLarge ||= size > MAX_DUMP_BYTES;
-    };
     const result = await runTool(tools.dump, dumpArgs(snapshot), pgEnvFor(databaseUrl), {
-      onStdout: (chunk) => keep(sealer.write(chunk)),
+      onStdout: async (chunk) => {
+        for (const sealed of sealer.write(chunk)) await sink(sealed);
+      },
     });
     if (result.code !== 0) {
       throw new BackupError('dump_failed', `pg_dump failed: ${scrubToolText(result.stderr)}`);
     }
-    keep(sealer.finish());
+    for (const sealed of sealer.finish()) await sink(sealed);
     await client.query('COMMIT');
-    if (tooLarge) {
-      throw new BackupError(
-        'too_large',
-        `The dump is ${Math.round(size / 1048576)} MB, more than the ${MAX_DUMP_BYTES / 1048576} MB this worker holds in memory. Streaming upload is needed.`,
-      );
-    }
     return {
-      sealed: Buffer.concat(parts),
       plainBytes: sealer.plainBytes,
+      peakSealerBytes: sealer.peakPending,
       serverMajor,
       migrationLevel: {
         count: Number(migrations?.['n']),

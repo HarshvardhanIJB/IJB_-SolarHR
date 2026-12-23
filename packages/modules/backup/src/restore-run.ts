@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import pg from 'pg';
 import { locateTools, pgEnvFor, runTool, scrubToolText } from './pg-tools';
-import { openBackupChunks, parseBackupKeyring } from './seal';
+import { openStream, parseBackupKeyring } from './seal';
 
 /*
  * The day the site itself is gone: decrypts a downloaded `dump.shrbak` with the backup key and restores
@@ -21,10 +21,8 @@ if (!input || !target || !/^postgres(ql)?:\/\//.test(target)) {
   process.exit(2);
 }
 try {
-  const chunks = openBackupChunks(
-    readFileSync(input),
-    parseBackupKeyring(process.env['BACKUP_ENCRYPTION_KEY']),
-  );
+  // Read, opened and fed to pg_restore a chunk at a time: the plain dump is never written to disk or held whole.
+  const keyring = parseBackupKeyring(process.env['BACKUP_ENCRYPTION_KEY']);
   const client = new pg.Client({ connectionString: target });
   await client.connect();
   try {
@@ -43,7 +41,7 @@ try {
     tools.restore,
     ['--no-owner', '--exit-on-error', '--dbname', new URL(target).pathname.replace(/^\//, '')],
     pgEnvFor(target),
-    { stdin: chunks },
+    { stdinStream: openStream(createReadStream(input) as AsyncIterable<Buffer>, keyring) },
   );
   if (result.code !== 0) {
     console.error(`pg_restore failed: ${scrubToolText(result.stderr)}`);

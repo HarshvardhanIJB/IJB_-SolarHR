@@ -1,6 +1,6 @@
 import { getEnv, type Env } from '@solarhr/core';
 import { createS3ObjectStore } from '@solarhr/core/storage';
-import type { ObjectStore } from '@solarhr/core/storage';
+import type { StreamingObjectStore } from '@solarhr/core/storage';
 import type { Database } from '@solarhr/db';
 import { parseBackupKeyring, type BackupKeyring } from './seal';
 import { locateTools, type PgTools } from './pg-tools';
@@ -79,13 +79,13 @@ export interface BackupContext {
   timezone: string;
   databaseUrl: string;
   now: () => Date;
-  primary: ObjectStore;
-  second: ObjectStore | null;
+  primary: StreamingObjectStore;
+  second: StreamingObjectStore | null;
   keys: BackupKeyring;
   tools: PgTools;
 }
 
-export function secondStoreFrom(config: BackupConfig): ObjectStore | null {
+export function secondStoreFrom(config: BackupConfig): StreamingObjectStore | null {
   if (!config.second) return null;
   return createS3ObjectStore({ ...config.second });
 }
