@@ -398,6 +398,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
+  {
+    id: 'go-live',
+    group: 'settings',
+    href: '/staff/settings/go-live',
+    anyOf: ['go_live.checklist.read'],
+  },
+  {
+    id: 'backup',
+    group: 'settings',
+    href: '/staff/settings/backup',
+    anyOf: ['backup.status.read'],
+  },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
 ];
 

@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, sql } from '@solarhr/db/orm';
-import { migrationBatches, orgImportBatches, orgs, users } from '@solarhr/db';
+import { goLiveBatches, importRuns, orgImportBatches, orgs, users } from '@solarhr/db';
 import { businessDate, getFieldCipher, grantsFor, type ScopedSession } from '@solarhr/core';
-import { PAY_TOTAL_PURPOSE, STEPS, type StepKey, type StepState } from './constants';
-import { migrationPermissions as p, requireOrgWide } from './permissions';
+import { PAY_TOTAL_PURPOSE, STEPS, type StepKey, type StepMode, type StepState } from './constants';
+import { goLivePermissions as p, requireOrgWide } from './permissions';
 import { STATE_RANK } from './pure';
 
 /*
@@ -11,9 +11,17 @@ import { STATE_RANK } from './pure';
  * pay permission organisation-wide.
  */
 
+export interface Missing {
+  /** What is missing, as a message key under `goLive.missing.*`. */
+  key: 'seats' | 'leaveTypes' | 'structures' | 'payGroups';
+  /** The screen that creates it. */
+  href: string;
+}
+
 export interface StepStatus {
   key: StepKey;
-  specKey: string;
+  specKey: string | null;
+  mode: StepMode;
   state: StepState;
   batchId: string | null;
   /** The approval of the batch, while it waits for a second person. */
@@ -24,8 +32,12 @@ export interface StepStatus {
   at: string | null;
   rowCount: number;
   outsideBand: number;
-  /** True when every step before this one is committed. */
+  /** The page of an existing import that does this step (kit and organisation steps). */
+  href: string | null;
+  /** True when every step before this one that can be done is committed. */
   ready: boolean;
+  /** What this step needs that does not exist yet, with the screen that makes it. Empty when nothing is missing. */
+  missing: Missing[];
 }
 
 async function nameMap(s: ScopedSession, ids: (string | null)[]): Promise<Map<string, string>> {
@@ -38,21 +50,80 @@ async function nameMap(s: ScopedSession, ids: (string | null)[]): Promise<Map<st
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+async function countOf(s: ScopedSession, text: ReturnType<typeof sql>): Promise<number> {
+  return Number((await s.tx.execute<{ n: number }>(text)).rows[0]?.n ?? 0);
+}
+
+/** What each step needs before it can be done: seats for people, leave types for balances, structures and pay groups for pay. */
+async function missingFor(s: ScopedSession, step: StepKey): Promise<Missing[]> {
+  const org = s.actor.orgId;
+  const out: Missing[] = [];
+  if (step === 'people' || step === 'identifiers') {
+    if (
+      (await countOf(
+        s,
+        sql`select count(*)::int as n from positions where org_id = ${org}::uuid`,
+      )) === 0
+    )
+      out.push({ key: 'seats', href: '/staff/organisation/import' });
+  }
+  if (step === 'leave') {
+    if (
+      (await countOf(
+        s,
+        sql`select count(*)::int as n from leave_types where org_id = ${org}::uuid and active`,
+      )) === 0
+    )
+      out.push({ key: 'leaveTypes', href: '/staff/leave/types' });
+  }
+  if (step === 'pay') {
+    if (
+      (await countOf(
+        s,
+        sql`select count(*)::int as n from salary_structure_versions where org_id = ${org}::uuid and status = 'active'`,
+      )) === 0
+    )
+      out.push({ key: 'structures', href: '/staff/compensation/structures' });
+    if (
+      (await countOf(
+        s,
+        sql`select count(*)::int as n from payroll_pay_groups where org_id = ${org}::uuid`,
+      )) === 0
+    )
+      out.push({ key: 'payGroups', href: '/staff/payroll/groups' });
+  }
+  return out;
+}
+
 export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepStatus>> {
   const orgId = s.actor.orgId;
   const batches = await s.tx
     .select()
-    .from(migrationBatches)
-    .where(eq(migrationBatches.orgId, orgId))
-    .orderBy(desc(migrationBatches.createdAt));
+    .from(goLiveBatches)
+    .where(eq(goLiveBatches.orgId, orgId))
+    .orderBy(desc(goLiveBatches.createdAt));
   const [orgBatch] = await s.tx
     .select()
     .from(orgImportBatches)
     .where(and(eq(orgImportBatches.orgId, orgId), eq(orgImportBatches.specKey, 'org.hierarchy')))
     .orderBy(desc(orgImportBatches.createdAt))
     .limit(1);
+  const runs = await s.tx
+    .select()
+    .from(importRuns)
+    .where(
+      and(
+        eq(importRuns.orgId, orgId),
+        inArray(
+          importRuns.specKey,
+          STEPS.filter((x) => x.mode === 'kit').map((x) => x.specKey!),
+        ),
+      ),
+    )
+    .orderBy(desc(importRuns.committedAt));
   const names = await nameMap(s, [
     ...batches.flatMap((b) => [b.createdBy, b.approvedBy]),
+    ...runs.map((r) => r.committedBy),
     orgBatch?.createdBy ?? null,
   ]);
   const out = new Map<StepKey, StepStatus>();
@@ -61,7 +132,8 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
     let status: StepStatus = {
       key: step.key,
       specKey: step.specKey,
-      state: 'not_started',
+      mode: step.mode,
+      state: step.mode === 'later' ? 'not_available' : 'not_started',
       batchId: null,
       approvalRequestId: null,
       fileName: null,
@@ -70,9 +142,11 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       at: null,
       rowCount: 0,
       outsideBand: 0,
+      href: step.href,
       ready: previousDone,
+      missing: step.mode === 'later' ? [] : await missingFor(s, step.key),
     };
-    if (step.key === 'organisation') {
+    if (step.mode === 'org') {
       if (orgBatch) {
         const state: StepState =
           orgBatch.status === 'committed'
@@ -91,7 +165,19 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
           at: (orgBatch.committedAt ?? orgBatch.createdAt).toISOString(),
         };
       }
-    } else {
+    } else if (step.mode === 'kit') {
+      const run = runs.find((r) => r.specKey === step.specKey);
+      if (run) {
+        status = {
+          ...status,
+          state: 'committed',
+          fileName: run.fileName,
+          uploadedBy: run.committedBy ? (names.get(run.committedBy) ?? null) : null,
+          at: run.committedAt.toISOString(),
+          rowCount: run.rowCount,
+        };
+      }
+    } else if (step.mode === 'staged') {
       const mine = batches.filter((b) => b.step === step.key && b.status !== 'rejected');
       let best: (typeof mine)[number] | undefined;
       for (const b of mine) {
@@ -115,13 +201,13 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       }
     }
     out.set(step.key, status);
-    previousDone = previousDone && status.state === 'committed';
+    if (step.mode !== 'later') previousDone = previousDone && status.state === 'committed';
   }
   return out;
 }
 
 export async function checklist(s: ScopedSession): Promise<StepStatus[]> {
-  requireOrgWide(s, p['migration.checklist.read']);
+  requireOrgWide(s, p['go_live.checklist.read']);
   return [...(await stepStates(s)).values()];
 }
 
@@ -148,7 +234,7 @@ export interface Reconciliation {
 const PAY_PURPOSE = 'pay_assignments.annual_pay';
 
 export async function reconciliation(s: ScopedSession): Promise<Reconciliation> {
-  requireOrgWide(s, p['migration.checklist.read']);
+  requireOrgWide(s, p['go_live.checklist.read']);
   const orgId = s.actor.orgId;
   const [org] = await s.tx.select({ tz: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const asOf = businessDate(org?.tz ?? 'Asia/Kolkata');
@@ -191,16 +277,16 @@ export async function reconciliation(s: ScopedSession): Promise<Reconciliation> 
      where l.org_id = ${orgId}::uuid and l.kind = 'opening'
      group by t.code order by t.code`);
   const [leaveBatch] = await s.tx
-    .select({ totals: migrationBatches.sourceTotals })
-    .from(migrationBatches)
+    .select({ totals: goLiveBatches.sourceTotals })
+    .from(goLiveBatches)
     .where(
       and(
-        eq(migrationBatches.orgId, orgId),
-        eq(migrationBatches.step, 'leave'),
-        eq(migrationBatches.status, 'committed'),
+        eq(goLiveBatches.orgId, orgId),
+        eq(goLiveBatches.step, 'leave'),
+        eq(goLiveBatches.status, 'committed'),
       ),
     )
-    .orderBy(desc(migrationBatches.committedAt))
+    .orderBy(desc(goLiveBatches.committedAt))
     .limit(1);
   const fileLeave = ((leaveBatch?.totals ?? {}) as { leaveMilliByType?: Record<string, number> })
     .leaveMilliByType;
@@ -219,16 +305,16 @@ export async function reconciliation(s: ScopedSession): Promise<Reconciliation> 
       total += BigInt(await cipher.decrypt(row.enc, { orgId, purpose: PAY_PURPOSE })) / 12n;
     }
     const [payBatch] = await s.tx
-      .select({ enc: migrationBatches.payTotalEnc })
-      .from(migrationBatches)
+      .select({ enc: goLiveBatches.payTotalEnc })
+      .from(goLiveBatches)
       .where(
         and(
-          eq(migrationBatches.orgId, orgId),
-          eq(migrationBatches.step, 'pay'),
-          eq(migrationBatches.status, 'committed'),
+          eq(goLiveBatches.orgId, orgId),
+          eq(goLiveBatches.step, 'pay'),
+          eq(goLiveBatches.status, 'committed'),
         ),
       )
-      .orderBy(desc(migrationBatches.committedAt))
+      .orderBy(desc(goLiveBatches.committedAt))
       .limit(1);
     const file = payBatch?.enc
       ? BigInt(await cipher.decrypt(payBatch.enc, { orgId, purpose: PAY_TOTAL_PURPOSE }))

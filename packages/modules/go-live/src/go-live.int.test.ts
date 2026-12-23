@@ -2,15 +2,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
-  importRuns,
   leaveLedgerEntries,
   leaveTypes,
-  migrationBatches,
+  goLiveBatches,
   payAssignments,
   people,
   users,
 } from '@solarhr/db';
 import { approveRequest, loadActor, withScope, type Actor } from '@solarhr/core';
+import { dryRunImport, getImportSpec, runImport } from '@solarhr/core/excel';
 import { REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
 import {
   createSeededTestDatabase,
@@ -27,13 +27,17 @@ import {
 } from '@solarhr/module-org';
 import {
   checklist,
+  decideException,
   discardBatch,
   getBatch,
   listBatches,
   reconciliation,
+  reviewRows,
   submitBatch,
+  sweepAbandonedBatches,
   uploadBatch,
 } from './index';
+import { seedGoLive } from './seed';
 import {
   buildInventedHierarchy,
   filledTemplate,
@@ -42,7 +46,8 @@ import {
   INVENTED_DEPARTMENTS,
   REVISION_DATE,
   START_DATE,
-  seedMigrationForTest,
+  OPENING_DATE,
+  seedGoLiveForTest,
 } from './testing';
 
 /*
@@ -78,8 +83,13 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     rows: Record<string, string | number>[],
     name = 'file.xlsx',
   ) => uploadBytes(key, specKey, await make(key, specKey, rows), name);
-  const send = async (batchId: string, accept = false) =>
-    as('hradmin', (s) => submitBatch(s, batchId, { acceptExceptions: accept }));
+  const send = async (batchId: string) => as('hradmin', (s) => submitBatch(s, batchId));
+  /** An existing Excel import page's own commit (the kit), as the checklist lists it. */
+  const kitImport = async (specKey: string, rows: Record<string, string | number>[]) => {
+    const hr = await t.actor('hradmin');
+    const bytes = await as('hradmin', (s) => filledTemplate(s, specKey, rows));
+    return runImport(db(), hr, getImportSpec(specKey), { fileName: `${specKey}.xlsx`, bytes });
+  };
   const approve = (requestId: string) => as('admin', (s) => approveRequest(s, requestId));
   const stateOf = async (key: string) => {
     const list = await as('hradmin', (s) => checklist(s));
@@ -88,7 +98,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
-    await seedMigrationForTest(t);
+    await seedGoLiveForTest(t);
     // The company's own pay is what the checklist brings in: none of the starter data's.
     await t.client.pool.query('delete from pay_assignments');
   }, 600_000);
@@ -110,15 +120,29 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       'identifiers',
       'leave',
       'pay',
+      'logins',
     ]);
-    expect(list.every((x) => x.state === 'not_started')).toBe(true);
-    expect(list.map((x) => x.ready)).toEqual([true, false, false, false, false]);
+    // Logins for imported people are not available yet; every other step starts from nothing.
+    expect(list.map((x) => x.state)).toEqual([
+      'not_started',
+      'not_started',
+      'not_started',
+      'not_started',
+      'not_started',
+      'not_available',
+    ]);
+    expect(list.map((x) => x.ready)).toEqual([true, false, false, false, false, false]);
     const early = await errorOf(
-      upload('hradmin', 'people.employees', [
-        { 'Work email': 'x@invented.example.test', Gender: 'undisclosed' },
+      upload('hradmin', 'leave.opening', [
+        {
+          'Work email': 'x@invented.example.test',
+          'Leave type code': 'EL',
+          'Balance as of': START_DATE,
+          Days: 1,
+        },
       ]),
     );
-    expect(early?.code).toBe('errors.migration.previousStep');
+    expect(early?.code).toBe('errors.goLive.previousStep');
   });
 
   it('1 organisation: the hierarchy import brings the seats and people in on a second approval', async () => {
@@ -156,90 +180,51 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(rows[0]!.n).toBe(40);
   }, 300_000);
 
-  it('2 people: a dry run with errors saves nothing; a clean file waits for a second person', async () => {
-    const bad = await upload('hradmin', 'people.employees', [
-      { 'Work email': 'nobody@invented.example.test', Gender: 'undisclosed' },
-    ]);
-    expect(bad.status).toBe('dry_run_errors');
-    expect(bad.errors[0]!.message).toMatch(/No person with this work email/);
-    expect(bad.annotated).not.toBeNull();
-    const [held] = await db()
-      .select()
-      .from(migrationBatches)
-      .where(eq(migrationBatches.id, bad.batchId));
-    expect(held!.payloadEnc).toBeNull();
+  it('2 people: the existing import page, listed as it is: a dry run with errors saves nothing, a clean file commits', async () => {
+    const hr = await t.actor('hradmin');
+    const badFile = await as('hradmin', (x) =>
+      filledTemplate(x, 'people.employees', [
+        { 'Work email': 'nobody@invented.example.test', Gender: 'undisclosed' },
+      ]),
+    );
+    const dry = await as('hradmin', (x) =>
+      dryRunImport(x, getImportSpec('people.employees'), { fileName: 'bad.xlsx', bytes: badFile }),
+    );
+    expect(dry.ok).toBe(false);
+    expect(dry.errors[0]!.message).toMatch(/No person with this work email/);
+    expect(dry.annotated).not.toBeNull();
+    expect((await stateOf('people')).state).toBe('not_started');
 
     const rows = filled.map((s, i) => ({
       'Work email': s.email!,
       'Date of birth': `19${70 + (i % 30)}-0${1 + (i % 9)}-1${i % 9}`,
       Gender: 'undisclosed',
     }));
-    const peopleFile = await make('hradmin', 'people.employees', rows);
-    const clean = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
-    expect(clean.status, JSON.stringify(clean.errors.slice(0, 3))).toBe('dry_run_clean');
-    expect(clean.rowCount).toBe(40);
-    // While it waits, the rows are sealed: no mailbox in the clear, and nothing has been written yet.
-    const [batch] = await db()
-      .select()
-      .from(migrationBatches)
-      .where(eq(migrationBatches.id, clean.batchId));
-    expect(batch!.payloadEnc).not.toBeNull();
-    expect(batch!.payloadEnc).not.toContain('invented.example.test');
-    expect(await stateOf('people')).toMatchObject({
-      state: 'dry_run_clean',
-      uploadedBy: expect.any(String),
-    });
-    // The same file again is the same batch.
-    const again = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
-    expect(again.alreadyUploaded).toBe(true);
-    expect(again.batchId).toBe(clean.batchId);
-    // Only the uploader sends it; an administrator who did not upload cannot.
-    expect(await errorOf(as('admin', (s) => submitBatch(s, clean.batchId)))).toBeDefined();
-    const { approvalRequestId } = await send(clean.batchId);
-    expect((await stateOf('people')).state).toBe('awaiting_approval');
-    // The uploader cannot approve their own file; nothing was written meanwhile.
-    expect(await errorOf(as('hradmin', (s) => approveRequest(s, approvalRequestId)))).toBeDefined();
-    expect((await stateOf('people')).state).toBe('awaiting_approval');
-    await approve(approvalRequestId);
+    const outcome = await kitImport('people.employees', rows);
+    expect(outcome.status).toBe('committed');
     const done = await stateOf('people');
-    expect(done.state).toBe('committed');
-    expect(done.approvedBy).toBeTruthy();
-    // Sealed rows are blanked once committed.
-    const [after] = await db()
-      .select()
-      .from(migrationBatches)
-      .where(eq(migrationBatches.id, clean.batchId));
-    expect(after!.payloadEnc).toBeNull();
-    expect(after!.payloadPurgedAt).not.toBeNull();
-    expect(
-      await db().select().from(importRuns).where(eq(importRuns.specKey, 'people.employees')),
-    ).toHaveLength(1);
-    // A rerun of the committed file changes nothing.
-    const rerun = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
-    expect(rerun.alreadyUploaded).toBe(true);
-    expect(
-      await db()
-        .select()
-        .from(migrationBatches)
-        .where(eq(migrationBatches.specKey, 'people.employees')),
-    ).toHaveLength(2);
+    expect(done).toMatchObject({
+      state: 'committed',
+      mode: 'kit',
+      href: '/staff/people/import/employees',
+    });
+    expect(done.uploadedBy).toBeTruthy();
+    void hr;
   }, 300_000);
 
-  it('3 identifiers: a PAN for every person, each value still waiting for its own approval', async () => {
+  it('3 identifiers: the existing import page, listed as it is; each value waits for its own approval', async () => {
     const rows = filled.map((s, i) => ({
       'Work email': s.email!,
       PAN: `ZZZP${String.fromCharCode(65 + (i % 26))}${String(2000 + i)}K`,
     }));
-    const batch = await upload('hradmin', 'people.statutory', rows, 'identifiers.xlsx');
-    expect(batch.status, JSON.stringify(batch.errors.slice(0, 3))).toBe('dry_run_clean');
-    const { approvalRequestId } = await send(batch.batchId);
-    await approve(approvalRequestId);
+    const outcome = await kitImport('people.statutory', rows);
+    expect(outcome.status, JSON.stringify(outcome)).toBe('committed');
     expect((await stateOf('identifiers')).state).toBe('committed');
-    // No PAN is in a log or audit entry.
+    // No PAN is in an audit entry of the checklist.
     const audits = await db()
       .select()
       .from(auditLog)
-      .where(eq(auditLog.entityType, 'migration.batch'));
+      .where(eq(auditLog.entityType, 'go_live.batch'));
     expect(
       JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     ).not.toMatch(/ZZZP[A-Z]\d{4}K/);
@@ -260,7 +245,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       codes.map((code, k) => ({
         'Work email': s.email!,
         'Leave type code': code,
-        'Balance as of': START_DATE,
+        'Balance as of': OPENING_DATE,
         Days: 5 + ((i + k) % 7) + (k === 1 ? 0.5 : 0),
       })),
     );
@@ -306,17 +291,40 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     const batch = await upload('hradmin', 'compensation.pay_history', rows, 'pay.xlsx');
     expect(batch.status, JSON.stringify(batch.errors.slice(0, 3))).toBe('dry_run_clean');
     expect(batch.warnings.some((w) => w.code === 'compensation.pay.outsideBand')).toBe(true);
-    // The exception must be accepted by the person who sends it.
-    expect((await errorOf(send(batch.batchId)))?.code).toBe(
-      'errors.migration.exceptionsNotAccepted',
-    );
-    const { approvalRequestId } = await send(batch.batchId, true);
+    // The uploader sends it; the pay outside its band is the approver's to decide, row by row.
+    const { approvalRequestId } = await send(batch.batchId);
     const view = await as('hradmin', (s) => getBatch(s, batch.batchId));
     expect(view).toMatchObject({
       status: 'awaiting_approval',
       exceptionCount: 1,
-      exceptionsAccepted: true,
+      exceptions: [{ row: expect.any(Number), accepted: false }],
     });
+    const outside = view.exceptions[0]!.row;
+    // The uploader cannot decide on it, and an approver who may not see pay can neither open the rows nor decide.
+    expect(
+      await errorOf(as('hradmin', (s) => decideException(s, batch.batchId, outside, true))),
+    ).toBeDefined();
+    const admin = await t.actor('admin');
+    const blind = {
+      ...admin,
+      grants: admin.grants.filter((g) => !g.permission.startsWith('compensation.')),
+    };
+    expect(await errorOf(asActor(blind, (s) => reviewRows(s, batch.batchId)))).toBeDefined();
+    expect(
+      await errorOf(asActor(blind, (s) => decideException(s, batch.batchId, outside, true))),
+    ).toBeDefined();
+    // With the exception still open, the approval is refused and the batch stays waiting.
+    expect((await errorOf(approve(approvalRequestId)))?.code).toBe('errors.goLive.exceptionsOpen');
+    expect((await stateOf('pay')).state).toBe('awaiting_approval');
+    // The approver opens the rows, sees who is paid what from when, accepts the one exception.
+    const review = await as('admin', (s) => reviewRows(s, batch.batchId));
+    expect(review).toHaveLength(rows.length);
+    expect(review.every((r) => r.person.length > 0)).toBe(true);
+    expect(review.filter((r) => r.outsideBand).map((r) => r.row)).toEqual([outside]);
+    await as('admin', (s) => decideException(s, batch.batchId, outside, true));
+    expect((await as('hradmin', (s) => getBatch(s, batch.batchId))).exceptions).toEqual([
+      { row: outside, accepted: true },
+    ]);
     await approve(approvalRequestId);
     expect((await stateOf('pay')).state).toBe('committed');
     const rowsIn = await db()
@@ -329,6 +337,75 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(rowsIn.every((r) => r.annualPayEnc.startsWith('v1.'))).toBe(true);
     expect(JSON.stringify(rowsIn)).not.toContain(String(BigInt(filled[0]!.annualRupees!) * 100n));
   }, 300_000);
+
+  it('blanks the sealed rows of a file that was never sent, after a set number of days, and keeps its totals', async () => {
+    await db()
+      .insert(leaveTypes)
+      .values({ orgId: t.orgId, code: 'XL', name: 'Extra leave', category: 'casual' })
+      .onConflictDoNothing();
+    const abandoned = await upload(
+      'hradmin',
+      'leave.opening',
+      [
+        {
+          'Work email': filled[0]!.email!,
+          'Leave type code': 'XL',
+          'Balance as of': OPENING_DATE,
+          Days: 3,
+        },
+      ],
+      'abandoned.xlsx',
+    );
+    expect(abandoned.status).toBe('dry_run_clean');
+    const rowOf = () =>
+      db()
+        .select()
+        .from(goLiveBatches)
+        .where(eq(goLiveBatches.id, abandoned.batchId))
+        .then((r) => r[0]!);
+    expect((await rowOf()).payloadEnc).not.toBeNull();
+    // Not yet old enough: nothing is swept.
+    expect(await sweepAbandonedBatches(db(), { now: new Date() })).toBe(0);
+    expect((await rowOf()).payloadEnc).not.toBeNull();
+    const swept = await sweepAbandonedBatches(db(), {
+      now: new Date(Date.now() + 20 * 86_400_000),
+    });
+    expect(swept).toBeGreaterThanOrEqual(1);
+    const after = await rowOf();
+    expect(after.payloadEnc).toBeNull();
+    expect(after.payloadPurgedAt).not.toBeNull();
+    expect(after.status).toBe('rejected');
+    expect(after.sourceTotals).toMatchObject({ rows: 1 });
+  }, 300_000);
+
+  it('says what a step still needs and the screen that makes it', async () => {
+    const bare = await createSeededTestDatabase();
+    try {
+      await seedGoLive(bare.client.db, bare.orgId);
+      const hr = await bare.actor('hradmin');
+      const list = await withScope(bare.client.db, hr, (s) => checklist(s));
+      const missing = (key: string) => list.find((x) => x.key === key)!.missing;
+      expect(missing('leave')).toEqual([{ key: 'leaveTypes', href: '/staff/leave/types' }]);
+      expect(missing('pay')).toEqual([
+        { key: 'structures', href: '/staff/compensation/structures' },
+        { key: 'payGroups', href: '/staff/payroll/groups' },
+      ]);
+      expect(missing('people')).toEqual([]);
+      // The step is shown but cannot take a file until it exists.
+      const err = await errorOf(
+        withScope(bare.client.db, hr, (s) =>
+          uploadBatch(s, {
+            specKey: 'leave.opening',
+            fileName: 'x.xlsx',
+            bytes: new Uint8Array(4),
+          }),
+        ),
+      );
+      expect(err).toBeDefined();
+    } finally {
+      await bare.drop();
+    }
+  }, 120_000);
 
   it('totals match the files: headcount by department, leave days by type, monthly gross', async () => {
     const r = await as('hradmin', (s) => reconciliation(s));
@@ -366,13 +443,13 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
 
   it('keeps the audit trail without a PAN or an amount, and shows who did each step', async () => {
     const batches = await as('hradmin', (s) => listBatches(s));
-    expect(batches.filter((b) => b.status === 'committed')).toHaveLength(4);
+    expect(batches.filter((b) => b.status === 'committed')).toHaveLength(2);
     expect(batches.every((b) => b.uploadedBy !== null)).toBe(true);
     const text = JSON.stringify(
       await db()
         .select()
         .from(auditLog)
-        .where(sql`action like 'migration.%' or action like 'compensation.pay.import'`),
+        .where(sql`action like 'go_live.%' or action like 'compensation.pay.import'`),
       (_key, value) => (typeof value === 'bigint' ? value.toString() : value),
     );
     expect(text).not.toMatch(/ZZZP[A-Z]\d{4}K/);
@@ -400,6 +477,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
           ),
         () => asActor(actor, (s) => submitBatch(s, id)),
         () => asActor(actor, (s) => discardBatch(s, id)),
+        () => asActor(actor, (s) => reviewRows(s, id)),
+        () => asActor(actor, (s) => decideException(s, id, 2, true)),
       ];
       for (const call of calls) expect(await errorOf(call())).toBeDefined();
     }

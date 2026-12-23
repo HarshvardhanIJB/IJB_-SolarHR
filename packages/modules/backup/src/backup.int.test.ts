@@ -16,6 +16,8 @@ import { runBackupWatch } from './watch';
 import { backupConfigFrom } from './context';
 import { seedBackup } from './seed';
 import { backupContextFor, pgToolsAvailable } from './testing';
+import { ringOf } from './seal';
+import { runBackupTick } from './tick';
 import { randomBytes } from 'node:crypto';
 
 /*
@@ -107,7 +109,11 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   it('fails the restore test with a wrong key, naming both fingerprints', async () => {
     const ctx = await backupContextFor(t, { now: tick });
     await runBackup(ctx);
-    const tested = await runRestoreTest({ ...ctx, key: randomBytes(32), cipher: getFieldCipher() });
+    const tested = await runRestoreTest({
+      ...ctx,
+      keys: ringOf(randomBytes(32)),
+      cipher: getFieldCipher(),
+    });
     expect(tested.status).toBe('failed');
     expect(tested.error).toMatch(/different key/);
   });
@@ -244,6 +250,55 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
       await fresh.drop();
     }
   });
+
+  it('catches up when the worker wakes, runs once a day at its time, and says overdue from stored times', async () => {
+    const fresh = await createSeededTestDatabase();
+    try {
+      let now = new Date('2032-05-10T10:00:00Z'); // 15:30 on the organisation's clock (India)
+      const ctx = await backupContextFor(fresh, { now: () => now });
+      const tick = () => runBackupTick({ ...ctx, cipher: getFieldCipher() });
+      // The first look: no backup yet, so a backup and then its restore test run at once.
+      const first = await tick();
+      expect(first.backup?.status, first.backup?.error ?? '').toBe('ok');
+      expect(first.restoreTest?.status).toBe('ok');
+      // Later the same day: nothing is due.
+      now = new Date('2032-05-10T16:00:00Z');
+      const second = await tick();
+      expect([second.backup, second.restoreTest]).toEqual([null, null]);
+      // The worker slept three days. When it wakes, one backup and one restore test run, not three.
+      now = new Date('2032-05-13T09:00:00Z');
+      const woke = await tick();
+      expect(woke.backup?.status).toBe('ok');
+      expect(woke.restoreTest?.status).toBe('ok');
+      const again = await tick();
+      expect([again.backup, again.restoreTest]).toEqual([null, null]);
+      // The next night: 01:30 India time is too early, 02:15 runs the backup, 03:15 the restore test.
+      now = new Date('2032-05-13T20:00:00Z');
+      expect((await tick()).backup).toBeNull();
+      now = new Date('2032-05-13T20:45:00Z');
+      const night = await tick();
+      expect(night.backup?.status).toBe('ok');
+      expect(night.restoreTest).toBeNull();
+      now = new Date('2032-05-13T21:45:00Z');
+      const later = await tick();
+      expect(later.backup).toBeNull();
+      expect(later.restoreTest?.status).toBe('ok');
+      // With no worker at all, the screen says overdue from the stored times.
+      const config = backupConfigFrom({
+        DEMO_MODE: false,
+        BACKUP_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+      } as never);
+      const admin = await fresh.actor('admin');
+      const status = await withScope(fresh.client.db, admin, (s) =>
+        backupStatus(s, config, new Date('2032-05-20T10:00:00Z')),
+      );
+      expect(status.stale).toBe(true);
+      expect(status.restoreOverdue).toBe(true);
+      expect(status.schedule).toEqual({ backupAt: '02:00', restoreTestAt: '03:00' });
+    } finally {
+      await fresh.drop();
+    }
+  }, 300_000);
 
   it('shows the status to an administrator and refuses an employee', async () => {
     const config = backupConfigFrom({

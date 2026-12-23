@@ -30,4 +30,5 @@ export const STATE_RANK = {
   dry_run_clean: 3,
   awaiting_approval: 4,
   committed: 5,
+  not_available: 0,
 } as const;

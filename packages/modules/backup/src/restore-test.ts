@@ -1,7 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { and, desc, eq, isNull, sql } from '@solarhr/db/orm';
 import { backupRuns, createDb } from '@solarhr/db';
 import { systemActor, withScope, writeAudit, type FieldCipher } from '@solarhr/core';
@@ -11,7 +8,7 @@ import { BackupError } from './errors';
 import { assertDroppable, databaseNameOf, newScratchName, withDatabaseName } from './guard';
 import { manifestSchema, type BackupManifest, type RestoreCheck } from './manifest';
 import { assertToolsFit, pgEnvFor, runTool, scrubToolText } from './pg-tools';
-import { keyFingerprint, openBackup, sha256 } from './seal';
+import { keyFingerprint, openBackupChunks, sha256 } from './seal';
 import { connectionOf } from './dump';
 
 export interface RestoreOutcome {
@@ -233,7 +230,6 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
   let checks: RestoreCheck[] = [];
   let testedRunId: string | null = null;
   let failure: string | null = null;
-  let folder: string | null = null;
   try {
     const [latest] = await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
       s.tx
@@ -274,23 +270,28 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
         'The backup file is damaged: its checksum does not match the manifest.',
       );
     }
-    const ours = keyFingerprint(ctx.key);
+    const known = ctx.keys.byId.get(manifest.keyId);
+    if (!known) {
+      throw new BackupError(
+        'wrong_key',
+        `This backup was sealed with key "${manifest.keyId}", which is not among the keys on this site.`,
+      );
+    }
+    const ours = keyFingerprint(known);
     if (ours !== manifest.keyFingerprint) {
       throw new BackupError(
         'wrong_key',
-        `This backup was sealed with a different key (fingerprint ${manifest.keyFingerprint}); the key on this site is ${ours}.`,
+        `This backup was sealed with a different key (fingerprint ${manifest.keyFingerprint}); the key "${manifest.keyId}" on this site is ${ours}.`,
       );
     }
-    const plain = openBackup(sealed, ctx.key);
+    // Opened in memory and fed to pg_restore on its standard input: the plain dump is never written to disk.
+    const plain = openBackupChunks(sealed, ctx.keys);
 
     const serverNum = Number(
       (await ctx.db.execute(sql`show server_version_num`)).rows[0]?.['server_version_num'],
     );
     await assertToolsFit(ctx.tools, Math.floor(serverNum / 10000));
 
-    folder = await mkdtemp(join(tmpdir(), 'solarhr-restore-'));
-    const file = join(folder, 'dump.custom');
-    await writeFile(file, plain, { mode: 0o600 });
     const scratchName = await createScratch(ctx, created);
     const scratchUrl = withDatabaseName(ctx.databaseUrl, scratchName);
     // The live database is never the target: the name is checked once more before the tool runs.
@@ -299,8 +300,9 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
     }
     const result = await runTool(
       ctx.tools.restore,
-      ['--no-owner', '--exit-on-error', '--dbname', scratchName, file],
+      ['--no-owner', '--exit-on-error', '--dbname', scratchName],
       pgEnvFor(scratchUrl),
+      { stdin: plain },
     );
     if (result.code !== 0) {
       throw new BackupError(
@@ -321,7 +323,6 @@ export async function runRestoreTest(ctx: RestoreTestContext): Promise<RestoreOu
     });
   } finally {
     for (const name of created) await dropScratch(ctx, name, created).catch(() => undefined);
-    if (folder) await rm(folder, { recursive: true, force: true });
   }
   const firstBad = checks.find((c) => c.status === 'failed');
   const status = firstBad ? 'failed' : 'ok';

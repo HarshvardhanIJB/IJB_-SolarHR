@@ -1,7 +1,7 @@
 import '../../../../scripts/assert-node.mjs';
 import { createDb } from '@solarhr/db';
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { seedMigration } from './seed';
+import { seedGoLive } from './seed';
 
 try {
   process.loadEnvFile('../../../.env');
@@ -18,7 +18,7 @@ if (env.NODE_ENV === 'production') {
 const client = createDb(env.DATABASE_URL, { max: 2 });
 try {
   const orgId = await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
-  const summary = await seedMigration(client.db, orgId);
+  const summary = await seedGoLive(client.db, orgId);
   console.info(`Migration: ${summary.permissions} role permissions added.`);
 } finally {
   await client.close();

@@ -23,7 +23,7 @@ import { interviews } from './interviews';
 import { leave } from './leave';
 import { backupRouter } from './backup';
 import { loansRouter } from './loans';
-import { migrationRouter } from './migration';
+import { goLiveRouter } from './migration';
 import { me } from './me';
 import { movementsRouter } from './movements';
 import { offboardingRouter } from './offboarding';
@@ -82,7 +82,7 @@ export const appRouter = router({
   travel,
   backup: backupRouter,
   loans: loansRouter,
-  migration: migrationRouter,
+  goLive: goLiveRouter,
   settlements,
   demo,
   home,

@@ -6,10 +6,15 @@ import { requireOrgWide } from './permissions';
 import { DEFAULT_RETENTION } from './constants';
 import type { RetentionPolicy } from './retention';
 
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+/** How many backups are kept, and when the nightly backup and its restore test are due (organisation time). */
 export const retentionInput = z.object({
   keepDaily: z.number().int().min(1).max(60),
   keepWeekly: z.number().int().min(0).max(52),
   keepMonthly: z.number().int().min(0).max(60),
+  backupAt: clockTime.default('02:00'),
+  restoreTestAt: clockTime.default('03:00'),
 });
 
 type Tx = Pick<ScopedSession, 'tx' | 'actor'>;
@@ -27,9 +32,11 @@ export async function readRetention(
         keepDaily: row.keepDaily,
         keepWeekly: row.keepWeekly,
         keepMonthly: row.keepMonthly,
+        backupAt: row.backupAt,
+        restoreTestAt: row.restoreTestAt,
         lastAlertKey: row.lastAlertKey,
       }
-    : { ...DEFAULT_RETENTION, lastAlertKey: null };
+    : { ...DEFAULT_RETENTION, backupAt: '02:00', restoreTestAt: '03:00', lastAlertKey: null };
 }
 
 /** Changes how many daily, weekly and monthly backups are kept. Audited; takes effect at the next prune. */
@@ -53,6 +60,8 @@ export async function saveRetention(s: ScopedSession, input: z.input<typeof rete
       keepDaily: before.keepDaily,
       keepWeekly: before.keepWeekly,
       keepMonthly: before.keepMonthly,
+      backupAt: before.backupAt,
+      restoreTestAt: before.restoreTestAt,
     },
     after: parsed.data,
   });

@@ -1,5 +1,5 @@
 {
-  "id": "1d864b50-4dff-40e6-8861-c3b609146526",
+  "id": "2051e107-6768-499b-8ac6-0fa2db7f298d",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -55936,6 +55936,20 @@
           "notNull": true,
           "default": 12
         },
+        "backup_at": {
+          "name": "backup_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'02:00'"
+        },
+        "restore_test_at": {
+          "name": "restore_test_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'03:00'"
+        },
         "last_alert_key": {
           "name": "last_alert_key",
           "type": "text",
@@ -56012,8 +56026,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.migration_batches": {
-      "name": "migration_batches",
+    "public.go_live_batches": {
+      "name": "go_live_batches",
       "schema": "",
       "columns": {
         "id": {
@@ -56097,15 +56111,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "exceptions_accepted_by": {
-          "name": "exceptions_accepted_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "exceptions_accepted_at": {
-          "name": "exceptions_accepted_at",
-          "type": "timestamp with time zone",
+        "exception_decisions": {
+          "name": "exception_decisions",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -56179,8 +56187,8 @@
         }
       },
       "indexes": {
-        "migration_batches_file_uq": {
-          "name": "migration_batches_file_uq",
+        "go_live_batches_file_uq": {
+          "name": "go_live_batches_file_uq",
           "columns": [
             {
               "expression": "org_id",
@@ -56202,13 +56210,13 @@
             }
           ],
           "isUnique": true,
-          "where": "\"migration_batches\".\"status\" in ('dry_run_clean', 'awaiting_approval', 'committed')",
+          "where": "\"go_live_batches\".\"status\" in ('dry_run_clean', 'awaiting_approval', 'committed')",
           "concurrently": false,
           "method": "btree",
           "with": {}
         },
-        "migration_batches_step_idx": {
-          "name": "migration_batches_step_idx",
+        "go_live_batches_step_idx": {
+          "name": "go_live_batches_step_idx",
           "columns": [
             {
               "expression": "org_id",
@@ -56236,9 +56244,9 @@
         }
       },
       "foreignKeys": {
-        "migration_batches_org_id_orgs_id_fk": {
-          "name": "migration_batches_org_id_orgs_id_fk",
-          "tableFrom": "migration_batches",
+        "go_live_batches_org_id_orgs_id_fk": {
+          "name": "go_live_batches_org_id_orgs_id_fk",
+          "tableFrom": "go_live_batches",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -56260,18 +56268,18 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"migration_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"migration_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"go_live_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"go_live_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "migration_batches_step_ck": {
-          "name": "migration_batches_step_ck",
-          "value": "\"migration_batches\".\"step\" in ('people', 'identifiers', 'leave', 'pay')"
+        "go_live_batches_step_ck": {
+          "name": "go_live_batches_step_ck",
+          "value": "\"go_live_batches\".\"step\" in ('leave', 'pay')"
         },
-        "migration_batches_status_ck": {
-          "name": "migration_batches_status_ck",
-          "value": "\"migration_batches\".\"status\" in ('dry_run_errors', 'dry_run_clean', 'awaiting_approval', 'committed', 'rejected')"
+        "go_live_batches_status_ck": {
+          "name": "go_live_batches_status_ck",
+          "value": "\"go_live_batches\".\"status\" in ('dry_run_errors', 'dry_run_clean', 'awaiting_approval', 'committed', 'rejected')"
         }
       },
       "isRLSEnabled": false

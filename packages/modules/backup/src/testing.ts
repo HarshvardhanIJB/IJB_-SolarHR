@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { ringOf } from './seal';
 import { getEnv } from '@solarhr/core';
 import { createMemoryObjectStore } from '@solarhr/core/storage';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
@@ -39,7 +40,7 @@ export async function backupContextFor(
     now: () => new Date(),
     primary: primaryStore,
     second: secondStore,
-    key: randomBytes(32),
+    keys: ringOf(randomBytes(32)),
     tools: locateTools(getEnv().PG_BIN_DIR),
     ...overrides,
     primaryStore,

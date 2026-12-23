@@ -101,6 +101,11 @@ function Content({ status }: { status: Status }) {
           {t('backup.staleText')}
         </Banner>
       )}
+      {status.restoreOverdue && !status.stale && (
+        <Banner tone="warning" title={t('test.overdueTitle')}>
+          {t('test.overdueText')}
+        </Banner>
+      )}
       {test?.status === 'failed' && (
         <Banner tone="negative" title={t('test.failedTitle')}>
           {test.error}
@@ -199,26 +204,42 @@ function Content({ status }: { status: Status }) {
           </Card>
         </Tile>
       </TileGrid>
-      <RetentionForm retention={status.retention} />
+      <RetentionForm retention={status.retention} schedule={status.schedule} />
     </div>
   );
 }
 
-function RetentionForm({ retention }: { retention: Status['retention'] }) {
+function RetentionForm({
+  retention,
+  schedule,
+}: {
+  retention: Status['retention'];
+  schedule: Status['schedule'];
+}) {
   const t = useTranslations('backup');
   const utils = trpc.useUtils();
   const [values, setValues] = useState({
     daily: String(retention.keepDaily),
     weekly: String(retention.keepWeekly),
     monthly: String(retention.keepMonthly),
+    backupAt: schedule.backupAt,
+    restoreTestAt: schedule.restoreTestAt,
   });
   useEffect(() => {
     setValues({
       daily: String(retention.keepDaily),
       weekly: String(retention.keepWeekly),
       monthly: String(retention.keepMonthly),
+      backupAt: schedule.backupAt,
+      restoreTestAt: schedule.restoreTestAt,
     });
-  }, [retention.keepDaily, retention.keepWeekly, retention.keepMonthly]);
+  }, [
+    retention.keepDaily,
+    retention.keepWeekly,
+    retention.keepMonthly,
+    schedule.backupAt,
+    schedule.restoreTestAt,
+  ]);
   const [error, setError] = useState<string | null>(null);
   const save = trpc.backup.saveRetention.useMutation({
     onSuccess: async () => {
@@ -245,7 +266,20 @@ function RetentionForm({ retention }: { retention: Status['retention'] }) {
             setError(t('retention.invalid'));
             return;
           }
-          save.mutate({ keepDaily, keepWeekly, keepMonthly });
+          if (
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.backupAt) ||
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(values.restoreTestAt)
+          ) {
+            setError(t('retention.invalidTime'));
+            return;
+          }
+          save.mutate({
+            keepDaily,
+            keepWeekly,
+            keepMonthly,
+            backupAt: values.backupAt,
+            restoreTestAt: values.restoreTestAt,
+          });
         }}
       >
         <div className="grid gap-4 sm:grid-cols-3">
@@ -268,6 +302,22 @@ function RetentionForm({ retention }: { retention: Status['retention'] }) {
               inputMode="numeric"
               value={values.monthly}
               onChange={(e) => setValues({ ...values, monthly: e.target.value })}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('retention.backupAt')} hint={t('retention.timeHint')}>
+            <Input
+              inputMode="numeric"
+              value={values.backupAt}
+              onChange={(e) => setValues({ ...values, backupAt: e.target.value })}
+            />
+          </Field>
+          <Field label={t('retention.restoreTestAt')}>
+            <Input
+              inputMode="numeric"
+              value={values.restoreTestAt}
+              onChange={(e) => setValues({ ...values, restoreTestAt: e.target.value })}
             />
           </Field>
         </div>

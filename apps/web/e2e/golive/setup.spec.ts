@@ -5,12 +5,7 @@ import { test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { ADMIN_STATE, HR_STATE, PEOPLE } from './env';
-import {
-  closeMigrationDb,
-  insertBackupHistory,
-  removeMigrationData,
-  restoreSeeds,
-} from './support';
+import { closeGoLiveDb, insertBackupHistory, removeGoLiveData, restoreSeeds } from './support';
 
 /**
  * Starts the migration browser tests from nothing of this group's: removes what an earlier run made,
@@ -25,7 +20,7 @@ const own = (baseURL: string) => {
 setup('remove earlier data, record a backup and sign in', async ({ browser, baseURL }) => {
   setup.setTimeout(300_000);
   mkdirSync(dirname(ADMIN_STATE), { recursive: true });
-  await removeMigrationData();
+  await removeGoLiveData();
   restoreSeeds();
   for (const [state, name, roles] of [
     [ADMIN_STATE, PEOPLE.admin, ['admin', 'employee']],
@@ -37,6 +32,6 @@ setup('remove earlier data, record a backup and sign in', async ({ browser, base
     await context.close();
   }
   await insertBackupHistory();
-  await closeMigrationDb();
+  await closeGoLiveDb();
   await closeOrgDb();
 });

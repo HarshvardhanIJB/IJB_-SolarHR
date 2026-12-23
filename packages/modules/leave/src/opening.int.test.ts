@@ -68,7 +68,7 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
 
   it('brings a balance in as an entry of its own kind, once, and a rerun changes nothing', async () => {
     const lakshmi = t.id('person:POS-0007');
-    const bytes = await file([row(await emailOf(lakshmi), 'EL', '2026-04-01', 12.5)]);
+    const bytes = await file([row(await emailOf(lakshmi), 'EL', '2026-03-31', 12.5)]);
     const dry = await h.as(hr, (s) =>
       dryRunImport(s, openingBalanceImportSpec, { fileName: 'opening.xlsx', bytes }),
     );
@@ -83,7 +83,7 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     expect(entries[0]).toMatchObject({
       milliDays: 12_500,
       sourceType: 'opening',
-      effectiveOn: '2026-04-01',
+      effectiveOn: '2026-03-31',
     });
     const again = await runImport(t.client.db, hr, openingBalanceImportSpec, {
       fileName: 'opening.xlsx',
@@ -95,7 +95,7 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
 
   it('refuses a second opening for the same person and type, even in another file', async () => {
     const lakshmi = t.id('person:POS-0007');
-    const bytes = await file([row(await emailOf(lakshmi), 'EL', '2026-04-01', 3)]);
+    const bytes = await file([row(await emailOf(lakshmi), 'EL', '2026-03-31', 3)]);
     const dry = await h.as(hr, (s) =>
       dryRunImport(s, openingBalanceImportSpec, { fileName: 'second.xlsx', bytes }),
     );
@@ -103,30 +103,45 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     expect(dry.errors.map((e) => e.message).join(' ')).toMatch(/already has an opening balance/);
   });
 
-  it('skips the accrual of periods before the opening date and keeps crediting after it', async () => {
+  it('starts accrual the day after the opening date, never backfills across it, and carries on across a year end', async () => {
     const lakshmi = t.id('person:POS-0007');
-    await h.as(hr, (s) =>
-      runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: ist('2026-11-06', '10:00') }),
-    );
     const el = await h.typeId('EL');
-    const accrued = (await ledger(lakshmi)).filter(
-      (e) => e.sourceType === 'accrual' && e.leaveTypeId === el,
+    // Accrual runs over a window that reaches back before the opening date, up to February of the next year.
+    await h.as(hr, (s) =>
+      runAccrual(s, { from: '2026-01-01', to: '2027-02-10' }, { now: ist('2027-02-10', '10:00') }),
     );
-    expect(accrued.length).toBeGreaterThan(0);
-    expect(accrued.every((e) => e.effectiveOn >= '2026-04-01')).toBe(true);
+    const credits = (await ledger(lakshmi)).filter(
+      (e) => e.leaveTypeId === el && e.sourceType === 'accrual',
+    );
+    expect(credits.length).toBeGreaterThan(0);
+    // Nothing on or before the opening date: the periods of January to March are inside the opening.
+    expect(credits.every((e) => e.effectiveOn > '2026-03-31')).toBe(true);
+    // The first credit is the period that starts the day after, and the year end does not stop it.
+    expect(credits.map((e) => e.effectiveOn).sort()[0]).toBe('2026-04-01');
+    expect(credits.some((e) => e.effectiveOn >= '2027-01-01')).toBe(true);
+    // The balance is the opening plus every credit since: nothing counted twice, nothing lost.
+    const sum = (await ledger(lakshmi))
+      .filter((e) => e.leaveTypeId === el)
+      .reduce((total, e) => total + e.milliDays, 0);
+    expect(sum).toBe(12_500 + credits.reduce((total, e) => total + e.milliDays, 0));
+    // Running it again adds nothing.
+    await h.as(hr, (s) =>
+      runAccrual(s, { from: '2026-01-01', to: '2027-02-10' }, { now: ist('2027-02-10', '10:00') }),
+    );
+    expect(
+      (await ledger(lakshmi)).filter((e) => e.sourceType === 'accrual' && e.leaveTypeId === el),
+    ).toHaveLength(credits.length);
   });
 
   it('refuses an opening where the ledger already holds entries on or after its date', async () => {
     const sameer = t.id('person:POS-0005');
     expect((await ledger(sameer)).some((e) => e.sourceType === 'accrual')).toBe(true);
-    const bytes = await file([row(await emailOf(sameer), 'EL', '2026-04-01', 5)]);
+    const bytes = await file([row(await emailOf(sameer), 'EL', '2026-03-31', 5)]);
     const dry = await h.as(hr, (s) =>
       dryRunImport(s, openingBalanceImportSpec, { fileName: 'late.xlsx', bytes }),
     );
     expect(dry.ok).toBe(false);
-    expect(dry.errors.map((e) => e.message).join(' ')).toMatch(
-      /entries (on or after|before) this date/,
-    );
+    expect(dry.errors.map((e) => e.message).join(' ')).toMatch(/entries (after|before) this date/);
     // And nothing was written.
     expect((await ledger(sameer)).filter((e) => e.kind === 'opening')).toHaveLength(0);
   });
@@ -136,9 +151,9 @@ describe.skipIf(!gate.available)('opening leave balances (database)', () => {
     const email = await emailOf(lakshmi);
     const bytes = await file([
       row(email, 'CL', '2031-01-01', 2),
-      row(email, 'SL', '2026-04-01', 0),
-      row('nobody@invented.example.test', 'SL', '2026-04-01', 2),
-      row(email, 'ZZ', '2026-04-01', 2),
+      row(email, 'SL', '2026-03-31', 0),
+      row('nobody@invented.example.test', 'SL', '2026-03-31', 2),
+      row(email, 'ZZ', '2026-03-31', 2),
     ]);
     const dry = await h.as(hr, (s) =>
       dryRunImport(s, openingBalanceImportSpec, { fileName: 'bad.xlsx', bytes }),

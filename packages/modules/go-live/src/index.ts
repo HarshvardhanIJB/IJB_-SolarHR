@@ -1,18 +1,22 @@
-import { registerMigrationModule } from './register';
+import { registerGoLiveModule } from './register';
 
 export * from './constants';
 export * from './permissions';
 export * from './pure';
 export {
+  decideException,
   discardBatch,
   getBatch,
   listBatches,
-  registerMigrationApproval,
+  registerGoLiveApproval,
+  reviewRows,
   sourceTotalsOf,
   stepOfSpec,
+  sweepAbandonedBatches,
   submitBatch,
   uploadBatch,
   type BatchView,
+  type ReviewRow,
   type UploadResult,
 } from './staging';
 export {
@@ -22,6 +26,6 @@ export {
   type Reconciliation,
   type StepStatus,
 } from './checklist';
-export { registerMigrationModule };
+export { registerGoLiveModule };
 
-registerMigrationModule();
+registerGoLiveModule();

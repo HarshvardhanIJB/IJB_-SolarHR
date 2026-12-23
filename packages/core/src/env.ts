@@ -69,12 +69,15 @@ export const envSchema = z.object({
   /** When set, the whole site asks for this password once, before any page or API route. */
   SITE_PASSWORD: z.string().min(8).optional(),
   /**
-   * Nightly backup (WP-64): the key that seals each dump before it leaves the worker (base64, 32 bytes).
-   * Kept outside the database on purpose. Without it a real site has no backup and says so.
+   * Nightly backup (WP-64): the key that seals each dump before it leaves the worker (base64, 32 bytes; `id:base64` entries
+   * separated by commas, the first seals and the others still open older backups). Kept outside the database on purpose. Without it a real site has no backup and says so.
    */
   BACKUP_ENCRYPTION_KEY: z
     .string()
-    .regex(/^[A-Za-z0-9+/]{43}=$/, 'base64 of 32 bytes')
+    .regex(
+      /^([A-Za-z0-9_-]{1,32}:)?[A-Za-z0-9+/]{43}=(,([A-Za-z0-9_-]{1,32}:)?[A-Za-z0-9+/]{43}=)*$/,
+      'keyId:base64 (32 bytes), or just base64; more keys separated by commas',
+    )
     .optional(),
   /** A second bucket for dumps and uploaded documents (all five BACKUP_S3_* values together, or none). */
   BACKUP_S3_ENDPOINT: z.url().optional(),

@@ -6,26 +6,76 @@ import { BackupError } from './errors';
 import { assertDroppable, databaseNameOf, newScratchName, withDatabaseName } from './guard';
 import { scrubToolText } from './pg-tools';
 import { selectKeep } from './retention';
-import { keyFingerprint, openBackup, parseBackupKey, sealBackup } from './seal';
+import {
+  CHUNK_SIZE,
+  ChunkSealer,
+  keyFingerprint,
+  keyIdOf,
+  openBackup,
+  openBackupChunks,
+  parseBackupKeyring,
+  ringOf,
+  sealBackup,
+} from './seal';
+import { backupIsDue, localClock, restoreTestIsDue, type TickFacts } from './schedule';
+import { dumpArgs } from './dump';
+import { pgEnvFor } from './pg-tools';
 
 const LIVE = 'postgres://solarhr:secret@db.internal:5432/solarhr';
 
 describe('sealing a backup', () => {
+  const ring = (key: Buffer, id = 'k1') => ringOf(key, id);
+
   it('opens with the same key and not with another', () => {
     const key = randomBytes(32);
-    const sealed = sealBackup(Buffer.from('PGDMP invented dump'), key);
+    const sealed = sealBackup(Buffer.from('PGDMP invented dump'), ring(key).current);
     expect(sealed.includes(Buffer.from('invented'))).toBe(false);
-    expect(openBackup(sealed, key).toString()).toBe('PGDMP invented dump');
-    expect(() => openBackup(sealed, randomBytes(32))).toThrow(/key does not fit/);
+    expect(openBackup(sealed, ring(key)).toString()).toBe('PGDMP invented dump');
+    expect(() => openBackup(sealed, ring(randomBytes(32)))).toThrow(/key does not fit/);
   });
 
-  it('refuses an altered or foreign file', () => {
+  it('seals a large dump in chunks and opens it whole', () => {
     const key = randomBytes(32);
-    const sealed = sealBackup(Buffer.from('x'.repeat(100)), key);
-    sealed[40] = (sealed[40] ?? 0) ^ 1;
-    expect(() => openBackup(sealed, key)).toThrow(BackupError);
-    expect(() => openBackup(Buffer.from('not a backup at all, just text'), key)).toThrow(
+    const plain = randomBytes(CHUNK_SIZE * 3 + 123);
+    const sealed = sealBackup(plain, ring(key).current);
+    expect(openBackupChunks(sealed, ring(key)).length).toBe(4);
+    expect(openBackup(sealed, ring(key)).equals(plain)).toBe(true);
+  });
+
+  it('refuses an altered, cut, reordered or extended file', () => {
+    const key = randomBytes(32);
+    const plain = randomBytes(CHUNK_SIZE * 2 + 5);
+    const sealed = sealBackup(plain, ring(key).current);
+    const flipped = Buffer.from(sealed);
+    flipped[flipped.length - 40] = (flipped[flipped.length - 40] ?? 0) ^ 1;
+    expect(() => openBackup(flipped, ring(key))).toThrow(BackupError);
+    expect(() => openBackup(sealed.subarray(0, sealed.length - 30), ring(key))).toThrow(
+      /cut short/,
+    );
+    expect(() => openBackup(Buffer.concat([sealed, Buffer.from('x')]), ring(key))).toThrow(
+      /extra bytes/,
+    );
+    expect(() => openBackup(Buffer.from('not a backup at all, just text'), ring(key))).toThrow(
       /not a SolarHR backup/,
+    );
+    // Dropping the last chunk is caught too: the one before it is not marked final.
+    const sealer = new ChunkSealer(ring(key).current);
+    const unfinished = Buffer.concat(sealer.write(plain));
+    expect(() => openBackup(unfinished, ring(key))).toThrow(/cut short/);
+  });
+
+  it('names the key that sealed it, so a keyring can hold old and new keys', () => {
+    const oldKey = randomBytes(32);
+    const newKey = randomBytes(32);
+    const sealed = sealBackup(Buffer.from('older backup'), { id: 'k1', key: oldKey });
+    expect(keyIdOf(sealed)).toBe('k1');
+    const keyring = parseBackupKeyring(
+      `k2:${newKey.toString('base64')},k1:${oldKey.toString('base64')}`,
+    );
+    expect(keyring.current.id).toBe('k2');
+    expect(openBackup(sealed, keyring).toString()).toBe('older backup');
+    expect(() => openBackup(sealed, ring(newKey, 'k2'))).toThrow(
+      /"k1", which is not among the keys/,
     );
   });
 
@@ -33,9 +83,131 @@ describe('sealing a backup', () => {
     const key = randomBytes(32);
     expect(keyFingerprint(key)).toMatch(/^[0-9a-f]{8}$/);
     expect(keyFingerprint(key)).not.toBe(keyFingerprint(randomBytes(32)));
-    expect(() => parseBackupKey(undefined)).toThrow(/No backup key/);
-    expect(() => parseBackupKey(Buffer.from('short').toString('base64'))).toThrow(/32 bytes/);
-    expect(parseBackupKey(key.toString('base64')).equals(key)).toBe(true);
+    expect(() => parseBackupKeyring(undefined)).toThrow(/No backup key/);
+    expect(() => parseBackupKeyring(Buffer.from('short').toString('base64'))).toThrow(/32 bytes/);
+    expect(parseBackupKeyring(key.toString('base64')).current.key.equals(key)).toBe(true);
+    expect(parseBackupKeyring(key.toString('base64')).current.id).toBe('k1');
+  });
+});
+
+describe('what is due, from stored times and the organisation’s clock', () => {
+  const IST = 'Asia/Kolkata';
+  // 02:00 IST is 20:30 UTC the evening before.
+  const at = (iso: string) => new Date(iso);
+  const facts = (over: Partial<TickFacts>): TickFacts => ({
+    now: at('2031-03-04T10:00:00Z'),
+    timezone: IST,
+    backupAt: '02:00',
+    restoreTestAt: '03:00',
+    lastBackupStartedAt: null,
+    lastGoodBackupAt: null,
+    lastRestoreStartedAt: null,
+    ...over,
+  });
+
+  it('reads the organisation’s day and time, not UTC', () => {
+    expect(localClock(IST, at('2031-03-03T20:45:00Z'))).toEqual({
+      date: '2031-03-04',
+      hm: '02:15',
+    });
+    expect(localClock(IST, at('2031-03-03T18:29:00Z'))).toEqual({
+      date: '2031-03-03',
+      hm: '23:59',
+    });
+  });
+
+  it('runs the first backup at once, and the nightly one after its time, once a day', () => {
+    expect(backupIsDue(facts({}))).toBe(true);
+    // Last night's backup (02:00 IST on the 3rd); now 01:00 IST on the 4th: not yet.
+    const last = at('2031-03-02T20:40:00Z');
+    expect(
+      backupIsDue(
+        facts({
+          now: at('2031-03-03T19:30:00Z'),
+          lastBackupStartedAt: last,
+          lastGoodBackupAt: last,
+        }),
+      ),
+    ).toBe(false);
+    // 02:05 IST on the 4th: due.
+    expect(
+      backupIsDue(
+        facts({
+          now: at('2031-03-03T20:35:00Z'),
+          lastBackupStartedAt: last,
+          lastGoodBackupAt: last,
+        }),
+      ),
+    ).toBe(true);
+    // Done at 02:05; at 09:00 the same day: not due.
+    const done = at('2031-03-03T20:35:00Z');
+    expect(
+      backupIsDue(
+        facts({
+          now: at('2031-03-04T03:30:00Z'),
+          lastBackupStartedAt: done,
+          lastGoodBackupAt: done,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('catches up after a sleep: a good backup more than a day old is due whatever the time', () => {
+    const old = at('2031-03-01T20:40:00Z');
+    expect(
+      backupIsDue(
+        facts({ now: at('2031-03-04T10:00:00Z'), lastBackupStartedAt: old, lastGoodBackupAt: old }),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not retry a failed night more than once an hour', () => {
+    const good = at('2031-03-01T20:40:00Z');
+    const tried = at('2031-03-04T09:40:00Z');
+    expect(backupIsDue(facts({ lastBackupStartedAt: tried, lastGoodBackupAt: good }))).toBe(false);
+    expect(
+      backupIsDue(
+        facts({
+          now: at('2031-03-04T10:45:00Z'),
+          lastBackupStartedAt: tried,
+          lastGoodBackupAt: good,
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it('tests a restore only when there is a backup, after its time, once a day, or at once when over a day old', () => {
+    const good = at('2031-03-03T20:35:00Z');
+    expect(restoreTestIsDue(facts({ lastGoodBackupAt: null }))).toBe(false);
+    expect(restoreTestIsDue(facts({ lastGoodBackupAt: good }))).toBe(true);
+    const tested = at('2031-03-03T21:35:00Z');
+    expect(
+      restoreTestIsDue(
+        facts({
+          now: at('2031-03-04T03:30:00Z'),
+          lastGoodBackupAt: good,
+          lastRestoreStartedAt: tested,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      restoreTestIsDue(
+        facts({
+          now: at('2031-03-04T21:40:00Z'),
+          lastGoodBackupAt: good,
+          lastRestoreStartedAt: tested,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      restoreTestIsDue(
+        facts({
+          now: at('2031-03-08T10:00:00Z'),
+          lastGoodBackupAt: good,
+          lastRestoreStartedAt: tested,
+        }),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -159,6 +331,13 @@ describe('tool output', () => {
     );
     expect(text).not.toContain('postgres://');
     expect(text).not.toMatch(/password authentication/);
+  });
+  it('puts the password in the child environment, never in the arguments', () => {
+    const url = 'postgres://solarhr:s3cret-pass@db.internal:5432/solarhr?sslmode=require';
+    const env = pgEnvFor(url);
+    expect(env['PGPASSWORD']).toBe('s3cret-pass');
+    expect(env['PGSSLMODE']).toBe('require');
+    expect(dumpArgs('00000003-0000001B-1').join(' ')).not.toMatch(/s3cret|postgres:\/\/|solarhr@/);
   });
   it('keeps the prefix constant', () => {
     expect(BACKUP_PREFIX).toBe('backups/');

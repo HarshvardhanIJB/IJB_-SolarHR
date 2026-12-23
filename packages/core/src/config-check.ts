@@ -40,7 +40,7 @@ const EXPECTED: Record<string, string> = {
   WORKER_PORT: 'a port number, 1 to 65535',
   DEMO_MODE: 'true or false',
   BACKUP_ENCRYPTION_KEY:
-    'the backup key, 32 bytes in base64 (44 characters): openssl rand -base64 32. Keep a copy outside the host; without it no backup can be read',
+    'the backup key, 32 bytes in base64 (44 characters): openssl rand -base64 32, optionally with an id before a colon (k1:…). Keep a copy outside the host; without it no backup can be read',
   BACKUP_S3_ENDPOINT:
     'the second bucket’s address, https://… (give all five BACKUP_S3_* values or none)',
   BACKUP_S3_REGION: 'the second bucket’s region (give all five BACKUP_S3_* values or none)',

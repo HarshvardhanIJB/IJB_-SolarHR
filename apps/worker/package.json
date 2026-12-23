@@ -18,6 +18,7 @@
     "@solarhr/module-assets": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-backup": "workspace:*",
+    "@solarhr/module-go-live": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-loans": "workspace:*",

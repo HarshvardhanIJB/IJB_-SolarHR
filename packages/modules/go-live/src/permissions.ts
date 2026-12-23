@@ -5,17 +5,16 @@ import { AccessDeniedError, definePermissions, grantsFor, type ScopedSession } f
  * pay), and committing needs a second person's approval. The checklist's pay totals need the pay
  * read permission on top of the checklist's own.
  */
-export const migrationPermissions = definePermissions({
-  'migration.batch.upload':
-    'Upload a data migration file, see its dry run and send it for approval',
-  'migration.checklist.read':
+export const goLivePermissions = definePermissions({
+  'go_live.batch.upload': 'Upload a data migration file, see its dry run and send it for approval',
+  'go_live.checklist.read':
     'See the go-live checklist and the totals to compare with the earlier records',
 });
-export type MigrationPermission = keyof typeof migrationPermissions;
+export type GoLivePermission = keyof typeof goLivePermissions;
 
-export const ROLE_GRANTS: Record<string, MigrationPermission[]> = {
-  admin: Object.keys(migrationPermissions) as MigrationPermission[],
-  hr_admin: Object.keys(migrationPermissions) as MigrationPermission[],
+export const ROLE_GRANTS: Record<string, GoLivePermission[]> = {
+  admin: Object.keys(goLivePermissions) as GoLivePermission[],
+  hr_admin: Object.keys(goLivePermissions) as GoLivePermission[],
 };
 
 /** Migration works on the whole organisation: a grant limited to a team or department does not count. */

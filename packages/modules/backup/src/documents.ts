@@ -1,8 +1,28 @@
 import { and, eq, isNull } from '@solarhr/db/orm';
 import { backupDocumentObjects, documentVersions } from '@solarhr/db';
-import { withScope, systemActor } from '@solarhr/core';
+import { withScope, systemActor, type ScopedSession } from '@solarhr/core';
 import type { BackupContext } from './context';
 import { sha256 } from './seal';
+
+export interface ObjectEntry {
+  key: string;
+  size: number;
+  sha256: string;
+}
+
+/**
+ * A module that keeps objects in the bucket outside the document store (WP-53's confidential
+ * attachments, for one) lists them here so they are backed up and copied like any other object. Keys are
+ * opaque to the backup: they are never shown, logged or put in the manifest, and the screen only ever
+ * gets counts and a total size over everything together, never a breakdown by source or prefix.
+ */
+const sources = new Map<string, (s: ScopedSession) => Promise<ObjectEntry[]>>();
+export function registerBackupObjectSource(
+  name: string,
+  list: (s: ScopedSession) => Promise<ObjectEntry[]>,
+): void {
+  sources.set(name, list);
+}
 
 export interface DocumentSweep {
   objects: number;
@@ -21,16 +41,22 @@ export async function sweepDocumentObjects(
   ctx: BackupContext,
   runId: string | null,
 ): Promise<DocumentSweep> {
-  const versions = await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
-    s.tx
+  const versions = await withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+    const own = await s.tx
       .select({
         key: documentVersions.storageKey,
         size: documentVersions.sizeBytes,
         sha: documentVersions.sha256,
       })
       .from(documentVersions)
-      .where(and(eq(documentVersions.orgId, ctx.orgId), isNull(documentVersions.purgedAt))),
-  );
+      .where(and(eq(documentVersions.orgId, ctx.orgId), isNull(documentVersions.purgedAt)));
+    const more: { key: string; size: number; sha: string }[] = [];
+    for (const list of sources.values()) {
+      for (const entry of await list(s))
+        more.push({ key: entry.key, size: entry.size, sha: entry.sha256 });
+    }
+    return [...own, ...more];
+  });
   const known = await withScope(ctx.db, systemActor(ctx.orgId), (s) =>
     s.tx.select().from(backupDocumentObjects).where(eq(backupDocumentObjects.orgId, ctx.orgId)),
   );

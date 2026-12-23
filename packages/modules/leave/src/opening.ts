@@ -138,11 +138,11 @@ async function ledgerConflicts(s: ImportContext['s'], rows: ParsedRow[]): Promis
         'leaveType',
         'This person already has an opening balance for this leave type. A mistake is corrected with a balance adjustment.',
       );
-    } else if (mine.some((e) => e.on >= asOf)) {
+    } else if (mine.some((e) => e.on > asOf)) {
       error(
         row,
         'asOf',
-        'The ledger already has entries on or after this date, so an opening balance would be counted twice.',
+        'The ledger already has entries after this date, so an opening balance would be counted twice.',
       );
     } else if (mine.length > 0) {
       error(
@@ -195,7 +195,7 @@ export const openingBalanceImportSpec = defineImportSpec<OpeningSummary>({
       header: 'Balance as of',
       type: 'date',
       required: true,
-      note: 'The date the balance is true on. Not in the future.',
+      note: 'The last day the earlier records cover: the balance at the end of that day. Accrual starts the day after. Not in the future.',
       example: '2026-04-01',
     },
     {

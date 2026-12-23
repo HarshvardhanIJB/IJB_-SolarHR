@@ -11,7 +11,7 @@ import {
   runImport,
   type DryRunReport,
 } from '@solarhr/core/excel';
-import { APPROVAL_ONLY_SPECS } from '@solarhr/module-migration';
+import { APPROVAL_ONLY_SPECS } from '@solarhr/module-go-live';
 import { authedProcedure, router } from '../trpc';
 
 /*

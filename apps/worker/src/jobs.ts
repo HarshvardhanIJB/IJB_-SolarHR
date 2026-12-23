@@ -19,6 +19,7 @@ import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recrui
 import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerBackupJobs } from './backup-jobs';
+import { registerGoLiveJobs } from './go-live-jobs';
 import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
@@ -97,9 +98,8 @@ export interface JobDeps {
     offboardingLetters?: string;
     revisionLetters?: string;
     performanceReminders?: string;
-    backupNightly?: string;
-    backupRestoreTest?: string;
-    backupWatch?: string;
+    backupTick?: string;
+    goLiveSweep?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -326,6 +326,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerCompensationJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
   await registerBackupJobs(boss, { db: deps.db, now, schedules });
+  await registerGoLiveJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

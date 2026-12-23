@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    name: '@solarhr/module-migration',
+    name: '@solarhr/module-go-live',
     include: ['src/**/*.test.ts'],
     // Database-backed tests create, migrate and seed their own database.
     testTimeout: 30_000,

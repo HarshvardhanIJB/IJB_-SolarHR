@@ -34,7 +34,7 @@ import {
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
-import { seedMigration } from './seed';
+import { seedGoLive } from './seed';
 import { filledTemplate } from './testing';
 
 /*
@@ -67,7 +67,7 @@ describe.skipIf(!gate.available)('imported pay history and the first pay run (da
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedPayrollRunForTest(t);
-    await seedMigration(db(), t.orgId);
+    await seedGoLive(db(), t.orgId);
     registerLeaveSeams();
     pin(true);
     team = await createPayrollTeam(t, {

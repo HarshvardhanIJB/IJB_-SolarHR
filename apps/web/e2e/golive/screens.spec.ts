@@ -8,7 +8,7 @@ import {
   type Page,
 } from '../auth/fixtures';
 import { ADMIN_STATE, HR_STATE } from './env';
-import { closeMigrationDb } from './support';
+import { closeGoLiveDb } from './support';
 
 /*
  * The backup screen and the go-live checklist, light and dark, at the project's width (1440 and 360):
@@ -19,7 +19,7 @@ import { closeMigrationDb } from './support';
  */
 
 test.afterAll(async () => {
-  await closeMigrationDb();
+  await closeGoLiveDb();
 });
 
 interface Screen {
@@ -78,6 +78,8 @@ const screens: Screen[] = [
       await expect(page.getByLabel('Daily backups')).toHaveValue('7');
       await expect(page.getByLabel('Weekly backups')).toHaveValue('4');
       await expect(page.getByLabel('Monthly backups')).toHaveValue('12');
+      await expect(page.getByLabel('Backup time')).toHaveValue('02:00');
+      await expect(page.getByLabel('Restore test time')).toHaveValue('03:00');
     },
   },
   {
@@ -92,6 +94,7 @@ const screens: Screen[] = [
         ['identifiers', 'Statutory identifiers'],
         ['leave', 'Leave balances'],
         ['pay', 'Pay'],
+        ['logins', 'Logins for imported people'],
       ] as const) {
         await expect(
           page.getByTestId(`step-${key}`).getByRole('heading', { name: new RegExp(title) }),
@@ -106,6 +109,12 @@ const screens: Screen[] = [
           .getByText('Available once the step before it is committed.'),
       ).toBeVisible();
       await expect(page.getByTestId('step-pay').getByText('Not started')).toBeVisible();
+      await expect(
+        page.getByTestId('step-logins').getByText('Not available yet').first(),
+      ).toBeVisible();
+      await expect(
+        page.getByTestId('step-logins').getByText(/imported people have no sign-in/),
+      ).toBeVisible();
       const totals = page.getByTestId('totals');
       await expect(
         totals.getByRole('heading', { name: 'Totals to compare with your records' }),
@@ -138,7 +147,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expectNoAxeViolations(page, name);
         const text = await page.evaluate(() => document.body.innerText);
         expect(
-          text.match(/\b(backup|migration|errors|home)\.[A-Za-z_]+(\.[A-Za-z_]+)*/g) ?? [],
+          text.match(/\b(backup|goLive|errors|home)\.[A-Za-z_]+(\.[A-Za-z_]+)*/g) ?? [],
           `${name}: raw keys`,
         ).toEqual([]);
         const overflow = await page.evaluate(

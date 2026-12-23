@@ -13,7 +13,7 @@ import { MARK, SUFFIX } from './env';
 
 let client: ReturnType<typeof createDb> | undefined;
 const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
-export async function closeMigrationDb(): Promise<void> {
+export async function closeGoLiveDb(): Promise<void> {
   await client?.close();
   client = undefined;
 }
@@ -25,7 +25,7 @@ export function restoreSeeds(): void {
     '@solarhr/module-compensation',
     '@solarhr/module-leave',
     '@solarhr/module-backup',
-    '@solarhr/module-migration',
+    '@solarhr/module-go-live',
   ]) {
     try {
       execFileSync('pnpm', ['--filter', pkg, 'seed'], {
@@ -40,7 +40,7 @@ export function restoreSeeds(): void {
   }
 }
 
-export async function removeMigrationData(): Promise<void> {
+export async function removeGoLiveData(): Promise<void> {
   const { pool } = database();
   const org = await orgId();
   await pool.query(

@@ -2,7 +2,7 @@ import { getEnv, type Env } from '@solarhr/core';
 import { createS3ObjectStore } from '@solarhr/core/storage';
 import type { ObjectStore } from '@solarhr/core/storage';
 import type { Database } from '@solarhr/db';
-import { parseBackupKey } from './seal';
+import { parseBackupKeyring, type BackupKeyring } from './seal';
 import { locateTools, type PgTools } from './pg-tools';
 
 /** What the environment says about backups, without ever carrying a secret on to a screen. */
@@ -81,7 +81,7 @@ export interface BackupContext {
   now: () => Date;
   primary: ObjectStore;
   second: ObjectStore | null;
-  key: Buffer;
+  keys: BackupKeyring;
   tools: PgTools;
 }
 
@@ -94,6 +94,6 @@ export function toolsFrom(config: BackupConfig): PgTools {
   return locateTools(config.binDir);
 }
 
-export function keyFrom(config: BackupConfig): Buffer {
-  return parseBackupKey(config.keyBase64);
+export function keyFrom(config: BackupConfig): BackupKeyring {
+  return parseBackupKeyring(config.keyBase64);
 }

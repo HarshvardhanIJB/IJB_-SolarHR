@@ -1,14 +1,14 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Database } from '@solarhr/db';
 import { MAX_DUMP_BYTES } from './constants';
 import { BackupError } from './errors';
 import { assertToolsFit, pgEnvFor, runTool, scrubToolText, type PgTools } from './pg-tools';
 import type { BackupManifest } from './manifest';
+import { ChunkSealer, type BackupKey } from './seal';
 
 export interface DumpResult {
-  bytes: Buffer;
+  /** The sealed dump. The plain dump never touches a disk: it goes from pg_dump through the sealer into memory. */
+  sealed: Buffer;
+  plainBytes: number;
   serverMajor: number;
   migrationLevel: BackupManifest['migrationLevel'];
   tables: BackupManifest['tables'];
@@ -27,19 +27,24 @@ export function connectionOf(db: Database): Promise<Connection> {
 /** The name of a table inside double quotes, for a count query. Names come from the catalog, not from a person. */
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
+/** pg_dump's arguments: never an address or a password (those travel in the child's environment). */
+export function dumpArgs(snapshot: string): string[] {
+  return ['--format=custom', `--snapshot=${snapshot}`];
+}
+
 /**
  * One consistent picture of the database: a read-only repeatable-read transaction exports a
  * snapshot, the row counts are taken in it, and pg_dump reads that same snapshot, so the manifest's
- * counts are exactly what the dump holds, even while the site is in use.
+ * counts are exactly what the dump holds, even while the site is in use. pg_dump writes to its
+ * standard output, which is sealed chunk by chunk as it arrives: no plain dump is ever written to disk.
  */
 export async function takeDump(
   db: Database,
   databaseUrl: string,
   tools: PgTools,
+  key: BackupKey,
 ): Promise<DumpResult> {
   const client = await connectionOf(db);
-  const folder = await mkdtemp(join(tmpdir(), 'solarhr-dump-'));
-  const file = join(folder, 'dump.custom');
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const snapshot = String(
@@ -75,25 +80,34 @@ export async function takeDump(
       )
     ).rows[0];
 
-    const result = await runTool(
-      tools.dump,
-      ['--format=custom', `--snapshot=${snapshot}`, '--file', file],
-      pgEnvFor(databaseUrl),
-    );
+    const sealer = new ChunkSealer(key);
+    const parts: Buffer[] = [];
+    let size = 0;
+    let tooLarge = false;
+    const keep = (chunks: Buffer[]) => {
+      for (const chunk of chunks) {
+        parts.push(chunk);
+        size += chunk.length;
+      }
+      tooLarge ||= size > MAX_DUMP_BYTES;
+    };
+    const result = await runTool(tools.dump, dumpArgs(snapshot), pgEnvFor(databaseUrl), {
+      onStdout: (chunk) => keep(sealer.write(chunk)),
+    });
     if (result.code !== 0) {
       throw new BackupError('dump_failed', `pg_dump failed: ${scrubToolText(result.stderr)}`);
     }
+    keep(sealer.finish());
     await client.query('COMMIT');
-
-    const size = (await stat(file)).size;
-    if (size > MAX_DUMP_BYTES) {
+    if (tooLarge) {
       throw new BackupError(
         'too_large',
-        `The dump is ${Math.round(size / 1048576)} MB, more than the ${MAX_DUMP_BYTES / 1048576} MB this worker seals in memory. Streaming upload is needed.`,
+        `The dump is ${Math.round(size / 1048576)} MB, more than the ${MAX_DUMP_BYTES / 1048576} MB this worker holds in memory. Streaming upload is needed.`,
       );
     }
     return {
-      bytes: await readFile(file),
+      sealed: Buffer.concat(parts),
+      plainBytes: sealer.plainBytes,
       serverMajor,
       migrationLevel: {
         count: Number(migrations?.['n']),
@@ -109,6 +123,5 @@ export async function takeDump(
   } finally {
     await client.query('ROLLBACK').catch(() => undefined);
     client.release();
-    await rm(folder, { recursive: true, force: true });
   }
 }

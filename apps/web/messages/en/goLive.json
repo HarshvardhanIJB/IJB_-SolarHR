@@ -9,7 +9,10 @@
       "title": "Organisation and positions",
       "text": "The seats, departments and people of the company."
     },
-    "people": { "title": "People", "text": "Personal and job details of the people on record." },
+    "people": {
+      "title": "People",
+      "text": "Personal and job details of the people on record."
+    },
     "identifiers": {
       "title": "Statutory identifiers",
       "text": "Aadhaar, PAN, UAN, ESIC and bank details. Each value still waits for its own approval."
@@ -21,6 +24,10 @@
     "pay": {
       "title": "Pay",
       "text": "The pay of each person from each date, against the grade’s salary structure."
+    },
+    "logins": {
+      "title": "Logins for imported people",
+      "text": "Sign-in accounts for the people who were brought in."
     }
   },
   "state": {
@@ -29,7 +36,8 @@
     "dry_run_errors": "Dry run found errors",
     "dry_run_clean": "Dry run clean",
     "awaiting_approval": "Awaiting approval",
-    "committed": "Committed"
+    "committed": "Committed",
+    "not_available": "Not available yet"
   },
   "row": {
     "uploadedBy": "Uploaded by {name}",
@@ -43,11 +51,14 @@
     "chooseFile": "Upload a file",
     "fileLabel": "Excel file for {step}",
     "submit": "Send for approval",
-    "acceptExceptions": "I accept the pays outside their band as exceptions",
     "discard": "Drop this file",
     "approvals": "Open approvals",
     "annotated": "Download the file with the problems marked",
-    "checking": "Checking the file…"
+    "checking": "Checking the file…",
+    "laterWhy": "Not available yet: imported people have no sign-in, and there is no way to give them one in bulk. A separate part will add it; nothing here needs to change.",
+    "openImport": "Open the import page",
+    "openRows": "Open the rows",
+    "outsideBandNote": "{count, plural, one {# pay is outside its grade’s band} other {# pays are outside their grade’s band}}. The person who approves decides on each one, or sends the file back."
   },
   "result": {
     "clean": "The dry run is clean: {count, plural, one {# row is} other {# rows are}} ready. Nothing has been saved yet.",
@@ -87,6 +98,22 @@
     "notReady": "This file is not ready to be sent: it is either not clean or already sent.",
     "notAwaiting": "This file is not waiting for approval.",
     "alreadyImported": "This exact file was already imported.",
-    "exceptionsNotAccepted": "Some pays are outside their grade’s band. Tick the box to accept them as exceptions before sending."
+    "exceptionsOpen": "Some pays are outside their grade’s band and have not been accepted. Accept each one, or send the file back."
+  },
+  "missing": {
+    "seats": "There are no seats yet. Bring in the organisation first.",
+    "leaveTypes": "There are no leave types yet.",
+    "structures": "There is no salary structure in force yet.",
+    "payGroups": "There is no pay group yet.",
+    "open": "Set it up"
+  },
+  "rows": {
+    "person": "Person",
+    "what": "What",
+    "date": "Date",
+    "amount": "Amount",
+    "band": "Outside the grade’s band",
+    "accept": "Accept this pay",
+    "reopen": "Take back"
   }
 }

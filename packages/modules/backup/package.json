@@ -12,14 +12,17 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx src/seed-run.ts",
-    "open-backup": "tsx src/open-run.ts"
+    "open-backup": "tsx src/open-run.ts",
+    "restore-backup": "tsx src/restore-run.ts"
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "tsx": "4.23.15"
+    "tsx": "4.23.15",
+    "@types/pg": "8.23.1"
   }
 }

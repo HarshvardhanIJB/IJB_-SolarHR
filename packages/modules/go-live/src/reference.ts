@@ -4,17 +4,17 @@ import { approvalWorkflows, rolePermissions, roles, type Database } from '@solar
 import { insertWorkflowVersion } from '@solarhr/core';
 import { BATCH_ENTITY } from './constants';
 import { ROLE_GRANTS } from './permissions';
-import { registerMigrationModule } from './register';
+import { registerGoLiveModule } from './register';
 
 /*
- * The migration module's reference data: its permissions and its approval route (a second person, as
+ * The go-live module's reference data: its permissions and its approval route (a second person, as
  * data), with no invented person or record. Idempotent; each item is one named insert that never updates
  * or deletes what is there. The reference-data release (core/reference) will apply each item once per
- * organisation by its key: `migration.grant.<role>.<permission>` and `migration.workflow.batch`.
+ * organisation by its key: `go_live.grant.<role>.<permission>` and `go_live.workflow.batch`.
  */
 
-export const migrationReferenceId = (name: string) => {
-  const hex = createHash('sha1').update(`solarhr:migration:${name}`).digest('hex');
+export const goLiveReferenceId = (name: string) => {
+  const hex = createHash('sha1').update(`solarhr:go-live:${name}`).digest('hex');
   return [
     hex.slice(0, 8),
     hex.slice(8, 12),
@@ -24,12 +24,12 @@ export const migrationReferenceId = (name: string) => {
   ].join('-');
 };
 
-export async function applyMigrationReference(input: {
+export async function applyGoLiveReference(input: {
   db: Database;
   orgId: string;
 }): Promise<{ permissions: number }> {
   const { db, orgId } = input;
-  registerMigrationModule();
+  registerGoLiveModule();
   let permissions = 0;
   for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
     const [role] = await db
@@ -41,7 +41,7 @@ export async function applyMigrationReference(input: {
       const inserted = await db
         .insert(rolePermissions)
         .values({
-          id: migrationReferenceId(`role-permission:${roleKey}:${permission}`),
+          id: goLiveReferenceId(`role-permission:${roleKey}:${permission}`),
           orgId,
           roleId: role.id,
           permission,
@@ -52,7 +52,7 @@ export async function applyMigrationReference(input: {
       permissions += inserted.length;
     }
   }
-  const id = migrationReferenceId(`workflow:${BATCH_ENTITY}:v1`);
+  const id = goLiveReferenceId(`workflow:${BATCH_ENTITY}:v1`);
   const [existing] = await db
     .select({ id: approvalWorkflows.id })
     .from(approvalWorkflows)

@@ -21,11 +21,12 @@ import { ApprovalPanel } from '../org/approval-panel';
 import { downloadBase64, readFileBase64 } from '../imports/import-wizard';
 import type { RouterOutputs } from '../org/hooks';
 
-type Step = RouterOutputs['migration']['checklist'][number];
-type Upload = RouterOutputs['migration']['upload'];
+type Step = RouterOutputs['goLive']['checklist'][number];
+type Upload = RouterOutputs['goLive']['upload'];
 type Tone = 'neutral' | 'accent' | 'positive' | 'warning' | 'negative';
 
 const TONES: Record<Step['state'], Tone> = {
+  not_available: 'neutral',
   not_started: 'neutral',
   in_progress: 'accent',
   dry_run_errors: 'negative',
@@ -34,12 +35,12 @@ const TONES: Record<Step['state'], Tone> = {
   committed: 'positive',
 };
 
-function useMigrationError() {
-  const t = useTranslations('migration.errors');
+function useGoLiveError() {
+  const t = useTranslations('goLive.errors');
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
-      const own = message.replace(/^errors\.migration\./, '');
+      const own = message.replace(/^errors\.goLive\./, '');
       if (own !== message && own && t.has(own as never)) return t(own as never);
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       if (message === 'errors.core.notFound') return t('notFound');
@@ -51,8 +52,8 @@ function useMigrationError() {
 
 /** The administrator's go-live checklist: the imports in their order, and the totals to check them against. */
 export function GoLivePage() {
-  const t = useTranslations('migration');
-  const query = trpc.migration.checklist.useQuery(undefined, { retry: false });
+  const t = useTranslations('goLive');
+  const query = trpc.goLive.checklist.useQuery(undefined, { retry: false });
   return (
     <Page>
       <PageHeader title={t('page.title')} subtitle={t('page.subtitle')} />
@@ -76,50 +77,65 @@ export function GoLivePage() {
 }
 
 function StepCard({ step, number }: { step: Step; number: number }) {
-  const t = useTranslations('migration');
+  const t = useTranslations('goLive');
   const utils = trpc.useUtils();
-  const errorText = useMigrationError();
+  const errorText = useGoLiveError();
   const [result, setResult] = useState<Upload | null>(null);
-  const [accept, setAccept] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const template = trpc.migration.template.useMutation({
+  const [review, setReview] = useState<RouterOutputs['goLive']['rows'] | null>(null);
+  const template = trpc.goLive.template.useMutation({
     onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64),
     onError: (e) => setFailure(errorText(e)),
   });
-  const upload = trpc.migration.upload.useMutation({
+  const upload = trpc.goLive.upload.useMutation({
     onSuccess: async (r) => {
       setResult(r);
       setFailure(null);
-      await utils.migration.checklist.invalidate();
+      await utils.goLive.checklist.invalidate();
     },
     onError: (e) => setFailure(errorText(e)),
   });
-  const submit = trpc.migration.submit.useMutation({
+  const submit = trpc.goLive.submit.useMutation({
     onSuccess: async () => {
       toast({ title: t('result.submitted'), tone: 'positive' });
       setResult(null);
-      await utils.migration.checklist.invalidate();
-      await utils.migration.reconciliation.invalidate();
+      await utils.goLive.checklist.invalidate();
     },
     onError: (e) => setFailure(errorText(e)),
   });
-  const discard = trpc.migration.discard.useMutation({
+  const discard = trpc.goLive.discard.useMutation({
     onSuccess: async () => {
       toast({ title: t('result.discarded'), tone: 'positive' });
       setResult(null);
-      await utils.migration.checklist.invalidate();
+      await utils.goLive.checklist.invalidate();
     },
     onError: (e) => setFailure(errorText(e)),
   });
-  const isOrg = step.key === 'organisation';
-  const staged = !isOrg;
+  const rows = trpc.goLive.rows.useMutation({
+    onSuccess: (r) => {
+      setReview(r);
+      setFailure(null);
+    },
+    onError: (e) => setFailure(errorText(e)),
+  });
+  const decide = trpc.goLive.decideException.useMutation({
+    onSuccess: async () => {
+      if (step.batchId) rows.mutate({ batchId: step.batchId });
+      await utils.goLive.checklist.invalidate();
+    },
+    onError: (e) => setFailure(errorText(e)),
+  });
+  const staged = step.mode === 'staged';
   const canUpload =
-    staged && step.ready && step.state !== 'committed' && step.state !== 'awaiting_approval';
+    staged &&
+    step.ready &&
+    step.missing.length === 0 &&
+    step.state !== 'committed' &&
+    step.state !== 'awaiting_approval';
   const clean = result?.status === 'dry_run_clean' || step.state === 'dry_run_clean';
   const batchId = result?.batchId ?? step.batchId;
-  const outsideBand =
-    result?.warnings.filter((w) => w.code === 'compensation.pay.outsideBand').length ??
-    step.outsideBand;
+  const waiting = step.state === 'awaiting_approval' && step.approvalRequestId;
+  const outsideBand = step.outsideBand;
   return (
     <li data-testid={`step-${step.key}`}>
       <Card>
@@ -137,12 +153,23 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           {step.rowCount > 0 && <li>{t('row.rows', { count: step.rowCount })}</li>}
           {step.uploadedBy && <li>{t('row.uploadedBy', { name: step.uploadedBy })}</li>}
           {step.approvedBy && <li>{t('row.approvedBy', { name: step.approvedBy })}</li>}
-          {!step.ready && <li>{t('row.waitsForPrevious')}</li>}
+          {step.mode === 'later' && <li>{t('row.laterWhy')}</li>}
+          {!step.ready && step.mode !== 'later' && <li>{t('row.waitsForPrevious')}</li>}
+          {step.missing.map((m) => (
+            <li key={m.key} className="text-warning" data-testid={`missing-${m.key}`}>
+              {t(`missing.${m.key}`)}{' '}
+              <Link href={m.href} className="underline">
+                {t('missing.open')}
+              </Link>
+            </li>
+          ))}
         </ul>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          {isOrg && (
+          {step.href && (
             <Button variant="secondary" asChild>
-              <Link href="/staff/organisation/import">{t('row.openOrganisation')}</Link>
+              <Link href={step.href}>
+                {t(step.mode === 'org' ? 'row.openOrganisation' : 'row.openImport')}
+              </Link>
             </Button>
           )}
           {canUpload && (
@@ -179,23 +206,16 @@ function StepCard({ step, number }: { step: Step; number: number }) {
               </label>
             </>
           )}
-          {step.state === 'awaiting_approval' && !step.approvalRequestId && (
-            <Button variant="secondary" asChild>
-              <Link href="/staff/approvals">{t('row.approvals')}</Link>
+          {waiting && (
+            <Button
+              variant="secondary"
+              loading={rows.isPending}
+              onClick={() => rows.mutate({ batchId: step.batchId! })}
+            >
+              {t('row.openRows')}
             </Button>
           )}
         </div>
-        {step.state === 'awaiting_approval' && step.approvalRequestId && (
-          <div className="mt-4" data-testid={`approval-${step.key}`}>
-            <ApprovalPanel
-              requestId={step.approvalRequestId}
-              onDecided={() => {
-                void utils.migration.checklist.invalidate();
-                void utils.migration.reconciliation.invalidate();
-              }}
-            />
-          </div>
-        )}
         {upload.isPending && <p className="mt-3 text-callout text-text-2">{t('row.checking')}</p>}
         {failure && (
           <p role="alert" className="mt-3 text-callout text-negative">
@@ -251,23 +271,15 @@ function StepCard({ step, number }: { step: Step; number: number }) {
         {clean && batchId && (
           <div className="mt-4 flex flex-col gap-3">
             {outsideBand > 0 && (
-              <label className="flex items-center gap-2 text-callout">
-                <input
-                  type="checkbox"
-                  data-testid="accept-exceptions"
-                  checked={accept}
-                  onChange={(e) => setAccept(e.target.checked)}
-                />
-                <span>
-                  {t('row.acceptExceptions')} ({t('row.outsideBand', { count: outsideBand })})
-                </span>
-              </label>
+              <p className="text-callout text-text-2">
+                {t('row.outsideBandNote', { count: outsideBand })}
+              </p>
             )}
             <div className="flex flex-wrap gap-3">
               <Button
                 variant="primary"
                 loading={submit.isPending}
-                onClick={() => submit.mutate({ batchId, acceptExceptions: accept })}
+                onClick={() => submit.mutate({ batchId })}
               >
                 {t('row.submit')}
               </Button>
@@ -281,14 +293,78 @@ function StepCard({ step, number }: { step: Step; number: number }) {
             </div>
           </div>
         )}
+        {review && (
+          <div className="mt-4 overflow-x-auto" data-testid={`rows-${step.key}`}>
+            <table className="w-full text-callout">
+              <thead>
+                <tr className="text-left text-text-2">
+                  <th scope="col">{t('rows.person')}</th>
+                  <th scope="col">{t('rows.what')}</th>
+                  <th scope="col">{t('rows.date')}</th>
+                  <th scope="col" className="text-right">
+                    {t('rows.amount')}
+                  </th>
+                  <th scope="col">
+                    <span className="sr-only">{t('rows.band')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {review.map((r) => (
+                  <tr key={r.row}>
+                    <th scope="row" className="text-left font-normal">
+                      {r.person}
+                    </th>
+                    <td>{r.what}</td>
+                    <td>{r.date}</td>
+                    <td className="num text-right">
+                      {step.key === 'pay'
+                        ? formatMoney(BigInt(r.amount))
+                        : t('totals.days', { days: Number(r.amount) / 1000 })}
+                    </td>
+                    <td className="text-right">
+                      {r.outsideBand && (
+                        <Button
+                          variant={r.accepted ? 'secondary' : 'primary'}
+                          size="sm"
+                          loading={decide.isPending}
+                          onClick={() =>
+                            decide.mutate({
+                              batchId: step.batchId!,
+                              row: r.row,
+                              accept: !r.accepted,
+                            })
+                          }
+                        >
+                          {r.accepted ? t('rows.reopen') : t('rows.accept')}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {waiting && (
+          <div className="mt-4" data-testid={`approval-${step.key}`}>
+            <ApprovalPanel
+              requestId={step.approvalRequestId!}
+              onDecided={() => {
+                void utils.goLive.checklist.invalidate();
+                void utils.goLive.reconciliation.invalidate();
+              }}
+            />
+          </div>
+        )}
       </Card>
     </li>
   );
 }
 
 function Totals() {
-  const t = useTranslations('migration');
-  const query = trpc.migration.reconciliation.useQuery(undefined, { retry: false });
+  const t = useTranslations('goLive');
+  const query = trpc.goLive.reconciliation.useQuery(undefined, { retry: false });
   const r = query.data;
   if (!r) {
     return query.isLoadingError ? (

@@ -50,6 +50,8 @@
       "payroll": "Payroll",
       "rules": "Rules",
       "grades": "Grades",
+      "go-live": "Go-live checklist",
+      "backup": "Backup and restore",
       "security": "Security",
       "suggestions": "Suggestions",
       "my-payslips": "Payslips",
@@ -612,7 +614,7 @@
         "name": "Position change",
         "needs": "{count, plural, one {# position change} other {# position changes}} to decide"
       },
-      "migration_batch": {
+      "go_live_batch": {
         "name": "Go-live import",
         "needs": "{count, plural, one {# go-live import} other {# go-live imports}} to decide"
       },

@@ -8,6 +8,5 @@ export const STALE_AFTER_HOURS = 26;
 export const MAX_DUMP_BYTES = 200 * 1024 * 1024;
 export const DEFAULT_RETENTION = { keepDaily: 7, keepWeekly: 4, keepMonthly: 12 } as const;
 
-export const BACKUP_QUEUE = 'backup.nightly';
-export const RESTORE_TEST_QUEUE = 'backup.restore-test';
-export const BACKUP_WATCH_QUEUE = 'backup.watch';
+/** The one job: it looks at the clock every quarter of an hour and runs what is due. */
+export const BACKUP_TICK_QUEUE = 'backup.tick';

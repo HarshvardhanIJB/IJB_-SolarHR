@@ -39,6 +39,8 @@
     "failed": "Failed",
     "running": "Running",
     "failedTitle": "The last restore test failed",
+    "overdueTitle": "The restore test is overdue",
+    "overdueText": "The newest restore test is more than a day old. It runs by itself after the nightly backup; if the worker was asleep it catches up when it wakes.",
     "checksTitle": "What the test checked",
     "check": {
       "migration_level": "Database version matches the manifest",
@@ -75,6 +77,10 @@
     "daily": "Daily backups",
     "weekly": "Weekly backups",
     "monthly": "Monthly backups",
+    "backupAt": "Backup time",
+    "restoreTestAt": "Restore test time",
+    "timeHint": "Hours and minutes (HH:MM) on the organisation’s own clock. A worker that was asleep catches up when it wakes.",
+    "invalidTime": "Give a time as hours and minutes, for example 02:00.",
     "save": "Save",
     "saved": "Saved",
     "invalid": "Use whole numbers: at least 1 daily, up to 52 weekly and 60 monthly."

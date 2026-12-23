@@ -20,6 +20,8 @@ export const manifestSchema = z.object({
     checksum: z.string(),
     plainBytes: z.number().int(),
   }),
+  /** The id of the key in the keyring that sealed the dump, and a short fingerprint of that key. */
+  keyId: z.string(),
   keyFingerprint: z.string(),
   documents: z.object({
     objects: z.number().int(),

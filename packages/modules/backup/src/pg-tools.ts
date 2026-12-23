@@ -58,16 +58,31 @@ export interface ToolResult {
   stderr: string;
 }
 
-export function runTool(bin: string, args: string[], env: ChildEnv = {}): Promise<ToolResult> {
+export interface ToolOptions {
+  /** Takes the tool's standard output as it arrives (a dump goes straight to the sealer, never to disk). */
+  onStdout?: (chunk: Buffer) => void;
+  /** Fed to the tool's standard input in order (a restore reads the opened dump from here, never from disk). */
+  stdin?: readonly Buffer[];
+}
+
+export function runTool(
+  bin: string,
+  args: string[],
+  env: ChildEnv = {},
+  options: ToolOptions = {},
+): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
       env: { PATH: process.env['PATH'] ?? '', ...env } as unknown as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => (stdout = (stdout + chunk).slice(-4000)));
-    child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk).slice(-4000)));
+    child.stdout!.on('data', (chunk: Buffer) => {
+      if (options.onStdout) options.onStdout(chunk);
+      else stdout = (stdout + chunk).slice(-4000);
+    });
+    child.stderr!.on('data', (chunk: Buffer) => (stderr = (stderr + chunk).slice(-4000)));
     child.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') {
         reject(
@@ -81,6 +96,12 @@ export function runTool(bin: string, args: string[], env: ChildEnv = {}): Promis
       }
     });
     child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    if (options.stdin) {
+      const input = child.stdin!;
+      input.on('error', () => undefined); // the tool may stop reading when it fails; its exit code says why
+      for (const chunk of options.stdin) input.write(chunk);
+      input.end();
+    }
   });
 }
 

@@ -34,6 +34,9 @@ export const backupSettings = pgTable(
     keepDaily: integer('keep_daily').notNull().default(7),
     keepWeekly: integer('keep_weekly').notNull().default(4),
     keepMonthly: integer('keep_monthly').notNull().default(12),
+    /** When the nightly backup and its restore test are due, as HH:MM in the organisation's own time zone. */
+    backupAt: text('backup_at').notNull().default('02:00'),
+    restoreTestAt: text('restore_test_at').notNull().default('03:00'),
     /** The last problem an administrator was told about (`stale:<date>` or `restore:<run id>`), so it is said once. */
     lastAlertKey: text('last_alert_key'),
     updatedBy: uuid('updated_by'),

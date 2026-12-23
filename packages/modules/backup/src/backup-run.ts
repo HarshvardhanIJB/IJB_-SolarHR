@@ -9,7 +9,7 @@ import { BackupError } from './errors';
 import { sweepDocumentObjects } from './documents';
 import type { BackupManifest } from './manifest';
 import { selectKeep } from './retention';
-import { keyFingerprint, sealBackup, sha256 } from './seal';
+import { keyFingerprint, sha256 } from './seal';
 import { readRetention } from './settings';
 
 const stamp = (at: Date) =>
@@ -47,8 +47,8 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
   );
   try {
     const sweep = await sweepDocumentObjects(ctx, runId);
-    const dump = await takeDump(ctx.db, ctx.databaseUrl, ctx.tools);
-    const sealed = sealBackup(dump.bytes, ctx.key);
+    const dump = await takeDump(ctx.db, ctx.databaseUrl, ctx.tools, ctx.keys.current);
+    const sealed = dump.sealed;
     const checksum = sha256(sealed);
     const folder = `${BACKUP_PREFIX}${stamp(startedAt)}-${runId.slice(0, 8)}/`;
     const objectKey = `${folder}dump.shrbak`;
@@ -61,8 +61,9 @@ export async function runBackup(ctx: BackupContext): Promise<BackupOutcome> {
       migrationLevel: dump.migrationLevel,
       tables: dump.tables,
       audit: dump.audit,
-      dump: { objectKey, sizeBytes: sealed.length, checksum, plainBytes: dump.bytes.length },
-      keyFingerprint: keyFingerprint(ctx.key),
+      dump: { objectKey, sizeBytes: sealed.length, checksum, plainBytes: dump.plainBytes },
+      keyId: ctx.keys.current.id,
+      keyFingerprint: keyFingerprint(ctx.keys.current.key),
       documents: {
         objects: sweep.objects,
         totalBytes: sweep.totalBytes,

@@ -6,7 +6,7 @@ import {
   createSeededTestDatabase,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { seedMigrationForTest } from '@solarhr/module-migration/testing';
+import { seedGoLiveForTest } from '@solarhr/module-go-live/testing';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -18,15 +18,17 @@ const ID = '00000000-0000-4000-8000-000000000001';
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
 const calls: Record<string, (c: Caller) => Promise<unknown>> = {
-  'migration.checklist': (c) => c.migration.checklist(),
-  'migration.reconciliation': (c) => c.migration.reconciliation(),
-  'migration.batches': (c) => c.migration.batches(),
-  'migration.batch': (c) => c.migration.batch({ batchId: ID }),
-  'migration.template': (c) => c.migration.template({ specKey: 'leave.opening' }),
-  'migration.upload': (c) =>
-    c.migration.upload({ specKey: 'leave.opening', fileName: 'x.xlsx', contentBase64: 'AAAA' }),
-  'migration.submit': (c) => c.migration.submit({ batchId: ID }),
-  'migration.discard': (c) => c.migration.discard({ batchId: ID }),
+  'goLive.checklist': (c) => c.goLive.checklist(),
+  'goLive.reconciliation': (c) => c.goLive.reconciliation(),
+  'goLive.batches': (c) => c.goLive.batches(),
+  'goLive.batch': (c) => c.goLive.batch({ batchId: ID }),
+  'goLive.template': (c) => c.goLive.template({ specKey: 'leave.opening' }),
+  'goLive.upload': (c) =>
+    c.goLive.upload({ specKey: 'leave.opening', fileName: 'x.xlsx', contentBase64: 'AAAA' }),
+  'goLive.submit': (c) => c.goLive.submit({ batchId: ID }),
+  'goLive.discard': (c) => c.goLive.discard({ batchId: ID }),
+  'goLive.rows': (c) => c.goLive.rows({ batchId: ID }),
+  'goLive.decideException': (c) => c.goLive.decideException({ batchId: ID, row: 2, accept: true }),
 };
 
 /** Who may call what; everyone else is FORBIDDEN. An id that is not a record is "not found", never "forbidden". */
@@ -41,13 +43,13 @@ const MAY: Record<string, string[]> = {
   admin: Object.keys(calls),
 };
 
-describe.skipIf(!gate.available)('migration router permissions (database)', () => {
+describe.skipIf(!gate.available)('go-live router permissions (database)', () => {
   let t: SeededTestDatabase;
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await t.client.db.update(orgs).set({ requireStaffMfa: false });
-    await seedMigrationForTest(t);
+    await seedGoLiveForTest(t);
   }, 600_000);
   afterAll(() => t?.drop());
 
@@ -78,8 +80,7 @@ describe.skipIf(!gate.available)('migration router permissions (database)', () =
       return error instanceof TRPCError ? error.code : String(error);
     }
   };
-  const paths = () =>
-    Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('migration.'));
+  const paths = () => Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('goLive.'));
 
   it('has a permission case for every procedure', () => {
     expect(paths().sort()).toEqual(Object.keys(calls).sort());
@@ -108,7 +109,7 @@ describe.skipIf(!gate.available)('migration router permissions (database)', () =
   }
 
   it('answers an id that is not a record with "not found", never "forbidden"', async () => {
-    expect(await code(as('hradmin').migration.batch({ batchId: ID }))).toBe('NOT_FOUND');
+    expect(await code(as('hradmin').goLive.batch({ batchId: ID }))).toBe('NOT_FOUND');
   });
 
   it('refuses the plain kit commit of pay and balances: they need a second person’s approval', async () => {

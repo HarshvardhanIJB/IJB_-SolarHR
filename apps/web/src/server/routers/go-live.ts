@@ -3,14 +3,16 @@ import { createTemplate, getImportSpec } from '@solarhr/core/excel';
 import {
   STAGED_SPECS,
   checklist,
+  decideException,
   discardBatch,
   getBatch,
   listBatches,
-  migrationPermissions as p,
+  goLivePermissions as p,
   reconciliation,
+  reviewRows,
   submitBatch,
   uploadBatch,
-} from '@solarhr/module-migration';
+} from '@solarhr/module-go-live';
 import { permissionProcedure, router } from '../trpc';
 
 /*
@@ -24,20 +26,20 @@ import { permissionProcedure, router } from '../trpc';
 const id = z.uuid();
 const specKey = z.enum(STAGED_SPECS as [string, ...string[]]);
 
-export const migrationRouter = router({
-  checklist: permissionProcedure(p['migration.checklist.read']).query(({ ctx }) =>
+export const goLiveRouter = router({
+  checklist: permissionProcedure(p['go_live.checklist.read']).query(({ ctx }) =>
     ctx.scope((s) => checklist(s)),
   ),
-  reconciliation: permissionProcedure(p['migration.checklist.read']).query(({ ctx }) =>
+  reconciliation: permissionProcedure(p['go_live.checklist.read']).query(({ ctx }) =>
     ctx.scope((s) => reconciliation(s)),
   ),
-  batches: permissionProcedure(p['migration.checklist.read']).query(({ ctx }) =>
+  batches: permissionProcedure(p['go_live.checklist.read']).query(({ ctx }) =>
     ctx.scope((s) => listBatches(s)),
   ),
-  batch: permissionProcedure(p['migration.checklist.read'])
+  batch: permissionProcedure(p['go_live.checklist.read'])
     .input(z.object({ batchId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getBatch(s, input.batchId))),
-  template: permissionProcedure(p['migration.batch.upload'])
+  template: permissionProcedure(p['go_live.batch.upload'])
     .input(z.object({ specKey }))
     .mutation(({ ctx, input }) =>
       ctx.scope(async (s) => ({
@@ -45,7 +47,7 @@ export const migrationRouter = router({
         contentBase64: (await createTemplate(s, getImportSpec(input.specKey))).toString('base64'),
       })),
     ),
-  upload: permissionProcedure(p['migration.batch.upload'])
+  upload: permissionProcedure(p['go_live.batch.upload'])
     .input(
       z.object({
         specKey,
@@ -69,18 +71,20 @@ export const migrationRouter = router({
         };
       }),
     ),
-  submit: permissionProcedure(p['migration.batch.upload'])
-    .input(z.object({ batchId: id, acceptExceptions: z.boolean().optional() }))
+  submit: permissionProcedure(p['go_live.batch.upload'])
+    .input(z.object({ batchId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => submitBatch(s, input.batchId))),
+  /** The rows of a waiting batch, for the person who must decide on them (pay only for someone who may see pay). Audited. */
+  rows: permissionProcedure(p['go_live.checklist.read'])
+    .input(z.object({ batchId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => reviewRows(s, input.batchId))),
+  /** The approver accepts, or leaves open, one pay outside its band. */
+  decideException: permissionProcedure(p['go_live.checklist.read'])
+    .input(z.object({ batchId: id, row: z.number().int().min(1), accept: z.boolean() }))
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) =>
-        submitBatch(s, input.batchId, {
-          ...(input.acceptExceptions === undefined
-            ? {}
-            : { acceptExceptions: input.acceptExceptions }),
-        }),
-      ),
+      ctx.scope((s) => decideException(s, input.batchId, input.row, input.accept)),
     ),
-  discard: permissionProcedure(p['migration.batch.upload'])
+  discard: permissionProcedure(p['go_live.batch.upload'])
     .input(z.object({ batchId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => discardBatch(s, input.batchId))),
 });

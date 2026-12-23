@@ -4,7 +4,7 @@ import { getImportSpec } from '@solarhr/core/excel';
 import type { ScopedSession } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { seedPayrollRunForTest } from '@solarhr/module-payroll-run/testing';
-import { seedMigration } from './seed';
+import { seedGoLive } from './seed';
 
 /*
  * The invented company of the migration tests: about 50 seats, 40 people in two legal entities and
@@ -88,6 +88,8 @@ const bandMin = (grade: string) => {
 
 export const REVISION_DATE = '2026-07-01';
 export const START_DATE = '2026-04-01';
+/** The last day the earlier records cover: balances are brought over as of this day, and accrual starts the day after. */
+export const OPENING_DATE = '2026-03-31';
 
 /** 50 seats: a CEO and a vacant COO, then seven departments with a head and five or six more seats each; 10 vacant. */
 export function inventedSeats(): InventedSeat[] {
@@ -218,7 +220,7 @@ export async function filledTemplate(
 }
 
 /** What a company going live needs on a seeded test database: rules, leave, compensation, then this module. */
-export async function seedMigrationForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
+export async function seedGoLiveForTest(t: Pick<SeededTestDatabase, 'client' | 'orgId'>) {
   await seedPayrollRunForTest(t);
-  return seedMigration(t.client.db, t.orgId);
+  return seedGoLive(t.client.db, t.orgId);
 }

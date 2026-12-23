@@ -71,6 +71,9 @@ importers:
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../../packages/modules/expenses
+      '@solarhr/module-go-live':
+        specifier: workspace:*
+        version: link:../../packages/modules/go-live
       '@solarhr/module-home':
         specifier: workspace:*
         version: link:../../packages/modules/home
@@ -83,9 +86,6 @@ importers:
       '@solarhr/module-loans':
         specifier: workspace:*
         version: link:../../packages/modules/loans
-      '@solarhr/module-migration':
-        specifier: workspace:*
-        version: link:../../packages/modules/migration
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../../packages/modules/movements
@@ -231,6 +231,9 @@ importers:
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../../packages/modules/expenses
+      '@solarhr/module-go-live':
+        specifier: workspace:*
+        version: link:../../packages/modules/go-live
       '@solarhr/module-joining':
         specifier: workspace:*
         version: link:../../packages/modules/joining
@@ -419,10 +422,16 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -597,6 +606,46 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/go-live:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -790,46 +839,6 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
-      tsx:
-        specifier: 4.23.15
-        version: 4.23.15
-
-  packages/modules/migration:
-    dependencies:
-      '@solarhr/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@solarhr/db':
-        specifier: workspace:*
-        version: link:../../db
-      '@solarhr/module-compensation':
-        specifier: workspace:*
-        version: link:../compensation
-      '@solarhr/module-leave':
-        specifier: workspace:*
-        version: link:../leave
-      '@solarhr/module-org':
-        specifier: workspace:*
-        version: link:../org
-      '@solarhr/module-people':
-        specifier: workspace:*
-        version: link:../people
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      '@solarhr/module-attendance':
-        specifier: workspace:*
-        version: link:../attendance
-      '@solarhr/module-payroll-run':
-        specifier: workspace:*
-        version: link:../payroll-run
-      '@solarhr/module-period-close':
-        specifier: workspace:*
-        version: link:../period-close
-      exceljs:
-        specifier: 4.4.0
-        version: 4.4.0
       tsx:
         specifier: 4.23.15
         version: 4.23.15

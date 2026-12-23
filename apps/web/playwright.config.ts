@@ -1849,21 +1849,21 @@ export default defineConfig({
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
     // projects before it (it uses none of their data).
-    // Data migration and backup (WP-64). `mig-setup` signs in an administrator and an HR administrator and records a
-    // good backup with a passed restore test; `mig` (1440 px) and `mig-phone` (360 px) read the backup screen and
-    // the go-live checklist in light and dark, words asserted. `mig-cleanup` (teardown) removes what it made.
-    // E2E_MIG_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    // Data migration and backup (WP-64). `live-setup` signs in an administrator and an HR administrator and records a
+    // good backup with a passed restore test; `live` (1440 px) and `live-phone` (360 px) read the backup screen and
+    // the go-live checklist in light and dark, words asserted. `live-cleanup` (teardown) removes what it made.
+    // E2E_LIVE_ONLY=true skips the other packages' projects before it (it uses none of their data).
     {
-      name: 'mig-setup',
-      testMatch: /migration\/setup\.spec\.ts/,
-      teardown: 'mig-cleanup',
-      dependencies: process.env.E2E_MIG_ONLY ? [] : ['trv-walk-phone'],
+      name: 'live-setup',
+      testMatch: /golive\/setup\.spec\.ts/,
+      teardown: 'live-cleanup',
+      dependencies: process.env.E2E_LIVE_ONLY ? [] : ['trv-walk-phone'],
     },
-    { name: 'mig-cleanup', testMatch: /migration\/cleanup\.spec\.ts/ },
+    { name: 'live-cleanup', testMatch: /golive\/cleanup\.spec\.ts/ },
     {
-      name: 'mig',
-      testMatch: /migration\/screens\.spec\.ts/,
-      dependencies: ['mig-setup'],
+      name: 'live',
+      testMatch: /golive\/screens\.spec\.ts/,
+      dependencies: ['live-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -1872,9 +1872,9 @@ export default defineConfig({
       },
     },
     {
-      name: 'mig-phone',
-      testMatch: /migration\/screens\.spec\.ts/,
-      dependencies: ['mig-setup'],
+      name: 'live-phone',
+      testMatch: /golive\/screens\.spec\.ts/,
+      dependencies: ['live-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },

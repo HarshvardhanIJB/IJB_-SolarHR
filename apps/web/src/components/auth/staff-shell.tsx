@@ -118,6 +118,8 @@ const ICONS: Record<string, ReactNode> = {
   payroll: <Landmark />,
   rules: <Scale />,
   grades: <Scale />,
+  'go-live': <ListChecks />,
+  backup: <ShieldCheck />,
   security: <ShieldCheck />,
   suggestions: <MessageSquareText />,
 };

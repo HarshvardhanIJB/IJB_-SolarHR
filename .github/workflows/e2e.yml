@@ -130,7 +130,7 @@ jobs:
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
             ['goals'],
-            ['mig'],
+            ['live'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -178,8 +178,8 @@ jobs:
             assets: ['ast'],
             movements: ['ast'],
             offboarding: ['off'],
-            migration: ['mig'],
-            backup: ['mig'],
+            goLive: ['live'],
+            backup: ['live'],
             performance: ['goals'],
             performanceGoals: ['goals'],
             performanceReviews: ['goals'],
@@ -197,7 +197,7 @@ jobs:
             people: ['people', 'ast', 'joining', 'off'],
             me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
             company: ['home', 'ast'],
-            settings: ['org', 'rules', 'mig'],
+            settings: ['org', 'rules', 'live'],
             account: ['basics'],
           };
           const groupsOf = (name) => ALIAS[name] ?? (ALL.includes(name) ? [name] : ALL);
@@ -486,7 +486,7 @@ jobs:
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
-              mig) projects='mig*' only=E2E_MIG_ONLY ;;
+              live) projects='live*' only=E2E_LIVE_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               demo-sweep) projects='demo-sweep' ;;
               *)

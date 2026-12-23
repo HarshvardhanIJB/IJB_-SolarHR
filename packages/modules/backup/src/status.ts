@@ -34,6 +34,10 @@ export interface BackupStatus {
   } | null;
   stale: boolean;
   staleAfterHours: number;
+  /** The newest restore test is more than a day old (or none yet while there is a backup), by stored times. */
+  restoreOverdue: boolean;
+  /** When the nightly backup and the restore test are due, in the organisation's own time zone. */
+  schedule: { backupAt: string; restoreTestAt: string };
   retention: { keepDaily: number; keepWeekly: number; keepMonthly: number };
   kept: number;
   documents: { objects: number; totalBytes: number; copied: number; problems: number };
@@ -126,6 +130,11 @@ export async function backupStatus(
         }
       : null,
     stale: real && (goodAge === null || goodAge > STALE_AFTER_HOURS),
+    restoreOverdue:
+      real &&
+      good !== undefined &&
+      (!test || now.getTime() - test.startedAt.getTime() > STALE_AFTER_HOURS * 3_600_000),
+    schedule: { backupAt: retention.backupAt, restoreTestAt: retention.restoreTestAt },
     staleAfterHours: STALE_AFTER_HOURS,
     retention: {
       keepDaily: retention.keepDaily,
