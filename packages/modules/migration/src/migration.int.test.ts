@@ -326,7 +326,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     expect(rowsIn.length).toBe(rows.length);
     expect(rowsIn.filter((r) => r.status === 'active')).toHaveLength(40);
     // The sealed amount is not readable in the row, and no amount is in any audit entry.
-    expect(JSON.stringify(rowsIn[0])).not.toMatch(/\d{7,}/);
+    expect(rowsIn.every((r) => r.annualPayEnc.startsWith('v1.'))).toBe(true);
+    expect(JSON.stringify(rowsIn)).not.toContain(String(BigInt(filled[0]!.annualRupees!) * 100n));
   }, 300_000);
 
   it('totals match the files: headcount by department, leave days by type, monthly gross', async () => {
