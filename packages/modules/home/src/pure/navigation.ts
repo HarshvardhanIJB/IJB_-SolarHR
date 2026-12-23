@@ -121,6 +121,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-incentives',
+    group: 'my_space',
+    href: '/staff/me/incentives',
+    anyOf: ['incentives.statement.own'],
+    needsPerson: true,
+  },
+  {
     id: 'my-goals',
     group: 'my_space',
     href: '/staff/performance/goals',
@@ -159,6 +166,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
+  {
+    id: 'team-incentives',
+    group: 'team',
+    href: '/staff/incentives/team',
+    anyOf: ['incentives.team.read'],
+    needsReports: true,
+  },
   {
     id: 'team-attendance',
     group: 'team',
@@ -380,6 +394,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/loans',
     anyOf: ['loans.loan.disburse', 'loans.loan.raise', 'loans.change.request'],
+    matchPrefix: true,
+  },
+  {
+    id: 'incentives',
+    group: 'pay',
+    href: '/staff/incentives',
+    anyOf: ['incentives.scheme.read', 'incentives.cycle.read', 'incentives.input.read'],
     matchPrefix: true,
   },
   {

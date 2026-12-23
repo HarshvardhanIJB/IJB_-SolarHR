@@ -38,6 +38,7 @@ export * from './offboarding';
 export * from './performance';
 export * from './revisions-loans';
 export * from './travel';
+export * from './incentives';
 export * from './backup';
 export * from './go-live';
 export * from './access-admin';

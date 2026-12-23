@@ -7,6 +7,7 @@ import { reference as compensation } from '@solarhr/module-compensation/referenc
 import { reference as expenses } from '@solarhr/module-expenses/reference';
 import { reference as goLive } from '@solarhr/module-go-live/reference';
 import { reference as helpdesk } from '@solarhr/module-helpdesk/reference';
+import { reference as incentives } from '@solarhr/module-incentives/reference';
 import { reference as joining } from '@solarhr/module-joining/reference';
 import { reference as leave } from '@solarhr/module-leave/reference';
 import { reference as loans } from '@solarhr/module-loans/reference';
@@ -44,6 +45,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-statutory', reference: statutory },
   { package: '@solarhr/module-expenses', reference: expenses },
   { package: '@solarhr/module-loans', reference: loans },
+  { package: '@solarhr/module-incentives', reference: incentives },
   { package: '@solarhr/module-travel', reference: travel },
   { package: '@solarhr/module-settlements', reference: settlements },
   { package: '@solarhr/module-onboarding', reference: onboarding },
@@ -53,9 +55,9 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-movements', reference: movements },
   { package: '@solarhr/module-offboarding', reference: offboarding },
   { package: '@solarhr/module-performance', reference: performance },
+  { package: '@solarhr/module-helpdesk', reference: helpdesk },
   { package: '@solarhr/module-backup', reference: backup },
   { package: '@solarhr/module-go-live', reference: goLive },
-  { package: '@solarhr/module-helpdesk', reference: helpdesk },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

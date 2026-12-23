@@ -2014,6 +2014,59 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Incentives (WP-44). `inc-setup` makes its own legal entity (VINCEN) and team, a slab scheme approved
+    // by a second person, inputs for August and September, and the August cycle computed, verified, approved
+    // and paid; it signs in an employee, a person who computes, a verifier from payroll, a second HR
+    // administrator who approves and an executive who enters inputs. The screens run first (`inc` at 1440 px,
+    // `inc-phone` at 360 px, light and dark, words asserted), then the story (`inc-flow`): September computed,
+    // verified, approved, and the employee's own statement. Incentives work on the real day; no clock is
+    // pinned. `inc-cleanup` (teardown) removes everything it made. E2E_INC_ONLY=true skips the other packages'
+    // projects before it (it uses none of their data). In the whole chain it is the last of the packages,
+    // after the shell pictures.
+    {
+      name: 'inc-setup',
+      testMatch: /incentives\/setup\.spec\.ts/,
+      teardown: 'inc-cleanup',
+      dependencies: process.env.E2E_INC_ONLY ? [] : ['shell-phone'],
+    },
+    { name: 'inc-cleanup', testMatch: /incentives\/cleanup\.spec\.ts/ },
+    {
+      name: 'inc',
+      testMatch: /incentives\/screens\.spec\.ts/,
+      dependencies: ['inc-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'inc-phone',
+      testMatch: /incentives\/screens\.spec\.ts/,
+      dependencies: ['inc-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes the data, so it runs after the screens.
+    {
+      name: 'inc-flow',
+      testMatch: /incentives\/flow\.spec\.ts/,
+      dependencies: ['inc', 'inc-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // A real site from empty: the setup screen, then every navigation entry (own server; see above).
     {
       name: 'real-site',
