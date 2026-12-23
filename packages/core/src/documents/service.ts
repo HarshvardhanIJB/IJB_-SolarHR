@@ -122,6 +122,7 @@ export async function upsertDocumentType(
  * `documents.type.manage`.
  */
 export async function removeDocumentType(s: ScopedSession, key: string): Promise<void> {
+  if (!hasPermission(s.actor, p['documents.type.manage'])) throw new AccessDeniedError();
   const [type] = await s.list(documentTypesResource, {
     where: eq(documentTypes.key, key),
     limit: 1,

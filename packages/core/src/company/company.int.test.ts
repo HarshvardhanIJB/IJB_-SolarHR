@@ -40,6 +40,10 @@ const gate = await databaseTestGate();
 const NEW_PAN = 'ZZZZZ9999Z';
 const NEW_ACCOUNT = '99887766554433';
 
+/** Audit rows carry bigint sequence numbers. */
+const stringify = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
+
 const errorOf = (promise: Promise<unknown>) =>
   promise.then(
     () => undefined,
@@ -148,8 +152,8 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
     expect(company.map((row) => row.action)).toEqual(
       expect.arrayContaining(['company.change.propose', 'company.entity.create']),
     );
-    expect(JSON.stringify(company)).not.toContain(NEW_PAN);
-    expect(JSON.stringify(company)).not.toContain(NEW_ACCOUNT);
+    expect(stringify(company)).not.toContain(NEW_PAN);
+    expect(stringify(company)).not.toContain(NEW_ACCOUNT);
   });
 
   it('a location is created by approval, with its state, and shows where one is chosen', async () => {
