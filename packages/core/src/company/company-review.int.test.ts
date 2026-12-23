@@ -341,7 +341,7 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
           proposeEntityChange(s, {
             kind: 'close',
             entityId: t.id('entity:DHE'),
-            closedOn: '2030-01-01',
+            closedOn: '2025-01-01',
           }),
         ),
       ),
@@ -418,7 +418,12 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
     expect(await errorOf(closeEntity('2025-08-01'))).toMatchObject({
       code: 'errors.company.closeBlocked:runs=1',
     });
-    await db.execute(sql`update payroll_runs set status = 'locked' where id = ${run!.id}`);
+    // A run that is locked is made so (the database refuses to lock a draft by hand).
+    await db.execute(sql`delete from payroll_runs where id = ${run!.id}`);
+    await db.execute(
+      sql`insert into payroll_runs (org_id, pay_group_id, legal_entity_id, period_from, period_to, pay_date, status)
+          values (${t.orgId}, ${group!.id}, ${ent.id}, '2025-07-01', '2025-07-31', '2025-07-31', 'locked')`,
+    );
     expect(await errorOf(closeEntity('2025-07-15'))).toMatchObject({
       code: 'errors.company.closeBefore:2025-07-31',
     });
@@ -449,7 +454,13 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
     const wide = await as('hradmin', (s) => getEntityOverview(s, ent.id));
     expect(wide.registrations.length).toBeGreaterThan(0);
     // The Dhanvantari entity-scoped HR executive reads the entity itself, not its registrations.
-    const scoped = await as('hrexec', (s) => getEntityOverview(s, ent.id));
+    // Only the role scoped to the entity (the seeded staff also hold the employee role, org-wide).
+    const hrexec = await t.actor('hrexec');
+    const scopedOnly = {
+      ...hrexec,
+      grants: hrexec.grants.filter((g) => g.roleKey === 'hr_executive'),
+    };
+    const scoped = await withScope(db, scopedOnly, (s) => getEntityOverview(s, ent.id));
     expect(scoped.entity.code).toBe('SCP');
     expect(scoped.registrations).toEqual([]);
     expect(scoped.bankAccounts).toEqual([]);
@@ -635,7 +646,7 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
           approveRequest(s, own.approvalRequestId, { onBehalfOf: t.userId('hradmin') }),
         ),
       ),
-    ).toMatchObject({ code: 'errors.approvals.makerChecker' });
+    ).toMatchObject({ code: 'errors.approvals.notAnApprover' });
     await as('hradmin', (s) => withdrawRequest(s, own.approvalRequestId));
   });
 

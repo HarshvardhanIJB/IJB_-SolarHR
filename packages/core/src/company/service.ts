@@ -1101,7 +1101,9 @@ async function applyChange(
     throw new ValidationError('errors.company.invalid');
   }
 
-  if (entityId !== change.targetId) {
+  // A new record is named on its request once it exists; a change to something that was there keeps
+  // its target (the record, or for a limit the route version it replaced).
+  if (change.targetId === null && entityId !== null) {
     await tx
       .update(companyChangeRequests)
       .set({ targetId: entityId })

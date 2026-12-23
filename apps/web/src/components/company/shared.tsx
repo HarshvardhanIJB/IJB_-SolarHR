@@ -42,7 +42,7 @@ export function useCompanyErrorText() {
           .split(';')
           .map((part) => part.split('='))
           .filter(([kind]) => kind && parts.has(kind as never))
-          .map(([kind, count]) => parts(kind as never, { count: Number(count) }))
+          .map(([kind, count]) => partText(parts, kind!, Number(count)))
           .join(', ');
         return t('company.closeBlocked', { list });
       }
@@ -53,6 +53,15 @@ export function useCompanyErrorText() {
     },
     [t, parts],
   );
+}
+
+/** A part of a refused close ("3 open seats") from the messages, with its count. */
+function partText(
+  parts: { (key: never, values?: Record<string, number>): string },
+  kind: string,
+  count: number,
+): string {
+  return (parts as unknown as (key: string, values: { count: number }) => string)(kind, { count });
 }
 
 export function forbidden(error: unknown): boolean {
@@ -160,7 +169,7 @@ export function CloseBlockersNote({
   if (!check) return null;
   const list = check.blocking
     .filter((b) => parts.has(b.kind as never))
-    .map((b) => parts(b.kind as never, { count: b.count }))
+    .map((b) => partText(parts, b.kind, b.count))
     .join(', ');
   if (list) {
     return <Banner tone="warning" title={t('company.closeBlocked', { list })} className="mt-3" />;

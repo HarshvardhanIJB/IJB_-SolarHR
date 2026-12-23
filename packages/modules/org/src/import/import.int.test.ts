@@ -299,8 +299,9 @@ describe.skipIf(!gate.available)('hierarchy import: all or nothing', () => {
   });
 
   it('does not offer a closed entity: a row naming it is held for review and cannot be submitted', async () => {
+    const bytes = await buildFixtureWorkbook();
     const uploaded = await as('hradmin', (s) =>
-      uploadHierarchy(s, { fileName: 'closed.xlsx', bytes: await buildFixtureWorkbook() }),
+      uploadHierarchy(s, { fileName: 'closed.xlsx', bytes }),
     );
     const id = uploaded.batchId;
     const state = await as('hradmin', (s) => getBatch(s, id));

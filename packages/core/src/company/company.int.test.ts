@@ -29,14 +29,13 @@ import {
   type DocumentDeps,
 } from '../documents/index';
 import { samplePdf } from '../documents/test-files';
+import { entityDependents, locationDependents } from './closed';
 import {
   companyApprovers,
-  entityDependents,
   getEntityOverview,
   listCompanyChanges,
   listEntities,
   listLocations,
-  locationDependents,
   proposeEntityChange,
   proposeLimit,
   proposeLocationChange,
