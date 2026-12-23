@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, addMonths, eachDay, monthOf, monthsBetween, weekday } from './clock';
-import { HISTORY_MONTHS, periodPlan } from './timeline';
+import { HISTORY_MONTHS, newJoinerDay, periodPlan, taskMayStayOpen } from './timeline';
 
 /*
  * Which attendance periods the story works out and closes, on every release day of two years, for the
  * demo's cycle (26th to 25th) and a calendar-month one. A release on any day leaves no period that
- * ended before it without its overtime, and none that ended three days before it open.
+ * ended before it without its overtime, and none that ended three days before it open. And the joiner
+ * of the month, whose manager still has the first-week goals to set on every one of those days.
  */
 
 const DAYS = eachDay('2026-01-01', '2027-12-31');
@@ -69,4 +70,19 @@ it('with the demo cycle, the 26th to the month end works out the period that jus
   expect(periodPlan('2026-12', 26, '2026-12-28', working).closeOn).toBeNull();
   expect(periodPlan('2026-12', 26, '2026-12-29', working).closeOn).toBe('2026-12-29');
   expect(periodPlan('2026-12', 26, '2026-12-25', working).overtimeOn).toBeNull();
+});
+
+it('on every release day the joiner of the month leaves the manager one task a few days late', () => {
+  for (const today of DAYS) {
+    const joining = newJoinerDay(today);
+    expect(joining <= today && monthOf(joining) === monthOf(today), `${today}: ${joining}`).toBe(
+      true,
+    );
+    // The seeded first-week goals are due the day before the joining (joining's DEMO_TASKS).
+    expect(taskMayStayOpen(addDays(joining, -1), today), `${today}: joins ${joining}`).toBe(true);
+  }
+  // 23 December 2026 is a Wednesday: four days before is a Saturday, so the joining is Friday the 18th.
+  expect(newJoinerDay('2026-12-23')).toBe('2026-12-18');
+  expect(taskMayStayOpen('2026-12-15', '2026-12-23')).toBe(false);
+  expect(taskMayStayOpen('2026-12-23', '2026-12-23')).toBe(false);
 });
