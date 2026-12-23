@@ -1,4 +1,4 @@
-import { definePermissions } from '@solarhr/core';
+import { definePermissions, defineTemplateKey } from '@solarhr/core';
 
 /**
  * Permission catalogue of incentives (WP-44), seeded onto the starter roles by `seed.ts`. Verifying and
@@ -20,6 +20,9 @@ export const incentivePermissions = definePermissions({
   'incentives.due.read':
     'Read what a person has earned and not been paid, and what may be taken back (for a settlement)',
 });
+/** The statement's document template (declared for the reference-data checks). */
+export const STATEMENT_TEMPLATE = defineTemplateKey('document', 'incentive_statement');
+
 export type IncentivePermission = keyof typeof incentivePermissions;
 
 type Grant = IncentivePermission | [IncentivePermission, 'team' | 'self'];

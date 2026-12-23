@@ -1,6 +1,6 @@
 import { and, eq } from '@solarhr/db/orm';
 import { incentiveSchemes, type Database } from '@solarhr/db';
-import { systemActor, withScope } from '@solarhr/core';
+import { createReferenceContext, systemActor, withScope } from '@solarhr/core';
 import { ruleRepository } from '@solarhr/module-rules';
 import type { RuleVersion } from '@solarhr/rules';
 import { COUNTRY, packKeyOf } from './constants';
@@ -22,7 +22,9 @@ export async function seedIncentives(
   db: Database,
   orgId: string,
 ): Promise<{ permissions: number }> {
-  return applyIncentivesReference({ db, orgId });
+  registerIncentivesModule();
+  const { ctx } = await createReferenceContext(db, orgId, 'incentives', { mode: 'demo' });
+  return { permissions: await applyIncentivesReference(ctx) };
 }
 
 /** Invented demo schemes, one of each kind, each with one approved version. Needs `seedIncentives` first. */

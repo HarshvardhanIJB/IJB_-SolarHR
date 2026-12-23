@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   employments,
   positions,
-  rolePermissions,
   roleAssignments,
   roles,
   salaryStructures,
@@ -13,7 +11,7 @@ import {
 } from '@solarhr/db';
 import {
   approveRequest,
-  insertWorkflowVersion,
+  createReferenceContext,
   loadActor,
   withScope,
   type ScopedSession,
@@ -23,18 +21,9 @@ import { listComponents, saveComponent } from './components';
 import { proposeContribution } from './contributions';
 import { proposePayAssignment } from './assignments';
 import { DEMO_EFFECTIVE_FROM } from './demo-policy';
+import { applyCompensationReference } from './reference';
 import { ensureCompensationPacks } from './seed-packs';
-import { seedRevisionLetter } from './seed-revisions';
 import { employmentFactsList } from './common';
-import {
-  ALLOWANCE_EXCEPTION,
-  CONTRIBUTION_SETTING,
-  GRADE_STRUCTURE,
-  INCREMENT_ITEM,
-  PAY_ASSIGNMENT,
-  ROLE_GRANTS,
-  STRUCTURE_VERSION,
-} from './permissions';
 import { policyBook, salaryBand, listGrades } from './policy';
 import {
   createDraftVersion,
@@ -45,11 +34,12 @@ import {
 import { bandLevels } from './validate';
 
 /*
- * Demo data for the invented organisation (WP-30): permissions on the starter roles, the approval
- * workflows, the three company-policy packs with invented demo versions, a component library, one
- * standard structure mapped to every grade, and approved pay and contribution settings for a few
- * invented people. Everything is made the way the product makes it: a maker proposes, a second
- * person approves through the approval engine. Idempotent: skipped once structure STD exists.
+ * Demo data for the invented organisation (WP-30): compensation's reference data (./reference.ts,
+ * with the demo's ids), then invented demo versions of the three company-policy packs, a component
+ * library, one standard structure mapped to every grade, and approved pay and contribution
+ * settings for a few invented people. Everything is made the way the product makes it: a maker
+ * proposes, a second person approves through the approval engine. Idempotent: skipped once
+ * structure STD exists.
  */
 
 const demoId = (name: string) => {
@@ -65,17 +55,6 @@ const demoId = (name: string) => {
 
 const MAKER_EMAIL = 'hradmin@demo.solarhr.test';
 export const REVIEWER_EMAIL = 'comp.reviewer@demo.solarhr.test';
-
-const WORKFLOWS = [
-  { entityType: STRUCTURE_VERSION, name: 'Salary structure approval' },
-  { entityType: GRADE_STRUCTURE, name: 'Grade structure approval' },
-  { entityType: PAY_ASSIGNMENT, name: 'Pay assignment approval' },
-  { entityType: CONTRIBUTION_SETTING, name: 'Contribution settings approval' },
-  { entityType: ALLOWANCE_EXCEPTION, name: 'Allowance exception approval' },
-  { entityType: INCREMENT_ITEM, name: 'Increment approval' },
-];
-
-const BANDED: readonly string[] = [PAY_ASSIGNMENT, INCREMENT_ITEM];
 
 /** Seats whose holders get pay and settings in the demo (others stay open for the demo flows). */
 export const DEMO_PAID_SEATS = [
@@ -93,80 +72,10 @@ export async function seedCompensation(
   options: { demoData?: boolean } = {},
 ): Promise<{ permissions: number; structure: boolean; paid: number }> {
   registerCompensationApprovals();
-  let permissions = 0;
-  for (const [roleKey, list] of Object.entries(ROLE_GRANTS)) {
-    const [role] = await db
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const entry of list) {
-      const [permission, limit] = typeof entry === 'string' ? [entry, null] : entry;
-      const inserted = await db
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-          scopeLimit: limit,
-        })
-        .onConflictDoNothing()
-        .returning({ id: rolePermissions.id });
-      permissions += inserted.length;
-    }
-  }
-  for (const workflow of WORKFLOWS) {
-    const id = demoId(`workflow:${workflow.entityType}:v1`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
-      },
-      { id },
-    );
-  }
-  // Pay outside its grade band takes one more step: a second version of the two pay workflows.
-  for (const workflow of WORKFLOWS.filter((w) => BANDED.includes(w.entityType))) {
-    const id = demoId(`workflow:${workflow.entityType}:v2`);
-    const [existing] = await db
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      db,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-02T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [
-          { name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 },
-          {
-            name: 'Outside the grade band',
-            approver: { kind: 'role', ref: 'payroll' },
-            conditions: [{ fact: 'outOfBand', op: 'eq', value: 'yes' }],
-            slaHours: 48,
-          },
-        ],
-      },
-      { id },
-    );
-  }
+  const { ctx } = await createReferenceContext(db, orgId, 'compensation', { mode: 'demo' });
+  const permissions = await applyCompensationReference(ctx);
+  // The packs are reference data above; this adds their invented demo versions.
   await ensureCompensationPacks(db, orgId, { withDemoValues: options.demoData !== false });
-  await seedRevisionLetter(db, orgId);
   if (options.demoData === false) return { permissions, structure: false, paid: 0 };
 
   const [done] = await db

@@ -644,6 +644,8 @@
       "pinNotFound": "No such run was recorded.",
       "badPeriod": "The period is not valid.",
       "cannotVerifyOwn": "You entered this value, so someone else has to verify it.",
+      "secondVerifierNeeded": "You verified this shipped value already. A second person has to verify it too.",
+      "unverifiedInUse": "Some rules these figures use are not verified yet. Verify them in the rules studio first.",
       "noteRequired": "Write what you checked.",
       "verifyApprovedOnly": "Only approved versions are signed off.",
       "alreadyVerified": "That value is already verified.",

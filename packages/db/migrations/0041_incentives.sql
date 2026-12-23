@@ -181,8 +181,7 @@ CREATE POLICY "org_isolation" ON "incentive_cycles" AS PERMISSIVE FOR ALL TO "so
 CREATE POLICY "org_isolation" ON "incentive_inputs" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("incentive_inputs"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("incentive_inputs"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "incentive_lines" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("incentive_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("incentive_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "incentive_schemes" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("incentive_schemes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("incentive_schemes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "incentive_statements" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("incentive_statements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("incentive_statements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
---> statement-breakpoint
+CREATE POLICY "org_isolation" ON "incentive_statements" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("incentive_statements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("incentive_statements"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- Guards (WP-44). A cycle moves forward only (or back to draft), the person who computed it, the one who
 -- verified it and the one who approved it are three people, and a paid cycle is never changed. Lines and
 -- the inputs snapshot change only while the cycle is a draft or computed (a paid line is only marked paid);

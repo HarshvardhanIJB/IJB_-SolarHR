@@ -19,9 +19,9 @@ import {
   type PdfRenderer,
 } from '@solarhr/core/templates';
 import { personCondition } from '@solarhr/module-people';
-import { AUDIT, STATEMENT_DOCUMENT_TYPE, STATEMENT_TEMPLATE } from './constants';
+import { AUDIT, STATEMENT_DOCUMENT_TYPE } from './constants';
 import { orgToday, ownPerson, requirePermission, trustedSession } from './context';
-import { incentivePermissions as p } from './permissions';
+import { STATEMENT_TEMPLATE, incentivePermissions as p } from './permissions';
 import {
   describeTerms,
   fromJson,

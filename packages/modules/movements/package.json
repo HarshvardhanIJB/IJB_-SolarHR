@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
+    "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
     "./testing": "./src/testing.ts"
   },

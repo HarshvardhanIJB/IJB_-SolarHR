@@ -6,14 +6,16 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./labels": "./src/labels.ts"
+    "./labels": "./src/labels.ts",
+    "./reference-modules": "./src/reference-modules.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "release": "node --import tsx src/release-run.ts",
     "e2e:prepare": "tsx src/e2e-prepare.ts",
-    "story": "node --import tsx src/story/run.ts"
+    "story": "node --import tsx src/story/run.ts",
+    "e2e:prepare-real": "tsx src/real-e2e-prepare.ts"
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",
@@ -24,6 +26,8 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-incentives": "workspace:*",
+    "@solarhr/module-loans": "workspace:*",
     "@solarhr/module-movements": "workspace:*",
     "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
@@ -32,10 +36,13 @@
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-performance": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
+    "@solarhr/module-rules": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "@solarhr/module-travel": "workspace:*",
     "pg": "8.23.1",
     "zod": "4.6.7"
   },

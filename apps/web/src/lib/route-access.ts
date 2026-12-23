@@ -21,7 +21,8 @@ export const authScreens: readonly string[] = [
 ];
 
 /** Exact public paths (besides the auth screens). */
-export const publicPaths: readonly string[] = ['/', '/site-password', ...authScreens];
+/** `/setup` is the first-run screen of a real site; it answers "not found" once used. */
+export const publicPaths: readonly string[] = ['/', '/site-password', '/setup', ...authScreens];
 
 /** Public sections. `/showcase` is the design showcase; `/api` carries its own auth. */
 export const publicPrefixes: readonly string[] = ['/showcase', '/api', '/_next', '/careers'];

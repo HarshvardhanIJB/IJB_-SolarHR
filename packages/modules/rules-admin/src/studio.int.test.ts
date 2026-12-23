@@ -668,6 +668,51 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     expect(denied).toBeInstanceOf(AccessDeniedError);
   });
 
+  it('a real site: a shipped value is verified only by two different people', async () => {
+    await t.client.db.update(orgs).set({ requireVerifiedRules: true }).where(eq(orgs.id, t.orgId));
+    try {
+      const [seed] = await t.client.db
+        .select({ id: ruleVersions.id })
+        .from(ruleVersions)
+        .where(
+          and(
+            eq(ruleVersions.orgId, t.orgId),
+            eq(ruleVersions.origin, 'seed'),
+            eq(ruleVersions.status, 'approved'),
+            eq(ruleVersions.verified, false),
+          ),
+        )
+        .limit(1);
+      const [prov] = await t.client.db
+        .select({ field: ruleFieldProvenance.field })
+        .from(ruleFieldProvenance)
+        .where(
+          and(
+            eq(ruleFieldProvenance.versionId, seed!.id),
+            eq(ruleFieldProvenance.verification, 'unverified'),
+          ),
+        )
+        .limit(1);
+      const input = { versionId: seed!.id, field: prov!.field, note: 'checked against the Act' };
+      await as('hradmin', (s) => verifyField(s, input));
+      const fieldState = async () =>
+        (await as('hradmin', (s) => getVersionDetail(s, seed!.id))).fields.find(
+          (f) => f.field === prov!.field,
+        )!.verification;
+      expect(await fieldState()).toBe('unverified');
+      const again = await errorOf(as('hradmin', (s) => verifyField(s, input)));
+      expect(again).toBeInstanceOf(AccessDeniedError);
+      expect((again as AccessDeniedError).code).toBe('errors.rules.secondVerifierNeeded');
+      await as('admin', (s) => verifyField(s, input));
+      expect(await fieldState()).toBe('verified');
+    } finally {
+      await t.client.db
+        .update(orgs)
+        .set({ requireVerifiedRules: false })
+        .where(eq(orgs.id, t.orgId));
+    }
+  });
+
   it('reads any value as of any date and scope (staff with the read permission see the same answer)', async () => {
     const early = await as('director', (s) => getPackView(s, 'lwf', '2025-06-01', MH));
     const late = await as('director', (s) => getPackView(s, 'lwf', '2027-06-01', MH));

@@ -1,13 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import { and, asc, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  employmentDetails,
+  employments,
   incentiveCycles,
   incentiveInputs,
   incentiveLines,
   incentiveStatements,
+  people,
 } from '@solarhr/db';
 import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
+import { createTemplate, dryRunImport } from '@solarhr/core/excel';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -48,6 +53,7 @@ import {
   getMyStatement,
   incentiveClawbacksDue,
   incentivesDue,
+  inputImportSpec,
   listSchemes,
   myStatements,
   proposeVersion,
@@ -111,9 +117,12 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
   let verifier: Actor;
   let preparer: Actor;
   let hrExec: Actor;
+  let payee: Actor;
+  let payeeUserId: string;
   let schemeId: string;
   let augCycle: string;
   let augRun: string;
+  let sepCycle: string;
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(db(), actor, work);
@@ -190,6 +199,9 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
     verifier = await staff('Vikram Verifier Demo-Incentive', 'payroll');
     preparer = await staff('Prema Preparer Demo-Incentive', 'payroll');
     hrExec = await staff('Hema Executive Demo-Incentive', 'hr_executive');
+    // A second payroll person, who will turn out to be a person the cycle pays.
+    payee = await staff('Pia Payee Demo-Incentive', 'payroll');
+    payeeUserId = payee.userId!;
   }, 600_000);
 
   afterAll(async () => {
@@ -269,6 +281,67 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
             .where(eq(incentiveInputs.id, row!.id)),
         ),
       ).toMatch(/never edited/);
+    });
+    it('are checked by the upload’s dry run, row by row, and a dry run writes nothing', async () => {
+      const codes = await db()
+        .select({ personId: employments.personId, code: employmentDetails.employeeCode })
+        .from(employmentDetails)
+        .innerJoin(employments, eq(employments.id, employmentDetails.employmentId))
+        .where(eq(employmentDetails.orgId, t.orgId));
+      const codeOf = (key: 'lead' | 'bala') => codes.find((c) => c.personId === person(key))!.code!;
+      const template = await as(hrExec, (s) => createTemplate(s, inputImportSpec));
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(Buffer.from(template) as never);
+      const sheet = workbook.getWorksheet('Data')!;
+      const first = sheet.rowCount + 1;
+      const row = (scheme: string, code: string, on: string, value: string, evidence: string) => [
+        scheme,
+        'value',
+        code,
+        undefined,
+        undefined,
+        on.slice(0, 8) + '01',
+        on.slice(0, 8) + '30',
+        on,
+        value,
+        undefined,
+        undefined,
+        evidence,
+      ];
+      sheet.addRow(row('unitsbonus', codeOf('bala'), '2026-09-12', '3', 'Site log, September')); // fine
+      sheet.addRow(row('unitsbonus', codeOf('lead'), '2026-08-15', '10', 'Site log, August')); // entered already
+      sheet.addRow(row('nosuchscheme', codeOf('bala'), '2026-09-12', '3', 'Site log')); // no scheme
+      sheet.addRow(row('unitsbonus', 'NOPE-0000', '2026-09-12', '3', 'Site log')); // no person
+      sheet.addRow(row('unitsbonus', codeOf('bala'), '2026-09-13', '3', '')); // no evidence
+      const bytes = Buffer.from(await workbook.xlsx.writeBuffer());
+      const before = await db()
+        .select()
+        .from(incentiveInputs)
+        .where(eq(incentiveInputs.schemeId, schemeId));
+      const report = await as(hrExec, (s) =>
+        dryRunImport(s, inputImportSpec, { fileName: 'inputs.xlsx', bytes }),
+      );
+      expect(report.ok).toBe(false);
+      const where = report.errors.map((e) => `${e.row}:${e.column ?? ''}`);
+      expect(where).toEqual(
+        expect.arrayContaining([
+          `${first + 1}:`, // entered already
+          `${first + 2}:scheme`,
+          `${first + 3}:employeeCode`,
+          `${first + 4}:evidence`,
+        ]),
+      );
+      expect(report.errors.some((e) => e.row === first)).toBe(false);
+      expect(report.errors.find((e) => e.row === first + 1)?.message).toBe(
+        'This input was already entered.',
+      );
+      expect(report.errors.every((e) => e.message.length > 0)).toBe(true);
+      expect(report.annotated).not.toBeNull();
+      const after = await db()
+        .select()
+        .from(incentiveInputs)
+        .where(eq(incentiveInputs.schemeId, schemeId));
+      expect(after).toHaveLength(before.length);
     });
   });
 
@@ -455,6 +528,7 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
       );
       const opened = await as(computer, (s) => createCycle(s, { schemeId }));
       expect(opened.serial).toBe('INC-UNITSBONUS-260901');
+      sepCycle = opened.id;
       await as(computer, (s) => computeCycleNow(s, opened.id));
       // 2.5 more units at ₹1,000, for the August cycle, in this one.
       expect(await amountFor(opened.id, 'lead', 'adjustment')).toBe(250_000n);
@@ -463,6 +537,25 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
       // The paid August cycle is untouched.
       expect(await amountFor(augCycle, 'lead')).toBe(1_000_000n);
       expect(augRun).toBeTruthy();
+    });
+  });
+
+  describe('a person the cycle pays', () => {
+    it('cannot take a stage of it, although they hold the right', async () => {
+      await as(computer, (s) => sendForVerification(s, { cycleId: sepCycle }));
+      // The second payroll person is now the person Dev: the cycle pays Dev, so they may not verify it.
+      await db()
+        .update(people)
+        .set({ userId: payeeUserId })
+        .where(eq(people.id, person('dev')));
+      const refused = await rejection(as(payee, (s) => verifyCycle(s, { cycleId: sepCycle })));
+      expect(refused).toBeInstanceOf(AccessDeniedError);
+      expect(refused?.code).toBe('errors.incentives.stage.ownPayout');
+      const [row] = await db()
+        .select()
+        .from(incentiveCycles)
+        .where(eq(incentiveCycles.id, sepCycle));
+      expect(row).toMatchObject({ status: 'computed', verifiedBy: null });
     });
   });
 

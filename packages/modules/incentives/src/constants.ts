@@ -17,7 +17,6 @@ export const PAYROLL_SOURCE_KEY = 'incentives';
 export const PAYROLL_SOURCE_LABEL = 'Incentives';
 export const RECOVERY_TYPE = 'other';
 
-export const STATEMENT_TEMPLATE = 'incentive_statement';
 export const STATEMENT_DOCUMENT_TYPE = 'incentive_statement';
 export const STATEMENT_LAYOUT_VERSION = 1;
 

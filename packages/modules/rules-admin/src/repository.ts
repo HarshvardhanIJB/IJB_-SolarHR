@@ -568,6 +568,8 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
           verifiedBy: null,
           verifiedAt: null,
           verificationNote: null,
+          firstVerifiedBy: null,
+          firstVerifiedAt: null,
           enteredBy: s.actor.userId,
           enteredAt: now,
           updatedAt: now,

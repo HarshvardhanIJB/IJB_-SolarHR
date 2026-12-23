@@ -22,6 +22,7 @@ import {
 } from '@solarhr/core';
 import { employmentFactsList } from '@solarhr/module-compensation';
 import { runsResource, wageHistory } from '@solarhr/module-payroll-run';
+import { assertRulesVerified } from '@solarhr/module-rules';
 import { computeBonus, type BonusOutcome } from '@solarhr/payroll';
 import { isBusinessDate, parseDecimal, type RuleBook } from '@solarhr/rules';
 import { now as clockNow } from './clock';
@@ -455,6 +456,11 @@ export async function sendBonusRun(
   if (run.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   if (!run.computedAt) throw new ConflictError('errors.settlements.notComputed');
   if (await stale(s, run)) throw new ConflictError('errors.settlements.stale');
+  // A real site: the bonus is worked out from rule versions that must be verified first.
+  if (run.totalsEnc) {
+    const totals = await unsealJson<BonusTotals>(s, SEAL.bonusTotals, run.totalsEnc);
+    await assertRulesVerified(s, totals.versionIds);
+  }
   const moved = await move(
     s,
     run,
