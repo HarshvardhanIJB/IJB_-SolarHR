@@ -13,8 +13,8 @@ import { ensureExpensePacks } from './seed-packs';
 
 /*
  * Demo data for the invented organisation (WP-40): expenses' reference data (./reference.ts, with
- * the demo's ids), then invented categories, projects, cost centres and ledger names and the expense
- * policy pack's invented demo version. Idempotent. Nothing here is a real company's policy.
+ * the demo's ids), then invented categories, projects, cost centres and ledger names and the
+ * expense policy pack's invented demo version. Idempotent. Nothing here is a real company's policy.
  */
 
 const demoId = (name: string) => {

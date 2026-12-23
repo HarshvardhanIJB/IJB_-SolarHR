@@ -78,13 +78,22 @@ export async function workflowOnce(
 }
 
 /**
- * A workflow as a real site gets it: no "(demo)" in its name and no step conditions (thresholds
- * are the company's policy; every step applies until an administrator sets them).
+ * A workflow as a real site gets it: no "(demo)" in its name and no invented thresholds. A
+ * condition comparing a fact with a number or an amount (the demo's "₹12 lakh or more", "more than
+ * five days") is company policy: it is dropped, so that step applies to every request until an
+ * administrator sets a threshold. A condition on a yes/no fact the code works out (`hasException`,
+ * `needsFinance`), or on a value read from the rules, is the module's own logic and stays.
  */
 export function withoutDemoValues(input: WorkflowInput): WorkflowInput {
   return {
     ...input,
     name: input.name.replace(/\s*\(demo\)\s*/gi, ' ').trim(),
-    steps: input.steps.map(({ conditions: _conditions, ...step }) => step),
+    steps: input.steps.map((step) => {
+      const kept = (step.conditions ?? []).filter(
+        (c) => typeof c.value === 'boolean' || c.valueFrom !== undefined,
+      );
+      const { conditions: _conditions, ...rest } = step;
+      return kept.length > 0 ? { ...rest, conditions: kept } : rest;
+    }),
   };
 }

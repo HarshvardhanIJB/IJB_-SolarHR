@@ -11,6 +11,8 @@ import { ATTENDANCE_PACKS } from './packs';
  * Makes sure the organisation has the attendance policy pack and (demo organisations only,
  * `withDemoValues`) one approved, unverified demo version when the pack has none yet. Idempotent.
  * Goes through the rules repository, so the pack and version are validated like any other.
+ * The pack itself is reference data (./reference.ts adds it once); the demo seed calls this after
+ * it for the demo version.
  */
 export async function ensureAttendancePacks(
   db: Database,

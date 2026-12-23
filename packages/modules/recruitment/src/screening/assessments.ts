@@ -4,6 +4,7 @@ import { assessments, orgs } from '@solarhr/db';
 import { requestDownload, storeDocument } from '@solarhr/core/documents';
 import {
   ConflictError,
+  defineTemplateKey,
   hasPermission,
   NotFoundError,
   ValidationError,
@@ -24,6 +25,11 @@ import { recruitmentPermissions as p } from '../permissions';
  */
 
 export const ASSESSMENT_DOCUMENT_TYPE = 'assessment_result';
+/** Message templates of the assessment link (reference data, interviews/seed.ts). */
+export const ASSESSMENT_MESSAGE_KEYS = {
+  invitation: defineTemplateKey('message', 'assessment_invitation'),
+  invitationSms: defineTemplateKey('message', 'assessment_invitation_sms'),
+} as const;
 export const ASSESSMENT_OWNER_TYPE = 'recruitment.assessment';
 const FILE_MEDIA_TYPES = [
   'application/pdf',
@@ -135,11 +141,16 @@ export async function sendAssessment(
       createdBy: s.actor.userId,
     })
     .returning({ id: assessments.id });
-  const told = await messageCandidateWithReason(s, ctx.application, 'assessment_invitation', {
-    assessmentTitle: input.title,
-    assessmentLink: input.link,
-    assessmentDeadline: `${d.date}, ${d.time} ${d.zone}`,
-  });
+  const told = await messageCandidateWithReason(
+    s,
+    ctx.application,
+    ASSESSMENT_MESSAGE_KEYS.invitation,
+    {
+      assessmentTitle: input.title,
+      assessmentLink: input.link,
+      assessmentDeadline: `${d.date}, ${d.time} ${d.zone}`,
+    },
+  );
   await s.audit({
     action: 'recruitment.assessment.send',
     entityType: 'recruitment.application',
