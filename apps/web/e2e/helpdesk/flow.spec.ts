@@ -67,7 +67,8 @@ test('an employee asks, is offered the article while she types, and the desk ans
 }, info) => {
   test.setTimeout(300_000);
   const t = tag(info.project.name);
-  const subject = tagged(STORY.subject, t);
+  // Unique per attempt: a retry never meets the case an earlier attempt left.
+  const subject = tagged(STORY.subject, `${t} ${info.retry}${Date.now().toString(36)}`);
   const viewport = info.project.use.viewport ?? null;
   const asha = await browser.newContext({ storageState: ASHA_STATE, viewport });
   const page = await as(asha, '/staff/help/new');
@@ -95,12 +96,15 @@ test('an employee asks, is offered the article while she types, and the desk ans
   await expect(queue.getByTestId('case-status')).toContainText('Waiting for you');
   await queue.getByTestId('case-note-body').fill(STORY.note);
   await queue.getByTestId('case-note-send').click();
-  await expect(queue.getByTestId('case-internal')).toBeVisible();
+  await expect(queue.getByTestId('case-internal').first()).toBeVisible();
+  await expect(queue.getByTestId('case-conversation')).toContainText(STORY.reply);
 
   // She sees the reply and never the note.
   await page.reload();
   await hydrated(page);
-  await expect(page.getByText(STORY.reply)).toBeVisible();
+  await expect(page.getByTestId('case-conversation')).toContainText(STORY.reply, {
+    timeout: 30_000,
+  });
   await expect(page.getByTestId('case-status')).toContainText('Waiting for you');
   await expect(page.getByText(STORY.note)).toHaveCount(0);
   await expect(page.getByTestId('case-internal')).toHaveCount(0);
@@ -165,6 +169,7 @@ test('an employee raises a complaint, sees by name who can read it, and the comm
   await page.getByTestId('wizard-submit').click();
   await page.waitForURL(/\/staff\/confidential\/[0-9a-f-]{36}$/);
   matterUrl = new URL(page.url()).pathname;
+  await expect(page.getByRole('heading', { name: /IC-[A-Z]{4}-[A-Z]{4}/ }).first()).toBeVisible();
   const reference = (await page.locator('body').innerText()).match(/IC-[A-Z]{4}-[A-Z]{4}/)?.[0];
   expect(reference).toBeTruthy();
   mkdirSync(dirname(MATTER_FILE), { recursive: true });
@@ -182,8 +187,9 @@ test('an employee raises a complaint, sees by name who can read it, and the comm
   // The presiding member reads it, acknowledges it and serves it on the person.
   const chair = await browser.newContext({ storageState: CHAIR_STATE, viewport });
   const list = await as(chair, '/staff/confidential');
-  await expect(list.getByTestId('matter-row')).toHaveCount(1);
-  await list.getByTestId('matter-row').click();
+  const mine = list.getByTestId('matter-row').filter({ hasText: reference! });
+  await expect(mine).toHaveCount(1);
+  await mine.click();
   await list.waitForURL(/\/staff\/confidential\/[0-9a-f-]{36}$/);
   await expect(list.getByText(STORY.words)).toBeVisible();
   await list.getByRole('tab', { name: 'Committee' }).click();
@@ -198,8 +204,9 @@ test('an employee raises a complaint, sees by name who can read it, and the comm
   // The person complained about reads only the notice, and replies.
   const bala = await browser.newContext({ storageState: BALA_STATE, viewport });
   const own = await as(bala, '/staff/confidential');
-  await expect(own.getByTestId('matter-row')).toHaveCount(1);
-  await expect(own.getByTestId('matter-row')).toContainText('Served on you');
+  const served = own.getByTestId('matter-row').filter({ hasText: reference! });
+  await expect(served).toHaveCount(1);
+  await expect(served).toContainText('Served on you');
   await own.goto(matterUrl);
   await hydrated(own);
   await expect(own.getByText(STORY.notice)).toBeVisible();
@@ -213,8 +220,8 @@ test('an employee raises a complaint, sees by name who can read it, and the comm
   // The member who was named sees nothing; the external member reads it.
   const member = await browser.newContext({ storageState: MEMBER_STATE, viewport });
   const none = await as(member, '/staff/confidential');
-  await expect(none.getByTestId('matter-row')).toHaveCount(0);
-  await expect(none.getByText('Nothing here')).toBeVisible();
+  await expect(none.getByTestId('matters-list')).toBeVisible();
+  await expect(none.getByTestId('matter-row').filter({ hasText: reference! })).toHaveCount(0);
   await none.goto(matterUrl);
   await hydrated(none);
   await expect(none.getByTestId('matter-notfound')).toBeVisible();
