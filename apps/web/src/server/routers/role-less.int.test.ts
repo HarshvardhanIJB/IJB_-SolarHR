@@ -224,6 +224,8 @@ const procedures = (): Procedure[] =>
 // ── the smallest input a schema accepts ─────────────────────────────────────────────────────────
 
 const OMIT = Symbol('omit');
+/** A second identifier nobody has, to tell which fields of an input are not a person's or a login's. */
+const OTHER_ID = '00000000-0000-4000-8000-000000000002';
 
 interface SchemaDef {
   type?: string;
@@ -303,7 +305,10 @@ function text(schema: unknown, key: string, fill: Fill): string {
   return candidates.find((candidate) => accepts(schema, candidate)) ?? 'Audit probe';
 }
 
-function smallest(schema: unknown, key: string, fill: Fill): unknown {
+/**
+ * The smallest value a schema accepts: optional fields are left out, unless `every` asks for all.
+ */
+function smallest(schema: unknown, key: string, fill: Fill, every = false): unknown {
   const def = defOf(schema);
   const firstOf = (candidates: readonly unknown[]) => candidates.find((c) => accepts(schema, c));
   switch (def.type) {
@@ -311,42 +316,43 @@ function smallest(schema: unknown, key: string, fill: Fill): unknown {
     case 'default':
     case 'prefault':
     case 'catch':
+      return every && def.innerType ? smallest(def.innerType, key, fill, every) : OMIT;
     case 'undefined':
     case 'void':
       return OMIT;
     case 'nullable': {
-      const inner = smallest(def.innerType, key, fill);
+      const inner = smallest(def.innerType, key, fill, every);
       return inner === OMIT ? null : inner;
     }
     case 'nonoptional':
     case 'readonly':
-      return smallest(def.innerType, key, fill);
+      return smallest(def.innerType, key, fill, every);
     case 'pipe':
-      return smallest(def.in, key, fill);
+      return smallest(def.in, key, fill, every);
     case 'lazy':
-      return smallest(def.getter?.(), key, fill);
+      return smallest(def.getter?.(), key, fill, every);
     case 'object': {
       const out: Record<string, unknown> = {};
       for (const [name, sub] of Object.entries(def.shape ?? {})) {
-        const value = smallest(sub, name, fill);
+        const value = smallest(sub, name, fill, every);
         if (value !== OMIT) out[name] = value;
       }
       return out;
     }
     case 'array': {
-      const item = smallest(def.element, key, fill);
+      const item = smallest(def.element, key, fill, every);
       return item !== OMIT && accepts(schema, [item]) ? [item] : [];
     }
     case 'tuple':
-      return (def.items ?? []).map((item) => smallest(item, key, fill));
+      return (def.items ?? []).map((item) => smallest(item, key, fill, every));
     case 'intersection':
       return {
-        ...(smallest(def.left, key, fill) as object),
-        ...(smallest(def.right, key, fill) as object),
+        ...(smallest(def.left, key, fill, every) as object),
+        ...(smallest(def.right, key, fill, every) as object),
       };
     case 'union': {
       for (const option of def.options ?? []) {
-        const value = smallest(option, key, fill);
+        const value = smallest(option, key, fill, every);
         if (value !== OMIT && accepts(schema, value)) return value;
       }
       return firstOf([...TEXTS, ...NUMBERS, {}, [], null]) ?? OMIT;
@@ -379,16 +385,41 @@ function smallest(schema: unknown, key: string, fill: Fill): unknown {
   }
 }
 
+/**
+ * What one parser of a procedure accepts: the smallest value, or, where a rule over several optional
+ * fields refuses that ("either an existing seat or a new one"), the smallest value with one optional
+ * field added, or with all of them. Undefined when none of these is accepted.
+ */
+function accepted(parser: unknown, fill: Fill): { value: unknown } | undefined {
+  const least = smallest(parser, '', fill);
+  const tries: unknown[] = [least === OMIT ? undefined : least];
+  const def = defOf(parser);
+  if (def.type === 'object' && typeof least === 'object' && least !== null) {
+    for (const [name, sub] of Object.entries(def.shape ?? {})) {
+      if (name in least) continue;
+      const value = smallest(sub, name, fill, true);
+      if (value !== OMIT) tries.push({ ...least, [name]: value });
+    }
+  }
+  const all = smallest(parser, '', fill, true);
+  tries.push(all === OMIT ? undefined : all);
+  for (const value of tries) if (accepts(parser, value)) return { value };
+  return undefined;
+}
+
 /** The input of one call, and whether the procedure's own schema accepts it. */
 function inputFor(procedure: Procedure, fill: Fill): { input: unknown; valid: boolean } {
   let input: unknown = undefined;
+  let valid = true;
   for (const parser of procedure.inputs) {
-    const part = smallest(parser, '', fill);
-    if (part === OMIT) continue;
+    const found = accepted(parser, fill);
+    if (!found) valid = false;
+    const part = found ? found.value : undefined;
+    if (part === undefined) continue;
     const both = typeof part === 'object' && part !== null && typeof input === 'object' && input;
     input = both ? { ...(input as object), ...(part as object) } : part;
   }
-  return { input, valid: procedure.inputs.every((parser) => accepts(parser, input)) };
+  return { input, valid: valid && procedure.inputs.every((parser) => accepts(parser, input)) };
 }
 
 // ── calling, and reading what came back ──────────────────────────────────────────────────────────
@@ -439,7 +470,7 @@ function note(level: 'notice' | 'error', title: string, lines: readonly string[]
   if (!process.env.GITHUB_ACTIONS || lines.length === 0) return;
   const body = lines
     .join('\n')
-    .slice(0, 6000)
+    .slice(0, 3500)
     .replace(/%/g, '%25')
     .replace(/\r/g, '%0D')
     .replace(/\n/g, '%0A');
@@ -448,7 +479,8 @@ function note(level: 'notice' | 'error', title: string, lines: readonly string[]
 
 /**
  * Tables of records about people, a real row of each of which is offered to every procedure that
- * takes an identifier (those the demo company has no row of are left out).
+ * takes an identifier (those the demo company has no row of are left out). The confidential matters
+ * are not here: only the helpdesk package reads those tables, and its own tests ask about them.
  */
 const RECORD_TABLES = [
   'people',
@@ -503,8 +535,6 @@ const RECORD_TABLES = [
   'pay_revisions',
   'payroll_runs',
   'period_close_periods',
-  'confidential_cases',
-  'case_attachments',
   'helpdesk_cases',
   'notifications',
 ];
@@ -841,18 +871,22 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         const past =
           procedure.permissions === null ||
           procedure.permissions.some((permission) => hasPermission(who.actor, permission));
-        // Learn what the input holds: any identifier, and any that is not a person's or a login's.
-        const holds = { id: false, other: false };
-        const base = inputFor(procedure, {
-          id: (key) => {
-            holds.id = true;
-            if (!PERSON_KEY.test(key) && !LOGIN_KEY.test(key)) holds.other = true;
-            return ID;
-          },
-          search,
-        });
-        if (!base.valid) {
-          findings.push(`${procedure.path}: no input its own schema accepts could be built`);
+        // What the input holds: any identifier, and any that is not a person's or a login's.
+        const marked = asText(
+          inputFor(procedure, {
+            id: (key) => (PERSON_KEY.test(key) || LOGIN_KEY.test(key) ? ID : OTHER_ID),
+            search,
+          }).input,
+        );
+        const holds = {
+          id: marked.includes(ID) || marked.includes(OTHER_ID),
+          other: marked.includes(OTHER_ID),
+        };
+        const base = inputFor(procedure, { id: () => ID, search });
+        // A guarded door refuses before it reads the input, so only an open one needs a valid input.
+        if (!base.valid && past) {
+          if (who === noRole)
+            findings.push(`${procedure.path}: no input its own schema accepts could be built`);
           continue;
         }
         const first = await invoke(caller, procedure.path, base.input);
@@ -900,12 +934,15 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
 
     note('notice', 'Role-less sweep', [
       `${procedures().length} procedures, ${calls} calls, ${records.length} kinds of real record: ${records.map((r) => r.table).join(' ')}`,
-      ...[...answered].map(
-        ([label, paths]) => `answered ${label} (${paths.size}): ${[...paths].join(' ')}`,
-      ),
-      `existence by answer seen (${byExistence.size}): ${[...byExistence].sort().join(' ')}`,
       `tables changed: ${changed.join(' ') || 'none'}`,
     ]);
+    note('notice', 'Role-less sweep: existence by answer seen', [
+      `${byExistence.size}: ${[...byExistence].sort().join(' ')}`,
+    ]);
+    for (const [label, paths] of answered)
+      note('notice', `Role-less sweep: answered ${label}`, [
+        `${paths.size}: ${[...paths].join(' ')}`,
+      ]);
     note('error', 'Role-less sweep findings', findings);
     if (findings.length > 0)
       expect.fail(
