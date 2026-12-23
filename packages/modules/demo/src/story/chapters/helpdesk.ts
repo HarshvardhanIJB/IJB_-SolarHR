@@ -245,7 +245,10 @@ async function grievance(ctx: StoryContext, tally: Tally): Promise<void> {
     // The release step's seed seats them; seated again here (nothing changes when they sit), so the
     // grievance does not depend on the order the seed ran in.
     await ensureHelpdeskDemoLimits(ctx.db, ctx.orgId);
-    tally.add('committee members', await seatDemoCommittees(ctx.db, ctx.orgId));
+    tally.add(
+      'committee members',
+      await seatDemoCommittees(ctx.db, ctx.orgId, ['grievance', 'posh']),
+    );
   });
   await part(tally, 'the grievance', async () => {
     if (!(await ctx.hasUser('employee')) || !(await ctx.hasUser('director'))) return;

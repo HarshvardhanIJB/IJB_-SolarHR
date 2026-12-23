@@ -65,11 +65,16 @@ export async function seatCommitteeMember(
 }
 
 /**
- * The demo organisation's two committees, with invented members (a small company's committees share
+ * The demo organisation's committees, with invented members (a small company's committees share
  * people): added the way a real change is, one login proposing and another deciding. Idempotent.
- * Returns how many members were added.
+ * The seed seats the grievance committee only (the browser tests of the help desk seat their own
+ * Internal Committee); the demo story seats both. Returns how many members were added.
  */
-export async function seatDemoCommittees(db: Database, orgId: string): Promise<number> {
+export async function seatDemoCommittees(
+  db: Database,
+  orgId: string,
+  kinds: readonly ('grievance' | 'posh')[] = ['grievance'],
+): Promise<number> {
   const byEmail = async (key: string) => {
     const [u] = await db
       .select({ id: users.id })
@@ -81,7 +86,7 @@ export async function seatDemoCommittees(db: Database, orgId: string): Promise<n
   const hradmin = await byEmail('hradmin');
   if (!admin || !hradmin) return 0;
   let added = 0;
-  for (const kind of ['grievance', 'posh'] as const) {
+  for (const kind of kinds) {
     for (const [key, role] of [
       ['director', 'presiding'],
       ['manager', 'member'],
