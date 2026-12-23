@@ -108,14 +108,15 @@ export function ruleText(steps: readonly Step[]): string[] {
         out.push(`Cycle: ${p.unit}.`);
         break;
       case 'rule.target':
-        out.push(`Base amount ${p.basePaise}; target ${p.targetMilli || 'per person'}.`);
+        out.push(
+          `Base amount ${p.basePaise}; target ${step.params.targetMilli === '0' ? 'taken from each person’s own target' : p.targetMilli}.`,
+        );
         break;
       case 'rule.threshold':
-        out.push(
-          p.upToBps === ''
-            ? `Above that: ${p.payoutBps} of the base.`
-            : `Attainment up to ${p.upToBps}: ${p.payoutBps} of the base.`,
-        );
+        out.push(`Attainment up to ${p.upToBps}: ${p.payoutBps} of the base.`);
+        break;
+      case 'rule.thresholdLast':
+        out.push(`Above that: ${p.payoutBps} of the base.`);
         break;
       case 'rule.slabMode':
         out.push(
@@ -125,11 +126,10 @@ export function ruleText(steps: readonly Step[]): string[] {
         );
         break;
       case 'rule.slabRow':
-        out.push(
-          p.upToMilli === ''
-            ? `Beyond that: ${p.ratePaise} a unit.`
-            : `Up to ${p.upToMilli} units: ${p.ratePaise} a unit.`,
-        );
+        out.push(`Up to ${p.upToMilli} units: ${p.ratePaise} a unit.`);
+        break;
+      case 'rule.slabLast':
+        out.push(`Beyond that: ${p.ratePaise} a unit.`);
         break;
       case 'rule.deal':
         out.push(

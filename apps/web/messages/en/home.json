@@ -67,6 +67,9 @@
       "review-cycles": "Review cycles",
       "expenses": "Expenses",
       "my-loans": "My loans",
+      "my-incentives": "My incentives",
+      "team-incentives": "Team incentives",
+      "incentives": "Incentives",
       "loans": "Loans",
       "my-assets": "My assets",
       "my-letters": "My pay letters",
@@ -563,6 +566,14 @@
       "payroll_run_verification": {
         "name": "Payroll run check",
         "needs": "{count, plural, one {# payroll run to check} other {# payroll runs to check}} to decide"
+      },
+      "incentives_cycle_verification": {
+        "name": "Incentive cycle check",
+        "needs": "{count, plural, one {# incentive cycle to check} other {# incentive cycles to check}} to decide"
+      },
+      "incentives_cycle_approval": {
+        "name": "Incentive cycle approval",
+        "needs": "{count, plural, one {# incentive cycle to approve} other {# incentive cycles to approve}} to decide"
       },
       "payroll_run_approval": {
         "name": "Payroll run approval",

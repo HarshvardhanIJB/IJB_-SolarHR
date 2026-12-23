@@ -43,13 +43,14 @@ export function describeTerms(t: SchemeTerms): Step[] {
   if (t.slab) {
     out.push({ code: 'rule.slabMode', params: { mode: t.slab.mode } });
     for (const row of t.slab.rows)
-      out.push({
-        code: 'rule.slabRow',
-        params: {
-          upToMilli: row.upToMilli === null ? '' : s(row.upToMilli),
-          ratePaise: s(row.ratePaise),
-        },
-      });
+      out.push(
+        row.upToMilli === null
+          ? { code: 'rule.slabLast', params: { ratePaise: s(row.ratePaise) } }
+          : {
+              code: 'rule.slabRow',
+              params: { upToMilli: s(row.upToMilli), ratePaise: s(row.ratePaise) },
+            },
+      );
   }
   if (t.deal)
     out.push({
