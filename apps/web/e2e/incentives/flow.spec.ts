@@ -30,8 +30,12 @@ test('computed, verified by a second person, approved by a third, and visible to
     await expect(maker.page.getByTestId('cycle-status')).toHaveAttribute('data-status', 'draft');
     await maker.page.getByTestId('compute-cycle').click();
     await expect(maker.page.getByTestId('cycle-status')).toHaveAttribute('data-status', 'computed');
-    await expect(maker.page.getByText(STORY.september.ashaPaise).first()).toBeVisible();
-    await expect(maker.page.getByText(STORY.september.balaPaise).first()).toBeVisible();
+    await expect(
+      maker.page.getByText(STORY.september.ashaPaise).locator('visible=true').first(),
+    ).toBeVisible();
+    await expect(
+      maker.page.getByText(STORY.september.balaPaise).locator('visible=true').first(),
+    ).toBeVisible();
     await expect(maker.page.getByTestId('cycle-total')).toHaveText('₹10,000.00');
     await maker.page
       .locator('[data-testid="cycle-person"]:visible', { hasText: 'Asha Pillai' })
