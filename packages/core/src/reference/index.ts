@@ -227,5 +227,7 @@ export function defineTemplateKey<const K extends string>(kind: TemplateKeyKind,
 }
 
 export function listTemplateKeys(): { kind: TemplateKeyKind; key: string }[] {
-  return [...templateKeys].map(([key, kind]) => ({ key, kind })).sort((a, b) => a.key.localeCompare(b.key));
+  return [...templateKeys]
+    .map(([key, kind]) => ({ key, kind }))
+    .sort((a, b) => a.key.localeCompare(b.key));
 }

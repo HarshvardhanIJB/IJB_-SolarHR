@@ -183,7 +183,11 @@ async function main(): Promise<void> {
     // A real site: every module's reference data, added once per item (src/real-site.ts).
     console.info('[release] demo mode is off: no demo data; applying reference data');
     try {
-      run(process.execPath, ['--import', 'tsx', 'src/reference-run.ts'], join(root, 'packages/modules/demo'));
+      run(
+        process.execPath,
+        ['--import', 'tsx', 'src/reference-run.ts'],
+        join(root, 'packages/modules/demo'),
+      );
     } catch {
       stop(
         'reference data could not be applied (the error is printed just above)',

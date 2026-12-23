@@ -103,7 +103,8 @@ export function validateSetupInput(input: SetupInput): Record<string, string> {
   if (!text(input.entity.legalName)) errors['entity.legalName'] = 'errors.setup.required';
   if (!isValidSensitive('pan', normalizeSensitive('pan', input.entity.pan)))
     errors['entity.pan'] = 'errors.setup.pan';
-  if (!text(input.entity.addressLine1, 300)) errors['entity.addressLine1'] = 'errors.setup.required';
+  if (!text(input.entity.addressLine1, 300))
+    errors['entity.addressLine1'] = 'errors.setup.required';
   if (!text(input.entity.city)) errors['entity.city'] = 'errors.setup.required';
   if (!STATE_CODE.test(input.entity.stateCode.trim().toUpperCase()))
     errors['entity.stateCode'] = 'errors.setup.stateCode';
@@ -112,7 +113,8 @@ export function validateSetupInput(input: SetupInput): Record<string, string> {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.administrator.email.trim()))
     errors['administrator.email'] = 'errors.core.user.email';
   const phone = input.administrator.phoneNumber?.trim();
-  if (phone && !PHONE_E164.test(phone)) errors['administrator.phoneNumber'] = 'errors.core.user.phone';
+  if (phone && !PHONE_E164.test(phone))
+    errors['administrator.phoneNumber'] = 'errors.core.user.phone';
   if (input.administrator.password.length < defaultAuthPolicy.minPasswordLength)
     errors['administrator.password'] = 'errors.setup.passwordLength';
   return errors;

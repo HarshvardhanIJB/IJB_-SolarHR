@@ -78,8 +78,7 @@ export async function seedStatutoryRules(
 ): Promise<SeedSummary> {
   const ctx =
     context ??
-    (await createReferenceContext(tx as unknown as Database, orgId, 'rules', { mode: 'demo' }))
-      .ctx;
+    (await createReferenceContext(tx as unknown as Database, orgId, 'rules', { mode: 'demo' })).ctx;
   const bundle = parseBundle(statutoryBundleJson());
   // Everything the code ships must be a valid book before any of it is stored.
   RuleBook.create({ packs: bundle.packs, versions: bundle.versions });

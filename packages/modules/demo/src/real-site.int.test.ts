@@ -243,7 +243,9 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     expect(await tableCounts(db())).toEqual(before);
     const lines = realReleaseLines(outcome);
     expect(lines.info).toEqual([
-      expect.stringMatching(/^\[release\] real site: reference data: 0 added, \d+ already there; demo data: none$/),
+      expect.stringMatching(
+        /^\[release\] real site: reference data: 0 added, \d+ already there; demo data: none$/,
+      ),
     ]);
     expect(lines.warn.join(' ')).toContain('SETUP_CODE is still set');
     expect(lines.info.join(' ')).not.toContain(input.organisationName);
@@ -319,7 +321,10 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     await db()
       .delete(rolePermissions)
       .where(
-        and(eq(rolePermissions.roleId, hrAdmin!.id), eq(rolePermissions.permission, 'core.audit.read')),
+        and(
+          eq(rolePermissions.roleId, hrAdmin!.id),
+          eq(rolePermissions.permission, 'core.audit.read'),
+        ),
       );
     await db()
       .update(documentTemplates)
@@ -330,10 +335,7 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
       .from(ruleVersions)
       .where(eq(ruleVersions.orgId, orgId))
       .limit(1);
-    await db()
-      .update(ruleVersions)
-      .set({ verified: true })
-      .where(eq(ruleVersions.id, version!.id));
+    await db().update(ruleVersions).set({ verified: true }).where(eq(ruleVersions.id, version!.id));
     const [versionBefore] = await db()
       .select()
       .from(ruleVersions)
@@ -350,7 +352,10 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
       .select()
       .from(rolePermissions)
       .where(
-        and(eq(rolePermissions.roleId, hrAdmin!.id), eq(rolePermissions.permission, 'core.audit.read')),
+        and(
+          eq(rolePermissions.roleId, hrAdmin!.id),
+          eq(rolePermissions.permission, 'core.audit.read'),
+        ),
       );
     expect(grant).toEqual([]);
     const [template] = await db()
@@ -373,7 +378,11 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
   it('refuses a second setup', async () => {
     const before = await tableCounts(db());
     await expect(
-      runSetup(db(), { ...input, administrator: { ...input.administrator, email: 'second@example.test' } }, options()),
+      runSetup(
+        db(),
+        { ...input, administrator: { ...input.administrator, email: 'second@example.test' } },
+        options(),
+      ),
     ).rejects.toMatchObject({ code: 'errors.setup.done' });
     expect(await tableCounts(db())).toEqual(before);
     expect(await db().select({ id: users.id }).from(users)).toHaveLength(1);

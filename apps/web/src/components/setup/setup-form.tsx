@@ -71,8 +71,15 @@ export function SetupForm({ minLength }: { minLength: number }) {
   const [done, setDone] = useState(false);
 
   const set = (name: FieldName) => (value: string) => setValues((v) => ({ ...v, [name]: value }));
-  const text = (name: FieldName, props: { autoComplete?: string; inputMode?: 'email' | 'tel' | 'text' } = {}) => (
-    <Field label={t(`fields.${name}`)} error={errors[name]} required={name !== 'administrator.phoneNumber'}>
+  const text = (
+    name: FieldName,
+    props: { autoComplete?: string; inputMode?: 'email' | 'tel' | 'text' } = {},
+  ) => (
+    <Field
+      label={t(`fields.${name}`)}
+      error={errors[name]}
+      required={name !== 'administrator.phoneNumber'}
+    >
       <Input
         name={name}
         value={values[name]}
@@ -130,7 +137,9 @@ export function SetupForm({ minLength }: { minLength: number }) {
         const { fields } = (await response.json()) as { fields?: Record<string, string> };
         const next: Partial<Record<FieldName, string>> = {};
         for (const [name, key] of Object.entries(fields ?? {})) {
-          next[name as FieldName] = t(`errors.${FIELD_ERROR[key] ?? 'required'}`, { min: minLength });
+          next[name as FieldName] = t(`errors.${FIELD_ERROR[key] ?? 'required'}`, {
+            min: minLength,
+          });
         }
         setErrors(next);
       } else setProblem('generic');

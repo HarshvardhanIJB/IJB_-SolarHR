@@ -334,8 +334,7 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
         bodyHtml: template.bodyHtml,
         fields: template.fields,
         options: {},
-        publishedAt:
-          template.status === 'published' ? new Date('2024-04-01T00:00:00+05:30') : null,
+        publishedAt: template.status === 'published' ? new Date('2024-04-01T00:00:00+05:30') : null,
         createdBy: maker,
         updatedBy: maker,
       });
@@ -348,6 +347,8 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
     name: 'Template publishing (demo)',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
     fallbackRoleKey: 'hr_admin',
-    steps: [{ name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
+    steps: [
+      { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
+    ],
   });
 }

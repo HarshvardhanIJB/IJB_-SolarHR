@@ -1,12 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
-import {
-  approvalRequests,
-  orgs,
-  payrollHolds,
-  payrollRunPeople,
-  payrollRuns,
-} from '@solarhr/db';
+import { approvalRequests, orgs, payrollHolds, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,

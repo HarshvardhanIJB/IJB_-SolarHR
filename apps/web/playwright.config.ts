@@ -112,7 +112,6 @@ const realDatabaseUrl = (() => {
   return url.toString();
 })();
 
-
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,

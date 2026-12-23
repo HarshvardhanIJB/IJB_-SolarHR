@@ -31,6 +31,11 @@ try {
 const result = spawnSync('pnpm', ['release'], {
   cwd: root,
   stdio: 'inherit',
-  env: { ...process.env, DATABASE_URL: target.toString(), DEMO_MODE: 'false', NODE_ENV: 'development' },
+  env: {
+    ...process.env,
+    DATABASE_URL: target.toString(),
+    DEMO_MODE: 'false',
+    NODE_ENV: 'development',
+  },
 });
 process.exit(result.status ?? 1);

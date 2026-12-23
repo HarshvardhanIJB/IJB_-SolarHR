@@ -7,12 +7,7 @@ import {
   joiningTaskTemplates,
   roles,
 } from '@solarhr/db';
-import {
-  defineReferenceData,
-  grantOnce,
-  workflowOnce,
-  type ReferenceContext,
-} from '@solarhr/core';
+import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
 import type { MergeField } from '@solarhr/core/templates';
 import type { Condition } from './applicability';
 import {

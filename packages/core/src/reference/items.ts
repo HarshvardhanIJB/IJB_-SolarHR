@@ -92,7 +92,8 @@ export function withoutDemoValues(input: WorkflowInput): WorkflowInput {
       const kept = (step.conditions ?? []).filter(
         (c) => typeof c.value === 'boolean' || c.valueFrom !== undefined,
       );
-      const { conditions: _conditions, ...rest } = step;
+      const rest = { ...step };
+      delete rest.conditions;
       return kept.length > 0 ? { ...rest, conditions: kept } : rest;
     }),
   };

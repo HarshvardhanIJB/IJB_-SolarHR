@@ -26,6 +26,8 @@ export async function rulesAccessReference(ctx: ReferenceContext): Promise<void>
     name: 'Rule change approval (demo)',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
     fallbackRoleKey: 'admin',
-    steps: [{ name: 'Compliance review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
+    steps: [
+      { name: 'Compliance review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
+    ],
   });
 }
