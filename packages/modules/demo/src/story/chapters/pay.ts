@@ -1,10 +1,12 @@
-import { and, eq, isNull, ne } from '@solarhr/db/orm';
+import { and, between, eq, inArray, isNull, ne, or } from '@solarhr/db/orm';
 import {
   employments,
   payrollAdjustments,
   payrollHolds,
   payrollPayGroups,
+  payrollRunPeople,
   payrollRuns,
+  people,
   positionVersions,
   settlements,
 } from '@solarhr/db';
@@ -45,7 +47,7 @@ import {
 } from '@solarhr/module-settlements';
 import { periodsFor } from '@solarhr/module-period-close';
 import { addDays, addMonths, lastDayOf } from '../clock';
-import { CAST, LEAVER_KEY } from '../cast';
+import { CAST, LEAVER_KEYS } from '../cast';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, timeline, type Timeline } from '../timeline';
 import { completeLateRecords } from './people';
@@ -58,8 +60,9 @@ import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
  * approved and locked but not yet paid; today's month is a draft with one adjustment and one hold
  * waiting for HR. Payslips, register and journal are produced by the outputs sweep the worker runs;
  * their PDFs are drawn by the worker when it next wakes. The gratuity provision of each closed month
- * is computed before its run is locked. The leaver's final settlement is taken through verification
- * and approval before the run of the leaving month, which pays it.
+ * is computed before its run is locked. The final settlement of each of the story's leavers (the one
+ * who has left, and later the two serving notice) is taken through verification and approval before
+ * the run of their leaving month, which pays it.
  *
  * Who does what: the payroll executive prepares, sends and locks; the payroll manager verifies,
  * releases bank files and records payment; the second HR administrator approves.
@@ -244,37 +247,43 @@ async function unpaidPeople(ctx: StoryContext, runId: string): Promise<string[]>
   return [...names];
 }
 
-/** The story's own leaver's settlements (a visitor's settlement is theirs to take forward). */
-async function leaverSettlements(ctx: StoryContext) {
-  const leaver = CAST.find((m) => m.key === LEAVER_KEY);
-  const person = leaver ? await personByName(ctx, leaver.name) : null;
-  if (!person) return [];
+/** The settlements of the story's own leavers (a visitor's settlement is theirs to take forward). */
+async function leaverSettlements(ctx: StoryContext, legalEntityId: string, month: string) {
+  const names = CAST.filter((m) => LEAVER_KEYS.includes(m.key)).map((m) => m.name);
   return ctx.db
     .select({
       id: settlements.id,
+      name: people.fullName,
       status: settlements.status,
-      last: settlements.lastWorkingDay,
       state: settlements.statementState,
-      legalEntityId: settlements.legalEntityId,
     })
     .from(settlements)
+    .innerJoin(people, eq(people.id, settlements.personId))
     .where(
       and(
         eq(settlements.orgId, ctx.orgId),
-        eq(settlements.personId, person.personId),
+        eq(settlements.legalEntityId, legalEntityId),
+        inArray(people.fullName, names),
+        between(settlements.lastWorkingDay, `${month}-01`, lastDayOf(month)),
         ne(settlements.status, 'cancelled'),
       ),
-    );
+    )
+    .orderBy(settlements.lastWorkingDay, settlements.id);
 }
 
-async function settleLeaver(ctx: StoryContext, tally: Tally, month: string, at: Date) {
-  const rows = await leaverSettlements(ctx);
-  for (const row of rows.filter((r) => r.last.startsWith(month))) {
-    ctx.clock.pin(at);
-    if (row.status === 'draft') {
-      await ctx.as(PREPARER, (s) => recomputeSettlement(s, { id: row.id }, { now: at }));
-      await ctx.as(PREPARER, (s) => sendSettlementForVerification(s, { id: row.id }));
-    }
+/**
+ * Takes the settlements of the story's leavers of a month through verification and approval, before
+ * the run that pays them. One the services refuse (a visitor opened a clearance again) is said on the
+ * chapter's line, and the run waits for it (see `openSettlements`).
+ */
+async function settleLeavers(
+  ctx: StoryContext,
+  tally: Tally,
+  legalEntityId: string,
+  month: string,
+  at: Date,
+) {
+  for (const row of await leaverSettlements(ctx, legalEntityId, month)) {
     const status = async () =>
       (
         await ctx.db
@@ -282,19 +291,60 @@ async function settleLeaver(ctx: StoryContext, tally: Tally, month: string, at: 
           .from(settlements)
           .where(eq(settlements.id, row.id))
       )[0]?.status;
-    if ((await status()) === 'verifying')
-      await ctx.as(CHECKER, (s) => verifySettlement(s, { id: row.id }));
-    if ((await status()) === 'verified') {
-      // The HR administrator approves; the second HR person only if the first may not (opened it).
-      await ctx
-        .as(HR, (s) => approveSettlement(s, { id: row.id }))
-        .catch((error: { code?: string }) => {
-          if (!String(error.code ?? '').startsWith('errors.settlements.')) throw error;
-          return ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id }));
-        });
-      tally.add('settlements approved');
-    }
+    await part(tally, `${row.name}'s final settlement`, async () => {
+      ctx.clock.pin(at);
+      if (row.status === 'draft') {
+        await ctx.as(PREPARER, (s) => recomputeSettlement(s, { id: row.id }, { now: at }));
+        await ctx.as(PREPARER, (s) => sendSettlementForVerification(s, { id: row.id }));
+      }
+      if ((await status()) === 'verifying')
+        await ctx.as(CHECKER, (s) => verifySettlement(s, { id: row.id }));
+      if ((await status()) === 'verified') {
+        // The HR administrator approves; the second HR person only if the first may not (opened it).
+        await ctx
+          .as(HR, (s) => approveSettlement(s, { id: row.id }))
+          .catch((error: { code?: string }) => {
+            if (!String(error.code ?? '').startsWith('errors.settlements.')) throw error;
+            return ctx.as(HR_CHECKER, (s) => approveSettlement(s, { id: row.id }));
+          });
+        tally.add('settlements approved');
+      }
+    });
   }
+}
+
+/**
+ * How many people the run pays in full have a final settlement that is not approved, or is on hold:
+ * payroll refuses to lock such a run, so it is not even computed. Someone left out of the run stops
+ * nothing. What the story's own leavers leave here is a visitor's doing, or someone else's exit
+ * that a visitor approved on the site.
+ */
+async function openSettlements(
+  ctx: StoryContext,
+  run: { id: string },
+  legalEntityId: string,
+  month: string,
+): Promise<number> {
+  const out = await ctx.db
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.runId, run.id), eq(payrollRunPeople.state, 'excluded')));
+  const excluded = new Set(out.map((r) => r.personId));
+  const open = await ctx.db
+    .select({ personId: settlements.personId })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, ctx.orgId),
+        eq(settlements.legalEntityId, legalEntityId),
+        between(settlements.lastWorkingDay, `${month}-01`, lastDayOf(month)),
+        or(
+          inArray(settlements.status, ['draft', 'verifying', 'verified']),
+          and(eq(settlements.status, 'approved'), eq(settlements.onHold, true)),
+        ),
+      ),
+    );
+  return open.filter((r) => !excluded.has(r.personId)).length;
 }
 
 /** Takes a run as far as the story wants it: to paid, to locked, or a draft with what waits. */
@@ -366,7 +416,6 @@ async function advance(
       }
     }
     if (kind === 'regular') {
-      await settleLeaver(ctx, tally, month, at);
       await completeLateRecords(ctx, tally);
       const unpaid = await unpaidPeople(ctx, run.id);
       if (unpaid.length > 0) {
@@ -387,6 +436,18 @@ async function advance(
     if (period && period.status !== 'closed') {
       tally.note(`the ${group.code} run of ${month} waits for its attendance period to close`);
       return 'waits';
+    }
+    // After the period check: a settlement approved while the attendance is still open would no longer
+    // match what the run computes once it closes.
+    if (kind === 'regular') {
+      await settleLeavers(ctx, tally, group.legalEntityId, month, at);
+      const open = await openSettlements(ctx, run, group.legalEntityId, month);
+      if (open > 0) {
+        tally.note(
+          `the ${group.code} run of ${month} waits for HR: ${open} final settlements are not approved yet, or are on hold`,
+        );
+        return 'waits';
+      }
     }
     await ctx.as(PREPARER, (s) => queueCompute(s, { runId: run!.id }, { now: at }));
     const swept = await runComputeSweep(ctx.db, { now: at });
@@ -440,10 +501,8 @@ async function advance(
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
     await runOutputsSweep(ctx.db, { now: at });
     await part(tally, `settlement statement for ${month}`, async () => {
-      const rows = (await leaverSettlements(ctx)).filter(
-        (r) => r.legalEntityId === group.legalEntityId,
-      );
-      for (const row of rows.filter((r) => r.last.startsWith(month) && r.state === 'none'))
+      const rows = await leaverSettlements(ctx, group.legalEntityId, month);
+      for (const row of rows.filter((r) => r.state === 'none'))
         await ctx.as(PREPARER, (s) => requestStatement(s, { id: row.id }));
     });
   }

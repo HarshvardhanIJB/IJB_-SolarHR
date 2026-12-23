@@ -15,6 +15,9 @@ import { periodPlan } from './timeline';
  * the 29th, the first day it closes, on the day itself; and 28 February 2027, a Sunday and the
  * month's last day, which closes the period that ended on the 25th. Each is a fresh database and a
  * full release.
+ *
+ * And one site released on a Wednesday (23 December 2026), again on 1 February 2027, which locks the
+ * month one of the people serving notice left in, and again on 1 March, which pays it.
  */
 
 const gate = await databaseTestGate();
@@ -28,6 +31,26 @@ const working = (date: string) => {
   return w !== 0 && !(w === 6 && (week === 2 || week === 4)) && !HOLIDAYS.includes(date.slice(5));
 };
 
+/** `pnpm release` on a database with the story's clock on a date, drawing its own PDFs. */
+function releaseOn(url: string, today: string): { status: number | null; out: string } {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/release-run.ts'], {
+    cwd: packageDir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      DATABASE_URL: url,
+      DEMO_MODE: 'true',
+      NODE_ENV: 'development',
+      DEMO_STORY_TODAY: today,
+      DEMO_STORY_RENDER: 'true',
+    },
+    timeout: 900_000,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
+}
+const storyLines = (out: string) => out.split('\n').filter((l) => l.startsWith('Demo story:'));
+
 for (const today of DATES)
   describe.skipIf(!gate.available)(`demo story released on ${today}`, () => {
     let t: TestDatabase;
@@ -38,28 +61,13 @@ for (const today of DATES)
 
     beforeAll(async () => {
       t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
-      const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/release-run.ts'], {
-        cwd: packageDir,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          DATABASE_URL: t.url,
-          DEMO_MODE: 'true',
-          NODE_ENV: 'development',
-          DEMO_STORY_TODAY: today,
-          DEMO_STORY_RENDER: 'true',
-        },
-        timeout: 900_000,
-        maxBuffer: 64 * 1024 * 1024,
-      });
-      out = `${result.stdout}\n${result.stderr}`;
-      status = result.status;
+      ({ status, out } = releaseOn(t.url, today));
     }, 1_200_000);
     afterAll(() => t?.drop());
 
     it('every chapter finishes and none skips a part or waits', () => {
       expect(status, out.slice(-4000)).toBe(0);
-      const lines = out.split('\n').filter((l) => l.startsWith('Demo story:'));
+      const lines = storyLines(out);
       expect(lines.some((l) => /chapters done/.test(l))).toBe(true);
       expect(lines.filter((l) => /FAILED|not run|skipped/.test(l))).toEqual([]);
       // Waiting for rule packs that end on 31 March 2027 is the story's plain note, not a gap.
@@ -112,3 +120,60 @@ for (const today of DATES)
       expect(closed).toEqual([]);
     });
   });
+
+describe.skipIf(!gate.available)('one site released in December, February and March', () => {
+  const RELEASES = ['2026-12-23', '2027-02-01', '2027-03-01'] as const;
+  let t: TestDatabase;
+  const runs: { today: string; status: number | null; out: string }[] = [];
+  let openTasks: { key: string; joiner: string }[] = [];
+  const rows = async <T>(query: string): Promise<T[]> =>
+    (await t.client.db.execute(sql.raw(query))).rows as T[];
+
+  beforeAll(async () => {
+    t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
+    for (const today of RELEASES) {
+      runs.push({ today, ...releaseOn(t.url, today) });
+      if (today === RELEASES[0])
+        openTasks = await rows(
+          `select k.key, p.full_name as joiner
+             from joining_tasks k join joinings j on j.id = k.joining_id
+             join people p on p.id = j.person_id join users u on u.id = k.assignee_user_id
+            where k.status = 'open' and u.email = 'manager@demo.solarhr.test'`,
+        );
+    }
+  }, 2_700_000);
+  afterAll(() => t?.drop());
+
+  it('no chapter fails, skips a part or waits for HR on any of the three', () => {
+    for (const run of runs) {
+      expect(run.status, `${run.today}\n${run.out.slice(-4000)}`).toBe(0);
+      const wrong = storyLines(run.out).filter((l) =>
+        /FAILED|not run|skipped|waits for HR/.test(l),
+      );
+      expect(wrong, run.today).toEqual([]);
+    }
+  });
+
+  it('released on a Wednesday, the manager still has the new joiner’s goals to set', () => {
+    expect(openTasks).toEqual([{ key: 'first_week_plan', joiner: 'Neeraj Demo-Kulkarni' }]);
+  });
+
+  it('whoever served their notice is settled by the run of the month they left in', async () => {
+    const settled = await rows<{ name: string; last: string; status: string; run: string | null }>(
+      `select p.full_name as name, s.last_working_day::text as last, s.status,
+              (select to_char(r.period_from, 'YYYY-MM') from payroll_runs r
+                where r.id = s.paid_run_id) as run
+         from settlements s join people p on p.id = s.person_id
+        where p.full_name in ('Hetal Demo-Mehta', 'Pooja Demo-Nair') and s.status <> 'cancelled'
+          and s.last_working_day < '2027-03-01'`,
+    );
+    expect(settled.map((s) => s.name)).toContain('Hetal Demo-Mehta');
+    for (const s of settled) {
+      const month = monthOf(s.last);
+      // January is paid on 1 March; February, the newest closed month, is locked and not yet paid.
+      const paid = month === '2027-01';
+      expect(s.status, `${s.name}, last day ${s.last}`).toBe(paid ? 'paid' : 'approved');
+      expect(s.run, `${s.name}, last day ${s.last}`).toBe(paid ? month : null);
+    }
+  });
+});
