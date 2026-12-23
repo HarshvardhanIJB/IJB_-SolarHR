@@ -11,6 +11,7 @@ import { addDays, fromJson, type SchemeTerms } from './pure';
  * Hooks for a final settlement (WP-37): what a person has earned and not been paid, what may be taken
  * back from them, and the claim by which a settlement takes it over, so payroll no longer offers it (it
  * would otherwise be paid twice). This module changes nothing in settlements; the settlement calls these.
+ * Reads of what is owed are for one person at a time and need `incentives.due.read`; a claim needs `incentives.due.claim`.
  */
 
 export interface IncentiveDue {
