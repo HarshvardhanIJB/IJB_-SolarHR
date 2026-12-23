@@ -15,9 +15,12 @@ export interface PgTools {
 }
 
 /** PG* variables for one postgres:// address. */
-export function pgEnvFor(url: string): NodeJS.ProcessEnv {
+/** Environment variables for a child process. */
+export type ChildEnv = Record<string, string | undefined>;
+
+export function pgEnvFor(url: string): ChildEnv {
   const parsed = new URL(url);
-  const env: NodeJS.ProcessEnv = {
+  const env: ChildEnv = {
     PGHOST: parsed.hostname,
     PGPORT: parsed.port || '5432',
     PGUSER: decodeURIComponent(parsed.username),
@@ -55,14 +58,10 @@ export interface ToolResult {
   stderr: string;
 }
 
-export function runTool(
-  bin: string,
-  args: string[],
-  env: NodeJS.ProcessEnv = {},
-): Promise<ToolResult> {
+export function runTool(bin: string, args: string[], env: ChildEnv = {}): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, {
-      env: { PATH: process.env['PATH'] ?? '', ...env },
+      env: { PATH: process.env['PATH'] ?? '', ...env } as NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

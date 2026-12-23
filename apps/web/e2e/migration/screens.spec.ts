@@ -62,11 +62,11 @@ const screens: Screen[] = [
       const status = page.getByTestId('backup-status');
       await expect(status).toBeVisible();
       await expect(status.getByText('Last backup', { exact: true })).toBeVisible();
-      await expect(status.getByText('Succeeded')).toBeVisible();
+      await expect(status.getByText('Succeeded', { exact: true })).toBeVisible();
       await expect(status.getByText('3 hours ago').first()).toBeVisible();
       await expect(status.getByText('Size 5.0 MB')).toBeVisible();
       await expect(status.getByText('Last restore test', { exact: true })).toBeVisible();
-      await expect(status.getByText('Passed')).toBeVisible();
+      await expect(status.getByText('Passed', { exact: true })).toBeVisible();
       await expect(status.getByText('Database version matches the manifest')).toBeVisible();
       await expect(
         status.getByText('The audit trail is whole and still refuses edits'),

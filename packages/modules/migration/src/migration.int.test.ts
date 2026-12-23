@@ -66,15 +66,16 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
     withScope(db(), await t.actor(key), work);
   const asActor = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(db(), actor, work);
+  const make = (key: string, specKey: string, rows: Record<string, string | number>[]) =>
+    as(key, (s) => filledTemplate(s, specKey, rows));
+  const uploadBytes = (key: string, specKey: string, bytes: Buffer, name = 'file.xlsx') =>
+    as(key, (s) => uploadBatch(s, { specKey, fileName: name, bytes }));
   const upload = async (
     key: string,
     specKey: string,
     rows: Record<string, string | number>[],
     name = 'file.xlsx',
-  ) => {
-    const bytes = await as(key, (s) => filledTemplate(s, specKey, rows));
-    return as(key, (s) => uploadBatch(s, { specKey, fileName: name, bytes }));
-  };
+  ) => uploadBytes(key, specKey, await make(key, specKey, rows), name);
   const send = async (batchId: string, accept = false) =>
     as('hradmin', (s) => submitBatch(s, batchId, { acceptExceptions: accept }));
   const approve = (requestId: string) => as('admin', (s) => approveRequest(s, requestId));
@@ -163,7 +164,8 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       'Date of birth': `19${70 + (i % 30)}-0${1 + (i % 9)}-1${i % 9}`,
       Gender: 'undisclosed',
     }));
-    const clean = await upload('hradmin', 'people.employees', rows, 'people.xlsx');
+    const peopleFile = await make('hradmin', 'people.employees', rows);
+    const clean = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
     expect(clean.status, JSON.stringify(clean.errors.slice(0, 3))).toBe('dry_run_clean');
     expect(clean.rowCount).toBe(40);
     // While it waits, the rows are sealed: no mailbox in the clear, and nothing has been written yet.
@@ -178,7 +180,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       uploadedBy: expect.any(String),
     });
     // The same file again is the same batch.
-    const again = await upload('hradmin', 'people.employees', rows, 'people.xlsx');
+    const again = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
     expect(again.alreadyUploaded).toBe(true);
     expect(again.batchId).toBe(clean.batchId);
     // Only the uploader sends it; an administrator who did not upload cannot.
@@ -203,7 +205,7 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       await db().select().from(importRuns).where(eq(importRuns.specKey, 'people.employees')),
     ).toHaveLength(1);
     // A rerun of the committed file changes nothing.
-    const rerun = await upload('hradmin', 'people.employees', rows, 'people.xlsx');
+    const rerun = await uploadBytes('hradmin', 'people.employees', peopleFile, 'people.xlsx');
     expect(rerun.alreadyUploaded).toBe(true);
     expect(
       await db()
@@ -232,11 +234,15 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
   }, 300_000);
 
   it('4 leave: opening balances per person and type, refused where they contradict the ledger', async () => {
-    const types = await db()
-      .select({ code: leaveTypes.code })
-      .from(leaveTypes)
-      .where(eq(leaveTypes.orgId, t.orgId));
-    const codes = types.map((x) => x.code).slice(0, 2);
+    // The company's leave types (the starter data has none without the demo set).
+    await db()
+      .insert(leaveTypes)
+      .values([
+        { orgId: t.orgId, code: 'EL', name: 'Earned leave', category: 'earned' },
+        { orgId: t.orgId, code: 'CL', name: 'Casual leave', category: 'casual' },
+      ])
+      .onConflictDoNothing();
+    const codes = ['EL', 'CL'];
     expect(codes.length).toBe(2);
     const rows = filled.flatMap((s, i) =>
       codes.map((code, k) => ({

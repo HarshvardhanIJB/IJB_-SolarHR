@@ -31,6 +31,9 @@ if (gate.available && !tools && process.env['TEST_REQUIRE_DB'] === 'true') {
 }
 // A date of this file's own, so its scratch databases can be told from another file's.
 const FIXED = new Date('2031-03-04T09:00:00Z');
+// Each backup of this file gets its own minute of that day, so "the newest" is never a tie.
+let minute = 0;
+const tick = () => new Date(FIXED.getTime() + (minute += 1) * 60_000);
 
 describe.skipIf(!gate.available || !tools)('backup and restore test (database)', () => {
   let t: SeededTestDatabase;
@@ -50,12 +53,12 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   const scratchNames = async () =>
     (
       await t.client.db.execute(
-        sql`select datname from pg_database where datname like ${`solarhr_restore_${Math.floor(FIXED.getTime() / 1000)}_%`}`,
+        sql`select datname from pg_database where datname like ${`solarhr_restore_${String(Math.floor(FIXED.getTime() / 1000)).slice(0, 6)}%`}`,
       )
     ).rows;
 
   it('restores a backup into a scratch database and passes every check', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     const made = await runBackup(ctx);
     expect(made.status, made.error ?? '').toBe('ok');
     expect(made.secondCopy).toBe(true);
@@ -84,7 +87,7 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   });
 
   it('fails the restore test on a corrupted dump, saying it is damaged', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     const made = await runBackup(ctx);
     const [run] = await t.client.db.select().from(backupRuns).where(eq(backupRuns.id, made.runId));
     const sealed = (await ctx.primaryStore.get(run!.objectKey!))!;
@@ -102,7 +105,7 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   });
 
   it('fails the restore test with a wrong key, naming both fingerprints', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     await runBackup(ctx);
     const tested = await runRestoreTest({ ...ctx, key: randomBytes(32), cipher: getFieldCipher() });
     expect(tested.status).toBe('failed');
@@ -110,7 +113,7 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   });
 
   it('fails when the dump lacks a table the manifest lists', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     await runBackup(ctx);
     const tested = await runRestoreTest({
       ...ctx,
@@ -127,7 +130,7 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   });
 
   it('fails when the restored row counts or migration level differ from the manifest', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     await runBackup(ctx);
     const tested = await runRestoreTest({
       ...ctx,
@@ -144,7 +147,7 @@ describe.skipIf(!gate.available || !tools)('backup and restore test (database)',
   });
 
   it('fails when a site key cannot open the restored field', async () => {
-    const ctx = await backupContextFor(t, { now: () => FIXED });
+    const ctx = await backupContextFor(t, { now: tick });
     await runBackup(ctx);
     const brokenCipher = {
       ...getFieldCipher(),
