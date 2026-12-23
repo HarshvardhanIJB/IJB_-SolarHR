@@ -350,6 +350,25 @@ export const ALLOWED: readonly Allowed[] = [
   },
   // ------------------------------------------------------------------------- someone else's
   {
+    screen: '/staff/account/access',
+    text: 'Nothing has changed.',
+    who: [
+      'hradmin',
+      'hrexec',
+      'payrollexec',
+      'manager',
+      'employee',
+      'director',
+      'admin',
+      'interviewer',
+      'itsupport',
+      'officeadmin',
+      'former',
+    ],
+    sort: 'c',
+    why: 'Their logins were made when the demo was set up and nobody has changed their access since. The story’s one access change is Payroll’s: Vikram Demo-Bose signed out everywhere, asked by the administrator and approved by the director (chapters/access.ts).',
+  },
+  {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',
     who: ['former'],

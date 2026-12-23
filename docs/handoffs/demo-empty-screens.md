@@ -22,6 +22,7 @@
   - hiring: HR on the coming panel, Hema in interview, Irfan referred by Divya, the candidate's onboarding step waiting for HR;
   - joiners: Neeraj (Pune, joined this month), Swati (Pune, confirmation due), and Rohit's opening closed once filled;
   - exits: Pooja (Pune) resigned and is serving her notice.
+  - access: the payroll login signed out everywhere (asked by the administrator, approved by the director), the one access change, so only Payroll's "Your access" lists one.
 - **Spread dates.** Cast birthdays and joining days are spread so the next two weeks always hold a birthday and a work anniversary. `dobWas` moves a birthday that still carries the first version's day.
 
 **The sweep.**

@@ -1,3 +1,4 @@
+import { accessChapter } from './access';
 import { bonusChapter } from './bonus';
 import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
@@ -36,4 +37,6 @@ export const CHAPTERS: Chapter[] = [
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,
   hiringChapter,
+  // Last: the one access change of the story (the payroll login signed out everywhere).
+  accessChapter,
 ];
