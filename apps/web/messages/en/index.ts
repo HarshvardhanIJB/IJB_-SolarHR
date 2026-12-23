@@ -18,6 +18,7 @@ import onboarding from './onboarding.json';
 import leave from './leave.json';
 import backup from './backup.json';
 import loans from './loans.json';
+import migration from './migration.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
 import org from './org.json';
@@ -57,6 +58,7 @@ const en = {
   leave,
   backup,
   loans,
+  migration,
   movements,
   offboarding,
   org,

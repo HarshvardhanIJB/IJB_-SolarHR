@@ -11,11 +11,16 @@ import { openBackup, parseBackupKey } from './seal';
  */
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {
-  console.error('Usage: open-backup <dump.shrbak> <out.dump>   (BACKUP_ENCRYPTION_KEY in the environment)');
+  console.error(
+    'Usage: open-backup <dump.shrbak> <out.dump>   (BACKUP_ENCRYPTION_KEY in the environment)',
+  );
   process.exit(2);
 }
 try {
-  const plain = openBackup(readFileSync(input), parseBackupKey(process.env['BACKUP_ENCRYPTION_KEY']));
+  const plain = openBackup(
+    readFileSync(input),
+    parseBackupKey(process.env['BACKUP_ENCRYPTION_KEY']),
+  );
   writeFileSync(output, plain, { mode: 0o600 });
   console.info(`Wrote ${plain.length} bytes to ${output}.`);
 } catch (error) {

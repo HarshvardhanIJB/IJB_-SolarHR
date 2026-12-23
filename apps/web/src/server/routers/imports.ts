@@ -11,6 +11,7 @@ import {
   runImport,
   type DryRunReport,
 } from '@solarhr/core/excel';
+import { APPROVAL_ONLY_SPECS } from '@solarhr/module-migration';
 import { authedProcedure, router } from '../trpc';
 
 /*
@@ -101,6 +102,10 @@ export const imports = router({
   commit: authedProcedure
     .input(z.object({ specKey, ...file, idempotencyKey: z.string().max(120).optional() }))
     .mutation(async ({ ctx, input }) => {
+      // Pay, identifiers and balances are committed only on a second person's approval (go-live checklist).
+      if (APPROVAL_ONLY_SPECS.includes(input.specKey)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.excel.needsApproval' });
+      }
       const outcome = await runImport(
         ctx.db,
         ctx.actor,

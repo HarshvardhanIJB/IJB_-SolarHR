@@ -1,5 +1,5 @@
 {
-  "id": "5f5a7535-dba1-4b8d-8a51-58d0353e1ecc",
+  "id": "1d864b50-4dff-40e6-8861-c3b609146526",
   "prevId": "d20b48c4-9cb3-4eab-8768-03f2461314f0",
   "version": "7",
   "dialect": "postgresql",
@@ -26408,15 +26408,15 @@
       "checkConstraints": {
         "leave_ledger_entries_kind_ck": {
           "name": "leave_ledger_entries_kind_ck",
-          "value": "\"leave_ledger_entries\".\"kind\" in ('credit', 'debit', 'adjustment', 'expiry')"
+          "value": "\"leave_ledger_entries\".\"kind\" in ('credit', 'debit', 'adjustment', 'expiry', 'opening')"
         },
         "leave_ledger_entries_source_ck": {
           "name": "leave_ledger_entries_source_ck",
-          "value": "\"leave_ledger_entries\".\"source_type\" in ('accrual', 'comp_off', 'request', 'request_release', 'adjustment', 'expiry')"
+          "value": "\"leave_ledger_entries\".\"source_type\" in ('accrual', 'comp_off', 'request', 'request_release', 'adjustment', 'expiry', 'opening')"
         },
         "leave_ledger_entries_sign_ck": {
           "name": "leave_ledger_entries_sign_ck",
-          "value": "(\"leave_ledger_entries\".\"kind\" = 'credit' and \"leave_ledger_entries\".\"milli_days\" > 0)\n        or (\"leave_ledger_entries\".\"kind\" in ('debit', 'expiry') and \"leave_ledger_entries\".\"milli_days\" < 0)\n        or (\"leave_ledger_entries\".\"kind\" = 'adjustment' and \"leave_ledger_entries\".\"milli_days\" <> 0)"
+          "value": "(\"leave_ledger_entries\".\"kind\" = 'credit' and \"leave_ledger_entries\".\"milli_days\" > 0)\n        or (\"leave_ledger_entries\".\"kind\" in ('debit', 'expiry') and \"leave_ledger_entries\".\"milli_days\" < 0)\n        or (\"leave_ledger_entries\".\"kind\" in ('adjustment', 'opening') and \"leave_ledger_entries\".\"milli_days\" <> 0)"
         }
       },
       "isRLSEnabled": false
@@ -56010,6 +56010,270 @@
         }
       },
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.migration_batches": {
+      "name": "migration_batches",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step": {
+          "name": "step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spec_key": {
+          "name": "spec_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_sha256": {
+          "name": "file_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "row_count": {
+          "name": "row_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "warning_count": {
+          "name": "warning_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "issues": {
+          "name": "issues",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_totals": {
+          "name": "source_totals",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pay_total_enc": {
+          "name": "pay_total_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exception_rows": {
+          "name": "exception_rows",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exceptions_accepted_by": {
+          "name": "exceptions_accepted_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "exceptions_accepted_at": {
+          "name": "exceptions_accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload_enc": {
+          "name": "payload_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload_purged_at": {
+          "name": "payload_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approval_request_id": {
+          "name": "approval_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "submitted_at": {
+          "name": "submitted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "migration_batches_file_uq": {
+          "name": "migration_batches_file_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "spec_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "file_sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"migration_batches\".\"status\" in ('dry_run_clean', 'awaiting_approval', 'committed')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "migration_batches_step_idx": {
+          "name": "migration_batches_step_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "step",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "migration_batches_org_id_orgs_id_fk": {
+          "name": "migration_batches_org_id_orgs_id_fk",
+          "tableFrom": "migration_batches",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"migration_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"migration_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "migration_batches_step_ck": {
+          "name": "migration_batches_step_ck",
+          "value": "\"migration_batches\".\"step\" in ('people', 'identifiers', 'leave', 'pay')"
+        },
+        "migration_batches_status_ck": {
+          "name": "migration_batches_status_ck",
+          "value": "\"migration_batches\".\"status\" in ('dry_run_errors', 'dry_run_clean', 'awaiting_approval', 'committed', 'rejected')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

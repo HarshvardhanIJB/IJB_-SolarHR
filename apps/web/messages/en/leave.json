@@ -307,7 +307,8 @@
       "credit": "Credit",
       "debit": "Taken",
       "adjustment": "Adjustment",
-      "expiry": "Expired"
+      "expiry": "Expired",
+      "opening": "Opening balance"
     },
     "running": "Balance after this entry: {days, plural, =1 {# day} other {# days}}"
   },
@@ -329,6 +330,7 @@
     "comp_off_credit": "Earned by working on {workDate}, approved on {grantedOn}. Valid until {expiresOn}.",
     "comp_off_expired": "Expired on {expiresOn}: {days, plural, =1 {# day} other {# days}} unused.",
     "adjustment_manual": "Manual adjustment approved by HR.",
+    "opening_balance": "Opening balance brought over from the earlier records, as of {asOf}.",
     "ruleInForce": "{name}, in force since {date}",
     "ruleUnknown": "The rule in force at the time"
   },

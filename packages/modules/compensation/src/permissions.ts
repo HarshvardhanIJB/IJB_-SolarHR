@@ -15,6 +15,8 @@ export const compensationPermissions = definePermissions({
   'compensation.pay.read':
     'See pay assignments of employees in scope (amounts stay masked) with band position',
   'compensation.pay.manage': 'Propose a pay assignment or revision for employees in scope',
+  'compensation.pay.import':
+    'Upload the pay history of people from the company’s earlier records (committed only on a second person’s approval)',
   'compensation.contribution.read': 'See contribution settings (PF, ESI, PT, LWF) in scope',
   'compensation.contribution.manage': 'Propose changes to contribution settings in scope',
   'compensation.exception.read': 'See allowance exception requests in scope',
