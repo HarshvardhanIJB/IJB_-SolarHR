@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals help'
         type: string
         default: all
       pin_now:
@@ -130,6 +130,7 @@ jobs:
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
             ['goals'],
+            ['help'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -182,6 +183,7 @@ jobs:
             performanceReviews: ['goals'],
             performanceCycles: ['goals'],
             performanceFeedback: ['goals'],
+            helpdesk: ['help'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -194,7 +196,9 @@ jobs:
             people: ['people', 'ast', 'joining', 'off'],
             me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
             company: ['home', 'ast'],
-            settings: ['org', 'rules'],
+            settings: ['org', 'rules', 'help'],
+            help: ['help'],
+            confidential: ['help'],
             account: ['basics'],
           };
           const groupsOf = (name) => ALIAS[name] ?? (ALL.includes(name) ? [name] : ALL);
@@ -483,6 +487,7 @@ jobs:
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
+              help) projects='help*' only=E2E_HELP_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               demo-sweep) projects='demo-sweep' ;;
               *)

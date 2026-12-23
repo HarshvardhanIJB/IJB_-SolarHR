@@ -52,6 +52,17 @@ function projectsRunOf(...monthsBack: number[]): RegExp {
  * them. An empty message they bring to an older screen is not allowed.
  */
 const NEW_PACKAGE_SCREENS = [
+  '/staff/help',
+  '/staff/help/new',
+  '/staff/help/queue',
+  '/staff/help/[id]',
+  '/staff/help/faq',
+  '/staff/help/faq/[id]',
+  '/staff/confidential',
+  '/staff/confidential/new',
+  '/staff/confidential/[id]',
+  '/staff/settings/help',
+  '/staff/settings/committees',
   '/staff/me/trips',
   '/staff/me/trips/new',
   '/staff/me/trips/[id]',

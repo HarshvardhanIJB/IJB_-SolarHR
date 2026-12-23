@@ -142,7 +142,7 @@ const cases = router({
   assign: caseWork
     .input(z.object({ caseId: id, ownerUserId: id.nullable(), priority: priority.optional() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => assignCase(s, input))),
-  work: authedProcedure.query(({ ctx }) => ctx.scope((s) => helpdeskWork(s))),
+  work: caseAny.query(({ ctx }) => ctx.scope((s) => helpdeskWork(s))),
 });
 
 const categories = router({
