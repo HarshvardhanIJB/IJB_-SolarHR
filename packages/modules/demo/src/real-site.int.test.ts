@@ -149,12 +149,24 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
       .innerJoin(roles, eq(roles.id, rolePermissions.roleId))
       .where(and(eq(roles.orgId, orgId), eq(roles.key, 'admin')));
     const patterns = granted.map((g) => g.permission);
-    // Demo-mode permissions (the suggestions box) exist only on a demo site.
-    const missing = listPermissions()
+    // Demo-mode permissions (the suggestions box) exist only on a demo site. Revealing Aadhaar, PAN,
+    // bank, salary, UAN and ESIC numbers is deliberately not the administrator's: those are held
+    // by the HR and payroll roles (checked below), as in the demo.
+    const all = listPermissions()
       .map((p) => p.key)
-      .filter((key) => !key.startsWith('demo.'))
+      .filter((key) => !key.startsWith('demo.'));
+    const missing = all
+      .filter((key) => !key.startsWith('sensitive.'))
       .filter((key) => !patterns.some((pattern) => permissionMatches(pattern, key)));
     expect(missing).toEqual([]);
+    const anyRole = (
+      await db()
+        .select({ permission: rolePermissions.permission })
+        .from(rolePermissions)
+        .where(eq(rolePermissions.orgId, orgId))
+    ).map((g) => g.permission);
+    const unheld = all.filter((key) => !anyRole.some((pattern) => permissionMatches(pattern, key)));
+    expect(unheld).toEqual([]);
   });
 
   it('has a workflow for every approval entity', async () => {
@@ -222,7 +234,11 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     const columns = await db().execute<{ table: string; column: string }>(sql`
       select table_name as "table", column_name as "column" from information_schema.columns
       where table_schema = 'public' and data_type in ('text', 'jsonb', 'character varying')
-        and table_name not in ('reference_ledger', 'audit_log', '__drizzle_migrations')`);
+        and table_name not in ('reference_ledger', 'audit_log', '__drizzle_migrations')
+        -- The shipped statutory packs say in their notes which values are assumed ("demo value",
+        -- payments after leaving): they arrive unverified, for the CA to confirm (asserted above).
+        and (table_name, column_name) not in (('rule_versions', 'change_note'),
+                                              ('rule_field_provenance', 'note'))`);
     const found: string[] = [];
     for (const { table, column } of columns.rows) {
       const rows = await db().execute<{ n: string }>(
@@ -313,7 +329,7 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     );
   });
 
-  it('keeps a removed grant removed, an edited template, an approved rule version and a changed setting', async () => {
+  it('keeps a removed grant removed, an edited template, an approved rule version as it is and a changed setting', async () => {
     const [hrAdmin] = await db()
       .select({ id: roles.id })
       .from(roles)
@@ -333,9 +349,8 @@ describe.skipIf(!gate.available)('real site from an empty database', () => {
     const [version] = await db()
       .select()
       .from(ruleVersions)
-      .where(eq(ruleVersions.orgId, orgId))
+      .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.status, 'approved')))
       .limit(1);
-    await db().update(ruleVersions).set({ verified: true }).where(eq(ruleVersions.id, version!.id));
     const [versionBefore] = await db()
       .select()
       .from(ruleVersions)
