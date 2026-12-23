@@ -175,17 +175,20 @@ export async function closeBlockers(
     );
     if (locationsOpen > 0) blocking.push({ kind: 'locations', count: locationsOpen });
   }
+  // Every version of a seat in force on or after the day counts, not only the latest one: a seat on
+  // this entity that moves to another one next month is still here until then.
+  const inForce = sql`pv.${column} = ${target.id}
+    and (pv.effective_to is null or pv.effective_to >= ${closedOn}::date)`;
   const seats = await count(
     sql`select count(distinct pv.position_id)::int as n from position_versions pv
-        where pv.org_id = ${orgId} and pv.${column} = ${target.id}
-          and pv.effective_to is null and pv.status <> 'closed'`,
+        where pv.org_id = ${orgId} and pv.status <> 'closed' and ${inForce}`,
   );
   if (seats > 0) blocking.push({ kind: 'seats', count: seats });
   const employments = await count(
     sql`select count(*)::int as n from employments e
-        join position_versions pv on pv.position_id = e.position_id and pv.effective_to is null
-        where e.org_id = ${orgId} and pv.${column} = ${target.id}
-          and (e.end_date is null or e.end_date > ${closedOn}::date)`,
+        where e.org_id = ${orgId} and (e.end_date is null or e.end_date > ${closedOn}::date)
+          and exists (select 1 from position_versions pv
+                      where pv.position_id = e.position_id and ${inForce})`,
   );
   if (employments > 0) blocking.push({ kind: 'employments', count: employments });
   if (target.kind === 'entity') {
@@ -199,8 +202,9 @@ export async function closeBlockers(
   const latestStart = (
     await ex.execute<{ d: string | null }>(
       sql`select max(e.start_date)::text as d from employments e
-          join position_versions pv on pv.position_id = e.position_id and pv.effective_to is null
-          where e.org_id = ${orgId} and pv.${column} = ${target.id}`,
+          where e.org_id = ${orgId}
+            and exists (select 1 from position_versions pv
+                        where pv.position_id = e.position_id and pv.${column} = ${target.id})`,
     )
   ).rows[0]?.d;
   const lastRunEnd =

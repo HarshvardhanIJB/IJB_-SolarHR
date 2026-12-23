@@ -4,6 +4,8 @@ import { and, eq } from '@solarhr/db/orm';
 import {
   approvalWorkflows,
   approvalWorkflowSteps,
+  documentTypes,
+  referenceLedger,
   roleAssignments,
   roles,
   users,
@@ -121,6 +123,54 @@ describe.skipIf(!gate.available)('limits in approval routes: a real site', () =>
     expect((await as(adminId, (s) => companyApprovers(s))).otherApprovers).toBe(0);
     for (const limit of limits)
       expect(limit, limit.slot).toMatchObject({ value: null, pending: null });
+  });
+
+  it("every document type the product files under is marked as the product's after a fresh reference run", async () => {
+    const unmarked = await db()
+      .select({ key: documentTypes.key })
+      .from(documentTypes)
+      .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.shipped, false)));
+    expect(unmarked.map((row) => row.key)).toEqual([]);
+    const all = await db()
+      .select({ key: documentTypes.key })
+      .from(documentTypes)
+      .where(eq(documentTypes.orgId, orgId));
+    expect(all.length).toBeGreaterThan(10);
+  });
+
+  it('a site whose reference data was applied before the types were marked has them marked by the next release', async () => {
+    // An administrator's own type is not the product's. Everything else goes back to unmarked, as it
+    // was on a site made before the column existed, and the one-time item is not yet in the ledger.
+    await db()
+      .insert(documentTypes)
+      .values({
+        orgId,
+        key: 'administrators_own_type',
+        name: 'Administrator type',
+        allowedMediaTypes: ['application/pdf'],
+        maxSizeBytes: 1024,
+      });
+    await db().update(documentTypes).set({ shipped: false }).where(eq(documentTypes.orgId, orgId));
+    await db()
+      .delete(referenceLedger)
+      .where(
+        and(
+          eq(referenceLedger.orgId, orgId),
+          eq(referenceLedger.key, 'core:change:0001-mark-product-document-types'),
+        ),
+      );
+    const release = await db().transaction((tx) =>
+      applyReferenceForRealSite(tx as unknown as Database, orgId, referenceModules(), 'release'),
+    );
+    expect(release.applied).toEqual(['core:change:0001-mark-product-document-types']);
+    const rows = await db()
+      .select({ key: documentTypes.key, shipped: documentTypes.shipped })
+      .from(documentTypes)
+      .where(eq(documentTypes.orgId, orgId));
+    expect(rows.filter((row) => !row.shipped).map((row) => row.key)).toEqual([
+      'administrators_own_type',
+    ]);
+    expect(rows.filter((row) => row.shipped).length).toBeGreaterThan(10);
   });
 
   it('a limit approved by a second user is a new version, and a later release leaves it as it is', async () => {

@@ -73,7 +73,8 @@ export const registrationInput = z
       .nullish()
       .transform((v) => v ?? null),
     registrationNumber: text(40),
-    authority: optionalText(120),
+    // Left out, the stored issuing office stays; given as null it is cleared.
+    authority: patchText(120),
   })
   .transform((value, ctx) => {
     const registrationNumber = normaliseRegistration(value.kind, value.registrationNumber);

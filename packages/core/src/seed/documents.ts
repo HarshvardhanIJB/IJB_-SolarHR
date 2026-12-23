@@ -1,4 +1,4 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   documentTemplates,
   documentTemplateVersions,
@@ -251,6 +251,20 @@ export async function documentsReference(ctx: ReferenceContext): Promise<void> {
       return inserted.length > 0;
     });
   }
+
+  // A site that already has its reference data (applied before the product's own types were marked)
+  // marks them here, once: every type a module's reference data created, named in the ledger as
+  // `<module>:document-type:<key>`. A type an administrator added is not in the ledger.
+  await ctx.once('core:change:0001-mark-product-document-types', async () => {
+    await ctx.db.execute(
+      sql`update document_types set shipped = true
+          where org_id = ${orgId} and not shipped
+            and key in (select regexp_replace(l.key, '^[a-z-]+:document-type:', '')
+                        from reference_ledger l
+                        where l.org_id = ${orgId} and l.key ~ '^[a-z-]+:document-type:')`,
+    );
+    return true;
+  });
 
   await ctx.once('core:sequence-format:hr_letter', async () => {
     const inserted = await ctx.db

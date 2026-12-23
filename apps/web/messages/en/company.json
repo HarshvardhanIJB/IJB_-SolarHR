@@ -446,7 +446,8 @@
       "withdrawn": "It was withdrawn.",
       "pending": "It is waiting.",
       "sent_back": "It is waiting."
-    }
+    },
+    "sameAsShown": "A different value that reads the same here."
   },
   "states": {
     "AP": "Andhra Pradesh",

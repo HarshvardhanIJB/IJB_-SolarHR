@@ -75,6 +75,9 @@ export function ChangePreview({ change }: { change: Change }) {
               ) : (
                 text(row.field, row.after)
               )}
+              {row.sameAsShown && (
+                <span className="block text-callout text-negative-ink">{t('sameAsShown')}</span>
+              )}
             </td>
           </tr>
         ))}

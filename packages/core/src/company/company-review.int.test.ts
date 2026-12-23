@@ -26,6 +26,7 @@ import { createDelegation } from '../approvals/delegations';
 import { AccessDeniedError } from '../errors';
 import { removeDocumentType, upsertDocumentType } from '../documents/service';
 import { assertEntityOpenOn, assertLocationOpenOn, closeBlockers } from './closed';
+import { getCompanyChange } from './service';
 import { proposeDocumentTypeChange } from './document-types';
 import {
   companyApprovers,
@@ -78,7 +79,11 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
     stateCode: 'MH',
     pincode: '440001',
     registrations: [
-      { kind: 'tan' as const, registrationNumber: 'NAGT00001A' },
+      {
+        kind: 'tan' as const,
+        registrationNumber: 'NAGT00001A',
+        authority: 'Nagpur TDS office',
+      },
       { kind: 'gst' as const, stateCode: 'MH', registrationNumber: '27AAAAA1234A1Z5' },
     ],
     salaryBank: {
@@ -705,6 +710,9 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
         name: 'Visitor pass',
         allowedMediaTypes: ['application/pdf'],
         maxSizeBytes: 1024 * 1024,
+        consentRequired: true,
+        consentPurpose: 'Keeping the visitor log',
+        consentTextVersion: 'v1',
       }),
     );
     expect(
@@ -750,7 +758,15 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
     await approve('admin', change.approvalRequestId);
     expect(
       (await db.select().from(documentTypes).where(eq(documentTypes.key, 'visitor_pass')))[0],
-    ).toMatchObject({ sensitive: true, retentionDays: 90, shipped: false });
+    ).toMatchObject({
+      sensitive: true,
+      retentionDays: 90,
+      shipped: false,
+      // Consent was given in the first version and the change did not name it: it stays.
+      consentRequired: true,
+      consentPurpose: 'Keeping the visitor log',
+      consentTextVersion: 'v1',
+    });
 
     // Removed with a second approval.
     const removal = await as('hradmin', (s) =>
@@ -811,5 +827,310 @@ describe.skipIf(!gate.available)('company set-up: review findings (database)', (
       ),
     ).toMatchObject({ code: 'errors.company.codeTaken' });
     await as('hradmin', (s) => withdrawRequest(s, first.approvalRequestId));
+  });
+
+  it('N1: a different account that ends the same, a different PAN and a different GSTIN are each said to change', async () => {
+    const ent = await entity('SAM2');
+    // Another account with the same last four, with a harmless change beside it.
+    const swap = await as('hradmin', (s) =>
+      proposeEntityChange(s, {
+        kind: 'update',
+        entityId: ent.id,
+        salaryBank: {
+          bankName: 'Invented Bank',
+          branch: 'Another branch',
+          ifsc: 'INVD0000001',
+          accountName: 'Review salary',
+          accountNumber: '11223344554433',
+        },
+      }),
+    );
+    const view = (await as('admin', (s) => listCompanyChanges(s, { subject: 'entity' }))).find(
+      (c) => c.id === swap.request.id,
+    )!;
+    expect(view.preview).toEqual([
+      { field: 'bank.branch', before: null, after: 'Another branch' },
+      { field: 'bank.accountNumber', before: 'XXXXXX4433', after: 'XXXXXX4433', sameAsShown: true },
+    ]);
+    await approve('admin', swap.approvalRequestId);
+    const [entry] = await db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'company.entity.update'), eq(auditLog.entityId, ent.id)));
+    expect(entry!.after).toMatchObject({
+      changes: expect.arrayContaining([
+        {
+          field: 'bank.accountNumber',
+          before: 'XXXXXX4433',
+          after: 'XXXXXX4433',
+          sameAsShown: true,
+        },
+      ]),
+    });
+
+    // The same account again is no change; a different PAN with the same last four is one.
+    expect(
+      await errorOf(
+        as('hradmin', (s) =>
+          proposeEntityChange(s, { kind: 'update', entityId: ent.id, pan: 'ZZZZZ9999Z' }),
+        ),
+      ),
+    ).toMatchObject({ code: 'errors.company.nothingChanged' });
+    const pan = await as('hradmin', (s) =>
+      proposeEntityChange(s, { kind: 'update', entityId: ent.id, pan: 'AAAAA9999Z' }),
+    );
+    expect(
+      (await as('admin', (s) => listCompanyChanges(s, { subject: 'entity' }))).find(
+        (c) => c.id === pan.request.id,
+      )?.preview,
+    ).toEqual([{ field: 'pan', before: 'XXXXXX999Z', after: 'XXXXXX999Z', sameAsShown: true }]);
+    await as('hradmin', (s) => withdrawRequest(s, pan.approvalRequestId));
+
+    // Two GSTINs that differ only inside the masked PAN part.
+    const gst = await as('hradmin', (s) =>
+      proposeEntityChange(s, {
+        kind: 'update',
+        entityId: ent.id,
+        registrations: [{ kind: 'gst', stateCode: 'MH', registrationNumber: '27BBBBB1234A1Z5' }],
+      }),
+    );
+    expect(
+      (await as('admin', (s) => listCompanyChanges(s, { subject: 'entity' }))).find(
+        (c) => c.id === gst.request.id,
+      )?.preview,
+    ).toEqual([
+      {
+        field: 'registration.gst.MH',
+        before: '27XXXXXX234A1Z5',
+        after: '27XXXXXX234A1Z5',
+        sameAsShown: true,
+      },
+    ]);
+    await as('hradmin', (s) => withdrawRequest(s, gst.approvalRequestId));
+  });
+
+  it('N4: a registration sent without its issuing office keeps it; an explicit null clears it', async () => {
+    const ent = await entity('OFC');
+    const keep = await as('hradmin', (s) =>
+      proposeEntityChange(s, {
+        kind: 'update',
+        entityId: ent.id,
+        registrations: [{ kind: 'tan', registrationNumber: 'NAGT00002B' }],
+      }),
+    );
+    expect(
+      (await as('admin', (s) => listCompanyChanges(s, { subject: 'entity' }))).find(
+        (c) => c.id === keep.request.id,
+      )?.preview,
+    ).toEqual([{ field: 'registration.tan', before: 'NAGT00001A', after: 'NAGT00002B' }]);
+    await approve('admin', keep.approvalRequestId);
+    const open = () =>
+      db
+        .select()
+        .from(legalEntityRegistrations)
+        .where(
+          and(
+            eq(legalEntityRegistrations.legalEntityId, ent.id),
+            eq(legalEntityRegistrations.kind, 'tan'),
+          ),
+        )
+        .then((rows) => rows.filter((r) => r.effectiveTo === null));
+    expect((await open())[0]).toMatchObject({
+      registrationNumber: 'NAGT00002B',
+      authority: 'Nagpur TDS office',
+    });
+    const clear = await as('hradmin', (s) =>
+      proposeEntityChange(s, {
+        kind: 'update',
+        entityId: ent.id,
+        registrations: [{ kind: 'tan', registrationNumber: 'NAGT00002B', authority: null }],
+      }),
+    );
+    expect(
+      (await as('admin', (s) => listCompanyChanges(s, { subject: 'entity' }))).find(
+        (c) => c.id === clear.request.id,
+      )?.preview,
+    ).toEqual([{ field: 'registration.tan.authority', before: 'Nagpur TDS office', after: null }]);
+    await approve('admin', clear.approvalRequestId);
+    expect((await open())[0]?.authority).toBeNull();
+  });
+
+  it('N3: a delegate reads in full the change they are asked to decide; a stranger reads nothing', async () => {
+    // hrexec holds the administrator's delegation for company changes (made in the delegate test).
+    const ent = await entity('DLR');
+    const proposed = await as('hradmin', (s) =>
+      proposeEntityChange(s, {
+        kind: 'update',
+        entityId: ent.id,
+        salaryBank: {
+          bankName: 'Second Bank',
+          ifsc: 'SECB0000002',
+          accountName: 'Review salary',
+          accountNumber: NEW_ACCOUNT,
+        },
+      }),
+    );
+    const seen = await as('hrexec', (s) => getCompanyChange(s, proposed.request.id));
+    expect(seen.preview.map((c) => c.field)).toContain('bank.accountNumber');
+    expect(stringify(seen)).not.toContain(NEW_ACCOUNT);
+    expect(
+      await errorOf(as('employee', (s) => getCompanyChange(s, proposed.request.id))),
+    ).toMatchObject({
+      code: 'errors.core.accessDenied',
+    });
+    await as('hradmin', (s) => withdrawRequest(s, proposed.approvalRequestId));
+  });
+
+  it('N5: a change is listed and read only for the kind and entity a person manages; bank rows need the bank right', async () => {
+    const mine = await entity('SC1');
+    const theirs = await entity('SC2');
+    const change = (entityId: string) =>
+      as('hradmin', (s) =>
+        proposeEntityChange(s, {
+          kind: 'update',
+          entityId,
+          salaryBank: {
+            bankName: 'Second Bank',
+            ifsc: 'SECB0000002',
+            accountName: 'Review salary',
+            accountNumber: NEW_ACCOUNT,
+          },
+        }),
+      );
+    const a = await change(mine.id);
+    const b = await change(theirs.id);
+    // A person with no part in these requests: not their maker, approver or delegate.
+    const actor = await t.actor('interviewer');
+    const grant = (permission: string, scopeRef: string | null) => ({
+      permission,
+      scopeType: scopeRef ? ('entity' as const) : ('all' as const),
+      scopeRef,
+      departmentIds: [],
+      roleKey: 'test',
+    });
+    const scoped = (entityId: string, withBank = true) => ({
+      ...actor,
+      grants: [
+        ...actor.grants,
+        grant('core.entity.read', null),
+        grant('core.entity.manage', entityId),
+        ...(withBank ? [grant('core.bank_account.read', null)] : []),
+      ],
+    });
+    const listed = await withScope(db, scoped(mine.id), (s) =>
+      listCompanyChanges(s, { subject: 'entity' }),
+    );
+    expect(listed.map((c) => c.id)).toContain(a.request.id);
+    expect(listed.map((c) => c.id)).not.toContain(b.request.id);
+    // Reading the other entity's change by id is refused.
+    expect(
+      await errorOf(withScope(db, scoped(mine.id), (s) => getCompanyChange(s, b.request.id))),
+    ).toMatchObject({ code: 'errors.core.accessDenied' });
+    // Without the right to read bank accounts the bank rows are left out.
+    const noBank = await withScope(db, scoped(mine.id, false), (s) =>
+      listCompanyChanges(s, { subject: 'entity' }),
+    );
+    expect(noBank.find((c) => c.id === a.request.id)?.preview).toEqual([]);
+    // Someone who only manages document types reads no entity change by id.
+    const docsOnly = {
+      ...actor,
+      grants: [
+        ...actor.grants,
+        grant('core.entity.read', null),
+        grant('documents.type.manage', null),
+      ],
+    };
+    expect(
+      await errorOf(withScope(db, docsOnly, (s) => getCompanyChange(s, a.request.id))),
+    ).toMatchObject({ code: 'errors.core.accessDenied' });
+    await as('hradmin', (s) => withdrawRequest(s, a.approvalRequestId));
+    await as('hradmin', (s) => withdrawRequest(s, b.approvalRequestId));
+  });
+
+  it('N6: a seat that moves to another entity next month still counts here until then', async () => {
+    const here = await entity('MVA');
+    const there = await entity('MVB');
+    const [seat] = await db
+      .insert(positions)
+      .values({ orgId: t.orgId, code: 'POS-RV02' })
+      .returning({ id: positions.id });
+    const version = {
+      orgId: t.orgId,
+      positionId: seat!.id,
+      title: 'Moving seat',
+      departmentId: t.id('department:ENG'),
+      gradeId: t.id('grade:L5'),
+    };
+    await db.insert(positionVersions).values([
+      {
+        ...version,
+        effectiveFrom: '2025-01-01',
+        effectiveTo: '2025-06-30',
+        legalEntityId: here.id,
+      },
+      { ...version, effectiveFrom: '2025-07-01', legalEntityId: there.id },
+    ]);
+    const onHere = (closedOn: string) =>
+      closeBlockers(db, t.orgId, { kind: 'entity', id: here.id }, closedOn);
+    expect((await onHere('2025-06-01')).blocking).toEqual([{ kind: 'seats', count: 1 }]);
+    expect((await onHere('2025-07-01')).blocking).toEqual([]);
+    expect(
+      (await closeBlockers(db, t.orgId, { kind: 'entity', id: there.id }, '2025-06-01')).blocking,
+    ).toEqual([{ kind: 'seats', count: 1 }]);
+  });
+
+  it('N7: the bank permission is checked for the entity the bank belongs to', async () => {
+    const ent = await entity('BK7');
+    const actor = await t.actor('hradmin');
+    const dhe = t.id('entity:DHE');
+    const bankOnlyForDhe = {
+      ...actor,
+      grants: [
+        ...actor.grants.filter((g) => g.permission !== 'core.bank_account.manage'),
+        {
+          permission: 'core.bank_account.manage',
+          scopeType: 'entity' as const,
+          scopeRef: dhe,
+          departmentIds: [],
+          roleKey: 'hr_admin',
+        },
+      ],
+    };
+    expect(
+      await errorOf(
+        withScope(db, bankOnlyForDhe, (s) =>
+          proposeEntityChange(s, {
+            kind: 'update',
+            entityId: ent.id,
+            salaryBank: {
+              bankName: 'Second Bank',
+              ifsc: 'SECB0000002',
+              accountName: 'Review salary',
+              accountNumber: NEW_ACCOUNT,
+            },
+          }),
+        ),
+      ),
+    ).toBeInstanceOf(AccessDeniedError);
+  });
+
+  it('N9: closed_on changes only to the day the approved close names, and never back to open', async () => {
+    const ent = await entity('CLS');
+    const close = await as('hradmin', (s) =>
+      proposeEntityChange(s, { kind: 'close', entityId: ent.id, closedOn: '2025-03-31' }),
+    );
+    await approve('admin', close.approvalRequestId);
+    const underChange = (closedOn: string | null) =>
+      dbMessage(
+        as('admin', async (s) => {
+          await s.tx.execute(
+            sql`select set_config('solarhr.company_change', ${close.request.id}, true)`,
+          );
+          await s.tx.update(legalEntities).set({ closedOn }).where(eq(legalEntities.id, ent.id));
+        }),
+      );
+    const refusal = 'closed_on changes only under a close approved by a second user';
+    expect(await underChange('2025-04-30')).toContain(refusal);
+    expect(await underChange(null)).toContain(refusal);
   });
 });

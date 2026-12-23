@@ -490,6 +490,7 @@ export async function peopleReference(ctx: ReferenceContext): Promise<void> {
       const inserted = await ctx.db
         .insert(documentTypes)
         .values({
+          shipped: true,
           id: ctx.id(`document-type:${type.key}`),
           orgId: ctx.orgId,
           key: type.key,

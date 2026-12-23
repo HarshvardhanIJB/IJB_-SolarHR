@@ -80,14 +80,17 @@ CREATE TRIGGER company_change_requests_guard BEFORE INSERT OR UPDATE ON company_
   FOR EACH ROW EXECUTE FUNCTION company_change_requests_guard();
 --> statement-breakpoint
 -- The change the transaction names (`solarhr.company_change`) closes exactly this record, is
--- approved, and was decided by someone other than the person who proposed it.
-CREATE FUNCTION company_close_is_approved(p_org uuid, p_change text, p_subject text, p_target uuid)
-RETURNS boolean
+-- approved, was decided by someone other than the person who proposed it, and closes it ON the day
+-- the change names (not on another day, and never back to open).
+CREATE FUNCTION company_close_is_approved(
+  p_org uuid, p_change text, p_subject text, p_target uuid, p_closed_on date
+) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT p_change IS NOT NULL AND EXISTS (
     SELECT 1 FROM company_change_requests c
      WHERE c.id::text = p_change AND c.org_id = p_org AND c.subject::text = p_subject
        AND c.kind = 'close' AND c.target_id = p_target AND c.status = 'approved'
+       AND c.effective_on = p_closed_on
        AND c.created_by IS NOT NULL AND c.decided_by IS NOT NULL AND c.decided_by <> c.created_by)
 $$;
 --> statement-breakpoint
@@ -99,7 +102,7 @@ BEGIN
   IF current_user = 'solarhr_app' AND NEW.closed_on IS DISTINCT FROM OLD.closed_on
      AND NOT company_close_is_approved(
            OLD.org_id, nullif(current_setting('solarhr.company_change', true), ''),
-           TG_ARGV[0], OLD.id) THEN
+           TG_ARGV[0], OLD.id, NEW.closed_on) THEN
     RAISE EXCEPTION '%: closed_on changes only under a close approved by a second user', TG_TABLE_NAME
       USING ERRCODE = 'insufficient_privilege';
   END IF;
