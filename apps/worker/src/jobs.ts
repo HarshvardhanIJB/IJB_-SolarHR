@@ -26,6 +26,8 @@ import { registerExpensesJobs } from './expenses-jobs';
 import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
+import '@solarhr/module-incentives';
+import { registerIncentivesJobs } from './incentives-jobs';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerPerformanceJobs } from './performance-jobs';
@@ -95,6 +97,7 @@ export interface JobDeps {
     offboardingDaily?: string;
     offboardingLetters?: string;
     revisionLetters?: string;
+    incentiveStatements?: string;
     performanceReminders?: string;
   } | null;
   /**
@@ -320,6 +323,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerSettlementsJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
   await registerOffboardingJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerCompensationJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerIncentivesJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

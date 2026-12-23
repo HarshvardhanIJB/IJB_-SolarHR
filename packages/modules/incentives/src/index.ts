@@ -25,7 +25,9 @@ export {
   type Share,
 } from './inputs';
 export { registerIncentivesModule } from './register';
-export { seedIncentives, seedIncentivesDemo, INCENTIVE_COMPONENT, demoIncentiveId } from './seed';
+export { seedIncentives, seedIncentivesDemo } from './seed';
+export { applyIncentivesReference, INCENTIVE_COMPONENT } from './reference';
+export { stableId as demoIncentiveId } from './ids';
 export { DEMO_SCHEMES, DEMO_EFFECTIVE_FROM } from './demo-schemes';
 export {
   computeCycleNow,

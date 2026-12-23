@@ -501,6 +501,10 @@ export async function computeCycleNow(
       computedAt: new Date(),
       preparedBy: s.actor.userId,
       sentBackReason: null,
+      verifiedBy: null,
+      verifiedAt: null,
+      approvedBy: null,
+      approvedAt: null,
       updatedBy: s.actor.userId,
     })
     .where(eq(incentiveCycles.id, cycle.id));
