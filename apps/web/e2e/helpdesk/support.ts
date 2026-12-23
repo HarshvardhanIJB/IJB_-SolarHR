@@ -66,6 +66,11 @@ export async function removeHelpData(): Promise<void> {
       params,
     );
     await c.query(`delete from committee_changes where id in (${changes})`, params);
+    // Whoever the demo seed seated on the Internal Committee (one presiding member only): the tests
+    // seat their own, so they start from an empty committee whatever the seed did.
+    const seeded = `select id from committee_changes where org_id = $1 and reason = 'Demo committee' and committee_id in (select id from committees where org_id = $1 and kind = 'posh')`;
+    await c.query(`delete from committee_members where change_id in (${seeded})`, [org]);
+    await c.query(`delete from committee_changes where id in (${seeded})`, [org]);
     const cases = `select id from helpdesk_cases where org_id = $1 and requester_user_id in (${people})`;
     await c.query(`delete from helpdesk_messages where case_id in (${cases})`, params);
     await c.query(`delete from helpdesk_cases where id in (${cases})`, params);

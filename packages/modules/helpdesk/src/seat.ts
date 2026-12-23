@@ -1,5 +1,5 @@
 import { and, eq } from '@solarhr/db/orm';
-import { committeeChanges, committeeMembers, committees, type Database } from '@solarhr/db';
+import { committeeChanges, committeeMembers, committees, users, type Database } from '@solarhr/db';
 import { sql } from '@solarhr/db/orm';
 
 /**
@@ -62,4 +62,48 @@ export async function seatCommitteeMember(
     });
     return true;
   });
+}
+
+/**
+ * The demo organisation's committees, with invented members (a small company's committees share
+ * people): added the way a real change is, one login proposing and another deciding. Idempotent.
+ * The seed seats the grievance committee only (the browser tests of the help desk seat their own
+ * Internal Committee); the demo story seats both. Returns how many members were added.
+ */
+export async function seatDemoCommittees(
+  db: Database,
+  orgId: string,
+  kinds: readonly ('grievance' | 'posh')[] = ['grievance'],
+): Promise<number> {
+  const byEmail = async (key: string) => {
+    const [u] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.orgId, orgId), eq(users.email, `${key}@demo.solarhr.test`)));
+    return u?.id ?? null;
+  };
+  const admin = await byEmail('admin');
+  const hradmin = await byEmail('hradmin');
+  if (!admin || !hradmin) return 0;
+  let added = 0;
+  for (const kind of kinds) {
+    for (const [key, role] of [
+      ['director', 'presiding'],
+      ['manager', 'member'],
+    ] as const) {
+      const user = await byEmail(key);
+      if (!user) continue;
+      const seated = await seatCommitteeMember(db, {
+        orgId,
+        kind,
+        userId: user,
+        role,
+        proposedBy: admin,
+        decidedBy: hradmin,
+        reason: 'Demo committee',
+      });
+      if (seated) added += 1;
+    }
+  }
+  return added;
 }
