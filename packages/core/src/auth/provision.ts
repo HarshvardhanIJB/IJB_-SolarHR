@@ -490,9 +490,10 @@ export async function changeExitAccess(
           (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.today),
         );
       if (!result.stillStaff) {
-        // Disabling the last administrator (even past their roles) leaves nobody to give roles.
-        if (await isOnlyAdministrator(tx, actor.orgId, user.id, change.today))
-          throw new ConflictError('errors.core.onlyAdministrator');
+        // No last-administrator check here, on purpose: a sign-in closes past running roles only at a
+        // death (`evenWithRoles`), and a dead person's sign-in must close even if they were the last
+        // administrator (the exit case records `only_administrator` and says who can act). Every
+        // other disable comes after the roles ended, which the leave step refused for the last one.
         if (status !== 'disabled') {
           status = 'disabled';
           record.disabled = true;

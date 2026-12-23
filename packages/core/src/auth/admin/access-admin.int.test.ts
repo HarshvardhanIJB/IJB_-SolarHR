@@ -345,7 +345,8 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     // The proposer, the person concerned and someone who is not eligible cannot approve it.
     for (const [who, code] of [
       [key('admin'), 'errors.approvals.makerChecker'],
-      [harsh, 'errors.approvals.notAnApprover'],
+      // The person concerned cannot even see the request.
+      [harsh, 'errors.core.notFound'],
       [key('hradmin'), 'errors.approvals.notAnApprover'],
     ] as const) {
       await expect(

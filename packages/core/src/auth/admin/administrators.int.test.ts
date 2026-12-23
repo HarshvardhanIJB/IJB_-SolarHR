@@ -181,7 +181,7 @@ describe.skipIf(!gate.available)('administrators (database)', () => {
     expect((await administrators()).length).toBe(2);
   });
 
-  it('counts only an open-ended administrator as a successor, and never disables the last one', async () => {
+  it('counts only an open-ended administrator as a successor, so no exit leaves only one whose role ends', async () => {
     const [other] = (await administrators()).filter((id) => id !== key('admin'));
     // The seeded administrator's role is due to end: they are no successor for `other`.
     await db()
@@ -190,19 +190,8 @@ describe.skipIf(!gate.available)('administrators (database)', () => {
       .where(eq(roleAssignments.id, await adminAssignment(key('admin'))));
     try {
       expect(await isOnlyAdministrator(db(), t.orgId, other!, today())).toBe(true);
-      await expect(
-        withScope(db(), systemActor(t.orgId), (s) =>
-          changeExitAccess(s.tx, systemActor(t.orgId), {
-            mode: 'disable',
-            userId: other!,
-            formerRoleKey: FORMER.key,
-            today: today(),
-            evenWithRoles: true,
-          }),
-        ),
-      ).rejects.toMatchObject({ code: 'errors.core.onlyAdministrator' });
-      const [row] = await db().select().from(users).where(eq(users.id, other!));
-      expect(row!.status).toBe('active');
+      await expect(exit(other!)).rejects.toMatchObject({ code: 'errors.core.onlyAdministrator' });
+      expect(await administrators()).toContain(other);
     } finally {
       await db()
         .update(roleAssignments)
