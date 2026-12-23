@@ -115,15 +115,46 @@ async function sees(page: Page, what: string, check: () => Promise<void>) {
   }
 }
 
-/** Clicks the first Approve on the page and says what the server answered if it refused. */
+/**
+ * Presses the Approve button of the decision on the page and waits for the server's answer. A
+ * failure says what buttons the page had and which requests the click made.
+ */
 async function approve(page: Page, what: string) {
-  const answer = page.waitForResponse((r) => r.url().includes('approvals.request.approve'), {
-    timeout: 60_000,
-  });
-  await page.getByRole('button', { name: 'Approve' }).first().click();
-  const response = await answer;
-  const body = (await response.text()).slice(0, 1200);
-  expect(response.ok(), `${what}: the server answered ${response.status()} ${body}`).toBe(true);
+  const requests: string[] = [];
+  const onRequest = (request: { url(): string; method(): string }) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
+  };
+  page.on('request', onRequest);
+  try {
+    const button = page.getByRole('button', { name: 'Approve', exact: true });
+    await expect(button, `${what}: the page has an Approve button`).toHaveCount(1, {
+      timeout: 60_000,
+    });
+    await expect(button).toBeEnabled();
+    const answer = page.waitForResponse(
+      async (r) =>
+        r.url().includes('/api/trpc/') &&
+        (r.url().includes('approvals.request.approve') ||
+          (r.request().postData() ?? '').includes('approvals.request.approve')),
+      { timeout: 60_000 },
+    );
+    await button.click();
+    const response = await answer;
+    const body = (await response.text()).slice(0, 1200);
+    expect(response.ok(), `${what}: the server answered ${response.status()} ${body}`).toBe(true);
+  } catch (error) {
+    const buttons = await page
+      .getByRole('button')
+      .allInnerTexts()
+      .catch(() => []);
+    throw new Error(
+      `${what}: ${(error as Error).message.split('\n')[0]} | buttons: ${buttons.join(' / ').slice(0, 600)} | requests: ${requests.slice(-12).join(', ')}`,
+      { cause: error },
+    );
+  } finally {
+    page.off('request', onRequest);
+  }
 }
 
 /** Opens a screen as a person and waits until it is ready. */
