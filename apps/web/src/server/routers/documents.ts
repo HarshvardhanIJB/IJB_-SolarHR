@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
+import { listPermissions } from '@solarhr/core';
 import {
   completeUpload,
   confirmPurge,
@@ -9,6 +10,7 @@ import {
   listDocuments,
   listPurgeDue,
   recordConsent,
+  removeDocumentType,
   requestCorrection,
   requestDownload,
   requestOwnedUpload,
@@ -16,7 +18,7 @@ import {
   resolveCorrection,
   upsertDocumentType,
 } from '@solarhr/core/documents';
-import { authedProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Document store (CORE-08). Procedures return signed, short-lived URLs and metadata; storage keys
@@ -67,6 +69,16 @@ export const documents = router({
     upsert: authedProcedure
       .input(typeInput)
       .mutation(({ ctx, input }) => ctx.scope((s) => upsertDocumentType(s, input))),
+    /** Removes a type nothing was ever filed under; a type in use is refused (stop offering it instead). */
+    remove: authedProcedure
+      .input(z.object({ key: z.string().min(1).max(60) }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => removeDocumentType(s, input.key))),
+    /** Permissions a type may require on top of the base read, for the type form. */
+    readPermissions: permissionProcedure('documents.type.manage').query(() =>
+      listPermissions().filter(
+        (permission) => permission.key.endsWith('.read') || permission.key.endsWith('.reveal'),
+      ),
+    ),
   }),
 
   list: authedProcedure

@@ -281,6 +281,13 @@
       "when": 1797700734941,
       "tag": "0039_travel",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798007572129,
+      "tag": "0040_company_set_up",
+      "breakpoints": true
     }
   ]
 }

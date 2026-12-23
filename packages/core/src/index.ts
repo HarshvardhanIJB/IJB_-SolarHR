@@ -65,3 +65,6 @@ export * from './approvals/index';
 
 // Notifications (CORE-07)
 export * from './notifications/index';
+
+// Company set-up: legal entities, locations, limits in approval routes
+export * from './company/index';

@@ -20,6 +20,7 @@ import { corePermissions as p } from '../access/permissions';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { sealSensitive } from '../crypto/sensitive';
 import { seedApprovals } from './approvals';
+import { seedCompany } from './company';
 import { seedRulesAccess } from './rules';
 import { seedDocuments } from './documents';
 import { seedOrganisation } from './org';
@@ -523,6 +524,7 @@ export async function seedDemo(
     }
 
     await seedApprovals(tx, ORG_ID, seedId);
+    await seedCompany(tx, ORG_ID, seedId);
     await seedDocuments(tx, ORG_ID, seedId);
     await seedOrganisation(tx, ORG_ID, seedId);
     await seedPeople(tx, ORG_ID, seedId, input.cipher);

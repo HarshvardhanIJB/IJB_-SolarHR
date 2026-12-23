@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, desc, eq, sql, type SQL } from '@solarhr/db/orm';
 import {
   documentConsents,
+  documentTemplates,
   documentTypes,
   documentUploadIntents,
   documentVersions,
@@ -113,6 +114,48 @@ export async function upsertDocumentType(
   return existing
     ? s.update(documentTypesResource, existing.id, values)
     : s.create(documentTypesResource, values);
+}
+
+/**
+ * Removes a document type nothing was ever filed under. A type with documents (live, deleted or
+ * purged) cannot be removed: stop offering it with `active: false` instead. Needs
+ * `documents.type.manage`.
+ */
+export async function removeDocumentType(s: ScopedSession, key: string): Promise<void> {
+  const [type] = await s.list(documentTypesResource, {
+    where: eq(documentTypes.key, key),
+    limit: 1,
+  });
+  if (!type) throw new NotFoundError('errors.documents.unknownType');
+  const orgId = s.actor.orgId;
+  const [filed] = await s.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(and(eq(documents.orgId, orgId), eq(documents.documentTypeId, type.id)))
+    .limit(1);
+  const [asked] = await s.tx
+    .select({ id: documentUploadIntents.id })
+    .from(documentUploadIntents)
+    .where(
+      and(
+        eq(documentUploadIntents.orgId, orgId),
+        eq(documentUploadIntents.documentTypeId, type.id),
+      ),
+    )
+    .limit(1);
+  const [consented] = await s.tx
+    .select({ id: documentConsents.id })
+    .from(documentConsents)
+    .where(and(eq(documentConsents.orgId, orgId), eq(documentConsents.documentTypeId, type.id)))
+    .limit(1);
+  const [templated] = await s.tx
+    .select({ id: documentTemplates.id })
+    .from(documentTemplates)
+    .where(and(eq(documentTemplates.orgId, orgId), eq(documentTemplates.documentTypeKey, key)))
+    .limit(1);
+  if (filed || asked || consented || templated)
+    throw new ConflictError('errors.documents.typeInUse');
+  await s.remove(documentTypesResource, type.id);
 }
 
 /**
