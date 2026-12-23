@@ -9,7 +9,14 @@ import {
   people,
   users,
 } from '@solarhr/db';
-import { approveRequest, loadActor, sendBackRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  createLoginsFor,
+  loadActor,
+  sendBackRequest,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import { accrualHeldForGoLive, runAccrualJob } from '@solarhr/module-leave';
 import { dryRunImport, getImportSpec, runImport } from '@solarhr/core/excel';
 import { REVIEWER_EMAIL, createCompStaff } from '@solarhr/module-compensation/testing';
@@ -126,16 +133,20 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       'pay',
       'logins',
     ]);
-    // Logins for imported people are not available yet; every other step starts from nothing.
-    expect(list.map((x) => x.state)).toEqual([
+    // Every import step starts from nothing; the sign-ins step reads where access administration stands
+    // (HR may manage users, so it is shown), and is only hidden from someone who may not.
+    expect(list.slice(0, 5).map((x) => x.state)).toEqual([
       'not_started',
       'not_started',
       'not_started',
       'not_started',
       'not_started',
-      'not_available',
     ]);
-    expect(list.map((x) => x.ready)).toEqual([true, false, false, false, false, false]);
+    expect(['not_started', 'in_progress', 'committed']).toContain(list[5]!.state);
+    expect(list[5]).toMatchObject({ mode: 'access', href: '/staff/settings/access' });
+    expect(list.slice(0, 5).map((x) => x.ready)).toEqual([true, false, false, false, false]);
+    const payrollView = await as('payroll', (s) => checklist(s));
+    expect(payrollView[5]!.state).toBe('not_available');
     const early = await errorOf(
       upload('hradmin', 'leave.opening', [
         {
@@ -233,6 +244,26 @@ describe.skipIf(!gate.available)('data migration checklist (database)', () => {
       JSON.stringify(audits, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
     ).not.toMatch(/ZZZP[A-Z]\d{4}K/);
   }, 300_000);
+
+  it('6 logins: read from access administration, and made there for the people who were brought in', async () => {
+    const before = await stateOf('logins');
+    expect(['not_started', 'in_progress']).toContain(before.state);
+    const mine = await db()
+      .select({ id: people.id })
+      .from(people)
+      .where(sql`work_email like '%@invented.example.test'`)
+      .limit(3);
+    const made = await as('hradmin', (s) =>
+      createLoginsFor(
+        s,
+        mine.map((m) => m.id),
+      ),
+    );
+    expect(made.map((m) => m.status)).toEqual(['created', 'created', 'created']);
+    const after = await stateOf('logins');
+    expect(after.rowCount).toBe(before.rowCount + 3);
+    expect(['in_progress', 'committed']).toContain(after.state);
+  }, 120_000);
 
   it('holds nightly accrual until the leave step is committed, so imported people are not credited first', async () => {
     expect(await as('hradmin', (s) => accrualHeldForGoLive(s))).toBe(true);

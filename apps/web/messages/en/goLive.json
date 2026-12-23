@@ -37,7 +37,7 @@
     "dry_run_clean": "Dry run clean",
     "awaiting_approval": "Awaiting approval",
     "committed": "Committed",
-    "not_available": "Not available yet"
+    "not_available": "Not shown to you"
   },
   "row": {
     "uploadedBy": "Uploaded by {name}",
@@ -55,7 +55,9 @@
     "approvals": "Open approvals",
     "annotated": "Download the file with the problems marked",
     "checking": "Checking the file…",
-    "laterWhy": "Not available yet: imported people have no sign-in, and there is no way to give them one in bulk. A separate part will add it; nothing here needs to change.",
+    "noAccessWhy": "Where the sign-ins stand is shown to people who manage users. Ask one of them, or open the access screen if you may.",
+    "signedIn": "{count, plural, one {# person has a sign-in} other {# people have a sign-in}}",
+    "openAccess": "Open access administration",
     "openImport": "Open the import page",
     "openRows": "Open the rows",
     "outsideBandNote": "{count, plural, one {# pay is outside its grade’s band} other {# pays are outside their grade’s band}}. The person who approves decides on each one, or sends the file back.",

@@ -161,8 +161,13 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           {step.rowCount > 0 && <li>{t('row.rows', { count: step.rowCount })}</li>}
           {step.uploadedBy && <li>{t('row.uploadedBy', { name: step.uploadedBy })}</li>}
           {step.approvedBy && <li>{t('row.approvedBy', { name: step.approvedBy })}</li>}
-          {step.mode === 'later' && <li>{t('row.laterWhy')}</li>}
-          {!step.ready && step.mode !== 'later' && <li>{t('row.waitsForPrevious')}</li>}
+          {step.mode === 'access' && step.state === 'not_available' && (
+            <li>{t('row.noAccessWhy')}</li>
+          )}
+          {step.mode === 'access' && step.state !== 'not_available' && (
+            <li>{t('row.signedIn', { count: step.rowCount })}</li>
+          )}
+          {!step.ready && step.mode !== 'access' && <li>{t('row.waitsForPrevious')}</li>}
           {step.noApprover && (
             <li className="text-warning" data-testid="no-approver">
               {t('row.noApprover')}
@@ -181,7 +186,13 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           {step.href && (
             <Button variant="secondary" asChild>
               <Link href={step.href}>
-                {t(step.mode === 'org' ? 'row.openOrganisation' : 'row.openImport')}
+                {t(
+                  step.mode === 'org'
+                    ? 'row.openOrganisation'
+                    : step.mode === 'access'
+                      ? 'row.openAccess'
+                      : 'row.openImport',
+                )}
               </Link>
             </Button>
           )}

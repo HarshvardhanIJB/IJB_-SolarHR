@@ -100,6 +100,18 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/settings/go-live',
+    text: 'No opening balances have been brought in yet.',
+    sort: 'b',
+    why: 'The demo company was made by the demo seed, not brought in through the checklist, so no leave file was ever sent for approval: the totals say so. Filling it would mean inventing a go-live that never happened.',
+  },
+  {
+    screen: '/staff/settings/go-live',
+    text: 'No file to compare with',
+    sort: 'b',
+    why: 'The totals sit beside the figures of an uploaded file; the demo has uploaded none, so the badge says there is nothing to compare with.',
+  },
+  {
     screen: '/staff/confidential',
     text: 'Nothing here',
     who: [

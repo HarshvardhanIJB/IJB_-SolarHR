@@ -110,10 +110,10 @@ const screens: Screen[] = [
       ).toBeVisible();
       await expect(page.getByTestId('step-pay').getByText('Not started')).toBeVisible();
       await expect(
-        page.getByTestId('step-logins').getByText('Not available yet').first(),
+        page.getByTestId('step-logins').getByRole('link', { name: 'Open access administration' }),
       ).toBeVisible();
       await expect(
-        page.getByTestId('step-logins').getByText(/imported people have no sign-in/),
+        page.getByTestId('step-logins').getByText(/have a sign-in|has a sign-in/),
       ).toBeVisible();
       const totals = page.getByTestId('totals');
       await expect(

@@ -1,6 +1,12 @@
 import { and, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import { goLiveBatches, importRuns, orgImportBatches, orgs, users } from '@solarhr/db';
-import { businessDate, getFieldCipher, grantsFor, type ScopedSession } from '@solarhr/core';
+import {
+  businessDate,
+  getFieldCipher,
+  grantsFor,
+  loginState,
+  type ScopedSession,
+} from '@solarhr/core';
 import { PAY_TOTAL_PURPOSE, STEPS, type StepKey, type StepMode, type StepState } from './constants';
 import { goLivePermissions as p, requireOrgWide } from './permissions';
 import { STATE_RANK } from './pure';
@@ -117,6 +123,13 @@ async function payApprovers(s: ScopedSession, uploader: string | null): Promise<
   );
 }
 
+/** Who sees where the sign-ins stand: those who may manage users or roles across the organisation. */
+function canSeeLogins(s: ScopedSession): boolean {
+  return ['core.user.manage', 'core.role.manage'].some((permission) =>
+    grantsFor(s.actor, permission).some((grant) => grant.scopeType === 'all'),
+  );
+}
+
 export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepStatus>> {
   const orgId = s.actor.orgId;
   const batches = await s.tx
@@ -155,7 +168,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       key: step.key,
       specKey: step.specKey,
       mode: step.mode,
-      state: step.mode === 'later' ? 'not_available' : 'not_started',
+      state: step.mode === 'access' ? 'not_available' : 'not_started',
       batchId: null,
       approvalRequestId: null,
       fileName: null,
@@ -165,8 +178,9 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       rowCount: 0,
       outsideBand: 0,
       href: step.href,
-      ready: previousDone,
-      missing: step.mode === 'later' ? [] : await missingFor(s, step.key),
+      // Sign-ins can be made as soon as the people are in; every other step waits for the one before it.
+      ready: step.mode === 'access' ? out.get('people')?.state === 'committed' : previousDone,
+      missing: step.mode === 'access' ? [] : await missingFor(s, step.key),
       noApprover: false,
     };
     if (step.mode === 'org') {
@@ -223,6 +237,29 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
         };
       }
     }
+    if (step.mode === 'access' && canSeeLogins(s)) {
+      // The people who can have a sign-in (a work e-mail, a current employment), and where each stands.
+      const today = businessDate('Asia/Kolkata');
+      const ids = (
+        await s.tx.execute<{ id: string }>(sql`
+          select p.id from people p
+           where p.org_id = ${orgId}::uuid and p.active and p.work_email is not null
+             and exists (select 1 from employments e
+                          where e.org_id = p.org_id and e.person_id = p.id
+                            and (e.end_date is null or e.end_date >= ${today}::date))`)
+      ).rows.map((r) => r.id);
+      const have = (await loginState(s, ids)).filter((x) => x.state !== 'none').length;
+      status = {
+        ...status,
+        state:
+          ids.length === 0 || have === 0
+            ? 'not_started'
+            : have === ids.length
+              ? 'committed'
+              : 'in_progress',
+        rowCount: have,
+      };
+    }
     if (
       step.key === 'pay' &&
       (status.state === 'dry_run_clean' || status.state === 'awaiting_approval')
@@ -231,7 +268,7 @@ export async function stepStates(s: ScopedSession): Promise<Map<StepKey, StepSta
       status = { ...status, noApprover: (await payApprovers(s, uploader)) === 0 };
     }
     out.set(step.key, status);
-    if (step.mode !== 'later') previousDone = previousDone && status.state === 'committed';
+    if (step.mode !== 'access') previousDone = previousDone && status.state === 'committed';
   }
   return out;
 }
