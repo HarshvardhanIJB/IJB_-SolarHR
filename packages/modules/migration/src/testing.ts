@@ -16,11 +16,11 @@ import { seedMigration } from './seed';
 export const INVENTED_DEPARTMENTS = [
   'Plant Engineering',
   'Field Operations',
-  'Procurement and Stores',
+  'Materials and Stores',
   'Finance and Legal',
   'People and Culture',
   'Sales and Tenders',
-  'Quality and Safety',
+  'Safety and Compliance',
 ] as const;
 
 const FIRST = [
