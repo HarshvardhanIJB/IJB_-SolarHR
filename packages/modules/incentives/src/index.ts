@@ -24,7 +24,9 @@ export {
   type RawInput,
   type Share,
 } from './inputs';
-export { registerIncentivesModule } from './register';
+import { registerIncentivesModule } from './register';
+
+export { registerIncentivesModule };
 export { seedIncentives, seedIncentivesDemo } from './seed';
 export { applyIncentivesReference, INCENTIVE_COMPONENT } from './reference';
 export { stableId as demoIncentiveId } from './ids';
@@ -59,3 +61,6 @@ export {
 } from './statements';
 export { parseIncentiveLine } from './payroll';
 export { inputImportSpec } from './excel';
+
+// Importing the package declares its approval entities and plugs into payroll (web and worker both import it).
+registerIncentivesModule();
