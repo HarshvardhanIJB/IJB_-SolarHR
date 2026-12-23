@@ -97,6 +97,24 @@ async function choose(page: Page, label: string | RegExp, option: string) {
   await page.getByRole('option', { name: option }).click();
 }
 
+/** Fails with what the page said, so a failed step in CI explains itself. */
+async function sees(page: Page, what: string, check: () => Promise<void>) {
+  try {
+    await check();
+  } catch (error) {
+    const text = (
+      await page
+        .locator('body')
+        .innerText()
+        .catch(() => '')
+    ).replace(/\s+/g, ' ');
+    throw new Error(
+      `${what}: ${(error as Error).message.split('\n')[0]} | page says: ${text.slice(0, 1800)}`,
+      { cause: error },
+    );
+  }
+}
+
 /** Opens a screen as a person and waits until it is ready. */
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path);
@@ -152,13 +170,22 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await open(checker, '/staff/settings/company', 'Legal entities');
     await expect(checker.getByText(entityName).first()).toBeVisible();
     await checker.getByRole('button', { name: 'Approve' }).first().click();
-    await expect(checker.getByText(entityName).first()).toBeVisible();
+    await sees(checker, 'the entity was approved', async () => {
+      await expect(checker.getByText('Waiting for a decision')).toHaveCount(0, { timeout: 60_000 });
+    });
     await checker.reload();
     await hydrated(checker);
-    await expect(checker.getByText(entityName).first()).toBeVisible();
+    const row = checker
+      .getByRole(size.width < 600 ? 'button' : 'row', { name: new RegExp(entityName) })
+      .first();
+    await sees(checker, 'the entity is in the list', () =>
+      expect(row).toBeVisible({ timeout: 60_000 }),
+    );
     // Masked on screen: the full PAN and account number appear nowhere.
-    await checker.getByText(entityName).first().click();
-    await checker.waitForURL(/\/staff\/settings\/company\/[0-9a-f-]{36}/, { timeout: 120_000 });
+    await row.click();
+    await sees(checker, 'the entity opens', () =>
+      checker.waitForURL(/\/staff\/settings\/company\/[0-9a-f-]{36}/, { timeout: 120_000 }),
+    );
     await expect(checker.getByRole('heading', { name: entityName, level: 1 })).toBeVisible({
       timeout: 90_000,
     });
