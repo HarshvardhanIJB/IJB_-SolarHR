@@ -100,6 +100,34 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/confidential',
+    text: 'Nothing here',
+    who: [
+      'admin',
+      'hradmin',
+      'hrexec',
+      'payroll',
+      'payrollexec',
+      'interviewer',
+      'itsupport',
+      'officeadmin',
+    ],
+    sort: 'b',
+    why: 'The list holds the matters a person raised or sits on the committee of: the employee raised the grievance, the director and the manager sit on its committee. HR, the administrator, payroll and the others are outside every matter by design (not even HR reads it), so an empty list is the right thing for them to see.',
+  },
+  {
+    screen: '/staff/confidential/[id]',
+    text: 'No files',
+    sort: 'b',
+    why: 'The grievance was raised in words, with no file attached: the right thing to see.',
+  },
+  {
+    screen: '/staff/help/[id]',
+    text: 'Not yet picked up',
+    sort: 'b',
+    why: 'A value, not an empty list: a request nobody has taken on yet says so (the story leaves two waiting, past their first-reply target, for the queue).',
+  },
+  {
     screen: '/staff/leave/team',
     text: /^Nobody is out on (Sunday, |Saturday, (8|9|1[0-4]|2[2-8]) )/,
     sort: 'b',
@@ -349,6 +377,25 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The record before a first entry of its kind (a first emergency contact) had nothing.',
   },
   // ------------------------------------------------------------------------- someone else's
+  {
+    screen: '/staff/account/access',
+    text: 'Nothing has changed.',
+    who: [
+      'hradmin',
+      'hrexec',
+      'payrollexec',
+      'manager',
+      'employee',
+      'director',
+      'admin',
+      'interviewer',
+      'itsupport',
+      'officeadmin',
+      'former',
+    ],
+    sort: 'c',
+    why: 'Their logins were made when the demo was set up and nobody has changed their access since. The story’s one access change is Payroll’s: Vikram Demo-Bose signed out everywhere, asked by the administrator and approved by the director (chapters/access.ts).',
+  },
   {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',

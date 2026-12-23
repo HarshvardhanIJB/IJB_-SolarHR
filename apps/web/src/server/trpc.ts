@@ -80,6 +80,23 @@ const signalOnPublicChange = t.middleware(({ type, next }) => {
 export const publicProcedure = t.procedure.use(domainErrors).use(signalOnPublicChange);
 
 /**
+ * True when a staff member's organisation requires a second factor and this session has none yet:
+ * every signed-in route (tRPC and the few plain API routes) refuses them until they enrol.
+ */
+export async function mfaEnrolmentMissing(
+  db: Database,
+  actor: Actor,
+  session: Pick<SessionUser, 'twoFactorEnabled'>,
+): Promise<boolean> {
+  if (actor.userType !== 'staff' || session.twoFactorEnabled) return false;
+  const [org] = await db
+    .select({ requireStaffMfa: orgs.requireStaffMfa })
+    .from(orgs)
+    .where(eq(orgs.id, actor.orgId));
+  return org?.requireStaffMfa !== false;
+}
+
+/**
  * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
  * the org requires it. Adds `ctx.actor`, `ctx.db` and `ctx.scope(work)` (a withScope shortcut).
  */
@@ -98,14 +115,8 @@ export const authedProcedure = publicProcedure.use(async ({ ctx, next, type }) =
   if (!actor.active) {
     throw new TRPCError({ code: 'UNAUTHORIZED', message: 'errors.auth.signedOut' });
   }
-  if (actor.userType === 'staff' && !session.twoFactorEnabled) {
-    const [org] = await db
-      .select({ requireStaffMfa: orgs.requireStaffMfa })
-      .from(orgs)
-      .where(eq(orgs.id, actor.orgId));
-    if (org?.requireStaffMfa !== false) {
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.auth.mfaEnrolmentRequired' });
-    }
+  if (await mfaEnrolmentMissing(db, actor, session)) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.auth.mfaEnrolmentRequired' });
   }
   return next({
     ctx: {

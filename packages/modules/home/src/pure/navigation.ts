@@ -47,6 +47,8 @@ export interface NavEntryDef {
   needsReports?: boolean;
   /** Needs a linked person record. */
   needsPerson?: boolean;
+  /** Also shown, whatever `anyOf` says, to a login linked to a person record (a colleague). */
+  orPerson?: boolean;
   /** Match nested paths as active (default true). */
   matchPrefix?: boolean;
 }
@@ -154,6 +156,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   // Team
+  { id: 'my-help', group: 'my_space', href: '/staff/help', anyOf: ['helpdesk.case.read'] },
+  {
+    id: 'confidential',
+    group: 'my_space',
+    href: '/staff/confidential',
+    // Everyone may raise a concern in confidence, so the entry says nothing about who is a party to what.
+    anyOf: ['confidential.case.read'],
+  },
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
   {
@@ -189,7 +199,17 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['performance.calibration.read'],
   },
   // Organisation
-  { id: 'company', group: 'organisation', href: '/staff/company', matchPrefix: false },
+  // A colleague's page (joiners, holidays, policies): for anyone linked to a person, or holding the
+  // colleague read every staff role has; never for a login that is neither (an external committee
+  // member, a login whose roles were all taken away).
+  {
+    id: 'company',
+    group: 'organisation',
+    href: '/staff/company',
+    matchPrefix: false,
+    anyOf: ['people.celebrations.read'],
+    orPerson: true,
+  },
   {
     id: 'org-chart',
     group: 'organisation',
@@ -416,10 +436,37 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/payroll/gratuity',
     anyOf: ['settlements.gratuity.read'],
   },
+  // Help desk and committees
+  {
+    id: 'help-queue',
+    group: 'people',
+    href: '/staff/help/queue',
+    anyOf: ['helpdesk.case.work'],
+  },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
+  {
+    id: 'access',
+    group: 'settings',
+    href: '/staff/settings/access',
+    anyOf: ['core.user.manage', 'core.role.manage'],
+  },
+  { id: 'roles', group: 'settings', href: '/staff/settings/roles', anyOf: ['core.role.read'] },
+  {
+    id: 'help-settings',
+    group: 'settings',
+    href: '/staff/settings/help',
+    anyOf: ['helpdesk.category.manage'],
+  },
+  {
+    id: 'committees',
+    group: 'settings',
+    href: '/staff/settings/committees',
+    anyOf: ['confidential.committee.manage'],
+  },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
+  { id: 'my-access', group: 'settings', href: '/staff/account/access' },
 ];
 
 /**
@@ -745,6 +792,7 @@ export function holds(access: NavAccess, permission: string, wide = false): bool
 export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
+  if (entry.orPerson && access.hasPerson) return true;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];
   if (any.length === 0 && wide.length === 0) return true;

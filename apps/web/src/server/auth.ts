@@ -46,6 +46,11 @@ function defaultOtpSender(): OtpSender {
   return createDevOtpSender({ log: env.NODE_ENV === 'development' });
 }
 
+/** The text-message sender of this site, for codes SolarHR sends itself (a person verifying their own number). */
+export function getOtpSender(): OtpSender {
+  return otpSender ?? defaultOtpSender();
+}
+
 async function buildAuth(): Promise<Auth> {
   const env = getEnv();
   const { db } = getDb();

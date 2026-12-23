@@ -42,6 +42,11 @@ export function registerChannelSender(sender: ChannelSender): void {
   senders.set(sender.channel, sender);
 }
 
+/** The registered (real) sender of a channel, if one is set up; never the development fallback. */
+export function registeredChannelSender(channel: ExternalChannel): ChannelSender | undefined {
+  return senders.get(channel);
+}
+
 export function resetChannelSenders(): void {
   senders.clear();
 }

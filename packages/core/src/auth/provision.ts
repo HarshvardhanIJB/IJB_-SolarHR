@@ -245,8 +245,18 @@ export async function ensureRole(
 const ADMIN_ROLE_KEY = 'admin';
 
 /**
+ * One change to the organisation's administrators at a time (an exit, a removal, a disable): taken
+ * before the last-administrator check, so two of them committed together cannot each still see the
+ * other as an administrator. Released when the transaction ends.
+ */
+export async function lockAdministrators(tx: Executor, orgId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`solarhr:last-admin:${orgId}`}))`);
+}
+
+/**
  * True when the user is an administrator and nobody else would be one on `day`: their exit would
- * leave the organisation with no one able to give roles.
+ * leave the organisation with no one able to give roles. Only another active administrator whose
+ * role has no end date counts: one already due to end is no successor.
  */
 export async function isOnlyAdministrator(
   ex: Executor,
@@ -274,11 +284,7 @@ export async function isOnlyAdministrator(
   const before = previousDay(day);
   const mine = held.some((r) => r.userId === userId && (r.to === null || r.to >= before));
   const another = held.some(
-    (r) =>
-      r.userId !== userId &&
-      r.status === 'active' &&
-      r.from <= day &&
-      (r.to === null || r.to >= day),
+    (r) => r.userId !== userId && r.status === 'active' && r.from <= day && r.to === null,
   );
   return mine && !another;
 }
@@ -390,6 +396,8 @@ export async function changeExitAccess(
   const { record, skipped } = result;
   await tx.execute(sql`reset role`);
   try {
+    // The same lock as a removal of an administrator: an exit and a removal cannot both leave none.
+    await lockAdministrators(tx, actor.orgId);
     const [user] = await tx
       .select()
       .from(users)
@@ -482,6 +490,10 @@ export async function changeExitAccess(
           (r) => r.roleId !== formerId && (r.effectiveTo === null || r.effectiveTo >= change.today),
         );
       if (!result.stillStaff) {
+        // No last-administrator check here, on purpose: a sign-in closes past running roles only at a
+        // death (`evenWithRoles`), and a dead person's sign-in must close even if they were the last
+        // administrator (the exit case records `only_administrator` and says who can act). Every
+        // other disable comes after the roles ended, which the leave step refused for the last one.
         if (status !== 'disabled') {
           status = 'disabled';
           record.disabled = true;

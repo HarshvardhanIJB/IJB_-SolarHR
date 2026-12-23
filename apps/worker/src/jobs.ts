@@ -30,6 +30,7 @@ import '@solarhr/module-incentives';
 import { registerIncentivesJobs } from './incentives-jobs';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
+import { registerHelpdeskJobs } from './helpdesk-jobs';
 import { registerPerformanceJobs } from './performance-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
@@ -99,6 +100,7 @@ export interface JobDeps {
     revisionLetters?: string;
     incentiveStatements?: string;
     performanceReminders?: string;
+    helpdeskSweep?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -325,6 +327,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerCompensationJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerIncentivesJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
+  await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

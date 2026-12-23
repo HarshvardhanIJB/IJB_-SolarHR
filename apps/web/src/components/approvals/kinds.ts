@@ -29,7 +29,9 @@ export type ModuleKey =
   | 'assets'
   | 'movements'
   | 'offboarding'
-  | 'performance';
+  | 'performance'
+  | 'access'
+  | 'helpdesk';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -156,6 +158,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'performance_goal_change',
     module: 'performance',
     screen: (id) => `/staff/performance/goals/changes/${id}`,
+  },
+  // Who sits on a committee: decided on the committees screen, never inline or in bulk.
+  'helpdesk.committee_change': {
+    key: 'helpdesk_committee_change',
+    module: 'helpdesk',
+    screen: to('/staff/settings/committees'),
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
@@ -310,6 +318,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'rules_version',
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
+  },
+  // A change to someone's access: decided by its second user on the change's own screen.
+  'core.access_change': {
+    key: 'access_change',
+    module: 'access',
+    screen: (id) => `/staff/settings/access/changes/${id}`,
   },
   'templates.template_version': {
     key: 'templates_template_version',
