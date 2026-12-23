@@ -47,6 +47,8 @@ export interface NavEntryDef {
   needsReports?: boolean;
   /** Needs a linked person record. */
   needsPerson?: boolean;
+  /** Also shown, whatever `anyOf` says, to a login linked to a person record (a colleague). */
+  orPerson?: boolean;
   /** Match nested paths as active (default true). */
   matchPrefix?: boolean;
 }
@@ -183,7 +185,17 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['performance.calibration.read'],
   },
   // Organisation
-  { id: 'company', group: 'organisation', href: '/staff/company', matchPrefix: false },
+  // A colleague's page (joiners, holidays, policies): for anyone linked to a person, or holding the
+  // colleague read every staff role has; never for a login that is neither (an external committee
+  // member, a login whose roles were all taken away).
+  {
+    id: 'company',
+    group: 'organisation',
+    href: '/staff/company',
+    matchPrefix: false,
+    anyOf: ['people.celebrations.read'],
+    orPerson: true,
+  },
   {
     id: 'org-chart',
     group: 'organisation',
@@ -759,6 +771,7 @@ export function holds(access: NavAccess, permission: string, wide = false): bool
 export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
+  if (entry.orPerson && access.hasPerson) return true;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];
   if (any.length === 0 && wide.length === 0) return true;

@@ -1,5 +1,5 @@
 import { sql } from '@solarhr/db/orm';
-import { type ScopedSession } from '@solarhr/core';
+import { grantsFor, type ScopedSession } from '@solarhr/core';
 
 /*
  * Who has joined, for everyone in the organisation. New colleagues are meant to be met by all staff,
@@ -17,8 +17,9 @@ export interface NewJoiner {
 
 /**
  * People whose joining has taken effect between `from` and `today` (both inclusive) and who are still
- * employed, for a signed-in member of staff. Somebody who has left (a login whose employments have all
- * ended) is answered with nobody.
+ * employed, for a signed-in member of staff: someone currently employed, or holding the colleague read
+ * every staff role has (`people.celebrations.read`). Somebody who has left (a login whose employments
+ * have all ended), and a login that is neither (an external committee member), are answered with nobody.
  */
 export async function listNewJoiners(
   s: ScopedSession,
@@ -34,6 +35,11 @@ export async function listNewJoiners(
      where p.org_id = ${orgId}::uuid and p.user_id = ${s.actor.userId}::uuid`);
   const mine = viewer.rows[0];
   if (mine && mine.employments > 0 && mine.current === 0) return [];
+  // A login that is nobody's current employment and holds no colleague read (an external committee
+  // member, a login whose roles were all taken away) is not a colleague: it is told nobody.
+  const colleague =
+    (mine?.current ?? 0) > 0 || grantsFor(s.actor, 'people.celebrations.read').length > 0;
+  if (!colleague) return [];
 
   const result = await s.tx.execute<{
     full_name: string;
