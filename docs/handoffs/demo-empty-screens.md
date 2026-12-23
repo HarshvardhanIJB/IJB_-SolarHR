@@ -53,6 +53,10 @@
 - The next month: this month's claim paid, loss of pay, the PF return, the registers and "joiners this month".
 - About four weeks: new joiners on the celebrations page.
 
+A later release takes one thing away: the new joiner's first-week goals, the one open joining task, are marked done once they are more than a week late, and the manager's "My joining tasks" is then empty until a reset (no new joiner is added later). A first release leaves the task open whatever the weekday. On a host without a browser, where the joiner joins on a later release, it is open only if that release comes within a week of the joining day.
+
+**People who leave after the first release.** Hetal and Pooja serve notice, and their last days pass on later releases. The pay chapter takes their final settlements through verification and approval before the run of their leaving month. A settlement a visitor left open or on hold (Sunil's, for example, if his contract end is approved on the site) makes that company's run wait, and the pay line says so; before, the whole chapter failed when it locked the run.
+
 Release at least weekly to keep the demo alive, and every two weeks at the most, with one release in the first days of each month. Birthdays and work anniversaries never go stale.
 
 **New packages, not in the story yet.** Travel, loans, revisions and increments, and goals and reviews came after the story. Their own screens (`NEW_PACKAGE_SCREENS` in sweep-allowed.ts) may show any empty message; an empty message they bring to an older screen is not allowed. A third piece of the story would add, through each package's own services and approvals:

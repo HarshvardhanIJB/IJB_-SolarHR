@@ -587,6 +587,13 @@ export const INCOMPLETE_KEY = 'tanvi';
 /** The person who resigns and leaves in the second history month (the exits chapter). */
 export const LEAVER_KEY = 'bharat';
 
+/**
+ * Everyone the story takes to their last working day: the leaver, and the two serving notice, whose
+ * last days pass on later releases. Each one's final settlement is the story's to take forward before
+ * the run of the month they leave in.
+ */
+export const LEAVER_KEYS: readonly string[] = [LEAVER_KEY, 'hetal', 'pooja'];
+
 /** People of the core seed who are paid in the story: the compensation seed gave them pay. */
 export const SEEDED_PAID_SEATS = [
   'POS-0002',
