@@ -41,6 +41,7 @@ CREATE TABLE "case_conflicts" (
 ALTER TABLE "case_conflicts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "case_entries" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"seq" bigint GENERATED ALWAYS AS IDENTITY (sequence name "case_entries_seq_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
 	"org_id" uuid NOT NULL,
 	"case_id" uuid NOT NULL,
 	"kind" text NOT NULL,
@@ -294,6 +295,7 @@ CREATE POLICY "org_isolation" ON "helpdesk_categories" AS PERMISSIVE FOR ALL TO 
 CREATE POLICY "org_isolation" ON "helpdesk_category_targets" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("helpdesk_category_targets"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("helpdesk_category_targets"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "helpdesk_faq" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("helpdesk_faq"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("helpdesk_faq"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "helpdesk_messages" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("helpdesk_messages"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("helpdesk_messages"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 --> statement-breakpoint
 -- Restricted matters of WP-53 (hand-written, appended after the generated part).
 -- A confidential matter (a grievance or a complaint of sexual harassment) is read only by its parties and by the current
@@ -565,6 +567,22 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER case_entries_append_only BEFORE UPDATE OR DELETE ON case_entries FOR EACH ROW EXECUTE FUNCTION case_append_only();
 --> statement-breakpoint
+-- The time of an entry decides what a respondent may read (nothing written before their service): the application role
+-- cannot supply it, the database gives it. The owner connection (seeds, test helpers) may date an entry.
+CREATE FUNCTION case_written_now() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_user = 'solarhr_app' AND NEW.created_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'the time of an entry is the database''s own' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER case_entries_written_now BEFORE INSERT ON case_entries FOR EACH ROW EXECUTE FUNCTION case_written_now();
+--> statement-breakpoint
+CREATE TRIGGER case_attachments_written_now BEFORE INSERT ON case_attachments FOR EACH ROW EXECUTE FUNCTION case_written_now();
+--> statement-breakpoint
 CREATE TRIGGER case_attachments_append_only BEFORE UPDATE OR DELETE ON case_attachments FOR EACH ROW EXECUTE FUNCTION case_append_only();
 --> statement-breakpoint
 CREATE TRIGGER case_conflicts_append_only BEFORE UPDATE OR DELETE ON case_conflicts FOR EACH ROW EXECUTE FUNCTION case_append_only();
@@ -625,6 +643,12 @@ BEGIN
   END IF;
   IF OLD.served_at IS NOT NULL AND (NEW.served_at, NEW.served_by) IS DISTINCT FROM (OLD.served_at, OLD.served_by) THEN
     RAISE EXCEPTION 'a matter is served once' USING ERRCODE = 'check_violation';
+  END IF;
+  -- The time of service decides what the person reads: it is the database's own, in the name of whoever serves.
+  IF current_user = 'solarhr_app' AND OLD.served_at IS NULL AND NEW.served_at IS NOT NULL THEN
+    IF NEW.served_at <> now() OR NEW.served_by IS DISTINCT FROM public.conf_uid() THEN
+      RAISE EXCEPTION 'a matter is served now, by the user serving it' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   RETURN NEW;
 END

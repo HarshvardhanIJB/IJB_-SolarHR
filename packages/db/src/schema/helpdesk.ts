@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -24,7 +25,7 @@ import { orgs } from './org';
  *
  * Confidential matters (`committees`, `committee_*`, `confidential_cases`, `case_*`): a grievance or a
  * complaint of sexual harassment goes to a committee and to nobody else. Who may read a row is
- * decided in the database: migration 0043 adds a RESTRICTIVE row-level-security policy to every
+ * decided in the database: migration 0041 adds a RESTRICTIVE row-level-security policy to every
  * table below that calls SECURITY DEFINER functions reading `app.user_id`. A case is a party's or a
  * current member's to read, minus anyone named in it or who declared a conflict; the person
  * complained about reads only what was served on them, after it was served. Statements, replies and
@@ -394,6 +395,8 @@ export const caseEntries = pgTable(
   'case_entries',
   {
     id: id(),
+    /** The order things were written in (entries of one transaction share a time). */
+    seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
     orgId: orgRef(),
     caseId: uuid('case_id')
       .notNull()

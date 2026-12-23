@@ -8,7 +8,9 @@ import {
   users,
   type Database,
 } from '@solarhr/db';
+import { createReferenceContext } from '@solarhr/core';
 import { applyHelpdeskReference } from './reference';
+import { ensureHelpdeskDemoLimits } from './seed-packs';
 import { seatCommitteeMember } from './seat';
 import { registerHelpdeskModule } from './register';
 
@@ -29,12 +31,19 @@ const demoId = (name: string) => {
   ].join('-');
 };
 
-/** Reference data for a seeded organisation (see `reference.ts`). */
+/**
+ * Reference data for the demo organisation (see `reference.ts`) with the demo's own ids, and its
+ * unverified time limits (a real site enters its own with its lawyer).
+ */
 export async function seedHelpdeskReference(
   db: Database,
   orgId: string,
 ): Promise<{ permissions: number; categories: number; committees: number }> {
-  return applyHelpdeskReference({ db, orgId });
+  registerHelpdeskModule();
+  const { ctx } = await createReferenceContext(db, orgId, 'helpdesk', { mode: 'demo' });
+  const summary = await applyHelpdeskReference(ctx);
+  await ensureHelpdeskDemoLimits(db, orgId);
+  return summary;
 }
 
 const DEMO_FAQ = [

@@ -84,7 +84,7 @@ export {
 } from './helpdesk';
 export { readStageLimits, readReopenDays } from './policy';
 export { HELPDESK_PACKS, POSH_DEFAULTS, HELPDESK_DEFAULTS } from './packs';
-export { ensureHelpdeskPacks } from './seed-packs';
+export { ensureHelpdeskDemoLimits } from './seed-packs';
 export { registerHelpdeskModule };
 
 registerHelpdeskModule();

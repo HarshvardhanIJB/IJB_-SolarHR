@@ -14,6 +14,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  defineTemplateKey,
   DomainError,
   getEnv,
   getFieldCipher,
@@ -144,6 +145,19 @@ export async function usersWithPermission(
     );
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * Message templates the interview service sends (reference data, interviews/seed.ts). A candidate
+ * with no e-mail address gets the `_sms` one.
+ */
+export const INTERVIEW_MESSAGE_KEYS = {
+  scheduled: defineTemplateKey('message', 'interview_scheduled'),
+  scheduledSms: defineTemplateKey('message', 'interview_scheduled_sms'),
+  rescheduled: defineTemplateKey('message', 'interview_rescheduled'),
+  rescheduledSms: defineTemplateKey('message', 'interview_rescheduled_sms'),
+  cancelled: defineTemplateKey('message', 'interview_cancelled'),
+  cancelledSms: defineTemplateKey('message', 'interview_cancelled_sms'),
+} as const;
 
 export const portalLink = () => `${getEnv().APP_URL.replace(/\/$/, '')}/candidate/applications`;
 

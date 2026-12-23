@@ -5,6 +5,7 @@ import {
   departments,
   employmentDetails,
   employments,
+  orgs,
   settlementRecoveries,
   settlements,
 } from '@solarhr/db';
@@ -337,6 +338,19 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(after.result!.items.some((i) => i.code === 'rec_r3')).toBe(true);
     expect(after.recoveries.map((r) => r.amount)).toEqual(['2500000']);
+  });
+
+  it('does not leave draft on unverified rules where the organisation requires verified rules (a real site)', async () => {
+    await db().update(orgs).set({ requireVerifiedRules: true }).where(eq(orgs.id, t.orgId));
+    try {
+      expect(
+        await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }))),
+      ).toMatch(/Rules not verified yet: \S/);
+      const still = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+      expect(still.status).toBe('draft');
+    } finally {
+      await db().update(orgs).set({ requireVerifiedRules: false }).where(eq(orgs.id, t.orgId));
+    }
   });
 
   it('names the leaver as the subject of each stage, and shows when no one else can act (subject rule)', async () => {
@@ -1035,6 +1049,15 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(await refusal(as(st, employee, (s) => getBonusRun(s, { runId: run.id })))).toMatch(
       /AccessDenied|accessDenied|errors\.core/i,
     );
+    // A real site: the bonus does not go for approval on unverified rules.
+    await db().update(orgs).set({ requireVerifiedRules: true }).where(eq(orgs.id, t.orgId));
+    try {
+      expect(await refusal(as(st, st.preparer, (s) => sendBonusRun(s, { runId: run.id })))).toMatch(
+        /Rules not verified yet: \S/,
+      );
+    } finally {
+      await db().update(orgs).set({ requireVerifiedRules: false }).where(eq(orgs.id, t.orgId));
+    }
     await as(st, st.preparer, (s) => sendBonusRun(s, { runId: run.id }));
     await as(st, st.approver, (s) => approveBonusRun(s, { runId: run.id }));
     expect((await as(st, st.preparer, (s) => getBonusRun(s, { runId: run.id }))).status).toBe(

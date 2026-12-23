@@ -66,7 +66,7 @@ import {
 
 /*
  * Confidential matters: grievances and complaints of sexual harassment. Nothing in this file decides
- * who may read a row: the database does (migration 0043, `conf_*` functions and the restrictive
+ * who may read a row: the database does (migration 0041, `conf_*` functions and the restrictive
  * policies on every table here), keyed on the signed-in user. A service that forgets a check cannot
  * leak; a matter the caller may not read does not exist for them (NotFoundError, never "forbidden").
  * Everything written is appended; nothing is edited or deleted.
@@ -245,7 +245,6 @@ async function writeEntry(
       authorUserId: actingUser(s),
       body: row.body,
       data: row.data ?? null,
-      createdAt: clockNow(),
     })
     .returning({ id: caseEntries.id });
   return entry!.id;
@@ -466,7 +465,7 @@ export async function getMatter(s: ScopedSession, id: string): Promise<MatterDet
     .select()
     .from(caseEntries)
     .where(and(eq(caseEntries.orgId, s.actor.orgId), eq(caseEntries.caseId, id)))
-    .orderBy(asc(caseEntries.createdAt), asc(caseEntries.id));
+    .orderBy(asc(caseEntries.seq));
   const attachmentRows = await s.tx
     .select()
     .from(caseAttachments)
@@ -715,7 +714,8 @@ export async function serveMatter(s: ScopedSession, input: ServeInput): Promise<
   if (party.servedAt) throw new ConflictError('errors.confidential.alreadyServed');
   await s.tx
     .update(caseParties)
-    .set({ servedAt: clockNow(), servedBy: me })
+    // The database's own time: it decides what the person reads, and the entries after it.
+    .set({ servedAt: sql`now()`, servedBy: me })
     .where(eq(caseParties.id, party.id));
   // The notice is written after the person can read: the entry addressed to them is their copy.
   await writeEntry(s, {
@@ -1053,7 +1053,6 @@ export async function addAttachment(
       sizeBytes: input.bytes.byteLength,
       sha256: createHash('sha256').update(input.bytes).digest('hex'),
       storageKey: key,
-      createdAt: clockNow(),
     })
     .returning({ id: caseAttachments.id });
   await audit(s, row.id, 'confidential.attach');

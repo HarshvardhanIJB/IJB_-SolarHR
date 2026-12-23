@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals help'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help'
         type: string
         default: all
       pin_now:
@@ -129,7 +129,7 @@ jobs:
             ['payroll', 'payout', 'stat'],
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
-            ['goals'],
+            ['goals', 'real'],
             ['help'],
           ];
           const ALL = LANES.flat();
@@ -152,6 +152,9 @@ jobs:
           // itself a group stands for that group; a name not listed and not a group means "everything".
           const ALIAS = {
             auth: ['basics'],
+            // A real site from empty: the setup screen and every navigation entry on an empty company.
+            'real-site': ['real'],
+            setup: ['real'],
             showcase: ['basics'],
             'org-chart': ['org'],
             'org-structure': ['org'],
@@ -489,6 +492,7 @@ jobs:
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               help) projects='help*' only=E2E_HELP_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
+              real) projects='real-site' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;
               *)
                 echo "::error::Unknown group: $group"

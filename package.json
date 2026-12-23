@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @solarhr/web --filter @solarhr/worker dev",
     "build": "pnpm -r --if-present build",
-    "typecheck": "tsc --noEmit && pnpm -r --workspace-concurrency=4 typecheck",
+    "typecheck": "tsc --noEmit && pnpm -r --no-bail --workspace-concurrency=4 typecheck",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "test": "vitest run",

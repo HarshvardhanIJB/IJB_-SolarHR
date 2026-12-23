@@ -12,7 +12,7 @@ export const actorType = pgEnum('actor_type', ['user', 'system']);
  *
  * Rows whose `entity_type` starts with `confidential.` (WP-53, confidential matters) are readable only
  * by the committee of the matter and by whoever wrote them: a RESTRICTIVE policy `confidential_audit`
- * added by migration 0043_helpdesk (hand-written SQL, not declared here). Every other row is unaffected.
+ * added by migration 0041_helpdesk (hand-written SQL, not declared here). Every other row is unaffected.
  */
 export const auditLog = pgTable(
   'audit_log',

@@ -46,7 +46,6 @@ describe.skipIf(!gate.available)('help cases (database)', () => {
   let desk: Actor; // HR executive
   let hrAdmin: Actor;
   let payroll: Actor;
-  let admin: Actor;
   let leave = '';
   let personal = '';
   let pay = '';
@@ -75,7 +74,6 @@ describe.skipIf(!gate.available)('help cases (database)', () => {
     desk = await t.actor('hrexec');
     hrAdmin = await t.actor('hradmin');
     payroll = await t.actor('payroll');
-    admin = await t.actor('admin');
     leave = await category('leave');
     personal = await category('personal');
     pay = await category('pay');
@@ -226,12 +224,12 @@ describe.skipIf(!gate.available)('help cases (database)', () => {
     expect((await as(asha, (s) => myCases(s))).map((r) => r.id)).toContain(personal);
   });
 
-  it('is nobody else’s: a colleague, the administrator and the wrong owner group do not see a case', async () => {
+  it('is nobody else’s: a colleague who is not on the desk does not see a case', async () => {
     const raised = await as(asha, (s) =>
       raiseCase(s, { categoryId: pay, subject: 'My payslip is missing', body: 'March.' }),
     );
     pay = raised.id;
-    for (const other of [bala, admin]) {
+    for (const other of [bala]) {
       expect(await code(as(other, (s) => getCase(s, pay)))).toBe('errors.helpdesk.notFound');
       expect((await as(other, (s) => myCases(s))).map((r) => r.id)).not.toContain(pay);
     }

@@ -99,6 +99,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
   let external: Actor;
   let newcomer: Actor;
   let rival: Actor; // a second person complained about
+  let third: Actor; // one more, served in a test of the database's own time
   let drifter: Actor; // proposed to a committee only to try the database's rules
   let two = ''; // a matter naming two respondents
   let posh = '';
@@ -196,6 +197,7 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
     external = await addLogin(t, { name: 'Outside Demo-Member', roleKey: 'external_member' });
     newcomer = await addLogin(t, { name: 'Newcomer Demo-Committee', roleKey: 'employee' });
     rival = await addLogin(t, { name: 'Rival Demo-Respondent', roleKey: 'employee' });
+    third = await addLogin(t, { name: 'Third Demo-Respondent', roleKey: 'employee' });
     drifter = await addLogin(t, { name: 'Drifter Demo-Committee', roleKey: 'employee' });
     const by = { proposedBy: uid(admin), decidedBy: uid(hr) };
     await seatMember(t, { kind: 'posh', userId: uid(chair), role: 'presiding', ...by });
@@ -870,6 +872,57 @@ describe.skipIf(!gate.available)('restricted matters (database)', () => {
             .returning(),
         ),
       ).toEqual([]);
+    });
+
+    it('gives the time of an entry and of service itself: the application role cannot supply either', async () => {
+      const dated = (createdAt: Date) => (s: ScopedSession) =>
+        s.tx.insert(caseEntries).values({
+          orgId: t.orgId,
+          caseId: two,
+          kind: 'note',
+          audience: 'committee',
+          authorUserId: uid(chair),
+          body: 'A dated note.',
+          createdAt,
+        });
+      expect(await refusedByDatabase(as(chair, dated(new Date('2020-01-01T00:00:00Z'))))).toMatch(
+        /database's own/i,
+      );
+      expect(await refusedByDatabase(as(chair, dated(new Date('2099-01-01T00:00:00Z'))))).toMatch(
+        /database's own/i,
+      );
+      // Service is the database's time too: a back-dated service would open what was written before it.
+      const raised = await as(chetan, (s) =>
+        raiseMatter(s, {
+          kind: 'posh',
+          words: 'A matter naming one more person.',
+          incidentOn: '2026-12-05',
+          respondents: [uid(third)],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      expect(
+        await refusedByDatabase(
+          as(chair, (s) =>
+            s.tx
+              .update(caseParties)
+              .set({ servedAt: new Date('2020-01-01T00:00:00Z'), servedBy: uid(chair) })
+              .where(eq(caseParties.caseId, raised.id)),
+          ),
+        ),
+      ).toMatch(/a matter is served now/i);
+      // Written in the same transaction as the service, a notice is read; the service the committee makes is real.
+      await as(chair, (s) =>
+        serveMatter(s, {
+          matterId: raised.id,
+          respondentUserId: uid(third),
+          notice: 'Served now.',
+        }),
+      );
+      expect((await as(third, (s) => getMatter(s, raised.id))).entries.map((e) => e.body)).toEqual([
+        'Served now.',
+      ]);
     });
 
     it('does not let a served person write to a grievance that has been withdrawn', async () => {

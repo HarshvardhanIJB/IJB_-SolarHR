@@ -34,7 +34,7 @@ export const ROLE_GRANTS: Record<string, readonly string[]> = {
   // The administrator may propose who sits on a committee, and asks HR or complains like anyone.
   // Holding `confidential.case.read` opens the area, not any matter: the administrator is outside
   // every matter unless they are a party to it or sit on its committee.
-  admin: [...EVERYONE, 'helpdesk.category.manage', 'confidential.committee.manage'],
+  admin: ['helpdesk.*', 'confidential.*'],
   hr_admin: [...EVERYONE, ...DESK, 'helpdesk.category.manage'],
   hr_executive: [...EVERYONE, ...DESK],
   payroll: [...EVERYONE, 'helpdesk.case.work'],

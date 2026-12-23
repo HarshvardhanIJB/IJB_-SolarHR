@@ -10,7 +10,7 @@ export const COMMITTEE_CHANGE_ENTITY = 'helpdesk.committee_change';
 
 /**
  * Audit entity types. Everything under `confidential.` is written with the matter's id as its entity
- * id and is readable only by the committee of that matter (a policy on core's audit log, migration 0043).
+ * id and is readable only by the committee of that matter (a policy on core's audit log, migration 0041).
  */
 export const AUDIT = {
   helpCase: 'helpdesk.case',

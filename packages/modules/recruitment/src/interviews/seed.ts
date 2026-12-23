@@ -1,27 +1,27 @@
 import { createHash } from 'node:crypto';
 import { and, eq, isNull } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   documentTypes,
   hiringCheckSettings,
   interviewRounds,
   messageTemplates,
-  rolePermissions,
-  roles,
   scorecardCompetencies,
   scorecardTemplates,
   type Executor,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '@solarhr/core';
-import { ASSESSMENT_DOCUMENT_TYPE } from '../screening/assessments';
+import { grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
+import { ASSESSMENT_DOCUMENT_TYPE, ASSESSMENT_MESSAGE_KEYS } from '../screening/assessments';
 import { BACKGROUND_CHECK_CONSENT, BACKGROUND_CHECK_DOCUMENT_TYPE } from '../checks/service';
 import { DECISION_ENTITY, DECISION_WORKFLOW_NAME } from '../scorecards/decision';
+import { INTERVIEW_MESSAGE_KEYS } from './shared';
 
 /*
- * Reference data of interviews, scorecards and checks (WP-15): permissions on the starter roles,
- * the default rounds, a default scorecard template, document types for reports, message templates,
- * the hiring decision workflow. Everything here is data an HR administrator edits afterwards; the
- * rounds, competencies and reference count are demo values, not policy. Idempotent.
+ * Reference data of interviews, scorecards and checks (WP-15), applied once per organisation as
+ * part of recruitment's (../reference.ts): permissions on the starter roles, document types for
+ * reports, message templates, the organisation's check settings (no references needed) and the
+ * hiring decision workflow. Everything here is data an HR administrator edits afterwards.
+ * Demo data: the default rounds and the default scorecard template (the company's own hiring
+ * process); a real site's HR sets them up. Idempotent.
  */
 
 const demoId = (name: string) => {
@@ -108,10 +108,11 @@ export const DEFAULT_SCORECARD = {
 
 const PDF = 'application/pdf';
 const MB = 1024 * 1024;
+type DocumentTypeValues = Omit<typeof documentTypes.$inferInsert, 'id' | 'orgId'>;
 
 const messageTemplatesData = [
   {
-    key: 'interview_scheduled',
+    key: INTERVIEW_MESSAGE_KEYS.scheduled,
     name: 'Interview scheduled',
     channel: 'email',
     purpose: 'interview_invite',
@@ -119,7 +120,7 @@ const messageTemplatesData = [
     body: 'Dear {{firstName}},\n\nWe would like to invite you to {{interviewRound}} for {{openingTitle}}.\n\nWhen: {{interviewDate}}, {{interviewTime}}\nHow: {{interviewMode}}\nWhere: {{interviewPlace}}\n\nPlease confirm the time, or ask for another, on your applications page: {{portalLink}}\n\nRegards,\n{{senderName}}\n{{companyName}}',
   },
   {
-    key: 'interview_scheduled_sms',
+    key: INTERVIEW_MESSAGE_KEYS.scheduledSms,
     name: 'Interview scheduled (SMS)',
     channel: 'sms',
     purpose: 'interview_invite',
@@ -127,7 +128,7 @@ const messageTemplatesData = [
     body: 'Hi {{firstName}}, your {{interviewRound}} for {{openingTitle}} is on {{interviewDate}}, {{interviewTime}} ({{interviewMode}}). Confirm: {{portalLink}} - {{companyName}}',
   },
   {
-    key: 'interview_rescheduled',
+    key: INTERVIEW_MESSAGE_KEYS.rescheduled,
     name: 'Interview moved',
     channel: 'email',
     purpose: 'interview_invite',
@@ -135,7 +136,7 @@ const messageTemplatesData = [
     body: 'Dear {{firstName}},\n\nYour {{interviewRound}} for {{openingTitle}} has moved.\n\nNew time: {{interviewDate}}, {{interviewTime}}\nHow: {{interviewMode}}\nWhere: {{interviewPlace}}\n\nPlease confirm the new time on your applications page: {{portalLink}}\n\nRegards,\n{{senderName}}\n{{companyName}}',
   },
   {
-    key: 'interview_rescheduled_sms',
+    key: INTERVIEW_MESSAGE_KEYS.rescheduledSms,
     name: 'Interview moved (SMS)',
     channel: 'sms',
     purpose: 'interview_invite',
@@ -143,7 +144,7 @@ const messageTemplatesData = [
     body: 'Hi {{firstName}}, your {{interviewRound}} for {{openingTitle}} moved to {{interviewDate}}, {{interviewTime}}. Confirm: {{portalLink}} - {{companyName}}',
   },
   {
-    key: 'interview_cancelled',
+    key: INTERVIEW_MESSAGE_KEYS.cancelled,
     name: 'Interview cancelled',
     channel: 'email',
     purpose: 'interview_invite',
@@ -151,7 +152,7 @@ const messageTemplatesData = [
     body: 'Dear {{firstName}},\n\nYour {{interviewRound}} for {{openingTitle}}, planned for {{interviewDate}}, {{interviewTime}}, is cancelled. We will write to you if a new time is needed.\n\nRegards,\n{{senderName}}\n{{companyName}}',
   },
   {
-    key: 'interview_cancelled_sms',
+    key: INTERVIEW_MESSAGE_KEYS.cancelledSms,
     name: 'Interview cancelled (SMS)',
     channel: 'sms',
     purpose: 'interview_invite',
@@ -159,7 +160,7 @@ const messageTemplatesData = [
     body: 'Hi {{firstName}}, your {{interviewRound}} for {{openingTitle}} on {{interviewDate}} is cancelled. We will be in touch. - {{companyName}}',
   },
   {
-    key: 'assessment_invitation',
+    key: ASSESSMENT_MESSAGE_KEYS.invitation,
     name: 'Assessment link',
     channel: 'email',
     purpose: 'assessment',
@@ -167,7 +168,7 @@ const messageTemplatesData = [
     body: 'Dear {{firstName}},\n\nAs the next step for {{openingTitle}}, please complete "{{assessmentTitle}}" here: {{assessmentLink}}\n\nPlease finish it by {{assessmentDeadline}}.\n\nRegards,\n{{senderName}}\n{{companyName}}',
   },
   {
-    key: 'assessment_invitation_sms',
+    key: ASSESSMENT_MESSAGE_KEYS.invitationSms,
     name: 'Assessment link (SMS)',
     channel: 'sms',
     purpose: 'assessment',
@@ -176,26 +177,88 @@ const messageTemplatesData = [
   },
 ] as const;
 
-export async function seedInterviewReference(tx: Executor, orgId: string): Promise<void> {
-  for (const [roleKey, list] of Object.entries(rolePermissionAdditions)) {
-    const [role] = await tx
-      .select({ id: roles.id })
-      .from(roles)
-      .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
-    if (!role) continue;
-    for (const permission of list) {
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: demoId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: role.id,
-          permission,
-        })
-        .onConflictDoNothing();
-    }
+/** Interviews' reference items (keys `recruitment:<kind>:…`, ids in the `interviews:` space). */
+export async function applyInterviewReference(ctx: ReferenceContext): Promise<void> {
+  const { orgId } = ctx;
+  await grantOnce(ctx, 'recruitment', rolePermissionAdditions, 'interviews:');
+
+  // Document types for reports. The background-check type needs the candidate's consent.
+  const types: { name: string; values: DocumentTypeValues }[] = [
+    {
+      name: 'background',
+      values: {
+        key: BACKGROUND_CHECK_DOCUMENT_TYPE,
+        name: 'Background check report',
+        allowedMediaTypes: [PDF, 'image/png', 'image/jpeg'],
+        maxSizeBytes: 5 * MB,
+        readPermission: 'recruitment.check.read',
+        consentRequired: true,
+        consentPurpose: BACKGROUND_CHECK_CONSENT.purpose,
+        consentTextVersion: BACKGROUND_CHECK_CONSENT.version,
+        retentionDays: 365,
+      },
+    },
+    {
+      name: 'assessment',
+      values: {
+        key: ASSESSMENT_DOCUMENT_TYPE,
+        name: 'Assessment result',
+        allowedMediaTypes: [
+          PDF,
+          'image/png',
+          'image/jpeg',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ],
+        maxSizeBytes: 5 * MB,
+        readPermission: 'recruitment.assessment.manage',
+        retentionDays: 730,
+      },
+    },
+  ];
+  for (const type of types) {
+    await ctx.once(`recruitment:document-type:${type.values.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(documentTypes)
+        .values({ id: ctx.id(`interviews:document-type:${type.name}`), orgId, ...type.values })
+        .onConflictDoNothing()
+        .returning({ id: documentTypes.id });
+      return inserted.length > 0;
+    });
   }
 
+  for (const t of messageTemplatesData) {
+    await ctx.once(`recruitment:message-template:${t.key}`, async () => {
+      const inserted = await ctx.db
+        .insert(messageTemplates)
+        .values({ id: ctx.id(`interviews:template:${t.key}`), orgId, ...t })
+        .onConflictDoNothing()
+        .returning({ id: messageTemplates.id });
+      return inserted.length > 0;
+    });
+  }
+
+  // Organisation default: no references needed (HR raises it in the settings, or per opening).
+  await ctx.once('recruitment:setting:hiring_check_settings', async () => {
+    const inserted = await ctx.db
+      .insert(hiringCheckSettings)
+      .values({ orgId, openingId: null, referencesRequired: 0 })
+      .onConflictDoNothing()
+      .returning({ id: hiringCheckSettings.id });
+    return inserted.length > 0;
+  });
+
+  // Hiring decision approval: HR review, then nothing else until HR adds steps (workflow as data).
+  await workflowOnce(ctx, 'recruitment', `interviews:workflow:${DECISION_ENTITY}:v1`, {
+    entityType: DECISION_ENTITY,
+    name: DECISION_WORKFLOW_NAME,
+    effectiveFrom: new Date('2024-05-01T00:00:00+05:30'),
+    fallbackRoleKey: 'admin',
+    steps: [{ name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
+  });
+}
+
+/** Demo data of interviews: the default scorecard template and the default rounds. */
+export async function seedInterviewDemo(tx: Executor, orgId: string): Promise<void> {
   // Scorecard template (the organisation default).
   const [existingTemplate] = await tx
     .select({ id: scorecardTemplates.id })
@@ -251,76 +314,5 @@ export async function seedInterviewReference(tx: Executor, orgId: string): Promi
         })
         .onConflictDoNothing();
     }
-  }
-
-  // Document types for reports. The background-check type needs the candidate's consent.
-  await tx
-    .insert(documentTypes)
-    .values({
-      id: demoId('document-type:background'),
-      orgId,
-      key: BACKGROUND_CHECK_DOCUMENT_TYPE,
-      name: 'Background check report',
-      allowedMediaTypes: [PDF, 'image/png', 'image/jpeg'],
-      maxSizeBytes: 5 * MB,
-      readPermission: 'recruitment.check.read',
-      consentRequired: true,
-      consentPurpose: BACKGROUND_CHECK_CONSENT.purpose,
-      consentTextVersion: BACKGROUND_CHECK_CONSENT.version,
-      retentionDays: 365,
-    })
-    .onConflictDoNothing();
-  await tx
-    .insert(documentTypes)
-    .values({
-      id: demoId('document-type:assessment'),
-      orgId,
-      key: ASSESSMENT_DOCUMENT_TYPE,
-      name: 'Assessment result',
-      allowedMediaTypes: [
-        PDF,
-        'image/png',
-        'image/jpeg',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      ],
-      maxSizeBytes: 5 * MB,
-      readPermission: 'recruitment.assessment.manage',
-      retentionDays: 730,
-    })
-    .onConflictDoNothing();
-
-  for (const t of messageTemplatesData) {
-    await tx
-      .insert(messageTemplates)
-      .values({ id: demoId(`template:${t.key}`), orgId, ...t })
-      .onConflictDoNothing();
-  }
-
-  // Organisation default: no references needed (HR raises it in the settings, or per opening).
-  await tx
-    .insert(hiringCheckSettings)
-    .values({ orgId, openingId: null, referencesRequired: 0 })
-    .onConflictDoNothing();
-
-  // Hiring decision approval: HR review, then nothing else until HR adds steps (workflow as data).
-  const [workflow] = await tx
-    .select({ id: approvalWorkflows.id })
-    .from(approvalWorkflows)
-    .where(
-      and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.entityType, DECISION_ENTITY)),
-    );
-  if (!workflow) {
-    await insertWorkflowVersion(
-      tx,
-      orgId,
-      {
-        entityType: DECISION_ENTITY,
-        name: DECISION_WORKFLOW_NAME,
-        effectiveFrom: new Date('2024-05-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
-      },
-      { id: demoId('workflow:recruitment.hiring_decision:v1') },
-    );
   }
 }

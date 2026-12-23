@@ -62,6 +62,7 @@ export {
   defineApprovalEntity,
   findApprovalEntity,
   getApprovalEntity,
+  listApprovalEntities,
   registerApproverResolver,
   unregisterApproverResolver,
   type ApprovalEntityDeclaration,

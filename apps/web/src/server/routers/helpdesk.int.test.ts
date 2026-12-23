@@ -161,7 +161,8 @@ const MAY: Record<string, string[]> = {
   payroll: desk,
   hrexec: [...desk, ...faqManage],
   hradmin: [...desk, ...faqManage, ...categoryManage],
-  admin: [...categoryManage, ...committeeManage],
+  // The administrator holds every permission; what matters of the confidential area they read is the database's to say.
+  admin: [...desk, ...faqManage, ...categoryManage, ...committeeManage],
 };
 
 describe.skipIf(!gate.available)('helpdesk router permissions (database)', () => {

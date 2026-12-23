@@ -460,7 +460,7 @@
     "committee_changePending": "A change for this person is already waiting.",
     "committee_changeDecided": "That change has already been decided.",
     "committee_secondUser": "A second person must approve a committee change.",
-    "helpdesk_limitsMissing": "The time limits have not been set up.",
+    "helpdesk_limitsMissing": "The time limits for complaints and grievances have not been entered yet, so nothing was sent. Please tell the HR administrator or the owner of the system: the limits are entered in the rules, with the company's lawyer.",
     "helpdesk_ownerNotAllowed": "That person cannot own this case: they must be an active login that may work this category, and not the person who asked.",
     "helpdesk_categoryKey": "Give the category a short name.",
     "helpdesk_categoryName": "Give the category a name.",
