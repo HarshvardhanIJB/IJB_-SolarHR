@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
   auditLog,
+  companyChangeRequests,
   legalEntities,
   legalEntityBankAccounts,
   legalEntityRegistrations,
@@ -22,6 +23,7 @@ import {
 } from '../documents/index';
 import { samplePdf } from '../documents/test-files';
 import {
+  companyApprovers,
   entityDependents,
   getEntityOverview,
   listCompanyChanges,
@@ -101,6 +103,12 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
     );
 
     await as('admin', (s) => approveRequest(s, proposed.approvalRequestId, { comment: 'ok' }));
+    // The sealed values are blanked once the request is decided; its name, kind and date stay.
+    const [decided] = await db
+      .select()
+      .from(companyChangeRequests)
+      .where(eq(companyChangeRequests.id, proposed.request.id));
+    expect(decided).toMatchObject({ status: 'approved', payload: {}, label: expect.any(String) });
     const [entity] = await db.select().from(legalEntities).where(eq(legalEntities.code, 'NGP'));
     expect(entity).toBeDefined();
     // Sealed in the database: no clear PAN anywhere in the row; last four kept for the mask.
@@ -266,6 +274,15 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
         .from(legalEntityBankAccounts)
         .where(and(eq(legalEntityBankAccounts.legalEntityId, entity!.id))),
     ).toHaveLength(0);
+  });
+
+  it('says whether anyone else could approve', async () => {
+    // The demo has an administrator and an HR administrator: each has the other.
+    expect((await as('admin', (s) => companyApprovers(s))).otherApprovers).toBeGreaterThan(0);
+    expect((await as('hradmin', (s) => companyApprovers(s))).otherApprovers).toBeGreaterThan(0);
+    expect(await errorOf(as('employee', (s) => companyApprovers(s)))).toBeInstanceOf(
+      AccessDeniedError,
+    );
   });
 
   it('only people with the permission can propose or read changes', async () => {

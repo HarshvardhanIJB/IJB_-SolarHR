@@ -19,6 +19,7 @@ import { useCan, type RouterOutputs } from '../org/hooks';
 import { EntityForm } from './entity-form';
 import {
   CompanySectionNav,
+  NoApproverNotice,
   NoAccess,
   SentBanner,
   forbidden,
@@ -114,6 +115,7 @@ export function EntitiesPage() {
           <>
             <CompanySectionNav />
             {sent && <SentBanner onDismiss={() => setSent(false)} />}
+            {canManage && <NoApproverNotice />}
             {Boolean(list.error) && (
               <LoadError query={{ refetch: list.refetch }} title={tc('loadFailed')}>
                 {errorText(list.error)}

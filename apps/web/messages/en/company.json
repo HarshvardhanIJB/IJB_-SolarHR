@@ -26,6 +26,8 @@
       "branch": "Branch",
       "project_site": "Project site"
     },
+    "noApproverTitle": "Nobody else can approve your changes yet",
+    "noApproverBody": "A second person with the right role is needed: you cannot approve what you propose. Ask an administrator to add one under Settings › Access. Until then, proposals wait.",
     "sentTitle": "Sent for approval",
     "sentBody": "A second person must approve this before it takes effect. Nothing has changed yet.",
     "sentLink": "See the request",

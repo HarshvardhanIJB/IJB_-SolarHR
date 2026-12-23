@@ -518,7 +518,8 @@
       "assets": "Assets",
       "movements": "Moves",
       "offboarding": "Exits",
-      "performance": "Performance"
+      "performance": "Performance",
+      "company": "Company set-up"
     },
     "kinds": {
       "leave_request": {
@@ -644,6 +645,10 @@
       "rules_version": {
         "name": "Rule change",
         "needs": "{count, plural, one {# rule change} other {# rule changes}} to decide"
+      },
+      "core_company_change": {
+        "name": "Company set-up change",
+        "needs": "{count, plural, one {# company set-up change} other {# company set-up changes}} to decide"
       },
       "templates_template_version": {
         "name": "Template change",

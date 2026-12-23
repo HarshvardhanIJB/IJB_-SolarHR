@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   companyChangeRequests,
@@ -7,6 +7,8 @@ import {
   legalEntityRegistrations,
   locations,
   orgs,
+  roleAssignments,
+  roles,
   type Executor,
 } from '@solarhr/db';
 import { businessDate, hasPermission } from '../access/actor';
@@ -14,6 +16,7 @@ import { corePermissions as p } from '../access/permissions';
 import { defineResource, type ScopedSession } from '../access/scope';
 import { defineApprovalEntity } from '../approvals/registry';
 import { submitForApproval } from '../approvals/engine';
+import { findActiveWorkflow, getWorkflowSteps } from '../approvals/workflows';
 import {
   getFieldCipher,
   maskSensitive,
@@ -253,6 +256,50 @@ export async function getLocationDependents(s: ScopedSession, id: string) {
     today: await companyToday(s.tx, s.actor.orgId),
     location,
     dependents: await locationDependents(s.tx, s.actor.orgId, id),
+  };
+}
+
+/**
+ * Whether anyone other than the signed-in person could approve a company set-up change today: a
+ * holder of the role of a step of the route, or of its fallback role. When nobody could, the
+ * screens say that a second person with the right role is needed, rather than leave a proposal
+ * waiting without explanation.
+ */
+export async function companyApprovers(s: ScopedSession): Promise<{
+  otherApprovers: number;
+  roleKeys: string[];
+}> {
+  if (
+    !hasPermission(s.actor, p['core.entity.manage']) &&
+    !hasPermission(s.actor, p['core.location.manage'])
+  )
+    throw new AccessDeniedError();
+  const workflow = await findActiveWorkflow(s, COMPANY_APPROVAL_ENTITY, new Date());
+  if (!workflow) return { otherApprovers: 0, roleKeys: [] };
+  const steps = await getWorkflowSteps(s, workflow.id);
+  const roleKeys = [
+    ...new Set([
+      ...steps.filter((step) => step.approverKind === 'role').map((step) => step.approverRef),
+      ...(workflow.fallbackRoleKey ? [workflow.fallbackRoleKey] : []),
+    ]),
+  ];
+  if (roleKeys.length === 0) return { otherApprovers: 0, roleKeys };
+  const today = await companyToday(s.tx, s.actor.orgId);
+  const holders = await s.tx
+    .selectDistinct({ userId: roleAssignments.userId })
+    .from(roleAssignments)
+    .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+    .where(
+      and(
+        eq(roleAssignments.orgId, s.actor.orgId),
+        inArray(roles.key, roleKeys),
+        lte(roleAssignments.effectiveFrom, today),
+        or(isNull(roleAssignments.effectiveTo), gte(roleAssignments.effectiveTo, today)),
+      ),
+    );
+  return {
+    otherApprovers: holders.filter((holder) => holder.userId !== s.actor.userId).length,
+    roleKeys,
   };
 }
 
@@ -966,7 +1013,8 @@ async function applyChange(
 
   await tx
     .update(companyChangeRequests)
-    .set({ status: 'approved', decidedAt: new Date(), targetId: entityId })
+    // The sealed values served their purpose: the request keeps its name, kind and date for the record.
+    .set({ status: 'approved', decidedAt: new Date(), targetId: entityId, payload: {} })
     .where(eq(companyChangeRequests.id, change.id));
   // No identifier of any kind is written to the audit entry: names, codes and dates only.
   await session.audit({
@@ -1004,7 +1052,12 @@ async function setStatus(
 ) {
   await trusted.tx
     .update(companyChangeRequests)
-    .set({ status, decidedAt: status === 'sent_back' ? null : new Date() })
+    .set({
+      status,
+      decidedAt: status === 'sent_back' ? null : new Date(),
+      // A decided or withdrawn request keeps no sealed values; a request sent back keeps them to be amended.
+      ...(status === 'sent_back' ? {} : { payload: {} }),
+    })
     .where(
       and(
         eq(companyChangeRequests.orgId, trusted.actor.orgId),

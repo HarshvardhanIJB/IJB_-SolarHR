@@ -31,6 +31,7 @@ import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
 import {
   CompanySectionNav,
+  NoApproverNotice,
   NoAccess,
   SentBanner,
   forbidden,
@@ -313,6 +314,7 @@ export function LocationsPage() {
           <>
             <CompanySectionNav />
             {sent && <SentBanner onDismiss={() => setSent(false)} />}
+            {canManage && <NoApproverNotice />}
             {noEntities && canManage && <Banner tone="info" title={t('needEntity')} />}
             {Boolean(list.error) && (
               <LoadError query={{ refetch: list.refetch }} title={tc('loadFailed')}>

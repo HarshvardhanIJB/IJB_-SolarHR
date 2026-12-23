@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
 import { STATE_CODES } from '../rules/scope';
+import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
 
 /** State and union territory names for the codes the rule packs use (professional tax, welfare fund). */
@@ -138,6 +139,21 @@ export function SentBanner({ onDismiss }: { onDismiss: () => void }) {
   return (
     <Banner tone="positive" title={t('sentTitle')} onDismiss={onDismiss}>
       {t('sentBody')}
+    </Banner>
+  );
+}
+
+/**
+ * Said at the top of the set-up screens when nobody but the signed-in person could approve a
+ * proposal: it would wait without anyone to decide it.
+ */
+export function NoApproverNotice() {
+  const t = useTranslations('company.common');
+  const approvers = trpc.company.approvers.useQuery(undefined, { retry: false });
+  if (!approvers.data || approvers.data.otherApprovers > 0) return null;
+  return (
+    <Banner tone="warning" title={t('noApproverTitle')} className="mb-4">
+      {t('noApproverBody')}
     </Banner>
   );
 }

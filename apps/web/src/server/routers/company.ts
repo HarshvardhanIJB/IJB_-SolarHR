@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  companyApprovers,
   corePermissions as p,
   entityProposalSchema,
   getEntityOverview,
@@ -10,7 +11,7 @@ import {
   proposeEntityChange,
   proposeLocationChange,
 } from '@solarhr/core';
-import { permissionProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Settings › Company: legal entities and locations. Reading the lists is `org.entities.list` and
@@ -22,6 +23,8 @@ import { permissionProcedure, router } from '../trpc';
 const id = z.uuid();
 
 export const company = router({
+  /** Whether anyone else could approve a proposal; for the words on the screens. */
+  approvers: authedProcedure.query(({ ctx }) => ctx.scope((s) => companyApprovers(s))),
   entities: router({
     get: permissionProcedure(p['core.entity.manage'])
       .input(z.object({ id }))

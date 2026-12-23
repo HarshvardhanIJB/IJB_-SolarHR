@@ -29,7 +29,8 @@ export type ModuleKey =
   | 'assets'
   | 'movements'
   | 'offboarding'
-  | 'performance';
+  | 'performance'
+  | 'company';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -299,6 +300,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'rules_version',
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
+  },
+  'core.company_change': {
+    key: 'core_company_change',
+    module: 'company',
+    screen: to('/staff/settings/company'),
   },
   'templates.template_version': {
     key: 'templates_template_version',
