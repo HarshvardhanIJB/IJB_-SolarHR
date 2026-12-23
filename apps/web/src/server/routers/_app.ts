@@ -5,6 +5,7 @@ import {
   requireSettlementGates,
 } from '@solarhr/module-settlements';
 import { router } from '../trpc';
+import { access } from './access';
 import { approvals } from './approvals';
 import { assetsRouter } from './assets';
 import { attendance } from './attendance';
@@ -12,6 +13,7 @@ import { audit } from './audit';
 import { careers } from './careers';
 import { compensation } from './compensation';
 import { demo } from './demo';
+import { company } from './company';
 import { documents } from './documents';
 import { expenses } from './expenses';
 import { travel } from './travel';
@@ -35,6 +37,7 @@ import { org } from './org';
 import { peopleRouter } from './people';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
+import { helpdeskRouter } from './helpdesk';
 import { performanceRouter } from './performance';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
@@ -55,8 +58,10 @@ export const appRouter = router({
   health,
   me,
   org,
+  company,
   people: peopleRouter,
   audit,
+  access,
   approvals,
   notifications,
   documents,
@@ -90,6 +95,7 @@ export const appRouter = router({
   movements: movementsRouter,
   offboarding: offboardingRouter,
   records: recordsRouter,
+  helpdesk: helpdeskRouter,
   performance: performanceRouter,
 });
 

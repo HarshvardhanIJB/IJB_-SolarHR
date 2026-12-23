@@ -1,14 +1,17 @@
 /**
  * English messages, one file per namespace. Feature modules add their own file and a line here.
  */
+import access from './access.json';
 import app from './app.json';
 import assets from './assets.json';
 import attendance from './attendance.json';
 import auth from './auth.json';
+import company from './company.json';
 import compensation from './compensation.json';
 import demo from './demo.json';
 import documents from './documents.json';
 import expenses from './expenses.json';
+import helpdesk from './helpdesk.json';
 import hiring from './hiring.json';
 import home from './home.json';
 import interviews from './interviews.json';
@@ -41,10 +44,12 @@ import screens from './screens.json';
 import settlements from './settlements.json';
 
 const en = {
+  access,
   app,
   assets,
   attendance,
   auth,
+  company,
   compensation,
   demo,
   documents,
@@ -55,6 +60,7 @@ const en = {
   joining,
   offers,
   onboarding,
+  helpdesk,
   leave,
   backup,
   loans,

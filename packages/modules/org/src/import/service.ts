@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { and, desc, eq, isNotNull } from '@solarhr/db/orm';
+import { and, desc, eq, isNotNull, isNull } from '@solarhr/db/orm';
 import {
   approvalRequests,
   departments,
@@ -16,6 +16,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  assertEntityOpenOn,
   ConflictError,
   defineApprovalEntity,
   departmentsResource,
@@ -93,7 +94,8 @@ export async function loadMasters(ex: Executor, orgId: string): Promise<Masters>
       legalName: legalEntities.legalName,
     })
     .from(legalEntities)
-    .where(eq(legalEntities.orgId, orgId));
+    // A closed entity is not offered: a row naming it is an unknown entity, held for review.
+    .where(and(eq(legalEntities.orgId, orgId), isNull(legalEntities.closedOn)));
   const seats = await ex
     .select({ ref: positions.importRef })
     .from(positions)
@@ -642,6 +644,17 @@ export async function commitBatch(
     codes.set(seat.rowNumber, code);
   }
 
+  // A seat on an entity closed before the start date is refused, whatever the plan said earlier.
+  for (const seat of fresh) {
+    await assertEntityOpenOn(
+      trusted.tx,
+      orgId,
+      seat.entityId,
+      startDate,
+      'errors.org.entityClosed',
+      'update',
+    );
+  }
   // 3. First version of every new seat, with its (unconfirmed) reporting line and head flag.
   const nodes = await loadNodes(trusted.tx, orgId, startDate);
   const headTaken = new Set<string>();

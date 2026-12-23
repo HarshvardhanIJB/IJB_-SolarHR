@@ -1,6 +1,12 @@
 import { and, asc, desc, eq, gte, isNull, lte, or } from '@solarhr/db/orm';
 import { legalEntities, payrollPayGroupVersions, payrollPayGroups } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  assertEntityOpenOn,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { AUDIT } from './constants';
 import { require_, today } from './context';
 import { payrollRunPermissions as p } from './permissions';
@@ -144,6 +150,13 @@ export async function createPayGroup(
   if (name.length < 2 || name.length > 120)
     throw new ValidationError('errors.payrollRun.badGroupName');
   checkSettings(input.settings);
+  await assertEntityOpenOn(
+    s.tx,
+    s.actor.orgId,
+    input.legalEntityId,
+    await today(s),
+    'errors.payrollRun.entityClosed',
+  );
   const [entity] = await s.tx
     .select({ id: legalEntities.id })
     .from(legalEntities)

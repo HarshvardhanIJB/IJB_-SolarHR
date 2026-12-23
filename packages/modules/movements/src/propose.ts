@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { and, asc, desc, eq, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, isNull, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   departments,
@@ -430,7 +430,12 @@ export async function movementOptions(
     t.tx
       .select({ id: table.id, name: table.name })
       .from(table as typeof departments)
-      .where(eq(table.orgId, orgId))
+      // A location closed on a day is not offered for a move.
+      .where(
+        table === locations
+          ? and(eq(table.orgId, orgId), isNull(locations.closedOn))
+          : eq(table.orgId, orgId),
+      )
       .orderBy(asc(table.name));
   const gradeRows = await t.tx
     .select({ id: grades.id, code: grades.code, rank: grades.rank })

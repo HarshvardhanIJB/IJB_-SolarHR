@@ -40,3 +40,6 @@ export * from './revisions-loans';
 export * from './travel';
 export * from './backup';
 export * from './go-live';
+export * from './access-admin';
+export * from './helpdesk';
+export * from './company';

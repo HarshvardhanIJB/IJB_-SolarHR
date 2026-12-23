@@ -16,12 +16,14 @@
   - a day of earned leave given back to Divya;
   - the director's delegation of a coming week to the HR admin.
 - **Other chapters:**
+  - helpdesk: every demo sign-in has asked HR something (two requests wait past their first-reply target; each queue worker owns one); the employee's grievance, acknowledged by the grievance committee (director presiding, manager); both committees are seated.
   - time: someone of the engineering team is out on each release day and the working day after it: the interviewer, sick, with a medical certificate, or the next in `OUT_PLANS` when less than two days of that leave would be left (when nobody has the days, nobody is out and the release log says so); one unexplained absence a month becomes loss of pay; HR works out each period's overtime in both companies, and the reporting manager or a second HR person decides it; past leave for the payroll executive and the director;
   - expenses: one claim a month paid within the month, and own claims for the HR admin, HR executive, director and payroll executive;
   - statutory: each closed month's PF return filed and paid (both confirmed) by the 12th, and last month's wage register;
   - hiring: HR on the coming panel, Hema in interview, Irfan referred by Divya, the candidate's onboarding step waiting for HR;
   - joiners: Neeraj (Pune, joined this month), Swati (Pune, confirmation due), and Rohit's opening closed once filled;
   - exits: Pooja (Pune) resigned and is serving her notice.
+  - access: the payroll login signed out everywhere (asked by the administrator, approved by the director), the one access change, so only Payroll's "Your access" lists one.
 - **Spread dates.** Cast birthdays and joining days are spread so the next two weeks always hold a birthday and a work anniversary. `dobWas` moves a birthday that still carries the first version's day.
 
 **The sweep.**

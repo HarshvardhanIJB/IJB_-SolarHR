@@ -9,6 +9,10 @@ export const actorType = pgEnum('actor_type', ['user', 'system']);
  * Append-only audit trail (CORE-06). Written in the same transaction as the change by the core
  * audit writer, with sensitive values redacted. UPDATE, DELETE and TRUNCATE are rejected by
  * triggers (migration 0003) and `solarhr_app` only has SELECT and INSERT.
+ *
+ * Rows whose `entity_type` starts with `confidential.` (WP-53, confidential matters) are readable only
+ * by the committee of the matter and by whoever wrote them: a RESTRICTIVE policy `confidential_audit`
+ * added by migration 0042_helpdesk (hand-written SQL, not declared here). Every other row is unaffected.
  */
 export const auditLog = pgTable(
   'audit_log',

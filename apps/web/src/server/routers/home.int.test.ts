@@ -75,6 +75,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'my-trips': (c) => c.travel.trips.mine(),
   'team-trips': (c) => c.travel.trips.list(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
+  'my-help': (c) => c.helpdesk.cases.mine(),
+  'help-queue': (c) => c.helpdesk.cases.queue(),
+  'help-settings': (c) => c.helpdesk.categories.list({ all: true }),
+  committees: (c) => c.helpdesk.confidential.committee.changes(),
+  confidential: (c) => c.helpdesk.confidential.matters.list(),
   'my-review': (c) => c.performance.reviews.mine(),
   'my-feedback': (c) => c.performance.feedback.mine(),
   'one-on-ones': (c) => c.performance.oneOnOnes.list(),
@@ -98,6 +103,10 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   grades: (c) => c.org.grades.list(),
   'go-live': (c) => c.goLive.checklist(),
   backup: (c) => c.backup.status(),
+  'company-setup': (c) => c.company.entities.changes(),
+  access: (c) => c.access.people.list(),
+  roles: (c) => c.access.roles.list(),
+  'my-access': (c) => c.access.mine(),
 };
 
 /**
@@ -130,6 +139,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-review',
   'my-feedback',
   'one-on-ones',
+  // The categories are read by everyone who may raise a case; only the screen that changes them is the manager's.
+  'help-settings',
   // Own assets: a login with no person record gets an empty page (nothing to show, so no entry).
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
@@ -292,6 +303,9 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       departments: { read: (c) => c.org.departments.list(), both: true },
       changes: { read: (c) => c.org.positions.changes({}), both: true },
       import: { read: (c) => c.org.import.list(), both: true },
+      'company-locations': { read: (c) => c.company.locations.changes(), both: true },
+      'company-limits': { read: (c) => c.company.limits.list(), both: true },
+      'company-document-types': { read: (c) => c.documents.types.readPermissions(), both: true },
       designations: { read: (c) => c.org.designations.list(), both: true },
       'cost-centres': { read: (c) => c.org.costCentres.list(), both: true },
       structures: { read: (c) => c.compensation.structures.list(), both: true },

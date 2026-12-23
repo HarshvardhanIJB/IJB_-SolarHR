@@ -77,7 +77,9 @@
         "notHireable": "Only an active position can be hired for. Frozen and planned positions cannot."
       },
       "endChanged": "The end of this employment was changed since: it was not taken back.",
-      "seatTaken": "Someone holds the seat after that date: the end of the employment was not taken back."
+      "seatTaken": "Someone holds the seat after that date: the end of the employment was not taken back.",
+      "entityClosed": "That legal entity was closed before this date. Choose one that is still open.",
+      "locationClosed": "That location was closed before this date. Choose one that is still open."
     }
   },
   "approval": {

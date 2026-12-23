@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../auth/fixtures';
 import { HR_STATE } from './env';
+import { skipToContent } from '../shared/skip-link';
 
 test.use({ storageState: HR_STATE });
 
@@ -39,7 +40,9 @@ test('keyboard: find a person with the palette and reveal a value with a reason'
 
   // Wait until the record has finished loading (the completeness card arrives last).
   await expect(page.getByText('Record completeness')).toBeVisible();
-  // Into the tab list, then right to Identifiers (Enter selects the focused tab).
+  // Past the navigation by the skip link, as a keyboard user does (its entries grow with every
+  // package), then into the tab list and right to Identifiers (Enter selects the focused tab).
+  await skipToContent(page);
   await tabTo(page, (label) => label.endsWith('|tab'));
   // Radix moves focus on the next tick, so each arrow waits for focus to arrive.
   await page.keyboard.press('ArrowRight');

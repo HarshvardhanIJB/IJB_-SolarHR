@@ -506,3 +506,52 @@ export function performanceRows(work: PerformanceWorkFact): NeedRow[] {
     });
   return rows;
 }
+
+/** What the help desk and the confidential area ask of a person (the module's own read of the two). */
+export interface HelpdeskWorkFact {
+  /** Their own help cases waiting for their answer. */
+  waitingOnMe: number;
+  /** The desk's open, unassigned and breaching cases (null for someone who does not work the queue). */
+  desk: { open: number; mine: number; unassigned: number; breaching: number } | null;
+  /** Matters of the committee they sit on, and how many are past a time limit (null when they sit on none). */
+  confidential: { matters: number; late: number } | null;
+}
+
+/**
+ * Rows for the help desk and the committee. The confidential row says only that something is late in
+ * a matter the person may read (the database decides who that is): no count of matters, no name.
+ */
+export function helpdeskRows(work: HelpdeskWorkFact): NeedRow[] {
+  const rows: NeedRow[] = [];
+  if (work.waitingOnMe > 0)
+    rows.push({
+      id: 'help_waiting:mine',
+      kind: 'help_waiting',
+      count: work.waitingOnMe,
+      href: '/staff/help',
+    });
+  if (work.desk && work.desk.breaching > 0)
+    rows.push({
+      id: 'help_breaching:desk',
+      kind: 'help_breaching',
+      count: work.desk.breaching,
+      href: '/staff/help/queue?filter=breaching',
+      overdue: true,
+    });
+  if (work.desk && work.desk.unassigned > 0)
+    rows.push({
+      id: 'help_unassigned:desk',
+      kind: 'help_unassigned',
+      count: work.desk.unassigned,
+      href: '/staff/help/queue?filter=unassigned',
+    });
+  if (work.confidential && work.confidential.late > 0)
+    rows.push({
+      id: 'confidential_late:committee',
+      kind: 'confidential_late',
+      count: work.confidential.late,
+      href: '/staff/confidential',
+      overdue: true,
+    });
+  return rows;
+}

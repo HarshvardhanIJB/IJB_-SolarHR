@@ -17,6 +17,8 @@ export const authScreens: readonly string[] = [
   SIGN_IN.staff,
   '/staff/two-factor',
   '/staff/reset-password',
+  // A one-time invitation to set the first password (the token is after `#`).
+  '/staff/invitation',
   SIGN_IN.candidate,
 ];
 

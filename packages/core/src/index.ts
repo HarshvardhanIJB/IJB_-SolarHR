@@ -58,6 +58,7 @@ export * from './auth/otp-sender';
 export * from './auth/demo';
 export * from './auth/demo-marker';
 export * from './auth/provision';
+export * from './auth/admin';
 export { consumeRateLimit, type RateLimitRule } from './auth/rate-limit';
 
 // Approvals (CORE-05)
@@ -67,3 +68,6 @@ export * from './approvals/index';
 export * from './notifications/index';
 export * from './reference/index';
 export * from './setup/index';
+
+// Company set-up: legal entities, locations, limits in approval routes
+export * from './company/index';
