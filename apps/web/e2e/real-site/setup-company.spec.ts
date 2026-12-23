@@ -206,13 +206,15 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await choose(maker, 'State', 'Maharashtra (MH)');
     await maker.getByLabel('Pincode', { exact: true }).fill('440001');
     await maker.getByRole('button', { name: 'Add a registration' }).click();
-    await maker.getByLabel('Number', { exact: true }).fill(`PF/TEST/00${n}`);
+    await maker.getByLabel('Number', { exact: true }).fill(`MHBAN1234567${`00${n}`}`);
     await maker.getByLabel(/^Bank/).first().fill('Example Bank');
     await maker.getByLabel(/^IFSC/).fill('EXMP0000001');
     await maker.getByLabel(/^Account name/).fill('Second Solar salary');
     await maker.getByLabel(/^Account number/).fill(account);
     await maker.getByRole('button', { name: 'Send for approval' }).click();
-    await expect(maker.getByText('Sent for approval').first()).toBeVisible();
+    await sees(maker, 'the entity was sent for approval', () =>
+      expect(maker.getByText('Sent for approval').first()).toBeVisible(),
+    );
     // Nothing exists yet; the proposer is told why they cannot approve it themselves.
     await expect(maker.getByText('Waiting for a decision')).toBeVisible();
     await expect(
@@ -255,7 +257,7 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await checker.getByRole('tab', { name: 'Registrations and bank' }).click();
     await expect(checker.getByText(`XXXXXX${account.slice(-4)}`)).toBeVisible();
     await expect(checker.locator('body')).not.toContainText(account);
-    await expect(checker.getByText(`PF/TEST/00${n}`)).toBeVisible();
+    await expect(checker.getByText(`MHBAN1234567${`00${n}`}`)).toBeVisible();
 
     // 2. A location, with the state that decides professional tax.
     await open(maker, '/staff/settings/locations', 'Locations');

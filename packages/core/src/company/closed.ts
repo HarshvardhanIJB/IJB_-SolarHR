@@ -138,8 +138,20 @@ export interface CloseBlockers {
   notBefore: string | null;
 }
 
-const OPEN_RUN_STATUSES = sql`('draft', 'verifying', 'approving', 'approved')`;
-const LOCKED_RUN_STATUSES = sql`('locked', 'paid')`;
+/*
+ * Where each status of a payroll run (defined in `@solarhr/db`, PAYROLL_RUN_STATUS_VALUES) falls: not
+ * finished (blocks a close), locked (sets the earliest day a close may name) or neither. A test
+ * fails unless every status is in exactly one list, so a new status must be placed by someone.
+ */
+export const OPEN_RUN_STATUSES = ['draft', 'verifying', 'approving', 'approved'] as const;
+export const LOCKED_RUN_STATUSES = ['locked', 'paid'] as const;
+export const NEITHER_RUN_STATUSES = ['cancelled'] as const;
+
+const inList = (statuses: readonly string[]) =>
+  sql`(${sql.join(
+    statuses.map((status) => sql`${status}`),
+    sql`, `,
+  )})`;
 
 /**
  * What is in the way of closing an entity or a location on `closedOn`: open locations (entity),
@@ -180,7 +192,7 @@ export async function closeBlockers(
     const runs = await count(
       sql`select count(*)::int as n from payroll_runs
           where org_id = ${orgId} and legal_entity_id = ${target.id}
-            and status in ${OPEN_RUN_STATUSES}`,
+            and status in ${inList(OPEN_RUN_STATUSES)}`,
     );
     if (runs > 0) blocking.push({ kind: 'runs', count: runs });
   }
@@ -197,10 +209,12 @@ export async function closeBlockers(
           await ex.execute<{ d: string | null }>(
             sql`select max(period_to)::text as d from payroll_runs
                 where org_id = ${orgId} and legal_entity_id = ${target.id}
-                  and status in ${LOCKED_RUN_STATUSES}`,
+                  and status in ${inList(LOCKED_RUN_STATUSES)}`,
           )
         ).rows[0]?.d
       : null;
+  // Redundant with the employment check for people (an employment that starts after a day ends after
+  // it); kept for payroll, where a locked run's period end is the only thing that sets it.
   const notBefore = [latestStart, lastRunEnd]
     .filter((d): d is string => Boolean(d))
     .sort()

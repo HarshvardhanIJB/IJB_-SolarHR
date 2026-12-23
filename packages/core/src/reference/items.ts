@@ -119,7 +119,10 @@ export async function documentTypeOnce(
 ): Promise<boolean> {
   return ctx.once(key, async () => {
     const mine = and(eq(documentTypes.orgId, ctx.orgId), eq(documentTypes.key, typeKey));
-    const [existing] = await ctx.db.select({ id: documentTypes.id }).from(documentTypes).where(mine);
+    const [existing] = await ctx.db
+      .select({ id: documentTypes.id })
+      .from(documentTypes)
+      .where(mine);
     if (existing) {
       // Adopted: the product still files under it, so it is never removed.
       await ctx.db.update(documentTypes).set({ shipped: true }).where(mine);
