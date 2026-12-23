@@ -14,6 +14,7 @@
     "./esign": "./src/esign/index.ts",
     "./excel": "./src/excel/index.ts",
     "./reference": "./src/reference/index.ts",
+    "./reference-data": "./src/seed/reference.ts",
     "./testing/storage": "./src/storage/testing.ts"
   },
   "scripts": {

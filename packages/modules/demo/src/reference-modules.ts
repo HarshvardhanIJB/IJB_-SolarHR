@@ -1,4 +1,5 @@
-import { coreReference, type ReferenceData } from '@solarhr/core';
+import type { ReferenceData } from '@solarhr/core';
+import { coreReference } from '@solarhr/core/reference-data';
 import { reference as assets } from '@solarhr/module-assets/reference';
 import { reference as attendance } from '@solarhr/module-attendance/reference';
 import { reference as compensation } from '@solarhr/module-compensation/reference';
