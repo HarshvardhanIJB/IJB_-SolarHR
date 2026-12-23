@@ -115,6 +115,7 @@ import {
 import type { CastMember } from '../cast';
 import { addDays, addMonths, atRealTime, atStoryTime, hashOf, monthOf, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
+import { newJoinerDay, OPEN_TASK_LATE, taskMayStayOpen } from '../timeline';
 import { ensureVacantSeat } from './people';
 import { HR, HR_CHECKER, type Chapter } from './shared';
 
@@ -927,15 +928,8 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
     while (!isWorkingDay(day)) day = addDays(day, -1);
     return day;
   }
-  if (joiner.key === 'j3') {
-    // A joiner of this month: four days ago (a first-week task can still be open), never before the
-    // month's first working day.
-    let day = addDays(ctx.today, -4);
-    while (!isWorkingDay(day)) day = addDays(day, -1);
-    let first = `${ctx.today.slice(0, 7)}-01`;
-    while (!isWorkingDay(first)) first = addDays(first, 1);
-    return day < first ? (first <= ctx.today ? first : ctx.today) : day;
-  }
+  // A joiner of this month (a first-week task is still open).
+  if (joiner.key === 'j3') return newJoinerDay(ctx.today);
   const first = await probationMonths(ctx, joiner.seat.grade, ctx.today);
   if (!first) return null;
   let day = joiningForConfirmation(ctx.today, first);
@@ -1886,17 +1880,16 @@ type Task = Awaited<ReturnType<typeof tasksOf>>[number];
  * bringing the originals) are all due between three days before the joining day and the day itself;
  * none is due after it, and the plan templates are a first-day and first-week agenda, not tasks. So
  * every task is done by its owner on its due date (the working day before, for a weekend), and the
- * new joiner keeps at most ONE open: a task that does not block the conversion whose due date is two
- * to five days before the story's today (the reporting manager's first-week goals first, then the
- * team introduction, then any other), so it reads "a few days overdue". With the joining day about a
+ * new joiner keeps at most ONE open: a task that does not block the conversion whose due date is one
+ * to seven days before the story's today (`OPEN_TASK_LATE`, wide enough for every weekday; the
+ * reporting manager's first-week goals first, then the team introduction, then any other), so it
+ * reads "a few days overdue". With the joining day about a
  * month back (or moved to the first open day of the entity) no due date is that recent, and then no
  * task stays open: one a month late would only read as neglect. A task kept open on one run that is
- * more than five days overdue on a later run is done then, three days after it was due.
+ * more than seven days overdue on a later run is done then, three days after it was due.
  */
 function keptOpen(run: Run, tasks: readonly Task[]): string | null {
   if (!run.joiner.leaveOpen) return null;
-  const from = addDays(run.ctx.today, -5);
-  const to = addDays(run.ctx.today, -2);
   const rank = (t: Task) =>
     t.key === 'first_week_plan' ? 0 : t.key === 'team_introduction' ? 1 : 2;
   const fits = tasks
@@ -1905,8 +1898,7 @@ function keptOpen(run: Run, tasks: readonly Task[]): string | null {
         t.status === 'open' &&
         !t.blocksConversion &&
         t.ownerKind !== 'joiner' &&
-        t.dueDate >= from &&
-        t.dueDate <= to,
+        taskMayStayOpen(t.dueDate, run.ctx.today),
     )
     .sort((a, b) => rank(a) - rank(b));
   return fits[0]?.id ?? null;
@@ -1927,9 +1919,9 @@ async function tasksBeforeJoining(run: Run, joiningId: string, candidate: Actor)
   }
 }
 
-/** After joining: a task left open that is now more than five days overdue is done (late). */
+/** After joining: a task left open that is now more than seven days overdue is done (late). */
 async function overdueTasks(run: Run, joiningId: string, candidate: Actor) {
-  const limit = addDays(run.ctx.today, -5);
+  const limit = addDays(run.ctx.today, -OPEN_TASK_LATE.to);
   const late = (await tasksOf(run.ctx, joiningId)).filter(
     (t) => t.status === 'open' && t.dueDate < limit,
   );

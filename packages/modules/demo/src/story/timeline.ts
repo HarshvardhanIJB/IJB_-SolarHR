@@ -1,6 +1,14 @@
 import { and, eq, like, sql } from '@solarhr/db/orm';
 import { attendancePunches, legalEntities, periodCloseSettings } from '@solarhr/db';
-import { addDays, addMonths, businessDateOf, monthOf, monthsBetween, periodOfMonth } from './clock';
+import {
+  addDays,
+  addMonths,
+  businessDateOf,
+  monthOf,
+  monthsBetween,
+  periodOfMonth,
+  weekday,
+} from './clock';
 import type { StoryContext } from './context';
 
 /*
@@ -107,4 +115,32 @@ export function periodPlan(
     overtimeOn: ended ? (twoAfter < today ? twoAfter : today) : null,
     closeOn: closeOn <= today && worked < today ? closeOn : null,
   };
+}
+
+const isWeekday = (date: string) => weekday(date) !== 0 && weekday(date) !== 6;
+
+/**
+ * The joining day of the joiner of this month on a first release (pure): four days ago, or the Friday
+ * before when that is a weekend, and never before the month's first weekday.
+ */
+export function newJoinerDay(today: string): string {
+  let day = addDays(today, -4);
+  while (!isWeekday(day)) day = addDays(day, -1);
+  let first = `${monthOf(today)}-01`;
+  while (!isWeekday(first)) first = addDays(first, 1);
+  return day < first ? (first <= today ? first : today) : day;
+}
+
+/**
+ * How late a new joiner's one open task may be, in days. The manager's first-week goals fall due the
+ * day before the joining: one day late when the joiner starts today (the first of a month), seven
+ * when four days ago was a Sunday and the joining moved back to the Friday (a release on a Thursday).
+ */
+export const OPEN_TASK_LATE = { from: 1, to: 7 } as const;
+
+/** Whether a task due on a day may stay open on a release day: late, but by a week at the most (pure). */
+export function taskMayStayOpen(dueDate: string, today: string): boolean {
+  return (
+    dueDate <= addDays(today, -OPEN_TASK_LATE.from) && dueDate >= addDays(today, -OPEN_TASK_LATE.to)
+  );
 }
