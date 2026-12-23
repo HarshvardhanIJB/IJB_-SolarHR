@@ -331,6 +331,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
       }),
     );
     expect(created).toMatchObject({ key: 'site_permit', expires: true, retentionDays: 3650 });
+    const permit = await samplePdf('permit');
     await as('hradmin', (s) =>
       storeDocument(
         s,
@@ -342,7 +343,7 @@ describe.skipIf(!gate.available)('company set-up (database)', () => {
           title: 'Permit for the Pune site',
           fileName: 'permit.pdf',
           mediaType: 'application/pdf',
-          bytes: await samplePdf('permit'),
+          bytes: permit,
           expiresOn: '2027-12-31',
         },
         deps,
