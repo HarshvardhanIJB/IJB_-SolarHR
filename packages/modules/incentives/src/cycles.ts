@@ -33,6 +33,7 @@ import {
   addDays,
   computeCycle,
   cycleAfter,
+  cycleCapPaise,
   cycleContaining,
   describeTerms,
   eligibleDayCount,
@@ -478,6 +479,21 @@ export async function computeCycleNow(
             eq(incentiveLines.kind, 'earning'),
           ),
         );
+      // What each person already has from that cycle: its earning and the adjustments paid since.
+      const adjusted = await s.tx
+        .select()
+        .from(incentiveLines)
+        .where(
+          and(
+            eq(incentiveLines.orgId, s.actor.orgId),
+            eq(incentiveLines.adjustsCycleId, prior.id),
+            ne(incentiveLines.cycleId, cycle.id),
+            eq(incentiveLines.kind, 'adjustment'),
+          ),
+        );
+      const paid = new Map<string, bigint>();
+      for (const l of [...priorLines, ...adjusted])
+        paid.set(l.personId, (paid.get(l.personId) ?? 0n) + l.amountPaise);
       let adj: Map<string, { amountPaise: bigint; steps: Step[] }>;
       if (eventKind) {
         // Priced on the terms in force when the cycle of its date was paid, not today's.
@@ -488,20 +504,6 @@ export async function computeCycleNow(
             .map((r) => [r.personId, { amountPaise: r.amountPaise, steps: r.steps }] as const),
         );
       } else {
-        const adjusted = await s.tx
-          .select()
-          .from(incentiveLines)
-          .where(
-            and(
-              eq(incentiveLines.orgId, s.actor.orgId),
-              eq(incentiveLines.adjustsCycleId, prior.id),
-              ne(incentiveLines.cycleId, cycle.id),
-              eq(incentiveLines.kind, 'adjustment'),
-            ),
-          );
-        const paid = new Map<string, bigint>();
-        for (const l of [...priorLines, ...adjusted])
-          paid.set(l.personId, (paid.get(l.personId) ?? 0n) + l.amountPaise);
         adj = lateAdjustments(
           {
             terms: priorTerms,
@@ -515,6 +517,19 @@ export async function computeCycleNow(
           paid,
         );
       }
+      // A late input never takes a person past the cap of the cycle it belongs to: what that cycle
+      // already paid them counts against its cap.
+      const cycleCap = cycleCapPaise(priorTerms, priorCycle);
+      if (cycleCap > 0n)
+        for (const [personId, a] of adj) {
+          const had = paid.get(personId) ?? 0n;
+          const left = cycleCap > had ? cycleCap - had : 0n;
+          if (a.amountPaise > left)
+            adj.set(personId, {
+              amountPaise: left,
+              steps: [...a.steps, { code: 'cap.cycle', params: { capPaise: cycleCap.toString() } }],
+            });
+        }
       for (const [personId, a] of adj) {
         // The yearly cap is applied once over what is paid this year, this cycle's earning and its
         // adjustments together.

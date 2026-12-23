@@ -181,6 +181,11 @@ function scaler(terms: SchemeTerms, cycle: Cycle): (amount: bigint) => bigint {
     short ? mulDiv(amount, BigInt(cycle.days), BigInt(cycle.naturalDays), terms.rounding) : amount;
 }
 
+/** The most one person earns in this cycle under the terms, scaled for a cycle cut short; 0 means no cap. */
+export function cycleCapPaise(terms: SchemeTerms, cycle: Cycle): bigint {
+  return terms.capPerCyclePaise > 0n ? scaler(terms, cycle)(terms.capPerCyclePaise) : 0n;
+}
+
 function targetRaw(
   terms: SchemeTerms,
   cycle: Cycle,

@@ -108,7 +108,7 @@ describe.skipIf(!gate.available)('incentives: the review fixes (database)', () =
   let hr2: Actor;
   let teamMember: Actor;
   let overlapApprover: Actor;
-  const scheme = {} as Record<'units' | 'deal' | 'empty' | 'cap', string>;
+  const scheme = {} as Record<'units' | 'deal' | 'empty' | 'cap' | 'dealcap', string>;
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(db(), actor, work);
@@ -236,6 +236,14 @@ describe.skipIf(!gate.available)('incentives: the review fixes (database)', () =
       dealBasis: 'fixed',
       dealAmount: '10000',
       dealShare: '0',
+    });
+    scheme.dealcap = await define('dealcaprev', 'deal', {
+      ...SPEC,
+      measureKey: 'deal',
+      dealBasis: 'fixed',
+      dealAmount: '10000',
+      dealShare: '0',
+      capPerCycle: '10000',
     });
     await approvePendingRules();
   }, 600_000);
@@ -631,6 +639,78 @@ describe.skipIf(!gate.available)('incentives: the review fixes (database)', () =
           db().delete(incentiveLines).where(eq(incentiveLines.id, paidLine.id)),
         ),
       ).toMatch(/cannot be added or removed|never removed/);
+    });
+  });
+
+  describe('a paid input and the cap of its cycle', () => {
+    it('is never voided once a paid cycle used it, so it cannot be entered again and paid twice', async () => {
+      const [used] = await db()
+        .select()
+        .from(incentiveInputs)
+        .where(
+          and(
+            eq(incentiveInputs.schemeId, scheme.cap),
+            eq(incentiveInputs.personId, person('lead')),
+            eq(incentiveInputs.ref, ''),
+            eq(incentiveInputs.periodFrom, '2026-08-01'),
+          ),
+        );
+      expect(
+        (await rejection(as(hrExec, (s) => voidInput(s, used!.id, 'Entered in error'))))?.code,
+      ).toBe('errors.incentives.inputPaid');
+      // The database says the same to anything that does not go through the service.
+      expect(
+        await refusedByDatabase(
+          db()
+            .update(incentiveInputs)
+            .set({ voidedAt: new Date(), voidedBy: hrExec.userId, voidReason: 'Direct' })
+            .where(eq(incentiveInputs.id, used!.id)),
+        ),
+      ).toMatch(/never voided/);
+    });
+
+    it('a late deal does not take a person past the cap of the cycle it belongs to', async () => {
+      // Cap ₹10,000 a cycle; a deal pays ₹10,000. August: Lead has one deal, so the cycle's cap is reached.
+      const share = [{ personId: person('lead'), bps: 10_000 }];
+      const dealOf = (ref: string, over = {}) => ({
+        schemeId: scheme.dealcap,
+        measure: 'value' as const,
+        ref,
+        periodFrom: '2026-08-01',
+        periodTo: '2026-08-31',
+        occurredOn: '2026-08-15',
+        value: '1000000',
+        shares: share,
+        evidence: 'Signed order',
+        ...over,
+      });
+      await as(hrExec, (s) => enterInput(s, dealOf('CAP-A')));
+      const august = await approvedCycle(scheme.dealcap);
+      const taken = new Map(
+        (await linesOf(august))
+          .filter((l) => l.amountPaise > 0n)
+          .map((l) => [l.id, { amount: l.amountPaise, carried: false, held: false }] as const),
+      );
+      expect([...taken.values()].map((x) => x.amount)).toEqual([1_000_000n]);
+      await as(computer, (s) =>
+        recordRunTaken(s, { runId: randomUUID(), payDate: '2026-08-31', taken, released: [] }),
+      );
+      // A second August deal arrives after the cycle was paid.
+      const late = await as(hrExec, (s) =>
+        enterInput(s, dealOf('CAP-B', { occurredOn: '2026-08-20' })),
+      );
+      const sept = await as(computer, (s) => createCycle(s, { schemeId: scheme.dealcap }));
+      await as(computer, (s) => computeCycleNow(s, sept.id));
+      const mine = (await linesOf(sept.id)).filter((l) => l.personId === person('lead'));
+      expect(mine.reduce((n, l) => n + l.amountPaise, 0n)).toBe(0n);
+      expect(mine.some((l) => l.kind === 'adjustment')).toBe(false);
+      // It paid nothing, so it is not used up.
+      expect(
+        await db()
+          .select()
+          .from(incentiveCycleInputs)
+          .where(eq(incentiveCycleInputs.inputId, late.id)),
+      ).toHaveLength(0);
     });
   });
 

@@ -331,7 +331,9 @@ export async function voidInput(
     .from(incentiveCycleInputs)
     .innerJoin(incentiveCycles, eq(incentiveCycles.id, incentiveCycleInputs.cycleId))
     .where(eq(incentiveCycleInputs.inputId, inputId));
-  if (used.some((u) => u.status === 'paid')) throw new ConflictError('errors.incentives.inputPaid');
+  // An input a paid (or closed) cycle used is never voided and entered again: the key would be free and the same sale paid twice.
+  if (used.some((u) => u.status === 'paid' || u.status === 'closed'))
+    throw new ConflictError('errors.incentives.inputPaid');
   if (used.some((u) => u.status === 'verified' || u.status === 'approved'))
     throw new ConflictError('errors.incentives.cycleLocked');
   await s.tx

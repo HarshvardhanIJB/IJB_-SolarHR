@@ -438,6 +438,12 @@ BEGIN
   IF OLD.voided_at IS NOT NULL THEN
     RAISE EXCEPTION 'A voided input stays voided' USING ERRCODE = 'check_violation';
   END IF;
+  IF NEW.voided_at IS NOT NULL AND EXISTS (
+       SELECT 1 FROM incentive_cycle_inputs ci JOIN incentive_cycles c ON c.id = ci.cycle_id
+       WHERE ci.input_id = OLD.id AND c.status IN ('verified', 'approved', 'paid', 'closed')) THEN
+    RAISE EXCEPTION 'An input a verified, approved or paid cycle used is never voided: correct it in the next cycle'
+      USING ERRCODE = 'check_violation';
+  END IF;
   IF NEW.scheme_id <> OLD.scheme_id OR NEW.measure_key <> OLD.measure_key
      OR NEW.person_id IS DISTINCT FROM OLD.person_id OR NEW.department_id IS DISTINCT FROM OLD.department_id
      OR NEW.ref <> OLD.ref OR NEW.period_from <> OLD.period_from OR NEW.period_to <> OLD.period_to
