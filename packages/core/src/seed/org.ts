@@ -1,6 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
+import { eq } from '@solarhr/db/orm';
 import {
-  approvalWorkflows,
   costCentres,
   designations,
   employments,
@@ -10,11 +9,11 @@ import {
   positionDescriptions,
   positions,
   positionVersions,
-  rolePermissions,
   sequenceFormats,
   type Executor,
 } from '@solarhr/db';
-import { insertWorkflowVersion } from '../approvals/workflows';
+import type { ReferenceContext } from '../reference/index';
+import { grantOnce, workflowOnce } from '../reference/items';
 
 /*
  * WP-10 seed additions for the invented demo org: the grade master (C-Suite, L1 to L9), a few
@@ -302,20 +301,41 @@ const workflows: { seedName: string; entityType: string; name: string }[] = [
   },
 ];
 
-export async function seedOrganisation(tx: Executor, orgId: string, seedId: SeedId): Promise<void> {
-  for (const [roleKey, permissionList] of Object.entries(rolePermissionAdditions)) {
-    for (const permission of permissionList) {
-      await tx
-        .insert(rolePermissions)
-        .values({
-          id: seedId(`role-permission:${roleKey}:${permission}`),
-          orgId,
-          roleId: seedId(`role:${roleKey}`),
-          permission,
-        })
-        .onConflictDoNothing();
-    }
+/**
+ * Reference data of WP-10: the structure permissions on the starter roles, the position number
+ * format and the workflows for structure changes and hierarchy imports.
+ */
+export async function organisationReference(ctx: ReferenceContext): Promise<void> {
+  await grantOnce(ctx, 'core', rolePermissionAdditions, '');
+  await ctx.once('core:sequence-format:position', async () => {
+    const inserted = await ctx.db
+      .insert(sequenceFormats)
+      .values({
+        id: ctx.id('sequence-format:position'),
+        orgId: ctx.orgId,
+        legalEntityId: null,
+        kind: 'position',
+        template: 'POS-{SEQ:4}',
+        reset: 'never',
+        yearStartMonth: 4,
+      })
+      .onConflictDoNothing()
+      .returning({ id: sequenceFormats.id });
+    return inserted.length > 0;
+  });
+  for (const workflow of workflows) {
+    await workflowOnce(ctx, 'core', workflow.seedName, {
+      entityType: workflow.entityType,
+      name: workflow.name,
+      effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+      fallbackRoleKey: 'admin',
+      steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
+    });
   }
+}
+
+/** The invented structure: grades, designations, cost centres, seats and the people in them. */
+export async function seedOrganisation(tx: Executor, orgId: string, seedId: SeedId): Promise<void> {
   for (const grade of gradeRows) {
     await tx
       .insert(grades)
@@ -334,18 +354,6 @@ export async function seedOrganisation(tx: Executor, orgId: string, seedId: Seed
       .values({ id: seedId(`cost-centre:${centre.code}`), orgId, ...centre })
       .onConflictDoNothing();
   }
-  await tx
-    .insert(sequenceFormats)
-    .values({
-      id: seedId('sequence-format:position'),
-      orgId,
-      legalEntityId: null,
-      kind: 'position',
-      template: 'POS-{SEQ:4}',
-      reset: 'never',
-      yearStartMonth: 4,
-    })
-    .onConflictDoNothing();
   await tx
     .insert(numberSequences)
     .values({
@@ -448,24 +456,4 @@ export async function seedOrganisation(tx: Executor, orgId: string, seedId: Seed
       .onConflictDoNothing();
   }
 
-  for (const workflow of workflows) {
-    const id = seedId(workflow.seedName);
-    const [existing] = await tx
-      .select({ id: approvalWorkflows.id })
-      .from(approvalWorkflows)
-      .where(and(eq(approvalWorkflows.orgId, orgId), eq(approvalWorkflows.id, id)));
-    if (existing) continue;
-    await insertWorkflowVersion(
-      tx,
-      orgId,
-      {
-        entityType: workflow.entityType,
-        name: workflow.name,
-        effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-        fallbackRoleKey: 'admin',
-        steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 48 }],
-      },
-      { id },
-    );
-  }
 }

@@ -13,6 +13,7 @@
     "./pdf": "./src/pdf/index.ts",
     "./esign": "./src/esign/index.ts",
     "./excel": "./src/excel/index.ts",
+    "./reference": "./src/reference/index.ts",
     "./testing/storage": "./src/storage/testing.ts"
   },
   "scripts": {
