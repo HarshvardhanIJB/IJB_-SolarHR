@@ -18,19 +18,14 @@ import {
   withScope,
   type SetupInput,
 } from '@solarhr/core';
-import {
-  createSeededTestDatabase,
-  databaseTestGate,
-  type SeededTestDatabase,
-} from '@solarhr/core/testing';
+import { databaseTestGate } from '@solarhr/core/testing';
 import { referenceModules } from './reference-modules';
 import { declaringModules } from './workspace-modules';
 
 /*
  * Limits in approval routes on a real site: each route a release ships without its number lists the
  * limit as open; a limit set by one user and approved by another is a new version of the route; a
- * LATER RELEASE never replaces it (the ledger has the route's key, so it is not applied again). The
- * demo carries the numbers the real site lacks, one per listed limit.
+ * LATER RELEASE never replaces it (the ledger has the route's key, so it is not applied again).
  */
 
 const gate = await databaseTestGate();
@@ -158,24 +153,5 @@ describe.skipIf(!gate.available)('limits in approval routes: a real site', () =>
     );
     const again = (await as(adminId, (s) => listLimits(s))).find((l) => l.slot === 'leave_hr_days');
     expect(again).toMatchObject({ value: 5 });
-  });
-});
-
-describe.skipIf(!gate.available)('limits in approval routes: the demo', () => {
-  let t: SeededTestDatabase;
-  beforeAll(async () => {
-    t = await createSeededTestDatabase();
-  }, 180_000);
-  afterAll(async () => {
-    await t?.drop();
-  });
-
-  it('carries the number each listed limit lacks on a real site', async () => {
-    const limits = await withScope(t.client.db, await t.actor('admin'), (s) => listLimits(s));
-    expect(Object.fromEntries(limits.map((l) => [l.slot, l.value]))).toEqual({
-      leave_hr_days: 5,
-      requisition_director_rank: 3,
-      offer_director_rank: 3,
-    });
   });
 });

@@ -100,7 +100,10 @@ async function choose(page: Page, label: string | RegExp, option: string) {
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path);
   await hydrated(page);
-  await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+  // The development server compiles a screen when it is first opened.
+  await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible({
+    timeout: 90_000,
+  });
 }
 
 test('one administrator proposes and a second approves, at 1440 px and at 360 px', async ({
@@ -154,6 +157,10 @@ test('one administrator proposes and a second approves, at 1440 px and at 360 px
     await expect(checker.getByText(entityName).first()).toBeVisible();
     // Masked on screen: the full PAN and account number appear nowhere.
     await checker.getByText(entityName).first().click();
+    await checker.waitForURL(/\/staff\/settings\/company\/[0-9a-f-]{36}/, { timeout: 120_000 });
+    await expect(checker.getByRole('heading', { name: entityName, level: 1 })).toBeVisible({
+      timeout: 90_000,
+    });
     await expect(checker.getByText(`XXXXXX${pan.slice(-4)}`).first()).toBeVisible();
     await expect(checker.locator('body')).not.toContainText(pan);
     await checker.getByRole('tab', { name: 'Registrations and bank' }).click();

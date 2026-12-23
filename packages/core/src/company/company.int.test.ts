@@ -34,14 +34,14 @@ import {
   entityDependents,
   getEntityOverview,
   listCompanyChanges,
-  listLimits,
-  proposeLimit,
   listEntities,
   listLocations,
   locationDependents,
   proposeEntityChange,
+  proposeLimit,
   proposeLocationChange,
 } from './service';
+import { listLimits } from './limits';
 
 const gate = await databaseTestGate();
 
