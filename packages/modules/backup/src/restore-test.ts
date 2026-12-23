@@ -93,9 +93,12 @@ async function inspectRestored(
   manifest: BackupManifest,
 ): Promise<RestoreCheck[]> {
   const scratch = createDb(scratchUrl, { max: 1 });
+  // The scratch database is dropped under this connection if anything goes wrong: that is not an error of the process.
+  scratch.pool.on('error', () => undefined);
   const checks: RestoreCheck[] = [];
   try {
     const conn = await connectionOf(scratch.db);
+    conn.on('error', () => undefined);
     try {
       // 1. Migration level.
       const mig = (

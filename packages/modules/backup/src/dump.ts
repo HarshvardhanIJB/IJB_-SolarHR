@@ -18,9 +18,10 @@ export interface DumpResult {
 }
 
 /** The few things used of a pooled connection (the pool's own type is not importable here). */
-interface Connection {
+export interface Connection {
   query(text: string): Promise<{ rows: Record<string, unknown>[] }>;
   release(): void;
+  on(event: 'error', listener: (error: Error) => void): unknown;
 }
 export function connectionOf(db: Database): Promise<Connection> {
   return (db as unknown as { $client: { connect(): Promise<Connection> } }).$client.connect();
@@ -49,6 +50,9 @@ export async function takeDump(
   sink: DumpSink,
 ): Promise<DumpResult> {
   const client = await connectionOf(db);
+  // A connection held open while pg_dump runs may be cut by the server: that fails the dump (its next
+  // query throws), it must not take the process down.
+  client.on('error', () => undefined);
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const snapshot = String(
