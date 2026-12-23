@@ -43,6 +43,10 @@ export const NEED_KINDS = [
   'review_release',
   'review_acknowledge',
   'goal_overdue',
+  'help_waiting',
+  'help_breaching',
+  'help_unassigned',
+  'confidential_late',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

@@ -8,6 +8,7 @@ import {
   getEnv,
   listInbox,
   loadActor,
+  myAccess,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -93,6 +94,8 @@ const STORY_TABLES = [
   'job_openings',
   'leave_loss_of_pay',
   'leave_adjustments',
+  // The story's one access change (the payroll login signed out everywhere), made once.
+  'access_changes',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
@@ -413,6 +416,25 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         key === 'hradmin' ? 5 : 4,
       );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
+    }
+  });
+
+  it('the payroll sign-in sees its one access change, asked by one person and approved by another', async () => {
+    const mine = await withScope(t.client.db, await actor('payroll'), (s) => myAccess(s));
+    const signOut = mine.changes.filter((c) => c.kind === 'end_sessions');
+    expect(signOut, JSON.stringify(mine.changes)).toHaveLength(1);
+    expect(signOut[0]).toMatchObject({ status: 'applied', proposedBy: 'Meera Demo-Kulkarni' });
+    const [decided] = await one<{ proposed: string; decided: string | null; second: boolean }>(
+      `select proposed_by as proposed, decided_by as decided, needs_second_user as second
+         from access_changes where id = '${signOut[0]!.id}'`,
+    );
+    expect(decided!.second).toBe(true);
+    expect(decided!.decided).not.toBeNull();
+    expect(decided!.decided).not.toBe(decided!.proposed);
+    // Nobody else's access changed in the story: their page rightly says so (sweep-allowed.ts).
+    for (const key of ['admin', 'hradmin', 'employee', 'director']) {
+      const other = await withScope(t.client.db, await actor(key), (s) => myAccess(s));
+      expect(other.changes, key).toHaveLength(0);
     }
   });
 

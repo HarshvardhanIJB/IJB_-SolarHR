@@ -31,6 +31,7 @@ describe('navigation from permissions', () => {
       'my-letters',
       'company',
       'security',
+      'my-access',
     ]);
   });
 

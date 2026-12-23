@@ -7,7 +7,7 @@ import {
   type DelegationRow,
   type ScopedSession,
 } from '@solarhr/core';
-import { listDirectory } from '@solarhr/module-people';
+import { isColleague, listDirectory } from '@solarhr/module-people';
 import { closedByHr } from './closed-by-hr';
 import { dateIn, daysBetween, orgDay } from './context';
 import { rowSummaries, type RowSummary } from './facts';
@@ -218,6 +218,9 @@ export async function delegateCandidates(
   s: ScopedSession,
   q: string,
 ): Promise<DelegateCandidate[]> {
+  // Only a colleague hands approvals to colleagues: a login that is neither employed nor holds the
+  // colleague read (an external committee member) is told nobody, so it cannot list the staff.
+  if (!(await isColleague(s))) return [];
   const term = q.trim();
   const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
   const rows = await listDirectory(s, { q: term, limit: 20 });

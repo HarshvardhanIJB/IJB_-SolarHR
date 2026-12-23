@@ -23,8 +23,11 @@ import {
   FileClock,
   Gauge,
   Home,
+  KeyRound,
   Landmark,
   Laptop,
+  LifeBuoy,
+  Lock,
   MessageSquareText,
   Package,
   Plane,
@@ -120,7 +123,15 @@ const ICONS: Record<string, ReactNode> = {
   grades: <Scale />,
   'company-setup': <Building2 />,
   security: <ShieldCheck />,
+  access: <KeyRound />,
+  roles: <ListChecks />,
+  'my-access': <KeyRound />,
   suggestions: <MessageSquareText />,
+  'my-help': <LifeBuoy />,
+  'help-queue': <LifeBuoy />,
+  'help-settings': <LifeBuoy />,
+  confidential: <Lock />,
+  committees: <Scale />,
 };
 
 /**

@@ -2,6 +2,7 @@ import { businessDate } from '@solarhr/core';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { setExpensesClockOverride } from '@solarhr/module-expenses';
+import { setHelpdeskClockOverride } from '@solarhr/module-helpdesk';
 import { setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
@@ -129,6 +130,7 @@ export class StoryClock {
     setPayrollRunClockOverride(fn);
     setExpensesClockOverride(fn);
     setSettlementsClockOverride(fn);
+    setHelpdeskClockOverride(fn);
   }
 }
 

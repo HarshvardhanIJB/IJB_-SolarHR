@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { DomainError, loadActor, NotFoundError, withScope } from '@solarhr/core';
 import { getCandidateInvite, getStaffInvite } from '@solarhr/module-recruitment';
 import { createContext } from './context';
+import { mfaEnrolmentMissing, type Context } from './trpc';
 
 /*
  * GET /api/interviews/[id]/invite.ics (staff) and /api/candidate/interviews/[id]/invite.ics
@@ -17,8 +18,16 @@ async function respond(
   id: string,
   audience: 'staff' | 'candidate',
 ): Promise<Response> {
+  return respondWith(createContext({ req: request }), id, audience);
+}
+
+/** The route's work on a request context (exported for its tests). */
+export async function respondWith(
+  ctx: Context,
+  id: string,
+  audience: 'staff' | 'candidate',
+): Promise<Response> {
   if (!UUID.test(id)) return new NextResponse(null, { status: 404 });
-  const ctx = createContext({ req: request });
   const session = await ctx.getSessionUser();
   if (!session) return new NextResponse(null, { status: 401 });
   if ((audience === 'staff') !== (session.userType === 'staff'))
@@ -30,6 +39,8 @@ async function respond(
     request: ctx.request,
   });
   if (!actor.active) return new NextResponse(null, { status: 401 });
+  // The same rule as every tRPC procedure: staff enrol their second factor before anything else.
+  if (await mfaEnrolmentMissing(db, actor, session)) return new NextResponse(null, { status: 403 });
   try {
     const file =
       audience === 'staff'
