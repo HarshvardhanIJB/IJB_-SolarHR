@@ -89,7 +89,7 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
   if (evidence.length < 3) fail('evidenceNeeded');
   const ref = raw.ref.trim().slice(0, 120);
   if (raw.measure === 'target' && kind !== 'target') fail('targetOnlyForTarget');
-  let personId: string | null = raw.personId ?? null;
+  const personId: string | null = raw.personId ?? null;
   const departmentId: string | null = raw.departmentId ?? null;
   const shares: { personId: string; bps?: number; role?: string }[] = [];
 
@@ -123,9 +123,6 @@ export async function prepareInput(s: ScopedSession, raw: RawInput): Promise<Pre
       fail('sharesTotal');
     if (kind === 'deal' && terms.deal?.basis === 'share_of_value' && valueMilli % 10n !== 0n)
       fail('valueDecimals');
-  }
-  if ((kind === 'deal' || kind === 'milestone' || kind === 'referral') && ref !== '') {
-    personId = personId ?? null;
   }
 
   const beneficiaries = [
