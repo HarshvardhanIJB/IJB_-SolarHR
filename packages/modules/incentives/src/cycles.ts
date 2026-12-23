@@ -485,7 +485,7 @@ export async function computeCycleNow(
         adj = new Map(
           late.people
             .filter((r) => r.amountPaise > 0n)
-            .map((r) => [r.personId, { amountPaise: r.amountPaise, steps: r.steps }]),
+            .map((r) => [r.personId, { amountPaise: r.amountPaise, steps: r.steps }] as const),
         );
       } else {
         const adjusted = await s.tx
@@ -531,6 +531,8 @@ export async function computeCycleNow(
             });
           }
         }
+        // An input that adds nothing (the year's cap is reached) is not used up: it stays open.
+        if (amount === 0n) continue;
         for (const f of here)
           if (
             f.personId === personId ||
@@ -538,7 +540,6 @@ export async function computeCycleNow(
             (f.personId === null && f.team !== null && f.team === byId.get(personId)?.team)
           )
             applied.add(f.id);
-        if (amount === 0n) continue;
         earning.set(personId, (earning.get(personId) ?? 0n) + amount);
         await s.tx.insert(incentiveLines).values({
           orgId: s.actor.orgId,

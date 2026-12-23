@@ -526,6 +526,18 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
       await as(hrExec, (s) =>
         enterInput(s, unitsInput('lead', '2.5', { ref: 'late', occurredOn: '2026-08-20' })),
       );
+      // Bala has September units of their own, so the cycle pays Bala too.
+      await as(hrExec, (s) =>
+        enterInput(
+          s,
+          unitsInput('bala', '3', {
+            ref: 'sept',
+            periodFrom: '2026-09-01',
+            periodTo: '2026-09-30',
+            occurredOn: '2026-09-12',
+          }),
+        ),
+      );
       const opened = await as(computer, (s) => createCycle(s, { schemeId }));
       expect(opened.serial).toBe('INC-UNITSBONUS-260901');
       sepCycle = opened.id;
@@ -543,11 +555,11 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
   describe('a person the cycle pays', () => {
     it('cannot take a stage of it, although they hold the right', async () => {
       await as(computer, (s) => sendForVerification(s, { cycleId: sepCycle }));
-      // The second payroll person is now the person Dev: the cycle pays Dev, so they may not verify it.
+      // The second payroll person is now Bala, whom the cycle pays: they may not verify it.
       await db()
         .update(people)
         .set({ userId: payeeUserId })
-        .where(eq(people.id, person('dev')));
+        .where(eq(people.id, person('bala')));
       const refused = await rejection(as(payee, (s) => verifyCycle(s, { cycleId: sepCycle })));
       expect(refused).toBeInstanceOf(AccessDeniedError);
       expect(refused?.code).toBe('errors.incentives.stage.ownPayout');
@@ -556,6 +568,24 @@ describe.skipIf(!gate.available)('incentives (database)', () => {
         .from(incentiveCycles)
         .where(eq(incentiveCycles.id, sepCycle));
       expect(row).toMatchObject({ status: 'computed', verifiedBy: null });
+    });
+
+    it('is not refused for a line of nothing: a person the cycle pays nothing may verify it', async () => {
+      // Now they are Dev, whose line in this cycle is zero (the scheme is company-wide).
+      await db()
+        .update(people)
+        .set({ userId: null })
+        .where(eq(people.id, person('bala')));
+      await db()
+        .update(people)
+        .set({ userId: payeeUserId })
+        .where(eq(people.id, person('dev')));
+      await as(payee, (s) => verifyCycle(s, { cycleId: sepCycle }));
+      const [row] = await db()
+        .select()
+        .from(incentiveCycles)
+        .where(eq(incentiveCycles.id, sepCycle));
+      expect(row).toMatchObject({ status: 'verified', verifiedBy: payeeUserId });
     });
   });
 
