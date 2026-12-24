@@ -7,6 +7,7 @@ import {
   ConflictError,
   defineApprovalEntity,
   getFieldCipher,
+  getVisibleRequest,
   hasPermission,
   NotFoundError,
   rejectRequest,
@@ -566,6 +567,31 @@ export async function raiseExit(
 /** Who raised a case, as the engine sees it (the maker of its request). */
 const raiserOf = (row: ExitCaseRow) => row.raisedBy;
 
+/**
+ * Whether the caller has anything to do with a case: they raised it, it is about them, they hold a
+ * right over exit cases, or its approval request is shown to them (its approvers and their
+ * delegates). Anyone else is told "not found" before the case's stage is looked at, so the answer
+ * says nothing about a case they may not see.
+ */
+async function tiedTo(s: ScopedSession, row: ExitCaseRow, userId: string): Promise<boolean> {
+  if (raiserOf(row) === userId) return true;
+  const rights = [
+    p['offboarding.case.raise'],
+    p['offboarding.case.approve'],
+    p['offboarding.case.read'],
+  ];
+  if (rights.some((right) => can(s, right))) return true;
+  if ((await personUser(s, row.personId)) === userId) return true;
+  if (!row.approvalRequestId) return false;
+  try {
+    await getVisibleRequest(s, row.approvalRequestId);
+    return true;
+  } catch (error) {
+    if (error instanceof NotFoundError) return false;
+    throw error;
+  }
+}
+
 /** Sends a case back after "send back", with a new last working day if wanted. */
 export async function resubmitExit(
   s: ScopedSession,
@@ -626,6 +652,7 @@ export async function withdrawExit(
 ): Promise<void> {
   const userId = requireUser(s);
   const row = await lockWithRequest(s, caseId);
+  if (!(await tiedTo(s, row, userId))) throw new NotFoundError();
   if (row.stage === 'set_aside') {
     await requireInScope(s, row, p['offboarding.case.raise']);
     if ((await personUser(s, row.personId)) === userId)
@@ -745,8 +772,9 @@ export async function decideExit(
   raw: z.input<typeof decideInput>,
 ): Promise<void> {
   const input = decideInput.parse(raw);
-  requireUser(s);
+  const userId = requireUser(s);
   const row = await lockWithRequest(s, input.caseId);
+  if (!(await tiedTo(s, row, userId))) throw new NotFoundError();
   if (row.stage !== 'pending' || !row.approvalRequestId)
     throw new ConflictError('errors.offboarding.notPending');
   const comment = input.comment?.trim() || null;
