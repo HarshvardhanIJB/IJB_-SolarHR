@@ -22,8 +22,8 @@ export interface OpeningMonth {
   /** Wages counted for statutory bonus, and the days they were paid for. */
   bonusWage: bigint;
   paidDays: string;
-  /** Tax regime applied to the deduction of that month. */
-  regime: 'new' | 'old';
+  /** Tax regime applied to the deduction of that month; null where nothing was paid in it. */
+  regime: 'new' | 'old' | null;
   /** Covered by Employees' State Insurance that month. */
   esiCovered: boolean;
 }
@@ -38,7 +38,7 @@ export interface EntitySpan {
 /** The latest approved version for one legal entity: which months it accounts for. */
 export interface OpeningCover {
   legalEntityId: string;
-  /** `no_earlier_pay`: a statement that nothing was paid in any earlier month of the year. */
+  /** `no_earlier_pay`: a statement that nothing was paid in the months it names. */
   kind: 'figures' | 'no_earlier_pay';
   months: readonly string[];
 }
@@ -68,12 +68,7 @@ export function uncoveredMonths(
   covers: readonly OpeningCover[],
 ): PayMonth[] {
   const missing = employed.filter(
-    (e) =>
-      !covers.some(
-        (c) =>
-          c.legalEntityId === e.legalEntityId &&
-          (c.kind === 'no_earlier_pay' || c.months.includes(e.month)),
-      ),
+    (e) => !covers.some((c) => c.legalEntityId === e.legalEntityId && c.months.includes(e.month)),
   );
   return [...new Set(missing.map((e) => e.month))].sort();
 }

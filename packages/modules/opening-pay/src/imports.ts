@@ -20,7 +20,7 @@ import { BATCH_AUDIT, BATCH_ENTITY } from './constants';
 import { currentYear, peopleInScope, requirePermission, type TaxYear } from './context';
 import { sealMonths } from './data';
 import { openingPayPermissions as p } from './permissions';
-import { entitiesIn } from './rules';
+import { entitiesIn, firstLockedMonths } from './rules';
 import { monthRows, openingPaySpec, type MonthRow } from './spec';
 
 /*
@@ -34,7 +34,7 @@ export type BatchRow = typeof openingPayBatches.$inferSelect;
 const MAX_ISSUES = 200;
 
 export async function templateWorkbook(s: ScopedSession, now = new Date()): Promise<Buffer> {
-  requirePermission(s, p['opening_pay.prepare']);
+  requirePermission(s, p['opening_pay.figures.prepare']);
   return buildTemplateWorkbook(openingPaySpec, { s, now });
 }
 
@@ -71,7 +71,7 @@ export async function uploadFigures(
   input: { fileName: string; bytes: Uint8Array; note?: string | undefined },
   options: { now?: Date } = {},
 ): Promise<UploadResult> {
-  requirePermission(s, p['opening_pay.prepare']);
+  requirePermission(s, p['opening_pay.figures.prepare']);
   const year = await yearNow(s);
   const sha = createHash('sha256').update(input.bytes).digest('hex');
   const [same] = await s.tx
@@ -189,7 +189,7 @@ export async function loadBatch(s: ScopedSession, id: string, lock = false): Pro
 
 /** Only the maker of an import sends or drops it. */
 async function ownBatch(s: ScopedSession, id: string): Promise<BatchRow> {
-  requirePermission(s, p['opening_pay.prepare']);
+  requirePermission(s, p['opening_pay.figures.prepare']);
   const batch = await loadBatch(s, id, true);
   if (batch.createdBy !== s.actor.userId)
     throw new ConflictError('errors.openingPay.notYourImport');
@@ -278,9 +278,14 @@ export async function discardBatch(s: ScopedSession, id: string): Promise<void> 
  */
 export async function recordNoEarlierPay(
   s: ScopedSession,
-  input: { personIds: readonly string[]; reason: string },
+  input: {
+    personIds: readonly string[];
+    reason: string;
+    /** State it for the months before this one only (default: before the current month). */
+    before?: string | undefined;
+  },
 ): Promise<{ batchId: string; approvalRequestId: string }> {
-  requirePermission(s, p['opening_pay.prepare']);
+  requirePermission(s, p['opening_pay.figures.prepare']);
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 300)
     throw new ValidationError('errors.openingPay.reasonNeeded');
@@ -288,29 +293,51 @@ export async function recordNoEarlierPay(
   if (ids.length === 0) throw new ValidationError('errors.openingPay.nobody');
   const year = await currentYear(s);
   if (!year.taxYear) throw new ConflictError('errors.openingPay.noTaxYear');
-  const reach = await peopleInScope(s, p['opening_pay.prepare'], ids);
+  const reach = await peopleInScope(s, p['opening_pay.figures.prepare'], ids);
   if (reach.size !== ids.length) throw new NotFoundError();
   const spans = await entitySpans(s, ids);
-  const pending = await s.tx
-    .select({ id: openingPayRecords.id })
+  const held = await s.tx
+    .select({
+      personId: openingPayRecords.personId,
+      legalEntityId: openingPayRecords.legalEntityId,
+      kind: openingPayRecords.kind,
+      status: openingPayRecords.status,
+    })
     .from(openingPayRecords)
     .where(
       and(
         eq(openingPayRecords.orgId, s.actor.orgId),
         eq(openingPayRecords.taxYear, year.taxYear.label),
-        eq(openingPayRecords.status, 'pending'),
+        inArray(openingPayRecords.status, ['pending', 'approved']),
         inArray(openingPayRecords.personId, ids),
       ),
     );
-  if (pending.length > 0) throw new ConflictError('errors.openingPay.alreadyWaiting');
+  if (held.some((h) => h.status === 'pending'))
+    throw new ConflictError('errors.openingPay.alreadyWaiting');
 
-  const records: { personId: string; legalEntityId: string }[] = [];
+  const locked = await firstLockedMonths(s, ids, year.taxYear);
+  const before = input.before && input.before < year.runMonth ? input.before : year.runMonth;
+  const records: { personId: string; legalEntityId: string; months: string[] }[] = [];
   for (const personId of ids) {
-    const entities = new Set<string>();
-    for (let month = year.taxYear.start.slice(0, 7); month < year.month; month = nextMonth(month))
-      for (const entity of entitiesIn(spans.get(personId) ?? [], month)) entities.add(entity);
-    if (entities.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
-    for (const legalEntityId of entities) records.push({ personId, legalEntityId });
+    const months = new Map<string, string[]>();
+    for (let month = year.taxYear.start.slice(0, 7); month < before; month = nextMonth(month))
+      for (const entity of entitiesIn(spans.get(personId) ?? [], month)) {
+        const paidFrom = locked.get(`${personId}:${entity}`);
+        if (paidFrom !== undefined && month >= paidFrom) continue;
+        months.set(entity, [...(months.get(entity) ?? []), month]);
+      }
+    if (months.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
+    for (const [legalEntityId, list] of months) {
+      // A statement would take the place of the figures: they are replaced by figures only.
+      if (
+        held.some(
+          (h) =>
+            h.personId === personId && h.legalEntityId === legalEntityId && h.kind === 'figures',
+        )
+      )
+        throw new ConflictError('errors.openingPay.hasFigures');
+      records.push({ personId, legalEntityId, months: list });
+    }
   }
   const [batch] = await s.tx
     .insert(openingPayBatches)
@@ -337,6 +364,7 @@ export async function recordNoEarlierPay(
       taxYear: year.taxYear!.label,
       kind: 'no_earlier_pay' as const,
       status: 'pending' as const,
+      months: r.months,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })),

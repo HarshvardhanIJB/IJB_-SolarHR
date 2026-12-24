@@ -1,6 +1,6 @@
 import { eq, sql } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
-import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { ConflictError, hasPermission, type ScopedSession } from '@solarhr/core';
 import {
   policyBook,
   type ApprovedCover,
@@ -15,6 +15,13 @@ import { unsealMonths } from './data';
  * that check the signed-in user themselves (migration guards): which months are accounted for, and
  * the sealed month rows. A refusal is never "nothing recorded".
  */
+
+/** Who works out money from the wages of past months. */
+const PREPARES = [
+  'payroll.run.prepare',
+  'settlements.settlement.prepare',
+  'settlements.bonus.prepare',
+];
 
 const idList = (ids: readonly string[]) =>
   sql`array[${sql.join(
@@ -100,7 +107,13 @@ async function monthsBetween(
   const out: { personId: string; month: OpeningMonth }[] = [];
   for (const [id, { personId }] of covers) {
     const rows = months.get(id);
-    if (!rows) throw new ConflictError('errors.openingPay.withheld');
+    if (!rows) {
+      // A figure left out of a calculation would be a wrong one; a screen that only shows what
+      // is on record (gratuity, read by HR or a director) goes without these months.
+      if (PREPARES.some((permission) => hasPermission(s.actor, permission)))
+        throw new ConflictError('errors.openingPay.withheld');
+      continue;
+    }
     for (const month of rows)
       if (month.month >= query.from.slice(0, 7) && month.month <= query.to.slice(0, 7))
         out.push({ personId, month });
@@ -108,8 +121,20 @@ async function monthsBetween(
   return out;
 }
 
+async function broughtIn(
+  s: ScopedSession,
+  query: { personIds: readonly string[]; taxYearStart: string },
+): Promise<Set<string>> {
+  if (query.personIds.length === 0) return new Set();
+  const { rows } = await s.tx.execute<{ person_id: string }>(
+    sql`select * from opening_pay_brought_in(${s.actor.orgId}::uuid, ${query.taxYearStart}::date, ${idList(query.personIds)})`,
+  );
+  return new Set(rows.map((r) => r.person_id));
+}
+
 export const openingPaySource: OpeningPaySource = {
   coverage,
   months: monthsOfVersions,
   monthsBetween,
+  broughtIn,
 };

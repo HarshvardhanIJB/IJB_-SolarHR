@@ -29,6 +29,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'openingPay.noEarlierPay': (c) =>
     c.openingPay.noEarlierPay({ personIds: [ID], reason: 'Nothing was paid.' }),
   'openingPay.setTolerance': (c) => c.openingPay.setTolerance({ percent: 5 }),
+  'openingPay.saveReturns': (c) => c.openingPay.saveReturns({ batchId: ID, figures: [] }),
   'openingPay.progress': (c) => c.openingPay.progress(),
 };
 

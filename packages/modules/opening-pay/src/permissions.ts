@@ -6,12 +6,17 @@ import { definePermissions } from '@solarhr/core';
  * administrator is not given them.
  */
 export const openingPayPermissions = definePermissions({
-  'opening_pay.read': 'Read the pay and tax brought in for earlier months',
-  'opening_pay.prepare': 'Bring in pay and tax of earlier months (approved by another user)',
-  'opening_pay.approve': 'Approve pay and tax brought in by someone else',
+  'opening_pay.figures.read': 'Read the pay and tax brought in for earlier months',
+  'opening_pay.figures.prepare':
+    'Bring in pay and tax of earlier months (approved by another user)',
+  'opening_pay.figures.approve': 'Approve pay and tax brought in by someone else',
 });
 export type OpeningPayPermission = keyof typeof openingPayPermissions;
 
 export const ROLE_GRANTS: Record<string, OpeningPayPermission[]> = {
-  payroll: ['opening_pay.read', 'opening_pay.prepare', 'opening_pay.approve'],
+  payroll: [
+    'opening_pay.figures.read',
+    'opening_pay.figures.prepare',
+    'opening_pay.figures.approve',
+  ],
 };

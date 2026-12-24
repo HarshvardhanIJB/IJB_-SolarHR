@@ -56,7 +56,9 @@ export function OpeningPayPage() {
       col.accessor('employeeCode', { header: t('code'), cell: (c) => c.getValue() ?? '—' }),
       col.accessor('state', {
         header: t('status'),
-        cell: (c) => <Badge tone={STATE_TONE[c.getValue()]}>{ts(c.getValue())}</Badge>,
+        cell: (c) => (
+          <Badge tone={STATE_TONE[c.row.original.state]}>{ts(c.row.original.state)}</Badge>
+        ),
       }),
       col.accessor((r) => monthsText(r.missing), {
         id: 'missing',

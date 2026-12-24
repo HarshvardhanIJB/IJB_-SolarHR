@@ -116,6 +116,7 @@ export {
 } from './projection';
 export type { DeclarationReader } from './gather';
 export {
+  openingBroughtIn,
   openingPaySource,
   registerOpeningPaySource,
   resetOpeningPaySource,

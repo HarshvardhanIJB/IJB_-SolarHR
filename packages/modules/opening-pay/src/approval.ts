@@ -6,6 +6,7 @@ import { BATCH_AUDIT } from './constants';
 import { currentYear, peopleInScope, requirePermission } from './context';
 import { loadBatch, rejectRecords } from './imports';
 import { openingPayPermissions as p } from './permissions';
+import { quarterSums, sealReturns, storedReturns, withBrought } from './returns';
 import { firstLockedMonths, monthProblem } from './rules';
 
 /*
@@ -14,7 +15,7 @@ import { firstLockedMonths, monthProblem } from './rules';
  */
 
 export async function commitBatch(session: ScopedSession, batchId: string): Promise<void> {
-  requirePermission(session, p['opening_pay.approve']);
+  requirePermission(session, p['opening_pay.figures.approve']);
   const batch = await loadBatch(session, batchId, true);
   if (batch.status !== 'awaiting_approval')
     throw new ConflictError('errors.openingPay.notAwaiting');
@@ -24,7 +25,7 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
     .where(eq(openingPayRecords.batchId, batchId));
   const ids = [...new Set(records.map((r) => r.personId))];
   // The approver must reach every person in it, and none of them may be the approver.
-  const reach = await peopleInScope(session, p['opening_pay.approve'], ids);
+  const reach = await peopleInScope(session, p['opening_pay.figures.approve'], ids);
   if (ids.length !== batch.peopleCount || reach.size !== ids.length)
     throw new AccessDeniedError('errors.openingPay.outOfScope');
   if ([...reach.values()].some((person) => person.userId === session.actor.userId))
@@ -48,6 +49,26 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
       if (problem) throw new ConflictError('errors.openingPay.stale');
     }
 
+  // A statement never takes the place of figures approved meanwhile.
+  for (const r of records) {
+    if (r.kind !== 'no_earlier_pay') continue;
+    const [figures] = await session.tx
+      .select({ id: openingPayRecords.id })
+      .from(openingPayRecords)
+      .where(
+        and(
+          eq(openingPayRecords.orgId, session.actor.orgId),
+          eq(openingPayRecords.personId, r.personId),
+          eq(openingPayRecords.legalEntityId, r.legalEntityId),
+          eq(openingPayRecords.taxYear, r.taxYear),
+          eq(openingPayRecords.status, 'approved'),
+          eq(openingPayRecords.kind, 'figures'),
+        ),
+      )
+      .limit(1);
+    if (figures) throw new ConflictError('errors.openingPay.stale');
+  }
+
   const at = new Date();
   for (const r of records) {
     const next = await session.tx.execute<{ n: number }>(
@@ -66,9 +87,15 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
       })
       .where(and(eq(openingPayRecords.id, r.id), eq(openingPayRecords.status, 'pending')));
   }
+  // What the approver typed from the returns is kept with the totals as they now stand.
+  const typed = await storedReturns(session, batch);
+  const returnCheckEnc = typed.length
+    ? await sealReturns(session, withBrought(typed, await quarterSums(session, batch)))
+    : null;
   await session.tx
     .update(openingPayBatches)
     .set({
+      ...(returnCheckEnc ? { returnCheckEnc } : {}),
       status: 'committed',
       approvedBy: session.actor.userId,
       decidedAt: at,
@@ -76,7 +103,7 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
     })
     .where(eq(openingPayBatches.id, batchId));
   await session.audit({
-    action: 'opening_pay.approve',
+    action: 'opening_pay.figures.approve',
     entityType: BATCH_AUDIT,
     entityId: batchId,
     metadata: { people: ids.length, records: records.length },

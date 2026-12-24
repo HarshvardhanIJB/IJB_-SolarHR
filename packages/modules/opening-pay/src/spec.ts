@@ -10,14 +10,16 @@ import type {
 } from '@solarhr/core/excel';
 import { entitySpans, type OpeningMonth } from '@solarhr/module-payroll-run';
 import { personCondition } from '@solarhr/module-people';
-import { SPEC_KEY } from './constants';
-import { currentYear } from './context';
+import { COUNTRY, SPEC_KEY } from './constants';
+import { currentYear, peopleInScope } from './context';
 import { openingPayPermissions as p } from './permissions';
 import { PROBLEM_TEXT, entitiesIn, firstLockedMonths, monthName, monthProblem } from './rules';
 
 /*
- * The Excel template of the months paid before this product: one row per person and pay month. The
- * spec is deliberately not registered with the kit's generic import screens (`defineImportSpec`):
+ * The Excel template of the months paid before this product: one row per person and pay month, laid
+ * out like a monthly salary register, so that a register is keyed or pasted into it row for row. The
+ * columns a register holds for the records' sake are accepted and not stored; the few things a
+ * register does not say are optional, each with how to find it. The spec is deliberately not registered with the kit's generic import screens (`defineImportSpec`):
  * its rows go in only through this module, on a second person's approval. Messages never carry an
  * amount.
  */
@@ -33,7 +35,7 @@ export interface MonthRow {
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 async function personKeys(ctx: ImportContext, by: 'code' | 'email') {
-  const condition = await personCondition(ctx.s, p['opening_pay.prepare']);
+  const condition = await personCondition(ctx.s, p['opening_pay.figures.prepare']);
   const result =
     by === 'email'
       ? await ctx.s.tx.execute<{ key: string; id: string }>(sql`
@@ -56,16 +58,28 @@ async function entityCodes(ctx: ImportContext): Promise<ReadonlyMap<string, stri
   return new Map(rows.map((r) => [r.code.toUpperCase(), r.id]));
 }
 
-const money = (key: string, header: string, note: string, example: number) => ({
+const notNegative = (value: CellValue) =>
+  typeof value === 'bigint' && value < 0n ? 'An amount cannot be negative.' : undefined;
+
+const money = (key: string, header: string, note: string, example: number, required = false) => ({
   key,
   header,
   type: 'money' as const,
-  required: true,
-  note: `${note} In rupees; 0 where there was none.`,
+  required,
+  note: `${note} In rupees.`,
   example,
-  validate: (value: CellValue) =>
-    typeof value === 'bigint' && value < 0n ? 'An amount cannot be negative.' : undefined,
+  validate: notNegative,
 });
+
+/** Columns of the register that are only added up, or kept there for reference. */
+const OTHER_EARNINGS = [
+  'conveyance',
+  'childEducation',
+  'leaveTravel',
+  'telephone',
+  'special',
+  'statutoryBonus',
+] as const;
 
 /**
  * The rows of a file that names real people and real months. Errors are added to `issues`; what is
@@ -117,6 +131,12 @@ export async function monthRows(
     else named.push({ row, personId: (code ?? email)! });
   }
   const personIds = [...new Set(named.map((n) => n.personId))];
+  const names = new Map(
+    [...(await peopleInScope(s, p['opening_pay.figures.prepare'], personIds))].map(([id, x]) => [
+      id,
+      x.fullName,
+    ]),
+  );
   const spans = await entitySpans(s, personIds);
   const locked = await firstLockedMonths(s, personIds, year.taxYear);
 
@@ -170,35 +190,51 @@ export async function monthRows(
     seen.set(key, row.rowNumber);
     const amount = (column: string) =>
       typeof v[column] === 'bigint' ? (v[column] as bigint) : null;
-    const taxable = amount('taxablePay');
-    const tds = amount('taxDeducted');
-    const pt = amount('professionalTax');
-    const basic = amount('basic');
-    const hra = amount('hra');
     const gross = amount('gross');
-    const bonus = amount('bonusWage');
-    const days = typeof v['paidDays'] === 'number' ? v['paidDays'] : null;
-    const regime = text(v['regime']).toLowerCase();
-    if (
-      taxable === null ||
-      tds === null ||
-      pt === null ||
-      basic === null ||
-      hra === null ||
-      gross === null ||
-      bonus === null ||
-      days === null ||
-      (regime !== 'new' && regime !== 'old') ||
-      typeof v['esiCovered'] !== 'boolean'
-    )
-      continue;
+    const basic = amount('basic');
+    const tds = amount('incomeTax');
+    const days = typeof v['presentDays'] === 'number' ? v['presentDays'] : null;
+    if (gross === null || basic === null || tds === null || days === null) continue;
+    // A register leaves a cell empty where there was nothing.
+    const hra = amount('hra') ?? 0n;
+    const pt = amount('professionalTax') ?? 0n;
+    const taxable = amount('taxablePay') ?? gross;
+    const bonus = amount('bonusWage') ?? basic;
+    const chosen = text(v['regime']).toLowerCase();
+    const regime = chosen === 'old' || chosen === 'new' ? chosen : null;
+    const other = OTHER_EARNINGS.reduce((sum, key) => sum + (amount(key) ?? 0n), 0n);
+    if (other > 0n && basic + hra + other !== gross)
+      add(
+        'warning',
+        row.rowNumber,
+        'gross',
+        'The earnings do not add up to the gross salary: check the row.',
+      );
+    const taken = amount('totalDeductions');
+    const net = amount('netSalary');
+    if (taken !== null && net !== null && gross - taken !== net)
+      add(
+        'warning',
+        row.rowNumber,
+        'netSalary',
+        'Net salary is not the gross salary less the total deductions: check the row.',
+      );
+    const given = text(v['name']).toLowerCase().replace(/\s+/g, ' ');
+    const known = names.get(personId)?.toLowerCase().replace(/\s+/g, ' ');
+    if (given && known && given !== known)
+      add(
+        'warning',
+        row.rowNumber,
+        'name',
+        'The name is not the one on record for this employee code: check the row.',
+      );
     // Each amount is a part of the one it is compared with.
     if (tds > taxable)
-      add('error', row.rowNumber, 'taxDeducted', 'Tax deducted is more than the taxable pay.');
-    if (basic > taxable)
-      add('error', row.rowNumber, 'basic', 'Basic salary is more than the taxable pay.');
-    if (hra > taxable)
-      add('error', row.rowNumber, 'hra', 'House rent allowance is more than the taxable pay.');
+      add('error', row.rowNumber, 'incomeTax', 'Tax deducted is more than the taxable pay.');
+    if (basic > gross)
+      add('error', row.rowNumber, 'basic', 'Basic salary is more than the gross salary.');
+    if (hra > gross)
+      add('error', row.rowNumber, 'hra', 'House rent allowance is more than the gross salary.');
     if (pt > gross)
       add(
         'error',
@@ -228,10 +264,20 @@ export async function monthRows(
         bonusWage: bonus,
         paidDays: String(Math.round(days * 1000) / 1000),
         regime,
-        esiCovered: v['esiCovered'],
+        esiCovered: v['esiCovered'] === true,
       },
     });
   }
+  // A row that names no regime has the one the person's other rows name, else the law's default.
+  const fallback = year.book
+    .resolve('income_tax', { date: year.taxYear.start, scope: { country: COUNTRY } })
+    .text('default_regime');
+  const byPerson = new Map<string, 'new' | 'old'>();
+  for (const r of accepted)
+    if (r.month.regime) byPerson.set(`${r.personId}:${r.legalEntityId}`, r.month.regime);
+  for (const r of accepted)
+    r.month.regime ??=
+      byPerson.get(`${r.personId}:${r.legalEntityId}`) ?? (fallback === 'old' ? 'old' : 'new');
   return { accepted, issues };
 }
 
@@ -329,8 +375,16 @@ export const openingPaySpec: ImportSpec = {
   version: 1,
   title: 'Pay and tax of earlier months',
   sheetName: 'Earlier months',
-  permissions: { import: p['opening_pay.prepare'], export: p['opening_pay.read'] },
+  permissions: { import: p['opening_pay.figures.prepare'], export: p['opening_pay.figures.read'] },
   columns: [
+    {
+      key: 'month',
+      header: 'Pay month',
+      type: 'date',
+      required: true,
+      note: 'The month of the register the row comes from: any day of it, for example 2026-04-01.',
+      example: '2026-04-01',
+    },
     {
       key: 'employeeCode',
       header: 'Employee code',
@@ -345,10 +399,83 @@ export const openingPaySpec: ImportSpec = {
       },
     },
     {
+      key: 'name',
+      header: 'Name',
+      type: 'text',
+      note: 'As the register has it. Only checked against the record.',
+      example: 'Example Person',
+      maxLength: 200,
+    },
+    {
+      key: 'designation',
+      header: 'Designation',
+      type: 'text',
+      note: 'Not used.',
+      example: 'Engineer',
+      maxLength: 200,
+    },
+    {
+      key: 'presentDays',
+      header: 'Present days',
+      type: 'decimal',
+      required: true,
+      note: 'Days paid for in the month.',
+      example: 30,
+      validate: (value) =>
+        typeof value === 'number' && value >= 0 && value <= 31
+          ? undefined
+          : 'Present days must be between 0 and 31.',
+    },
+    money('basic', 'Basic with DA', 'Basic salary with dearness allowance.', 30000, true),
+    money('hra', 'House rent', 'House rent allowance.', 12000),
+    money('conveyance', 'Conveyance', 'Conveyance allowance.', 1600),
+    money('childEducation', 'Child education', 'Child education allowance.', 200),
+    money('leaveTravel', 'Leave travel', 'Leave travel allowance.', 2500),
+    money('telephone', 'Telephone or internet', 'Telephone or internet allowance.', 1000),
+    money('special', 'Special', 'Special allowance.', 10200),
+    money('statutoryBonus', 'Statutory bonus', 'Statutory bonus paid in the month.', 2500),
+    money('gross', 'Gross salary', 'All earnings of the month.', 60000, true),
+    money('employeePf', 'Employee PF', 'Not used.', 1800),
+    money('professionalTax', 'Professional tax', 'Professional tax deducted.', 200),
+    money('incomeTax', 'Income tax', 'Income tax deducted; 0 where none was.', 2500, true),
+    money('totalDeductions', 'Total deductions', 'Only added up against the net salary.', 4500),
+    money('netSalary', 'Net salary', 'Only checked against gross less deductions.', 55500),
+    money('employerPf', 'Employer PF', 'Not used.', 1800),
+    money('gratuity', 'Gratuity', 'Not used.', 1443),
+    money('insurance', 'Insurance', 'Not used.', 500),
+    money('monthlyCtc', 'Monthly cost to company', 'Not used.', 63743),
+    money(
+      'taxablePay',
+      'Taxable pay',
+      'Not in a register. Empty means the gross salary. Fill it only where part of the gross was not taxed, for example a reimbursement paid against bills.',
+      60000,
+    ),
+    money(
+      'bonusWage',
+      'Bonus wages',
+      'Not in a register. Empty means basic with DA: the wages counted for statutory bonus.',
+      30000,
+    ),
+    {
+      key: 'regime',
+      header: 'Tax regime',
+      type: 'choice',
+      allowed: ['new', 'old'],
+      note: 'Not in a register. The regime the tax was deducted under: the employee’s written choice to payroll for the year, or the tax working used. Empty means the default regime of the law.',
+      example: 'new',
+    },
+    {
+      key: 'esiCovered',
+      header: 'Covered by ESI',
+      type: 'boolean',
+      note: 'Not in a register. Yes where Employees’ State Insurance was deducted from that month’s pay: the payslip, or the contribution history on the ESIC portal. Empty means no.',
+      example: 'No',
+    },
+    {
       key: 'workEmail',
       header: 'Work email',
       type: 'text',
-      note: 'The work email of a person already on record. Give this or the employee code.',
+      note: 'Instead of the employee code.',
       example: 'person@example.test',
       maxLength: 200,
       lookup: {
@@ -365,55 +492,6 @@ export const openingPaySpec: ImportSpec = {
       example: 'ABC',
       maxLength: 40,
       lookup: { name: 'legal entity codes', load: entityCodes },
-    },
-    {
-      key: 'month',
-      header: 'Pay month',
-      type: 'date',
-      required: true,
-      note: 'Any day of the month the pay is for, for example 2026-04-01.',
-      example: '2026-04-01',
-    },
-    {
-      key: 'regime',
-      header: 'Tax regime',
-      type: 'choice',
-      required: true,
-      allowed: ['new', 'old'],
-      note: 'The regime used to deduct tax that month.',
-      example: 'new',
-    },
-    money(
-      'taxablePay',
-      'Taxable pay',
-      'Salary that is taxable, before the house-rent exemption and the standard deduction. Leave out reimbursements that are not taxed, and perquisites declared in the product.',
-      60000,
-    ),
-    money('taxDeducted', 'Tax deducted', 'Income tax deducted from that month’s pay.', 2500),
-    money('professionalTax', 'Professional tax', 'Professional tax deducted that month.', 200),
-    money('basic', 'Basic salary', 'Basic salary (with dearness allowance) paid.', 30000),
-    money('hra', 'House rent allowance', 'House rent allowance paid.', 12000),
-    money('gross', 'Gross pay', 'All earnings of the month.', 60000),
-    money('bonusWage', 'Bonus wages', 'Wages that count for statutory bonus.', 30000),
-    {
-      key: 'paidDays',
-      header: 'Paid days',
-      type: 'decimal',
-      required: true,
-      note: 'Days paid for in the month.',
-      example: 30,
-      validate: (value) =>
-        typeof value === 'number' && value >= 0 && value <= 31
-          ? undefined
-          : 'Paid days must be between 0 and 31.',
-    },
-    {
-      key: 'esiCovered',
-      header: 'Covered by ESI',
-      type: 'boolean',
-      required: true,
-      note: 'Whether Employees’ State Insurance was deducted that month.',
-      example: 'No',
     },
   ],
   async fileRules(rows, ctx) {

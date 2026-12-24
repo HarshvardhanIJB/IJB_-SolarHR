@@ -30,7 +30,12 @@ import {
   listIdentifiers,
   personCondition,
 } from '@solarhr/module-people';
-import { runChecks, runPeopleLocked, runsResource } from '@solarhr/module-payroll-run';
+import {
+  openingBroughtIn,
+  runChecks,
+  runPeopleLocked,
+  runsResource,
+} from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, EVENTS, FILE_ACCESS, SEAL } from './constants';
 import {
   can,
@@ -259,6 +264,11 @@ export async function createSlips(
           : null;
       })(),
     };
+    // Where pay of earlier months was brought in, the slip says its year to date starts here.
+    if (year.start)
+      source.earlierPayElsewhere = (
+        await openingBroughtIn(s, { personIds: [person.personId], taxYearStart: year.start })
+      ).has(person.personId);
     const data = assemblePayslip(source);
     await s.tx.insert(payrollPayslips).values({
       orgId: s.actor.orgId,
@@ -553,6 +563,7 @@ export interface PayslipView {
     deductedSoFar: string | null;
     thisPeriod: string;
   } | null;
+  earlierPayElsewhere: boolean;
   unverifiedRules: string[];
   releasedFrom: string | null;
   /** WP-39: a payment advice for someone paid after they left (their last day). */
@@ -603,6 +614,7 @@ function toView(row: SlipRow, d: PayslipData): PayslipView {
       : null,
     unverifiedRules: d.unverifiedRules,
     releasedFrom: d.releasedFrom,
+    earlierPayElsewhere: d.earlierPayElsewhere ?? false,
     afterExit: d.afterExit ?? null,
     carried: (d.carried ?? []).map((c) => ({
       label: c.label,

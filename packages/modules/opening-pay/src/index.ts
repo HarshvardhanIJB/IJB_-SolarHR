@@ -34,6 +34,7 @@ export { openingPaySource } from './source';
 export { openingPaySpec } from './spec';
 export { openingWorkbook, templateRow, type MonthOfPay, type TemplateRow } from './workbook';
 export { salaryOnRecord } from './salary';
+export { saveReturnFigures } from './returns';
 export { openingTaxYear } from './status';
 
 registerOpeningPayModule();

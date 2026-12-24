@@ -163,13 +163,34 @@ export async function openingMonthsOf(
   if (!source) return [];
   if (person.withheld) throw new ConflictError('errors.payrollRun.openingWithheld');
   const figures = person.covers.filter((c) => c.kind === 'figures');
-  if (figures.length === 0) return [];
-  const months = await source.months(s, { versionIds: figures.map((c) => c.id) });
+  const months = figures.length
+    ? await source.months(s, { versionIds: figures.map((c) => c.id) })
+    : new Map<string, readonly OpeningMonth[]>();
   const out: EntityOpeningMonth[] = [];
-  for (const cover of figures) {
-    const rows = months.get(cover.id);
+  for (const cover of person.covers) {
+    // "No earlier pay" is a month with nothing paid for each month it names: the engine asks for
+    // every month with this employer (house rent is tested against the months on record).
+    const rows = cover.kind === 'figures' ? months.get(cover.id) : cover.months.map(nothingPaid);
     if (!rows) throw new ConflictError('errors.payrollRun.openingWithheld');
     for (const row of rows) out.push({ ...row, legalEntityId: cover.legalEntityId });
   }
-  return out;
+  return out.sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0));
 }
+
+const nothingPaid = (month: string): OpeningMonth => ({
+  month,
+  taxableSalary: 0n,
+  tds: 0n,
+  professionalTax: 0n,
+  basicSalary: 0n,
+  hraReceived: 0n,
+  gross: 0n,
+  bonusWage: 0n,
+  paidDays: '0',
+  regime: null,
+  esiCovered: false,
+});
+
+/** The regime applied in the latest month that was paid, if any. */
+export const appliedRegime = (months: readonly OpeningMonth[]): 'new' | 'old' | undefined =>
+  [...months].reverse().find((m) => m.regime !== null)?.regime ?? undefined;

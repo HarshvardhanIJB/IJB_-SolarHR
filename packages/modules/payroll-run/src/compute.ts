@@ -32,7 +32,12 @@ import { AFTER_EXIT_PACK, AUDIT, COUNTRY, SEAL } from './constants';
 import { policyBook } from './policy';
 import { notThroughPayroll } from './former-checks';
 import { taxDeclarationSource } from './declarations';
-import { openingMonthsOf, openingStandings, type PersonOpening } from './opening-facts';
+import {
+  appliedRegime,
+  openingMonthsOf,
+  openingStandings,
+  type PersonOpening,
+} from './opening-facts';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -429,7 +434,7 @@ export async function buildRows(
     const before = standing ? await openingMonthsOf(s, standing) : [];
     const tax = await taxFactsOf(s, env, member, run, {
       ifWithheld: 'default',
-      openingRegime: before.at(-1)?.regime,
+      openingRegime: appliedRegime(before),
     });
     // A declaration the database will not show this caller blocks the person, by name; it is never
     // worked as if nothing had been declared.
@@ -1093,7 +1098,7 @@ async function buildAfterExit(
   const before = facts.opening ? await openingMonthsOf(s, facts.opening) : [];
   const tax = await taxFactsOf(s, env, former, run, {
     ifWithheld: 'default',
-    openingRegime: before.at(-1)?.regime,
+    openingRegime: appliedRegime(before),
   });
   if (tax.withheld)
     return {

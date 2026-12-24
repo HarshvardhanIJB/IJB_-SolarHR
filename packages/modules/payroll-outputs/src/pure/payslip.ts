@@ -84,6 +84,11 @@ export interface PayslipData {
    * Slips made before it was added have none.
    */
   afterExit?: { exitDate: string } | null;
+  /**
+   * Pay of earlier months of this tax year was brought in from before this product: the year-to-date
+   * columns do not hold it. Present only where so.
+   */
+  earlierPayElsewhere?: true;
   /** Deductions carried to a later month. Present only when something is carried. */
   carried?: SlipCarried[];
 }
@@ -111,6 +116,7 @@ export interface PayslipSource {
   unverifiedRules: readonly string[];
   releasedFrom: string | null;
   afterExit?: { exitDate: string } | null;
+  earlierPayElsewhere?: boolean;
   carried?: readonly SlipCarried[];
 }
 
@@ -215,6 +221,7 @@ export function assemblePayslip(source: PayslipSource): PayslipData {
     unverifiedRules: [...source.unverifiedRules],
     releasedFrom: source.releasedFrom,
     ...(source.afterExit ? { afterExit: source.afterExit, days: null } : {}),
+    ...(source.earlierPayElsewhere ? { earlierPayElsewhere: true as const } : {}),
     ...(source.carried?.length ? { carried: [...source.carried] } : {}),
   };
 }

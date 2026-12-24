@@ -60,9 +60,17 @@ describe('earlier months of a tax year', () => {
       state: 'missing',
       missing: ['2026-06'],
     });
-    expect(
-      standing({ covers: [{ legalEntityId: 'north', kind: 'no_earlier_pay', months: [] }] }).state,
-    ).toBe('complete');
+    // A statement accounts for the months it names, not for later ones.
+    const nothing: OpeningCover = {
+      legalEntityId: 'north',
+      kind: 'no_earlier_pay',
+      months: ['2026-04', '2026-05', '2026-06'],
+    };
+    expect(standing({ covers: [nothing] }).state).toBe('complete');
+    expect(standing({ covers: [nothing], runMonth: '2026-08' })).toEqual({
+      state: 'missing',
+      missing: ['2026-07'],
+    });
   });
 
   it('asks a person who moved between legal entities for each entity’s months', () => {
@@ -116,7 +124,7 @@ describe('earlier months of a tax year', () => {
   });
 });
 
-const month = (at: string, over: Partial<OpeningMonth> = {}) => ({
+const month = (at: string, over: Partial<OpeningMonth & { esiPeriod: string }> = {}) => ({
   legalEntityId: 'north',
   esiPeriod: '1',
   month: at,
@@ -143,6 +151,7 @@ const locked = (from: string, to: string): EarlierRow => ({
   reversalsApplied: [],
   input: { period: { from, to, payDate: to }, salary: [] } as unknown as EarlierRow['input'],
   result: {
+    status: 'ok',
     lines: [{ code: 'tds', effect: 'deduction', amount: 700n }],
     totals: { gross: 90_000n },
     facts: {},
@@ -222,6 +231,25 @@ describe('opening months in a pay calculation', () => {
       100_000n,
       100_000n,
       90_000n,
+    ]);
+  });
+
+  it('are dropped only for a month the product paid in full this tax year', () => {
+    const opening = [month('2026-04'), month('2026-05')];
+    const row = locked('2026-05-01', '2026-05-31');
+    // A one-off beside the salary, or a row of last year, stands for no month's pay.
+    const oneOff = assemble({ opening, earlier: [{ ...row, mode: 'one_off' }] });
+    expect(oneOff.tax.ytdTaxableSalary).toBe(2n * 100_000n + 90_000n);
+    const lastYear = assemble({ opening, earlier: [locked('2026-01-01', '2026-01-31')] });
+    expect(lastYear.tax.ytdTaxableSalary).toBe(2n * 100_000n);
+  });
+
+  it('take the requested regime for a month with nothing paid', () => {
+    const input = assemble({
+      opening: [month('2026-04', { regime: null, taxableSalary: 0n, tds: 0n })],
+    });
+    expect(input.tax.details?.months?.map((m) => [m.taxableSalary, m.regime])).toEqual([
+      [0n, 'old'],
     ]);
   });
 

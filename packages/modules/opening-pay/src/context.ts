@@ -1,5 +1,5 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { employmentDetails, employments, people, users } from '@solarhr/db';
+import { and, asc, eq, gte, inArray, lt } from '@solarhr/db/orm';
+import { employmentDetails, employments, payrollRuns, people, users } from '@solarhr/db';
 import {
   AccessDeniedError,
   ScopedSession,
@@ -57,13 +57,51 @@ export function taxYearOn(book: RuleBook, date: string): TaxYear | null {
   }
 }
 
-/** Today, its month, and the tax year it falls in: what the screens and imports work on. */
-export async function currentYear(
-  s: ScopedSession,
-): Promise<{ today: string; month: string; taxYear: TaxYear | null; book: RuleBook }> {
+/** How long after a tax year ends its still-open pay run keeps the screens on that year. */
+const LATE_RUN_DAYS = 62;
+
+export interface WorkingYear {
+  today: string;
+  /** Today's month: nothing from it or later is brought in. */
+  month: string;
+  /** Months before this one are asked about. */
+  runMonth: string;
+  taxYear: TaxYear | null;
+  book: RuleBook;
+}
+
+/**
+ * The tax year the screens and imports work on: today's, unless a regular run paid in the year just
+ * ended is still open (the March run worked in April), which needs that year's months.
+ */
+export async function currentYear(s: ScopedSession): Promise<WorkingYear> {
   const date = await today(s);
   const book = await policyBook(s);
-  return { today: date, month: date.slice(0, 7), taxYear: taxYearOn(book, date), book };
+  const month = date.slice(0, 7);
+  const taxYear = taxYearOn(book, date);
+  const now = { today: date, month, runMonth: month, taxYear, book };
+  if (!taxYear) return now;
+  const since = new Date(Date.parse(`${date}T00:00:00Z`) - LATE_RUN_DAYS * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const [open] = await s.tx
+    .select({ payDate: payrollRuns.payDate, periodFrom: payrollRuns.periodFrom })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.kind, 'regular'),
+        inArray(payrollRuns.status, ['draft', 'verifying', 'approving', 'approved']),
+        gte(payrollRuns.payDate, since),
+        lt(payrollRuns.payDate, taxYear.start),
+      ),
+    )
+    .orderBy(asc(payrollRuns.payDate))
+    .limit(1);
+  const earlier = open ? taxYearOn(book, open.payDate) : null;
+  return earlier && open
+    ? { ...now, runMonth: open.periodFrom.slice(0, 7), taxYear: earlier }
+    : now;
 }
 
 export interface PersonLine {

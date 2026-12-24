@@ -12,6 +12,7 @@ CREATE TABLE "opening_pay_batches" (
 	"people_count" integer DEFAULT 0 NOT NULL,
 	"issues" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"note" text,
+	"return_check_enc" text,
 	"approval_request_id" uuid,
 	"submitted_at" timestamp with time zone,
 	"decided_at" timestamp with time zone,
@@ -79,7 +80,7 @@ CREATE POLICY "org_isolation" ON "opening_pay_records" AS PERMISSIVE FOR ALL TO 
 CREATE POLICY "org_isolation" ON "opening_pay_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("opening_pay_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("opening_pay_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- Opening pay guards (hand-written; one block after the generated statements, keep it on a renumber).
 -- A record holds a person's pay and tax for months paid outside this product. On top of org isolation its rows are
--- shown to payroll only (`opening_pay.read` at its scope). A pay calculation reads through two functions below that
+-- shown to payroll only (`opening_pay.figures.read` at its scope). A pay calculation reads through two functions below that
 -- check the signed-in user themselves. An approved version is never changed or removed, by any connection, and it is
 -- approved by someone other than its maker and the person it is about. These use the checks of what a user holds
 -- that the tax declaration guards define (`tax_user_holds`, `tax_user_reaches`, `tax_prepares_run_of`, `tax_row_own`).
@@ -98,7 +99,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     SELECT DISTINCT w.person FROM unnest(p_people) AS w(person)
     WHERE public.tax_row_own(p_org, w.person) OR public.tax_user_holds(p_org, 'payroll.run.read')
       OR public.tax_prepares_run_of(p_org, w.person) OR public.opening_pay_reaches(p_org, w.person, ARRAY[
-        'opening_pay.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare',
+        'opening_pay.figures.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare',
         'go_live.checklist.read'])
   )
   SELECT person, NULL::uuid, NULL::uuid, NULL::text, 0, NULL::jsonb FROM reach
@@ -121,37 +122,51 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WHERE r.org_id = p_org AND r.id = ANY (p_ids) AND r.status = 'approved' AND r.kind = 'figures'
     AND (public.tax_row_own(p_org, r.person_id) OR public.tax_prepares_run_of(p_org, r.person_id)
       OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
-        'opening_pay.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare']))
+        'opening_pay.figures.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare']))
 $$;
 --> statement-breakpoint
-REVOKE EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) FROM PUBLIC;
+-- Whether figures were brought in for a person's tax year: a payslip says that its year to date does not hold them.
+-- No month and no amount. Asked by the payslip job (no signed-in user) or who may read a run.
+CREATE FUNCTION opening_pay_brought_in(p_org uuid, p_year_start date, p_people uuid[])
+RETURNS TABLE (person_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT DISTINCT r.person_id FROM public.opening_pay_records r
+  JOIN public.opening_pay_batches b ON b.id = r.batch_id
+  WHERE p_org = nullif(current_setting('app.org_id', true), '')::uuid
+    AND (nullif(current_setting('app.user_id', true), '') IS NULL
+      OR public.tax_user_holds(p_org, 'payroll.run.read'))
+    AND r.org_id = p_org AND r.person_id = ANY (p_people) AND r.status = 'approved' AND r.kind = 'figures'
+    AND b.tax_year_start = p_year_start
+$$;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) TO solarhr_app;
+REVOKE EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]), opening_pay_brought_in(uuid, date, uuid[]) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]), opening_pay_brought_in(uuid, date, uuid[]) TO solarhr_app;
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_read" ON "opening_pay_records" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_user_reaches(org_id, 'opening_pay.read', person_id));
+  USING (tax_user_reaches(org_id, 'opening_pay.figures.read', person_id));
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_add" ON "opening_pay_records" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_user_reaches(org_id, 'opening_pay.prepare', person_id) AND status = 'pending'
+  WITH CHECK (tax_user_reaches(org_id, 'opening_pay.figures.prepare', person_id) AND status = 'pending'
     AND created_by = nullif(current_setting('app.user_id', true), '')::uuid);
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_change" ON "opening_pay_records" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
-  USING (opening_pay_reaches(org_id, person_id, ARRAY['opening_pay.prepare', 'opening_pay.approve']))
-  WITH CHECK (opening_pay_reaches(org_id, person_id, ARRAY['opening_pay.prepare', 'opening_pay.approve']));
+  USING (opening_pay_reaches(org_id, person_id, ARRAY['opening_pay.figures.prepare', 'opening_pay.figures.approve']))
+  WITH CHECK (opening_pay_reaches(org_id, person_id, ARRAY['opening_pay.figures.prepare', 'opening_pay.figures.approve']));
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_remove" ON "opening_pay_records" AS RESTRICTIVE FOR DELETE TO "solarhr_app"
   USING (false);
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_read" ON "opening_pay_batches" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_user_holds(org_id, 'opening_pay.read'));
+  USING (tax_user_holds(org_id, 'opening_pay.figures.read'));
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_add" ON "opening_pay_batches" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_user_holds(org_id, 'opening_pay.prepare')
+  WITH CHECK (tax_user_holds(org_id, 'opening_pay.figures.prepare')
     AND created_by = nullif(current_setting('app.user_id', true), '')::uuid);
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_change" ON "opening_pay_batches" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
-  USING (tax_user_holds(org_id, 'opening_pay.prepare') OR tax_user_holds(org_id, 'opening_pay.approve'))
-  WITH CHECK (tax_user_holds(org_id, 'opening_pay.prepare') OR tax_user_holds(org_id, 'opening_pay.approve'));
+  USING (tax_user_holds(org_id, 'opening_pay.figures.prepare') OR tax_user_holds(org_id, 'opening_pay.figures.approve'))
+  WITH CHECK (tax_user_holds(org_id, 'opening_pay.figures.prepare') OR tax_user_holds(org_id, 'opening_pay.figures.approve'));
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_remove" ON "opening_pay_batches" AS RESTRICTIVE FOR DELETE TO "solarhr_app"
   USING (false);
@@ -189,7 +204,7 @@ BEGIN
     END IF;
     IF current_user = 'solarhr_app' AND (
          NEW.approved_by IS DISTINCT FROM nullif(current_setting('app.user_id', true), '')::uuid
-         OR NOT public.tax_user_reaches(NEW.org_id, 'opening_pay.approve', NEW.person_id)) THEN
+         OR NOT public.tax_user_reaches(NEW.org_id, 'opening_pay.figures.approve', NEW.person_id)) THEN
       RAISE EXCEPTION 'opening figures are approved by the user deciding, who may approve them'
         USING ERRCODE = 'check_violation';
     END IF;

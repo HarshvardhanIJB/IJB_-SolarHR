@@ -394,7 +394,7 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     id: 'opening-pay',
     group: 'pay',
     href: '/staff/payroll/opening',
-    anyOf: ['opening_pay.read'],
+    anyOf: ['opening_pay.figures.read'],
     matchPrefix: true,
   },
   {

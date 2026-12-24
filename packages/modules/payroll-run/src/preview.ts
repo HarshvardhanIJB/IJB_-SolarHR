@@ -37,7 +37,7 @@ import {
 } from './gather';
 import { settingsOn } from './groups';
 import { openingPaySource } from './opening';
-import { openingMonthsOf, openingStandings } from './opening-facts';
+import { appliedRegime, openingMonthsOf, openingStandings } from './opening-facts';
 import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
@@ -192,7 +192,7 @@ export async function previewPersonPay(
   const { withheld, ...tax } = await taxFactsOf(s, env, member, run, {
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
-    openingRegime: before.at(-1)?.regime,
+    openingRegime: appliedRegime(before),
   });
 
   // The registered sources, asked inside a savepoint that is always rolled back.

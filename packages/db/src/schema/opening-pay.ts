@@ -94,6 +94,11 @@ export const openingPayBatches = pgTable(
     issues: jsonb('issues').$type<OpeningPayIssue[]>().notNull().default([]),
     /** Why: asked for a statement, optional for a file. */
     note: text('note'),
+    /**
+     * What the approver typed from the returns already filed, per legal entity and quarter, beside
+     * the totals brought in at that time. Sealed: these are sums of pay and tax.
+     */
+    returnCheckEnc: text('return_check_enc'),
     approvalRequestId: uuid('approval_request_id'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),

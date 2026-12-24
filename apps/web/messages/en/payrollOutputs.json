@@ -146,6 +146,8 @@
     },
     "released": "This payslip releases pay that was held from {month}.",
     "unverified": "A rule used in this calculation is not yet verified: {rules}. Payroll will correct any difference in a later month.",
+    "earlierPay": "Year to date counts the payslips made here: pay of earlier months of this tax year is not in those columns.",
+    "earlierPayWithTax": "Year to date counts the payslips made here: pay of earlier months of this tax year is not in those columns. The income tax summary does include it.",
     "generated": "This is a computer-generated payslip.",
     "generatedAdvice": "This is a computer-generated payment advice.",
     "paymentAdvice": "Payment advice",

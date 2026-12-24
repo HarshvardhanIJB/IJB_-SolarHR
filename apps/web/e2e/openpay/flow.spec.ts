@@ -104,6 +104,17 @@ test('the block, the import with errors, the approval and the statement', async 
     await expect(
       person.getByTestId(phone ? 'opening-month-card' : 'opening-month').first(),
     ).toContainText('₹1,00,000.00');
+    // The return filed for the first quarter says less was deducted than was brought in.
+    const filed = theirs.getByLabel(
+      'Tax deducted per the return, quarter 1, WPO Demo Close Private Limited',
+    );
+    await filed.click();
+    await expect(filed).toBeFocused();
+    await filed.fill('14000');
+    await filed.blur();
+    await theirs.getByRole('button', { name: 'Save the returns’ figures' }).click();
+    await expect(theirs.getByText('Saved with the totals').first()).toBeVisible();
+    await expect(rows.getByText('Differs')).toBeVisible();
     await noSidewaysScroll(theirs);
     await expectNoAxeViolations(theirs, 'opening pay approval');
     await theirs.getByRole('button', { name: 'Approve', exact: true }).click();

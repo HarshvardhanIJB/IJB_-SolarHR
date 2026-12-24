@@ -26,19 +26,18 @@ export interface MonthOfPay {
 
 export function templateRow(m: MonthOfPay): TemplateRow {
   const basic = m.basic ?? m.taxable / 2n;
+  const gross = m.gross ?? m.taxable;
   return {
-    employeeCode: m.employeeCode,
     month: `${m.month}-01`,
-    regime: m.regime ?? 'new',
-    taxablePay: m.taxable,
-    taxDeducted: m.taxDeducted,
-    professionalTax: m.professionalTax ?? 0n,
+    employeeCode: m.employeeCode,
+    presentDays: 30,
     basic,
     hra: m.hra ?? 0n,
-    gross: m.gross ?? m.taxable,
-    bonusWage: basic,
-    paidDays: 30,
-    esiCovered: false,
+    gross,
+    professionalTax: m.professionalTax ?? 0n,
+    incomeTax: m.taxDeducted,
+    taxablePay: m.taxable,
+    regime: m.regime ?? 'new',
   };
 }
 

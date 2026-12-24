@@ -53,6 +53,8 @@ export type Comparison =
       old: RegimeSide;
       /** Where the monthly deduction rises because unverified amounts stop counting. */
       recovery: { fromMonth: string; before: string; after: string } | null;
+      /** Pay of earlier months of this year is not in these figures: it has not been brought in. */
+      earlierMissing?: boolean;
     };
 
 const sideOf = (regime: Regime, projection: TaxProjection): RegimeSide => {
@@ -158,5 +160,6 @@ export async function compareRegimes(
     difference: String(taxNew > taxOld ? taxNew - taxOld : taxOld - taxNew),
     ...sides,
     recovery,
+    ...(newer.earlierMissing ? { earlierMissing: true } : {}),
   };
 }

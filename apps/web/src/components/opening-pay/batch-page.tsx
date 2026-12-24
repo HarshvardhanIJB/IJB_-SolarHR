@@ -6,10 +6,12 @@ import {
   Button,
   Card,
   CardHeader,
+  MoneyInput,
   Page,
   PageHeader,
   PageSkeleton,
   toast,
+  useIsPhone,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -155,14 +157,83 @@ function Review({ data }: { data: OpeningReview }) {
   );
 }
 
+/** A return's figure beside the total it is held against: typed by the approver, else as stored. */
+function ReturnFigure({
+  label,
+  value,
+  total,
+  onChange,
+}: {
+  label: string;
+  value: string | null;
+  total: string;
+  /** Absent: nothing may be typed. */
+  onChange?: ((paise: string | null) => void) | undefined;
+}) {
+  const t = useTranslations('openingPay.month');
+  const money = useMoney();
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {onChange ? (
+        <MoneyInput
+          aria-label={label}
+          className="w-36 text-right"
+          value={value === null ? null : BigInt(value)}
+          onValueChange={(v) => onChange(v === null ? null : String(v))}
+        />
+      ) : (
+        <span className="num">{money(value)}</span>
+      )}
+      {value !== null && value !== total && <Badge tone="warning">{t('differs')}</Badge>}
+    </span>
+  );
+}
+
 function Quarters({ data }: { data: OpeningReview }) {
   const t = useTranslations('openingPay.batch');
   const money = useMoney();
+  const fail = useOpeningError();
+  const utils = trpc.useUtils();
+  // Phone and wide screen share what has been typed; only one of the two layouts is shown.
+  const wide = useIsPhone() === false;
+  const [typed, setTyped] = useState<
+    Record<string, { returnTaxable?: string | null; returnTds?: string | null }>
+  >({});
+  const save = trpc.openingPay.saveReturns.useMutation({
+    onSuccess: async () => {
+      toast({ title: t('returnsSaved'), tone: 'positive' });
+      await utils.openingPay.batch.invalidate();
+      setTyped({});
+    },
+    onError: (error) => toast({ title: fail(error), tone: 'negative' }),
+  });
   const amounts = ['taxable', 'tds', 'allTaxable', 'allTds'] as const;
+  const returns = [
+    { key: 'returnTaxable', total: 'allTaxable', label: 'returnTaxableFor' },
+    { key: 'returnTds', total: 'allTds', label: 'returnTdsFor' },
+  ] as const;
+  type Quarter = OpeningReview['quarters'][number];
+  const idOf = (q: Quarter) => `${q.legalEntityId}-${q.quarter}`;
+  const valueOf = (q: Quarter, key: 'returnTaxable' | 'returnTds') => {
+    const mine = typed[idOf(q)];
+    return mine && key in mine ? (mine[key] ?? null) : q[key];
+  };
+  const figure = (q: Quarter, column: (typeof returns)[number]) => (
+    <ReturnFigure
+      label={t(column.label, { number: q.quarter, entity: q.entityName })}
+      value={valueOf(q, column.key)}
+      total={q[column.total]}
+      onChange={
+        data.canEnterReturns
+          ? (v) => setTyped((now) => ({ ...now, [idOf(q)]: { ...now[idOf(q)], [column.key]: v } }))
+          : undefined
+      }
+    />
+  );
   return (
     <Card data-testid="opening-quarters">
       <CardHeader title={t('quarters')} subtitle={t('quartersText')} />
-      <div className="hidden md:block">
+      {wide && (
         <table className="w-full text-callout" aria-label={t('quarters')}>
           <thead>
             <tr className="text-left text-text-2">
@@ -171,6 +242,11 @@ function Quarters({ data }: { data: OpeningReview }) {
               {amounts.map((a) => (
                 <th key={a} scope="col" className="text-right">
                   {t(a)}
+                </th>
+              ))}
+              {returns.map((column) => (
+                <th key={column.key} scope="col" className="text-right">
+                  {t(column.key)}
                 </th>
               ))}
             </tr>
@@ -187,32 +263,66 @@ function Quarters({ data }: { data: OpeningReview }) {
                     {money(q[a])}
                   </td>
                 ))}
+                {returns.map((column) => (
+                  <td key={column.key} className="py-1 text-right">
+                    {figure(q, column)}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-      <ul className="divide-y divide-border md:hidden">
-        {data.quarters.map((q) => (
-          <li
-            key={`${q.entityName}-${q.quarter}`}
-            className="py-2 text-callout"
-            data-testid="opening-quarter-card"
-          >
-            <p className="font-medium">
-              {t('quarterName', { number: q.quarter })} · {q.entityName}
-            </p>
-            <dl className="text-caption text-text-2">
-              {amounts.map((a) => (
-                <div key={a} className="flex justify-between gap-2">
-                  <dt>{t(a)}</dt>
-                  <dd className="num">{money(q[a])}</dd>
+      )}
+      {!wide && (
+        <ul className="divide-y divide-border">
+          {data.quarters.map((q) => (
+            <li
+              key={`${q.entityName}-${q.quarter}`}
+              className="py-2 text-callout"
+              data-testid="opening-quarter-card"
+            >
+              <p className="font-medium">
+                {t('quarterName', { number: q.quarter })} · {q.entityName}
+              </p>
+              <dl className="text-caption text-text-2">
+                {amounts.map((a) => (
+                  <div key={a} className="flex justify-between gap-2">
+                    <dt>{t(a)}</dt>
+                    <dd className="num">{money(q[a])}</dd>
+                  </div>
+                ))}
+              </dl>
+              {returns.map((column) => (
+                <div key={column.key} className="mt-2 flex flex-wrap justify-between gap-2">
+                  <span className="text-caption text-text-2">{t(column.key)}</span>
+                  {figure(q, column)}
                 </div>
               ))}
-            </dl>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.canEnterReturns && (
+        <div className="mt-3">
+          <Button
+            loading={save.isPending}
+            disabled={Object.keys(typed).length === 0}
+            onClick={() =>
+              save.mutate({
+                batchId: data.batch.id,
+                figures: data.quarters.map((q) => ({
+                  legalEntityId: q.legalEntityId,
+                  quarter: q.quarter,
+                  taxable: valueOf(q, 'returnTaxable'),
+                  tds: valueOf(q, 'returnTds'),
+                })),
+              })
+            }
+          >
+            {t('saveReturns')}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

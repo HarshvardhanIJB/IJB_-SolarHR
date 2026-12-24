@@ -45,6 +45,7 @@ import {
   personRecord,
   recordNoEarlierPay,
   reviewBatch,
+  saveReturnFigures,
   submitBatch,
   templateRow,
   uploadFigures,
@@ -114,7 +115,8 @@ const taxOn = (taxable: bigint, table: [bigint | null, bigint][]) => {
 const rupeeUp = (x: bigint) => ((x + 99n) / 100n) * 100n;
 
 const RENT = 3_000_000n;
-const TDS_A_MONTH = 500_000n;
+/** Near each one's real tax, so that no month's catch-up is more than the month's pay. */
+const TDS_A_MONTH = { director: 6_000_000n, head: 1_500_000n } as const;
 const MONTHS = [
   '2026-04',
   '2026-05',
@@ -127,7 +129,7 @@ const MONTHS = [
   '2026-12',
   '2027-01',
 ];
-const DEDUCTED = TDS_A_MONTH * BigInt(MONTHS.length);
+const deducted = (key: 'director' | 'head') => TDS_A_MONTH[key] * BigInt(MONTHS.length);
 
 type Key = 'director' | 'head' | 'lead' | 'asha' | 'bala' | 'chetan' | 'dev';
 const REGIME = { director: 'old', head: 'new' } as const;
@@ -166,7 +168,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
         basic: monthly[key].basic,
         hra: monthly[key].hra,
         professionalTax: monthly[key].professionalTax,
-        taxDeducted: TDS_A_MONTH,
+        taxDeducted: TDS_A_MONTH[key],
         regime: REGIME[key],
       }),
     );
@@ -196,8 +198,21 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       ?.items.map((i) => i.personName)
       .sort() ?? [];
 
+  /** A login with one more grant than it was seeded with, for one read. */
+  const also = (actor: Actor, permission: string): Actor => ({
+    ...actor,
+    grants: [
+      ...actor.grants,
+      { permission, scopeType: 'all', scopeRef: null, departmentIds: [], roleKey: 'test' },
+    ],
+  });
+  const teamIds = () => Object.values(team.fx.persons);
+
   const sheetOf = async (runId: string, key: 'director' | 'head') => {
-    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: personId(key) }));
+    // The line-by-line working is shown to who verifies declarations.
+    const sheet = await as(also(preparer, 'tax.declaration.verify'), (s) =>
+      getPersonSheet(s, { runId, personId: personId(key) }),
+    );
     const tax = sheet.tax!;
     const line = (name: string) =>
       BigInt(
@@ -293,7 +308,6 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     await closeAttendancePeriod(t, team, {
       from: '2027-01-26',
       to: '2027-02-25',
-      holidays: ['2027-01-26'],
       now: clock,
     });
     febRun = (
@@ -315,11 +329,10 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(await missing(febRun)).toEqual(
       [names.director, names.head, names.lead, names.asha, names.bala, names.dev].sort(),
     );
-    const sheet = await as(preparer, (s) =>
-      getPersonSheet(s, { runId: febRun, personId: personId('director') }),
-    );
-    expect(sheet.tax).toBeNull();
-    expect(sheet.sections.flatMap((x) => x.lines)).toEqual([]);
+    // No result at all is stored for a blocked person: no line and no tax.
+    await expect(
+      as(preparer, (s) => getPersonSheet(s, { runId: febRun, personId: personId('director') })),
+    ).rejects.toThrow('errors.payrollRun.noResult');
     const joiner = await as(preparer, (s) =>
       getPersonSheet(s, { runId: febRun, personId: personId('chetan') }),
     );
@@ -368,18 +381,31 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     await expect(approve(approvalRequestId, preparer)).rejects.toThrow();
 
     const review = await as(verifier, (s) => reviewBatch(s, fileBatch));
-    const tds = String(DEDUCTED);
-    expect(review.people.map((p) => p.tds)).toEqual([tds, tds]);
+    expect(review.people.map((p) => p.tds).sort()).toEqual(
+      [String(deducted('director')), String(deducted('head'))].sort(),
+    );
     // By quarter, to hold against the returns: three months each, one in the last.
-    expect(review.quarters.map((q) => [q.quarter, q.tds])).toEqual([
-      [1, String(6n * TDS_A_MONTH)],
-      [2, String(6n * TDS_A_MONTH)],
-      [3, String(6n * TDS_A_MONTH)],
-      [4, String(2n * TDS_A_MONTH)],
-    ]);
+    const aMonth = TDS_A_MONTH.director + TDS_A_MONTH.head;
+    expect(review.quarters.map((q) => [q.quarter, q.tds])).toEqual(
+      [3n, 3n, 3n, 1n].map((months, i) => [i + 1, String(months * aMonth)]),
+    );
     // The same salary as on record: nothing is pointed out.
     expect(review.totals.flagged).toBe(0);
+    // The second person types what the returns say; the first quarter's differs.
+    const figures = review.quarters.map((q) => ({
+      legalEntityId: q.legalEntityId,
+      quarter: q.quarter,
+      taxable: q.allTaxable,
+      tds: q.quarter === 1 ? '100' : q.allTds,
+    }));
+    await expect(
+      as(preparer, (s) => saveReturnFigures(s, { batchId: fileBatch, figures })),
+    ).rejects.toThrow('errors.openingPay.returnsBySecond');
+    await as(verifier, (s) => saveReturnFigures(s, { batchId: fileBatch, figures }));
     await approve(approvalRequestId);
+    const kept = await as(verifier, (s) => reviewBatch(s, fileBatch));
+    expect(kept.quarters.map((q) => q.returnTds)).toEqual(figures.map((f) => f.tds));
+    expect(kept.canEnterReturns).toBe(false);
     expect(await missing(febRun)).not.toContain(team.fx.names.director);
   });
 
@@ -391,10 +417,23 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       }),
     );
     expect(await missing(febRun)).toHaveLength(4);
+    // A statement never takes the place of approved figures.
+    await expect(
+      as(preparer, (s) =>
+        recordNoEarlierPay(s, {
+          personIds: [personId('director')],
+          reason: 'Nothing was paid at all.',
+        }),
+      ),
+    ).rejects.toThrow('errors.openingPay.hasFigures');
     await approve(made.approvalRequestId);
     expect(await missing(febRun)).toEqual([]);
-    const progress = await as(team.hr, (s) => openingPayProgress(s));
-    expect(progress).toMatchObject({ needed: 6, done: 6, missing: [] });
+    const progress = await as(also(team.hr, 'go_live.checklist.read'), (s) =>
+      openingPayProgress(s),
+    );
+    // Others of the seeded organisation are still missing; nobody of this team is.
+    expect(progress.done).toBe(6);
+    expect(progress.missing.filter((m) => teamIds().includes(m.personId))).toEqual([]);
   });
 
   it('taxes February on the whole year less what was deducted, under each regime', async () => {
@@ -416,14 +455,16 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       }
       expect(sheet.line('income.taxable')).toBe(year.taxable);
       expect(sheet.line('tax.annual')).toBe(year.tax);
-      expect(year.tax).toBeGreaterThan(DEDUCTED);
-      febTds[key] = rupeeUp((year.tax - DEDUCTED + 1n) / 2n);
+      expect(year.tax).toBeGreaterThan(deducted(key));
+      febTds[key] = rupeeUp((year.tax - deducted(key) + 1n) / 2n);
+      // No more than the month's pay: the engine takes no tax that pay cannot bear.
+      expect(febTds[key]).toBeLessThan(monthly[key].taxable / 2n);
       expect(sheet.amount).toBe(febTds[key]);
     }
     await as(preparer, (s) => sendForVerification(s, { runId: febRun }));
     await as(verifier, (s) => verifyRun(s, { runId: febRun }));
     await as(team.reviewer, (s) => approveRun(s, { runId: febRun }));
-    await as(preparer, (s) => lockRun(s, { runId: febRun }, { now: clock }));
+    await as(preparer, (s) => lockRun(s, { runId: febRun }));
   });
 
   it('takes the rest of the year’s tax in March, to the paise', async () => {
@@ -440,7 +481,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       const year = yearTax(key, sheet.line('deduction.professional_tax'));
       expect(sheet.line('salary.gross')).toBe(12n * monthly[key].taxable);
       expect(sheet.line('tax.annual')).toBe(year.tax);
-      expect(sheet.amount).toBe(year.tax - DEDUCTED - febTds[key]);
+      expect(sheet.amount, key).toBe(year.tax - deducted(key) - febTds[key]);
     }
     // The bonus year sees the months paid outside the product too: ten brought in, February locked.
     const wages = await as(preparer, (s) =>
@@ -515,6 +556,9 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       expect(sealed.rows).toEqual([]);
     }
     const view = await as(verifier, (s) => overview(s));
-    expect(view.counts).toMatchObject({ missing: 0, approved: 2, no_earlier_pay: 4 });
+    const states = view.people.filter((p) => teamIds().includes(p.personId)).map((p) => p.state);
+    expect(states.filter((x) => x === 'approved')).toHaveLength(2);
+    expect(states.filter((x) => x === 'no_earlier_pay')).toHaveLength(4);
+    expect(states).not.toContain('missing');
   });
 });

@@ -300,7 +300,11 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   // The months paid before this product paid them: never one the product's own rows hold.
   const firstLocked = new Map<string, string>();
   for (const r of earlier) {
-    if (!r.legalEntityId) continue;
+    // Only a month the product paid in full, this tax year: a one-off beside the salary, a row with
+    // no result, or a row of an earlier year does not stand for the month's pay.
+    if (!r.legalEntityId || r.mode !== 'full' || r.result.status !== 'ok') continue;
+    if (r.input.period.from < args.taxYear.start || r.input.period.from > args.taxYear.end)
+      continue;
     const month = monthOf(r.input.period.from);
     const had = firstLocked.get(r.legalEntityId);
     if (had === undefined || month < had) firstLocked.set(r.legalEntityId, month);
@@ -355,7 +359,8 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       basicSalary: (had?.basicSalary ?? 0n) + m.basicSalary,
       professionalTax: (had?.professionalTax ?? 0n) + m.professionalTax,
       tds: (had?.tds ?? 0n) + m.tds,
-      regime: had?.regime ?? m.regime,
+      // A month with nothing paid applied no regime of its own.
+      regime: had?.regime ?? m.regime ?? args.tax.regime,
     });
   }
   const months = [...byPeriod.values()].sort((a, b) => (a.periodFrom < b.periodFrom ? -1 : 1));

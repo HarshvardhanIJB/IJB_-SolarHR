@@ -9,7 +9,7 @@ import type { TaxYear } from './context';
  * approval (which checks again: a run may have been locked in between).
  */
 
-/** First month each person has a locked run in, per legal entity (any run that holds a row). */
+/** First month each person was paid in full by a locked run, per legal entity. */
 export async function firstLockedMonths(
   s: ScopedSession,
   personIds: readonly string[],
@@ -31,6 +31,8 @@ export async function firstLockedMonths(
         inArray(payrollRunPeople.personId, [...personIds]),
         inArray(payrollRuns.status, ['locked', 'paid']),
         ne(payrollRunPeople.state, 'excluded'),
+        // A one-off beside the salary is not the month's pay.
+        eq(payrollRunPeople.mode, 'full'),
         eq(payrollRunPeople.resultStatus, 'ok'),
         gte(payrollRuns.periodFrom, taxYear.start),
         lte(payrollRuns.periodFrom, taxYear.end),

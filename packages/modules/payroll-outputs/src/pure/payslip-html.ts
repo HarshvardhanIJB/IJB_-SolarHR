@@ -178,6 +178,9 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
       : '',
+    d.earlierPayElsewhere
+      ? `<p>Year to date counts the payslips made here: pay of earlier months of this tax year is not in those columns.${d.tax ? ' The income tax summary does include it.' : ''}</p>`
+      : '',
     d.afterExit
       ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
       : '',

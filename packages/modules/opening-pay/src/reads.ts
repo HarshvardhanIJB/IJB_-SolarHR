@@ -19,6 +19,7 @@ import { currentYear, peopleInScope, requirePermission, userNames } from './cont
 import { unsealMonths } from './data';
 import { loadBatch, type BatchRow } from './imports';
 import { openingPayPermissions as p } from './permissions';
+import { quarterSums, storedReturns } from './returns';
 import { differs, salaryOnRecord } from './salary';
 
 /*
@@ -39,7 +40,7 @@ export interface PersonRow {
 
 export interface Overview {
   taxYear: string | null;
-  /** The current month: figures cover the months before it. */
+  /** Figures cover the months before this one (the current month). */
   month: string;
   people: PersonRow[];
   counts: Record<OpeningState, number>;
@@ -104,7 +105,7 @@ export async function toleranceOf(
 
 /** The tolerance beyond which a figure is pointed out to the approver. */
 export async function saveTolerance(s: ScopedSession, input: { percent: number }): Promise<void> {
-  requirePermission(s, p['opening_pay.approve']);
+  requirePermission(s, p['opening_pay.figures.approve']);
   if (!Number.isInteger(input.percent) || input.percent < 0 || input.percent > 100)
     throw new ValidationError('errors.openingPay.badTolerance');
   const before = await toleranceOf(s);
@@ -131,7 +132,7 @@ export async function saveTolerance(s: ScopedSession, input: { percent: number }
 
 /** Everyone in scope who worked here in an earlier month of the tax year, and where they stand. */
 export async function overview(s: ScopedSession): Promise<Overview> {
-  requirePermission(s, p['opening_pay.read']);
+  requirePermission(s, p['opening_pay.figures.read']);
   const year = await currentYear(s);
   const tolerance = await toleranceOf(s);
   const imports = await s.tx
@@ -142,11 +143,11 @@ export async function overview(s: ScopedSession): Promise<Overview> {
     .limit(50);
   const base = {
     taxYear: year.taxYear?.label ?? null,
-    month: year.month,
+    month: year.runMonth,
     imports: await batchViews(s, imports),
-    canPrepare: hasPermission(s.actor, p['opening_pay.prepare']),
+    canPrepare: hasPermission(s.actor, p['opening_pay.figures.prepare']),
     tolerance: { percent: tolerance.percent, floorPaise: String(tolerance.floorPaise) },
-    canSetTolerance: hasPermission(s.actor, p['opening_pay.approve']),
+    canSetTolerance: hasPermission(s.actor, p['opening_pay.figures.approve']),
   };
   const counts = {
     missing: 0,
@@ -158,12 +159,12 @@ export async function overview(s: ScopedSession): Promise<Overview> {
   } satisfies Record<OpeningState, number>;
   if (!year.taxYear) return { ...base, people: [], counts };
 
-  const reach = await peopleInScope(s, p['opening_pay.read']);
+  const reach = await peopleInScope(s, p['opening_pay.figures.read']);
   const ids = [...reach.keys()];
   const standings = await openingStandings(s, {
     personIds: ids,
     taxYear: year.taxYear,
-    runMonth: year.month,
+    runMonth: year.runMonth,
   });
   const records = ids.length
     ? await s.tx
@@ -194,7 +195,7 @@ export async function overview(s: ScopedSession): Promise<Overview> {
     const employedEarlier = employedBefore(
       spans.get(person.personId) ?? [],
       year.taxYear.start,
-      year.month,
+      year.runMonth,
     );
     if (!employedEarlier && mine.length === 0) continue;
     const state: OpeningState = mine.some((r) => r.status === 'pending')
@@ -268,6 +269,7 @@ export interface ReviewPerson {
 }
 
 export interface QuarterTotal {
+  legalEntityId: string;
   entityName: string;
   /** 1 to 4, from the start of the tax year. */
   quarter: number;
@@ -276,6 +278,9 @@ export interface QuarterTotal {
   /** With the figures already approved for others (what the returns filed should show). */
   allTaxable: string;
   allTds: string;
+  /** The figures typed from the return filed, if any. */
+  returnTaxable: string | null;
+  returnTds: string | null;
 }
 
 export interface BatchReview {
@@ -284,6 +289,8 @@ export interface BatchReview {
   people: ReviewPerson[];
   quarters: QuarterTotal[];
   totals: { taxable: string; tds: string; flagged: number };
+  /** True for the person who may type the returns' figures: the second one, while it waits. */
+  canEnterReturns: boolean;
   tolerancePercent: number;
 }
 
@@ -294,11 +301,6 @@ async function entityNames(s: ScopedSession): Promise<Map<string, string>> {
     .where(eq(legalEntities.orgId, s.actor.orgId));
   return new Map(rows.map((r) => [r.id, r.name]));
 }
-
-const quarterOf = (taxYearStart: string, month: string): number => {
-  const at = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7));
-  return Math.floor((at(month) - at(taxYearStart)) / 3) + 1;
-};
 
 async function monthFigures(
   s: ScopedSession,
@@ -328,7 +330,7 @@ const sum = <T>(list: readonly T[], of: (x: T) => bigint): bigint =>
 
 /** An import as its approver sees it: by quarter and legal entity, and person by person. */
 export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchReview> {
-  requirePermission(s, p['opening_pay.read']);
+  requirePermission(s, p['opening_pay.figures.read']);
   const batch = await loadBatch(s, id);
   const all = await s.tx
     .select()
@@ -337,31 +339,13 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       and(eq(openingPayRecords.orgId, s.actor.orgId), eq(openingPayRecords.taxYear, batch.taxYear)),
     )
     .orderBy(asc(openingPayRecords.versionNo));
-  const reach = await peopleInScope(s, p['opening_pay.read']);
+  const reach = await peopleInScope(s, p['opening_pay.figures.read']);
   const mine = all.filter((r) => r.batchId === id && reach.has(r.personId));
   const names = await entityNames(s);
   const tolerance = await toleranceOf(s);
 
   const people: ReviewPerson[] = [];
   const statements: BatchReview['statements'] = [];
-  // Quarter totals: this file's figures, and with everyone else's approved ones.
-  const quarters = new Map<
-    string,
-    { entity: string; quarter: number; t: bigint; d: bigint; at: bigint; ad: bigint }
-  >();
-  const add = (entity: string, month: OpeningMonth, inFile: boolean) => {
-    const quarter = quarterOf(batch.taxYearStart, month.month);
-    const key = `${entity}:${quarter}`;
-    const q = quarters.get(key) ?? { entity, quarter, t: 0n, d: 0n, at: 0n, ad: 0n };
-    if (inFile) {
-      q.t += month.taxableSalary;
-      q.d += month.tds;
-    }
-    q.at += month.taxableSalary;
-    q.ad += month.tds;
-    quarters.set(key, q);
-  };
-
   const ordered = [...mine].sort((a, b) =>
     reach.get(a.personId)!.fullName.localeCompare(reach.get(b.personId)!.fullName),
   );
@@ -373,7 +357,6 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       continue;
     }
     const months = await unsealMonths(s, record.dataEnc);
-    for (const month of months) add(record.legalEntityId, month, true);
     const figures = await monthFigures(s, record, months, tolerance);
     people.push({
       personId: record.personId,
@@ -388,20 +371,10 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       flagged: figures.filter((f) => f.flagged).length,
     });
   }
-  // The latest approved version of everyone not in this file.
-  const inFile = new Set(mine.map((r) => `${r.personId}:${r.legalEntityId}`));
-  const others = new Map<string, (typeof all)[number]>();
-  for (const r of all)
-    if (r.status === 'approved' && r.batchId !== id && reach.has(r.personId))
-      others.set(`${r.personId}:${r.legalEntityId}`, r);
-  for (const [key, record] of others) {
-    if (inFile.has(key) || record.kind !== 'figures' || !record.dataEnc) continue;
-    for (const month of await unsealMonths(s, record.dataEnc))
-      add(record.legalEntityId, month, false);
-  }
-
+  const sums = await quarterSums(s, batch);
+  const returns = await storedReturns(s, batch);
   await s.audit({
-    action: 'opening_pay.figures.read',
+    action: 'opening_pay.figures.view',
     entityType: BATCH_AUDIT,
     entityId: id,
     metadata: { people: people.length, amountsShown: true },
@@ -410,16 +383,29 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
     batch: (await batchViews(s, [batch]))[0]!,
     statements,
     people,
-    quarters: [...quarters.values()]
-      .map((q) => ({
-        entityName: names.get(q.entity) ?? '',
-        quarter: q.quarter,
-        taxable: String(q.t),
-        tds: String(q.d),
-        allTaxable: String(q.at),
-        allTds: String(q.ad),
-      }))
+    quarters: sums
+      .map((q) => {
+        const typed = returns.find(
+          (r) => r.legalEntityId === q.legalEntityId && r.quarter === q.quarter,
+        );
+        return {
+          legalEntityId: q.legalEntityId,
+          entityName: names.get(q.legalEntityId) ?? '',
+          quarter: q.quarter,
+          taxable: String(q.taxable),
+          tds: String(q.tds),
+          allTaxable: String(q.allTaxable),
+          allTds: String(q.allTds),
+          returnTaxable: typed?.returnTaxable == null ? null : String(typed.returnTaxable),
+          returnTds: typed?.returnTds == null ? null : String(typed.returnTds),
+        };
+      })
       .sort((a, b) => a.entityName.localeCompare(b.entityName) || a.quarter - b.quarter),
+    canEnterReturns:
+      batch.kind === 'figures' &&
+      batch.status === 'awaiting_approval' &&
+      batch.createdBy !== s.actor.userId &&
+      hasPermission(s.actor, p['opening_pay.figures.approve']),
     totals: {
       taxable: String(sum(people, (x) => BigInt(x.taxable))),
       tds: String(sum(people, (x) => BigInt(x.tds))),
@@ -463,8 +449,8 @@ export interface PersonRecord {
 }
 
 export async function personRecord(s: ScopedSession, personId: string): Promise<PersonRecord> {
-  requirePermission(s, p['opening_pay.read']);
-  const person = (await peopleInScope(s, p['opening_pay.read'], [personId])).get(personId);
+  requirePermission(s, p['opening_pay.figures.read']);
+  const person = (await peopleInScope(s, p['opening_pay.figures.read'], [personId])).get(personId);
   if (!person) throw new NotFoundError();
   const year = await currentYear(s);
   const rows = await s.tx
@@ -519,7 +505,7 @@ export async function personRecord(s: ScopedSession, personId: string): Promise<
         await openingStandings(s, {
           personIds: [personId],
           taxYear: year.taxYear,
-          runMonth: year.month,
+          runMonth: year.runMonth,
         })
       ).get(personId)
     : undefined;
@@ -538,7 +524,7 @@ export async function personRecord(s: ScopedSession, personId: string): Promise<
           : 'not_needed';
   if (versions.some((v) => v.months.length > 0))
     await s.audit({
-      action: 'opening_pay.figures.read',
+      action: 'opening_pay.figures.view',
       entityType: RECORD_AUDIT,
       entityId: personId,
       metadata: { versions: versions.length, amountsShown: true },
@@ -551,7 +537,7 @@ export async function personRecord(s: ScopedSession, personId: string): Promise<
     state,
     missing: standing?.standing.missing ?? [],
     versions,
-    canPrepare: hasPermission(s.actor, p['opening_pay.prepare']),
+    canPrepare: hasPermission(s.actor, p['opening_pay.figures.prepare']),
     tolerancePercent: tolerance.percent,
   };
 }

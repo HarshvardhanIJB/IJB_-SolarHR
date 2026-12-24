@@ -69,7 +69,7 @@ async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
     if (ids.length === 0) continue;
     await part(tally, 'statements of no earlier pay', async () => {
       const made = await ctx.as(maker, (s) =>
-        recordNoEarlierPay(s, { personIds: ids, reason: REASON }),
+        recordNoEarlierPay(s, { personIds: ids, reason: REASON, before: line.start }),
       );
       await ctx.approve(made.approvalRequestId, approver, new Date());
       tally.add('people stated as paid nothing earlier', ids.length);

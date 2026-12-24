@@ -36,6 +36,7 @@ export function RegimeComparison({
 
   return (
     <div className="flex flex-col gap-4" data-testid="tax-comparison">
+      {data.earlierMissing && <Banner tone="info" title={t('earlierMissing')} />}
       {data.recovery && (
         <Banner
           tone="warning"

@@ -33,12 +33,18 @@ export interface OpeningPaySource {
   /**
    * The approved month rows that fall in a range of months (the statutory bonus counts the wages of
    * a whole accounting year), for chosen people or everyone a legal entity employed. Refuses where
-   * the signed-in user sees that figures exist and may not read them.
+   * the signed-in user works money out of past wages, sees that figures exist and may not read them;
+   * anyone else goes without them.
    */
   monthsBetween(
     s: ScopedSession,
     query: { from: string; to: string; legalEntityId?: string; personIds?: readonly string[] },
   ): Promise<readonly { personId: string; month: OpeningMonth }[]>;
+  /** Of these people, those with approved figures for the tax year that starts on a date. */
+  broughtIn(
+    s: ScopedSession,
+    query: { personIds: readonly string[]; taxYearStart: string },
+  ): Promise<ReadonlySet<string>>;
 }
 
 let registered: OpeningPaySource | null = null;
@@ -49,6 +55,14 @@ export function registerOpeningPaySource(source: OpeningPaySource): void {
 
 export function openingPaySource(): OpeningPaySource | null {
   return registered;
+}
+
+/** Of these people, those paid outside this product earlier in the year (a payslip says so). */
+export async function openingBroughtIn(
+  s: ScopedSession,
+  query: { personIds: readonly string[]; taxYearStart: string },
+): Promise<ReadonlySet<string>> {
+  return (await registered?.broughtIn(s, query)) ?? new Set<string>();
 }
 
 export function resetOpeningPaySource(): void {

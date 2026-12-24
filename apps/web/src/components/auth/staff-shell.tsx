@@ -22,6 +22,7 @@ import {
   Clock,
   FileClock,
   Gauge,
+  History,
   Home,
   KeyRound,
   Landmark,

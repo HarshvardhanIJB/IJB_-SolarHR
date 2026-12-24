@@ -1,5 +1,5 @@
 {
-  "id": "a62f7654-3f1d-45cc-86b2-505aa71bb55c",
+  "id": "8e60defc-fae0-4ba8-a7f7-21a1115c8043",
   "prevId": "aeeece39-49e1-4dfe-a990-5160b8fd190b",
   "version": "7",
   "dialect": "postgresql",
@@ -62034,6 +62034,12 @@
         },
         "note": {
           "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "return_check_enc": {
+          "name": "return_check_enc",
           "type": "text",
           "primaryKey": false,
           "notNull": false

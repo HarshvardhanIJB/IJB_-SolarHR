@@ -1,5 +1,5 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { openingPayRecords, people } from '@solarhr/db';
+import { eq, sql } from '@solarhr/db/orm';
+import { people } from '@solarhr/db';
 import { AccessDeniedError, grantsFor, hasPermission, type ScopedSession } from '@solarhr/core';
 import {
   entitySpans,
@@ -9,6 +9,7 @@ import {
   policyBook,
 } from '@solarhr/module-payroll-run';
 import { RulesError } from '@solarhr/rules';
+import { BATCH_ENTITY } from './constants';
 import { taxYearOn, type TaxYear } from './context';
 import { coverage } from './source';
 
@@ -48,7 +49,7 @@ export async function openingPayProgress(s: ScopedSession): Promise<OpeningProgr
     done: 0,
     waiting: false,
     missing: [],
-    canOpen: hasPermission(s.actor, 'opening_pay.read'),
+    canOpen: hasPermission(s.actor, 'opening_pay.figures.read'),
   };
   const today = await payrollRunToday(s);
   const taxYear = await openingTaxYear(s);
@@ -80,22 +81,13 @@ export async function openingPayProgress(s: ScopedSession): Promise<OpeningProgr
   }
   out.needed = out.done + out.missing.length;
   if (out.missing.length > 0) {
-    // Told by what the caller may see of the waiting records (none for who may not read them).
-    const waiting = await s.tx
-      .select({ id: openingPayRecords.id })
-      .from(openingPayRecords)
-      .where(
-        and(
-          eq(openingPayRecords.orgId, s.actor.orgId),
-          eq(openingPayRecords.status, 'pending'),
-          inArray(
-            openingPayRecords.personId,
-            out.missing.map((x) => x.personId),
-          ),
-        ),
-      )
-      .limit(1);
-    out.waiting = waiting.length > 0;
+    // Told by the open request: who reads the checklist need not read the records themselves.
+    const waiting = await s.tx.execute<{ id: string }>(
+      sql`select id from approval_requests
+          where org_id = ${s.actor.orgId}::uuid and entity_type = ${BATCH_ENTITY}
+            and status = 'pending' limit 1`,
+    );
+    out.waiting = waiting.rows.length > 0;
   }
   return out;
 }

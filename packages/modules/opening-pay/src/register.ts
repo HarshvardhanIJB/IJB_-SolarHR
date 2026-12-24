@@ -1,5 +1,4 @@
 import { defineApprovalEntity } from '@solarhr/core';
-import '@solarhr/module-org';
 import '@solarhr/module-people';
 import { registerOpeningPaySource } from '@solarhr/module-payroll-run';
 import { commitBatch, rejectBatch, reopenBatch } from './approval';
@@ -22,7 +21,7 @@ export function registerOpeningPayModule(): void {
     subject: 'none',
     noSubjectReason:
       'One import covers many people; the approval itself refuses an approver who is one of them.',
-    readPermission: p['opening_pay.read'],
+    readPermission: p['opening_pay.figures.read'],
     onApproved: ({ session, request }) => commitBatch(session, request.entityId),
     onRejected: ({ session, request }) => rejectBatch(session, request.entityId),
     onSentBack: ({ session, request }) => reopenBatch(session, request.entityId),

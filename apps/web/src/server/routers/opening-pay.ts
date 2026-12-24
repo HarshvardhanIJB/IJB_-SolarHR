@@ -8,6 +8,7 @@ import {
   personRecord,
   recordNoEarlierPay,
   reviewBatch,
+  saveReturnFigures,
   saveTolerance,
   submitBatch,
   templateWorkbook,
@@ -25,22 +26,22 @@ import { permissionProcedure, router } from '../trpc';
 const id = z.uuid();
 
 export const openingPayRouter = router({
-  overview: permissionProcedure(p['opening_pay.read']).query(({ ctx }) =>
+  overview: permissionProcedure(p['opening_pay.figures.read']).query(({ ctx }) =>
     ctx.scope((s) => overview(s)),
   ),
-  person: permissionProcedure(p['opening_pay.read'])
+  person: permissionProcedure(p['opening_pay.figures.read'])
     .input(z.object({ personId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => personRecord(s, input.personId))),
-  batch: permissionProcedure(p['opening_pay.read'])
+  batch: permissionProcedure(p['opening_pay.figures.read'])
     .input(z.object({ batchId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => reviewBatch(s, input.batchId))),
-  template: permissionProcedure(p['opening_pay.prepare']).mutation(({ ctx }) =>
+  template: permissionProcedure(p['opening_pay.figures.prepare']).mutation(({ ctx }) =>
     ctx.scope(async (s) => ({
       fileName: 'earlier-months-template.xlsx',
       contentBase64: (await templateWorkbook(s)).toString('base64'),
     })),
   ),
-  upload: permissionProcedure(p['opening_pay.prepare'])
+  upload: permissionProcedure(p['opening_pay.figures.prepare'])
     .input(
       z.object({
         fileName: z.string().trim().min(1).max(200),
@@ -61,16 +62,34 @@ export const openingPayRouter = router({
         };
       }),
     ),
-  submit: permissionProcedure(p['opening_pay.prepare'])
+  submit: permissionProcedure(p['opening_pay.figures.prepare'])
     .input(z.object({ batchId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => submitBatch(s, input.batchId))),
-  discard: permissionProcedure(p['opening_pay.prepare'])
+  discard: permissionProcedure(p['opening_pay.figures.prepare'])
     .input(z.object({ batchId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => discardBatch(s, input.batchId))),
-  noEarlierPay: permissionProcedure(p['opening_pay.prepare'])
+  noEarlierPay: permissionProcedure(p['opening_pay.figures.prepare'])
     .input(z.object({ personIds: z.array(id).min(1).max(500), reason: z.string().max(300) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => recordNoEarlierPay(s, input))),
-  setTolerance: permissionProcedure(p['opening_pay.approve'])
+  /** The figures the approver reads off the returns already filed (amounts as text paise). */
+  saveReturns: permissionProcedure(p['opening_pay.figures.approve'])
+    .input(
+      z.object({
+        batchId: id,
+        figures: z
+          .array(
+            z.object({
+              legalEntityId: id,
+              quarter: z.number().int().min(1).max(4),
+              taxable: z.string().max(15).nullable(),
+              tds: z.string().max(15).nullable(),
+            }),
+          )
+          .max(200),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveReturnFigures(s, input))),
+  setTolerance: permissionProcedure(p['opening_pay.figures.approve'])
     .input(z.object({ percent: z.number().int().min(0).max(100) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => saveTolerance(s, input))),
   /** The go-live checklist's card: counts and names, no amount. */
