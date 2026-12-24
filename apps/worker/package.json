@@ -43,7 +43,10 @@
     "@solarhr/module-statutory": "workspace:*",
     "@solarhr/module-timesheets": "workspace:*",
     "pg": "8.23.1",
-    "pg-boss": "12.38.2"
+    "pg-boss": "12.38.2",
+    "@solarhr/module-reports": "workspace:*",
+    "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-people": "workspace:*"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
