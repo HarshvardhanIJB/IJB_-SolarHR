@@ -899,7 +899,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
 
     it('shows the approver the life event, and lets a proof serve one event only', async () => {
       const lead = team.managers.lead;
-      const proofDocumentId = await proofFor(lead, person('lead'));
+      // Filed by HR for them: the proof is the person's whoever uploads it.
+      const proofDocumentId = await proofFor(team.hr, person('lead'));
       const declare = (eventDate: string) =>
         as(lead, (s) => declareLifeEvent(s, { event: 'marriage', eventDate, proofDocumentId }));
       // The window is 30 days from the event, so an older date opens nothing.
@@ -930,16 +931,21 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
           return new Map();
         },
       });
-      const sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
-      const read = () => as(team.hr, (s) => getEnrolment(s, sent.id));
-      expect((await read()).holdReason).toBe('esi_check_failed');
-      const approve = as(team.hr, (s) =>
-        approveRequest(s, sent.approvalRequestId, {}, { now: clock }),
-      );
-      expect((await rejection(approve))?.code).toBe('errors.benefits.esiCheckFailed');
-      expect((await read()).status).toBe('pending');
-      failing = false;
-      await as(lead, (s) => withdrawEnrolment(s, sent.id));
+      // Switched off again whatever happens here: the tests after this one ask payroll too.
+      let sent: Awaited<ReturnType<typeof submitEnrolment>> | undefined;
+      try {
+        sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+        const read = () => as(team.hr, (s) => getEnrolment(s, sent!.id));
+        expect((await read()).holdReason).toBe('esi_check_failed');
+        const approve = as(team.hr, (s) =>
+          approveRequest(s, sent!.approvalRequestId, {}, { now: clock }),
+        );
+        expect((await rejection(approve))?.code).toBe('errors.benefits.esiCheckFailed');
+        expect((await read()).status).toBe('pending');
+      } finally {
+        failing = false;
+      }
+      await as(lead, (s) => withdrawEnrolment(s, sent!.id));
     });
   });
 
