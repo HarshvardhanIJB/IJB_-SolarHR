@@ -270,8 +270,12 @@ export const pettyCashVouchers = pgTable(
     /** Copied from the float by the trigger. */
     legalEntityId: uuid('legal_entity_id').notNull(),
     custodianPersonId: personRef('custodian_person_id').notNull(),
-    /** April to March; set by the trigger from the posting date. */
+    /**
+     * The financial year of the posting date and its label ("26-27"), set by the trigger from the
+     * product's year start (`sequence_formats`, kind `petty_cash_voucher`).
+     */
     fyStart: integer('fy_start').notNull().default(0),
+    fyLabel: text('fy_label').notNull().default(''),
     /** Gap-free per float and financial year; set by the trigger. */
     number: integer('number').notNull().default(0),
     type: text('type').notNull(),

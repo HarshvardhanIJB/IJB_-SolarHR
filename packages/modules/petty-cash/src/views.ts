@@ -26,7 +26,7 @@ import {
 } from './access';
 import { dayToClose } from './days';
 import { pettyCashPermissions as p } from './permissions';
-import { lastClosedDay, openDays, settingsNow, type VoucherRow } from './posting';
+import { lastClosedDay, openDays, settingsNow, yearStartOn, type VoucherRow } from './posting';
 import { voucherLabel } from './pure/cash';
 import { unclaimed } from './replenish';
 import { floatsResource } from './resources';
@@ -183,14 +183,14 @@ async function voucherViews(
     .select({
       id: pettyCashVouchers.id,
       floatId: pettyCashVouchers.floatId,
-      fyStart: pettyCashVouchers.fyStart,
+      fyLabel: pettyCashVouchers.fyLabel,
       number: pettyCashVouchers.number,
       reverses: pettyCashVouchers.reversesVoucherId,
     })
     .from(pettyCashVouchers)
     .where(own);
   const labels = new Map(
-    all.map((r) => [r.id, voucherLabel(codes.get(r.floatId) ?? '', r.fyStart, r.number)]),
+    all.map((r) => [r.id, voucherLabel(codes.get(r.floatId) ?? '', r.fyLabel, r.number)]),
   );
   const reversedBy = new Map(all.filter((r) => r.reverses).map((r) => [r.reverses!, r.id]));
   const pending = new Set(
@@ -451,7 +451,7 @@ async function replenishmentView(
     requestedBy: names.get(row.requestedBy) ?? '',
     decidedBy: row.decidedBy ? (names.get(row.decidedBy) ?? '') : null,
     lines: lines.map((l) => ({
-      label: voucherLabel(float.code, l.voucher.fyStart, l.voucher.number),
+      label: voucherLabel(float.code, l.voucher.fyLabel, l.voucher.number),
       date: l.voucher.postingDate,
       party: l.voucher.party,
       purpose: l.voucher.purpose,
@@ -533,7 +533,7 @@ async function changeView(
     if (v) {
       voucher = {
         id: v.id,
-        label: voucherLabel(float.code, v.fyStart, v.number),
+        label: voucherLabel(float.code, v.fyLabel, v.number),
         party: v.party,
         type: v.type,
         amountPaise: v.amountPaise.toString(),
@@ -727,6 +727,7 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
   return {
     float: view!,
     today,
+    yearStart: await yearStartOn(s, float.legalEntityId, today),
     canRecord,
     canManage,
     lastClosedDay: await lastClosedDay(s, float.id),

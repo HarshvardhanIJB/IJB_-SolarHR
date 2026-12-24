@@ -19,7 +19,10 @@ import joining from './joining.json';
 import offers from './offers.json';
 import onboarding from './onboarding.json';
 import leave from './leave.json';
+import backup from './backup.json';
+import incentives from './incentives.json';
 import loans from './loans.json';
+import goLive from './goLive.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
 import org from './org.json';
@@ -61,7 +64,10 @@ const en = {
   onboarding,
   helpdesk,
   leave,
+  backup,
+  incentives,
   loans,
+  goLive,
   movements,
   offboarding,
   org,

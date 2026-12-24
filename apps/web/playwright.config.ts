@@ -2045,6 +2045,41 @@ export default defineConfig({
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
     // projects before it (it uses none of their data).
+    // Data migration and backup (WP-64). `live-setup` signs in an administrator and an HR administrator and records a
+    // good backup with a passed restore test; `live` (1440 px) and `live-phone` (360 px) read the backup screen and
+    // the go-live checklist in light and dark, words asserted. `live-cleanup` (teardown) removes what it made.
+    // E2E_LIVE_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'live-setup',
+      testMatch: /golive\/setup\.spec\.ts/,
+      teardown: 'live-cleanup',
+      dependencies: process.env.E2E_LIVE_ONLY ? [] : ['trv-walk-phone'],
+    },
+    { name: 'live-cleanup', testMatch: /golive\/cleanup\.spec\.ts/ },
+    {
+      name: 'live',
+      testMatch: /golive\/screens\.spec\.ts/,
+      dependencies: ['live-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'live-phone',
+      testMatch: /golive\/screens\.spec\.ts/,
+      dependencies: ['live-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
@@ -2066,6 +2101,59 @@ export default defineConfig({
         viewport: { width: 360, height: 780 },
         deviceScaleFactor: 2,
         hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Incentives (WP-44). `inc-setup` makes its own legal entity (VINCEN) and team, a slab scheme approved
+    // by a second person, inputs for August and September, and the August cycle computed, verified, approved
+    // and paid; it signs in an employee, a person who computes, a verifier from payroll, a second HR
+    // administrator who approves and an executive who enters inputs. The screens run first (`inc` at 1440 px,
+    // `inc-phone` at 360 px, light and dark, words asserted), then the story (`inc-flow`): September computed,
+    // verified, approved, and the employee's own statement. Incentives work on the real day; no clock is
+    // pinned. `inc-cleanup` (teardown) removes everything it made. E2E_INC_ONLY=true skips the other packages'
+    // projects before it (it uses none of their data). In the whole chain it is the last of the packages,
+    // after the shell pictures.
+    {
+      name: 'inc-setup',
+      testMatch: /incentives\/setup\.spec\.ts/,
+      teardown: 'inc-cleanup',
+      dependencies: process.env.E2E_INC_ONLY ? [] : ['shell-phone'],
+    },
+    { name: 'inc-cleanup', testMatch: /incentives\/cleanup\.spec\.ts/ },
+    {
+      name: 'inc',
+      testMatch: /incentives\/screens\.spec\.ts/,
+      dependencies: ['inc-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'inc-phone',
+      testMatch: /incentives\/screens\.spec\.ts/,
+      dependencies: ['inc-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes the data, so it runs after the screens.
+    {
+      name: 'inc-flow',
+      testMatch: /incentives\/flow\.spec\.ts/,
+      dependencies: ['inc', 'inc-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

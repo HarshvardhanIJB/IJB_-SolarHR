@@ -33,6 +33,7 @@ import {
   startHandover,
   voucherRegister,
   VOUCHER_TYPES,
+  yearStartOn,
   floatOptions,
 } from '@solarhr/module-petty-cash';
 import { listDimensions } from '@solarhr/module-expenses';
@@ -223,7 +224,12 @@ const vouchers = router({
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => requestCancel(s, input.voucherId, input.reason)),
     ),
-  today: read.query(({ ctx }) => ctx.scope(async (s) => ({ today: await pettyCashToday(s) }))),
+  today: read.query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const today = await pettyCashToday(s);
+      return { today, yearStart: await yearStartOn(s, null, today) };
+    }),
+  ),
 });
 
 const days = router({

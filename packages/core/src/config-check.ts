@@ -41,6 +41,18 @@ const EXPECTED: Record<string, string> = {
   QUIET_IDLE_MINUTES: 'a whole number of minutes, 1 to 240',
   WORKER_PORT: 'a port number, 1 to 65535',
   DEMO_MODE: 'true or false',
+  BACKUP_ENCRYPTION_KEY:
+    'the backup key, 32 bytes in base64 (44 characters): openssl rand -base64 32, optionally with an id before a colon (k1:…). Keep a copy outside the host; without it no backup can be read',
+  BACKUP_S3_ENDPOINT:
+    'the second bucket’s address, https://… (give all five BACKUP_S3_* values or none)',
+  BACKUP_S3_REGION: 'the second bucket’s region (give all five BACKUP_S3_* values or none)',
+  BACKUP_S3_BUCKET: 'the second bucket’s name (give all five BACKUP_S3_* values or none)',
+  BACKUP_S3_ACCESS_KEY_ID:
+    'the second bucket’s access key (give all five BACKUP_S3_* values or none)',
+  BACKUP_S3_SECRET_ACCESS_KEY:
+    'the second bucket’s secret key (give all five BACKUP_S3_* values or none)',
+  BACKUP_S3_FORCE_PATH_STYLE: 'true or false',
+  PG_BIN_DIR: 'a folder, e.g. /usr/lib/postgresql/17/bin',
   QUIET_WHEN_IDLE: 'true or false',
 };
 

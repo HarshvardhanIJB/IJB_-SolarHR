@@ -41,9 +41,10 @@ export {
 } from './floats';
 export { getSettings, proposeSettings, type SettingsInput } from './settings';
 export { cashLimitOn, cashWarning, type CashLimit } from './cash-limit';
-export { openDays, lastClosedDay, type VoucherRow } from './posting';
+export { openDays, lastClosedDay, yearStartOn, type VoucherRow } from './posting';
 export { PETTY_PACKS } from './packs';
 export { floatOptions } from './options';
+export { vouchersPayingBill, type BillKey, type PayingVoucher } from './duplicate';
 export { pettyCashWork, type PettyCashWork, type PettyWorkItem } from './work';
 export {
   floatDetail,

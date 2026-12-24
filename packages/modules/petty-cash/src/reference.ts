@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { pettyCashSettings, ruleVersions } from '@solarhr/db';
+import { and, eq, isNull } from '@solarhr/db/orm';
+import { pettyCashSettings, ruleVersions, sequenceFormats } from '@solarhr/db';
 import {
   defineReferenceData,
   documentTypeOnce,
@@ -21,6 +21,7 @@ import {
   SETTINGS_ENTITY,
   VARIANCE_ENTITY,
   VOUCHER_ENTITY,
+  VOUCHER_SEQUENCE_KIND,
 } from './constants';
 import { PETTY_PACKS, cashPaymentLimitVersion } from './packs';
 import { ROLE_GRANTS } from './permissions';
@@ -92,6 +93,30 @@ export async function applyPettyCashReference(ctx: ReferenceContext): Promise<nu
       .onConflictDoNothing()
       .returning({ id: pettyCashSettings.id });
     return inserted.length > 0;
+  });
+
+  // When the financial year of voucher numbers starts: April, as the product's other numbers.
+  await ctx.once(`pettycash:sequence-format:${VOUCHER_SEQUENCE_KIND}`, async () => {
+    const [format] = await ctx.db
+      .select({ id: sequenceFormats.id })
+      .from(sequenceFormats)
+      .where(
+        and(
+          eq(sequenceFormats.orgId, ctx.orgId),
+          eq(sequenceFormats.kind, VOUCHER_SEQUENCE_KIND),
+          isNull(sequenceFormats.legalEntityId),
+        ),
+      );
+    if (format) return false;
+    await ctx.db.insert(sequenceFormats).values({
+      orgId: ctx.orgId,
+      legalEntityId: null,
+      kind: VOUCHER_SEQUENCE_KIND,
+      template: '{FY_SHORT}/{SEQ:4}',
+      reset: 'yearly',
+      yearStartMonth: 4,
+    });
+    return true;
   });
 
   await packsReference(ctx, 'pettycash', PETTY_PACKS);

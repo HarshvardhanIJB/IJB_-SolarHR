@@ -1,13 +1,14 @@
-import { and, eq, gt, inArray, lt, max } from '@solarhr/db/orm';
+import { and, eq, gt, inArray, isNull, lt, max, or, sql } from '@solarhr/db/orm';
 import {
   pettyCashChanges,
   pettyCashDayCloses,
   pettyCashSettings,
   pettyCashVouchers,
+  sequenceFormats,
 } from '@solarhr/db';
-import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { ConflictError, periodStartYear, type ScopedSession } from '@solarhr/core';
 import { orgToday, type FloatRow } from './access';
-import { AUDIT, type VoucherSource, type VoucherType } from './constants';
+import { AUDIT, VOUCHER_SEQUENCE_KIND, type VoucherSource, type VoucherType } from './constants';
 import { voucherLabel } from './pure/cash';
 
 /*
@@ -74,6 +75,37 @@ export async function settingsNow(s: ScopedSession) {
   return row;
 }
 
+/**
+ * First day of the financial year `date` falls in: the start month of the entity's (else the
+ * organisation's) petty cash number format, the product's place for it.
+ */
+export async function yearStartOn(
+  s: ScopedSession,
+  legalEntityId: string | null,
+  date: string,
+): Promise<string> {
+  const [format] = await s.tx
+    .select({ month: sequenceFormats.yearStartMonth })
+    .from(sequenceFormats)
+    .where(
+      and(
+        eq(sequenceFormats.orgId, s.actor.orgId),
+        eq(sequenceFormats.kind, VOUCHER_SEQUENCE_KIND),
+        legalEntityId
+          ? or(
+              eq(sequenceFormats.legalEntityId, legalEntityId),
+              isNull(sequenceFormats.legalEntityId),
+            )
+          : isNull(sequenceFormats.legalEntityId),
+      ),
+    )
+    .orderBy(sql`${sequenceFormats.legalEntityId} nulls last`)
+    .limit(1);
+  if (!format) throw new ConflictError('errors.pettycash.noSettings');
+  const year = periodStartYear(date, format.month);
+  return `${year}-${String(format.month).padStart(2, '0')}-01`;
+}
+
 /** Refuses, in words, what the database would refuse. */
 export async function assertCanPost(
   s: ScopedSession,
@@ -135,7 +167,7 @@ export async function insertVoucher(
       postedBy: s.actor.userId!,
     })
     .returning();
-  const label = voucherLabel(float.code, row!.fyStart, row!.number);
+  const label = voucherLabel(float.code, row!.fyLabel, row!.number);
   await s.audit({
     action: `pettycash.voucher.${input.source === 'reversal' ? 'reverse' : 'post'}`,
     entityType: AUDIT.voucher,

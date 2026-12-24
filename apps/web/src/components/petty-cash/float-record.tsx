@@ -89,7 +89,6 @@ export function FloatRecord({ floatId }: { floatId: string }) {
   const data = detail.data;
   const float = data.float;
   const active = float.status === 'active';
-  const fyStart = `${Number(data.today.slice(0, 4)) - (Number(data.today.slice(5, 7)) < 4 ? 1 : 0)}-04-01`;
 
   return (
     <RecordPage
@@ -162,7 +161,7 @@ export function FloatRecord({ floatId }: { floatId: string }) {
               <Button
                 leading={<Download />}
                 loading={cashBook.isPending}
-                onClick={() => cashBook.mutate({ floatId, from: fyStart, to: data.today })}
+                onClick={() => cashBook.mutate({ floatId, from: data.yearStart, to: data.today })}
               >
                 {t('export')}
               </Button>

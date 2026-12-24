@@ -176,6 +176,7 @@ CREATE TABLE "petty_cash_vouchers" (
 	"legal_entity_id" uuid NOT NULL,
 	"custodian_person_id" uuid NOT NULL,
 	"fy_start" integer DEFAULT 0 NOT NULL,
+	"fy_label" text DEFAULT '' NOT NULL,
 	"number" integer DEFAULT 0 NOT NULL,
 	"type" text NOT NULL,
 	"source" text NOT NULL,
@@ -299,6 +300,7 @@ DECLARE
   last_balance bigint;
   last_day date;
   closed date;
+  year_month int;
 BEGIN
   SELECT * INTO f FROM petty_cash_floats
    WHERE id = NEW.float_id AND org_id = NEW.org_id FOR UPDATE;
@@ -326,7 +328,21 @@ BEGIN
     RAISE EXCEPTION 'petty_cash: the cash book runs forward only' USING ERRCODE = 'check_violation';
   END IF;
 
-  NEW.fy_start := extract(year FROM NEW.posting_date - interval '3 months')::int;
+  -- The financial year starts where the product says it does: the petty cash number format of the
+  -- float's entity, else the organisation's.
+  SELECT year_start_month INTO year_month FROM sequence_formats
+   WHERE org_id = f.org_id AND kind = 'petty_cash_voucher'
+     AND (legal_entity_id = f.legal_entity_id OR legal_entity_id IS NULL)
+   ORDER BY legal_entity_id NULLS LAST LIMIT 1;
+  IF year_month IS NULL THEN
+    RAISE EXCEPTION 'petty_cash: no number format says when the financial year starts'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  NEW.fy_start := extract(year FROM NEW.posting_date)::int
+    - (CASE WHEN extract(month FROM NEW.posting_date) < year_month THEN 1 ELSE 0 END);
+  NEW.fy_label := lpad((NEW.fy_start % 100)::text, 2, '0')
+    || (CASE WHEN year_month = 1 THEN ''
+             ELSE '-' || lpad(((NEW.fy_start + 1) % 100)::text, 2, '0') END);
   SELECT coalesce(max(number), 0) + 1 INTO NEW.number FROM petty_cash_vouchers
    WHERE float_id = f.id AND fy_start = NEW.fy_start;
   NEW.balance_after_paise := coalesce(last_balance, 0)

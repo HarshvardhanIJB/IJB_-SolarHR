@@ -6,6 +6,7 @@ import {
   isDemoDatabase,
   type ReferenceResult,
 } from '@solarhr/core';
+import { backupConfigFrom, releaseBackupWarning } from '@solarhr/module-backup';
 import { referenceModules } from './reference-modules';
 
 /*
@@ -78,11 +79,17 @@ export function realReleaseLines(outcome: RealReleaseOutcome): { info: string[];
     case 'applied':
       return {
         info: [`[release] real site: ${describeReferenceResult(outcome.result)}; demo data: none`],
-        warn: outcome.setupCodeSet
-          ? [
-              '[release] WARNING: SETUP_CODE is still set after setup: delete the variable (it is no longer used)',
-            ]
-          : [],
+        warn: [
+          ...(outcome.setupCodeSet
+            ? [
+                '[release] WARNING: SETUP_CODE is still set after setup: delete the variable (it is no longer used)',
+              ]
+            : []),
+          // A real site with no backup says so, loudly, on every release (nothing about a value).
+          ...[releaseBackupWarning(backupConfigFrom())].filter(
+            (line): line is string => line !== null,
+          ),
+        ],
       };
   }
 }

@@ -89,6 +89,9 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   expenses: (c) => c.expenses.settings.overview(),
   'petty-cash': (c) => c.pettyCash.floats.list(),
   'my-loans': (c) => c.loans.mine(),
+  'my-incentives': (c) => c.incentives.mine.list(),
+  'team-incentives': (c) => c.incentives.team.list(),
+  incentives: (c) => c.incentives.cycles.list(),
   loans: (c) => c.loans.list(),
   'my-assets': (c) => c.assets.mine.get(),
   'my-letters': (c) => c.compensation.revisions.myLetters(),
@@ -102,6 +105,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'record-changes': (c) => c.records.changes.list(),
   rules: (c) => c.rules.packs.list({ asOf: FROM }),
   grades: (c) => c.org.grades.list(),
+  'go-live': (c) => c.goLive.checklist(),
+  backup: (c) => c.backup.status(),
   'company-setup': (c) => c.company.entities.changes(),
   access: (c) => c.access.people.list(),
   roles: (c) => c.access.roles.list(),
@@ -133,6 +138,10 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'team-trips',
   // Own loans: the read gives only a person's own (a login with no person record gets an empty list).
   'my-loans',
+  // Own incentive statements: a login with no person record gets an empty list (nothing to show, so no entry).
+  'my-incentives',
+  // Team incentives: the read is limited to the caller's team by the module; a login with no team gets an empty list.
+  'team-incentives',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
   'loans',
   // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).

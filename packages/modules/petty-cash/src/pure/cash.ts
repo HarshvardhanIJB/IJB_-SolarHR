@@ -12,16 +12,9 @@ export function countedPaise(denominations: Readonly<Record<string, number>>): b
   return total;
 }
 
-/** Start year of the April-to-March financial year of a YYYY-MM-DD date. */
-export function fyStartOf(date: string): number {
-  const [year, month] = date.split('-').map(Number) as [number, number];
-  return month >= 4 ? year : year - 1;
-}
-
 /** e.g. PUN1/26-27/0007 */
-export function voucherLabel(floatCode: string, fyStart: number, number: number): string {
-  const short = (year: number) => String(year % 100).padStart(2, '0');
-  return `${floatCode}/${short(fyStart)}-${short(fyStart + 1)}/${String(number).padStart(4, '0')}`;
+export function voucherLabel(floatCode: string, fyLabel: string, number: number): string {
+  return `${floatCode}/${fyLabel}/${String(number).padStart(4, '0')}`;
 }
 
 /** Two spellings of one payee or vendor: case, spacing and punctuation do not count. */

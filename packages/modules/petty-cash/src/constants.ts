@@ -22,6 +22,12 @@ export const AUDIT = {
   export: 'pettycash.export',
 } as const;
 
+/**
+ * The number format whose `year_start_month` says when petty cash's financial year starts (the same
+ * place claim serials and offer letters take it from). Numbers run per float within that year.
+ */
+export const VOUCHER_SEQUENCE_KIND = 'petty_cash_voucher';
+
 export const BILL_OWNER_TYPE = 'pettycash.draft';
 export const BILL_DOCUMENT_TYPE = 'petty_cash_bill';
 

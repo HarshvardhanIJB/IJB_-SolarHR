@@ -49,7 +49,10 @@ async function voucherMatches(s: ScopedSession, where: ReturnType<typeof sql>) {
   return s.tx
     .select({
       code: pettyCashFloats.code,
-      fyStart: pettyCashVouchers.fyStart,
+      fyLabel: pettyCashVouchers.fyLabel,
+      id: pettyCashVouchers.id,
+      floatId: pettyCashVouchers.floatId,
+      date: pettyCashVouchers.postingDate,
       number: pettyCashVouchers.number,
       party: pettyCashVouchers.party,
       amount: pettyCashVouchers.amountPaise,
@@ -88,13 +91,27 @@ async function expenseMatches(s: ScopedSession, where: ReturnType<typeof sql>) {
     );
 }
 
-/**
- * Where this bill appears already. Takes a transaction lock on the bill (by file and by number) so
- * two floats posting the same one at once see each other.
- */
-export async function findDuplicates(s: ScopedSession, bill: BillFacts): Promise<PettyFlag[]> {
-  const hash = await billHash(s, bill.documentId);
-  const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
+/** A bill to look for: any of its file's hash and its number; the amount and payee go with the number. */
+export interface BillKey {
+  /** SHA-256 of the file, as core documents store it. */
+  sha256: string | null;
+  billNumber: string | null;
+  amountPaise: bigint;
+  payee: string;
+}
+
+export interface PayingVoucher {
+  voucherId: string;
+  floatId: string;
+  /** e.g. PUN1/26-27/0007 */
+  label: string;
+  postingDate: string;
+  amountPaise: bigint;
+  match: PettyFlag['match'];
+}
+
+/** Takes a transaction lock on the bill (by file and by number) so two posting it at once see each other. */
+async function lockBill(s: ScopedSession, hash: string | null, number: string): Promise<void> {
   for (const key of [hash ? `file:${hash}` : null, number ? `number:${number}` : null]) {
     if (key) {
       await s.tx.execute(
@@ -102,33 +119,85 @@ export async function findDuplicates(s: ScopedSession, bill: BillFacts): Promise
       );
     }
   }
+}
 
+/**
+ * The petty cash vouchers that already paid this bill: the same file, or the same bill number with
+ * the same amount or payee. Cancelled vouchers do not count. It reads across every float of the
+ * organisation and names no one, so a package that checks expense claims (WP-41) may call it in
+ * the claimant's transaction. The caller decides who sees the answer.
+ */
+export async function vouchersPayingBill(
+  s: ScopedSession,
+  bill: BillKey,
+): Promise<PayingVoucher[]> {
+  const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
+  await lockBill(s, bill.sha256, number);
+  const found = new Map<string, PayingVoucher>();
+  const add = (
+    v: Awaited<ReturnType<typeof voucherMatches>>[number],
+    match: PettyFlag['match'],
+  ) => {
+    if (found.has(v.id)) return;
+    found.set(v.id, {
+      voucherId: v.id,
+      floatId: v.floatId,
+      label: voucherLabel(v.code, v.fyLabel, v.number),
+      postingDate: v.date,
+      amountPaise: v.amount,
+      match,
+    });
+  };
+  if (bill.sha256) {
+    for (const v of await voucherMatches(
+      s,
+      sql`${pettyCashVouchers.billSha256} = ${bill.sha256}`,
+    )) {
+      add(v, 'file');
+    }
+  }
+  if (number) {
+    const payee = partyKey(bill.payee);
+    for (const v of await voucherMatches(
+      s,
+      sql`${numberKeySql(pettyCashVouchers.billNumber)} = ${number}`,
+    )) {
+      if (v.amount === bill.amountPaise || partyKey(v.party) === payee) add(v, 'number');
+    }
+  }
+  return [...found.values()];
+}
+
+/**
+ * Where a voucher's bill appears already: on other vouchers, and on expense claims (only read;
+ * expenses has no check of its own to call).
+ */
+export async function findDuplicates(s: ScopedSession, bill: BillFacts): Promise<PettyFlag[]> {
+  const hash = await billHash(s, bill.documentId);
+  const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
   const found = new Map<string, PettyFlag>();
   const add = (source: PettyFlag['source'], ref: string, match: PettyFlag['match']) => {
     const key = `${source}:${ref}`;
     if (!found.has(key)) found.set(key, { code: 'duplicate_bill', source, ref, match });
   };
 
+  for (const v of await vouchersPayingBill(s, {
+    sha256: hash,
+    billNumber: bill.billNumber,
+    amountPaise: bill.amountPaise,
+    payee: bill.party,
+  })) {
+    add('voucher', v.label, v.match);
+  }
   if (hash) {
     const sameFile = (column: unknown) =>
       sql`exists (select 1 from document_versions dv where dv.document_id = ${column} and dv.sha256 = ${hash})`;
-    for (const v of await voucherMatches(s, sql`${pettyCashVouchers.billSha256} = ${hash}`)) {
-      add('voucher', voucherLabel(v.code, v.fyStart, v.number), 'file');
-    }
     for (const c of await expenseMatches(s, sameFile(expenseBills.documentId))) {
       add('expense', c.serial ?? c.claimId.slice(0, 8), 'file');
     }
   }
   if (number) {
     const payee = partyKey(bill.party);
-    for (const v of await voucherMatches(
-      s,
-      sql`${numberKeySql(pettyCashVouchers.billNumber)} = ${number}`,
-    )) {
-      if (v.amount === bill.amountPaise || partyKey(v.party) === payee) {
-        add('voucher', voucherLabel(v.code, v.fyStart, v.number), 'number');
-      }
-    }
     for (const c of await expenseMatches(
       s,
       sql`${numberKeySql(expenseBills.billNumber)} = ${number}`,

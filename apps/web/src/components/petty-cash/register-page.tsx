@@ -33,9 +33,7 @@ export function RegisterPage() {
   const [to, setTo] = useState<string | null>(null);
   const day = today.data?.today;
   // The financial year so far, until other dates are picked.
-  const start = day
-    ? `${Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < 4 ? 1 : 0)}-04-01`
-    : null;
+  const start = today.data?.yearStart ?? null;
   const range = { from: from ?? start, to: to ?? day ?? null };
   const input =
     range.from && range.to

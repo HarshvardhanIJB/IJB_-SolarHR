@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countedPaise, crossesCashLimit, fyStartOf, partyKey, voucherLabel } from './cash';
+import { countedPaise, crossesCashLimit, partyKey, voucherLabel } from './cash';
 
 describe('petty cash arithmetic', () => {
   it('adds a count up in paise', () => {
@@ -7,14 +7,9 @@ describe('petty cash arithmetic', () => {
     expect(countedPaise({})).toBe(0n);
   });
 
-  it('starts the financial year in April', () => {
-    expect(fyStartOf('2026-03-31')).toBe(2025);
-    expect(fyStartOf('2026-04-01')).toBe(2026);
-  });
-
   it('labels a voucher by float, year and number', () => {
-    expect(voucherLabel('PUN1', 2026, 7)).toBe('PUN1/26-27/0007');
-    expect(voucherLabel('PUN1', 2099, 12_345)).toBe('PUN1/99-00/12345');
+    expect(voucherLabel('PUN1', '26-27', 7)).toBe('PUN1/26-27/0007');
+    expect(voucherLabel('PUN1', '99-00', 12_345)).toBe('PUN1/99-00/12345');
   });
 
   it('treats spellings of one payee as one', () => {
