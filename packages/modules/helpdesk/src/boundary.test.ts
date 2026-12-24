@@ -33,6 +33,7 @@ const RESTRICTED_SQL = [
   'committee_members',
   'conf_readers_of',
   'conf_ping_readers',
+  'conf_backup_objects',
 ];
 
 function sources(dir: string): string[] {
