@@ -315,7 +315,7 @@ export async function buildRows(
   env: RunEnv,
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
   onProgress?: (done: number) => Promise<void>,
-): Promise<{ built: BuiltRow[]; members: Member[] }> {
+): Promise<{ built: BuiltRow[]; members: Member[]; declarations: Record<string, string> }> {
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');

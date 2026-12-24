@@ -104,7 +104,7 @@ async function decide(
       event: EVENTS.regimeReopened,
       recipients: [person.userId],
       vars: {},
-      link: `/staff/me/tax?year=${row.taxYear}`,
+      link: { path: `/staff/me/tax?year=${row.taxYear}` },
     });
 }
 

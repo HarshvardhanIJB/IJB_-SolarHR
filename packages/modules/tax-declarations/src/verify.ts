@@ -309,6 +309,6 @@ export async function decideProof(
       event: EVENTS.proofRejected,
       recipients: [person.userId],
       vars: {},
-      link: `/staff/me/tax?year=${rules.label}`,
+      link: { path: `/staff/me/tax?year=${rules.label}` },
     });
 }
