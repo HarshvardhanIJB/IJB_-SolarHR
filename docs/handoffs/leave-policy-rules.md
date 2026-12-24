@@ -8,3 +8,4 @@
 **Demo:** story chapter `leave-rules` writes invented rules as seeded data; one approval waits (the employee's encashment, held by HR). `seedLeave` has no rules.
 **Open questions from the policy:** carry cap 30 or 45 (blank = grade's balance cap); pause per stretch or per year, and do the first N days still accrue (built: yes); comp off between 6 and 8 hours and under 4; validity from day worked or approval; "24 hours" counted to shift start; does "held out of the run" keep the days held (built: yes) or cancel.
 **Choices:** no shift = day starts 00:00; two approvals = manager then HR; a year-end line that changed, or has old-year leave waiting, is left for the next proposal.
+**Saved pictures (not touched):** HR leave screens gain two tabs (Year end, Settings) and Requests a button, so laptop baselines of the `leave` group will differ for HR.
