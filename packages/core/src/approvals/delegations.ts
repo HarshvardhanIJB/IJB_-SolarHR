@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNull, lte, or } from '@solarhr/db/orm';
+import { and, desc, eq, gte, isNull, lte, or, sql, type SQL } from '@solarhr/db/orm';
 import { approvalDelegations, orgs, users } from '@solarhr/db';
 import { businessDate, hasPermission } from '../access/actor';
 import type { ScopedSession } from '../access/scope';
@@ -10,7 +10,7 @@ import { approvalPermissions } from './registry';
  * org business dates), optionally only for some entity types. Exactly one hop: a delegate acts
  * for the delegator, never for someone who delegated to the delegator. Maker-checker still
  * applies to the person acting (see engine.ts). Only between colleagues, on the day it is made and
- * on every day it is used (see `DelegationPartyCheck`).
+ * on every day it is used (see `DelegationPartyRule`).
  */
 
 export type DelegationRow = typeof approvalDelegations.$inferSelect;
@@ -26,8 +26,8 @@ export async function orgBusinessDate(s: ScopedSession, at: Date): Promise<strin
 
 /**
  * Who may hand approvals over and who may receive them. Core knows logins, not who works for the
- * company, so the rule is passed in: given some logins and a business date, it returns those that
- * are colleagues on that date. The people module registers it at start (a current employment, or
+ * company, so the rule is passed in: a condition, in SQL, that is true when the login in `userId`
+ * is a colleague on `onDate`. The people module registers it at start (a current employment, or
  * the colleague read every staff role holds), as the organisation module registers who is in whose
  * team (`registerSubjectResolver`).
  *
@@ -37,51 +37,54 @@ export async function orgBusinessDate(s: ScopedSession, at: Date): Promise<strin
  * being a colleague, and counts again if they return within its dates. Nothing is moved when it
  * stops: an assignment always stays with its approver, so it is simply theirs alone again.
  *
+ * It is a condition and not a function to call because the inbox is read on every page: as part of
+ * the query that reads the delegations it costs no further round trip.
+ *
  * With none registered (core on its own, as in core's tests) core's rule stands: both are active
  * staff logins when the delegation is made.
  */
-export type DelegationPartyCheck = (
-  s: ScopedSession,
-  userIds: readonly string[],
-  onDate: string,
-) => Promise<ReadonlySet<string>>;
+export type DelegationPartyRule = (input: {
+  orgId: string;
+  /** The login asked about: a column of the surrounding query, or a value. */
+  userId: SQL;
+  onDate: string;
+}) => SQL;
 
-let partyCheck: DelegationPartyCheck | null = null;
+let partyRule: DelegationPartyRule | null = null;
 
-export function registerDelegationPartyCheck(check: DelegationPartyCheck): void {
-  partyCheck = check;
+export function registerDelegationPartyRule(rule: DelegationPartyRule): void {
+  partyRule = rule;
 }
 
-export function resetDelegationPartyCheck(): void {
-  partyCheck = null;
+export function resetDelegationPartyRule(): void {
+  partyRule = null;
 }
 
 /**
  * Delegations to `delegateId` in force on `onDate`: within their dates, not revoked, and between
- * two people who are both colleagues on that date (see `DelegationPartyCheck`).
+ * two people who are both colleagues on that date (see `DelegationPartyRule`).
  */
 export async function activeDelegationsTo(
   s: ScopedSession,
   delegateId: string,
   onDate: string,
 ): Promise<DelegationRow[]> {
-  const rows = await s.tx
+  const rule = partyRule;
+  const orgId = s.actor.orgId;
+  return s.tx
     .select()
     .from(approvalDelegations)
     .where(
       and(
-        eq(approvalDelegations.orgId, s.actor.orgId),
+        eq(approvalDelegations.orgId, orgId),
         eq(approvalDelegations.delegateId, delegateId),
         isNull(approvalDelegations.revokedAt),
         lte(approvalDelegations.startsOn, onDate),
         gte(approvalDelegations.endsOn, onDate),
+        rule?.({ orgId, userId: sql`${approvalDelegations.delegateId}`, onDate }),
+        rule?.({ orgId, userId: sql`${approvalDelegations.delegatorId}`, onDate }),
       ),
     );
-  const check = partyCheck;
-  if (!check || rows.length === 0) return rows;
-  const colleagues = await check(s, [delegateId, ...rows.map((row) => row.delegatorId)], onDate);
-  if (!colleagues.has(delegateId)) return [];
-  return rows.filter((row) => colleagues.has(row.delegatorId));
 }
 
 /** True when the delegation covers requests of `entityType`. */
@@ -101,6 +104,25 @@ export interface DelegationInput {
   reason?: string | null;
 }
 
+/** How many of these (different) logins are colleagues on `onDate`, by the registered rule. */
+async function colleaguesOf(
+  s: ScopedSession,
+  rule: DelegationPartyRule,
+  userIds: readonly string[],
+  onDate: string,
+): Promise<number> {
+  const orgId = s.actor.orgId;
+  const wanted = sql.join(
+    userIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const result = await s.tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from users u
+     where u.org_id = ${orgId}::uuid and u.id in (${wanted})
+       and ${rule({ orgId, userId: sql`u.id`, onDate })}`);
+  return result.rows[0]?.n ?? 0;
+}
+
 export async function createDelegation(
   s: ScopedSession,
   input: DelegationInput,
@@ -116,9 +138,9 @@ export async function createDelegation(
   }
   // Somebody who is not a colleague has no approvals to hand over. Refused before anything they
   // sent is looked at, so the answer says nothing about the login they named.
-  const check = partyCheck;
-  const today = check ? await orgBusinessDate(s, new Date()) : null;
-  if (check && today && delegatorId === me && !(await check(s, [me], today)).has(me)) {
+  const rule = partyRule;
+  const today = rule ? await orgBusinessDate(s, new Date()) : null;
+  if (rule && today && delegatorId === me && (await colleaguesOf(s, rule, [me], today)) !== 1) {
     throw new AccessDeniedError();
   }
   if (delegatorId === input.delegateId)
@@ -140,11 +162,12 @@ export async function createDelegation(
   if (people.length !== 2) throw new ValidationError('errors.approvals.delegateNotStaff');
   // The same answer as for a login that does not exist: a colleague who names someone from outside
   // (an external committee member, a login with no role left) learns nothing about that login.
-  if (check && today) {
-    const colleagues = await check(s, [delegatorId, input.delegateId], today);
-    if (!colleagues.has(delegatorId) || !colleagues.has(input.delegateId)) {
-      throw new ValidationError('errors.approvals.delegateNotStaff');
-    }
+  if (
+    rule &&
+    today &&
+    (await colleaguesOf(s, rule, [delegatorId, input.delegateId], today)) !== 2
+  ) {
+    throw new ValidationError('errors.approvals.delegateNotStaff');
   }
 
   const [row] = await s.tx

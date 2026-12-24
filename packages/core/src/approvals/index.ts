@@ -4,11 +4,11 @@ export {
   delegationCovers,
   listMyDelegations,
   orgBusinessDate,
-  registerDelegationPartyCheck,
-  resetDelegationPartyCheck,
+  registerDelegationPartyRule,
+  resetDelegationPartyRule,
   revokeDelegation,
   type DelegationInput,
-  type DelegationPartyCheck,
+  type DelegationPartyRule,
   type DelegationRow,
 } from './delegations';
 export {

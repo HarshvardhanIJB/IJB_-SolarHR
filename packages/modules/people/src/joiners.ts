@@ -1,5 +1,5 @@
-import { sql } from '@solarhr/db/orm';
-import { grantsFor, loadActor, type ScopedSession } from '@solarhr/core';
+import { sql, type SQL } from '@solarhr/db/orm';
+import { grantsFor, type ScopedSession } from '@solarhr/core';
 import { today } from './scope';
 
 /*
@@ -40,43 +40,69 @@ export async function isColleague(s: ScopedSession, day?: string): Promise<boole
 }
 
 /**
- * The same rule asked about other logins: which of `userIds` are colleagues on `day`. An active
- * staff login with a current employment, or one whose roles on that day hold the colleague read
- * (read as the login's own session would read them, `loadActor`). The approval engine asks this
- * about the two people of a delegation, when it is made and each time it is used (registered in
- * `registerPeopleModule`), so approvals are handed over between colleagues only.
+ * Every grant pattern that covers the colleague read, as `permissionMatches` reads them: `*`, each
+ * `prefix.*` above the key, and the key itself.
  */
+const COLLEAGUE_GRANTS = [
+  '*',
+  ...COLLEAGUE_READ.split('.')
+    .slice(0, -1)
+    .map((_, index, parts) => `${parts.slice(0, index + 1).join('.')}.*`),
+  COLLEAGUE_READ,
+];
+
+/**
+ * The same rule as a condition in SQL, about any login: true when `userId` (a column of the query it
+ * is put in, or a value) is a colleague on `day`. An active staff login with a current employment,
+ * or one holding, in a role assignment in force that day, a grant that covers the colleague read:
+ * what `loadActor` and `grantsFor` give that login's own session. The approval engine puts it in
+ * its own queries about the two people of a delegation, when one is made and each time one is used
+ * (registered in `registerPeopleModule`), so approvals are handed over between colleagues only.
+ * Its aliases all start with `c`, so it can sit in a query that names `users` or `u`.
+ */
+export function colleagueCondition(input: { orgId: string; userId: SQL; onDate: string }): SQL {
+  const { orgId, userId, onDate } = input;
+  const grants = sql.join(
+    COLLEAGUE_GRANTS.map((grant) => sql`${grant}`),
+    sql`, `,
+  );
+  return sql`exists (
+    select 1 from users cu
+     where cu.id = ${userId} and cu.org_id = ${orgId}::uuid
+       and cu.status = 'active' and cu.user_type = 'staff'
+       and (exists (
+              select 1 from people cp
+                join employments ce on ce.person_id = cp.id and ce.org_id = cp.org_id
+               where cp.org_id = cu.org_id and cp.user_id = cu.id
+                 and (ce.end_date is null or ce.end_date >= ${onDate}::date))
+         or exists (
+              select 1 from role_assignments cra
+                join roles cr on cr.id = cra.role_id and cr.org_id = cra.org_id
+                join role_permissions crp on crp.role_id = cr.id
+               where cra.org_id = cu.org_id and cra.user_id = cu.id
+                 and cra.effective_from <= ${onDate}::date
+                 and (cra.effective_to is null or cra.effective_to >= ${onDate}::date)
+                 and crp.permission in (${grants}))))`;
+}
+
+/** Which of `userIds` are colleagues on `day` (`colleagueCondition`), in one query. */
 export async function colleaguesAmong(
   s: ScopedSession,
   userIds: readonly string[],
   day: string,
 ): Promise<Set<string>> {
   const ids = [...new Set(userIds)];
-  const colleagues = new Set<string>();
-  if (ids.length === 0) return colleagues;
+  if (ids.length === 0) return new Set();
+  const orgId = s.actor.orgId;
   const wanted = sql.join(
     ids.map((id) => sql`${id}::uuid`),
     sql`, `,
   );
-  const staff = await s.tx.execute<{ id: string; current: boolean }>(sql`
-    select u.id, exists (
-             select 1 from people p
-               join employments e on e.person_id = p.id and e.org_id = p.org_id
-              where p.org_id = u.org_id and p.user_id = u.id
-                and (e.end_date is null or e.end_date >= ${day}::date)
-           ) as current
-      from users u
-     where u.org_id = ${s.actor.orgId}::uuid and u.id in (${wanted})
-       and u.status = 'active' and u.user_type = 'staff'`);
-  for (const row of staff.rows) {
-    if (row.current) {
-      colleagues.add(row.id);
-      continue;
-    }
-    const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId: row.id, on: day });
-    if (grantsFor(actor, COLLEAGUE_READ).length > 0) colleagues.add(row.id);
-  }
-  return colleagues;
+  const result = await s.tx.execute<{ id: string }>(sql`
+    select u.id from users u
+     where u.org_id = ${orgId}::uuid and u.id in (${wanted})
+       and ${colleagueCondition({ orgId, userId: sql`u.id`, onDate: day })}`);
+  return new Set(result.rows.map((row) => row.id));
 }
 
 /**

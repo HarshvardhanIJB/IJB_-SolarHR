@@ -1,6 +1,6 @@
-import { registerDelegationPartyCheck } from '@solarhr/core';
+import { registerDelegationPartyRule } from '@solarhr/core';
 import { registerProfileChangeApproval } from './change-requests';
-import { colleaguesAmong } from './joiners';
+import { colleagueCondition } from './joiners';
 import { registerSealedApprovals } from './sealed';
 
 export * from './permissions';
@@ -23,7 +23,13 @@ export * from './employment';
 export * from './timeline';
 export * from './completeness';
 export * from './directory';
-export { colleaguesAmong, isColleague, listNewJoiners, type NewJoiner } from './joiners';
+export {
+  colleagueCondition,
+  colleaguesAmong,
+  isColleague,
+  listNewJoiners,
+  type NewJoiner,
+} from './joiners';
 export * from './documents';
 export * from './joiner';
 export * from './activity';
@@ -43,7 +49,7 @@ export * from './validation';
 export function registerPeopleModule(): void {
   registerSealedApprovals();
   registerProfileChangeApproval();
-  registerDelegationPartyCheck(colleaguesAmong);
+  registerDelegationPartyRule(colleagueCondition);
 }
 
 registerPeopleModule();
