@@ -63,6 +63,24 @@ async function session(
   return { context, page };
 }
 
+/**
+ * The accessibility scan, print previews included. A preview runs nothing (`sandbox=""`), so the
+ * scanner's own pass inside it never answers and the test hangs. For the scan only, the same page is
+ * loaded again with scripts allowed: every node is still checked by every rule.
+ */
+async function scan(page: Page, name: string) {
+  for (const preview of await page.getByTestId('kit-preview').all())
+    await preview.evaluate(
+      (frame: HTMLIFrameElement) =>
+        new Promise<void>((loaded) => {
+          frame.addEventListener('load', () => loaded(), { once: true });
+          frame.setAttribute('sandbox', 'allow-scripts');
+          frame.setAttribute('srcdoc', frame.srcdoc);
+        }),
+    );
+  await expectNoAxeViolations(page, name);
+}
+
 const fitsTheWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
@@ -135,7 +153,7 @@ test.describe("a company's own joining forms", () => {
     });
     await expect(page.getByTestId('form-row-SUN-F14')).toBeVisible();
     await settle(page);
-    await expectNoAxeViolations(page, 'designer light');
+    await scan(page, 'designer light');
 
     await page.getByTestId('kit-add-form').click();
     await page.getByTestId('form-code').fill('SUN-F15');
@@ -145,7 +163,7 @@ test.describe("a company's own joining forms", () => {
     await page.getByTestId('add-signatures').click();
     await page.getByTestId('block-1').getByLabel('Words above the box').fill('Read by');
     await settle(page);
-    await expectNoAxeViolations(page, 'designer editor light');
+    await scan(page, 'designer editor light');
     await page.getByTestId('kit-save-form').click();
     await expect(page.getByTestId('form-row-SUN-F15')).toBeVisible();
     await page.getByRole('button', { name: 'Remove A notice of our own' }).click();
@@ -159,7 +177,7 @@ test.describe("a company's own joining forms", () => {
     await dark.page.goto('/staff/hiring/onboarding/forms');
     await expect(dark.page.getByTestId('form-row-SUN-F01')).toBeVisible();
     await settle(dark.page);
-    await expectNoAxeViolations(dark.page, 'designer dark');
+    await scan(dark.page, 'designer dark');
     await dark.context.close();
   });
 
@@ -182,7 +200,7 @@ test.describe("a company's own joining forms", () => {
       'own.parentsNotDependent': 'both',
     });
     await settle(page);
-    await expectNoAxeViolations(page, 'joiner forms light');
+    await scan(page, 'joiner forms light');
 
     const card = page.getByTestId(`kit-form-${UNDERTAKING}`);
     await page.getByTestId(`open-${UNDERTAKING}`).click();
@@ -203,7 +221,7 @@ test.describe("a company's own joining forms", () => {
     await dark.page.goto('/candidate/onboarding/forms');
     await expect(dark.page.getByTestId('kit-candidate')).toBeVisible();
     await settle(dark.page);
-    await expectNoAxeViolations(dark.page, 'joiner forms dark');
+    await scan(dark.page, 'joiner forms dark');
     await dark.context.close();
   });
 
@@ -232,7 +250,7 @@ test.describe("a company's own joining forms", () => {
     await colleague.page.getByTestId(`part-${UNDERTAKING}-witness`).click();
     await expect(colleague.page.getByTestId('kit-part')).toBeVisible();
     await settle(colleague.page);
-    await expectNoAxeViolations(colleague.page, 'signer’s part light');
+    await scan(colleague.page, 'signer’s part light');
     await sign(colleague.page, 'witness');
     await colleague.context.close();
 
@@ -242,14 +260,14 @@ test.describe("a company's own joining forms", () => {
     await page.getByTestId(`verify-${UNDERTAKING}`).click();
     await expect(page.getByTestId(`index-${UNDERTAKING}`)).toContainText('Checked by HR');
     await settle(page);
-    await expectNoAxeViolations(page, 'HR forms light');
+    await scan(page, 'HR forms light');
     await context.close();
 
     const dark = await session(browser, baseURL!, ONB_HR_STATE, false, 'dark');
     await dark.page.goto(`/staff/hiring/onboarding/${caseId}/forms`);
     await expect(dark.page.getByTestId('kit-index')).toBeVisible();
     await settle(dark.page);
-    await expectNoAxeViolations(dark.page, 'HR forms dark');
+    await scan(dark.page, 'HR forms dark');
     await dark.context.close();
   });
 });

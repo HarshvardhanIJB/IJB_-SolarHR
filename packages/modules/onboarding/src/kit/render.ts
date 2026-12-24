@@ -486,7 +486,7 @@ ol.strike { margin: 0 0 7px; padding-left: 18px; }
 .slot-title { font-weight: 600; }
 .statement { font-size: 8.5pt; color: #55555A; }
 .sign-space { height: 40px; border-bottom: 1px solid #1D1D1F; display: flex; align-items: flex-end;
-  font-size: 8pt; color: #8E8E93; margin-bottom: 3px; }
+  font-size: 8pt; color: #55555A; margin-bottom: 3px; }
 .signed { min-height: 40px; border-bottom: 1px solid #1D1D1F; font-size: 8.5pt; margin-bottom: 3px; }
 .line { margin-top: 3px; }
 .stamp { margin: 10px 0 0; font-size: 7.5pt; color: #55555A; clear: both; }
