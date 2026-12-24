@@ -76,9 +76,8 @@ export function TeamTimesheetsPage() {
           <h2 id="waiting-heading" className="text-headline">
             {t('waiting')}
           </h2>
-          {waiting.isError ? (
-            <LoadError query={waiting} title={errorText(waiting.error)} />
-          ) : !waiting.data ? (
+          {waiting.isError && <LoadError query={waiting} title={errorText(waiting.error)} />}
+          {waiting.isLoadingError ? null : !waiting.data ? (
             <Skeleton className="h-16" rounded="card" />
           ) : waiting.data.length === 0 ? (
             <p className="text-callout text-text-2">{t('nothingWaiting')}</p>
@@ -105,9 +104,8 @@ export function TeamTimesheetsPage() {
         </section>
 
         <section className="flex flex-col gap-3" aria-labelledby="week-heading">
-          {weeks.isError ? (
-            <LoadError query={weeks} title={errorText(weeks.error)} />
-          ) : !weeks.data ? (
+          {weeks.isError && <LoadError query={weeks} title={errorText(weeks.error)} />}
+          {weeks.isLoadingError ? null : !weeks.data ? (
             <Skeleton className="h-48" rounded="card" />
           ) : (
             <>

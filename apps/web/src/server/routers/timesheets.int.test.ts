@@ -7,8 +7,8 @@ import {
 } from '@solarhr/core/testing';
 import { seedTimesheetsForTest } from '@solarhr/module-timesheets/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Context, SessionUser } from '../trpc';
-import { appRouter, createCaller } from './_app';
+import { createCallerFactory, type Context, type SessionUser } from '../trpc';
+import { appRouter } from './_app';
 
 /* Who may call what: one case per procedure of the timesheets router. */
 
@@ -16,6 +16,7 @@ const gate = await databaseTestGate();
 const ID = '00000000-0000-4000-8000-000000000000';
 const DAY = '2026-12-07';
 
+const createCaller = createCallerFactory(appRouter);
 type Caller = ReturnType<typeof createCaller>;
 type Who = 'admin' | 'hradmin' | 'hrexec' | 'manager' | 'director' | 'payroll' | 'employee';
 

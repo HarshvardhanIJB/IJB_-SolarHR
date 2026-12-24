@@ -53,19 +53,18 @@ export function ReportsPage() {
         }
       />
       <div className="mt-6 flex flex-col gap-4">
-        {exporting.isError ? (
+        {exporting.isError && (
           <p className="text-callout text-negative-ink">{errorText(exporting.error)}</p>
-        ) : null}
-        {report.isError ? <LoadError query={report} title={errorText(report.error)} /> : null}
-        {!data ? (
-          report.isError ? null : (
-            <Skeleton className="h-72" rounded="card" />
-          )
+        )}
+        {report.isError && <LoadError query={report} title={errorText(report.error)} />}
+        {report.isLoadingError ? null : !data ? (
+          <Skeleton className="h-72" rounded="card" />
         ) : (
           <>
             <div className="flex flex-wrap gap-3">
               <Field label={t('from')}>
                 <DatePicker
+                  clearable={false}
                   value={data.from}
                   today={data.today}
                   max={data.to}
@@ -74,6 +73,7 @@ export function ReportsPage() {
               </Field>
               <Field label={t('to')}>
                 <DatePicker
+                  clearable={false}
                   value={data.to}
                   today={data.today}
                   min={data.from}

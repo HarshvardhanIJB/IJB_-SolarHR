@@ -425,6 +425,7 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       workingDaysEmployedMilli: 24_000,
       paidDaysMilli: 30_000,
       lopMilli: 0,
+      fingerprint: 'test',
     });
 
     // Waiting at the close: it can be approved or rejected, never sent back.

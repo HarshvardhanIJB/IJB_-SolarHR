@@ -33,9 +33,8 @@ export function SettingsPage() {
     <Page width="reading">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <div className="mt-6 flex flex-col gap-4">
-        {settings.isError ? (
-          <LoadError query={settings} title={errorText(settings.error)} />
-        ) : !settings.data ? (
+        {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
+        {settings.isLoadingError ? null : !settings.data ? (
           <Skeleton className="h-72" rounded="card" />
         ) : (
           <SettingsForm data={settings.data} />

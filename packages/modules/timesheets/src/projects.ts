@@ -213,14 +213,16 @@ export async function saveProject(s: ScopedSession, input: SaveProjectInput): Pr
     action: before ? 'timesheets.project.update' : 'timesheets.project.create',
     entityType: AUDIT.project,
     entityId: code,
-    before: before
+    ...(before
       ? {
-          access: before.access,
-          teamPositionIds: before.teamPositionIds,
-          legalEntityId: before.legalEntityId,
-          tasks: before.tasks.map((t) => `${t.name}${t.active ? '' : ' (off)'}`),
+          before: {
+            access: before.access,
+            teamPositionIds: before.teamPositionIds,
+            legalEntityId: before.legalEntityId,
+            tasks: before.tasks.map((t) => `${t.name}${t.active ? '' : ' (off)'}`),
+          },
         }
-      : undefined,
+      : {}),
     after: {
       access: input.access,
       teamPositionIds: values.teamPositionIds,

@@ -39,6 +39,7 @@ export function MyWeekPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <div className="mt-6 flex flex-col gap-4">
+        {week.isError && !notAsked && <LoadError query={week} title={errorText(week.error)} />}
         {notAsked ? (
           <EmptyState
             illustration="documents"
@@ -50,9 +51,7 @@ export function MyWeekPage() {
               ) : undefined
             }
           />
-        ) : week.isError ? (
-          <LoadError query={week} title={errorText(week.error)} />
-        ) : !week.data ? (
+        ) : week.isLoadingError ? null : !week.data ? (
           <Skeleton className="h-72" rounded="card" />
         ) : (
           // A new version or status starts a new draft from what the server holds.

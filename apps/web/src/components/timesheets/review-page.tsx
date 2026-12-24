@@ -41,9 +41,8 @@ export function ReviewWeekPage({ id }: { id: string }) {
         size="medium"
       />
       <div className="mt-6 flex flex-col gap-4">
-        {week.isError ? (
-          <LoadError query={week} title={errorText(week.error)} />
-        ) : !week.data ? (
+        {week.isError && <LoadError query={week} title={errorText(week.error)} />}
+        {week.isLoadingError ? null : !week.data ? (
           <Skeleton className="h-72" rounded="card" />
         ) : (
           <Review week={week.data} />

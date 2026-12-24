@@ -7,7 +7,6 @@ import {
   leaveFor,
   loadDirectory,
   orgTimeZone,
-  type Directory,
   type HolidayEntry,
 } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
@@ -54,6 +53,7 @@ export async function fillerRules(s: ScopedSession): Promise<Filler[]> {
   return rows as Filler[];
 }
 
+type Directory = Awaited<ReturnType<typeof loadDirectory>>;
 type Seat = NonNullable<ReturnType<Directory['seatOf']>>;
 
 export const asksFor = (

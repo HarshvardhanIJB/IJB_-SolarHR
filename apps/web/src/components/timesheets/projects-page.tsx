@@ -50,9 +50,8 @@ export function ProjectsPage() {
         }
       />
       <div className="mt-6 flex flex-col gap-3">
-        {projects.isError ? (
-          <LoadError query={projects} title={errorText(projects.error)} />
-        ) : !projects.data ? (
+        {projects.isError && <LoadError query={projects} title={errorText(projects.error)} />}
+        {projects.isLoadingError ? null : !projects.data ? (
           <Skeleton className="h-48" rounded="card" />
         ) : projects.data.length === 0 ? (
           <EmptyState
