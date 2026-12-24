@@ -25,6 +25,7 @@ import {
   queueCompute,
   runChecks,
   runComputeSweep,
+  sendForVerification,
   setPayrollRunClockOverride,
 } from '@solarhr/module-payroll-run';
 import {
@@ -256,18 +257,42 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
     }
   });
 
-  it('names whose declaration someone of another entity could not read', async () => {
-    expect(await computeAs(ofAnotherEntity)).toContain(team.fx.persons.director);
-    const blocked = (await as(preparer, (s) => runChecks(s, { runId }))).checks.find(
-      (c) => c.key === 'engine_blocked',
-    )!;
-    expect(blocked.items).toContainEqual(
+  it('names whose declaration someone of another entity could not read, and holds the run', async () => {
+    const checks = () => as(preparer, (s) => runChecks(s, { runId }));
+    // Computed by someone who could read them all, nothing stands in the way of sending it.
+    expect((await checks()).canSend).toBe(true);
+    const director = team.fx.persons.director;
+
+    expect(await computeAs(ofAnotherEntity)).toContain(director);
+    const after = await checks();
+    expect(after.checks.filter((c) => c.severity === 'blocking').map((c) => c.key)).toEqual([
+      'engine_blocked',
+    ]);
+    expect(after.checks.find((c) => c.key === 'engine_blocked')!.items).toContainEqual(
       expect.objectContaining({
         personName: team.fx.names.director,
         detail: 'DECLARATION_WITHHELD',
       }),
     );
+    // No figure is left from the computation before: nothing to send on with a tax amount in it.
+    const [row] = await db()
+      .select({
+        status: payrollRunPeople.resultStatus,
+        input: payrollRunPeople.inputEnc,
+        result: payrollRunPeople.resultEnc,
+      })
+      .from(payrollRunPeople)
+      .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, director)));
+    expect(row).toEqual({ status: 'blocked', input: null, result: null });
+    await expect(
+      as(preparer, (s) => getPersonSheet(s, { runId, personId: director })),
+    ).rejects.toThrow('errors.payrollRun.noResult');
+    await expect(as(preparer, (s) => sendForVerification(s, { runId }))).rejects.toThrow(
+      'errors.payrollRun.blockingChecks',
+    );
+
     expect(await computeAs(preparer)).toEqual([]);
+    expect((await checks()).canSend).toBe(true);
   });
 
   it('stops reading once the run is gone', async () => {
