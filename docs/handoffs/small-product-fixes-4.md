@@ -2,7 +2,7 @@
 
 **Dates.** The compensation test and the demo opening (`recruitment/src/seed.ts`) work from today. No other fixed day found that a real clock will overtake in tests. For the owner and CA: demo statutory packs end 31 Mar 2027.
 Seeded `REQ/DEMO/0001` still says joining 15 Jan 2027: nothing refuses it (approved; offers default to today + 30), it only reads as past.
-**Joining test.** Six joiners are made at once; one sweep claimed another's letter and five sweeps found nothing to do. `joining/src/letter-wait.ts` waits on the letter's own state.
+**Joining test.** Six joiners are made at once; one sweep claimed another's letter and five sweeps found nothing to do. `joining/src/letter-wait.ts` waits on the letter's own state. With a second, slow sweep claiming the letter first, the old fixture fails with the same message and the new one passes.
 **Payroll cost leak.** A range report read every legal entity's runs. All runs now come through `lockedRuns` (`payroll-outputs/src/cost.ts`), inside the run and cost scopes. Other reports: no leak a starter role can reach.
 **Also fixed.** Pipeline hook registers once. Edge bundle warning: the Node half of start-up is `apps/web/src/instrumentation-node.ts`. The offer SMS defect did not exist (the `_sms` template is picked and filled in); a test says so.
 **`payrollCanLock`** (`rules-admin/src/signoff.ts:314`) is dead, not a missing gate: unverified rules block a run at send (`payroll-run/src/stages.ts:229`, `checks.ts:459`); `lockRun` (`stages.ts:568`) takes approved runs only. Unchanged, waiting for a decision.
