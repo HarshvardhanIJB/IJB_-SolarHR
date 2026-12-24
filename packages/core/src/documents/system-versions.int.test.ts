@@ -125,7 +125,7 @@ describe.skipIf(!gate.available)('documents made by the system take no versions 
         },
         deps,
       );
-      const [intent] = await db
+      const [intent] = await s.tx
         .select()
         .from(documentUploadIntents)
         .where(eq(documentUploadIntents.id, ticket.intentId));
@@ -411,7 +411,7 @@ describe.skipIf(!gate.available)('documents made by the system take no versions 
                 deps,
               );
               await makeBy('generated', 'closed by the system', fresh.document.id, key);
-              const [intent] = await db
+              const [intent] = await s.tx
                 .select()
                 .from(documentUploadIntents)
                 .where(eq(documentUploadIntents.id, ticket.intentId));

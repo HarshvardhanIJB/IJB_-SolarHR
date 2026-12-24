@@ -85,7 +85,8 @@ describe.skipIf(!gate.available)('payslips cannot be replaced by the person they
         },
         { store: store.store },
       );
-      const [intent] = await db()
+      // Read inside the employee's own transaction: the intent is not committed yet.
+      const [intent] = await s.tx
         .select()
         .from(documentUploadIntents)
         .where(eq(documentUploadIntents.id, ticket.intentId));
