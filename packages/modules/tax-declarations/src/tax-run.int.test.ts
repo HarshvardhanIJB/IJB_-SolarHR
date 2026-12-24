@@ -374,6 +374,38 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect((await lock()).status).toBe('locked');
   });
 
+  it('shows a director and HR the totals on the calculation sheet, never what was claimed', async () => {
+    const claimant = team.fx.persons.director;
+    const open = (actor: Actor) =>
+      as(actor, (s) => getPersonSheet(s, { runId: augRun, personId: claimant }));
+    const full = await open(verifier);
+    const fullOld = full.tax!.regimes.find((r) => r.regime === 'old')!;
+    expect(fullOld.lines.map((l) => l.key)).toEqual(
+      expect.arrayContaining(['deduction.investments', 'exempt.hra.1', 'income.house_property']),
+    );
+    const boss = await (
+      await createCompStaff(t, { name: 'Dev Director Demo-Declare', roleKey: 'director' })
+    ).actor();
+    for (const actor of [boss, team.hr]) {
+      const sheet = await open(actor);
+      const old = sheet.tax!.regimes.find((r) => r.regime === 'old')!;
+      const amount = (key: string) => old.lines.find((l) => l.key === key)?.amount;
+      expect(
+        old.lines.map((l) => l.key).filter((k) => /investments|health|hra|house/.test(k)),
+      ).toEqual([]);
+      // ₹1,50,000 + ₹25,000 of heads and ₹2,00,000 of home-loan interest, in one figure.
+      expect(amount('deduction.total')).toBe('37500000');
+      expect(BigInt(amount('exempt.total')!)).toBeGreaterThan(0n);
+      expect(amount('income.taxable')).toBe(
+        fullOld.lines.find((l) => l.key === 'income.taxable')!.amount,
+      );
+      expect(old.annualTax).toBe(fullOld.annualTax);
+      expect(sheet.tax!.tds.amount).toBe(full.tax!.tds.amount);
+      // Nothing anywhere on the sheet names the rent, the loan or the landlord.
+      expect(JSON.stringify(sheet)).not.toMatch(/80C|80D|mumbai|Demo Landlord/i);
+    }
+  });
+
   it('September, after the cut-off, takes only what was accepted under each regime', async () => {
     await closeAttendancePeriod(t, team, {
       from: '2026-08-26',
