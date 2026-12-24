@@ -110,7 +110,7 @@ const CHAR = 4.9;
 
 /** How wide a column is printed, so that its words and dates stay whole. */
 function columnWidth(doc: MusterDocument, i: number): number {
-  if (doc.kinds[i] === 'day') return 32;
+  if (doc.kinds[i] === 'day') return doc.headings[i]!.length <= 2 ? 18 : 32;
   const longestWord = (text: string) => Math.max(0, ...text.split(/[\s-]+/).map((w) => w.length));
   const heading = longestWord(doc.headings[i]!);
   if (doc.kinds[i] === 'number') return Math.max(26, Math.ceil(heading * CHAR) + 8);

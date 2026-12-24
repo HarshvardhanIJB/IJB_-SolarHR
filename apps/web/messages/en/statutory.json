@@ -629,7 +629,8 @@
       "totalWithoutCodes": "Each total needs the codes it adds up.",
       "noteWithoutField": "Each value you enter needs a value name.",
       "noteTwice": "Two columns use the same value name.",
-      "fixedDays": "Give the number of days for payroll."
+      "fixedDays": "Give the number of days for payroll.",
+      "a4Dates": "On A4 the date columns fit only as day numbers: choose D for the date columns, or A3."
     }
   }
 }

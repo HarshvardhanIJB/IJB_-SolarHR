@@ -84,7 +84,8 @@ export const musterLayoutSchema = z.strictObject({
   titleLines: z.array(z.string().trim().min(1).max(120)).max(2),
   documentNumber: z.string().trim().max(40),
   revisionNumber: z.string().trim().max(20),
-  paper: z.enum(MUSTER_PAPERS),
+  /** The sheet the PDF is printed on, landscape. */
+  paper: z.enum(MUSTER_PAPERS).default('A3'),
   parameters: z
     .array(
       z.strictObject({
@@ -119,7 +120,13 @@ export const musterLayoutSchema = z.strictObject({
 export type MusterLayout = z.infer<typeof musterLayoutSchema>;
 
 export type MusterLayoutProblem =
-  'daysTwice' | 'heading' | 'totalWithoutCodes' | 'noteWithoutField' | 'noteTwice' | 'fixedDays';
+  | 'daysTwice'
+  | 'heading'
+  | 'totalWithoutCodes'
+  | 'noteWithoutField'
+  | 'noteTwice'
+  | 'fixedDays'
+  | 'a4Dates';
 
 export function validateMusterLayout(layout: MusterLayout): MusterLayoutProblem[] {
   const problems = new Set<MusterLayoutProblem>();
@@ -135,6 +142,13 @@ export function validateMusterLayout(layout: MusterLayout): MusterLayoutProblem[
     }
   }
   if (layout.payrollDays.basis === 'fixed' && !layout.payrollDays.days) problems.add('fixedDays');
+  // A month of dates fits across one A4 sheet only as bare day numbers.
+  if (
+    layout.paper === 'A4' &&
+    layout.dayHeading !== 'D' &&
+    layout.columns.some((c) => c.source === 'days')
+  )
+    problems.add('a4Dates');
   return [...problems];
 }
 

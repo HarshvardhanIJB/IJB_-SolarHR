@@ -83,6 +83,7 @@ import {
   downloadMuster,
   listMusterFiles,
   musterEntities,
+  musterHtml,
   musterWorkbook,
   previewMuster,
   registerAttendanceBridge,
@@ -734,6 +735,44 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       // Her totals, by their headings' order at the end of the row.
       has(asha.slice(-5).join(''));
       expect(all.split('MUS004').length - 1).toBeGreaterThanOrEqual(2);
+    });
+
+    it('prints on A4 only when the date columns are day numbers', async () => {
+      await expect(
+        as(hr, (s) =>
+          saveMusterLayout(s, {
+            key: 'small',
+            name: 'On A4',
+            definition: { ...LAYOUT, paper: 'A4' },
+          }),
+        ),
+      ).rejects.toThrow('errors.statutory.musterInvalid');
+      const view = await as(hr, (s) =>
+        previewMuster(
+          s,
+          { ...request(), definition: { ...LAYOUT, paper: 'A4', dayHeading: 'D' } },
+          { now: NOW },
+        ),
+      );
+      const renderer = createChromiumPdfRenderer();
+      try {
+        const pages = await pdfPages(
+          await renderer.render({
+            html: musterHtml(view.document, renderer.fontCss),
+            headerRight: ['A4'],
+            page: { size: 'A4', landscape: true },
+          }),
+        );
+        expect(pages.flatMap((p) => p.outside)).toEqual([]);
+        for (const page of pages) expect(Math.round(page.width)).toBeLessThan(850);
+        // One sheet carries all thirty day numbers in a row.
+        const row = view.document.headings
+          .filter((_h, i) => view.document.kinds[i] === 'day')
+          .join('');
+        expect(pages.some((p) => p.text.replace(/\s+/g, '').includes(row))).toBe(true);
+      } finally {
+        await renderer.close();
+      }
     });
 
     it('holds only the people a scoped HR executive may see, and tells nothing of the rest', async () => {
