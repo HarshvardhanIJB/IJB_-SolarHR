@@ -703,6 +703,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-backup':
+        specifier: workspace:*
+        version: link:../backup
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../org
