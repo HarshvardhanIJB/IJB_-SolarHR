@@ -23,6 +23,13 @@ describe('a period statement', () => {
       closingMilli: 5500,
     });
   });
+  it('opens and closes alike when all the movement came before', () => {
+    expect(periodStatement(entries, '2030-06-01', '2030-06-30')).toMatchObject({
+      openingMilli: 4500,
+      closingMilli: 4500,
+      creditedMilli: 0,
+    });
+  });
   it('reads zero, not minus zero, where nothing moved', () => {
     expect(periodStatement([], '2030-03-01', '2030-03-31').takenMilli).toBe(0);
   });

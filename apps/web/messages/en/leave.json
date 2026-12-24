@@ -111,7 +111,8 @@
     "badYearStart": "The new leave year must start on the first day of its month.",
     "yearAlreadyBegun": "Pick a date after the current leave year ends.",
     "postingAtBase": "The site and the base must be different places.",
-    "postingOverlaps": "This person already has a posting in those dates."
+    "postingOverlaps": "This person already has a posting in those dates.",
+    "leaving": "Your leave balance is paid with your final dues."
   },
   "me": {
     "title": "My leave",

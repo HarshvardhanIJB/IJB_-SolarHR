@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, leaveEncashments, leaveLedgerEntries, leaveTypes } from '@solarhr/db';
+import {
+  approvalRequests,
+  employments,
+  leaveEncashments,
+  leaveLedgerEntries,
+  leaveTypes,
+} from '@solarhr/db';
 import {
   approveRequest,
   rejectRequest,
@@ -18,6 +24,7 @@ import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import {
+  closeLeaversEncashments,
   listEncashments,
   listLeaveTypes,
   myEncashOptions,
@@ -169,7 +176,7 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
         {
           from: '2026-01-01',
           to: '2026-09-28',
-          personIds: [team.fx.persons.asha, team.fx.persons.bala],
+          personIds: [team.fx.persons.asha, team.fx.persons.bala, team.fx.persons.chetan],
         },
         { now: clock },
       );
@@ -274,5 +281,33 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
     expect(statusOf(team.fx.persons.asha)).toEqual(['paid']);
     expect(statusOf(team.fx.persons.bala)).toEqual(['approved']);
     expect(await balance(team.fx.persons.bala)).toBe(before.bala);
+  });
+
+  it('cancels what a leaver was not yet paid and leaves every day to the settlement', async () => {
+    const chetanId = team.fx.persons.chetan;
+    const chetan = await addEmployeeLogin(t, { name: team.fx.names.chetan, personId: chetanId });
+    const approved = await ask(chetan, 1000);
+    await decide(hr, approved.id);
+    const waiting = await ask(chetan, 500);
+    const before = await balance(chetanId);
+    await t.client.db
+      .update(employments)
+      .set({ endDate: '2026-09-20' })
+      .where(eq(employments.personId, chetanId));
+    expect((await asSystem((s) => closeLeaversEncashments(s, '2026-09-28'))) >= 2).toBe(true);
+    const rows = await t.client.db
+      .select()
+      .from(leaveEncashments)
+      .where(eq(leaveEncashments.personId, chetanId));
+    expect(rows.map((r) => [r.id, r.status]).sort()).toEqual(
+      [
+        [approved.id, 'withdrawn'],
+        [waiting.id, 'withdrawn'],
+      ].sort(),
+    );
+    // Nothing left the balance, and a second look finds nothing to do.
+    expect(await balance(chetanId)).toBe(before);
+    expect(await asSystem((s) => closeLeaversEncashments(s, '2026-09-28'))).toBe(0);
+    await expect(ask(chetan, 500)).rejects.toThrow();
   });
 });

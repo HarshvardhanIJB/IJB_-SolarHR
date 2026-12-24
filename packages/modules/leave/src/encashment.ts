@@ -1,9 +1,11 @@
 import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   leaveEncashments,
   leaveRequests,
   leaveTypes,
   payrollAdjustmentTypes,
+  payrollRuns,
   people,
 } from '@solarhr/db';
 import {
@@ -14,6 +16,7 @@ import {
   getFieldCipher,
   hasPermission,
   submitForApproval,
+  withdrawRequestAsSystem,
   type ScopedSession,
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
@@ -243,6 +246,10 @@ export async function requestEncashment(
   await s.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${'leave:' + personId}, 0))`,
   );
+  // A leaver's balance is paid with the final dues; no run would pay this.
+  if ((await personFacts(t, [personId], today)).get(personId)?.exitDate) {
+    throw new ConflictError('errors.leave.leaving');
+  }
   const option = (await optionsFor(t, personId, today)).find(
     (o) => o.leaveTypeId === input.leaveTypeId,
   );
@@ -337,34 +344,59 @@ export async function debitEncashment(
 }
 
 /**
- * A leaver's balance is valued whole by the final settlement, held days included, so an approved
- * encashment not yet paid by a run is closed once the employment has ended.
+ * A person who leaves before any run has paid an encashment has it cancelled: its days were never
+ * taken from the balance, so the final settlement pays them once, by its own rule. A request still
+ * waiting is withdrawn too. One that already sits on a locked run's pay line (a held pay) is money
+ * committed: its days are taken, so the settlement does not pay them again. Runs as the system.
  */
 export async function closeLeaversEncashments(t: ScopedSession, today: string): Promise<number> {
   const rows = await t.tx
-    .select()
+    .select({ row: leaveEncashments, run: payrollRuns.status })
     .from(leaveEncashments)
+    .leftJoin(payrollRuns, eq(payrollRuns.id, leaveEncashments.payRunId))
     .where(
       and(
         eq(leaveEncashments.orgId, t.actor.orgId),
-        eq(leaveEncashments.status, 'approved'),
+        inArray(leaveEncashments.status, ['pending', 'sent_back', 'approved']),
         isNull(leaveEncashments.debitedAt),
       ),
     );
   if (rows.length === 0) return 0;
   const facts = await personFacts(
     t,
-    rows.map((r) => r.personId),
+    rows.map((r) => r.row.personId),
     today,
   );
   let closed = 0;
-  for (const row of rows) {
+  for (const { row, run } of rows) {
     const exit = facts.get(row.personId)?.exitDate;
     if (!exit || exit >= today) continue;
-    await t.tx
-      .update(leaveEncashments)
-      .set({ status: 'withdrawn' })
-      .where(eq(leaveEncashments.id, row.id));
+    if (run === 'locked' || run === 'paid') {
+      await debitEncashment(t, row.id, null);
+      continue;
+    }
+    if (row.status === 'approved') {
+      await t.tx
+        .update(leaveEncashments)
+        .set({ status: 'withdrawn', payRunId: null })
+        .where(eq(leaveEncashments.id, row.id));
+    } else {
+      const [approval] = await t.tx
+        .select({ id: approvalRequests.id })
+        .from(approvalRequests)
+        .where(
+          and(
+            eq(approvalRequests.orgId, t.actor.orgId),
+            eq(approvalRequests.entityType, ENCASHMENT_ENTITY),
+            eq(approvalRequests.entityId, row.id),
+          ),
+        );
+      if (!approval) continue;
+      await withdrawRequestAsSystem(t, approval.id, {
+        comment: 'The person has left; the final settlement pays the balance.',
+        causedBy: { entityType: AUDIT.encashment, entityId: row.id },
+      });
+    }
     await t.audit({
       action: 'leave.encashment.left_to_settlement',
       entityType: AUDIT.encashment,
@@ -451,6 +483,8 @@ export function registerEncashmentApproval(): void {
     entityType: ENCASHMENT_ENTITY,
     subject: 'person',
     readPermission: p['leave.encashment.read'],
+    // A leaver's request is closed by the nightly job.
+    systemWithdrawable: true,
     onApproved: async ({ trusted, request }) => {
       const [row] = await trusted.tx
         .select()

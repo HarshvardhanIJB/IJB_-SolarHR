@@ -265,6 +265,18 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
         casual!.encashedMilli +
         casual!.adjustedMilli,
     ).toBe(casual!.closingMilli);
+    // A month with no movement still has a row, opening equal to closing.
+    const quiet = await h.as(kavita, (s) =>
+      periodBalances(s, { personIds: [lakshmiId], from: '2027-03-01', to: '2027-03-31' }),
+    );
+    expect(quiet.length).toBeGreaterThan(0);
+    for (const row of quiet) {
+      expect(row.closingMilli).toBe(row.openingMilli);
+      expect([row.creditedMilli, row.takenMilli, row.lapsedMilli, row.encashedMilli]).toEqual([
+        0, 0, 0, 0,
+      ]);
+    }
+    expect(quiet.some((row) => row.openingMilli > 0)).toBe(true);
     // An employee sees their own only.
     const theirs = await h.as(sameer, (s) =>
       periodBalances(s, { personIds: [sameerId, lakshmiId], from: '2026-01-01', to: '2026-12-31' }),

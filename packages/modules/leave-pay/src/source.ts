@@ -74,12 +74,12 @@ export const leaveEncashmentSource: PayrollInputSource = {
       );
     const component = new Map(components.map((c) => [c.key, c]));
     if (!sealed) {
-      // A catalogue entry that was switched off waits; so does a leaver, whose settlement values the days.
+      // A catalogue entry that was switched off waits. Once a leaving date is recorded no run takes
+      // the days: the final settlement values the whole balance.
       const facts = await personFacts(t, personIds, run.periodTo);
-      rows = rows.filter((r) => {
-        const exit = facts.get(r.personId)?.exitDate;
-        return component.get(r.componentKey)?.active === true && !(exit && exit <= run.periodTo);
-      });
+      rows = rows.filter(
+        (r) => component.get(r.componentKey)?.active === true && !facts.get(r.personId)?.exitDate,
+      );
     }
     if (!sealed && purpose === 'compute') {
       // Claimed by this run alone: whoever is no longer in it gives up their rows.
