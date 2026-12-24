@@ -83,7 +83,11 @@ async function draftOf(
     }),
   );
   if (entry.bill) {
-    const bytes = receiptPng(Number(entry.paise % 97n));
+    // Bytes of its own: the same picture as an expense claim's receipt would read as a paid bill.
+    const bytes = Buffer.concat([
+      receiptPng(Number(entry.paise % 97n)),
+      Buffer.from(`petty ${day} ${entry.party} ${entry.paise}`),
+    ]);
     const ticket = await ctx.as(who, (s) =>
       requestBillUpload(s, draft.id, {
         fileName: 'bill.png',

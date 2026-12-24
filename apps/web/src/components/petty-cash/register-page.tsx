@@ -16,14 +16,13 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { saveWorkbook, useErrorText, useFail, usePettyAccess } from './hooks';
+import { saveWorkbook, useErrorText, useFail } from './hooks';
 import { VoucherList } from './parts';
 
 /** Every posted voucher of the floats the person may see, with the Excel export. */
 export function RegisterPage() {
   const t = useTranslations('pettyCash.register');
   const c = useTranslations('pettyCash.common');
-  const access = usePettyAccess();
   const errorText = useErrorText();
   const fail = useFail();
   const today = trpc.pettyCash.vouchers.today.useQuery();
@@ -54,7 +53,7 @@ export function RegisterPage() {
         subtitle={t('subtitle')}
         back={{ href: '/staff/petty-cash', label: c('back') }}
         actions={
-          access.export && (
+          floats.data?.canExport && (
             <Button
               leading={<Download />}
               disabled={!input}

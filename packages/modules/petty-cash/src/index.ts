@@ -55,6 +55,7 @@ export {
   getVoucher,
   handoversToSign,
   listFloats,
+  mayExportAny,
   voucherRegister,
   type ApprovalView,
   type ChangeView,

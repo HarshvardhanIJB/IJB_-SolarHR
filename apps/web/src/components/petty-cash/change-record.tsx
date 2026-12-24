@@ -53,7 +53,13 @@ export function ChangeRecord({ changeId }: { changeId: string }) {
                 <Facts>
                   <Fact
                     label={`${t('outgoing')} · ${d.change.currentCustodian ?? ''}`}
-                    value={d.change.outgoingSigned ? t('signed') : t('notSigned')}
+                    value={
+                      d.change.outgoingAbsent
+                        ? t('cannotSign')
+                        : d.change.outgoingSigned
+                          ? t('signed')
+                          : t('notSigned')
+                    }
                     testId="outgoing-signed"
                   />
                   <Fact

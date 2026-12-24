@@ -67,7 +67,7 @@ export function HandoverForm({ floatId }: { floatId: string }) {
               floatId,
               incomingPersonId: incoming,
               denominations: toDenominations(count),
-              reason: needsReason ? reason : null,
+              reason: reason.trim() || null,
             });
           }}
         >
@@ -87,11 +87,13 @@ export function HandoverForm({ floatId }: { floatId: string }) {
             <Fact label={d('counted')} value={money(counted)} testId="counted" />
             <Fact label={d('difference')} value={money(difference)} testId="difference" />
           </Facts>
-          {needsReason && (
-            <Field label={d('reason')} hint={d('reasonHint')} required>
-              <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
-            </Field>
-          )}
+          <Field
+            label={needsReason ? d('reason') : t('note')}
+            hint={needsReason ? d('reasonHint') : t('noteHint')}
+            required={needsReason}
+          >
+            <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </Field>
           <div>
             <Button
               type="submit"

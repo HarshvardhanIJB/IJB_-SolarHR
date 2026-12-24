@@ -245,8 +245,13 @@ export interface RegisterFilter {
 export async function voucherRegister(
   s: ScopedSession,
   filter: RegisterFilter,
+  /** Narrows the floats further (the export grant's own scope). */
+  only?: (float: FloatRow) => Promise<boolean>,
 ): Promise<VoucherView[]> {
-  const floats = await s.list(floatsResource);
+  const floats: FloatRow[] = [];
+  for (const float of await s.list(floatsResource)) {
+    if (!only || (await only(float))) floats.push(float);
+  }
   const ids = floats.map((f) => f.id).filter((v) => !filter.floatId || v === filter.floatId);
   if (filter.floatId && ids.length === 0) throw new NotFoundError('errors.pettycash.notFound');
   if (ids.length === 0) return [];
@@ -502,6 +507,8 @@ export interface ChangeView {
     variancePaise: string;
   } | null;
   outgoingSigned: boolean;
+  /** The outgoing custodian could not sign (left, or no login). */
+  outgoingAbsent: boolean;
   incomingSigned: boolean;
   settings: {
     voucherLimitPaise: { from: string; to: string };
@@ -570,6 +577,7 @@ async function changeView(
         }
       : null,
     outgoingSigned: row.outgoingSignedAt !== null,
+    outgoingAbsent: row.outgoingAbsent,
     incomingSigned: row.incomingSignedAt !== null,
     settings: now
       ? {
@@ -658,6 +666,20 @@ export async function handoversToSign(s: ScopedSession) {
     .map((r) => ({ changeId: r.change.id, floatCode: r.code, floatName: r.name }));
 }
 
+/** The export grant has its own scope: reading every float does not mean downloading every float. */
+export async function mayExport(s: ScopedSession, float: FloatRow): Promise<boolean> {
+  return s.allows(floatsResource, p['pettycash.register.export'], float);
+}
+
+/** True when any float the person can see is one they may download. */
+export async function mayExportAny(s: ScopedSession): Promise<boolean> {
+  if (!hasPermission(s.actor, p['pettycash.register.export'])) return false;
+  for (const float of await s.list(floatsResource)) {
+    if (await mayExport(s, float)) return true;
+  }
+  return false;
+}
+
 /** A float as a record: its cash book of the day, what waits and the last closed days. */
 export async function floatDetail(s: ScopedSession, floatId: string) {
   const float = await readableFloat(s, floatId);
@@ -730,6 +752,7 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
     yearStart: await yearStartOn(s, float.legalEntityId, today),
     canRecord,
     canManage,
+    canExport: await mayExport(s, float),
     lastClosedDay: await lastClosedDay(s, float.id),
     earlierOpenDay: openBefore[0] ?? null,
     day: next

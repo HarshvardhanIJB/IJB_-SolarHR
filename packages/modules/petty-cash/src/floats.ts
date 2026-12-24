@@ -1,10 +1,13 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull } from '@solarhr/db/orm';
 import {
   legalEntities,
   locations,
   pettyCashChanges,
   pettyCashDrafts,
   pettyCashFloats,
+  pettyCashReplenishments,
+  people,
+  users,
   type PettyDenominations,
 } from '@solarhr/db';
 import {
@@ -34,6 +37,7 @@ import { AUDIT, FLOAT_CHANGE_ENTITY } from './constants';
 import { checkDenominations } from './days';
 import { insertVoucher } from './posting';
 import { countedPaise } from './pure/cash';
+import { unclaimed } from './replenish';
 import { changesResource, floatsResource } from './resources';
 import { MAX_AMOUNT_PAISE } from './vouchers';
 
@@ -157,6 +161,37 @@ export async function proposeFloat(
   return { floatId: float.id, changeId: change.id };
 }
 
+/**
+ * The cash a float holds, is still owed for vouchers not yet replenished, or has on the way. It never
+ * passes the float limit, so the same spend is not funded twice (a top-up and a replenishment).
+ */
+async function committedPaise(s: ScopedSession, float: FloatRow): Promise<bigint> {
+  const spent = (await unclaimed(s, float.id)).reduce((sum, l) => sum + l.amountPaise, 0n);
+  const asked = await s.tx
+    .select({ amount: pettyCashReplenishments.amountPaise })
+    .from(pettyCashReplenishments)
+    .where(
+      and(
+        eq(pettyCashReplenishments.orgId, s.actor.orgId),
+        eq(pettyCashReplenishments.floatId, float.id),
+        inArray(pettyCashReplenishments.status, ['requested', 'approved']),
+      ),
+    );
+  const coming = await s.tx
+    .select({ amount: pettyCashChanges.amountPaise })
+    .from(pettyCashChanges)
+    .where(
+      and(
+        eq(pettyCashChanges.orgId, s.actor.orgId),
+        eq(pettyCashChanges.floatId, float.id),
+        inArray(pettyCashChanges.kind, ['open', 'topup']),
+        inArray(pettyCashChanges.status, ['pending', 'approved']),
+        isNull(pettyCashChanges.receivedAt),
+      ),
+    );
+  return [...asked, ...coming].reduce((sum, r) => sum + r.amount!, float.balancePaise + spent);
+}
+
 async function activeManagedFloat(s: ScopedSession, floatId: string): Promise<FloatRow> {
   await managedFloat(s, floatId);
   const float = await lockFloat(s, floatId);
@@ -191,6 +226,9 @@ export async function proposeLimit(
     throw new ValidationError('errors.pettycash.reasonLength');
   }
   if (limit === float.limitPaise) throw new ValidationError('errors.pettycash.nothingToChange');
+  if (limit < (await committedPaise(s, float))) {
+    throw new ValidationError('errors.pettycash.limitBelowHeld');
+  }
   await assertNoneOpen(s, float.id, 'limit');
   const change = await s.create(changesResource, {
     floatId: float.id,
@@ -215,7 +253,7 @@ export async function proposeTopUp(
   if (reason.length < 5 || reason.length > 300) {
     throw new ValidationError('errors.pettycash.reasonLength');
   }
-  if (float.balancePaise + value > float.limitPaise) {
+  if ((await committedPaise(s, float)) + value > float.limitPaise) {
     throw new ValidationError('errors.pettycash.overFloatLimit');
   }
   await assertNoneOpen(s, float.id, 'topup');
@@ -266,6 +304,23 @@ export async function receiveCash(s: ScopedSession, changeId: string) {
   return voucher;
 }
 
+/** False once a person has left or lost their login: they can no longer sign anything. */
+async function canSign(s: ScopedSession, personId: string): Promise<boolean> {
+  const rows = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .innerJoin(users, eq(users.id, people.userId))
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        eq(people.id, personId),
+        eq(people.active, true),
+        eq(users.status, 'active'),
+      ),
+    );
+  return rows.length > 0;
+}
+
 export interface HandoverInput {
   floatId: string;
   incomingPersonId: string;
@@ -275,7 +330,9 @@ export interface HandoverInput {
 
 /**
  * Starts a handover with a count. The float takes no voucher until it ends. Both custodians sign,
- * then another person approves; any difference stays on record against the outgoing custodian.
+ * then another person approves; any difference stays on record against the outgoing custodian. When
+ * the outgoing custodian has left or lost their login, accounts says why, the incoming one signs
+ * alone and the approver reads that.
  */
 export async function startHandover(
   s: ScopedSession,
@@ -308,8 +365,12 @@ export async function startHandover(
   const counted = countedPaise(denominations);
   const variance = counted - float.balancePaise;
   const reason = input.reason?.trim() || null;
+  const outgoingAbsent = !(await canSign(s, float.custodianPersonId));
   if (variance !== 0n && (reason?.length ?? 0) < 5) {
     throw new ValidationError('errors.pettycash.reasonNeeded');
+  }
+  if (outgoingAbsent && (reason?.length ?? 0) < 5) {
+    throw new ValidationError('errors.pettycash.absentReason');
   }
   const change = await trustedSession(s).create(changesResource, {
     floatId: float.id,
@@ -323,6 +384,7 @@ export async function startHandover(
     countedPaise: counted,
     variancePaise: variance,
     reason,
+    outgoingAbsent,
     requestedBy: s.actor.userId!,
   });
   await s.audit({
@@ -334,6 +396,7 @@ export async function startHandover(
       bookPaise: float.balancePaise.toString(),
       countedPaise: counted.toString(),
       variancePaise: variance.toString(),
+      ...(outgoingAbsent ? { outgoingAbsent, reason } : {}),
     },
   });
   return { changeId: change.id };
@@ -378,7 +441,9 @@ export async function signHandover(
     entityId: change.id,
     metadata: { as: outgoing ? 'outgoing' : 'incoming' },
   });
-  if (!signed!.outgoingSignedAt || !signed!.incomingSignedAt) return { bothSigned: false };
+  if (!signed!.incomingSignedAt || (!signed!.outgoingSignedAt && !signed!.outgoingAbsent)) {
+    return { bothSigned: false };
+  }
   await s.tx
     .update(pettyCashChanges)
     .set({ status: 'pending' })

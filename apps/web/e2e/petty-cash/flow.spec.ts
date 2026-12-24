@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
 import { ACCOUNTS_STATE, CUSTODIAN_STATE } from './env';
@@ -12,7 +13,7 @@ import { closePettyDb, openFloat, readIds } from './support';
 
 test.describe.configure({ mode: 'serial' });
 
-/** A 1x1 PNG: the bill the camera "took". */
+/** A 1x1 PNG: the bill the camera "took". Each run adds its own bytes, or it would be a duplicate. */
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpXWgAAAABJRU5ErkJggg==',
   'base64',
@@ -62,7 +63,7 @@ test('the custodian receives the cash and posts a voucher with a bill', async ({
   await page.getByTestId('attach-bill').setInputFiles({
     name: 'bill.png',
     mimeType: 'image/png',
-    buffer: PNG,
+    buffer: Buffer.concat([PNG, randomBytes(16)]),
   });
   await expect(page.getByTestId('bill-attached')).toBeVisible();
   // Posting by keyboard.

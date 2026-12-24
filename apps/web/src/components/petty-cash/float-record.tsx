@@ -29,15 +29,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import {
-  saveWorkbook,
-  useDay,
-  useErrorText,
-  useFail,
-  useMoney,
-  usePettyAccess,
-  type FloatDetail,
-} from './hooks';
+import { saveWorkbook, useDay, useErrorText, useFail, useMoney, type FloatDetail } from './hooks';
 import { Fact, Facts, StatusBadge, VoucherList } from './parts';
 
 /** One float: today's cash book, what waits on it and the days already closed. */
@@ -46,7 +38,6 @@ export function FloatRecord({ floatId }: { floatId: string }) {
   const c = useTranslations('pettyCash.common');
   const money = useMoney();
   const day = useDay();
-  const access = usePettyAccess();
   const errorText = useErrorText();
   const fail = useFail();
   const utils = trpc.useUtils();
@@ -156,7 +147,7 @@ export function FloatRecord({ floatId }: { floatId: string }) {
             <Fact label={c('limit')} value={money(float.limitPaise)} />
             <Fact label={c('custodian')} value={float.custodian} />
           </Facts>
-          {access.export && (
+          {data.canExport && (
             <div className="mt-4">
               <Button
                 leading={<Download />}

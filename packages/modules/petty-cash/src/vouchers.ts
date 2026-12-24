@@ -173,6 +173,9 @@ export async function discardDraft(s: ScopedSession, draftId: string): Promise<v
   await s.audit({ action: 'pettycash.draft.discard', entityType: AUDIT.draft, entityId: draft.id });
 }
 
+/** The custodian holds no document permission of their own for these bills (they name no person). */
+const DOCUMENT_GRANTS = ['documents.document.upload', 'documents.document.read'];
+
 /** Step 1 of attaching a bill (a phone photo or a PDF): checks, then a signed PUT URL. */
 export async function requestBillUpload(
   s: ScopedSession,
@@ -183,7 +186,7 @@ export async function requestBillUpload(
   const { float, draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
   return requestUpload(
-    delegated(s, ['documents.document.upload']),
+    delegated(s, DOCUMENT_GRANTS),
     {
       typeKey: BILL_DOCUMENT_TYPE,
       ownerEntityType: BILL_OWNER_TYPE,
@@ -211,7 +214,7 @@ export async function completeBillUpload(
 ): Promise<{ documentId: string }> {
   const { draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
-  const result = await completeUpload(delegated(s, ['documents.document.upload']), intentId, deps);
+  const result = await completeUpload(delegated(s, DOCUMENT_GRANTS), intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
   await s.tx
     .update(pettyCashDrafts)

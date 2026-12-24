@@ -171,6 +171,8 @@
     "subtitle": "Count the cash together. Both custodians sign, then a director approves.",
     "incoming": "New custodian",
     "start": "Start the handover",
+    "note": "Note",
+    "noteHint": "Needed when the current custodian can no longer sign.",
     "started": "Handover started. Both custodians now sign."
   },
   "change": {
@@ -192,6 +194,7 @@
     "incoming": "Incoming custodian",
     "signed": "Signed",
     "notSigned": "Not signed yet",
+    "cannotSign": "Cannot sign: no longer has access",
     "sign": "Sign the handover",
     "signedToast": "Signed",
     "withdraw": "Withdraw the handover",
@@ -340,6 +343,9 @@
     "onReplenishment": "This voucher is on an open replenishment. Decide or receive that first.",
     "overFloatLimit": "That would take the cash above the float limit.",
     "nothingToChange": "Nothing is different.",
+    "limitBelowHeld": "The float already holds or is owed more than that.",
+    "absentReason": "The custodian can no longer sign: say why they are not signing.",
+    "noSendBack": "Approve or reject it: petty cash requests are not sent back.",
     "badCode": "Use 2 to 12 capital letters, digits or hyphens.",
     "codeTaken": "Another float already uses that code.",
     "nameLength": "Enter a name of 3 to 80 characters.",

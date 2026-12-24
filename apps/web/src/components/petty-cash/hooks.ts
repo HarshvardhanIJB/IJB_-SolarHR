@@ -73,7 +73,6 @@ export function usePettyAccess() {
       );
     return {
       manage: has('pettycash.float.manage'),
-      export: has('pettycash.register.export'),
       settings: has('pettycash.settings.read'),
       proposeSettings: has('pettycash.settings.manage'),
     };

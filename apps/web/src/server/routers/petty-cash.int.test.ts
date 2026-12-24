@@ -219,6 +219,14 @@ describe.skipIf(!gate.available)('petty cash router permissions (database)', () 
       expect((await as(who).pettyCash.floats.list()).floats, who).toEqual([]);
       expect(await as(who).pettyCash.vouchers.register(RANGE), who).toEqual([]);
     }
+    // Reading every float is not downloading it: the director's export grant covers their own.
+    expect(await code(as('director').pettyCash.export.cashBook({ ...RANGE, floatId }))).toBe(
+      'FORBIDDEN',
+    );
+    expect((await as('director').pettyCash.export.register(RANGE)).rows).toBe(0);
+    expect((await as('payroll').pettyCash.export.register(RANGE)).rows).toBe(1);
+    expect((await as('employee').pettyCash.export.register(RANGE)).rows).toBe(1);
+
     // Only the custodian writes a voucher, even where others may read the float.
     const draft = { ...DRAFT, floatId, categoryCode: await someCategory(t) };
     const today = (await as('employee').pettyCash.vouchers.today()).today;

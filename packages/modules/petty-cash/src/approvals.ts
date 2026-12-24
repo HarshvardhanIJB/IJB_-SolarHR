@@ -208,6 +208,14 @@ function review(status: 'accepted' | 'not_accepted') {
   };
 }
 
+/**
+ * A sent-back request stays open in the engine and could never be asked again, so nothing of petty
+ * cash is sent back: it is approved, rejected, or taken back by its maker.
+ */
+const noSendBack = async (): Promise<void> => {
+  throw new ConflictError('errors.pettycash.noSendBack');
+};
+
 /** A difference stays on record: its review cannot be taken back or sent back. */
 const reviewStays = async (): Promise<void> => {
   throw new ConflictError('errors.pettycash.reviewStays');
@@ -281,7 +289,7 @@ export function registerPettyCashApprovals(): void {
     },
     onApproved: approveFloatChange,
     onRejected: endChange('rejected'),
-    onSentBack: endChange('rejected'),
+    onSentBack: noSendBack,
     onWithdrawn: endChange('withdrawn'),
   });
   defineApprovalEntity({
@@ -290,7 +298,7 @@ export function registerPettyCashApprovals(): void {
     readPermission,
     onApproved: approveCancel,
     onRejected: endChange('rejected'),
-    onSentBack: endChange('rejected'),
+    onSentBack: noSendBack,
     onWithdrawn: endChange('withdrawn'),
   });
   defineApprovalEntity({
@@ -312,7 +320,7 @@ export function registerPettyCashApprovals(): void {
       });
     },
     onRejected: endChange('rejected'),
-    onSentBack: endChange('rejected'),
+    onSentBack: noSendBack,
     onWithdrawn: endChange('withdrawn'),
   });
   defineApprovalEntity({
@@ -321,7 +329,7 @@ export function registerPettyCashApprovals(): void {
     readPermission,
     onApproved: draftDecision('approved'),
     onRejected: draftDecision('rejected'),
-    onSentBack: draftDecision('draft'),
+    onSentBack: noSendBack,
     onWithdrawn: draftDecision('draft'),
   });
   defineApprovalEntity({
@@ -339,7 +347,7 @@ export function registerPettyCashApprovals(): void {
     readPermission,
     onApproved: replenishmentDecision('approved'),
     onRejected: replenishmentDecision('rejected'),
-    onSentBack: replenishmentDecision('rejected'),
+    onSentBack: noSendBack,
     onWithdrawn: replenishmentDecision('withdrawn'),
   });
 }

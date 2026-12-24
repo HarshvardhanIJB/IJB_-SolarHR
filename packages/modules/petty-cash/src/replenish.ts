@@ -16,9 +16,9 @@ import { AUDIT, REPLENISHMENT_ENTITY } from './constants';
 import { insertVoucher, type VoucherRow } from './posting';
 
 /*
- * A replenishment asks for what was spent since the last one: every payment not yet asked for,
- * less the reversals of payments already paid back. Another person approves it; the custodian
- * posts its receipt when the cash arrives.
+ * A replenishment asks for what was spent since the last one: every payment not yet asked for, less
+ * any cash the custodian took back and the reversals of payments already paid back. Another person
+ * approves it; the custodian posts its receipt when the cash arrives.
  */
 
 export type ReplenishmentRow = typeof pettyCashReplenishments.$inferSelect;
@@ -59,15 +59,14 @@ export async function unclaimed(s: ScopedSession, floatId: string): Promise<Spen
   const lines: SpentLine[] = [];
   for (const voucher of vouchers) {
     if (claimed.has(voucher.id)) continue;
-    if (voucher.type === 'payment' && voucher.source === 'manual' && !reversed.has(voucher.id)) {
-      lines.push({ voucher, amountPaise: voucher.amountPaise });
-    } else if (
-      voucher.source === 'reversal' &&
-      voucher.type === 'receipt' &&
-      claimed.has(voucher.reversesVoucherId!)
-    ) {
-      lines.push({ voucher, amountPaise: -voucher.amountPaise });
-    }
+    // Payments count, cash the custodian took back counts against. A voucher cancelled before it
+    // was ever asked for counts for nothing, nor does its reversal.
+    const counts =
+      (voucher.source === 'manual' && !reversed.has(voucher.id)) ||
+      (voucher.source === 'reversal' && claimed.has(voucher.reversesVoucherId!));
+    if (!counts) continue;
+    const amountPaise = voucher.type === 'payment' ? voucher.amountPaise : -voucher.amountPaise;
+    lines.push({ voucher, amountPaise });
   }
   return lines;
 }

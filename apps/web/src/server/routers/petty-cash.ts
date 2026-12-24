@@ -17,6 +17,7 @@ import {
   getVoucher,
   handoversToSign,
   listFloats,
+  mayExportAny,
   pettyCashToday,
   postDraft,
   proposeFloat,
@@ -63,6 +64,7 @@ const floats = router({
   list: read.query(({ ctx }) =>
     ctx.scope(async (s) => ({
       floats: await listFloats(s),
+      canExport: await mayExportAny(s),
       handovers: await handoversToSign(s),
     })),
   ),

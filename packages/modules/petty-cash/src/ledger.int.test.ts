@@ -11,8 +11,15 @@ import {
   pettyCashReplenishments,
   pettyCashSettings,
   pettyCashVouchers,
+  users,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  approveRequest,
+  sendBackRequest,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -265,6 +272,13 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     expect(await refusal(() => draft({ draftId: made.id, amountPaise: 100n }))).toMatch(
       /notEditable/,
     );
+    // Never sent back: the request would stay open and the payment could not be asked again.
+    const sent = await requestOf(VOUCHER_ENTITY, made.id);
+    expect(
+      await refusal(() =>
+        as(accounts, (s) => sendBackRequest(s, sent.id, { comment: 'Check the amount' })),
+      ),
+    ).toMatch(/noSendBack/);
     await approve(accounts, VOUCHER_ENTITY, made.id);
     expect(await post(made.id)).toMatchObject({ status: 'posted', label: 'PUN1/26-27/0003' });
     const rows = await book();
@@ -583,11 +597,25 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
   });
 
   it('replenishes what was spent, approved by another and received as a receipt', async () => {
+    await pay({ type: 'receipt', txnDate: D4, amountPaise: 300n, purpose: 'Change returned' });
     const rows = await book();
     const reversed = new Set(rows.map((r) => r.reversesVoucherId));
     const spent = rows
-      .filter((r) => r.source === 'manual' && r.type === 'payment' && !reversed.has(r.id))
-      .reduce((sum, r) => sum + r.amountPaise, 0n);
+      .filter((r) => r.source === 'manual' && !reversed.has(r.id))
+      .reduce((sum, r) => sum + (r.type === 'payment' ? r.amountPaise : -r.amountPaise), 0n);
+    // What is spent comes back by replenishment: a top-up cannot bring the same money first.
+    const held = await float();
+    expect(
+      await refusal(() =>
+        as(accounts, (s) =>
+          proposeTopUp(s, {
+            floatId,
+            amountPaise: held.limitPaise - held.balancePaise,
+            reason: 'Fill the box again',
+          }),
+        ),
+      ),
+    ).toMatch(/overFloatLimit/);
     const request = await as(custodian, (s) => requestReplenishment(s, floatId));
     expect(request.amountPaise).toBe(spent);
     expect(await refusal(() => as(custodian, (s) => requestReplenishment(s, floatId)))).toMatch(
@@ -719,6 +747,10 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     const intent = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(intent);
     await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps()));
+    // A better photo replaces it.
+    const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
+    await upload(again);
+    await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps()));
     expect(await post(photo.id, farhan)).toMatchObject({
       status: 'sent_for_approval',
       flags: [{ source: 'expense', match: 'file' }],
@@ -846,5 +878,40 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       expect(await refusal(() => as(custodian, (s) => dayToClose(s, id)))).toMatch(/notFound/);
     }
     expect(await refusal(() => openFloat('AMD1', farhanId, 100n, 200n))).toMatch(/overFloatLimit/);
+  });
+
+  it('hands over from a custodian who can no longer sign, and applies a change once', async () => {
+    await db().update(users).set({ status: 'disabled' }).where(eq(users.id, farhan.userId!));
+    const balance = (await float()).balancePaise;
+    const input = { floatId, incomingPersonId: sameerId, denominations: count(balance) };
+    expect(await refusal(() => as(accounts, (s) => startHandover(s, input)))).toMatch(
+      /absentReason/,
+    );
+    const { changeId } = await as(accounts, (s) =>
+      startHandover(s, { ...input, reason: 'Farhan has left the company' }),
+    );
+    expect(await as(custodian, (s) => signHandover(s, changeId))).toEqual({ bothSigned: true });
+    await approve(director, FLOAT_CHANGE_ENTITY, changeId);
+    expect((await float()).custodianPersonId).toBe(sameerId);
+
+    // The earlier handover to Farhan was applied; the database will not take it a second time.
+    const [earlier] = await db()
+      .select({ id: pettyCashChanges.id })
+      .from(pettyCashChanges)
+      .where(
+        and(
+          eq(pettyCashChanges.floatId, floatId),
+          eq(pettyCashChanges.kind, 'handover'),
+          eq(pettyCashChanges.proposedCustodianPersonId, farhanId),
+        ),
+      );
+    expect(
+      await refusal(() =>
+        db()
+          .update(pettyCashFloats)
+          .set({ custodianPersonId: farhanId, appliedChangeId: earlier!.id })
+          .where(eq(pettyCashFloats.id, floatId)),
+      ),
+    ).toMatch(/approved change/);
   });
 });

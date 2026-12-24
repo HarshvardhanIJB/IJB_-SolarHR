@@ -4,7 +4,7 @@ import { neutralizeCell } from '@solarhr/core/excel';
 import { orgToday, readableFloat } from './access';
 import { AUDIT } from './constants';
 import { pettyCashPermissions as p } from './permissions';
-import { voucherRegister, type RegisterFilter, type VoucherView } from './views';
+import { mayExport, voucherRegister, type RegisterFilter, type VoucherView } from './views';
 
 /*
  * The voucher register and the cash book as workbooks, with the same scope as the screens. Amounts
@@ -74,7 +74,7 @@ const common = (v: VoucherView) => ({
 
 export async function exportRegister(s: ScopedSession, filter: RegisterFilter): Promise<Workbook> {
   assertMayExport(s);
-  const vouchers = await voucherRegister(s, filter);
+  const vouchers = await voucherRegister(s, filter, (float) => mayExport(s, float));
   return workbook(
     s,
     'register',
@@ -110,7 +110,8 @@ export async function exportCashBook(
   filter: RegisterFilter & { floatId: string },
 ): Promise<Workbook> {
   assertMayExport(s);
-  await readableFloat(s, filter.floatId);
+  const float = await readableFloat(s, filter.floatId);
+  if (!(await mayExport(s, float))) throw new AccessDeniedError();
   const vouchers = await voucherRegister(s, filter);
   return workbook(
     s,

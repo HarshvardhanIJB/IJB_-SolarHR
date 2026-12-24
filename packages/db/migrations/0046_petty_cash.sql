@@ -18,6 +18,7 @@ CREATE TABLE "petty_cash_changes" (
 	"book_paise" bigint,
 	"counted_paise" bigint,
 	"variance_paise" bigint,
+	"outgoing_absent" boolean DEFAULT false NOT NULL,
 	"outgoing_signed_by" uuid,
 	"outgoing_signed_at" timestamp with time zone,
 	"incoming_signed_by" uuid,
@@ -28,6 +29,7 @@ CREATE TABLE "petty_cash_changes" (
 	"received_by" uuid,
 	"received_at" timestamp with time zone,
 	"approval_request_id" uuid,
+	"applied" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "petty_cash_changes_kind_ck" CHECK ("petty_cash_changes"."kind" in ('open', 'limit', 'topup', 'handover', 'cancel', 'settings')),
@@ -457,7 +459,8 @@ BEGIN
     RETURN NEW;
   END IF;
   SELECT * INTO c FROM petty_cash_changes WHERE id = NEW.applied_change_id AND float_id = NEW.id;
-  IF c.id IS NOT NULL AND NEW.applied_change_id IS DISTINCT FROM OLD.applied_change_id THEN
+  IF c.id IS NOT NULL AND NOT c.applied
+     AND NEW.applied_change_id IS DISTINCT FROM OLD.applied_change_id THEN
     ok := CASE
       WHEN c.kind = 'open' AND c.status = 'approved' THEN
         OLD.status = 'proposed' AND NEW.status = 'active'
@@ -479,12 +482,20 @@ BEGIN
     RAISE EXCEPTION 'petty_cash: custodian, limit and status change only under an approved change'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  UPDATE petty_cash_changes SET applied = true WHERE id = c.id;
   RETURN NEW;
 END
 $$;
 --> statement-breakpoint
 CREATE TRIGGER petty_cash_floats_guard BEFORE INSERT OR UPDATE OR DELETE ON petty_cash_floats
   FOR EACH ROW EXECUTE FUNCTION petty_cash_float_guard();
+--> statement-breakpoint
+-- Can this person still sign? Not once they have left or their login is closed.
+CREATE FUNCTION petty_cash_can_sign(p_person uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM people p JOIN users u ON u.id = p.user_id
+                  WHERE p.id = p_person AND p.active AND u.status::text = 'active')
+$$;
 --> statement-breakpoint
 -- What a change asks never alters; the decision is a second user's, never a custodian's.
 CREATE FUNCTION petty_cash_change_guard() RETURNS trigger
@@ -498,7 +509,9 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> (CASE NEW.kind WHEN 'handover' THEN 'signing' ELSE 'pending' END)
        OR NEW.decided_by IS NOT NULL OR NEW.received_at IS NOT NULL
-       OR NEW.outgoing_signed_at IS NOT NULL OR NEW.incoming_signed_at IS NOT NULL THEN
+       OR NEW.outgoing_signed_at IS NOT NULL OR NEW.incoming_signed_at IS NOT NULL OR NEW.applied
+       OR (NEW.outgoing_absent
+           AND (NEW.kind <> 'handover' OR petty_cash_can_sign(NEW.custodian_person_id))) THEN
       RAISE EXCEPTION 'petty_cash: a change starts undecided' USING ERRCODE = 'insufficient_privilege';
     END IF;
     RETURN NEW;
@@ -507,13 +520,13 @@ BEGIN
       NEW.proposed_custodian_person_id, NEW.proposed_limit_paise, NEW.amount_paise,
       NEW.voucher_limit_paise, NEW.variance_review_paise, NEW.duplicate_needs_approval,
       NEW.voucher_id, NEW.reason, NEW.denominations, NEW.book_paise, NEW.counted_paise,
-      NEW.variance_paise, NEW.requested_by)
+      NEW.variance_paise, NEW.outgoing_absent, NEW.requested_by)
      IS DISTINCT FROM
      (OLD.org_id, OLD.float_id, OLD.kind, OLD.legal_entity_id, OLD.custodian_person_id,
       OLD.proposed_custodian_person_id, OLD.proposed_limit_paise, OLD.amount_paise,
       OLD.voucher_limit_paise, OLD.variance_review_paise, OLD.duplicate_needs_approval,
       OLD.voucher_id, OLD.reason, OLD.denominations, OLD.book_paise, OLD.counted_paise,
-      OLD.variance_paise, OLD.requested_by) THEN
+      OLD.variance_paise, OLD.outgoing_absent, OLD.requested_by) THEN
     RAISE EXCEPTION 'petty_cash: what a change asks does not alter'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -535,9 +548,16 @@ BEGIN
         USING ERRCODE = 'insufficient_privilege';
     END IF;
   END IF;
+  IF NEW.applied IS DISTINCT FROM OLD.applied
+     AND (OLD.applied OR NEW.status NOT IN ('approved', 'rejected', 'withdrawn')) THEN
+    RAISE EXCEPTION 'petty_cash: a change is applied once, after its decision'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   IF NEW.status IS DISTINCT FROM OLD.status THEN
     IF NOT ((OLD.status = 'signing' AND NEW.status = 'pending'
-             AND NEW.outgoing_signed_at IS NOT NULL AND NEW.incoming_signed_at IS NOT NULL)
+             AND NEW.incoming_signed_at IS NOT NULL
+             AND (NEW.outgoing_signed_at IS NOT NULL
+                  OR (NEW.outgoing_absent AND NOT petty_cash_can_sign(NEW.custodian_person_id))))
          OR (OLD.status = 'signing' AND NEW.status = 'withdrawn')
          OR (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected', 'withdrawn'))) THEN
       RAISE EXCEPTION 'petty_cash: a decided change does not change'
@@ -588,12 +608,14 @@ BEGIN
   IF NEW.applied_change_id IS NOT DISTINCT FROM OLD.applied_change_id OR NOT EXISTS (
        SELECT 1 FROM petty_cash_changes c
         WHERE c.id = NEW.applied_change_id AND c.org_id = NEW.org_id AND c.kind = 'settings'
-          AND c.status = 'approved' AND c.voucher_limit_paise = NEW.voucher_limit_paise
+          AND c.status = 'approved' AND NOT c.applied
+          AND c.voucher_limit_paise = NEW.voucher_limit_paise
           AND c.variance_review_paise = NEW.variance_review_paise
           AND c.duplicate_needs_approval = NEW.duplicate_needs_approval) THEN
     RAISE EXCEPTION 'petty_cash: settings change only under an approved change'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  UPDATE petty_cash_changes SET applied = true WHERE id = NEW.applied_change_id;
   RETURN NEW;
 END
 $$;
@@ -791,7 +813,7 @@ BEGIN
           WHERE r.id = NEW.replenishment_id AND r.status = 'requested'
             AND NEW.amount_paise =
                 CASE v.type WHEN 'payment' THEN v.amount_paise ELSE -v.amount_paise END
-            AND (v.type = 'payment' OR v.source = 'reversal')) THEN
+            AND v.source IN ('manual', 'reversal')) THEN
       RAISE EXCEPTION 'petty_cash: a line is a voucher of this float at its own amount'
         USING ERRCODE = 'check_violation';
     END IF;

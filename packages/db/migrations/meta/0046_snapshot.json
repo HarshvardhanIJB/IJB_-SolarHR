@@ -1,5 +1,5 @@
 {
-  "id": "8e136a17-c956-40d0-81ce-371172b74c5c",
+  "id": "9bf58571-5d3a-492e-b81b-ccf939bee4f2",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61083,6 +61083,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "outgoing_absent": {
+          "name": "outgoing_absent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "outgoing_signed_by": {
           "name": "outgoing_signed_by",
           "type": "uuid",
@@ -61142,6 +61149,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "applied": {
+          "name": "applied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

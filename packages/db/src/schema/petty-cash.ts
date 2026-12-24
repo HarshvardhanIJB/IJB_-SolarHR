@@ -152,6 +152,8 @@ export const pettyCashChanges = pgTable(
     bookPaise: paise('book_paise'),
     countedPaise: paise('counted_paise'),
     variancePaise: paise('variance_paise'),
+    /** Handover: the outgoing custodian has left or lost their login, so only the incoming signs. */
+    outgoingAbsent: boolean('outgoing_absent').notNull().default(false),
     outgoingSignedBy: uuid('outgoing_signed_by'),
     outgoingSignedAt: at('outgoing_signed_at'),
     incomingSignedBy: uuid('incoming_signed_by'),
@@ -163,6 +165,8 @@ export const pettyCashChanges = pgTable(
     receivedBy: uuid('received_by'),
     receivedAt: at('received_at'),
     approvalRequestId: uuid('approval_request_id'),
+    /** Set by the guard when the float or settings take this change: it is applied once. */
+    applied: boolean('applied').notNull().default(false),
     ...timestamps(),
   },
   (t) => [
