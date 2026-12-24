@@ -54,7 +54,7 @@ import {
   writeOffInput,
   writeOffPreview,
 } from '@solarhr/module-assets';
-import { and, asc, eq } from '@solarhr/db/orm';
+import { and, asc, eq, isNull } from '@solarhr/db/orm';
 import { departments, designations, grades, legalEntities, locations } from '@solarhr/db';
 import { AccessDeniedError, hasPermission } from '@solarhr/core';
 import { authedProcedure, router } from '../trpc';
@@ -122,12 +122,12 @@ export const assetsRouter = router({
         locations: await s.tx
           .select({ id: locations.id, name: locations.name })
           .from(locations)
-          .where(and(eq(locations.orgId, org)))
+          .where(and(eq(locations.orgId, org), isNull(locations.closedOn)))
           .orderBy(asc(locations.name)),
         entities: await s.tx
           .select({ id: legalEntities.id, name: legalEntities.code })
           .from(legalEntities)
-          .where(eq(legalEntities.orgId, org))
+          .where(and(eq(legalEntities.orgId, org), isNull(legalEntities.closedOn)))
           .orderBy(asc(legalEntities.code)),
         designations: await s.tx
           .select({ id: designations.id, name: designations.name })

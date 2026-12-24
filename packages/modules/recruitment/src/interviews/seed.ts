@@ -219,7 +219,12 @@ export async function applyInterviewReference(ctx: ReferenceContext): Promise<vo
     await ctx.once(`recruitment:document-type:${type.values.key}`, async () => {
       const inserted = await ctx.db
         .insert(documentTypes)
-        .values({ id: ctx.id(`interviews:document-type:${type.name}`), orgId, ...type.values })
+        .values({
+          id: ctx.id(`interviews:document-type:${type.name}`),
+          orgId,
+          ...type.values,
+          shipped: true,
+        })
         .onConflictDoNothing()
         .returning({ id: documentTypes.id });
       return inserted.length > 0;

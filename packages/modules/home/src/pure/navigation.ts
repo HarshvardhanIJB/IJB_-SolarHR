@@ -426,6 +426,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
   {
+    id: 'company-setup',
+    group: 'settings',
+    href: '/staff/settings/company',
+    anyOf: ['core.entity.manage'],
+  },
+  {
     id: 'access',
     group: 'settings',
     href: '/staff/settings/access',
@@ -593,6 +599,27 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     orgWide: true,
     group: 'org.nav.organisation',
     labelKey: 'org.nav.import',
+  },
+  {
+    id: 'company-locations',
+    href: '/staff/settings/locations',
+    anyOf: ['core.location.manage'],
+    group: 'company.nav.section',
+    labelKey: 'company.nav.locations',
+  },
+  {
+    id: 'company-limits',
+    href: '/staff/settings/approval-limits',
+    anyOf: ['approvals.workflow.manage'],
+    group: 'company.nav.section',
+    labelKey: 'company.nav.limits',
+  },
+  {
+    id: 'company-document-types',
+    href: '/staff/settings/document-types',
+    anyOf: ['documents.type.manage'],
+    group: 'company.nav.section',
+    labelKey: 'company.nav.documentTypes',
   },
   {
     id: 'designations',

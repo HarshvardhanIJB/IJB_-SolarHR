@@ -205,6 +205,7 @@ export async function applyOffersReference(ctx: ReferenceContext): Promise<numbe
       const inserted = await ctx.db
         .insert(documentTypes)
         .values({
+          shipped: true,
           id: ctx.id(`offers:document-type:${type.key}`),
           orgId: ctx.orgId,
           key: type.key,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
+import { listPermissions } from '@solarhr/core';
 import {
   completeUpload,
   confirmPurge,
@@ -14,9 +15,8 @@ import {
   requestOwnedUpload,
   resolveDocumentOwner,
   resolveCorrection,
-  upsertDocumentType,
 } from '@solarhr/core/documents';
-import { authedProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Document store (CORE-08). Procedures return signed, short-lived URLs and metadata; storage keys
@@ -41,32 +41,15 @@ const target = {
   expiresOn: date.nullish(),
 };
 
-const typeInput = z.object({
-  key: z.string().min(1).max(60),
-  name: z.string().trim().min(1).max(120),
-  allowedMediaTypes: z.array(z.string().max(120)).min(1).max(20),
-  maxSizeBytes: z
-    .number()
-    .int()
-    .positive()
-    .max(100 * 1024 * 1024),
-  expires: z.boolean().optional(),
-  reminderLeadDays: z.array(z.number().int().positive().max(3650)).max(10).optional(),
-  retentionDays: z.number().int().positive().max(36500).nullish(),
-  sensitive: z.boolean().optional(),
-  readPermission: z.string().max(120).nullish(),
-  consentRequired: z.boolean().optional(),
-  consentPurpose: z.string().max(300).nullish(),
-  consentTextVersion: z.string().max(40).nullish(),
-  active: z.boolean().optional(),
-});
-
 export const documents = router({
   types: router({
     list: authedProcedure.query(({ ctx }) => ctx.scope((s) => listDocumentTypes(s))),
-    upsert: authedProcedure
-      .input(typeInput)
-      .mutation(({ ctx, input }) => ctx.scope((s) => upsertDocumentType(s, input))),
+    /** Permissions a type may require on top of the base read, for the type form. */
+    readPermissions: permissionProcedure('documents.type.manage').query(() =>
+      listPermissions().filter(
+        (permission) => permission.key.endsWith('.read') || permission.key.endsWith('.reveal'),
+      ),
+    ),
   }),
 
   list: authedProcedure

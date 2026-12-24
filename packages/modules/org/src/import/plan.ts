@@ -234,12 +234,18 @@ export function buildPlan(
     const gradeKey = flatKey(row.grade);
     const grade = resolveGrade(gradeKey, mapping, masters);
     const remarkKey = normKey(row.remark);
-    const entityId =
+    const chosenEntityId =
       rowKey in (overrides.entityByRow ?? {})
         ? (overrides.entityByRow![rowKey] ?? null)
         : remarkKey
           ? (mapping.entities[remarkKey] ?? null)
           : (mapping.defaultEntityId ?? null);
+    // Only an entity the organisation has and has not closed can take a seat: any other choice is
+    // held for review like a missing one.
+    const entityId =
+      chosenEntityId && masters.entities.some((entity) => entity.id === chosenEntityId)
+        ? chosenEntityId
+        : null;
     const vacant = !row.name || dropPerson.has(row.rowNumber);
     const phoneOverride =
       rowKey in (overrides.phoneByRow ?? {}) ? overrides.phoneByRow![rowKey] : undefined;

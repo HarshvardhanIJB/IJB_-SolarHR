@@ -372,6 +372,7 @@ export async function applyOnboardingReference(
       const inserted = await ctx.db
         .insert(documentTypes)
         .values({
+          shipped: true,
           id: ctx.id(`onboarding:document-type:${type.key}`),
           orgId,
           key: type.key,

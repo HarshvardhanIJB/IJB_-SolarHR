@@ -121,6 +121,7 @@ const ICONS: Record<string, ReactNode> = {
   payroll: <Landmark />,
   rules: <Scale />,
   grades: <Scale />,
+  'company-setup': <Building2 />,
   security: <ShieldCheck />,
   access: <KeyRound />,
   roles: <ListChecks />,

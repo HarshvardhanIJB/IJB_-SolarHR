@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { TRPCError } from '@trpc/server';
 import { eq } from '@solarhr/db/orm';
 import { orgs, people, roleAssignments, rolePermissions, roles } from '@solarhr/db';
 import { businessDate, provisionStaffUser, systemActor } from '@solarhr/core';
@@ -151,6 +152,64 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
       expect(nav.entries).toEqual(
         expect.arrayContaining(['home', 'approvals', 'security', 'my-access']),
       );
+    });
+  }
+
+  for (const [label, who] of [
+    ['an external committee member', () => external],
+    ['a login with no role', () => roleless],
+  ] as const) {
+    it(`keeps company set-up, entity bank details and registrations from ${label}`, async () => {
+      const c = as(who());
+      const refused = async (call: Promise<unknown>) => {
+        try {
+          await call;
+          return 'OK';
+        } catch (error) {
+          return error instanceof TRPCError ? error.code : String(error);
+        }
+      };
+      const dhe = t.id('entity:DHE');
+      const place = t.id('location:PUN-HO');
+      const calls: Record<string, () => Promise<unknown>> = {
+        'entities list': () => c.org.entities.list(),
+        'bank accounts': () => c.org.bankAccounts.list(),
+        'entity record': () => c.company.entities.get({ id: dhe }),
+        'entity changes': () => c.company.entities.changes(),
+        'entity close check': () =>
+          c.company.entities.closeCheck({ id: dhe, closedOn: '2025-01-01' }),
+        'entity proposal': () => c.company.entities.propose({ kind: 'delete', entityId: dhe }),
+        'PAN reveal': () => c.company.entities.revealPan({ id: dhe, reason: 'looking' }),
+        'location record': () => c.company.locations.get({ id: place }),
+        'location changes': () => c.company.locations.changes(),
+        'location close check': () =>
+          c.company.locations.closeCheck({
+            id: place,
+            closedOn: '2025-01-01',
+          }),
+        'location proposal': () =>
+          c.company.locations.propose({ kind: 'delete', locationId: place }),
+        limits: () => c.company.limits.list(),
+        'limit changes': () => c.company.limits.changes(),
+        'limit proposal': () => c.company.limits.propose({ slot: 'leave_hr_days', value: 3 }),
+        'document type changes': () => c.company.documentTypes.changes(),
+        'document type proposal': () =>
+          c.company.documentTypes.propose({
+            kind: 'delete',
+            key: 'identity_proof',
+          }),
+        'document type permissions': () => c.documents.types.readPermissions(),
+        'who could approve': () => c.company.approvers(),
+      };
+      for (const [name, call] of Object.entries(calls)) {
+        expect(await refused(call()), name).toBe('FORBIDDEN');
+      }
+      // A change by its id is not found or refused, never read.
+      expect(['FORBIDDEN', 'NOT_FOUND']).toContain(
+        await refused(c.company.changes.get({ id: ID })),
+      );
+      const nav = await c.home.nav();
+      expect(nav.entries).not.toContain('company-setup');
     });
   }
 

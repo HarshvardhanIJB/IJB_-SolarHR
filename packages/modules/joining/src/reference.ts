@@ -366,6 +366,7 @@ export async function applyJoiningReference(
       const inserted = await db
         .insert(documentTypes)
         .values({
+          shipped: true,
           id: ctx.id(`joining:document-type:${type.key}`),
           orgId,
           key: type.key,

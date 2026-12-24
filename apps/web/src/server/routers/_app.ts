@@ -13,6 +13,7 @@ import { audit } from './audit';
 import { careers } from './careers';
 import { compensation } from './compensation';
 import { demo } from './demo';
+import { company } from './company';
 import { documents } from './documents';
 import { expenses } from './expenses';
 import { travel } from './travel';
@@ -55,6 +56,7 @@ export const appRouter = router({
   health,
   me,
   org,
+  company,
   people: peopleRouter,
   audit,
   access,

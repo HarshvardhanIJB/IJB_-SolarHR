@@ -28,10 +28,16 @@ type Decision = 'reject' | 'sendBack';
 export function ApprovalPanel({
   requestId,
   onDecided,
+  allowSendBack = true,
+  rejectNeedsReason = false,
 }: {
   requestId: string;
   /** Called after any decision, withdraw included (reload the record). */
   onDecided?: () => void;
+  /** False where a change cannot be sent back (the second person rejects with a reason instead). */
+  allowSendBack?: boolean;
+  /** True where a rejection must say why. */
+  rejectNeedsReason?: boolean;
 }) {
   const t = useTranslations('org.approval');
   const errorText = useErrorText();
@@ -148,7 +154,9 @@ export function ApprovalPanel({
             >
               {t('approve')}
             </Button>
-            <Button onClick={() => setDialog('sendBack')}>{t('sendBack')}</Button>
+            {allowSendBack && (
+              <Button onClick={() => setDialog('sendBack')}>{t('sendBack')}</Button>
+            )}
             <Button variant="destructive" onClick={() => setDialog('reject')}>
               {t('reject')}
             </Button>
@@ -171,7 +179,10 @@ export function ApprovalPanel({
               <Button
                 variant="primary"
                 loading={reject.isPending || sendBack.isPending}
-                disabled={dialog === 'sendBack' && comment.trim().length === 0}
+                disabled={
+                  (dialog === 'sendBack' || (dialog === 'reject' && rejectNeedsReason)) &&
+                  comment.trim().length === 0
+                }
                 onClick={() => {
                   const input = { id: requestId, comment: comment.trim() };
                   if (dialog === 'reject') reject.mutate(input);
@@ -185,7 +196,7 @@ export function ApprovalPanel({
         >
           <Field
             label={t('comment')}
-            {...(dialog === 'reject' ? { optionalLabel: t('optional') } : {})}
+            {...(dialog === 'reject' && !rejectNeedsReason ? { optionalLabel: t('optional') } : {})}
           >
             <Textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
           </Field>

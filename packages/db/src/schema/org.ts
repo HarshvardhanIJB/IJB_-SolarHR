@@ -68,6 +68,8 @@ export const legalEntities = pgTable(
     letterheadFileKey: text('letterhead_file_key'),
     logoFileKey: text('logo_file_key'),
     active: boolean('active').notNull().default(true),
+    /** Last day the entity is in use; set when it is closed (an entity in use is never deleted). */
+    closedOn: date('closed_on'),
     ...makers(),
     ...timestamps(),
   },
@@ -184,6 +186,8 @@ export const locations = pgTable(
     pincode: text('pincode'),
     geofence: jsonb('geofence'),
     active: boolean('active').notNull().default(true),
+    /** Last day the location is in use; set when it is closed (a location in use is never deleted). */
+    closedOn: date('closed_on'),
     ...makers(),
     ...timestamps(),
   },
