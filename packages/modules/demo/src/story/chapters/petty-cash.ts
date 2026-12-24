@@ -4,6 +4,7 @@ import {
   CANCEL_ENTITY,
   FLOAT_CHANGE_ENTITY,
   REPLENISHMENT_ENTITY,
+  VARIANCE_ENTITY,
   VOUCHER_ENTITY,
   closeDay,
   completeBillUpload,
@@ -27,8 +28,10 @@ import { part, type Chapter } from './shared';
  * Cash at two site offices: each float opened by accounts and approved by the director, vouchers
  * written by the custodian over the last week or so with a bill on some, days closed against a
  * count (one fifty rupees short, made good by the next count; one short enough for accounts to
- * review), a voucher entered twice and cancelled, a replenishment received and another
- * waiting, a large payment and a top-up waiting. Today is left open, so the cash book has a day.
+ * review), a voucher entered twice and cancelled and a replenishment received. Left waiting: a
+ * replenishment for one custodian to receive, a draft, and a top-up for the director. Nothing is
+ * left in accounts' inbox: every package shares that demo login and its few places. Today is left
+ * open, so the cash book has a day.
  */
 
 const ACCOUNTS = 'payroll';
@@ -242,15 +245,16 @@ const PLANS: FloatPlan[] = [
         category: 'OFFICE',
         paise: rupee(300),
       });
-      const large = await draftOf(ctx, who, floatId, day, {
+      // Kept as a draft: posting it would send it to accounts, whose inbox the demo keeps short.
+      await draftOf(ctx, who, floatId, day, {
         party: 'Demo Furniture',
         purpose: 'Two chairs for the site room',
         category: 'OFFICE',
         paise: rupee(6_200),
       });
-      await ctx.as(who, (s) => postDraft(s, large));
-      await ctx.as(who, (s) => requestReplenishment(s, floatId));
-      tally.add('waiting for accounts', 2);
+      const asked = await ctx.as(who, (s) => requestReplenishment(s, floatId));
+      await ctx.approveAll(REPLENISHMENT_ENTITY, asked.id, [ACCOUNTS], ctx.clock.now);
+      tally.add('waiting for the custodian');
     },
   },
   {
@@ -288,7 +292,10 @@ const PLANS: FloatPlan[] = [
         rupee(250),
         'Two hundred and fifty rupees could not be traced after the site purchase',
       );
-      if (short.reviewStatus === 'pending') tally.add('differences for review');
+      if (short.reviewStatus === 'pending') {
+        await ctx.approveAll(VARIANCE_ENTITY, short.id, [ACCOUNTS], ctx.clock.at(day, '17:00'));
+        tally.add('differences reviewed');
+      }
 
       day = on(ctx, 0);
       await voucher(ctx, tally, who, floatId, day, {
