@@ -313,6 +313,8 @@ async function storeSelfie(
     fileName: 'punch.jpg',
     mediaType: input.mediaType,
     bytes,
+    // Evidence taken at the punch: the person cannot swap it for another file afterwards.
+    source: 'generated',
   });
   // Retention comes from the policy for the person's grade, not from the document type.
   const until = addDays(businessDate(input.timeZone, input.at), input.retentionDays);

@@ -350,6 +350,8 @@ async function prepareSignature(
       fileName: `handover-${issuedOn}.pdf`,
       mediaType: 'application/pdf',
       bytes,
+      // Drawn by the system; the person signs it, they do not replace it.
+      source: 'generated',
     },
     deps,
   );

@@ -206,6 +206,8 @@ export async function recordAssessmentResult(s: ScopedSession, raw: z.input<type
       fileName: input.file.fileName,
       mediaType: input.file.mediaType,
       bytes,
+      // The assessment's result, filed by staff: the candidate cannot replace it.
+      source: 'generated',
     });
     resultDocumentId = document.id;
   }
