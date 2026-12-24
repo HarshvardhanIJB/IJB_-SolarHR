@@ -785,9 +785,6 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
-      '@solarhr/module-petty-cash':
-        specifier: workspace:*
-        version: link:../petty-cash
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
@@ -1373,6 +1370,12 @@ importers:
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../attendance
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       tsx:
         specifier: 4.23.15
         version: 4.23.15

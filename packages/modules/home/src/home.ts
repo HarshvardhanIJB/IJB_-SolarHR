@@ -4,7 +4,6 @@ import { hasPermission, listInbox, listMyRequests, type ScopedSession } from '@s
 import { listReports, myUnsignedHandovers } from '@solarhr/module-assets';
 import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
-import { pettyCashWork } from '@solarhr/module-petty-cash';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
@@ -38,7 +37,6 @@ import {
   acknowledgementRows,
   groupNeeds,
   expenseRows,
-  pettyRows,
   settlementRows,
   exitRows,
   onboardingRows,
@@ -271,10 +269,6 @@ async function expenseNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return expenseRows(await expenseWork(s));
 }
 
-async function pettyNeeds(s: ScopedSession): Promise<NeedRow[]> {
-  return pettyRows(await pettyCashWork(s));
-}
-
 async function settlementNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
   return settlementRows(await settlementWork(s, { now }));
 }
@@ -495,7 +489,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const verification = await settle(() => verificationNeeds(s, day.today, day.now));
   const probation = await settle(() => probationNeeds(s, day.today));
   const expenses = await settle(() => expenseNeeds(s));
-  const petty = await settle(() => pettyNeeds(s));
   const settlementsDue = await settle(() => settlementNeeds(s, day.now));
   const latest = person ? await settle(() => myLatestPayslip(s)) : null;
   const celebrationRows = await settle(() => celebrationsPart(s, day.today));
@@ -523,7 +516,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(verification ?? []),
     ...(probation ?? []),
     ...(expenses ?? []),
-    ...(petty ?? []),
     ...(assetMoves ?? []),
     ...(settlementsDue ?? []),
     ...(exits ?? []),

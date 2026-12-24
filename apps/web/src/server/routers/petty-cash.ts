@@ -19,6 +19,7 @@ import {
   listFloats,
   mayExportAny,
   pettyCashToday,
+  pettyCashWork,
   postDraft,
   proposeFloat,
   proposeLimit,
@@ -59,6 +60,11 @@ const manage = permissionProcedure('pettycash.float.manage');
 const exporting = permissionProcedure('pettycash.register.export');
 const settingsRead = permissionProcedure('pettycash.settings.read');
 const settingsManage = permissionProcedure('pettycash.settings.manage');
+
+/** What waits on the signed-in custodian: the home screen asks for this apart from its own load. */
+const home = router({
+  waiting: record.query(({ ctx }) => ctx.scope((s) => pettyCashWork(s))),
+});
 
 const floats = router({
   list: read.query(({ ctx }) =>
@@ -309,6 +315,7 @@ const exporter = router({
 });
 
 export const pettyCash = router({
+  home,
   floats,
   changes,
   handovers,

@@ -49,6 +49,10 @@ test('the custodian receives the cash and posts a voucher with a bill', async ({
   });
   const page = await as(context, `/staff/petty-cash/${floatId}`);
   await expect(page.getByTestId('balance')).toHaveText('₹0.00');
+  // The home screen says what waits, asked for apart from the rest of the page.
+  const home = await as(context, '/staff');
+  await expect(home.getByTestId('petty-need-receive')).toContainText(/to confirm as received/);
+  await home.close();
   await page.getByRole('tab', { name: /Waiting/ }).click();
   await page.getByRole('button', { name: 'Confirm cash received' }).click();
   await expect(page.getByTestId('balance')).toHaveText('₹10,000.00');

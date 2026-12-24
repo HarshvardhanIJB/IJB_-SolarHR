@@ -1,4 +1,12 @@
 {
+  "home": {
+    "title": "Petty cash waiting on you",
+    "receive": "{count, plural, one {# petty cash amount to confirm as received} other {# petty cash amounts to confirm as received}}",
+    "post": "{count, plural, one {# approved petty cash payment to post} other {# approved petty cash payments to post}}",
+    "close": "{count, plural, one {# petty cash day to close} other {# petty cash days to close}}",
+    "sign": "{count, plural, one {# float handover to sign} other {# float handovers to sign}}",
+    "since": "Open since {day}"
+  },
   "common": {
     "back": "Petty cash",
     "backFloat": "Back to the float",

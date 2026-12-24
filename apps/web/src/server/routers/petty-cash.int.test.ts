@@ -30,6 +30,7 @@ const RANGE = { from: '2026-04-01', to: '2027-03-31' };
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
 const calls: Record<string, (c: Caller) => Promise<unknown>> = {
+  'pettyCash.home.waiting': (c) => c.pettyCash.home.waiting(),
   'pettyCash.floats.list': (c) => c.pettyCash.floats.list(),
   'pettyCash.floats.get': (c) => c.pettyCash.floats.get({ id: ID }),
   'pettyCash.floats.options': (c) => c.pettyCash.floats.options(),

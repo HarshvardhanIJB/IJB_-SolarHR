@@ -312,35 +312,6 @@ export function expenseRows(work: ExpenseWorkFact): NeedRow[] {
   return rows;
 }
 
-export interface PettyWorkFact {
-  close: { count: number; href: string; oldest?: string | null | undefined } | null;
-  receive: { count: number; href: string } | null;
-  post: { count: number; href: string } | null;
-  sign: { count: number; href: string } | null;
-}
-
-/**
- * Petty cash a custodian has to act on: cash to confirm, approved payments to post, days left
- * open (overdue: a day is closed the day it happens) and a handover to sign.
- */
-export function pettyRows(work: PettyWorkFact): NeedRow[] {
-  const rows: NeedRow[] = [];
-  const add = (
-    kind: 'petty_receive' | 'petty_post' | 'petty_close' | 'petty_sign',
-    item: { count: number; href: string } | null,
-    extra: Partial<NeedRow> = {},
-  ) => {
-    if (item && item.count > 0) {
-      rows.push({ id: `${kind}:mine`, kind, count: item.count, href: item.href, ...extra });
-    }
-  };
-  add('petty_receive', work.receive);
-  add('petty_post', work.post);
-  add('petty_close', work.close, { dueOn: work.close?.oldest ?? null, overdue: true });
-  add('petty_sign', work.sign);
-  return rows;
-}
-
 export interface SettlementWorkFact {
   prepare: { count: number; earliestDue: string | null; overdue: boolean } | null;
   pay: { count: number; earliestDue: string | null; overdue: boolean } | null;

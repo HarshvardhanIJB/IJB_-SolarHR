@@ -1,19 +1,20 @@
-import { and, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, lt, sql } from '@solarhr/db/orm';
 import {
   pettyCashChanges,
   pettyCashDrafts,
   pettyCashFloats,
   pettyCashReplenishments,
+  pettyCashVouchers,
 } from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
 import { orgToday, ownPersonId } from './access';
 import { pettyCashPermissions as p } from './permissions';
-import { openDays } from './posting';
 import { handoversToSign } from './views';
 
 /*
  * What waits on a custodian, for the home screen. Approvals reach their approvers through the
- * inbox; this is the cash work only the person holding the float can do.
+ * inbox; this is the cash work only the person holding the float can do. It is loaded by a request
+ * of its own (not part of the home's), with a fixed number of queries however many rows there are.
  */
 
 export interface PettyWorkItem {
@@ -61,11 +62,19 @@ export async function pettyCashWork(s: ScopedSession): Promise<PettyCashWork> {
   const hrefFor = (floatIds: string[]) =>
     new Set(floatIds).size === 1 ? `${ROOT}/${floatIds[0]}` : ROOT;
 
+  // One query for every float's open days: days with vouchers before today and after the last close.
   const today = await orgToday(s);
-  const open: { floatId: string; day: string }[] = [];
-  for (const floatId of ids) {
-    for (const day of await openDays(s, floatId, today)) open.push({ floatId, day });
-  }
+  const open = await s.tx
+    .selectDistinct({ floatId: pettyCashVouchers.floatId, day: pettyCashVouchers.postingDate })
+    .from(pettyCashVouchers)
+    .where(
+      and(
+        eq(pettyCashVouchers.orgId, s.actor.orgId),
+        inArray(pettyCashVouchers.floatId, ids),
+        lt(pettyCashVouchers.postingDate, today),
+        sql`not exists (select 1 from petty_cash_day_closes c where c.float_id = ${pettyCashVouchers.floatId} and c.day >= ${pettyCashVouchers.postingDate})`,
+      ),
+    );
 
   const cash = await s.tx
     .select({ floatId: pettyCashChanges.floatId })
