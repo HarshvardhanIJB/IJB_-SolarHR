@@ -152,6 +152,12 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The list is the nominations the person made (HR and the administrator see all): the story has the manager, the director and the employee nominate, not these.',
   },
   {
+    screen: '/staff/surveys/[id]',
+    text: /^No one, HR and administrators included, can see which answer is yours\./,
+    sort: 'b',
+    why: 'Not an empty list: the promise an anonymous survey makes before its first question, which happens to begin with “No one”.',
+  },
+  {
     screen: '/staff/surveys/manage/[id]/results',
     text: 'Results come when the survey closes',
     sort: 'b',
