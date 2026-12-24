@@ -18,6 +18,15 @@ test.afterAll(async () => {
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n');
 const MONEY = /₹[\d,]+\.\d{2}/;
 
+/**
+ * The accessibility check from the top of the page: left scrolled down by the last click, a control
+ * passing under the sticky header is judged too small to touch (the wizard's stepper on a phone).
+ */
+async function axeAtTop(page: Page, name: string) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expectNoAxeViolations(page, name);
+}
+
 async function fillMoney(page: Page, label: string, rupees: string) {
   const input = page.getByLabel(label, { exact: true });
   // A filled field swaps to its editing text on focus: take the focus first, or the typing is added
@@ -55,7 +64,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     }
     // October to March: nothing has been run for this team, so six months are still to be paid.
     await expect(mine.getByTestId('tax-months').locator('tbody tr')).toHaveCount(6);
-    await expectNoAxeViolations(mine, 'my tax');
+    await axeAtTop(mine, 'my tax');
   });
 
   await test.step('the wizard: old regime, savings, rent, review and submit', async () => {
@@ -91,7 +100,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(review).toContainText('Rent, Apr 2026 to Mar 2027, Mumbai');
     await expect(review).toContainText('₹30,000.00 a month');
     await expect(review.getByTestId('annual-old')).toHaveText(MONEY);
-    await expectNoAxeViolations(mine, 'declaration review');
+    await axeAtTop(mine, 'declaration review');
     await mine.getByRole('button', { name: 'Submit declaration' }).click();
     await expect(
       mine.getByText('Declaration submitted. Payroll uses it from the next calculation.').first(),
@@ -123,7 +132,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(mine.getByText('Proof added.').first()).toBeVisible();
     await expect(item.getByText('Waiting for payroll')).toBeVisible();
     await expect(item.getByTestId('proof-name')).toHaveText('receipt.pdf');
-    await expectNoAxeViolations(mine, 'my tax with a proof');
+    await axeAtTop(mine, 'my tax with a proof');
   });
 
   await test.step('payroll finds it in the queue and accepts less than declared', async () => {
@@ -136,7 +145,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(item).toContainText('₹1,50,000.00');
     // Reached by a click in the queue: the title follows the content.
     await expect(page).toHaveTitle(/Tax declaration/);
-    await expectNoAxeViolations(page, 'declaration record');
+    await axeAtTop(page, 'declaration record');
     await item.getByRole('button', { name: 'Accept', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await fillMoney(page, 'Amount accepted', '100000');
@@ -158,7 +167,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     const card = payroll.page.locator(`[data-year="${TAX_YEAR}"]`);
     await expect(card).toContainText('1 Apr 2026 to 30 Nov 2026');
     await expect(card).toContainText('Jan 2027');
-    await expectNoAxeViolations(payroll.page, 'tax dates');
+    await axeAtTop(payroll.page, 'tax dates');
   });
 
   await employee.context.close();
