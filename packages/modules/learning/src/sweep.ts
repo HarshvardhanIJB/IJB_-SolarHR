@@ -8,7 +8,7 @@ import {
   orgs,
   type Database,
 } from '@solarhr/db';
-import { systemActor, withScope, type ScopedSession } from '@solarhr/core';
+import { ScopedSession, getFieldCipher, systemActor, withScope } from '@solarhr/core';
 import { PATHS } from './constants';
 import { orgToday, seatedPeople, send, type SeatedPerson } from './context';
 import { readSettings } from './catalogue';
@@ -19,6 +19,23 @@ import { assignmentReminder, certificateReminder, type Reminder } from './pure';
 export interface ReminderResult {
   certificates: number;
   assignments: number;
+}
+
+/**
+ * One record's claim and messages in a savepoint of their own: a failure undoes only that record,
+ * so it is tried again on the next run and the others go out. Logs the record, never a name.
+ */
+async function each(
+  s: ScopedSession,
+  what: string,
+  work: (inner: ScopedSession) => Promise<boolean>,
+): Promise<boolean> {
+  try {
+    return await s.tx.transaction((tx) => work(new ScopedSession(tx, s.actor, getFieldCipher())));
+  } catch (error) {
+    console.warn(`[learning] reminder failed for ${what}: ${(error as Error).name}`);
+    return false;
+  }
 }
 
 /**
@@ -81,29 +98,32 @@ async function certificateReminders(
     const person = seats.get(row.personId);
     if (!person) continue;
     const reminder = certificateReminder(row.expiresOn!, today, days);
-    if (!reminder || !(await claim(s, 'certification', row.id, reminder, today, row.expiresOn!)))
-      continue;
-    const expired = row.expiresOn! < today;
-    const vars = { certificate: row.name, date: row.expiresOn! };
-    if (person.userId) {
-      await send(s, {
-        event: expired ? learningEvents.certificateExpired : learningEvents.certificateExpiring,
-        recipients: [person.userId],
-        vars,
-        link: { path: PATHS.mine },
-      });
-    }
-    if (person.managerUserId) {
-      await send(s, {
-        event: expired
-          ? learningEvents.teamCertificateExpired
-          : learningEvents.teamCertificateExpiring,
-        recipients: [person.managerUserId],
-        vars: { person: person.name, ...vars },
-        link: { path: PATHS.certifications },
-      });
-    }
-    sent += 1;
+    if (!reminder) continue;
+    const told = await each(s, `certification ${row.id}`, async (s) => {
+      if (!(await claim(s, 'certification', row.id, reminder, today, row.expiresOn!))) return false;
+      const expired = row.expiresOn! < today;
+      const vars = { certificate: row.name, date: row.expiresOn! };
+      if (person.userId) {
+        await send(s, {
+          event: expired ? learningEvents.certificateExpired : learningEvents.certificateExpiring,
+          recipients: [person.userId],
+          vars,
+          link: { path: PATHS.mine },
+        });
+      }
+      if (person.managerUserId) {
+        await send(s, {
+          event: expired
+            ? learningEvents.teamCertificateExpired
+            : learningEvents.teamCertificateExpiring,
+          recipients: [person.managerUserId],
+          vars: { person: person.name, ...vars },
+          link: { path: PATHS.certifications },
+        });
+      }
+      return true;
+    });
+    if (told) sent += 1;
   }
   return sent;
 }
@@ -136,26 +156,30 @@ async function assignmentReminders(
     const person = seats.get(row.personId);
     if (!person) continue;
     const reminder = assignmentReminder(row.dueOn, today, dueSoonDays, repeatDays);
-    if (!reminder || !(await claim(s, 'assignment', row.id, reminder, today, row.dueOn))) continue;
-    const overdue = row.dueOn < today;
-    const vars = { training: row.name, due: row.dueOn };
-    if (person.userId) {
-      await send(s, {
-        event: overdue ? learningEvents.overdue : learningEvents.dueSoon,
-        recipients: [person.userId],
-        vars,
-        link: { path: PATHS.mine },
-      });
-    }
-    if (overdue && person.managerUserId) {
-      await send(s, {
-        event: learningEvents.teamOverdue,
-        recipients: [person.managerUserId],
-        vars: { person: person.name, ...vars },
-        link: { path: PATHS.tracking },
-      });
-    }
-    sent += 1;
+    if (!reminder) continue;
+    const told = await each(s, `assignment ${row.id}`, async (s) => {
+      if (!(await claim(s, 'assignment', row.id, reminder, today, row.dueOn))) return false;
+      const overdue = row.dueOn < today;
+      const vars = { training: row.name, due: row.dueOn };
+      if (person.userId) {
+        await send(s, {
+          event: overdue ? learningEvents.overdue : learningEvents.dueSoon,
+          recipients: [person.userId],
+          vars,
+          link: { path: PATHS.mine },
+        });
+      }
+      if (overdue && person.managerUserId) {
+        await send(s, {
+          event: learningEvents.teamOverdue,
+          recipients: [person.managerUserId],
+          vars: { person: person.name, ...vars },
+          link: { path: PATHS.tracking },
+        });
+      }
+      return true;
+    });
+    if (told) sent += 1;
   }
   return sent;
 }
@@ -168,7 +192,7 @@ export async function runLearningReminders(
   const result: ReminderResult = { certificates: 0, assignments: 0 };
   const at = options.now ?? clockNow();
   for (const org of await db.select({ id: orgs.id }).from(orgs)) {
-    await withScope(db, systemActor(org.id), async (s) => {
+    const run = withScope(db, systemActor(org.id), async (s) => {
       const settings = await readSettings(s);
       if (!settings) return;
       const today = await orgToday(s, at);
@@ -181,6 +205,10 @@ export async function runLearningReminders(
         settings.overdueRepeatDays,
         seats,
       );
+    });
+    // One organisation's failure does not stop the next one's reminders.
+    await run.catch((error: unknown) => {
+      console.warn(`[learning] reminders failed for ${org.id}: ${(error as Error).name}`);
     });
   }
   return result;

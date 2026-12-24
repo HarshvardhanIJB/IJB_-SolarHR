@@ -1,5 +1,6 @@
-import { and, asc, eq, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, isNull, or, sql } from '@solarhr/db/orm';
 import {
+  employments,
   learningAssignments,
   learningRules,
   learningTrainings,
@@ -16,6 +17,7 @@ import {
 import { AUDIT, PATHS } from './constants';
 import { audit, orgToday, seatedPeople, send, requireOrgWide } from './context';
 import { findTraining, readSettings } from './catalogue';
+import { closeAttempts } from './assignments';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -146,7 +148,18 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
     .select()
     .from(learningAssignments)
     .where(eq(learningAssignments.orgId, s.actor.orgId));
+  // Still with the company: a position held now or one still to come.
+  const employed = await s.tx
+    .select({ personId: employments.personId })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, s.actor.orgId),
+        or(isNull(employments.endDate), gte(employments.endDate, today)),
+      ),
+    );
   const plan = planAssignments({
+    employed: new Set(employed.map((e) => e.personId)),
     members: [...seats.values()],
     rules: rules.filter((r) => r.active).map((r) => r.rule),
     existing: existing as Existing[],
@@ -178,20 +191,37 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       });
     }
   }
-  for (const id of plan.cancel) {
-    await s.tx
+  for (const row of plan.cancel) {
+    // Only what is still open: a completion that happened while the job worked stays.
+    const done = await s.tx
       .update(learningAssignments)
-      .set({ cancelledOn: today })
-      .where(eq(learningAssignments.id, id));
-    await audit(s, 'cancel', AUDIT.assignment, id, { on: today });
+      .set({ cancelledOn: today, cancelledWhy: row.why })
+      .where(
+        and(
+          eq(learningAssignments.id, row.id),
+          isNull(learningAssignments.completedOn),
+          isNull(learningAssignments.cancelledOn),
+        ),
+      )
+      .returning({ id: learningAssignments.id });
+    if (done.length === 0) continue;
+    await closeAttempts(s, row.id);
+    await audit(s, 'cancel', AUDIT.assignment, row.id, { on: today, why: row.why });
     result.cancelled += 1;
   }
   for (const row of plan.restore) {
-    await s.tx
+    const done = await s.tx
       .update(learningAssignments)
-      .set({ cancelledOn: null, source: 'rule', ruleId: row.ruleId, dueOn: row.dueOn })
-      .where(eq(learningAssignments.id, row.id));
-    await audit(s, 'restore', AUDIT.assignment, row.id, { dueOn: row.dueOn });
+      .set({
+        cancelledOn: null,
+        cancelledWhy: null,
+        source: row.ruleId ? 'rule' : 'manual',
+        ruleId: row.ruleId,
+      })
+      .where(and(eq(learningAssignments.id, row.id), isNull(learningAssignments.completedOn)))
+      .returning({ id: learningAssignments.id });
+    if (done.length === 0) continue;
+    await audit(s, 'restore', AUDIT.assignment, row.id);
     result.restored += 1;
   }
   for (const row of plan.repoint) {

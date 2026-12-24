@@ -39,6 +39,7 @@ export interface Existing {
   dueOn: string;
   completedOn: string | null;
   cancelledOn: string | null;
+  cancelledWhy: string | null;
 }
 
 export interface Plan {
@@ -50,8 +51,9 @@ export interface Plan {
     assignedOn: string;
     dueOn: string;
   }[];
-  cancel: string[];
-  restore: { id: string; ruleId: string; dueOn: string }[];
+  cancel: { id: string; why: 'left' | 'rule' }[];
+  /** Back in force with the dates they had. */
+  restore: { id: string; ruleId: string | null }[];
   /** Open rule assignments whose rule was replaced by another that still asks for the training. */
   repoint: { id: string; ruleId: string }[];
 }
@@ -89,15 +91,20 @@ const key = (personId: string, trainingId: string) => `${personId}:${trainingId}
 /**
  * What the assignment job must change. Running it again on its own result asks for nothing.
  * One row per person, training and cycle however many rules ask; the earliest date wins.
+ *
+ * `members` hold a seat today; `employed` have not left (a seat or one still to come). Someone
+ * between two positions is left exactly as they are. A row that comes back keeps its due date, so
+ * a move out of a rule and back again does not wipe out that it was late.
  */
 export function planAssignments(input: {
   members: readonly Member[];
   rules: readonly Rule[];
+  employed: ReadonlySet<string>;
   existing: readonly Existing[];
   today: string;
   renewalLeadDays: number;
 }): Plan {
-  const { members, rules, existing, today, renewalLeadDays } = input;
+  const { members, employed, rules, existing, today, renewalLeadDays } = input;
   const plan: Plan = { create: [], cancel: [], restore: [], repoint: [] };
   const latest = new Map<string, Existing>();
   for (const row of existing) {
@@ -143,19 +150,30 @@ export function planAssignments(input: {
         continue;
       }
       if (row.cancelledOn) {
-        plan.restore.push({ id: row.id, ruleId: first.rule.id, dueOn: first.dueOn });
+        plan.restore.push({ id: row.id, ruleId: first.rule.id });
       } else if (row.source === 'rule' && !applying.some((rule) => rule.id === row.ruleId)) {
         plan.repoint.push({ id: row.id, ruleId: first.rule.id });
       }
     }
   }
 
+  for (const row of latest.values()) {
+    // Somebody back after leaving gets their hand-made assignments back too.
+    const back = present.has(row.personId) && row.cancelledWhy === 'left' && !row.completedOn;
+    if (back && row.source === 'manual' && !wanted.has(key(row.personId, row.trainingId))) {
+      plan.restore.push({ id: row.id, ruleId: null });
+    }
+  }
   for (const row of existing) {
     if (row.completedOn || row.cancelledOn) continue;
-    // Someone who left is not chased; a rule's assignment ends when no rule asks for it any more.
-    const gone = !present.has(row.personId);
-    if (gone || (row.source === 'rule' && !wanted.has(key(row.personId, row.trainingId)))) {
-      plan.cancel.push(row.id);
+    if (!employed.has(row.personId)) {
+      plan.cancel.push({ id: row.id, why: 'left' });
+    } else if (
+      present.has(row.personId) &&
+      row.source === 'rule' &&
+      !wanted.has(key(row.personId, row.trainingId))
+    ) {
+      plan.cancel.push({ id: row.id, why: 'rule' });
     }
   }
   return plan;

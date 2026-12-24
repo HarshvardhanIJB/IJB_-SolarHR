@@ -4,7 +4,7 @@ import { matrixRow } from './matrix';
 import { assignmentReminder, certificateReminder } from './reminders';
 import { planAssignments, type Existing, type Member, type Rule } from './rules';
 import { markAttempt } from './scoring';
-import { assignmentState, certificateState } from './states';
+import { assignmentState, certificateState, olderCertificate } from './states';
 
 const rule = (over: Partial<Rule> = {}): Rule => ({
   id: 'r1',
@@ -43,11 +43,13 @@ const existing = (over: Partial<Existing> = {}): Existing => ({
   dueOn: '2026-10-01',
   completedOn: null,
   cancelledOn: null,
+  cancelledWhy: null,
   ...over,
 });
 const plan = (input: Partial<Parameters<typeof planAssignments>[0]> = {}) =>
   planAssignments({
     members: [member()],
+    employed: new Set(['p1']),
     rules: [rule()],
     existing: [],
     today: '2026-09-01',
@@ -146,18 +148,57 @@ describe('the assignment plan', () => {
     ).toMatchObject({ cycle: 2, dueOn: '2027-09-10' });
     expect(plan({ existing: [done], today: '2030-01-01' }).create).toEqual([]);
   });
-  it('cancels what no longer applies, restores it when it applies again, never touches done', () => {
-    expect(plan({ rules: [], existing: [existing()] }).cancel).toEqual(['a1']);
-    expect(plan({ members: [], existing: [existing({ source: 'manual' })] }).cancel).toEqual([
-      'a1',
-    ]);
+  it('cancels what no longer applies, never touches what is done', () => {
+    expect(plan({ rules: [], existing: [existing()] }).cancel).toEqual([{ id: 'a1', why: 'rule' }]);
     expect(plan({ rules: [], existing: [existing({ source: 'manual' })] }).cancel).toEqual([]);
     expect(plan({ rules: [], existing: [existing({ completedOn: '2026-09-02' })] }).cancel).toEqual(
       [],
     );
-    expect(plan({ existing: [existing({ cancelledOn: '2026-09-01' })] }).restore).toEqual([
-      { id: 'a1', ruleId: 'r1', dueOn: '2026-10-01' },
+  });
+  it('leaves someone between two positions alone, and closes only for someone who left', () => {
+    const rows = [existing(), existing({ id: 'a2', trainingId: 't2', source: 'manual' })];
+    const between = plan({ members: [], existing: rows });
+    expect(between).toEqual({ create: [], cancel: [], restore: [], repoint: [] });
+    expect(plan({ members: [], employed: new Set(), existing: rows }).cancel).toEqual([
+      { id: 'a1', why: 'left' },
+      { id: 'a2', why: 'left' },
     ]);
+  });
+  it('brings a row back with the date it had, hand-made ones after a return', () => {
+    const back = plan({
+      existing: [
+        existing({ cancelledOn: '2026-09-01', cancelledWhy: 'rule' }),
+        existing({
+          id: 'a2',
+          trainingId: 't2',
+          source: 'manual',
+          cancelledOn: '2026-09-01',
+          cancelledWhy: 'left',
+        }),
+      ],
+    });
+    // No new due date is given: an overdue row is still overdue.
+    expect(back.restore).toEqual([
+      { id: 'a1', ruleId: 'r1' },
+      { id: 'a2', ruleId: null },
+    ]);
+    expect(back.create).toEqual([]);
+  });
+});
+
+describe('which certificate is current', () => {
+  const current = { issuedOn: '2026-02-01', expiresOn: '2029-01-31' };
+  it('is the one issued later, or running longer from the same day', () => {
+    expect(olderCertificate({ issuedOn: '2022-02-01', expiresOn: '2025-01-31' }, current)).toBe(
+      true,
+    );
+    expect(olderCertificate({ issuedOn: '2027-02-01', expiresOn: '2027-03-01' }, current)).toBe(
+      false,
+    );
+    expect(olderCertificate({ issuedOn: '2026-02-01', expiresOn: '2028-01-31' }, current)).toBe(
+      true,
+    );
+    expect(olderCertificate({ issuedOn: '2026-02-01', expiresOn: null }, current)).toBe(false);
   });
 });
 

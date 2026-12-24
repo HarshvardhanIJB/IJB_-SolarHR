@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull } from '@solarhr/db/orm';
 import {
   departments,
@@ -9,6 +10,7 @@ import {
   type Database,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -169,7 +171,8 @@ export async function saveQuestion(
   const assessment = await findAssessment(s, input.trainingId);
   if (!assessment) throw new NotFoundError();
   const text = input.text.trim();
-  const options = input.options.map((o, i) => ({ id: `o${i + 1}`, text: o.trim() }));
+  // Ids that say nothing about a choice's place, so an id tells the taker nothing.
+  const options = input.options.map((o) => ({ id: randomUUID().slice(0, 8), text: o.trim() }));
   const correct = [...new Set(input.correct)];
   if (
     !text ||
@@ -264,7 +267,10 @@ async function attemptsNow(
       ),
     )
     .orderBy(asc(learningAttempts.attemptNo));
-  return rows.filter((r) => r.assignmentId === assignmentId);
+  // A closed attempt (a time, no answers) was never sent and does not count.
+  return rows.filter(
+    (r) => r.assignmentId === assignmentId && !(r.submittedAt && r.answers === null),
+  );
 }
 
 export interface MyAssessment {
@@ -275,6 +281,8 @@ export interface MyAssessment {
   attemptsUsed: number;
   questionCount: number;
   passed: boolean;
+  /** An attempt needs an assignment to count for. */
+  assigned: boolean;
   lastScorePercent: number | null;
   /** The passed attempt, whose certificate can be downloaded. */
   passedAttemptId: string | null;
@@ -332,8 +340,9 @@ export async function myAssessment(
     trainingId,
     trainingName: training.name,
     passPercent: assessment.passPercent,
-    attemptsAllowed: assessment.attemptsAllowed,
+    attemptsAllowed: assessment.attemptsAllowed + (assignment?.extraAttempts ?? 0),
     attemptsUsed: attempts.length,
+    assigned: assignment !== null,
     questionCount: bank.length,
     passed: Boolean(passed),
     lastScorePercent: submitted.at(-1)?.scorePercent ?? null,
@@ -362,11 +371,13 @@ export async function startAttempt(
     .for('update');
   if (!locked) throw new NotFoundError();
   const assignment = await currentAssignment(s, own.personId, trainingId);
-  const attempts = await attemptsNow(s, assessment.id, own.personId, assignment?.id ?? null);
+  if (!assignment) throw new ConflictError('errors.learning.notAssigned');
+  const attempts = await attemptsNow(s, assessment.id, own.personId, assignment.id);
+  if (assignment.completedOn) throw new ConflictError('errors.learning.alreadyPassed');
   const open = attempts.find((a) => !a.submittedAt);
   if (open) return { attemptId: open.id, questions: await questionsByIds(s, open.questionIds) };
   if (attempts.some((a) => a.passed)) throw new ConflictError('errors.learning.alreadyPassed');
-  if (attempts.length >= assessment.attemptsAllowed) {
+  if (attempts.length >= assessment.attemptsAllowed + assignment.extraAttempts) {
     throw new ConflictError('errors.learning.noAttemptsLeft');
   }
   const bank = await s.tx
@@ -397,7 +408,7 @@ export async function startAttempt(
       orgId: s.actor.orgId,
       assessmentId: assessment.id,
       personId: own.personId,
-      assignmentId: assignment?.id ?? null,
+      assignmentId: assignment.id,
       attemptNo: Math.max(0, ...all.map((a) => a.no)) + 1,
       questionIds,
       startedAt: clockNow(),
@@ -426,12 +437,31 @@ export async function submitAttempt(
     .where(and(eq(learningAttempts.orgId, s.actor.orgId), eq(learningAttempts.id, input.attemptId)))
     .for('update');
   if (!attempt || attempt.personId !== own.personId) throw new NotFoundError();
-  if (attempt.submittedAt) throw new ConflictError('errors.learning.alreadySubmitted');
+  if (attempt.submittedAt) {
+    // Closed unsent (no answers), or already marked.
+    throw new ConflictError(
+      attempt.answers === null
+        ? 'errors.learning.attemptClosed'
+        : 'errors.learning.alreadySubmitted',
+    );
+  }
   const [assessment] = await s.tx
     .select()
     .from(learningAssessments)
     .where(eq(learningAssessments.id, attempt.assessmentId));
   if (!assessment) throw new NotFoundError();
+  // Only the attempt of the round in hand, of a training still offered, can be sent.
+  const training = await findTraining(s, assessment.trainingId);
+  const assignment = await currentAssignment(s, own.personId, assessment.trainingId);
+  if (
+    !training.active ||
+    !assessment.active ||
+    !assignment ||
+    assignment.completedOn ||
+    assignment.id !== attempt.assignmentId
+  ) {
+    throw new ConflictError('errors.learning.attemptClosed');
+  }
   const keys = await s.tx
     .select({
       questionId: learningQuestionKeys.questionId,
@@ -468,12 +498,13 @@ export async function submitAttempt(
       on: await orgToday(s),
       kind: 'assessment',
       ref: attempt.id,
+      assignmentId: assignment.id,
     });
   }
   return {
     scorePercent: marked.scorePercent,
     passed: marked.passed,
-    attemptsLeft: Math.max(0, assessment.attemptsAllowed - used.length),
+    attemptsLeft: Math.max(0, assessment.attemptsAllowed + assignment.extraAttempts - used.length),
   };
 }
 
@@ -484,6 +515,42 @@ async function findAttempt(s: ScopedSession, id: string): Promise<AttemptRow> {
     .where(and(eq(learningAttempts.orgId, s.actor.orgId), eq(learningAttempts.id, id)));
   if (!row) throw new NotFoundError();
   return row;
+}
+
+/**
+ * One more attempt for one person on the round they have in hand, when theirs are used up: the
+ * training administrator's decision, audited. The assessment's own limit stays as it is.
+ */
+export async function grantAttempt(s: ScopedSession, assignmentId: string): Promise<void> {
+  requireOrgWide(s, p['learning.catalogue.manage']);
+  const [assignment] = await s.tx
+    .select()
+    .from(learningAssignments)
+    .where(
+      and(eq(learningAssignments.orgId, s.actor.orgId), eq(learningAssignments.id, assignmentId)),
+    )
+    .for('update');
+  if (!assignment) throw new NotFoundError();
+  const own = await ownPersonOrNull(s);
+  // Nobody gives themself another try.
+  if (own?.personId === assignment.personId) throw new AccessDeniedError();
+  const assessment = await findAssessment(s, assignment.trainingId);
+  if (!assessment?.active || assignment.completedOn || assignment.cancelledOn) {
+    throw new ConflictError('errors.learning.noAttemptToGrant');
+  }
+  const used = await attemptsNow(s, assessment.id, assignment.personId, assignment.id);
+  const allowed = assessment.attemptsAllowed + assignment.extraAttempts;
+  if (used.length < allowed || used.some((a) => !a.submittedAt)) {
+    throw new ConflictError('errors.learning.noAttemptToGrant');
+  }
+  await s.tx
+    .update(learningAssignments)
+    .set({ extraAttempts: assignment.extraAttempts + 1 })
+    .where(eq(learningAssignments.id, assignment.id));
+  await audit(s, 'grant_attempt', AUDIT.assignment, assignment.id, {
+    personId: assignment.personId,
+    trainingId: assignment.trainingId,
+  });
 }
 
 /** Why a pass has no certificate to draw yet; null when the worker can draw it. */
@@ -637,7 +704,7 @@ export async function personScores(s: ScopedSession, personId: string): Promise<
   for (const a of assessments) names.set(a.id, (await findTraining(s, a.trainingId)).name);
   const timezone = await orgTimezone(s);
   return rows
-    .filter((r) => r.submittedAt)
+    .filter((r) => r.submittedAt && r.answers !== null)
     .map((r) => ({
       attemptId: r.id,
       trainingName: names.get(r.assessmentId) ?? '',

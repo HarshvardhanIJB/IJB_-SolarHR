@@ -29,6 +29,8 @@ CREATE TABLE "learning_assignments" (
 	"completion_kind" text,
 	"completion_ref" uuid,
 	"cancelled_on" date,
+	"cancelled_why" text,
+	"extra_attempts" integer DEFAULT 0 NOT NULL,
 	"assigned_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

@@ -32,3 +32,17 @@ export function certificateState(
   if (expiresOn < today) return 'expired';
   return daysBetween(today, expiresOn) <= warnDays ? 'expiring' : 'valid';
 }
+
+export interface CertificateDates {
+  issuedOn: string;
+  expiresOn: string | null;
+}
+
+/**
+ * True when `candidate` is older than what is on record: issued earlier, or on the same day and
+ * running out sooner (no expiry runs longest). Recording an old certificate later changes nothing.
+ */
+export function olderCertificate(candidate: CertificateDates, current: CertificateDates): boolean {
+  if (candidate.issuedOn !== current.issuedOn) return candidate.issuedOn < current.issuedOn;
+  return (candidate.expiresOn ?? '9999-12-31') < (current.expiresOn ?? '9999-12-31');
+}

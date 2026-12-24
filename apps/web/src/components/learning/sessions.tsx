@@ -355,9 +355,11 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                 actions: (
                   <>
                     <Button onClick={() => setEditing(true)}>{t('edit')}</Button>
-                    <Button onClick={() => cancel.mutate({ id: s.id })}>
-                      {t('cancelSession')}
-                    </Button>
+                    {data.canCancel && (
+                      <Button onClick={() => cancel.mutate({ id: s.id })}>
+                        {t('cancelSession')}
+                      </Button>
+                    )}
                   </>
                 ),
               }

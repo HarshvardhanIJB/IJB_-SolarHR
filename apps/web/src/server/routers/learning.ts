@@ -20,6 +20,7 @@ import {
   expiryList,
   getSession,
   giveFeedback,
+  grantAttempt,
   listCertificationTypes,
   listPlans,
   listProposals,
@@ -197,6 +198,9 @@ export const learningRouter = router({
     assign: assigner
       .input(z.object({ personIds: ids.min(1), trainingId: id, dueOn: date }))
       .mutation(({ ctx, input }) => ctx.scope((s) => assignTraining(s, input))),
+    grantAttempt: admin
+      .input(z.object({ assignmentId: id }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => grantAttempt(s, input.assignmentId))),
     cancel: assigner
       .input(z.object({ id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => cancelAssignment(s, input.id))),

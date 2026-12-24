@@ -1,12 +1,13 @@
 'use client';
 
-import { Badge, Button, Card, Page, PageHeader, PageSkeleton } from '@solarhr/ui';
+import { Badge, Button, Card, Page, PageHeader, PageSkeleton, toast } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useCan } from '../org/hooks';
 import { LoadError } from '../load-error';
-import { dayFirst } from './hooks';
+import { dayFirst, useErrorText } from './hooks';
 import { CertificationList, SkillList } from './my-learning';
 import { Note, Section, StateBadge } from './parts';
 import { CertificateUploadSheet, CertificationSheet, SkillSheet } from './record-sheets';
@@ -18,6 +19,13 @@ export function PersonLearningPage({ personId }: { personId: string }) {
   const assignments = trpc.learning.record.assignments.useQuery({ personId }, { retry: false });
   // Scores answer only to the person, their manager and the training administrator.
   const scores = trpc.learning.record.scores.useQuery({ personId }, { retry: false });
+  const { can } = useCan();
+  const errorText = useErrorText();
+  const canGrant = can('learning.catalogue.manage');
+  const grant = trpc.learning.assignments.grantAttempt.useMutation({
+    onSuccess: () => toast({ tone: 'positive', title: t('granted') }),
+    onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
+  });
   const [certOpen, setCertOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
   const [attachTo, setAttachTo] = useState<string | null>(null);
@@ -72,7 +80,14 @@ export function PersonLearningPage({ personId }: { personId: string }) {
                           : t('dueOn', { date: dayFirst(row.dueOn) })}
                       </Note>
                     </span>
-                    <StateBadge state={row.state} />
+                    <span className="flex flex-wrap items-center gap-2">
+                      <StateBadge state={row.state} />
+                      {canGrant && row.assessed && row.state !== 'done' && !data.own && (
+                        <Button onClick={() => grant.mutate({ assignmentId: row.id })}>
+                          {t('grantAttempt')}
+                        </Button>
+                      )}
+                    </span>
                   </Card>
                 </li>
               ))}

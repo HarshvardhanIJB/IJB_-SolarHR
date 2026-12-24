@@ -276,6 +276,10 @@ function Assessment({ trainingId }: { trainingId: string }) {
               {t('submit')}
             </Button>
           </form>
+        ) : !data.assigned ? (
+          <p className="text-body text-text" data-testid="assessment-not-assigned">
+            {t('notAssigned')}
+          </p>
         ) : left > 0 ? (
           <Button
             variant="primary"

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from '@solarhr/db/orm';
 import {
   learningAssessments,
   learningFeedback,
@@ -193,6 +193,8 @@ export interface SessionDetail {
   roster: RosterRow[];
   canMark: boolean;
   canEdit: boolean;
+  /** Not once attendance is marked: the session was held. */
+  canCancel: boolean;
   /** People the viewer may still book, oneself first. */
   bookable: { personId: string; name: string }[];
   /** Ratings for the trainer and the session desk (no names). */
@@ -273,6 +275,7 @@ export async function getSession(s: ScopedSession, id: string): Promise<SessionD
     roster,
     canMark: (desk || trainer) && row.status !== 'cancelled' && start.date <= today,
     canEdit: desk && row.status === 'scheduled',
+    canCancel: desk && row.status === 'scheduled' && !booked.some((b) => b.attendance !== null),
     bookable,
     feedback,
     trainerPersonId: row.trainerPersonId,
@@ -376,10 +379,23 @@ async function userIdsOf(s: ScopedSession, personIds: string[]): Promise<Map<str
   return new Map(rows.flatMap((r) => (r.userId ? [[r.id, r.userId] as const] : [])));
 }
 
+async function attendanceMarked(s: ScopedSession, sessionId: string): Promise<boolean> {
+  const rows = await s.tx
+    .select({ id: learningNominations.id })
+    .from(learningNominations)
+    .where(
+      and(eq(learningNominations.sessionId, sessionId), isNotNull(learningNominations.attendance)),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
 export async function cancelSession(s: ScopedSession, id: string): Promise<void> {
   requireOrgWide(s, p['learning.session.manage']);
   const row = await findSession(s, id, true);
   if (row.status !== 'scheduled') throw new ConflictError('errors.learning.sessionClosed');
+  // A session somebody's attendance is marked on was held: it cannot be called off afterwards.
+  if (await attendanceMarked(s, id)) throw new ConflictError('errors.learning.attendanceMarked');
   await s.tx
     .update(learningSessions)
     .set({ status: 'cancelled', updatedBy: s.actor.userId })

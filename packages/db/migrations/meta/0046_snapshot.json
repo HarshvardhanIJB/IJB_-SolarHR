@@ -1,5 +1,5 @@
 {
-  "id": "bf76bf6c-ca62-4608-80d7-3fbbb82b0d57",
+  "id": "60d2ce35-d4aa-4cf9-86a1-544ec0644160",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61179,6 +61179,19 @@
           "type": "date",
           "primaryKey": false,
           "notNull": false
+        },
+        "cancelled_why": {
+          "name": "cancelled_why",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extra_attempts": {
+          "name": "extra_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "assigned_by": {
           "name": "assigned_by",

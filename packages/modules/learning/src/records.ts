@@ -45,7 +45,7 @@ import {
 import { readSettings } from './catalogue';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
-import { certificateState, daysBetween, type CertificateState } from './pure';
+import { certificateState, daysBetween, olderCertificate, type CertificateState } from './pure';
 
 export type RecordStatus = 'proposed' | 'confirmed' | 'rejected' | 'superseded' | 'withdrawn';
 
@@ -622,8 +622,9 @@ async function checkDecision(
   }
 }
 
-const decisionValues = (s: ScopedSession, input: Decision) => ({
-  status: input.confirm ? 'confirmed' : 'rejected',
+/** `older`: confirmed as true, but not the current one, so it goes straight to history. */
+const decisionValues = (s: ScopedSession, input: Decision, older = false) => ({
+  status: !input.confirm ? 'rejected' : older ? 'superseded' : 'confirmed',
   decidedBy: s.actor.userId!,
   decidedAt: new Date(),
   decisionNote: input.note.trim(),
@@ -643,7 +644,20 @@ async function decideSkill(s: ScopedSession, input: Decision) {
     .select({ name: learningSkills.name })
     .from(learningSkills)
     .where(eq(learningSkills.id, row.skillId));
-  if (input.confirm) {
+  const [current] = await s.tx
+    .select({ createdAt: learningPersonSkills.createdAt })
+    .from(learningPersonSkills)
+    .where(
+      and(
+        eq(learningPersonSkills.orgId, s.actor.orgId),
+        eq(learningPersonSkills.personId, row.personId),
+        eq(learningPersonSkills.skillId, row.skillId),
+        eq(learningPersonSkills.status, 'confirmed'),
+      ),
+    );
+  // A proposal that waited while a newer level was recorded does not put the old one back.
+  const older = current !== undefined && row.createdAt < current.createdAt;
+  if (input.confirm && !older) {
     const replaced = await s.tx
       .update(learningPersonSkills)
       .set({ status: 'superseded' })
@@ -662,7 +676,7 @@ async function decideSkill(s: ScopedSession, input: Decision) {
   }
   await s.tx
     .update(learningPersonSkills)
-    .set(decisionValues(s, input))
+    .set(decisionValues(s, input, older))
     .where(eq(learningPersonSkills.id, row.id));
   return { personId: row.personId, item: skill?.name ?? '' };
 }
@@ -692,6 +706,24 @@ async function decideCertification(s: ScopedSession, input: Decision) {
     if (input.documentId !== undefined && input.documentId !== row.documentId) {
       throw new ConflictError('errors.learning.fileChanged');
     }
+  }
+  const [current] = await s.tx
+    .select({
+      issuedOn: learningPersonCertifications.issuedOn,
+      expiresOn: learningPersonCertifications.expiresOn,
+    })
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.personId, row.personId),
+        eq(learningPersonCertifications.certificationTypeId, row.certificationTypeId),
+        eq(learningPersonCertifications.status, 'confirmed'),
+      ),
+    );
+  // An older certificate filed later is kept as history; the newer one stays the current one.
+  const older = current !== undefined && olderCertificate(row, current);
+  if (input.confirm && !older) {
     const replaced = await s.tx
       .update(learningPersonCertifications)
       .set({ status: 'superseded' })
@@ -710,7 +742,7 @@ async function decideCertification(s: ScopedSession, input: Decision) {
   }
   await s.tx
     .update(learningPersonCertifications)
-    .set(decisionValues(s, input))
+    .set(decisionValues(s, input, older))
     .where(eq(learningPersonCertifications.id, row.id));
   return { personId: row.personId, item: type?.name ?? '' };
 }

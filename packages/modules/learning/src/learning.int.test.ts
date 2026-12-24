@@ -30,6 +30,8 @@ import {
 import {
   addRequirement,
   assignTraining,
+  cancelAssignment,
+  cancelSession,
   certificateDownload,
   completeCertificateUpload,
   completeVideoUpload,
@@ -39,6 +41,7 @@ import {
   expiryList,
   getSession,
   giveFeedback,
+  grantAttempt,
   learningWork,
   listCertificationTypes,
   listRules,
@@ -186,11 +189,12 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       };
       expect(await refusal(as(asha, (s) => saveRule(s, input)))).toBe('errors.core.accessDenied');
       ruleId = (await as(hr, (s) => saveRule(s, input))).id;
-      expect(await runAssignmentSync(db(), { now: clock })).toEqual({
-        created: 3,
-        cancelled: 0,
-        restored: 0,
-      });
+      // Two workers at the same moment: one waits for the other, and each row is made once.
+      const both = await Promise.all([
+        runAssignmentSync(db(), { now: clock }),
+        runAssignmentSync(db(), { now: clock }),
+      ]);
+      expect(both.map((r) => r.created).sort()).toEqual([0, 3]);
       expect(await runAssignmentSync(db(), { now: clock })).toEqual({
         created: 0,
         cancelled: 0,
@@ -325,7 +329,11 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       pin('2027-09-12');
       expect((await runAssignmentSync(db(), { now: clock })).created).toBe(0);
       pin('2027-09-13');
-      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(1);
+      const both = await Promise.all([
+        runAssignmentSync(db(), { now: clock }),
+        runAssignmentSync(db(), { now: clock }),
+      ]);
+      expect(both.map((r) => r.created).sort()).toEqual([0, 1]);
       expect(await rowOf('asha', height)).toMatchObject({ cycle: 2, dueOn: '2027-10-13' });
       expect((await runAssignmentSync(db(), { now: clock })).created).toBe(0);
     });
@@ -359,7 +367,71 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       const open = (await rowsOf(height)).filter(
         (r) => r.personId === team.persons.asha && !r.completedOn && !r.cancelledOn,
       );
-      expect(open.map((r) => r.cycle)).toEqual([2]);
+      // What was owed stays owed: the open round takes the old due date.
+      expect(open.map((r) => [r.cycle, r.dueOn])).toEqual([[2, '2026-10-01']]);
+    });
+
+    it('counts a session only for the round it fell in, and keeps a session that was held', async () => {
+      pin('2027-09-22');
+      const session = await as(hr, (s) =>
+        saveSession(s, {
+          trainingId: induction,
+          mode: 'classroom',
+          startsLocal: '2027-09-23T10:00',
+          endsLocal: '2027-09-23T12:00',
+          trainerPersonId: team.persons.lead,
+          trainerName: '',
+          place: 'Induction room',
+          link: '',
+          seats: 5,
+        }),
+      );
+      await as(hr, (s) =>
+        nominate(s, { sessionId: session.id, personIds: [team.persons.dev, team.persons.chetan] }),
+      );
+      // Assigned only after the day of the session.
+      pin('2027-09-25');
+      await as(hr, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.dev],
+          trainingId: induction,
+          dueOn: '2027-10-31',
+        }),
+      );
+      await as(hr, (s) =>
+        markAttendance(s, {
+          sessionId: session.id,
+          marks: [{ personId: team.persons.dev, attendance: 'attended' }],
+        }),
+      );
+      expect((await rowOf('dev', induction)).completedOn).toBeNull();
+      expect(await refusal(as(hr, (s) => cancelSession(s, session.id)))).toBe(
+        'errors.learning.attendanceMarked',
+      );
+      expect((await as(hr, (s) => getSession(s, session.id))).canCancel).toBe(false);
+    });
+
+    it('gives one seat to one of two bookings made at the same moment', async () => {
+      pin('2027-09-25');
+      const session = await as(hr, (s) =>
+        saveSession(s, {
+          trainingId: induction,
+          mode: 'classroom',
+          startsLocal: '2027-10-20T10:00',
+          endsLocal: '2027-10-20T12:00',
+          trainerPersonId: null,
+          trainerName: 'Outside trainer',
+          place: 'Small room',
+          link: '',
+          seats: 1,
+        }),
+      );
+      const both = await Promise.allSettled([
+        as(asha, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.asha] })),
+        as(lead, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.bala] })),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect((await as(hr, (s) => getSession(s, session.id))).session.taken).toBe(1);
     });
   });
 
@@ -557,6 +629,32 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       ).rejects.toThrow();
     });
 
+    it('stay current when an older certificate is recorded afterwards', async () => {
+      const older = await as(hr, (s) =>
+        proposeCertification(s, {
+          personId: team.persons.asha,
+          certificationTypeId: heightType,
+          issuer: 'Demo Safety Institute',
+          certificateNumber: 'DEMO-WAH-OLD',
+          issuedOn: '2021-02-01',
+          expiresOn: '2024-01-31',
+        }),
+      );
+      await attach(hr, older.id);
+      const rows = await db()
+        .select()
+        .from(learningPersonCertifications)
+        .where(
+          and(
+            eq(learningPersonCertifications.personId, team.persons.asha),
+            eq(learningPersonCertifications.certificationTypeId, heightType),
+          ),
+        );
+      const statusOf = (id: string) => rows.find((r) => r.id === id)!.status;
+      expect(statusOf(certification)).toBe('confirmed');
+      expect(statusOf(older.id)).toBe('superseded');
+    });
+
     it('remind the person and the manager once at each day count', async () => {
       const run = async (date: string) => {
         pin(date);
@@ -656,18 +754,37 @@ describe.skipIf(!gate.available)('learning (database)', () => {
     it('are marked on the server, within the attempts allowed, and complete the training', async () => {
       const open = (await as(asha, (s) => myAssessment(s, posh)))!.open!;
       const [first, second] = open.questions;
+      const choice = (question: typeof first, index: number) => question!.options[index]!.id;
       const wrong = await as(asha, (s) =>
-        submitAttempt(s, { attemptId: open.attemptId, answers: { [first!.id]: ['o2'] } }),
-      );
-      expect(wrong).toEqual({ scorePercent: 0, passed: false, attemptsLeft: 1 });
-      const again = await as(asha, (s) => startAttempt(s, posh));
-      const right = await as(asha, (s) =>
         submitAttempt(s, {
-          attemptId: again.attemptId,
-          answers: { [first!.id]: ['o1'], [second!.id]: ['o3', 'o1'] },
+          attemptId: open.attemptId,
+          answers: { [first!.id]: [choice(first, 1)] },
         }),
       );
-      expect(right).toMatchObject({ scorePercent: 100, passed: true });
+      expect(wrong).toEqual({ scorePercent: 0, passed: false, attemptsLeft: 1 });
+      // Two taps on "start" open one attempt; two on "send" mark it once.
+      const [again, twin] = await Promise.all([
+        as(asha, (s) => startAttempt(s, posh)),
+        as(asha, (s) => startAttempt(s, posh)),
+      ]);
+      expect(twin.attemptId).toBe(again.attemptId);
+      const send = () =>
+        as(asha, (s) =>
+          submitAttempt(s, {
+            attemptId: again.attemptId,
+            answers: {
+              [first!.id]: [choice(first, 0)],
+              [second!.id]: [choice(second, 2), choice(second, 0)],
+            },
+          }),
+        );
+      const sent = await Promise.allSettled([send(), send()]);
+      expect(sent.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const right = sent.find((r) => r.status === 'fulfilled')!;
+      expect(right.status === 'fulfilled' && right.value).toMatchObject({
+        scorePercent: 100,
+        passed: true,
+      });
       attempt = again.attemptId;
       expect(await rowOf('asha', posh)).toMatchObject({ completionKind: 'assessment' });
       expect(await refusal(as(asha, (s) => startAttempt(s, posh)))).toBe(
@@ -683,6 +800,17 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         ),
       ).rejects.toThrow();
 
+      // Without an assignment there is nothing for an attempt to count towards.
+      expect(await refusal(as(bala, (s) => startAttempt(s, posh)))).toBe(
+        'errors.learning.notAssigned',
+      );
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.bala],
+          trainingId: posh,
+          dueOn: '2027-03-31',
+        }),
+      );
       for (let i = 0; i < 2; i++) {
         const tried = await as(bala, (s) => startAttempt(s, posh));
         await as(bala, (s) => submitAttempt(s, { attemptId: tried.attemptId, answers: {} }));
@@ -690,6 +818,35 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(await refusal(as(bala, (s) => startAttempt(s, posh)))).toBe(
         'errors.learning.noAttemptsLeft',
       );
+    });
+
+    it('allow one more try for one person, and only on the round in hand', async () => {
+      const round = await rowOf('bala', posh);
+      expect(await refusal(as(lead, (s) => grantAttempt(s, round.id)))).toBe(
+        'errors.core.accessDenied',
+      );
+      await as(hr, (s) => grantAttempt(s, round.id));
+      expect(await refusal(as(hr, (s) => grantAttempt(s, round.id)))).toBe(
+        'errors.learning.noAttemptToGrant',
+      );
+      const granted = await as(bala, (s) => startAttempt(s, posh));
+      // Taken back before it was sent: the attempt goes with it.
+      await as(hr, (s) => cancelAssignment(s, round.id));
+      const late = () =>
+        as(bala, (s) => submitAttempt(s, { attemptId: granted.attemptId, answers: {} }));
+      expect(await refusal(late())).toBe('errors.learning.attemptClosed');
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.bala],
+          trainingId: posh,
+          dueOn: '2027-04-30',
+        }),
+      );
+      expect(await refusal(late())).toBe('errors.learning.attemptClosed');
+      // The closed attempt did not use up the granted try.
+      const fresh = await as(bala, (s) => startAttempt(s, posh));
+      expect(fresh.attemptId).not.toBe(granted.attemptId);
+      await as(bala, (s) => submitAttempt(s, { attemptId: fresh.attemptId, answers: {} }));
     });
 
     it('show scores to the person, their manager and the training administrator only', async () => {
@@ -759,6 +916,29 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(seen.teamOverdue!.count).toBeGreaterThanOrEqual(3);
       expect(seen.toConfirm!.count).toBeGreaterThanOrEqual(2);
       expect(await queries(() => as(lead, learningWork))).toBe(before);
+    });
+  });
+
+  describe('reminders when a message cannot be written', () => {
+    it('go out for everyone else, and are tried again for the one', async () => {
+      pin('2029-12-02'); // 60 days before the first-aid certificate of bala runs out
+      await t.client.pool.query(`
+        create function learning_test_refuse() returns trigger language plpgsql as
+        $f$ begin
+          if new.user_id = '${bala.userId}' then raise exception 'refused by the test'; end if;
+          return new;
+        end $f$`);
+      await t.client.pool.query(
+        `create trigger learning_test_refuse before insert on notifications
+         for each row execute function learning_test_refuse()`,
+      );
+      const first = await runLearningReminders(db(), { now: clock });
+      await t.client.pool.query('drop trigger learning_test_refuse on notifications');
+      await t.client.pool.query('drop function learning_test_refuse()');
+      expect(first.certificates).toBe(0);
+      expect(first.assignments).toBeGreaterThan(0);
+      const second = await runLearningReminders(db(), { now: clock });
+      expect(second.certificates).toBe(1);
     });
   });
 

@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
-import { orgs } from '@solarhr/db';
+import { learningQuestionKeys, learningQuestions, orgs, people } from '@solarhr/db';
+import { eq } from '@solarhr/db/orm';
+import { businessDate } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { addDays } from '@solarhr/module-learning';
 import { grantRole, seedLearningForTest } from '@solarhr/module-learning/testing';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
@@ -122,6 +125,10 @@ const calls: Record<string, [Who, Call]> = {
   'learning.assignments.assign': [
     'assigner',
     (c) => c.learning.assignments.assign({ personIds: [ID], trainingId: ID, dueOn: DAY }),
+  ],
+  'learning.assignments.grantAttempt': [
+    'setUp',
+    (c) => c.learning.assignments.grantAttempt({ assignmentId: ID }),
   ],
   'learning.assignments.cancel': ['assigner', (c) => c.learning.assignments.cancel({ id: ID })],
   'learning.sessions.list': ['own', (c) => c.learning.sessions.list({ from: DAY, to: DAY })],
@@ -377,5 +384,110 @@ describe.skipIf(!gate.available)('learning router (database)', () => {
     expect(await code(caller.learning.record.get({ personId: ID }))).toBe('NOT_FOUND');
     expect(await code(caller.learning.sessions.get({ id: ID }))).toBe('NOT_FOUND');
     expect(await code(caller.learning.assessment.certificate({ attemptId: ID }))).toBe('NOT_FOUND');
+  });
+
+  it('sends the person taking an assessment nothing that says which choice is right', async () => {
+    const hr = as('hradmin');
+    const taker = as('employee');
+    const [person] = await t.client.db
+      .select({ id: people.id })
+      .from(people)
+      .where(eq(people.userId, t.userId('employee')));
+    const { id: trainingId } = await hr.learning.setup.saveTraining({
+      name: 'Payload test training',
+      category: 'other',
+      description: '',
+      active: true,
+    });
+    await hr.learning.setup.saveAssessment({
+      trainingId,
+      passPercent: 100,
+      attemptsAllowed: 3,
+      active: true,
+    });
+    for (const [i, correct] of [[0], [1, 2]].entries()) {
+      await hr.learning.setup.saveQuestion({
+        trainingId,
+        text: `Question ${i + 1}`,
+        options: ['First choice', 'Second choice', 'Third choice'],
+        correct,
+        sortOrder: i,
+        active: true,
+      });
+    }
+    await hr.learning.assignments.assign({
+      personIds: [person!.id],
+      trainingId,
+      dueOn: addDays(businessDate('Asia/Kolkata'), 30),
+    });
+
+    const answers: Record<string, unknown> = {};
+    const keep = async <T>(name: string, call: Promise<T>): Promise<T> => {
+      const value = await call;
+      answers[name] = value;
+      return value;
+    };
+    await keep('before', taker.learning.assessment.mine({ trainingId }));
+    const first = await keep('start', taker.learning.assessment.start({ trainingId }));
+    await keep('open', taker.learning.assessment.mine({ trainingId }));
+    await keep(
+      'wrong',
+      taker.learning.assessment.submit({ attemptId: first.attemptId, answers: {} }),
+    );
+    await keep('after', taker.learning.assessment.mine({ trainingId }));
+    await keep('course', taker.learning.catalogue.course({ trainingId }));
+    await keep('catalogue', taker.learning.catalogue.list());
+    await keep('trainings', taker.learning.catalogue.trainings());
+    await keep('mine', taker.learning.mine());
+    await keep('home', taker.learning.home());
+    await keep('record', taker.learning.record.get({ personId: person!.id }));
+    await keep('assignments', taker.learning.record.assignments({ personId: person!.id }));
+    await keep('scores', taker.learning.record.scores({ personId: person!.id }));
+
+    const second = await keep('again', taker.learning.assessment.start({ trainingId }));
+    const keys = await t.client.db.select().from(learningQuestionKeys);
+    const right = new Map(keys.map((k) => [k.questionId, k.correct]));
+    const passed = await keep(
+      'right',
+      taker.learning.assessment.submit({
+        attemptId: second.attemptId,
+        answers: Object.fromEntries(second.questions.map((q) => [q.id, right.get(q.id)!])),
+      }),
+    );
+    expect(passed.passed).toBe(true);
+    await keep('passed', taker.learning.assessment.mine({ trainingId }));
+    await keep(
+      'certificate',
+      taker.learning.assessment.certificate({ attemptId: second.attemptId }),
+    );
+
+    // A list of choices may name every id of its question and nothing about them; anywhere else,
+    // no id from the key table may appear at all.
+    const choices = new Set(
+      (await t.client.db.select().from(learningQuestions)).map((q) =>
+        q.options
+          .map((o) => o.id)
+          .sort()
+          .join(),
+      ),
+    );
+    const listed: unknown[] = [];
+    const withoutChoices = JSON.stringify(answers, (key, value: unknown) => {
+      if (key !== 'options' || !Array.isArray(value)) return value;
+      listed.push(value);
+      for (const option of value) expect(Object.keys(option).sort()).toEqual(['id', 'text']);
+      expect(choices).toContain(
+        value
+          .map((o: { id: string }) => o.id)
+          .sort()
+          .join(),
+      );
+      return undefined;
+    });
+    expect(listed.length).toBeGreaterThan(0);
+    const ids = keys.flatMap((k) => k.correct);
+    expect(ids.length).toBe(3);
+    for (const id of ids) expect(withoutChoices).not.toContain(id);
+    expect(withoutChoices).not.toMatch(/correct/i);
   });
 });

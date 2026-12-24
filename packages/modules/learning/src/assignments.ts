@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gt, inArray, isNull } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte } from '@solarhr/db/orm';
 import {
   departments,
   learningAssessments,
   learningAssignments,
+  learningAttempts,
   learningCourseItems,
   learningTrainings,
   type COMPLETION_KINDS,
@@ -232,7 +233,10 @@ export async function assignTraining(
         .update(learningAssignments)
         .set({
           cancelledOn: null,
+          cancelledWhy: null,
           source: 'manual',
+          // Assigned afresh by hand: what was done before this day does not count for it.
+          assignedOn: today,
           ruleId: null,
           dueOn: input.dueOn,
           assignedBy: s.actor.userId,
@@ -286,16 +290,37 @@ export async function cancelAssignment(s: ScopedSession, id: string): Promise<vo
   if (row.source === 'rule' || row.completedOn || row.cancelledOn) {
     throw new ConflictError('errors.learning.cannotCancel');
   }
-  await s.tx
+  const done = await s.tx
     .update(learningAssignments)
-    .set({ cancelledOn: await orgToday(s) })
-    .where(eq(learningAssignments.id, id));
+    .set({ cancelledOn: await orgToday(s), cancelledWhy: 'hand' })
+    .where(and(eq(learningAssignments.id, id), isNull(learningAssignments.completedOn)))
+    .returning({ id: learningAssignments.id });
+  if (done.length === 0) throw new ConflictError('errors.learning.cannotCancel');
+  await closeAttempts(s, id);
   await audit(s, 'cancel', AUDIT.assignment, id, { personId: row.personId });
 }
 
 /**
+ * Closes the attempts still open on an assignment that is no longer in hand: they can no longer be
+ * sent, and they do not count against the limit. A closed attempt has a time but no answers.
+ */
+export async function closeAttempts(s: ScopedSession, assignmentId: string): Promise<void> {
+  await s.tx
+    .update(learningAttempts)
+    .set({ submittedAt: new Date(), passed: false })
+    .where(
+      and(
+        eq(learningAttempts.orgId, s.actor.orgId),
+        eq(learningAttempts.assignmentId, assignmentId),
+        isNull(learningAttempts.submittedAt),
+      ),
+    );
+}
+
+/**
  * Marks the person's open assignment of a training done. Callers have already checked who is acting
- * and why the training counts as done. Returns the assignment, or null when nothing was open.
+ * and why the training counts as done. Only the round the date falls in: something done before a
+ * round was assigned does not count for it. Returns the assignment, or null when none was open.
  */
 export async function completeAssignment(
   s: ScopedSession,
@@ -305,6 +330,8 @@ export async function completeAssignment(
     on: string;
     kind: CompletionKind;
     ref: string;
+    /** The one assignment it may complete (an assessment attempt belongs to one). */
+    assignmentId?: string | undefined;
   },
 ): Promise<string | null> {
   const [row] = await s.tx
@@ -317,6 +344,8 @@ export async function completeAssignment(
         eq(learningAssignments.trainingId, input.trainingId),
         isNull(learningAssignments.completedOn),
         isNull(learningAssignments.cancelledOn),
+        lte(learningAssignments.assignedOn, input.on),
+        ...(input.assignmentId ? [eq(learningAssignments.id, input.assignmentId)] : []),
       ),
     )
     .orderBy(desc(learningAssignments.cycle))
@@ -335,7 +364,12 @@ export async function completeAssignment(
   return row.id;
 }
 
-/** Undoes a completion that a session gave, when its attendance is corrected. */
+/**
+ * Undoes a completion that a session gave, when its attendance is corrected to "absent": the round
+ * is open again with the date it had. If the next round had already been assigned on the strength
+ * of that completion, there is still one open round, not two: the next one takes over the old
+ * assignment and due dates, so what was owed stays owed, and the old row is folded into it.
+ */
 export async function reopenCompletion(
   s: ScopedSession,
   input: { personId: string; ref: string },
@@ -354,12 +388,13 @@ export async function reopenCompletion(
       id: learningAssignments.id,
       trainingId: learningAssignments.trainingId,
       cycle: learningAssignments.cycle,
+      assignedOn: learningAssignments.assignedOn,
+      dueOn: learningAssignments.dueOn,
     });
   for (const row of rows) {
     await audit(s, 'reopen', AUDIT.assignment, row.id, { personId: input.personId });
-    // If the next round was already assigned, that one is what is open: never two at once.
     const [later] = await s.tx
-      .select({ id: learningAssignments.id })
+      .select()
       .from(learningAssignments)
       .where(
         and(
@@ -370,13 +405,23 @@ export async function reopenCompletion(
           isNull(learningAssignments.cancelledOn),
         ),
       )
+      .orderBy(desc(learningAssignments.cycle))
       .limit(1);
-    if (later) {
+    if (!later) continue;
+    // A later round already done shows they have taken it since: the old one is only folded in.
+    if (!later.completedOn) {
+      const dueOn = row.dueOn < later.dueOn ? row.dueOn : later.dueOn;
       await s.tx
         .update(learningAssignments)
-        .set({ cancelledOn: await orgToday(s) })
-        .where(eq(learningAssignments.id, row.id));
-      await audit(s, 'cancel', AUDIT.assignment, row.id, { personId: input.personId });
+        .set({ assignedOn: row.assignedOn, dueOn })
+        .where(eq(learningAssignments.id, later.id));
+      await audit(s, 'redate', AUDIT.assignment, later.id, { dueOn });
     }
+    await s.tx
+      .update(learningAssignments)
+      .set({ cancelledOn: await orgToday(s), cancelledWhy: 'folded' })
+      .where(eq(learningAssignments.id, row.id));
+    await closeAttempts(s, row.id);
+    await audit(s, 'cancel', AUDIT.assignment, row.id, { personId: input.personId });
   }
 }

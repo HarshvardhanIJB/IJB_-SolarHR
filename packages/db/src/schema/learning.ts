@@ -367,6 +367,10 @@ export const learningAssignments = pgTable(
     /** The session, attempt or item that completed it. */
     completionRef: uuid('completion_ref'),
     cancelledOn: date('cancelled_on'),
+    /** Why it was cancelled: the person left, no rule asks, taken back by hand, or folded into a later round. */
+    cancelledWhy: text('cancelled_why'),
+    /** Attempts at the assessment granted to this person on top of its limit. */
+    extraAttempts: integer('extra_attempts').notNull().default(0),
     /** Who assigned it by hand; null for the job. */
     assignedBy: uuid('assigned_by'),
     ...timestamps(),
