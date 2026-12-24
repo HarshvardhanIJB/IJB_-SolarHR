@@ -79,3 +79,21 @@ export function workedCredit(input: {
     creditMilli: input.roomMilli === null ? due : Math.min(due, Math.max(0, input.roomMilli)),
   };
 }
+
+/** What a day's attendance status counts towards days worked, in thousandths. */
+const WORKED: Readonly<Record<string, number>> = {
+  present: 1000,
+  work_from_home: 1000,
+  on_duty: 1000,
+  half_day: 500,
+};
+
+/** Days worked among the records, less those on which accrual is stopped. */
+export function workedMilli(
+  records: readonly { workDate: string; status: string }[],
+  paused?: ReadonlySet<string>,
+): number {
+  return records
+    .filter((r) => !paused?.has(r.workDate))
+    .reduce((sum, r) => sum + (WORKED[r.status] ?? 0), 0);
+}

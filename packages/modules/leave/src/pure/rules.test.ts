@@ -23,6 +23,7 @@ import {
   stretchOf,
   weekdayOf,
   workedCredit,
+  workedMilli,
   applyRounding,
   yearEndAmounts,
   type DayMark,
@@ -288,6 +289,38 @@ describe('accrual by days worked and the pause', () => {
     });
     expect(result.milli).toBe(1000);
     expect(result.explanation.map((x) => x.code)).toContain('accrual.paused');
+  });
+
+  it('accrues by days worked across a month of leave without pay', () => {
+    // April 2030: 22 working days, the first 16 of them leave without pay, the rest worked.
+    const working = Array.from(
+      { length: 30 },
+      (_, i) => `2030-04-${String(i + 1).padStart(2, '0')}`,
+    ).filter((date) => !isOff(date));
+    const unpaid = new Map(working.slice(0, 16).map((date) => [date, 1000]));
+    const paused = pausedDates({
+      rule: { lwpDays: 15, counting: 'stretch' },
+      lwp: unpaid,
+      isOff,
+      yearFrom: '2030-01-01',
+      yearTo: '2030-12-31',
+      upTo: '2030-04-30',
+    });
+    const records = working.map((workDate) => ({
+      workDate,
+      status: unpaid.has(workDate) ? 'on_leave' : 'present',
+    }));
+    expect(paused.has(working[15]!)).toBe(true);
+    expect(workedMilli(records, paused)).toBe((working.length - 16) * 1000);
+    expect(
+      workedCredit({
+        workedMilliInYear: workedMilli(records, paused) + 14_000,
+        perDays: 20,
+        creditedMilliInYear: 0,
+        round: (n, d) => applyRounding(n, d, 'down_half'),
+        roomMilli: null,
+      }).creditMilli,
+    ).toBe(1000);
   });
 
   it('credits one day for every N days worked and carries the remainder', () => {

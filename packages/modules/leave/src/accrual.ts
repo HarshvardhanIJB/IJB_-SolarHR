@@ -28,6 +28,7 @@ import {
   readTypeRules,
   sumBalance,
   workedCredit,
+  workedMilli,
   type AccrualPeriod,
   type AccrualResult,
   type LeaveYear,
@@ -94,13 +95,6 @@ async function pausedFor(
   });
 }
 
-const WORKED: Record<string, number> = {
-  present: 1000,
-  work_from_home: 1000,
-  on_duty: 1000,
-  half_day: 500,
-};
-
 /** One day for every N days worked in the leave year so far, less what it has already credited. */
 async function accrueByDaysWorked(
   t: ScopedSession,
@@ -123,9 +117,7 @@ async function accrueByDaysWorked(
     from: input.year.from,
     to: input.period.to,
   });
-  const worked = records
-    .filter((r) => !input.paused?.has(r.workDate))
-    .reduce((sum, r) => sum + (WORKED[r.status] ?? 0), 0);
+  const worked = workedMilli(records, input.paused);
   const credit = workedCredit({
     workedMilliInYear: worked,
     perDays: input.perDays,

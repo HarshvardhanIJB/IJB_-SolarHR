@@ -151,14 +151,21 @@ export function Refusals({ problems }: { problems: Preview['problems'] }) {
   const locale = useLocale();
   return (
     <>
-      {problems.map((problem) => (
-        <div key={problem.code} className="mt-3" data-testid="refusal">
-          <Banner
-            tone="warning"
-            title={errorKeyText(te, problem.code, refusalParams(problem.params, locale))}
-          />
-        </div>
-      ))}
+      {problems.map((problem) => {
+        // A balance refusal also says how many days short the request is.
+        const code =
+          problem.code === 'errors.leave.insufficient' && problem.params.shortMilli !== undefined
+            ? 'errors.leave.insufficientShort'
+            : problem.code;
+        return (
+          <div key={problem.code} className="mt-3" data-testid="refusal">
+            <Banner
+              tone="warning"
+              title={errorKeyText(te, code, refusalParams(problem.params, locale))}
+            />
+          </div>
+        );
+      })}
     </>
   );
 }

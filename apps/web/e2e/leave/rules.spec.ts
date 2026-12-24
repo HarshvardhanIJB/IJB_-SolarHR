@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Browser, BrowserContext } from '@playwright/test';
-import { expect, expectNoAxeViolations, test } from '../auth/fixtures';
+import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
 import { pickDateAnywhere } from '../shared/pick-date';
 import { EMPLOYEE_STATE, HR2_STATE, HR_STATE, NOW, PEOPLE } from './env';
 import {
@@ -57,21 +57,24 @@ test('a request a rule refuses says the rule and what would be allowed', async (
   browser,
   viewport,
 }) => {
-  const context = await own(browser, EMPLOYEE_STATE, viewport!.width);
-  const page = await context.newPage();
-  await page.goto('/staff/leave');
-  await page.getByTestId('apply-leave').click();
-  const sheet = page.getByRole('dialog');
-  await sheet.getByRole('combobox', { name: 'Type of leave' }).click();
-  await page.getByRole('option', { name: new RegExp(typeName(tag)) }).click();
-  await pickDateAnywhere(page, sheet.getByLabel('From'), '2030-03-18');
-  await expect(sheet.getByTestId('refusal')).toContainText(
-    'Ask at least 7 calendar days ahead. The earliest first day you can ask for now is 21 Mar 2030.',
-  );
-  await sheet.getByLabel('Reason').fill('A family matter');
-  await expect(sheet.getByTestId('send-leave')).toBeDisabled();
-  await expectNoAxeViolations(page, 'apply-refused');
-  await context.close();
+  for (const theme of ['light', 'dark'] as const) {
+    const context = await own(browser, EMPLOYEE_STATE, viewport!.width);
+    const page = await context.newPage();
+    await setTheme(page, theme);
+    await page.goto('/staff/leave');
+    await page.getByTestId('apply-leave').click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('combobox', { name: 'Type of leave' }).click();
+    await page.getByRole('option', { name: new RegExp(typeName(tag)) }).click();
+    await pickDateAnywhere(page, sheet.getByLabel('From'), '2030-03-18');
+    await expect(sheet.getByTestId('refusal')).toContainText(
+      'Ask at least 7 calendar days ahead. The earliest first day you can ask for now is 21 Mar 2030.',
+    );
+    await sheet.getByLabel('Reason').fill('A family matter');
+    await expect(sheet.getByTestId('send-leave')).toBeDisabled();
+    await expectNoAxeViolations(page, `apply-refused-${theme}`);
+    await context.close();
+  }
 });
 
 test('HR reads and changes the rules of a type', async ({ browser, viewport }) => {
@@ -82,10 +85,18 @@ test('HR reads and changes the rules of a type', async ({ browser, viewport }) =
   const sheet = page.getByRole('dialog');
   const rules = sheet.getByTestId('type-rules');
   await expect(rules.getByLabel('Notice', { exact: true })).toHaveValue('7');
-  await rules.getByRole('switch', { name: 'Sandwich rule' }).click();
+  const sandwich = rules.getByRole('switch', { name: 'Sandwich rule' });
+  await sandwich.focus();
+  await page.keyboard.press('Space');
+  await expect(sandwich).toBeChecked();
   await expectNoAxeViolations(page, 'type-rules');
-  await sheet.getByTestId('save-type').click();
+  await sheet.getByTestId('save-type').focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByText('Leave type saved').first()).toBeVisible();
+  await page.goto('/staff/leave/settings');
+  await expect(page.getByRole('heading', { name: 'Leave settings' })).toBeVisible();
+  await expect(page.getByTestId('postings')).toBeAttached();
+  await expectNoAxeViolations(page, 'leave-settings');
   await context.close();
 });
 
@@ -96,12 +107,14 @@ test('the year end is proposed, sent on and approved by a second person', async 
   const maker = await own(browser, HR_STATE, viewport!.width);
   const page = await maker.newPage();
   await page.goto('/staff/leave/year-end');
-  await page.getByTestId('propose-year-end').click();
+  await page.getByTestId('propose-year-end').focus();
+  await page.keyboard.press('Enter');
   const run = page.getByTestId('year-end-run').filter({ hasText: 'To review' });
   await expect(run).toContainText(`${PEOPLE.employee} · ${typeName(tag)}`);
   await expect(run).toContainText('Had 5; carries 2, lapses 3, paid 0');
   await expectNoAxeViolations(page, 'year-end');
-  await run.getByTestId('submit-year-end').click();
+  await run.getByTestId('submit-year-end').focus();
+  await page.keyboard.press('Enter');
   const waiting = page.getByTestId('year-end-run').filter({ hasText: 'Waiting for approval' });
   await expect(waiting).toBeVisible();
   await expect(waiting.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
@@ -109,7 +122,9 @@ test('the year end is proposed, sent on and approved by a second person', async 
 
   const checker = await own(browser, HR2_STATE, viewport!.width);
   const second = await checker.newPage();
+  await setTheme(second, 'dark');
   await second.goto('/staff/leave/year-end');
+  await expectNoAxeViolations(second, 'year-end-dark');
   await second
     .getByTestId('year-end-run')
     .filter({ hasText: 'Waiting for approval' })

@@ -112,7 +112,8 @@
     "yearAlreadyBegun": "Pick a date after the current leave year ends.",
     "postingAtBase": "The site and the base must be different places.",
     "postingOverlaps": "This person already has a posting in those dates.",
-    "leaving": "Your leave balance is paid with your final dues."
+    "leaving": "Your leave balance is paid with your final dues.",
+    "insufficientShort": "Not enough balance: this is {shortMilli} days more than you have."
   },
   "me": {
     "title": "My leave",
