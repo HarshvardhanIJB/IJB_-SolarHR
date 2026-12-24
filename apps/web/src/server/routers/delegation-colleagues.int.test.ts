@@ -9,19 +9,25 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createClaimsTable, createClaimWorkflow, runner } from '@solarhr/core/testing/approvals';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
 /*
- * Approvals are handed over (delegated) between colleagues only: a current employment, or the
- * colleague read every staff role holds. The engine asks when a delegation is made and again each
- * time it is used, so somebody from outside (an external committee member, a login with no role)
- * can be neither chosen nor reached through a delegation that already names them, and a delegation
- * stops counting on the day either person stops being a colleague. The work is never lost or
- * decided by that: it stays, pending, with the approver it was assigned to.
+ * Approvals are handed over (delegated, or moved by an administrator) between colleagues only. A
+ * colleague is a login whose person has a current employment; or, when no person linked to it ever
+ * had an employment, one holding the colleague read every staff role has. The engine asks when a
+ * delegation is made, when an approval is moved to a named person, and again each time a
+ * delegation is used. So somebody from outside (an external committee member, a login with no
+ * role) or somebody who has left can be neither chosen nor reached through a delegation that
+ * already names them, and a delegation stops counting on the day either person stops being a
+ * colleague. The work is never lost or decided by that: it stays, pending, with the approver it
+ * was assigned to.
  *
- * The database is the seeded company without the people module's reference data, so no role holds
- * the colleague read here unless a test gives it: the seeded staff are colleagues by employment.
+ * The database is the seeded company with the people module's reference data, as a real
+ * organisation has it: the staff roles hold the colleague read. So the people who leave below
+ * (the payroll officer, the manager) still hold a staff role with that read on the day they are
+ * asked about, and must be refused all the same. The interviewer's role does not hold it.
  */
 
 const createCaller = createCallerFactory(appRouter);
@@ -34,6 +40,8 @@ describe.skipIf(!gate.available)('approvals are handed over between colleagues o
   let r: ReturnType<typeof runner>;
   let manager: string;
   let interviewer: string;
+  let payroll: string;
+  let hrAdmin: string;
   let external: string;
   let roleless: string;
   let reader: string;
@@ -46,8 +54,11 @@ describe.skipIf(!gate.available)('approvals are handed over between colleagues o
     r = runner(t);
     await createClaimsTable(db);
     await createClaimWorkflow(t);
+    await seedPeopleRequests(db, t.orgId);
     manager = t.userId('manager');
     interviewer = t.userId('interviewer');
+    payroll = t.userId('payroll');
+    hrAdmin = t.userId('hradmin');
     yesterday = businessDate('Asia/Kolkata', new Date(Date.now() - 86_400_000));
 
     const login = async (name: string) =>
@@ -145,39 +156,50 @@ describe.skipIf(!gate.available)('approvals are handed over between colleagues o
     await as(manager).approvals.delegations.revoke({ id: made.id });
   });
 
-  it('stops counting when the delegate’s employment ends, and the work stays with its approver', async () => {
-    const made = await handOver(manager, interviewer);
-    const requestId = await claim();
-    expect(await inboxOf(interviewer, requestId)).toHaveLength(1);
+  it('stops counting when the delegate leaves, staff role or not, and the work stays with its approver', async () => {
+    // The payroll officer holds a staff role with the colleague read, before and after leaving.
+    const { rows: held } = await t.client.pool.query<{ n: number }>(
+      `select count(*)::int as n from role_assignments ra
+         join role_permissions rp on rp.role_id = ra.role_id
+        where ra.org_id = $1 and ra.user_id = $2 and rp.permission = 'people.celebrations.read'`,
+      [t.orgId, payroll],
+    );
+    expect(held[0]!.n, 'the leaver holds the colleague read').toBeGreaterThan(0);
 
-    await employmentEnds(interviewer, yesterday);
+    const made = await handOver(manager, payroll);
+    const requestId = await claim();
+    expect(await inboxOf(payroll, requestId)).toHaveLength(1);
+
+    await employmentEnds(payroll, yesterday);
     try {
-      expect(await inboxOf(interviewer, requestId)).toEqual([]);
-      expect((await as(interviewer).approvals.inbox.counts()).total).toBe(0);
-      expect(await code(as(interviewer).approvals.request.get({ id: requestId }))).toBe(
-        'NOT_FOUND',
-      );
-      expect(await code(as(interviewer).approvals.request.approve({ id: requestId }))).toBe(
+      expect(await inboxOf(payroll, requestId)).toEqual([]);
+      expect((await as(payroll).approvals.inbox.counts()).total).toBe(0);
+      expect(await code(as(payroll).approvals.request.get({ id: requestId }))).toBe('NOT_FOUND');
+      expect(await code(as(payroll).approvals.request.approve({ id: requestId }))).toBe(
         'NOT_FOUND',
       );
       // No longer offered, and cannot be chosen again.
-      expect(await offered('Lakshmi')).not.toContain(interviewer);
-      expect(await code(handOver(manager, interviewer))).toBe('BAD_REQUEST');
+      expect(await offered('Vikram')).not.toContain(payroll);
+      expect(await code(handOver(manager, payroll))).toBe('BAD_REQUEST');
+      // Somebody who has left is told nobody, and hands nothing over.
+      expect(await as(payroll).home.delegations.candidates({ q: 'Farhan' })).toEqual([]);
+      expect(await code(handOver(payroll, manager))).toBe('FORBIDDEN');
       // Nothing was lost or decided: it waits, pending, with the manager it was assigned to.
       const [own] = await inboxOf(manager, requestId);
       expect(own).toMatchObject({ requestId, onBehalfOfId: null });
     } finally {
-      await employmentEnds(interviewer, null);
+      await employmentEnds(payroll, null);
     }
     // Asked each time it is used: a colleague again within its dates, it counts again.
-    expect(await inboxOf(interviewer, requestId)).toHaveLength(1);
+    expect(await inboxOf(payroll, requestId)).toHaveLength(1);
+    expect(await offered('Vikram')).toContain(payroll);
     expect((await as(manager).approvals.request.approve({ id: requestId })).status).toBe(
       'approved',
     );
     await as(manager).approvals.delegations.revoke({ id: made.id });
   });
 
-  it('stops counting when the person who handed over is no longer a colleague', async () => {
+  it('stops counting when the person who handed over leaves, though their role still holds the colleague read', async () => {
     const made = await handOver(manager, interviewer);
     const requestId = await claim();
     expect(await inboxOf(interviewer, requestId)).toHaveLength(1);
@@ -258,5 +280,29 @@ describe.skipIf(!gate.available)('approvals are handed over between colleagues o
       'approved',
     );
     await as(manager).approvals.delegations.revoke({ id: made.id });
+  });
+
+  it('moves an approval to a colleague only, by the same rule', async () => {
+    const requestId = await claim();
+    const move = (toUserId: string) =>
+      as(hrAdmin).approvals.request.reassign({ requestId, toUserId, comment: 'Cover' });
+    // Somebody from outside gets the answer a login that does not exist gets.
+    const nobody = await answer(move(NOBODY));
+    expect(nobody.code).toBe('BAD_REQUEST');
+    expect(await answer(move(external))).toEqual(nobody);
+    expect(await answer(move(roleless))).toEqual(nobody);
+    // So does somebody who has left, whatever role they still hold.
+    await employmentEnds(payroll, yesterday);
+    try {
+      expect(await answer(move(payroll))).toEqual(nobody);
+    } finally {
+      await employmentEnds(payroll, null);
+    }
+    for (const outsider of [external, roleless, payroll])
+      expect(await inboxOf(outsider, requestId)).toEqual([]);
+    // A colleague is given it, as before.
+    expect(await code(move(payroll))).toBe('OK');
+    const [moved] = await inboxOf(payroll, requestId);
+    expect(moved).toMatchObject({ requestId, onBehalfOfId: null });
   });
 });

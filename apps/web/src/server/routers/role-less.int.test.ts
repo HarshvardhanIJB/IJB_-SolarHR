@@ -4,6 +4,7 @@ import { eq } from '@solarhr/db/orm';
 import { orgs, people, roleAssignments, rolePermissions, roles } from '@solarhr/db';
 import {
   businessDate,
+  hasDelegationPartyRule,
   hasPermission,
   loadActor,
   provisionStaffUser,
@@ -261,8 +262,8 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
  * Nothing here is written per procedure. The procedures come from the router; the smallest input each
  * accepts is built from its own input schema; a procedure is "guarded" when it records the permissions
  * it asks for (`ProcedureMeta`), and otherwise must be listed in `open-procedures.ts`. So a procedure
- * added tomorrow is called and judged too, and one added without a permission fails the first test
- * below until somebody says, on its line in that file, what stands between its caller and other
+ * added tomorrow is called and judged too, and one added without a permission fails the guard
+ * below (which needs no database) until somebody says, on its line in that file, what stands between its caller and other
  * people's data.
  *
  * Each call is made with an identifier nobody has and again with identifiers of real records (a
@@ -541,12 +542,12 @@ function countAboveZero(value: unknown, key = ''): string | null {
 /** Writes lines where a session can read them without the log (a note on the run's page). */
 function note(level: 'notice' | 'error', title: string, lines: readonly string[]): void {
   if (!process.env.GITHUB_ACTIONS || lines.length === 0) return;
+  // One line: a note of several lines did not reach the run page.
   const body = lines
-    .join('\n')
+    .join(' | ')
+    .replace(/[\r\n]+/g, ' ')
     .slice(0, 3500)
-    .replace(/%/g, '%25')
-    .replace(/\r/g, '%0D')
-    .replace(/\n/g, '%0A');
+    .replace(/%/g, '%25');
   console.log(`::${level} title=${title}::${body}`);
 }
 
@@ -676,6 +677,38 @@ const MAY_CHANGE = new Set([
   'notification_deliveries',
   'notification_preferences',
 ]);
+
+/*
+ * The two guards that only read what the application loads, so they hold without a database too: a
+ * `pnpm test` on a machine with no Postgres still fails on a new procedure nobody classed.
+ */
+describe('what the router leaves in place (no database)', () => {
+  it('lists every procedure that asks for no permission, each with what guards it', () => {
+    const open = procedures()
+      .filter((procedure) => procedure.permissions === null)
+      .map((procedure) => procedure.path)
+      .sort();
+    const listed = Object.keys(OPEN_PROCEDURES).sort();
+    // In the router but not in the list: a new procedure without a permission. Give it one
+    // (`permissionProcedure`), or add its line to open-procedures.ts saying what its service does.
+    expect(
+      open.filter((path) => !(path in OPEN_PROCEDURES)),
+      'procedures that ask for no permission and are not in open-procedures.ts',
+    ).toEqual([]);
+    // In the list but no longer open: removed, renamed, or now behind a permission.
+    expect(
+      listed.filter((path) => !open.includes(path)),
+      'lines of open-procedures.ts whose procedure is gone or now asks for a permission',
+    ).toEqual([]);
+  });
+
+  it('has the colleague rule for handing approvals over registered once the router is loaded', () => {
+    // Core applies no such rule until a module registers one (delegations.ts): the application must
+    // never start without it. The router of this file is the one the web server serves.
+    expect(Object.keys(appRouter._def.procedures).length).toBeGreaterThan(900);
+    expect(hasDelegationPartyRule()).toBe(true);
+  });
+});
 
 describe.skipIf(!gate.available)('every procedure, for a login with no role (database)', () => {
   let t: SeededTestDatabase;
@@ -831,25 +864,6 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
   }, 600_000);
   afterAll(() => t?.drop());
 
-  it('lists every procedure that asks for no permission, each with what guards it', () => {
-    const open = procedures()
-      .filter((procedure) => procedure.permissions === null)
-      .map((procedure) => procedure.path)
-      .sort();
-    const listed = Object.keys(OPEN_PROCEDURES).sort();
-    // In the router but not in the list: a new procedure without a permission. Give it one
-    // (`permissionProcedure`), or add its line to open-procedures.ts saying what its service does.
-    expect(
-      open.filter((path) => !(path in OPEN_PROCEDURES)),
-      'procedures that ask for no permission and are not in open-procedures.ts',
-    ).toEqual([]);
-    // In the list but no longer open: removed, renamed, or now behind a permission.
-    expect(
-      listed.filter((path) => !open.includes(path)),
-      'lines of open-procedures.ts whose procedure is gone or now asks for a permission',
-    ).toEqual([]);
-  });
-
   it('has real records to ask about, so the checks below can fail', () => {
     expect(records.map((record) => record.table)).toEqual(
       expect.arrayContaining(['people', 'users', 'employments', 'positions', 'exit_cases']),
@@ -869,10 +883,33 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
     const byExistence = new Set<string>();
     let calls = 0;
 
+    /** Procedures no input could be built for, said once whichever login found it. */
+    const unbuildable = new Set<string>();
+    /** Real-row calls that ended in "bad input", which says nothing about what the row's reader may see. */
+    const badInput = new Map<string, number>();
+    let realCalls = 0;
+
+    /** A real person and login where the key names one; the record's id in every other identifier. */
     const real = (other: string): Fill => ({
       id: (key) => (PERSON_KEY.test(key) ? personId : LOGIN_KEY.test(key) ? loginId : other),
       search,
     });
+    /**
+     * The same, for an input that takes two records and refuses the same one twice: the first
+     * identifier field gets the record, the others a second row of its kind.
+     */
+    const realPair = (first: string, second: string): Fill => {
+      const given = new Map<string, string>();
+      return {
+        id: (key) => {
+          if (PERSON_KEY.test(key)) return personId;
+          if (LOGIN_KEY.test(key)) return loginId;
+          if (!given.has(key)) given.set(key, given.size === 0 ? first : second);
+          return given.get(key)!;
+        },
+        search,
+      };
+    };
 
     const sweep = async (who: typeof noRole, label: string, mutations: boolean) => {
       const caller = as(who.userId);
@@ -951,8 +988,9 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         const base = inputFor(procedure, { id: () => ID, search });
         // A guarded door refuses before it reads the input, so only an open one needs a valid input.
         if (!base.valid && past) {
-          if (who === noRole)
+          if (!unbuildable.has(procedure.path))
             findings.push(`${procedure.path}: no input its own schema accepts could be built`);
+          unbuildable.add(procedure.path);
           continue;
         }
         const first = await invoke(caller, procedure.path, base.input);
@@ -960,17 +998,30 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         judge(procedure, past, first, '', base.input);
         // A door that refuses before reading the input refuses whatever the input is.
         if (!past || !holds.id || procedure.kind === 'candidate') continue;
-        // The outside member's one permission opens only the confidential area: elsewhere it is the
-        // login with no role again, and one real person and login are enough.
-        const everyRecord =
-          holds.other && (who === noRole || procedure.path.startsWith('helpdesk.'));
-        const offered = everyRecord ? records : records.slice(0, 1);
+        // Both logins are offered every kind of record wherever the input takes one; an input that
+        // takes only a person or a login needs one call.
+        const offered = holds.other ? records : records.slice(0, 1);
         for (const record of offered) {
+          const asked = ` (a real row of ${record.table})`;
           const { input } = inputFor(procedure, real(record.id));
-          const outcome = await invoke(caller, procedure.path, input);
+          let outcome = await invoke(caller, procedure.path, input);
           calls += 1;
-          judge(procedure, past, outcome, ` (a real row of ${record.table})`, input);
+          realCalls += 1;
+          judge(procedure, past, outcome, asked, input);
           if (answer(outcome) !== answer(first)) byExistence.add(procedure.path);
+          // "Bad input" proves nothing about the row. Where the input takes two records, the same
+          // one twice may be what was refused: ask again with a second row of the kind.
+          if (!outcome.ok && outcome.code === 'BAD_REQUEST' && record.second) {
+            const pair = inputFor(procedure, realPair(record.id, record.second));
+            if (asText(pair.input) !== asText(input)) {
+              outcome = await invoke(caller, procedure.path, pair.input);
+              calls += 1;
+              judge(procedure, past, outcome, `${asked}, two rows`, pair.input);
+              if (answer(outcome) !== answer(first)) byExistence.add(procedure.path);
+            }
+          }
+          if (!outcome.ok && outcome.code === 'BAD_REQUEST')
+            badInput.set(procedure.path, (badInput.get(procedure.path) ?? 0) + 1);
         }
       }
     };

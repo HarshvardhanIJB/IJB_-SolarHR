@@ -31,7 +31,8 @@ export async function orgBusinessDate(s: ScopedSession, at: Date): Promise<strin
  * the colleague read every staff role holds), as the organisation module registers who is in whose
  * team (`registerSubjectResolver`).
  *
- * It is asked twice. When a delegation is made, both people must pass. And every time a delegation
+ * It is asked when a delegation is made (both people must pass), when an administrator moves a
+ * pending approval to a named person (`mayReceiveApprovals`), and every time a delegation
  * is used (`activeDelegationsTo`, the one place the inbox, the decision and the right to see a
  * request read delegations from), so a delegation stops counting on the day either person stops
  * being a colleague, and counts again if they return within its dates. Nothing is moved when it
@@ -58,6 +59,11 @@ export function registerDelegationPartyRule(rule: DelegationPartyRule): void {
 
 export function resetDelegationPartyRule(): void {
   partyRule = null;
+}
+
+/** Whether a rule is registered: an entry point that reads delegations must leave this true. */
+export function hasDelegationPartyRule(): boolean {
+  return partyRule !== null;
 }
 
 /**
@@ -121,6 +127,20 @@ async function colleaguesOf(
      where u.org_id = ${orgId}::uuid and u.id in (${wanted})
        and ${rule({ orgId, userId: sql`u.id`, onDate })}`);
   return result.rows[0]?.n ?? 0;
+}
+
+/**
+ * May this login be handed somebody else's approvals on `onDate`? The registered rule again, for
+ * the other way a request reaches a named person: an administrator moving a pending approval to
+ * them (`reassignApproval`). Yes when no rule is registered.
+ */
+export async function mayReceiveApprovals(
+  s: ScopedSession,
+  userId: string,
+  onDate: string,
+): Promise<boolean> {
+  const rule = partyRule;
+  return !rule || (await colleaguesOf(s, rule, [userId], onDate)) === 1;
 }
 
 export async function createDelegation(
