@@ -64,4 +64,6 @@ export const ROLE_GRANTS: Record<string, Grant[]> = {
   interviewer: [...OWN],
   payroll: [...OWN],
   employee: [...OWN],
+  it_support: [...OWN],
+  office_admin: [...OWN],
 };

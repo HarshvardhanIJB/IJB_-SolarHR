@@ -120,6 +120,29 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['loans.loan.request'],
     needsPerson: true,
   },
+  // Recognition, surveys and announcements: the feed is everyone's; the two others are a person's own.
+  {
+    id: 'recognition',
+    group: 'my_space',
+    href: '/staff/recognition',
+    anyOf: ['engagement.kudos.read'],
+  },
+  {
+    id: 'my-surveys',
+    group: 'my_space',
+    href: '/staff/surveys',
+    anyOf: ['engagement.survey.answer'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
+  {
+    id: 'announcements',
+    group: 'my_space',
+    href: '/staff/announcements',
+    anyOf: ['engagement.announcement.read'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
   {
     id: 'my-goals',
     group: 'my_space',
@@ -318,6 +341,24 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['performance.cycle.read'],
   },
   {
+    id: 'survey-manage',
+    group: 'people',
+    href: '/staff/surveys/manage',
+    anyOf: ['engagement.survey.manage'],
+  },
+  {
+    id: 'announcement-manage',
+    group: 'people',
+    href: '/staff/announcements/manage',
+    wideAnyOf: ['engagement.announcement.track'],
+  },
+  {
+    id: 'policy-signoffs',
+    group: 'people',
+    href: '/staff/announcements/policies',
+    wideAnyOf: ['engagement.policy.track'],
+  },
+  {
     id: 'compensation',
     group: 'people',
     href: '/staff/compensation',
@@ -424,6 +465,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
+  {
+    id: 'recognition-settings',
+    group: 'settings',
+    href: '/staff/recognition/settings',
+    anyOf: ['engagement.value.manage'],
+  },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
   {
     id: 'company-setup',

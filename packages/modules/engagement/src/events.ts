@@ -76,13 +76,13 @@ export async function tell(
   const to = recipients.filter((r): r is string => Boolean(r));
   if (to.length === 0) return;
   try {
-    await notify(s, { event: eventDef, recipients: to, vars, link });
+    await notify(s, { event: eventDef, recipients: to, vars, link: { path: link } });
   } catch (error) {
     if (!(error instanceof ValidationError)) throw error;
     const safe = Object.fromEntries(
       Object.entries(vars).map(([k, v]) => [k, k === 'due' ? v : 'Open it to read']),
     );
-    await notify(s, { event: eventDef, recipients: to, vars: safe, link });
+    await notify(s, { event: eventDef, recipients: to, vars: safe, link: { path: link } });
   }
 }
 

@@ -34,12 +34,16 @@ export interface Crew {
 
 /**
  * Invented departments with a seat and a login per person, for tests of audiences and group sizes.
- * `shape` gives per department the grade code of each of its people.
+ * `shape` gives per department the grade code of each of its people; the first of a department
+ * leads it, and the others report to them.
  */
 export async function createCrew(
   t: Pick<SeededTestDatabase, 'client' | 'orgId' | 'id'>,
   prefix: string,
   shape: Record<string, string[]>,
+  /** How a person gets a login (browser tests make their own). */
+  login: (person: { name: string; personId: string }) => Promise<Actor> = (person) =>
+    addEmployeeLogin(t, person),
 ): Promise<Crew> {
   const db = t.client.db;
   const orgId = t.orgId;
@@ -64,6 +68,7 @@ export async function createCrew(
       .returning({ id: departments.id });
     crew.departments[key] = department!.id;
     crew.members[key] = [];
+    let lead: string | null = null;
     for (const [i, code] of gradeCodes.entries()) {
       n += 1;
       const [grade] = await db
@@ -85,8 +90,10 @@ export async function createCrew(
         gradeId: grade!.id,
         legalEntityId: entity!.id,
         locationId: location!.id,
+        reportsToPositionId: lead,
         changeReason: 'Invented crew',
       });
+      lead ??= position!.id;
       const [person] = await db
         .insert(people)
         .values({ orgId, fullName: name })
@@ -102,7 +109,7 @@ export async function createCrew(
         name,
         departmentId: department!.id,
         gradeId: grade!.id,
-        actor: await addEmployeeLogin(t, { name, personId: person!.id }),
+        actor: await login({ name, personId: person!.id }),
       });
     }
   }

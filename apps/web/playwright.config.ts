@@ -1978,6 +1978,29 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Recognition, surveys and announcements (WP-51). `engage-setup` makes a department of invented people for
+    // each width and an anonymous survey five of them have answered; `engage` (1440 px) and `engage-phone` (360 px)
+    // then thank, answer, read the results and publish and acknowledge an announcement. `engage-cleanup`
+    // (teardown) removes everything made. E2E_ENGAGE_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'engage-setup',
+      testMatch: /engagement\/setup\.spec\.ts/,
+      teardown: 'engage-cleanup',
+      dependencies: process.env.E2E_ENGAGE_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'engage-cleanup', testMatch: /engagement\/cleanup\.spec\.ts/ },
+    {
+      name: 'engage',
+      testMatch: /engagement\/flow\.spec\.ts/,
+      dependencies: ['engage-setup'],
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
+    {
+      name: 'engage-phone',
+      testMatch: /engagement\/flow\.spec\.ts/,
+      dependencies: ['engage-setup'],
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1985,7 +2008,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['engage', 'engage-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

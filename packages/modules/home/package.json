@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",
+    "@solarhr/module-engagement": "workspace:*",
     "@solarhr/db": "workspace:*",
     "@solarhr/module-assets": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",

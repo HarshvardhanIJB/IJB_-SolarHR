@@ -32,7 +32,8 @@ export type ModuleKey =
   | 'performance'
   | 'company'
   | 'access'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'engagement';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -144,6 +145,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     screen: (id) => `/staff/loans/changes/${id}`,
   },
   // A change to a goal after its lock date: decided on its own screen, where the before and after are.
+  'engagement.award': {
+    key: 'engagement_award',
+    module: 'engagement',
+    screen: to('/staff/recognition/awards'),
+  },
   'performance.goal_change': {
     key: 'performance_goal_change',
     module: 'performance',

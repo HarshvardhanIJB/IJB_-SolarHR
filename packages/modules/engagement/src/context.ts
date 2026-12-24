@@ -20,13 +20,19 @@ import type { Placed } from './pure/audience';
 export const trustedSession = (s: ScopedSession): ScopedSession =>
   new ScopedSession(s.tx, systemActor(s.actor.orgId), getFieldCipher());
 
-/** The organisation's date now (never the browser's, never UTC). */
-export async function orgToday(s: ScopedSession, at?: Date): Promise<string> {
+/** Turns instants into the organisation's dates, reading its time zone once. */
+export async function orgDays(s: ScopedSession): Promise<(at: Date) => string> {
   const [org] = await s.tx
     .select({ timezone: orgs.timezone })
     .from(orgs)
     .where(eq(orgs.id, s.actor.orgId));
-  return businessDate(org?.timezone ?? 'Asia/Kolkata', at ?? clockNow());
+  const zone = org?.timezone ?? 'Asia/Kolkata';
+  return (at) => businessDate(zone, at);
+}
+
+/** The organisation's date now (never the browser's, never UTC). */
+export async function orgToday(s: ScopedSession, at?: Date): Promise<string> {
+  return (await orgDays(s))(at ?? clockNow());
 }
 
 export function requirePermission(actor: Actor, permission: string): void {

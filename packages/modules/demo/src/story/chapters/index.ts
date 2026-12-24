@@ -1,5 +1,6 @@
 import { accessChapter } from './access';
 import { bonusChapter } from './bonus';
+import { engagementChapter } from './engagement';
 import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
 import { helpdeskChapter } from './helpdesk';
@@ -40,6 +41,8 @@ export const CHAPTERS: Chapter[] = [
   hiringChapter,
   // Independent of the others: help requests and a grievance, asked and answered by the demo logins.
   helpdeskChapter,
+  // Needs only the people: thank-you notes, surveys and announcements.
+  engagementChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

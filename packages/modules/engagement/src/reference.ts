@@ -1,6 +1,7 @@
 import { eq } from '@solarhr/db/orm';
 import { engagementAwardTypes, engagementSettings, engagementValues } from '@solarhr/db';
-import { defineReferenceData, grantOnce, type ReferenceContext } from '@solarhr/core';
+import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
+import { AWARD_ENTITY } from './awards';
 import { ROLE_GRANTS } from './permissions';
 import { registerEngagementModule } from './register';
 import { DEFAULT_SETTINGS } from './settings';
@@ -56,6 +57,21 @@ export async function applyEngagementReference(ctx: ReferenceContext): Promise<n
       return rows.length > 0;
     });
   }
+  await workflowOnce(ctx, 'engagement', `engagement:workflow:${AWARD_ENTITY}:v1`, {
+    entityType: AWARD_ENTITY,
+    name: 'Award nomination (HR decides)',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'admin',
+    steps: [
+      {
+        name: 'HR',
+        approver: { kind: 'role', ref: 'hr_admin' },
+        slaHours: 72,
+        escalateAfterHours: 72,
+        escalateTo: { kind: 'role', ref: 'admin' },
+      },
+    ],
+  });
   await ctx.once('engagement:settings', async () => {
     const [existing] = await ctx.db
       .select({ orgId: engagementSettings.orgId })

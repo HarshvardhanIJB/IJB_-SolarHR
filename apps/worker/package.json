@@ -26,6 +26,7 @@
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",
     "@solarhr/module-performance": "workspace:*",
+    "@solarhr/module-engagement": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-joining": "workspace:*",

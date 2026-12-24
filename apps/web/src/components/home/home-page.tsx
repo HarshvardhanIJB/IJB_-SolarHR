@@ -24,6 +24,7 @@ import { NeedsList } from './needs-list';
 import { PunchCard } from './punch-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
 import { RequestStatus } from '../approvals/status';
+import { RecognitionCard } from '../engagement/home-card';
 import { kindKey } from '../approvals/kinds';
 import { usePlainTitle } from '../approvals/use-plain-title';
 
@@ -81,6 +82,11 @@ export function HomePage() {
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />
           </div>
+          {data.recognition && (
+            <div className="order-6 lg:order-none">
+              <RecognitionCard recognition={data.recognition} />
+            </div>
+          )}
         </div>
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
           {data.punch && (

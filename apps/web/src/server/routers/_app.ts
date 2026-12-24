@@ -15,6 +15,7 @@ import { compensation } from './compensation';
 import { demo } from './demo';
 import { company } from './company';
 import { documents } from './documents';
+import { engagementRouter } from './engagement';
 import { expenses } from './expenses';
 import { travel } from './travel';
 import { health } from './health';
@@ -93,6 +94,7 @@ export const appRouter = router({
   records: recordsRouter,
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
+  engagement: engagementRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -1,5 +1,6 @@
 import '@solarhr/module-joining';
 import '@solarhr/module-org';
+import { registerAwardApproval } from './approvals';
 
 let done = false;
 
@@ -7,4 +8,5 @@ let done = false;
 export function registerEngagementModule(): void {
   if (done) return;
   done = true;
+  registerAwardApproval();
 }

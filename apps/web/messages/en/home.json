@@ -59,6 +59,13 @@
       "my-claims": "Claims",
       "my-trips": "Trips",
       "team-trips": "Team trips",
+      "recognition": "Recognition",
+      "my-surveys": "Surveys",
+      "announcements": "Announcements",
+      "survey-manage": "Manage surveys",
+      "announcement-manage": "Manage announcements",
+      "policy-signoffs": "Policy sign-offs",
+      "recognition-settings": "Recognition set-up",
       "my-goals": "Goals",
       "my-help": "Help",
       "help-queue": "Help desk",
@@ -285,7 +292,9 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit"
+    "confidential_late": "A matter you may read is past a time limit",
+    "announcement": "Read and acknowledge {detail}",
+    "survey": "Answer {detail}"
   },
   "team": {
     "title": "Team",
@@ -533,7 +542,8 @@
       "performance": "Performance",
       "access": "Access",
       "helpdesk": "Committees",
-      "company": "Company set-up"
+      "company": "Company set-up",
+      "engagement": "Recognition"
     },
     "kinds": {
       "leave_request": {
@@ -711,6 +721,10 @@
       "helpdesk_committee_change": {
         "name": "Committee change",
         "needs": "{count, plural, one {# committee change} other {# committee changes}} to decide"
+      },
+      "engagement_award": {
+        "name": "Award nomination",
+        "needs": "{count, plural, one {# award nomination} other {# award nominations}} to decide"
       },
       "performance_goal_change": {
         "name": "Goal change",
