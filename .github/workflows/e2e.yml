@@ -133,6 +133,7 @@ jobs:
             ['live'],
             ['help'],
             ['inc'],
+            ['tax'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -182,6 +183,8 @@ jobs:
             expenses: ['exp'],
             loans: ['loan'],
             incentives: ['inc'],
+            'tax-declarations': ['tax'],
+            taxDeclarations: ['tax'],
             travel: ['trv'],
             settlements: ['fnf'],
             assets: ['ast'],
@@ -205,7 +208,7 @@ jobs:
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding'],
             payroll: ['payroll', 'payout', 'fnf'],
             people: ['people', 'ast', 'joining', 'off'],
-            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv', 'inc'],
+            me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv', 'inc', 'tax'],
             company: ['home', 'ast'],
             settings: ['org', 'rules', 'live', 'help'],
             help: ['help'],
@@ -501,6 +504,7 @@ jobs:
               live) projects='live*' only=E2E_LIVE_ONLY ;;
               help) projects='help*' only=E2E_HELP_ONLY ;;
               inc) projects='inc inc-*' only=E2E_INC_ONLY ;;
+              tax) projects='tax*' only=E2E_TAX_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;
