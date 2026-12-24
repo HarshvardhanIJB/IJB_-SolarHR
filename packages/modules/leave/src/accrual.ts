@@ -117,7 +117,15 @@ export async function runAccrual(
         addDays(firstDay, -366),
         to,
       ).filter((period) => period.to >= firstDay && period.to >= input.from);
+      // An opening balance brought over from earlier records is the balance at the end of its date:
+      // accrual starts the day after it and never backfills across it.
+      const openingOn = all
+        .filter((x) => x.row.leaveTypeId === type.id && x.row.kind === 'opening')
+        .map((x) => x.row.effectiveOn)
+        .sort()
+        .at(-1);
       for (const period of periods) {
+        if (openingOn && period.from <= openingOn) continue;
         const key = `accrual:${personId}:${type.id}:${period.from}:${frequencyPolicy.frequency}`;
         if (existing.has(key)) continue;
         const segments = accrualSegments(book, {

@@ -433,6 +433,84 @@ release step peaked at about 600 MB (run with a 1 GB limit). On a real amd64 hos
 (release about 310 MB, worker 266 MB while rendering). If Railway's 0.5 GB limit does kill the release
 step or a render, say so: both have headroom to trim.
 
+## Backup and restore (a real site)
+
+In demo mode (`DEMO_MODE=true`) backups are off: the site holds invented people only. A real site backs
+up every night and tests the restore. Nothing here depends on one host.
+
+### What runs
+
+One worker job, `backup.tick`, looks at the clock every quarter of an hour while the worker is awake, and once when it starts. It decides from **stored times** and the organisation's **own time zone** (never UTC by accident) what is due, and runs it in this order:
+
+| What | Due when | What it does |
+| --- | --- | --- |
+| Nightly backup | at the **backup time** (setting, starts at 02:00) once a day, or at once when the newest good backup is more than 24 hours old | Dumps the database with `pg_dump` in one snapshot, pipes it straight through the sealer into a multipart upload (no plain dump is ever written to disk or held whole: the worker holds about one 8 MiB part at a time, so a large database does not need a large worker), stores it under `backups/` in the site bucket (and in the second bucket when set) with a manifest: migration level, row count of every table, audit-trail extent, checksum, key id and fingerprint. Lists every uploaded document object with size and checksum and copies new ones to the second bucket, then prunes old backups. |
+| Restore test | at the **restore test time** (setting, starts at 03:00) once a day, or at once when the newest test is more than 24 hours old | Restores the newest backup into a scratch database named `solarhr_restore_<time>_<random>` (the sealed file is read a chunk at a time, opened and fed to `pg_restore`; nothing plain touches a disk, and a stream that ends before its last chunk's final flag fails the test and drops the scratch database), checks the migration level and every table's row count against the manifest, that one encrypted identifier opens with the site's keys, and that the audit trail is whole and still append-only, then drops the scratch database. |
+| Watch | every look | Tells administrators (in the app and by email) when the newest good backup is more than 26 hours old or the last restore test failed. Each problem is said once. |
+
+**A sleeping worker.** On a host that puts idle services to sleep, with the worker's quiet mode, nothing runs at 02:00 by itself. When the worker wakes it looks at once and runs whatever is overdue, so a worker that slept three nights makes one backup (not three) and one restore test when it wakes. The screen shows "overdue" from the stored times, not from a job that may also have slept. A failed night is tried again after an hour, not every minute.
+
+The administrator's screen is **Settings → Backup and restore** (`/staff/settings/backup`): last backup (age, size, database version), last restore test and each check, uploaded documents (counts and total size only, never a name or a key), what is not set up, and the settings: how many daily, weekly and monthly backups are kept (starts at 7, 4 and 12; the newest backup and the newest one a restore test passed on are always kept) and the two times. Pruning deletes only objects that a backup run lists and whose key starts with `backups/`; it never lists or sweeps the bucket, and it never touches documents.
+
+### Variables
+
+Set on **both** `web` and `worker` (the web screen reads whether they are set; the worker uses them):
+
+| Variable | What it is |
+| --- | --- |
+| `BACKUP_ENCRYPTION_KEY` | The backup key: `k1:` followed by `openssl rand -base64 32` (a bare key is `k1`). **Not stored in the database.** To change it, put a new entry in front (`k2:<new>,k1:<old>`): new backups use `k2`, older ones still open with `k1`, because every backup's manifest and header name the key id that sealed it. Drop an old key only when no backup you want to keep was sealed with it. |
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_S3_FORCE_PATH_STYLE` | A **second bucket**, ideally at another provider or in another region. All five of the first group or none. Dumps, manifests and new document objects are copied there. Without it the screen says so: the site bucket then holds the documents and the backups together, so losing it loses both. |
+| `PG_BIN_DIR` (optional) | The folder holding `pg_dump` and `pg_restore` 17, when they are not in `/usr/lib/postgresql/17/bin` or on the PATH. The worker image installs PostgreSQL 17 client tools from the PostgreSQL project's repository (`Dockerfile.worker`); they must be at least as new as the server. |
+
+A real site with no `BACKUP_ENCRYPTION_KEY` says so: the worker logs `backup: NOT CONFIGURED`, the screen shows "No backup key is set",
+and the release log prints a loud warning (`releaseBackupWarning` in `@solarhr/module-backup`, called by the release step).
+
+### Keep the keys somewhere other than the host
+
+**The backup key and the field encryption keys (`FIELD_ENCRYPTION_KEYS`, with `BLIND_INDEX_KEY`) must be kept somewhere other than the host** (a password manager, a safe). A backup without the backup key cannot be opened; a restored database without the field encryption keys holds identifiers, bank details and pay nobody can read. If the host is lost, the keys on it are lost with it. Keep a current copy of each, and write down which key id is which.
+
+### Restoring (a person does this; nothing in the product restores over the live database)
+
+This works with the repository and the keys alone, when the site itself is gone. You need: this repository checked out and `pnpm install` run, the PostgreSQL 17 client tools (`pg_restore`), the downloaded `dump.shrbak` and `manifest.json`, the backup key, and an **empty new database** on a PostgreSQL 17 server.
+
+1. Decide what you are restoring and why. Stop the `web` and `worker` services if they are still running, so nothing writes while you work.
+2. Find the backup (`backups/<time>-<id>/dump.shrbak` and `manifest.json`) in the site bucket or the second bucket and download both.
+3. Check the file: its SHA-256 must equal `dump.checksum` in the manifest (`shasum -a 256 dump.shrbak`).
+4. Make an empty database: `createdb solarhr_restored`.
+5. Decrypt and restore in one step, giving the target address in the environment (it holds a password, so it is never a command-line argument): `BACKUP_ENCRYPTION_KEY='k1:…' RESTORE_TARGET_URL='postgres://USER:PASSWORD@HOST:5432/solarhr_restored' pnpm --filter @solarhr/module-backup restore-backup dump.shrbak manifest.json`. A dump holds no roles but its grants and row-level-security policies name them, so on a fresh server the command first creates the application role `solarhr_app` (if missing), makes the connecting user a member of it, and creates a role of the name the old site connected as (the manifest's `ownerRole`), then restores. The connecting user needs the right to create roles. It refuses a database that already holds tables, and it never touches `DATABASE_URL`. `RESTORE_TARGET_URL` is read only by this restore command (never set it on `web` or `worker`). A test restores a backup onto a second, empty server this way in GitHub's checks: its address is `RESTORE_SERVER_URL`, set only in the `tests` job of `.github/workflows/check.yml` for that test (it is not a site setting and nothing in the product reads it; the test skips when it is unset). (To only decrypt, for example to inspect the dump: `pnpm --filter @solarhr/module-backup open-backup dump.shrbak restore.dump`.)
+6. Compare with the manifest: the migration level (`select count(*) from drizzle.__drizzle_migrations`), a few row counts, and one person's record on screen later.
+7. Point `DATABASE_URL` of `web` and `worker` at the restored database (keep the old one until you are sure), keep `FIELD_ENCRYPTION_KEYS` and `BLIND_INDEX_KEY` as they were, start the services, sign in, open the backup screen.
+8. Uploaded documents are in the bucket, not the dump: if the bucket was lost, copy the objects back from the second bucket (same keys).
+9. Write down what happened and when, and run **a backup straight away**.
+
+### Nightly replica: what to ask of a host
+
+A nightly dump protects against loss and mistakes with up to a day of data at risk. A replica shortens that and is a hosting feature, not something this product builds. When choosing a host ask:
+
+- **Point-in-time recovery** (continuous archiving, WAL): the longest window offered and the price; can a recovery be made into a *new* database without touching the live one?
+- **A read replica or standby** in another zone or region: automatic failover or manual, and how long a promotion takes.
+- **Snapshots of the database volume**: how often, how long kept, and whether they are stored away from the database's own disk.
+- **Bucket versioning and cross-region copy** for the document bucket (so a deleted or overwritten document can be recovered), or at least a second bucket the product can copy to (it already does, with `BACKUP_S3_*`).
+- **Which PostgreSQL version** runs and when it is upgraded: the worker's client tools must match.
+- **Whether the database role may create databases** (the restore test makes and drops a scratch database; without it the test fails with a clear message and a person must test by hand).
+- **Egress and storage prices** for a nightly dump of a few hundred MB.
+
+## Go-live checklist (bringing the company's records in)
+
+**Settings → Go-live checklist** (`/staff/settings/go-live`, HR administrator and administrator) lists the imports in their order. Each step has a state (not started, dry run clean, awaiting approval, committed), who uploaded and who approved it, and says what it still needs (seats, leave types, a salary structure in force, a pay group) with a link to the screen that makes it.
+
+1. **Organisation and positions**: the hierarchy import (its own review and approval).
+2. **People**: the existing import page for `people.employees`, listed as it is (no approval is added to it).
+3. **Statutory identifiers**: the existing import page for `people.statutory`, listed as it is; each value waits for its own approval, as always.
+4. **Leave balances**: `leave.opening`, one balance per person and leave type as of a date, the last day the earlier records cover (an entry of its own kind, never an edit). Accrual starts the day after and never backfills across it. Refused where the ledger already holds entries for that person and type; a mistake after it is corrected only by a balance adjustment, which has its own approval.
+5. **Pay**: `compensation.pay_history`, pay by effective date against the grade's structure. The person who approves must hold the pay permission, can open the rows (each opening is audited), accepts every pay outside its grade's band row by row, or sends the file back.
+
+6. **Logins for imported people**: not available yet (imported people have no sign-in; a separate part will add it).
+
+How it works for leave balances and pay: download the template, fill it, upload it. The dry run reports every problem by row and column (and an annotated copy to download). A clean file is held as sealed rows (the file itself is never stored); the uploader sends it; **a second person approves it on the same screen** (or in the inbox), and only then do the rows go in, all or nothing. The same file is the same batch: uploading it again changes nothing. When a batch is committed, rejected or dropped, its sealed rows are blanked, and a file uploaded and never sent is blanked after 14 days by a daily sweep. The totals card beside the steps (headcount by department, people whose seat has no reporting line, leave days by type, total monthly gross) is to be compared with your earlier records before going live; the pay total shows only to someone who may see pay.
+
+Not covered: year-to-date pay and tax from the earlier payroll tool (plan the pay go-live for the start of a tax year), and the company's own employee codes (codes are issued from the number sequence; imports find people by work email or code).
+
 ## 11. A real site (real staff, `DEMO_MODE` off)
 
 > **Not usable beyond setting up until user and role administration exists.** After setup there is

@@ -18,6 +18,8 @@ import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
 import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
+import { registerBackupJobs } from './backup-jobs';
+import { registerGoLiveJobs } from './go-live-jobs';
 import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
@@ -26,6 +28,8 @@ import { registerExpensesJobs } from './expenses-jobs';
 import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
+import '@solarhr/module-incentives';
+import { registerIncentivesJobs } from './incentives-jobs';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerHelpdeskJobs } from './helpdesk-jobs';
@@ -96,7 +100,10 @@ export interface JobDeps {
     offboardingDaily?: string;
     offboardingLetters?: string;
     revisionLetters?: string;
+    incentiveStatements?: string;
     performanceReminders?: string;
+    backupTick?: string;
+    goLiveSweep?: string;
     helpdeskSweep?: string;
   } | null;
   /**
@@ -322,7 +329,10 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerSettlementsJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
   await registerOffboardingJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerCompensationJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerIncentivesJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
+  await registerBackupJobs(boss, { db: deps.db, now, schedules });
+  await registerGoLiveJobs(boss, { db: deps.db, now, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

@@ -51,6 +51,8 @@
       "payroll": "Payroll",
       "rules": "Rules",
       "grades": "Grades",
+      "go-live": "Go-live checklist",
+      "backup": "Backup and restore",
       "company-setup": "Company set-up",
       "security": "Security",
       "suggestions": "Suggestions",
@@ -74,6 +76,9 @@
       "review-cycles": "Review cycles",
       "expenses": "Expenses",
       "my-loans": "My loans",
+      "my-incentives": "My incentives",
+      "team-incentives": "Team incentives",
+      "incentives": "Incentives",
       "loans": "Loans",
       "my-assets": "My assets",
       "my-letters": "My pay letters",
@@ -581,6 +586,14 @@
         "name": "Payroll run check",
         "needs": "{count, plural, one {# payroll run to check} other {# payroll runs to check}} to decide"
       },
+      "incentives_cycle_verification": {
+        "name": "Incentive cycle check",
+        "needs": "{count, plural, one {# incentive cycle to check} other {# incentive cycles to check}} to decide"
+      },
+      "incentives_cycle_approval": {
+        "name": "Incentive cycle approval",
+        "needs": "{count, plural, one {# incentive cycle to approve} other {# incentive cycles to approve}} to decide"
+      },
       "payroll_run_approval": {
         "name": "Payroll run approval",
         "needs": "{count, plural, one {# payroll run to approve} other {# payroll runs to approve}} to decide"
@@ -628,6 +641,14 @@
       "org_position_change": {
         "name": "Position change",
         "needs": "{count, plural, one {# position change} other {# position changes}} to decide"
+      },
+      "go_live_pay_batch": {
+        "name": "Go-live pay import",
+        "needs": "{count, plural, one {# go-live pay import} other {# go-live pay imports}} to decide"
+      },
+      "go_live_batch": {
+        "name": "Go-live import",
+        "needs": "{count, plural, one {# go-live import} other {# go-live imports}} to decide"
       },
       "org_import_batch": {
         "name": "Organisation import",

@@ -109,6 +109,12 @@ export {
 } from './increments';
 export * from './contributions';
 export * from './exceptions';
+export {
+  payHistoryImportSpec,
+  PAY_HISTORY_SPEC_KEY,
+  OUTSIDE_BAND_CODE,
+  type PayHistorySummary,
+} from './pay-history';
 export * from './payroll-input';
 export { checkBudgetAgainstBand, type BandCheckInput, type BandCheckResult } from './band-check';
 export { registerCompensationApprovals } from './approvals';

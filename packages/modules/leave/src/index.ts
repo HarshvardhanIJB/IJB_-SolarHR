@@ -13,6 +13,7 @@ export * from './leave-types';
 export * from './holidays';
 export { holidayImportSpec } from './holidays-excel';
 export * from './ledger';
+export { openingBalanceImportSpec, OPENING_SPEC_KEY, type OpeningSummary } from './opening';
 export * from './accrual';
 export * from './requests';
 export * from './compoff';
