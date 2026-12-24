@@ -1,5 +1,12 @@
-import { and, asc, desc, eq, ne } from '@solarhr/db/orm';
-import { onboardingCases, onboardingKitStates, people, users, type Database } from '@solarhr/db';
+import { and, asc, desc, eq, isNull, ne } from '@solarhr/db/orm';
+import {
+  employments,
+  onboardingCases,
+  onboardingKitStates,
+  people,
+  users,
+  type Database,
+} from '@solarhr/db';
 import {
   hasPermission,
   NotFoundError,
@@ -8,7 +15,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import type { DocumentDeps } from '@solarhr/core/documents';
-import { managerOf } from '@solarhr/module-org';
+import { managerOf, reportsOf } from '@solarhr/module-org';
 import {
   candidateAccess,
   delegated,
@@ -333,6 +340,8 @@ type PermittedParty = keyof typeof PART_PERMISSION;
 interface Signer {
   userId: string;
   personId: string | null;
+  /** Every seat under one of theirs: only a joiner of such a seat can have them as manager. */
+  below: Set<string>;
   /** Cases in scope for each permitted party the person holds. */
   permitted: Partial<Record<PermittedParty, Set<string>>>;
 }
@@ -352,7 +361,28 @@ async function signer(s: ScopedSession): Promise<Signer> {
       .where(await s.where(onboardingCasesResource, permission));
     permitted[party as PermittedParty] = new Set(rows.map((r) => r.id));
   }
-  return { userId, personId: person?.id ?? null, permitted };
+  const below = new Set<string>();
+  if (person) {
+    const mine = await s.tx
+      .select({ positionId: employments.positionId })
+      .from(employments)
+      .where(
+        and(
+          eq(employments.orgId, s.actor.orgId),
+          eq(employments.personId, person.id),
+          isNull(employments.endDate),
+        ),
+      );
+    const today = await sessionToday(s);
+    for (const seat of mine) {
+      const reports = await reportsOf(trustedSession(s), seat.positionId, {
+        asOf: today,
+        deep: true,
+      });
+      for (const report of reports) below.add(report.positionId);
+    }
+  }
+  return { userId, personId: person?.id ?? null, below, permitted };
 }
 
 /** The parties this person is for one case. */
@@ -367,7 +397,7 @@ async function partiesFor(
   for (const [party, cases] of Object.entries(me.permitted)) {
     if (cases.has(row.id)) parties.push(party as Party);
   }
-  if (me.personId) {
+  if (me.below.has(row.positionId)) {
     const { manager } = await managerOf(trustedSession(s), row.positionId, await sessionToday(s));
     if (manager?.holder?.personId === me.personId) parties.push('manager');
   }

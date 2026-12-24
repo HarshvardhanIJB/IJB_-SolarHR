@@ -3,13 +3,13 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createChromiumPdfRenderer, type ChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { storeDocument } from '@solarhr/core/documents';
-import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, businessDate, systemActor, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { registerOrgModule } from '@solarhr/module-org';
+import { managerOf, registerOrgModule } from '@solarhr/module-org';
 import { seedCompensationForTest } from '@solarhr/module-compensation/testing';
 import {
   APPLICATION_CONSENT,
@@ -548,8 +548,6 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     const rows = Object.fromEntries(formOf(after, F01).checklist.map((r) => [r.key, r]));
     expect(rows.relieving!.applies).toBe(true);
     expect(rows.fitness!.applies).toBe(false);
-    // "Pay at most ₹1" leaves the allowance line out for both.
-    expect(rows.allowance!.applies).toBe(false);
     const desk = (await as(hr, async (s) => getCaseKit(s, await caseIdOf('office')))) as KitView;
     expect(desk.forms.map((f) => f.status)).toEqual(after.forms.map((f) => f.status));
     // Only the joiner answers the joiner's questions, and only HR's account HR's.
@@ -694,10 +692,10 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect(signed.state).toBe('ready');
 
     // A witness is asked, and sees the form's name and their own box, nothing of the joiner's answers.
-    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessOne', maker.userId));
-    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', approver.userId));
+    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessOne', maker.id));
+    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', approver.id));
     expect(
-      await codeOf(as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', maker.userId))),
+      await codeOf(as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', maker.id))),
     ).toBe('errors.onboarding.kit.sameWitness');
     for (const [witness, slot] of [
       [maker, 'witnessOne'],
@@ -769,5 +767,57 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       'stale',
       'stale',
     ]);
+  });
+
+  it('lets HR read only the cases in their scope', async () => {
+    const caseId = await caseIdOf('site');
+    const [other] = await q<{ code: string }>(
+      `select d.code from departments d where d.org_id = $1
+        and d.id <> (select department_id from onboarding_cases where id = $2) order by d.code limit 1`,
+      [t.orgId, caseId],
+    );
+    const elsewhere = await createStaffWithRole(t, {
+      name: 'Dia Demo-Elsewhere',
+      roleKey: 'hr_executive',
+      scope: { department: other!.code },
+    });
+    expect(await codeOf(as(elsewhere, (s) => getCaseKit(s, caseId)))).toBe('errors.core.notFound');
+    expect(
+      await codeOf(as(elsewhere, (s) => saveCaseKitAnswers(s, caseId, { 'own.hrContact': 'x' }))),
+    ).toBe('errors.core.notFound');
+  });
+
+  it('gives the manager of the seat their own part and nothing of the joiner’s answers', async () => {
+    const caseId = await caseIdOf('site');
+    const [row] = await q<{ position_id: string }>(
+      `select position_id from onboarding_cases where id = $1`,
+      [caseId],
+    );
+    const { manager } = await withScope(t.client.db, systemActor(t.orgId), (s) =>
+      managerOf(s, row!.position_id, TODAY),
+    );
+    const personId = manager!.holder!.personId;
+    const boss = await createStaffWithRole(t, { name: 'Mira Demo-Manager', roleKey: 'employee' });
+    await q(`update people set user_id = $2 where id = $1`, [personId, boss.id]);
+
+    const parts = await as(boss, (s) => listMyKitParts(s));
+    expect(parts.filter((p) => p.caseId === caseId).map((p) => [p.code, p.party])).toEqual([
+      [code(2), 'manager'],
+    ]);
+    const part = await as(boss, (s) => getMyKitPart(s, caseId, code(2), 'manager'));
+    expect(part.questions).toEqual([]);
+    expect(part.slots.map((x) => x.party)).toEqual(['manager']);
+    expect(part.html).toContain(names.site);
+    for (const secret of ['Invented Road', 'Father 41', pan(seeds.site).slice(-4)]) {
+      expect(part.html).not.toContain(secret);
+    }
+    expect(await codeOf(as(boss, (s) => getCaseKit(s, caseId)))).toBeDefined();
+    // Another form, or another party's box, is not theirs to reach.
+    expect(await codeOf(as(boss, (s) => getMyKitPart(s, caseId, code(11), 'manager')))).toBe(
+      'errors.core.notFound',
+    );
+    expect(await codeOf(as(boss, (s) => getMyKitPart(s, caseId, code(2), 'hr')))).toBe(
+      'errors.core.notFound',
+    );
   });
 });

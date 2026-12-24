@@ -99,7 +99,6 @@ describe('who a form applies to and where it stands', () => {
   const ctx = {
     facts,
     values: { 'own.employmentCategory': 'engineer' },
-    payAtMost: { '100': false },
   };
 
   it('holds every rule, and leaves it open while something is unsaid', () => {
@@ -107,7 +106,7 @@ describe('who a form applies to and where it stands', () => {
     expect(ruleApplicability([{ fact: 'postingKind', op: 'eq', value: 'site' }], ctx)).toBe(
       'applies',
     );
-    expect(ruleApplicability([{ fact: 'payAtMost', value: '100' }], ctx)).toBe('not');
+    expect(ruleApplicability([{ fact: 'esiApplies', op: 'eq', value: true }], ctx)).toBe('not');
     expect(
       ruleApplicability(
         [{ fact: 'answer', answer: 'own.employmentCategory', op: 'in', value: ['engineer'] }],

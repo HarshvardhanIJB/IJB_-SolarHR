@@ -189,33 +189,3 @@ export async function offerStatutoryCover(
   });
   return { esi: stored.lines.some((line) => /^esi\./.test(line.code) && BigInt(line.amount) > 0n) };
 }
-
-/**
- * Whether the accepted offer's gross pay for a month is at or under a limit: for a joining form the
- * company gives only below that pay. Only yes or no leaves this module. Same permission, scope and
- * audit as `offerStatutoryCover`.
- */
-export async function offeredGrossAtMost(
-  s: ScopedSession,
-  applicationId: string,
-  limitPaise: bigint,
-): Promise<boolean> {
-  requirePermission(s, p['offers.terms.read']);
-  const offer = await loadOfferByApplication(s, applicationId, p['offers.terms.read']);
-  if (!offer) throw new NotFoundError();
-  if (offer.state !== 'accepted' || !offer.acceptedVersionId)
-    throw new ConflictError('errors.offers.notAccepted');
-  const [version] = await s.tx
-    .select({ enc: offerVersions.breakdownEnc, versionNo: offerVersions.versionNo })
-    .from(offerVersions)
-    .where(and(eq(offerVersions.id, offer.acceptedVersionId)));
-  if (!version) throw new NotFoundError();
-  const stored = await openBreakdown(s.actor.orgId, version.enc);
-  await s.audit({
-    action: 'offers.cover.read',
-    entityType: AUDIT.offer,
-    entityId: offer.id,
-    metadata: { versionNo: version.versionNo },
-  });
-  return BigInt(stored.totals.gross) <= limitPaise;
-}

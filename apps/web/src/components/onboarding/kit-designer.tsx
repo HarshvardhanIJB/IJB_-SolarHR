@@ -296,21 +296,12 @@ function schemaProblems(
       }));
 }
 
-const RULE_FACTS = [
-  'postingKind',
-  'firstJob',
-  'joinsMidYear',
-  'esiApplies',
-  'payAtMost',
-  'answer',
-] as const;
+const RULE_FACTS = ['postingKind', 'firstJob', 'joinsMidYear', 'esiApplies', 'answer'] as const;
 
 const newRule = (fact: (typeof RULE_FACTS)[number]): Rule => {
   switch (fact) {
     case 'postingKind':
       return { fact, op: 'eq', value: 'site' };
-    case 'payAtMost':
-      return { fact, value: '' };
     case 'answer':
       return { fact, answer: 'own.employmentCategory', op: 'in', value: [] };
     default:
@@ -362,17 +353,6 @@ function RuleEditor({
             { value: 'yes', label: t('yes') },
             { value: 'no', label: t('no') },
           ]}
-        />
-      )}
-      {rule.fact === 'payAtMost' && (
-        <Text
-          label={t('payLimit')}
-          hint={t('payLimitHint')}
-          value={rule.value === '' ? '' : String(BigInt(rule.value) / 100n)}
-          onChange={(v) => {
-            const rupees = v.replace(/\D/g, '');
-            set({ ...rule, value: rupees === '' ? '' : String(BigInt(rupees) * 100n) });
-          }}
         />
       )}
       {rule.fact === 'answer' && (

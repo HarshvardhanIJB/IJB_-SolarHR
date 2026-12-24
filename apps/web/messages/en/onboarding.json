@@ -1236,15 +1236,12 @@
         "firstJob": "First job",
         "joinsMidYear": "Joins part-way through the tax year",
         "esiApplies": "Pay covered by ESI",
-        "payAtMost": "Monthly gross pay at most",
         "answer": "One of your own answers"
       },
       "site": "A site",
       "office": "An office",
       "yes": "Yes",
       "no": "No",
-      "payLimit": "Rupees a month",
-      "payLimitHint": "The form applies at or below this pay",
       "blocksTitle": "What the page holds, in order",
       "addBlock": "Add a block",
       "kind": {

@@ -8,20 +8,12 @@ import {
 } from '@solarhr/db';
 import { businessDate } from '@solarhr/core';
 import { hashMergeData, type MergeData } from '@solarhr/core/templates';
-import { offeredGrossAtMost } from '@solarhr/module-offers';
-import { trustedSession, sessionToday, type CaseAccess } from '../context';
+import { sessionToday, type CaseAccess } from '../context';
 import { caseFacts } from '../cases';
 import { BUILTIN_ANSWERS, ROW_SOURCES, answerInfo } from './answers';
 import { loadKit, type LoadedKit } from './definitions';
 import { loadKitData } from './data';
-import {
-  signatureSlots,
-  type KitChecklistRow,
-  type FormDefinition,
-  type Party,
-  type Rule,
-  type SignatureSlot,
-} from './model';
+import { signatureSlots, type FormDefinition, type Party, type SignatureSlot } from './model';
 import {
   blockRefs,
   type ChecklistState,
@@ -156,30 +148,6 @@ export function partyHash(
   return hashMergeData(Object.fromEntries(entries) as MergeData);
 }
 
-async function ruleContext(
-  access: CaseAccess,
-  kit: LoadedKit,
-  data: KitData,
-): Promise<RuleContext> {
-  const rules: Rule[] = kit.forms.flatMap((f) => [
-    ...(f.appliesWhen ?? []),
-    ...f.blocks.flatMap((b) =>
-      b.kind === 'checklist' ? b.rows.flatMap((r: KitChecklistRow) => r.appliesWhen ?? []) : [],
-    ),
-  ]);
-  const payAtMost: Record<string, boolean | undefined> = {};
-  const trusted = trustedSession(access.s);
-  for (const rule of rules) {
-    if (rule.fact !== 'payAtMost' || rule.value in payAtMost) continue;
-    payAtMost[rule.value] = await offeredGrossAtMost(
-      trusted,
-      access.row.applicationId,
-      BigInt(rule.value),
-    );
-  }
-  return { facts: caseFacts(access.row), values: data.values, payAtMost };
-}
-
 export interface LoadCaseOptions {
   /** A kit already read, when several cases are walked at once. */
   kit?: LoadedKit;
@@ -195,7 +163,8 @@ export async function loadCaseKit(
   const loaded = options.kit ?? (await loadKit(tx, orgId, await sessionToday(access.s)));
   if (!loaded) return null;
   const data = await loadKitData(access, { full: SEALED });
-  const ctx = await ruleContext(access, loaded, data);
+  // The only pay condition a rule can ask is the case's own ESI fact, whose limit is the rule pack's.
+  const ctx: RuleContext = { facts: caseFacts(access.row), values: data.values };
   const items = await tx
     .select()
     .from(onboardingItems)

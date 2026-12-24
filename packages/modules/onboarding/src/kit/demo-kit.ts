@@ -545,12 +545,6 @@ const documents = form('SUN-F01', 'Papers you hand in', 'Everyone', [
         requirement: 'Site staff',
         appliesWhen: [{ fact: 'postingKind', op: 'eq', value: 'site' }],
       },
-      {
-        key: 'allowance',
-        description: 'Meal allowance request slip',
-        requirement: 'Optional',
-        appliesWhen: [{ fact: 'payAtMost', value: '100' }],
-      },
     ],
   },
   text(

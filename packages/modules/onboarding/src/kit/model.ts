@@ -56,8 +56,6 @@ export const ruleSchema = z.union([
     op: z.enum(['in', 'not_in']),
     value: z.array(short(60)).min(1).max(20),
   }),
-  /** The offered gross monthly pay is at or under this many paise. */
-  z.strictObject({ fact: z.literal('payAtMost'), value: z.string().regex(/^[1-9]\d{0,14}$/) }),
 ]);
 export type Rule = z.infer<typeof ruleSchema>;
 const rules = z.array(ruleSchema).max(8);

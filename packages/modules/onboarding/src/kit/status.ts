@@ -9,8 +9,6 @@ export interface RuleContext {
   facts: Facts;
   /** Raw answers, for rules on the company's own ticks. */
   values: Record<string, string | null>;
-  /** For each limit a rule names: whether the offered pay is at or under it. */
-  payAtMost: Record<string, boolean | undefined>;
 }
 
 /** All rules must hold; one on something nobody has said yet leaves the answer open. */
@@ -26,9 +24,6 @@ export function ruleApplicability(rules: readonly Rule[] | undefined, ctx: RuleC
           : rule.value.includes(value) === (rule.op === 'in')
             ? 'applies'
             : 'not';
-    } else if (rule.fact === 'payAtMost') {
-      const under = ctx.payAtMost[rule.value];
-      result = under === undefined ? 'unknown' : under ? 'applies' : 'not';
     } else {
       result = applicability([rule], ctx.facts);
     }
