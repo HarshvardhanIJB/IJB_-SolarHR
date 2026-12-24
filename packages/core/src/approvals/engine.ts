@@ -14,7 +14,12 @@ import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from
 import { assertNoSensitiveText } from '../notifications/guard';
 import { notify } from '../notifications/service';
 import type { NotificationEvent } from '../notifications/events';
-import { activeDelegationsTo, delegationCovers, orgBusinessDate } from './delegations';
+import {
+  activeDelegationsTo,
+  delegationCovers,
+  mayReceiveApprovals,
+  orgBusinessDate,
+} from './delegations';
 import { approvalEvents } from './events';
 import { decodeFacts, encodeFacts, stepApplies, type ApprovalFacts } from './facts';
 import {
@@ -1103,7 +1108,8 @@ export async function withdrawRequestAsSystem(
 /**
  * An admin moves a pending assignment to another person, or (without `assignmentId`) adds an
  * approver to an active step that nobody could be assigned to. Needs approvals.request.manage in
- * a scope covering the request; the new approver must pass the same maker-checker rules.
+ * a scope covering the request; the new approver must pass the same maker-checker rules and, where
+ * the colleague rule is registered (see delegations.ts), be a colleague on the day.
  */
 export async function reassignApproval(
   s: ScopedSession,
@@ -1148,6 +1154,11 @@ export async function reassignApproval(
       ),
     );
   if (!target) throw new ValidationError('errors.approvals.approverNotStaff');
+  // Moved to a colleague only, as with a delegation: somebody from outside (an external committee
+  // member, a login with no role left, somebody who has left) gets the answer of no such login.
+  if (!(await mayReceiveApprovals(s, input.toUserId, await orgBusinessDate(s, at)))) {
+    throw new ValidationError('errors.approvals.approverNotStaff');
+  }
 
   const step = (await stepsOfRound(s, request)).find((candidate) => candidate.status === 'active');
   if (!step) throw new ConflictError('errors.approvals.noActiveStep');
