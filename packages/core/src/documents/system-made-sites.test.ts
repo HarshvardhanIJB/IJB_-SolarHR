@@ -70,6 +70,8 @@ const PERSONS_OWN_FILE: Record<string, string> = {
   'packages/modules/demo/src/story/chapters/hiring.ts': 'demo story: invented candidates’ resumes',
   'packages/modules/demo/src/story/chapters/joiners.ts': 'demo story: invented candidates’ resumes',
   'packages/modules/joining/src/fixtures.ts': 'test fixture data (resumes)',
+  'packages/modules/learning/src/records.ts':
+    'a person’s own certificate filed from bytes in hand (the demo story); the screens upload the same file as an upload',
   'packages/modules/joining/src/seed.ts': 'seed data: the joining policy files the HR team uploads',
   'packages/core/src/documents/service.ts':
     'storeOwnedDocument: bytes a person sent through a client-driven path',
