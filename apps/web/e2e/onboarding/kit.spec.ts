@@ -1,0 +1,220 @@
+import { randomBytes } from 'node:crypto';
+import type { Browser, Page } from '@playwright/test';
+import {
+  demoKitFile,
+  saveMyKitAnswers,
+  saveMySection,
+  submitMyItem,
+} from '@solarhr/module-onboarding';
+import { expect, expectNoAxeViolations, hydrated, setTheme, settle, test } from '../auth/fixtures';
+import { ONB_APPROVER_STATE, ONB_HR_STATE, CANDIDATES, onbCandidateState } from './env';
+import { actorById, closeOnboardingDb, database_, makeForms, query, readEnv } from './support';
+
+/*
+ * The company's own joining forms: HR imports the invented demo kit and changes a form on the
+ * designer (1440 px), a joiner answers and signs on a phone (360 px), and HR's view of that kit
+ * signs its part and marks the form checked. The kit is removed again at the end.
+ */
+
+const JOINER = 'other';
+/** A form that needs only what the joiner's steps already hold, signed by the joiner and by HR. */
+const UNDERTAKING = 'SUN-F11';
+
+const own = () => {
+  const [a, b, c] = randomBytes(3);
+  return { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` };
+};
+
+async function session(
+  browser: Browser,
+  baseURL: string,
+  state: string,
+  phone: boolean,
+  theme: 'light' | 'dark' = 'light',
+) {
+  const context = await browser.newContext({
+    baseURL,
+    storageState: state,
+    viewport: phone ? { width: 360, height: 780 } : { width: 1440, height: 900 },
+    deviceScaleFactor: phone ? 2 : 1,
+    hasTouch: phone,
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: own(),
+  });
+  const page = await context.newPage();
+  await setTheme(page, theme);
+  const goto = page.goto.bind(page);
+  page.goto = async (url, options) => {
+    const response = await goto(url, options);
+    await hydrated(page);
+    return response;
+  };
+  return { context, page };
+}
+
+const fitsTheWidth = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+async function joinerActor() {
+  const [row] = await query<{ id: string }>(`select id from users where phone_number = $1`, [
+    `+91${CANDIDATES[JOINER]!.phone}`,
+  ]);
+  return actorById(row!.id);
+}
+
+/** The demo kit, with no form standing for a statutory section: other projects share this database. */
+function kitFile() {
+  const file = demoKitFile();
+  for (const form of file.forms) delete form.standsFor;
+  return file;
+}
+
+async function sign(page: Page, slot: string) {
+  const row = page.getByTestId(`slot-${slot}`);
+  await page.getByTestId(`prepare-${slot}`).click();
+  // The page is queued for the worker; in the tests the worker's pass is run here.
+  await expect(row).toHaveAttribute('data-state', /preparing|ready/);
+  await makeForms();
+  await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 30_000 });
+  const box = page.getByTestId(`sign-${slot}`);
+  await box.getByTestId('typed-name').fill('Demo Signer');
+  await box.getByTestId('sign-agree').click();
+  await box.getByTestId('sign-submit').click();
+  await expect(row).toHaveAttribute('data-state', 'signed', { timeout: 30_000 });
+}
+
+test.describe("a company's own joining forms", () => {
+  test.describe.configure({ mode: 'serial' });
+  test.setTimeout(600_000);
+
+  test.beforeAll(async () => {
+    const db = (await database_()).db;
+    const actor = await joinerActor();
+    await saveMySection(db, actor, 'address', {
+      current: { line1: '7 Invented Lane', city: 'Pune', stateCode: 'MH', pincode: '411001' },
+      sameAsCurrent: true,
+    });
+    await submitMyItem(db, actor, 'address');
+  });
+
+  test.afterAll(async () => {
+    await query(`delete from onboarding_kit_forms`);
+    await query(`delete from onboarding_kits`);
+    await closeOnboardingDb();
+  });
+
+  test('HR imports a kit and changes its forms on the designer', async ({ browser, baseURL }) => {
+    const { context, page } = await session(browser, baseURL!, ONB_APPROVER_STATE, false);
+    await page.goto('/staff/hiring/onboarding/settings');
+    await page.getByTestId('company-forms-designer').click();
+    await expect(page.getByTestId('kit-forms')).toBeVisible();
+    await page.getByTestId('kit-import').setInputFiles({
+      name: 'kit.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(kitFile())),
+    });
+    await expect(page.getByTestId('form-row-SUN-F14')).toBeVisible();
+    await settle(page);
+    await expectNoAxeViolations(page, 'designer light');
+
+    await page.getByTestId('kit-add-form').click();
+    await page.getByTestId('form-code').fill('SUN-F15');
+    await page.getByTestId('form-title').fill('A notice of our own');
+    await page.getByTestId('form-applicability').fill('Everyone');
+    await page.getByTestId('block-0').getByRole('textbox').fill('Welcome, {{person.fullName}}.');
+    await page.getByTestId('add-signatures').click();
+    await page.getByTestId('block-1').getByLabel('Words above the box').fill('Read by');
+    await settle(page);
+    await expectNoAxeViolations(page, 'designer editor light');
+    await page.getByTestId('kit-save-form').click();
+    await expect(page.getByTestId('form-row-SUN-F15')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove A notice of our own' }).click();
+    await expect(page.getByTestId('form-row-SUN-F15')).toHaveCount(0);
+
+    await page.getByTestId('kit-edit-cover').click();
+    await expect(page.getByTestId('kit-footer')).toHaveValue('Demonstration kit. Confidential.');
+    await context.close();
+
+    const dark = await session(browser, baseURL!, ONB_APPROVER_STATE, false, 'dark');
+    await dark.page.goto('/staff/hiring/onboarding/forms');
+    await expect(dark.page.getByTestId('form-row-SUN-F01')).toBeVisible();
+    await settle(dark.page);
+    await expectNoAxeViolations(dark.page, 'designer dark');
+    await dark.context.close();
+  });
+
+  test('a joiner answers, signs and prints on a phone', async ({ browser, baseURL }) => {
+    const state = onbCandidateState(JOINER);
+    const { context, page } = await session(browser, baseURL!, state, true);
+    await page.goto('/candidate/onboarding');
+    await page.getByTestId('kit-link').getByRole('link').click();
+    await expect(page.getByTestId('kit-candidate')).toBeVisible();
+    expect(await fitsTheWidth(page), 'the forms page scrolls sideways').toBe(true);
+
+    await page.getByTestId('answer-own.religion').fill('Prefer not to say');
+    await page.getByTestId('kit-save').click();
+    await expect(page.getByTestId('kit-save')).toBeDisabled();
+    await page.reload();
+    await hydrated(page);
+    await expect(page.getByTestId('answer-own.religion')).toHaveValue('Prefer not to say');
+    await saveMyKitAnswers((await database_()).db, await joinerActor(), {
+      'own.hasNoFamily': 'no',
+      'own.parentsNotDependent': 'both',
+    });
+    await settle(page);
+    await expectNoAxeViolations(page, 'joiner forms light');
+
+    const card = page.getByTestId(`kit-form-${UNDERTAKING}`);
+    await page.getByTestId(`open-${UNDERTAKING}`).click();
+    await expect(card.getByTestId('kit-preview')).toBeVisible();
+    await sign(page, 'joiner');
+    await expect(card).toHaveAttribute('data-status', 'waiting');
+    expect(await fitsTheWidth(page), 'the open form scrolls sideways').toBe(true);
+
+    await page.getByTestId('print-all').click();
+    await expect(page.getByTestId('kit-file').last()).toBeVisible();
+    await makeForms();
+    await expect(page.getByTestId('kit-file').last()).toHaveAttribute('data-state', 'ready', {
+      timeout: 30_000,
+    });
+    await context.close();
+
+    const dark = await session(browser, baseURL!, state, true, 'dark');
+    await dark.page.goto('/candidate/onboarding/forms');
+    await expect(dark.page.getByTestId('kit-candidate')).toBeVisible();
+    await settle(dark.page);
+    await expectNoAxeViolations(dark.page, 'joiner forms dark');
+    await dark.context.close();
+  });
+
+  test('HR sees where every form stands, signs and marks one checked', async ({
+    browser,
+    baseURL,
+  }) => {
+    const caseId = readEnv().cases[JOINER]!;
+    const { context, page } = await session(browser, baseURL!, ONB_HR_STATE, false);
+    await page.goto(`/staff/hiring/onboarding/${caseId}`);
+    await page.getByTestId('company-forms').click();
+    await expect(page.getByTestId('kit-index').locator('tbody tr')).toHaveCount(14);
+    await page.getByTestId('answer-own.hrContact').fill('Hana Demo-Onboard');
+    await page.getByTestId('kit-hr-save').click();
+    await expect(page.getByTestId('kit-hr-save')).toBeDisabled();
+
+    await page.getByTestId(`index-${UNDERTAKING}`).getByRole('button').click();
+    const panel = page.getByTestId(`desk-form-${UNDERTAKING}`);
+    await expect(panel).toBeVisible();
+    await sign(page, 'witness');
+    await page.getByTestId(`verify-${UNDERTAKING}`).click();
+    await expect(page.getByTestId(`index-${UNDERTAKING}`)).toContainText('Checked by HR');
+    await settle(page);
+    await expectNoAxeViolations(page, 'HR forms light');
+    await context.close();
+
+    const dark = await session(browser, baseURL!, ONB_HR_STATE, false, 'dark');
+    await dark.page.goto(`/staff/hiring/onboarding/${caseId}/forms`);
+    await expect(dark.page.getByTestId('kit-index')).toBeVisible();
+    await settle(dark.page);
+    await expectNoAxeViolations(dark.page, 'HR forms dark');
+    await dark.context.close();
+  });
+});

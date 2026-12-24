@@ -1074,6 +1074,15 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // The company's own joining forms (kit.spec.ts): imports the invented demo kit, fills and signs it on a
+    // phone and at a desk, and removes the kit again.
+    {
+      name: 'onboarding-kit',
+      testMatch: /onboarding\/kit\.spec\.ts/,
+      dependencies: ['onboarding-keyboard'],
+      fullyParallel: false,
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
     // ── Joining, policies, welcome and probation (WP-18). Need the database: DATABASE_URL points at an e2e
     // database. `joining-setup` makes a manager and a buddy with seats of their own, joiners whose offers are
     // accepted through the offers services (the joinings open by the hook) and the logins the specs use; one
