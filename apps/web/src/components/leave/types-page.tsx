@@ -18,7 +18,7 @@ import {
   createDataTableColumns,
   toast,
 } from '@solarhr/ui';
-import { LEAVE_CATEGORIES } from '@solarhr/module-leave/client';
+import { LEAVE_CATEGORIES, readTypeRules, type TypeRules } from '@solarhr/module-leave/client';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
@@ -26,6 +26,7 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { useAccess, useErrorText, type LeaveTypeRow } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { TypeRulesForm } from './type-rules-form';
 import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<LeaveTypeRow>();
@@ -171,6 +172,7 @@ export function TypesPage() {
       />
       {editing && (
         <TypeSheet
+          types={rows}
           type={editing === 'new' ? null : editing}
           canEdit={access.typeManage}
           onClose={() => setEditing(null)}
@@ -181,10 +183,12 @@ export function TypesPage() {
 }
 
 function TypeSheet({
+  types,
   type,
   canEdit,
   onClose,
 }: {
+  types: LeaveTypeRow[];
   type: LeaveTypeRow | null;
   canEdit: boolean;
   onClose: () => void;
@@ -216,6 +220,7 @@ function TypeSheet({
     (v?.eligibleGender as 'female' | 'male' | null) ?? 'any',
   );
   const [kinds, setKinds] = useState<string[]>(v?.eligibleEmploymentTypes ?? []);
+  const [rules, setRules] = useState<TypeRules>(() => readTypeRules(v?.rules));
   const [failure, setFailure] = useState<string | null>(null);
 
   const send = async () => {
@@ -234,6 +239,7 @@ function TypeSheet({
         accrues,
         eligibleGender: gender === 'any' ? null : gender,
         eligibleEmploymentTypes: kinds as (typeof EMPLOYMENT_TYPES)[number][],
+        rules,
       });
       await utils.leave.invalidate();
       toast({ tone: 'positive', title: t('saved') });
@@ -376,6 +382,15 @@ function TypeSheet({
               />
             ))}
           </fieldset>
+          <TypeRulesForm
+            value={rules}
+            onChange={setRules}
+            category={category}
+            otherTypes={types
+              .filter((x) => x.id !== type?.id && x.active)
+              .map((x) => ({ code: x.code, name: x.name }))}
+            disabled={!canEdit}
+          />
         </form>
       </SheetContent>
     </Sheet>

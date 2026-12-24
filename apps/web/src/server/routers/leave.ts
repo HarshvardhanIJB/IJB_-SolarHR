@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { grades, leaveTypes, legalEntities, locations } from '@solarhr/db';
+import { grades, leaveTypes, legalEntities, locations, people } from '@solarhr/db';
 import { and, eq, isNull } from '@solarhr/db/orm';
 import {
   applyForLeave,
@@ -46,6 +46,22 @@ import {
   trustedSession,
   whoIsOut,
   ledgerFor,
+  listAbsenceAlerts,
+  listBaseLocations,
+  listEncashments,
+  listYearEnds,
+  missingPostingData,
+  myEncashOptions,
+  overrideLeave,
+  overrideOptions,
+  previewOverride,
+  proposeYearEnd,
+  readLeaveSettings,
+  requestEncashment,
+  saveBaseLocation,
+  saveLeaveSettings,
+  submitYearEnd,
+  typeRulesSchema,
   HOLIDAY_KINDS,
   HOLIDAY_SCOPES,
   LEAVE_CATEGORIES,
@@ -101,6 +117,14 @@ const application = z.object({
   startPortion: portion,
   endPortion: portion,
   reason: z.string().max(600),
+  eventDate: date.nullish(),
+  relation: z.string().max(60).nullish(),
+  caseCode: z.string().max(20).nullish(),
+  toldAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    .nullish(),
+  toldNote: z.string().max(200).nullish(),
 });
 
 const me = router({
@@ -156,6 +180,88 @@ const me = router({
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => requestEarlyEnd(s, input, { now: serverNow() })),
     ),
+  encashOptions: permissionProcedure('leave.encashment.request').query(({ ctx }) =>
+    ctx.scope((s) => myEncashOptions(s, { now: serverNow() })),
+  ),
+  encash: permissionProcedure('leave.encashment.request')
+    .input(z.object({ leaveTypeId: id, milliDays: z.number().int() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => requestEncashment(s, input, { now: serverNow() })),
+    ),
+});
+
+const overrideProcedure = permissionProcedure('leave.request.override');
+const overrides = router({
+  options: overrideProcedure.query(({ ctx }) => ctx.scope((s) => overrideOptions(s))),
+  preview: overrideProcedure
+    .input(application.omit({ reason: true }).extend({ personId: id }))
+    .query(({ ctx, input }) =>
+      ctx.scope((s) => previewOverride(s, { ...input, reason: 'preview' }, { now: serverNow() })),
+    ),
+  submit: overrideProcedure
+    .input(application.extend({ personId: id, overrideReason: z.string().max(600) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => overrideLeave(s, input, { now: serverNow() }))),
+});
+
+const settingsManage = permissionProcedure('leave.settings.manage');
+const settings = router({
+  get: typeRead.query(({ ctx }) => ctx.scope((s) => readLeaveSettings(s))),
+  save: settingsManage
+    .input(
+      z.object({
+        yearStartMonth: z.number().int().min(1).max(12),
+        absenceAlertDays: z.number().int().min(1).max(90).nullable(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),
+  bases: balanceRead.query(({ ctx }) => ctx.scope((s) => listBaseLocations(s))),
+  saveBase: settingsManage
+    .input(z.object({ personId: id, locationId: id, effectiveFrom: date }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveBaseLocation(s, input))),
+  missingPostings: settingsManage.query(({ ctx }) =>
+    ctx.scope((s) => missingPostingData(s, { now: serverNow() })),
+  ),
+  choices: settingsManage.query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const t = trustedSession(s);
+      const places = await t.tx
+        .select({ id: locations.id, name: locations.name })
+        .from(locations)
+        .where(and(eq(locations.orgId, s.actor.orgId), isNull(locations.closedOn)));
+      const staff = await t.tx
+        .select({ id: people.id, name: people.fullName })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
+        .orderBy(people.fullName);
+      return { locations: places, people: staff };
+    }),
+  ),
+});
+
+const yearEnd = router({
+  list: permissionProcedure('leave.year_end.read').query(({ ctx }) =>
+    ctx.scope((s) => listYearEnds(s)),
+  ),
+  propose: permissionProcedure('leave.year_end.manage').mutation(({ ctx }) =>
+    ctx.scope((s) => proposeYearEnd(s, { now: serverNow() })),
+  ),
+  submit: permissionProcedure('leave.year_end.manage')
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => submitYearEnd(s, input.runId, { now: serverNow() })),
+    ),
+});
+
+const encashments = router({
+  list: permissionProcedure('leave.encashment.read').query(({ ctx }) =>
+    ctx.scope((s) => listEncashments(s)),
+  ),
+});
+
+const absences = router({
+  list: permissionProcedure('leave.lop.read').query(({ ctx }) =>
+    ctx.scope((s) => listAbsenceAlerts(s)),
+  ),
 });
 
 const requests = router({
@@ -207,6 +313,7 @@ const typeInput = z.object({
   eligibleEmploymentTypes: z
     .array(z.enum(['permanent', 'fixed_term', 'probation', 'trainee', 'consultant']))
     .max(8),
+  rules: typeRulesSchema.optional(),
 });
 
 const types = router({
@@ -496,4 +603,9 @@ export const leave = router({
   export: exportRoutes,
   jobs,
   documents,
+  overrides,
+  settings,
+  yearEnd,
+  encashments,
+  absences,
 });

@@ -13,7 +13,7 @@ export const CANCELLATION_ENTITY = 'leave.cancellation';
 export const ADJUSTMENT_ENTITY = 'leave.adjustment';
 export const CALENDAR_ENTITY = 'leave.holiday_calendar';
 /** A request of a type that needs two approvals. */
-export const TWO_STEP_ENTITY = 'leave.request.two_step';
+export const TWO_STEP_ENTITY = 'leave.request_two_step';
 /** A request HR files although a rule refuses it; a second person approves. */
 export const OVERRIDE_ENTITY = 'leave.override';
 export const YEAR_END_ENTITY = 'leave.year_end';

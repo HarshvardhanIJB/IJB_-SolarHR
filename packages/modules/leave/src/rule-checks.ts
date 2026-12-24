@@ -1,6 +1,7 @@
 import { and, eq, inArray, ne } from '@solarhr/db/orm';
 import { leaveRequests, leaveTypes } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { zonedMs } from '@solarhr/module-attendance/client';
 import type { PersonCalendar } from './calendar';
 import { COUNTRY, MATERNITY_PACK, type MaternityCase, MATERNITY_CASES } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
@@ -231,7 +232,11 @@ export async function checkTypeRules(
   // Asking ahead: judged when the request is made, not when it is decided.
   if (!input.atApproval) {
     if (rules.emergency) {
-      const toldAt = input.details.toldAt ? new Date(input.details.toldAt) : null;
+      // `YYYY-MM-DDTHH:MM` in the organisation's own time.
+      const said = input.details.toldAt;
+      const toldAt = said
+        ? new Date(zonedMs(said.slice(0, 10), said.slice(11, 16), calendar.timeZone))
+        : null;
       const told = checkToldManager({
         withinHours: rules.emergency.toldWithinHours,
         now: input.now,

@@ -21,6 +21,7 @@ import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { ApplySheet, type ApplyPreset } from './apply-sheet';
+import { EncashSection } from './encash-section';
 import { ExplainStep } from './explain';
 import {
   CATEGORY_TINT,
@@ -286,6 +287,7 @@ export function MyLeave() {
         </div>
       )}
 
+      {access.encash && !noPerson && <EncashSection />}
       {applying && balances.data && (
         <ApplySheet
           types={balances.data.balances}

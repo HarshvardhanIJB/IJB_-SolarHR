@@ -2,6 +2,7 @@
 
 import {
   Badge,
+  Button,
   Chip,
   CollectionPage,
   DataTable,
@@ -11,16 +12,19 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useDecidable } from './decision';
+import { useDecidable, useDecidableRequests } from './decision';
 import {
   STATUS_TONE,
   formatDay,
   toDays,
+  useAccess,
   useErrorText,
   useMyPersonId,
   type RequestRow,
 } from './hooks';
+import { OverrideSheet } from './override-sheet';
 import { RequestSheet } from './request-sheet';
+import { useOrgToday } from '../org-today';
 import { LeaveSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
 
@@ -37,7 +41,10 @@ export function RequestsPage() {
   const list = trpc.leave.requests.list.useQuery(pendingOnly ? { status: ['pending'] } : {}, {
     retry: false,
   });
-  const decidable = useDecidable('leave.request');
+  const decidable = useDecidableRequests();
+  const access = useAccess();
+  const today = useOrgToday();
+  const [overriding, setOverriding] = useState(false);
   const decidableEarly = useDecidable('leave.cancellation');
   const myPerson = useMyPersonId();
   const rows = useMemo(() => list.data ?? [], [list.data]);
@@ -105,7 +112,15 @@ export function RequestsPage() {
   return (
     <>
       <CollectionPage
-        header={{ title: t('title'), subtitle: t('subtitle') }}
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          actions: access.override ? (
+            <Button onClick={() => setOverriding(true)} data-testid="new-override">
+              {t('override')}
+            </Button>
+          ) : undefined,
+        }}
         above={
           <>
             <LeaveSectionNav />
@@ -147,6 +162,7 @@ export function RequestsPage() {
           )
         }
       />
+      {overriding && <OverrideSheet today={today} onClose={() => setOverriding(false)} />}
       {selected && (
         <RequestSheet
           request={selected}

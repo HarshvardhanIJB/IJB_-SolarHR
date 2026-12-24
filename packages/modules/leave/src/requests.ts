@@ -45,7 +45,14 @@ import { decorateWithApproval, ledgerLines, postLedgerEntry } from './ledger';
 import { typeIneligibility, type LeaveTypeVersionRow } from './leave-types';
 import { recordLeaveLossOfPay, reverseLossOfPayDays, reverseRequestLossOfPay } from './lop';
 import { leavePermissions as p } from './permissions';
-import { orgToday, ownPerson, personFacts, requireVisiblePerson, trustedSession } from './person';
+import {
+  orgToday,
+  ownPerson,
+  personFacts,
+  requireVisiblePerson,
+  trustedSession,
+  visiblePeopleIds,
+} from './person';
 import { policyBook, readLeavePolicy, type LeavePolicy } from './policy';
 import {
   availableMilli,
@@ -93,7 +100,7 @@ export interface LeaveApplication {
   eventDate?: string | null | undefined;
   relation?: string | null | undefined;
   caseCode?: string | null | undefined;
-  /** Emergency leave: when the manager was told (an instant), and how. */
+  /** Emergency leave: when the manager was told (`YYYY-MM-DDTHH:MM`, the organisation's time), and how. */
   toldAt?: string | null | undefined;
   toldNote?: string | null | undefined;
 }
@@ -636,6 +643,48 @@ async function fileRequest(
     { now: filing.now },
   );
   return row;
+}
+
+/** What a request for another person would count and which rules refuse it. Needs `leave.request.override`. */
+export async function previewOverride(
+  s: ScopedSession,
+  input: LeaveApplication & { personId: string },
+  options: { now?: Date } = {},
+): Promise<LeavePreview> {
+  if (!hasPermission(s.actor, p['leave.request.override'])) throw new AccessDeniedError();
+  await requireVisiblePerson(s, input.personId, p['leave.request.read']);
+  const at = options.now ?? clockNow();
+  const result = await evaluateLeave(trustedSession(s), input.personId, input, {
+    today: await orgToday(s, at),
+    now: at,
+  });
+  return previewOf(result);
+}
+
+/** The people and types HR may file an exception for. Needs `leave.request.override`. */
+export async function overrideOptions(
+  s: ScopedSession,
+): Promise<{ people: { id: string; name: string }[]; types: { id: string; name: string }[] }> {
+  if (!hasPermission(s.actor, p['leave.request.override'])) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const staff = await t.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
+    .orderBy(people.fullName);
+  const visible = new Set(
+    await visiblePeopleIds(
+      s,
+      staff.map((x) => x.id),
+      p['leave.request.read'],
+    ),
+  );
+  const types = await t.tx
+    .select({ id: leaveTypes.id, name: leaveTypes.name })
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, s.actor.orgId), eq(leaveTypes.active, true)))
+    .orderBy(leaveTypes.sortOrder);
+  return { people: staff.filter((x) => visible.has(x.id)), types };
 }
 
 /**
@@ -1182,16 +1231,36 @@ async function lockRequest(t: ScopedSession, id: string): Promise<LeaveRequestRo
 
 /** Declares the request and cancellation approval entities once, at import. */
 export function registerRequestApprovals(): void {
-  // One set of handlers for the three routes a request can be decided by.
-  for (const entityType of REQUEST_ENTITIES) defineRequestDecision(entityType);
+  // One set of handlers for the three routes a request can be decided by. Each is declared by name.
+  const handlers = requestDecision();
+  defineApprovalEntity({
+    entityType: REQUEST_ENTITY,
+    subject: 'person',
+    readPermission: p['leave.request.read'],
+    ...handlers,
+  });
+  defineApprovalEntity({
+    entityType: TWO_STEP_ENTITY,
+    subject: 'person',
+    readPermission: p['leave.request.read'],
+    ...handlers,
+  });
+  defineApprovalEntity({
+    entityType: OVERRIDE_ENTITY,
+    subject: 'person',
+    readPermission: p['leave.request.read'],
+    ...handlers,
+  });
   defineCancellationDecision();
 }
 
-function defineRequestDecision(entityType: string): void {
-  defineApprovalEntity({
-    entityType,
-    subject: 'person',
-    readPermission: p['leave.request.read'],
+type RequestHandlers = Pick<
+  Parameters<typeof defineApprovalEntity>[0],
+  'onApproved' | 'onRejected' | 'onSentBack' | 'onWithdrawn'
+>;
+
+function requestDecision(): RequestHandlers {
+  return {
     onApproved: async ({ session, trusted, request }) => {
       const row = await lockRequest(trusted, request.entityId);
       if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
@@ -1309,7 +1378,7 @@ function defineRequestDecision(entityType: string): void {
       });
       await releaseBridges(trusted, row, { today: await orgToday(trusted), actorUserId: null });
     },
-  });
+  };
 }
 
 function defineCancellationDecision(): void {

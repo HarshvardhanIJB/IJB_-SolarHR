@@ -8,7 +8,9 @@
     "types": "Leave types",
     "balances": "Balances",
     "lop": "Loss of pay",
-    "section": "Leave sections"
+    "section": "Leave sections",
+    "yearEnd": "Year end",
+    "settings": "Settings"
   },
   "errors": {
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
@@ -71,7 +73,35 @@
     "typeNotInForce": "This leave type is not in force on that date.",
     "unknownType": "Pick a leave type.",
     "unpaidMustBeUnpaid": "Unpaid leave cannot be marked as paid.",
-    "versionNotLater": "A change must start after the version it replaces."
+    "versionNotLater": "A change must start after the version it replaces.",
+    "badMonth": "Pick a month.",
+    "badAbsenceDays": "Enter whole days from 1 to 90, or leave it empty.",
+    "badRules": "One of the rules has a value that is not allowed.",
+    "compOffNeverPaid": "Compensatory off is never paid out.",
+    "caseMissing": "Pick which maternity case applies.",
+    "noStatutoryFigures": "The statutory maternity figures are not in the rules studio yet.",
+    "shortNotice": "Ask at least {amount} {unit, select, days {calendar days} working_days {working days} hours {hours} other {days}} ahead. The earliest first day you can ask for now is {earliest}.",
+    "tellMissing": "Say when you told your manager: it must be within {hours} hours of your shift starting.",
+    "toldLate": "Your manager had to be told within {hours} hours of your shift starting.",
+    "joinedType": "This cannot run into {type}. Leave a working day between it and your {type} from {from} to {to}.",
+    "stretchTooLong": "At most {days} days at a stretch. Joined with your leave from {from} to {to}, you can add {leftMilli} days.",
+    "exhaustFirst": "Use your paid leave first: {types}.",
+    "notConfirmed": "This leave is for confirmed employees.",
+    "eventDateMissing": "Give the date of the event.",
+    "beforeEvent": "The leave cannot start before the event.",
+    "tooLongAfterEvent": "The leave must start within {days} days of the event.",
+    "relationMissing": "Pick the relation. This leave is for: {relations}.",
+    "occasionsUsed": "This leave can be taken {times, plural, =1 {once} other {# times}} in your service, and that has been used.",
+    "overOccasion": "This occasion allows {days} days; {leftMilli} are left.",
+    "nothingToOverride": "No rule refuses this request. Apply for it in the usual way.",
+    "overrideReason": "Say in at least 10 characters why the rules are being set aside.",
+    "notDraft": "Only a draft proposal can be sent for approval.",
+    "badEncashDays": "Enter whole or half days.",
+    "notEncashable": "This leave cannot be paid instead of taken.",
+    "encashTooMany": "That is more than can be paid now.",
+    "noPayOnRecord": "There is no pay on record to value the days.",
+    "noEncashmentFormula": "The settlement policy has no formula for paying leave.",
+    "encashmentNotAvailable": "Paying leave is not switched on here."
   },
   "me": {
     "title": "My leave",
@@ -225,7 +255,9 @@
     "paternityHint": "Leave around the birth of a child.",
     "bereavementHint": "Time off after the loss of a close relative.",
     "optional_holidayHint": "A holiday you choose from the optional list, within your yearly allowance.",
-    "customHint": "A leave type set up by your company."
+    "customHint": "A leave type set up by your company.",
+    "rotation": "Site rotation",
+    "rotationHint": "Earned by working away from your base for a long stretch. Your manager agrees the dates."
   },
   "portions": {
     "full": "Full day",
@@ -256,7 +288,9 @@
     "balanceAfter": "Balance after this: {days, plural, =1 {# day} other {# days}}",
     "documentNeeded": "A supporting document is needed. Send the request, then add it from the request.",
     "reason": "Reason",
-    "reasonHint": "Your manager sees this."
+    "reasonHint": "Your manager sees this.",
+    "sandwiched": "Counted · between leave days",
+    "sandwichWhy": "Weekly offs and holidays inside this stretch of leave count as leave. Those before it or after it do not."
   },
   "request": {
     "states": {
@@ -298,7 +332,11 @@
     "withdraw": "Withdraw",
     "withdrawn": "Request withdrawn",
     "cancel": "Cancel leave",
-    "cancelled": "Leave cancelled"
+    "cancelled": "Leave cancelled",
+    "overrideTitle": "Filed outside the rules",
+    "relation": "Relation",
+    "eventDate": "Date of the event",
+    "toldAt": "Manager told"
   },
   "ledger": {
     "title": "{name}: how it was calculated",
@@ -333,7 +371,13 @@
     "adjustment_manual": "Manual adjustment approved by HR.",
     "opening_balance": "Opening balance brought over from the earlier records, as of {asOf}.",
     "ruleInForce": "{name}, in force since {date}",
-    "ruleUnknown": "The rule in force at the time"
+    "ruleUnknown": "The rule in force at the time",
+    "accrual_paused": "No accrual on {days} days of long leave without pay.",
+    "accrual_days_worked": "One day for every {perDays} days worked: {workedDays} days worked this leave year.",
+    "encashment_paid": "Paid instead of taken: {days, plural, =1 {# day} other {# days}}.",
+    "year_end_lapsed": "Lapsed at the end of the leave year on {yearTo}: {days, plural, =1 {# day} other {# days}}.",
+    "rotation_earned": "Earned by working away from base from {from} to {to}. Valid until {expiresOn}.",
+    "rotation_expired": "Lapsed on {expiresOn}: {days, plural, =1 {# day} other {# days}} unused."
   },
   "rounding": {
     "none": "to the nearest thousandth of a day",
@@ -382,7 +426,8 @@
     "pendingOnly": "Waiting for a decision",
     "search": "Search requests",
     "emptyTitle": "No leave requests",
-    "emptyText": "Requests from your team appear here."
+    "emptyText": "Requests from your team appear here.",
+    "override": "File outside the rules"
   },
   "balances": {
     "title": "Balances and adjustments",
@@ -467,6 +512,253 @@
     "reverseTitle": "Reverse loss of pay",
     "reverseBody": "Undo the loss of pay for {name} on {date}.",
     "reverseHint": "The reversal is dated today, so a period that is already closed does not change.",
-    "reverseSend": "Reverse"
+    "reverseSend": "Reverse",
+    "absencesTitle": "Absent without leave",
+    "absenceLine": "{name}: {from} to {to}, {days} working days"
+  },
+  "ruleFields": {
+    "case": "Which case",
+    "cases": {
+      "birth": "Birth of a child",
+      "reduced": "A case with the shorter leave",
+      "miscarriage": "Miscarriage"
+    },
+    "pick": "Pick one",
+    "relation": "Relation",
+    "eventDate": "Date of the event",
+    "eventDateHint": "The birth, marriage or loss this leave is for.",
+    "told": "When did you tell your manager?",
+    "toldHint": "Emergency leave needs no notice, but your manager must be told soon after your shift starts.",
+    "toldDate": "Date",
+    "toldTime": "Time",
+    "toldNote": "How (call, message)",
+    "certificates": "Attach: {names}."
+  },
+  "override": {
+    "title": "File leave outside the rules",
+    "subtitle": "For a case the rules refuse. A second person approves it.",
+    "cancel": "Cancel",
+    "send": "Send for approval",
+    "sent": "Sent to a second approver",
+    "person": "Person",
+    "type": "Type of leave",
+    "from": "From",
+    "to": "To",
+    "total": "Counts {days, plural, =1 {# day} other {# days}}",
+    "nothing": "No rule refuses this.",
+    "reason": "Reason for the leave",
+    "why": "Why the rules are set aside",
+    "whyHint": "Kept with the request and in the audit log."
+  },
+  "rules": {
+    "title": "Company rules",
+    "subtitle": "Leave a rule empty or off and it does nothing.",
+    "notice": {
+      "title": "Asking ahead",
+      "moreThan": "For requests over (days)",
+      "amount": "Notice",
+      "unit": "Counted in",
+      "units": {
+        "days": "Calendar days",
+        "working_days": "Working days",
+        "hours": "Hours before the shift"
+      },
+      "add": "Add a notice rule",
+      "remove": "Remove"
+    },
+    "emergency": {
+      "label": "Emergency leave",
+      "hint": "No notice needed, but the manager must have been told in time.",
+      "hours": "Tell within (hours of shift start)"
+    },
+    "limits": {
+      "title": "Limits and counting"
+    },
+    "stretchAcrossRequests": {
+      "label": "Longest stretch counts joined requests",
+      "hint": "The policy’s longest request applies to requests that run into each other."
+    },
+    "sandwich": {
+      "label": "Sandwich rule",
+      "hint": "Weekly offs and holidays inside a continuous stretch count as leave."
+    },
+    "twoApprovals": {
+      "label": "Two approvals",
+      "hint": "The reporting manager, then HR."
+    },
+    "notWith": {
+      "label": "Cannot be joined to",
+      "hint": "A request may not touch these, or be separated from them only by days off."
+    },
+    "afterExhausted": {
+      "label": "Only after these are used up",
+      "hint": "Refused while any of these still has a balance."
+    },
+    "documents": {
+      "title": "Documents",
+      "names": "Documents needed",
+      "namesHint": "One per line, such as Medical certificate. Asked for once “document after days” is passed."
+    },
+    "certificateAcrossRequests": {
+      "label": "Count days across requests",
+      "hint": "The days of joined requests add up before a document is asked."
+    },
+    "who": {
+      "title": "Who and how often",
+      "maxOccasions": "Times in service",
+      "maxOccasionsHint": "Empty for no limit.",
+      "daysPerOccasion": "Days each time",
+      "eventWithinDays": "Start within (days of the event)",
+      "eventWithinHint": "Asks for the event’s date.",
+      "relations": "Relations",
+      "relationsHint": "One per line. Empty to ask for none.",
+      "unit": "Days are counted as",
+      "unitHint": "Working days never count days off; calendar days count every day.",
+      "units": {
+        "policy": "As the policy says",
+        "working": "Working days",
+        "calendar": "Calendar days"
+      },
+      "statutory": "Use the statutory maternity figures",
+      "statutoryHint": "Length and notice come from the maternity rule pack for the case picked."
+    },
+    "confirmedOnly": {
+      "label": "Confirmed employees only",
+      "hint": "Needs a confirmation date on the employment record."
+    },
+    "yearEnd": {
+      "title": "End of the leave year",
+      "mode": "What is left",
+      "modes": {
+        "none": "Stays (no year-end rule)",
+        "lapse": "Lapses",
+        "carry": "Carries forward"
+      },
+      "cap": "Most days carried",
+      "capHint": "Empty to use the policy’s balance cap; 0 for no limit.",
+      "excess": "Days over the cap",
+      "excesses": {
+        "lapse": "Lapse",
+        "encash": "Are paid"
+      }
+    },
+    "encash": {
+      "title": "Paid instead of taken",
+      "onRequest": "May be asked to be paid",
+      "hint": "Valued by the settlement policy’s formula and paid through payroll.",
+      "max": "Most days a leave year",
+      "keep": "Days that must stay"
+    },
+    "accrual": {
+      "title": "Accrual",
+      "perDays": "One day for every (days worked)",
+      "perDaysHint": "Instead of the yearly figure. Empty to keep the yearly figure.",
+      "pauseDays": "Stop while leave without pay is over (days)",
+      "pauseHint": "Empty to never stop.",
+      "counting": "Counted",
+      "countings": {
+        "stretch": "In one stretch",
+        "leave_year": "In a leave year"
+      }
+    },
+    "compOff": {
+      "title": "Compensatory off by hours",
+      "hint": "Hours worked on an off day and what they earn. With no band, each approved claim earns a day. Validity and warning days are in the policy.",
+      "from": "From hours",
+      "to": "To hours (empty: and more)",
+      "earns": "Earns",
+      "fullDay": "A full day",
+      "halfDay": "Half a day",
+      "add": "Add a band",
+      "remove": "Remove",
+      "validFrom": "Validity counts from",
+      "validFroms": {
+        "work_date": "The day worked",
+        "approval": "The approval"
+      }
+    },
+    "rotation": {
+      "title": "Site rotation",
+      "hint": "For people posted further than this from their base. Each full cycle at site earns the days; one day away starts the count again.",
+      "distanceKm": "Distance from base (km)",
+      "daysAtSite": "Days in a row at site",
+      "leaveDays": "Days of leave earned"
+    }
+  },
+  "yearEnd": {
+    "title": "Year end",
+    "subtitle": "What carries forward, lapses and is paid. Balances change only when a second person approves.",
+    "propose": "Prepare the proposal",
+    "proposed": "Proposal ready to review",
+    "nothing": "There is nothing to close",
+    "submit": "Send for approval",
+    "submitted": "Sent for approval",
+    "emptyTitle": "No proposal yet",
+    "emptyText": "When a leave year ends, the proposal appears here.",
+    "year": "Leave year {from} to {to}",
+    "states": {
+      "draft": "To review",
+      "pending": "Waiting for approval",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn",
+      "sent_back": "Sent back"
+    },
+    "line": "Had {closing}; carries {carry}, lapses {lapse}, paid {encash}",
+    "kept": "Not changed: the balance moved after the proposal. Prepare it again.",
+    "paidTitle": "Leave paid instead of taken",
+    "paidEmpty": "Nothing has been asked for.",
+    "paidLine": "{name} · {type} · {days, plural, =1 {# day} other {# days}}",
+    "paidStates": {
+      "pending": "Waiting for approval",
+      "approved": "Goes on the next pay run",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn",
+      "sent_back": "Sent back",
+      "paid": "Paid"
+    }
+  },
+  "settings": {
+    "title": "Leave settings",
+    "subtitle": "The leave year, absence alerts and where people are based.",
+    "save": "Save",
+    "saved": "Saved",
+    "never": "Never",
+    "yearStart": "Leave year starts in",
+    "yearStartHint": "Accrual, lapse and carry forward follow it.",
+    "absenceDays": "Tell HR after (working days absent without leave)",
+    "absenceHint": "Empty to never tell.",
+    "basesTitle": "Base locations",
+    "basesText": "A seat at another location is a posting. Distance is measured between the boundaries set for attendance.",
+    "person": "Person",
+    "location": "Base location",
+    "from": "From",
+    "addBase": "Set base",
+    "baseLine": "{name}: based at {place} from {from}",
+    "missing": "No rotation leave can be worked out for: {people}.",
+    "missingWhat": {
+      "base": "no base location",
+      "coordinates": "a location has no boundary"
+    }
+  },
+  "encash": {
+    "title": "Paid instead of taken",
+    "option": "{type}: up to {days} days can be paid now, keeping {keep}",
+    "ask": "Ask to be paid",
+    "line": "{type}, {days, plural, =1 {# day} other {# days}}",
+    "states": {
+      "pending": "Waiting for approval",
+      "approved": "On the next pay run",
+      "rejected": "Rejected",
+      "withdrawn": "Withdrawn",
+      "sent_back": "Sent back",
+      "paid": "Paid"
+    },
+    "dialogTitle": "Ask for leave to be paid",
+    "dialogBody": "HR decides. The days leave your balance when approved.",
+    "days": "Days",
+    "cancel": "Cancel",
+    "send": "Send",
+    "sent": "Sent to HR"
   }
 }

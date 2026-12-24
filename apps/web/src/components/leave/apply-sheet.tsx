@@ -18,8 +18,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { NO_RULE_VALUES, Refusals, RuleFields, ruleInput } from './rule-fields';
 import {
-  errorKeyText,
   formatDay,
   formatDayRow,
   useErrorText,
@@ -55,7 +55,6 @@ export function ApplySheet({
   const t = useTranslations('leave.apply');
   const tp = useTranslations('leave.portions');
   const tc = useTranslations('leave.categories');
-  const te = useTranslations('leave.errors');
   const locale = useLocale();
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -68,6 +67,7 @@ export function ApplySheet({
   const [end, setEnd] = useState<Portion>('full');
   const [reason, setReason] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
+  const [extra, setExtra] = useState(NO_RULE_VALUES);
   const type = eligible.find((x) => x.leaveTypeId === typeId);
   const optional = type?.category === 'optional_holiday';
   const halves = type?.halfDaysAllowed ?? false;
@@ -102,6 +102,7 @@ export function ApplySheet({
     toDate: to,
     startPortion: start,
     endPortion: single ? start : end,
+    ...ruleInput(extra),
   };
   const preview = trpc.leave.me.preview.useQuery(input, {
     enabled: ready,
@@ -284,7 +285,11 @@ export function ApplySheet({
                       className="flex items-center justify-between gap-3 py-2 text-callout"
                     >
                       <span className="num">{formatDayRow(day.date, locale)}</span>
-                      {day.skipped ? (
+                      {day.sandwiched ? (
+                        <Badge tone="warning" icon={false}>
+                          {t('sandwiched')}
+                        </Badge>
+                      ) : day.skipped ? (
                         <Badge tone="neutral" icon={false}>
                           {day.skipped === 'holiday'
                             ? t('skippedHoliday', { name: day.label ?? '' })
@@ -314,26 +319,15 @@ export function ApplySheet({
               {data?.documentRequired && (
                 <p className="mt-2 text-callout text-text-2">{t('documentNeeded')}</p>
               )}
-              {problems.map((problem) => (
-                <div key={problem.code} className="mt-3">
-                  <Banner
-                    tone="warning"
-                    title={errorKeyText(
-                      te,
-                      problem.code,
-                      Object.fromEntries(
-                        Object.entries(problem.params).map(([k, v]) => [
-                          k,
-                          k.endsWith('Milli') ? toDays(Number(v)) : v,
-                        ]),
-                      ),
-                    )}
-                  />
-                </div>
-              ))}
+              {data?.days.some((d) => d.sandwiched) && (
+                <p className="mt-2 text-callout text-text-2">{t('sandwichWhy')}</p>
+              )}
+              <Refusals problems={problems} />
               {preview.isError && <LoadError query={preview} title={errorText(preview.error)} />}
             </section>
           )}
+
+          {data && <RuleFields asks={data.asks} values={extra} today={today} onChange={setExtra} />}
 
           <Field label={t('reason')} required hint={t('reasonHint')}>
             <Textarea

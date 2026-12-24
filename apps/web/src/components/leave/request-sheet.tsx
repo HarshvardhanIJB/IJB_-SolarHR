@@ -20,7 +20,8 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { DocumentUpload, type DocumentTypeInfo, type DocumentUploadAdapter } from '../documents';
 import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
-import { DecisionButtons, useDecidable } from './decision';
+import { DecisionButtons, useDecidable, useDecidableRequests } from './decision';
+import { Refusals } from './rule-fields';
 import {
   STATUS_TONE,
   formatDay,
@@ -65,7 +66,7 @@ export function RequestSheet({
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const returnFocus = useFocusReturn();
-  const decidableRequests = useDecidable('leave.request');
+  const decidableRequests = useDecidableRequests();
   const decidableCancellations = useDecidable('leave.cancellation');
   const cancel = trpc.leave.me.cancel.useMutation();
   const extend = trpc.leave.me.extend.useMutation();
@@ -178,6 +179,43 @@ export function RequestSheet({
             ]}
           />
 
+          {request.details.override && (
+            <section aria-labelledby="request-override" data-testid="request-override">
+              <h3 id="request-override" className="mb-2 text-headline">
+                {t('overrideTitle')}
+              </h3>
+              <p className="text-callout">{request.details.override.reason}</p>
+              <Refusals problems={request.details.override.problems} />
+            </section>
+          )}
+
+          {(request.details.eventDate || request.details.relation || request.details.toldAt) && (
+            <DescriptionList
+              columns={2}
+              items={[
+                ...(request.details.relation
+                  ? [{ label: t('relation'), value: request.details.relation }]
+                  : []),
+                ...(request.details.eventDate
+                  ? [
+                      {
+                        label: t('eventDate'),
+                        value: formatDay(request.details.eventDate, locale, 'full'),
+                      },
+                    ]
+                  : []),
+                ...(request.details.toldAt
+                  ? [
+                      {
+                        label: t('toldAt'),
+                        value: `${formatDay(request.details.toldAt.slice(0, 10), locale, 'full')}, ${request.details.toldAt.slice(11)}${request.details.toldNote ? ` · ${request.details.toldNote}` : ''}`,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
+
           <section aria-labelledby="request-days">
             <h3 id="request-days" className="mb-2 text-headline">
               {t('dayByDay')}
@@ -195,7 +233,11 @@ export function RequestSheet({
                     {formatDayRow(day.date, locale)}
                     {closedOn(request.personId, day.date) && <ClosedBadge />}
                   </span>
-                  {day.skipped ? (
+                  {day.sandwiched ? (
+                    <Badge tone="warning" icon={false}>
+                      {tc('sandwiched')}
+                    </Badge>
+                  ) : day.skipped ? (
                     <Badge tone="neutral" icon={false}>
                       {day.skipped === 'holiday'
                         ? tc('skippedHoliday', { name: day.label ?? '' })
