@@ -58,6 +58,9 @@ export function useStatutoryAccess() {
       confirm: has('statutory.challan.confirm'),
       registers: has('statutory.register.read'),
       settings: has('statutory.settings.manage'),
+      muster: has('statutory.muster.read'),
+      musterLayout: has('statutory.muster_layout.manage'),
+      musterNote: has('statutory.muster_note.write'),
     };
   }, [me.data, me.isSuccess]);
 }
