@@ -3,7 +3,8 @@ import { inPeriod, share, type ApplicationFact, type OfferFact, type Period } fr
 /*
  * Offer acceptance (REC-14): accepted ÷ (accepted + declined + lapsed), by the day each offer was
  * decided. An offer withdrawn by the company before an answer is shown and left out of the rate;
- * one withdrawn after acceptance stays accepted. An offer with no answer yet is not counted.
+ * one withdrawn after acceptance stays accepted, one withdrawn after it lapsed stays lapsed. An
+ * offer with no answer yet is not counted.
  */
 
 export const OFFER_OUTCOMES = ['accepted', 'declined', 'lapsed', 'withdrawn'] as const;
@@ -14,7 +15,10 @@ export function outcomeOf(offer: OfferFact): { outcome: OfferOutcome; on: string
   if (offer.state === 'declined' && offer.declinedOn) {
     return { outcome: 'declined', on: offer.declinedOn };
   }
-  if (offer.state === 'expired' && offer.lapsedOn) return { outcome: 'lapsed', on: offer.lapsedOn };
+  // Still lapsed when the company withdraws it afterwards: the candidate never answered in time.
+  if (offer.lapsedOn && (offer.state === 'expired' || offer.state === 'withdrawn')) {
+    return { outcome: 'lapsed', on: offer.lapsedOn };
+  }
   if (offer.state === 'withdrawn' && offer.sentOn && offer.withdrawnOn) {
     return { outcome: 'withdrawn', on: offer.withdrawnOn };
   }

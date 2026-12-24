@@ -39,7 +39,8 @@ BEGIN
        OR NEW.amount_paise IS DISTINCT FROM OLD.amount_paise
        OR NEW.incurred_on IS DISTINCT FROM OLD.incurred_on
        OR NEW.note IS DISTINCT FROM OLD.note
-       OR NEW.created_by IS DISTINCT FROM OLD.created_by) THEN
+       OR NEW.created_by IS DISTINCT FROM OLD.created_by
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at) THEN
     RAISE EXCEPTION 'requisition_costs: an entry is only ever voided, once'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

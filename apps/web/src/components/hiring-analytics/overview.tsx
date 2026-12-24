@@ -7,6 +7,7 @@ import { AnalyticsFrame } from './frame';
 import {
   ANALYTICS_PATH,
   MEASURES,
+  countUp,
   useAnalyticsFilter,
   useFormats,
   type HiringReport,
@@ -51,20 +52,23 @@ function Tiles({ report, href }: { report: HiringReport; href: (measure: Measure
       linkComponent={Link}
     />
   );
+  const days = countUp(fill.medianDays, 10, f.days);
+  const hired = countUp(toHire.rate, 1000, f.percent);
+  const accepted = countUp(acceptance.rate, 1000, f.percent);
   return (
     <TileGrid>
       {tile(
         'time-to-fill',
-        fill.medianDays,
-        (v) => f.days(Math.round(Number(v) * 10) / 10),
+        fill.medianDays === null ? null : days.value,
+        days.format,
         `${t('overview.filled', { count: fill.rows.length })} · ${t('overview.join', {
           days: f.days(report.timeToJoin.medianDays),
         })}`,
       )}
       {tile(
         'conversion',
-        toHire.rate,
-        (v) => f.percent(Number(v)),
+        toHire.rate === null ? null : hired.value,
+        hired.format,
         t('overview.hired', { hired: toHire.hired.length, received: toHire.received.length }),
       )}
       {tile(
@@ -77,8 +81,8 @@ function Tiles({ report, href }: { report: HiringReport; href: (measure: Measure
       )}
       {tile(
         'acceptance',
-        acceptance.rate,
-        (v) => f.percent(Number(v)),
+        acceptance.rate === null ? null : accepted.value,
+        accepted.format,
         t('overview.accepted', { accepted: acceptance.accepted.length, decided }),
       )}
       {tile(

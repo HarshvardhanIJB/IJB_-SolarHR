@@ -37,6 +37,12 @@ export function yearBefore(today: string): string {
   return new Date(Date.UTC(year - 1, month - 1, day + 1)).toISOString().slice(0, 10);
 }
 
+/** A day from the address, or nothing when it is not one (a hand-edited or damaged link). */
+const dayFrom = (value: string | null) =>
+  value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+    ? value
+    : undefined;
+
 /**
  * The filters live in the address, so a figure, its list and the way back keep them, and a link to
  * a figure shows the same rows.
@@ -50,8 +56,8 @@ export function useAnalyticsFilter() {
   const filter = useMemo<AnalyticsInput>(() => {
     const value = (key: string) => params.get(key) ?? undefined;
     return {
-      from: value('from') ?? yearBefore(today),
-      to: value('to') ?? today,
+      from: dayFrom(params.get('from')) ?? yearBefore(today),
+      to: dayFrom(params.get('to')) ?? today,
       departmentId: value('departmentId'),
       locationId: value('locationId'),
       legalEntityId: value('legalEntityId'),
@@ -107,6 +113,21 @@ export function useFormats() {
     }),
     [t, locale],
   );
+}
+
+/**
+ * A fraction or a median for a tile. The count-up rounds every frame to a whole number, so the tile
+ * counts in tenths of a percent or tenths of a day and divides again when it writes.
+ */
+export function countUp(
+  figure: number | null,
+  scale: number,
+  write: (value: number) => string,
+): { value: number; format: (value: number | bigint) => string } {
+  return {
+    value: figure === null ? 0 : Math.round(figure * scale),
+    format: (v) => write(Number(v) / scale),
+  };
 }
 
 export function useAnalyticsErrorText() {

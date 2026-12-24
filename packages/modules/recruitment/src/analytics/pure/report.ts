@@ -173,11 +173,16 @@ export function listOf(report: HiringReport, pick: string): ReportList | null {
   }
   if (head === 'cost') {
     if (!second) return { type: 'costs', rows: report.cost.rows };
+    if (second === 'none') {
+      return { type: 'costs', rows: report.cost.rows.filter((r) => r.entries === 0) };
+    }
+    // Each row carries this kind's amount only, so the list adds up to the figure.
     return {
       type: 'costs',
-      rows: report.cost.rows.filter((r) =>
-        second === 'none' ? r.entries === 0 : r.byKind[second] !== undefined,
-      ),
+      rows: report.cost.rows.flatMap((r) => {
+        const costPaise = r.byKind[second];
+        return costPaise === undefined ? [] : [{ ...r, costPaise }];
+      }),
     };
   }
   if (head === 'hired') {

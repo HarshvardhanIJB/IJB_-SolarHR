@@ -6,7 +6,7 @@ import { median } from '@solarhr/module-recruitment/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { useFormats, type HiringReport } from './hooks';
+import { countUp, useFormats, type HiringReport } from './hooks';
 
 /** Where a figure's rows are: the same screen with that figure chosen. */
 export interface Picks {
@@ -128,10 +128,15 @@ function Headline({
   );
 }
 
+/** A median of days for a tile (whole units while counting), or none. */
+const tileDays = (median: number | null, write: (value: number) => string) =>
+  median === null
+    ? { value: null, format: (v: number | bigint) => String(v) }
+    : countUp(median, 10, write);
+
 export function TimeBreakdown({ report, picks }: Props) {
   const t = useTranslations('analytics');
   const f = useFormats();
-  const days = (v: number | bigint) => f.days(Math.round(Number(v) * 10) / 10);
   const departments = [
     ...new Map(
       report.timeToFill.rows.map((r) => {
@@ -145,15 +150,13 @@ export function TimeBreakdown({ report, picks }: Props) {
       <TileGrid>
         <Headline
           label={t('time.toFill')}
-          value={report.timeToFill.medianDays}
-          format={days}
+          {...tileDays(report.timeToFill.medianDays, f.days)}
           picks={picks}
           pick="timeToFill"
         />
         <Headline
           label={t('time.toJoin')}
-          value={report.timeToJoin.medianDays}
-          format={days}
+          {...tileDays(report.timeToJoin.medianDays, f.days)}
           picks={picks}
           pick="timeToJoin"
         />
@@ -342,8 +345,9 @@ export function AcceptanceBreakdown({ report, picks }: Props) {
     <TileGrid>
       <Headline
         label={t('acceptance.rate')}
-        value={acceptance.rate}
-        format={(v) => f.percent(Number(v))}
+        {...(acceptance.rate === null
+          ? { value: null, format: count }
+          : countUp(acceptance.rate, 1000, f.percent))}
         picks={picks}
         pick="acceptance:decided"
       />

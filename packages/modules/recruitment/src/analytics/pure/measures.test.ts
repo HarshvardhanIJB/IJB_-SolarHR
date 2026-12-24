@@ -259,6 +259,11 @@ describe('offer acceptance', () => {
     });
   });
 
+  it('keeps an offer lapsed when it is withdrawn afterwards, on the lapse day', () => {
+    const tidied = offer({ state: 'withdrawn', lapsedOn: '2026-04-03', withdrawnOn: '2026-05-10' });
+    expect(outcomeOf(tidied)).toEqual({ outcome: 'lapsed', on: '2026-04-03' });
+  });
+
   it('keeps an offer withdrawn after acceptance as accepted', () => {
     expect(outcomeOf(accepted('2026-04-01', 'withdrawn'))).toEqual({
       outcome: 'accepted',
@@ -349,7 +354,10 @@ describe('the lists behind the figures', () => {
       app({ offer: accepted('2026-03-31') }),
       app({ id: 'a2', requisitionId: 'r2', offer: accepted('2026-03-21') }),
     ].map((a) => ({ ...a, number: a.id, name: a.id, candidateId: null, source: 'Career page' })),
-    costs: [{ requisitionId: 'r1', kind: 'job_board', amountPaise: 500n }],
+    costs: [
+      { requisitionId: 'r1', kind: 'job_board', amountPaise: 500n },
+      { requisitionId: 'r1', kind: 'agency_fee', amountPaise: 4500n },
+    ],
   };
   const report = buildReport(facts, year);
   const count = (pick: string) => listOf(report, pick)?.rows.length;
@@ -359,7 +367,8 @@ describe('the lists behind the figures', () => {
     expect(count('timeToFill:d2')).toBe(1);
     expect(count('cost')).toBe(2);
     expect(count('cost:job_board')).toBe(1);
-    expect(count('cost:agency_fee')).toBe(0);
+    expect(count('cost:referral_bonus')).toBe(0);
+    expect(listOf(report, 'cost:agency_fee')?.rows).toMatchObject([{ costPaise: '4500' }]);
     expect(count('cost:none')).toBe(report.cost.withoutCost);
     expect(count('stage:new:entered')).toBe(2);
     expect(count('acceptance:accepted')).toBe(2);
@@ -371,7 +380,7 @@ describe('the lists behind the figures', () => {
   it('is plain JSON with money as strings and no contact details', () => {
     const text = JSON.stringify(report);
     expect(JSON.parse(text)).toEqual(report);
-    expect(report.cost.totalPaise).toBe('500');
+    expect(report.cost.totalPaise).toBe('5000');
     expect(text).not.toMatch(/phone|email/i);
   });
 });

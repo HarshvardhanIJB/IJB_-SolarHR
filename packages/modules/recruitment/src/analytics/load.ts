@@ -147,6 +147,9 @@ export async function loadFacts(s: ScopedSession, filter: RequisitionFilter): Pr
         where v.offer_id = "offers"."id"), "offers"."sent_at")`,
       withdrawnAt: sql<string | null>`(select max(e.created_at) from offer_events e
         where e.offer_id = "offers"."id" and e.kind = 'withdrawn')`,
+      expired: sql<boolean>`exists (select 1 from offer_events e
+        where e.offer_id = "offers"."id" and e.version_id = "offer_versions"."id"
+          and e.kind = 'expired')`,
     })
     .from(offers)
     .leftJoin(
@@ -240,7 +243,7 @@ export async function loadFacts(s: ScopedSession, filter: RequisitionFilter): Pr
             acceptedOn: offer.acceptedVersionId ? dayOrNull(offer.respondedAt) : null,
             declinedOn: offer.state === 'declined' ? dayOrNull(offer.respondedAt) : null,
             // An offer lapses the day its validity ends, however late the sweep notices.
-            lapsedOn: offer.state === 'expired' ? offer.validUntil : null,
+            lapsedOn: offer.state === 'expired' || offer.expired ? offer.validUntil : null,
             withdrawnOn: dayOrNull(offer.withdrawnAt),
           }
         : null,

@@ -79,14 +79,12 @@ function sheetOf(
         column('title', 'Title', 'text', 'Design Engineer'),
         column('filled', 'Filled on', 'date', '2026-11-01'),
         column('cost', 'Cost', 'money', 1500),
-        column('entries', 'Entries', 'integer', 1),
       ],
       rows: list.rows.map((r) => ({
         number: requisition(r.requisitionId).number,
         title: requisition(r.requisitionId).title,
         filled: r.filledOn,
         cost: BigInt(r.costPaise),
-        entries: r.entries,
       })),
     };
   }
