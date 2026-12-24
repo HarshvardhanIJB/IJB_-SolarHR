@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from '@solarhr/db/orm';
 import { approvalRequests, payrollRuns } from '@solarhr/db';
@@ -174,7 +175,21 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
           '0',
       );
     const tds = (name: string) => BigInt(tax.tds.lines.find((l) => l.key === name)?.amount ?? '0');
-    return { tax, line, tds, amount: BigInt(tax.tds.amount) };
+    const month = (code: string) =>
+      BigInt(sheet.sections.flatMap((x) => x.lines).find((l) => l.code === code)!.amount);
+    const gross = BigInt(sheet.totals.gross);
+    return { tax, line, tds, month, gross, amount: BigInt(tax.tds.amount) };
+  };
+
+  /**
+   * The year's house rent exemption, worked out here: the least of the allowance received, the rent
+   * over a tenth of basic pay, and half of basic pay (Mumbai). The team joined the payroll in August,
+   * so eight months of pay (August to March) carry both.
+   */
+  const rentExemption = (basic: bigint, hra: bigint, monthlyRent: bigint): bigint => {
+    const overBasic = 12n * monthlyRent - half(8n * basic * 10n, 100n);
+    const limbs = [8n * hra, overBasic > 0n ? overBasic : 0n, half(8n * basic * 50n, 100n)];
+    return limbs.reduce((least, x) => (x < least ? x : least));
   };
 
   beforeAll(async () => {
@@ -304,6 +319,8 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
         name: 'Demo Earlier Employer',
         income: '40000000',
         taxDeducted: '2000000',
+        exemptions: '1000000',
+        professionalTax: '250000',
       },
     });
     // Proofs, and payroll's decisions, already made before August is computed.
@@ -317,6 +334,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       itemKey: string,
       outcome: 'accepted' | 'rejected',
       amount?: string,
+      parts: { exemptions?: string; professionalTax?: string } = {},
     ) => {
       const record = await as(verifier, (s) => getDeclarationRecord(s, { personId }));
       const proofIds = record.items.find((i) => i.key === itemKey)!.proofs.map((p) => p.id);
@@ -328,7 +346,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
           itemKey,
           proofIds,
           outcome,
-          ...(amount ? { amount } : { reason: 'The receipt is for an earlier year.' }),
+          ...(amount ? { amount, ...parts } : { reason: 'The receipt is for an earlier year.' }),
         }),
       );
     };
@@ -336,7 +354,17 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     await verify(team.fx.persons.director, 'health_self', 'rejected');
     await verify(team.fx.persons.director, rent, 'accepted', '2000000');
     await verify(team.fx.persons.head, 'nps_employer', 'accepted', '2000000');
-    await verify(team.fx.persons.head, 'previous_employer', 'accepted', '1500000');
+    // Each of the earlier employer's figures is accepted up to what was declared of it.
+    await expect(
+      verify(team.fx.persons.head, 'previous_employer', 'accepted', '1500000', {
+        exemptions: '2000000',
+        professionalTax: '100000',
+      }),
+    ).rejects.toThrow('errors.tax.moreThanDeclared');
+    await verify(team.fx.persons.head, 'previous_employer', 'accepted', '1500000', {
+      exemptions: '400000',
+      professionalTax: '100000',
+    });
 
     const done = await compute(augRun);
     expect(done.stale).toEqual([]);
@@ -347,7 +375,18 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.line('old', 'deduction.investments')).toBe(15_000_000n);
     expect(d.line('old', 'deduction.health_self')).toBe(2_500_000n);
     expect(d.line('old', 'income.house_property')).toBe(-20_000_000n);
-    expect(d.line('old', 'exempt.hra.1')).toBeGreaterThan(0n);
+    const basic = d.month('earning.basic');
+    const hra = d.month('earning.hra');
+    const exempt = rentExemption(basic, hra, 3_000_000n);
+    expect(exempt).toBeGreaterThan(0n);
+    expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
+    expect(d.line('old', 'salary.gross')).toBe(8n * d.gross);
+    expect(d.line('old', 'salary.net')).toBe(
+      8n * d.gross -
+        exempt -
+        d.line('old', 'exempt.allowances') -
+        d.line('old', 'deduction.professional_tax'),
+    );
     const oldTaxable = roundTen(
       d.line('old', 'salary.net') - 5_000_000n - 20_000_000n - 17_500_000n,
     );
@@ -359,6 +398,8 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
 
     const h = await sheetOf(augRun, 'head');
     expect(h.tax.regime.applied).toBe('new');
+    // Salary less the exemptions the earlier employer states, as declared.
+    expect(h.line('new', 'salary.previous_employer')).toBe(39_000_000n);
     expect(h.line('new', 'deduction.nps_employer')).toBe(5_000_000n);
     const newTaxable = roundTen(h.line('new', 'salary.net') - 7_500_000n - 5_000_000n);
     expect(h.line('new', 'income.taxable')).toBe(newTaxable);
@@ -420,6 +461,26 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       // Nothing anywhere on the sheet names the rent, the loan or the landlord.
       expect(JSON.stringify(sheet)).not.toMatch(/80C|80D|mumbai|Demo Landlord/i);
     }
+    // The same totals for someone who declared nothing: one salary figure, the same tax.
+    const plain = (actor: Actor) =>
+      as(actor, (s) => getPersonSheet(s, { runId: augRun, personId: team.fx.persons.chetan }));
+    const [theirs, asVerifier] = [await plain(boss), await plain(verifier)];
+    for (const [i, regime] of theirs.tax!.regimes.entries()) {
+      const seen = asVerifier.tax!.regimes[i]!;
+      expect(
+        regime.lines.filter((l) =>
+          /^salary\.current\.|^salary\.previous|^exempt\.(?!total)|^deduction\.(?!total|professional|standard)/.test(
+            l.key,
+          ),
+        ),
+      ).toEqual([]);
+      for (const key of ['salary.gross', 'salary.net', 'income.taxable', 'tax.annual'])
+        expect(regime.lines.find((l) => l.key === key)?.amount, key).toBe(
+          seen.lines.find((l) => l.key === key)?.amount,
+        );
+      expect(regime.annualTax).toBe(seen.annualTax);
+    }
+    expect(theirs.tax!.tds.amount).toBe(asVerifier.tax!.tds.amount);
   });
 
   it('September, after the cut-off, takes only what was accepted under each regime', async () => {
@@ -443,7 +504,16 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.line('old', 'deduction.health_self')).toBe(0n);
     // The home-loan interest was never proved: it counts as nothing.
     expect(d.line('old', 'income.house_property')).toBe(0n);
-    expect(d.line('old', 'exempt.hra.1')).toBeLessThan(augDirector.line('old', 'exempt.hra.1'));
+    // The rent accepted: ₹20,000 a month of the ₹30,000 declared.
+    const exempt = rentExemption(d.month('earning.basic'), d.month('earning.hra'), 2_000_000n);
+    expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
+    expect(exempt).toBeLessThan(augDirector.line('old', 'exempt.hra.1'));
+    expect(d.line('old', 'salary.net')).toBe(
+      8n * d.gross -
+        exempt -
+        d.line('old', 'exempt.allowances') -
+        d.line('old', 'deduction.professional_tax'),
+    );
     const oldTaxable = roundTen(d.line('old', 'salary.net') - 5_000_000n - 10_000_000n);
     expect(d.line('old', 'income.taxable')).toBe(oldTaxable);
     expect(d.line('old', 'tax.annual')).toBe(taxOn(oldTaxable, OLD));
@@ -453,6 +523,8 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.amount).toBeGreaterThan(augDirector.amount);
 
     const h = await sheetOf(sepRun, 'head');
+    // Only what was accepted of the earlier employer's exemptions.
+    expect(h.line('new', 'salary.previous_employer')).toBe(39_600_000n);
     expect(h.line('new', 'deduction.nps_employer')).toBe(2_000_000n);
     const newTaxable = roundTen(h.line('new', 'salary.net') - 7_500_000n - 2_000_000n);
     expect(h.line('new', 'tax.annual')).toBe(taxOn(newTaxable, NEW));
@@ -499,10 +571,24 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
 
   it('never turns a declaration it may not read into a quiet, wrong tax', async () => {
     // A run being computed: a refusal fails it, loudly.
-    registerTaxDeclarationSource({ ...declarationSource, declarationFor: async () => 'withheld' });
+    // The real source, asked as someone the database refuses (another employee) while it reads.
+    const asUser = (s: Parameters<typeof declarationSource.declarationFor>[0], userId: string) =>
+      s.tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+    let refused = 0;
+    registerTaxDeclarationSource({
+      ...declarationSource,
+      declarationFor: async (s, query) => {
+        await asUser(s, bala.userId!);
+        const answer = await declarationSource.declarationFor(s, query);
+        await asUser(s, s.actor.userId!);
+        if (answer === 'withheld') refused += 1;
+        return answer;
+      },
+    });
     await as(preparer, (s) => queueCompute(s, { runId: sepRun }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(1);
     expect((await as(preparer, (s) => getRun(s, { runId: sepRun }))).compute.state).toBe('failed');
+    expect(refused).toBeGreaterThan(0);
     registerTaxDeclarationsModule();
     await compute(sepRun);
     // A preview by someone who may not compute runs (the benefits package previews pay from an
@@ -538,5 +624,31 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       expect(other.input!.tax.regime).toBe('new');
       expect(other.input!.tax.details?.claims).toBeUndefined();
     }
+  });
+
+  it('tells a run computed before the migration to compute again, and leaves a locked one', async () => {
+    const folder = new URL('../../../db/migrations/', import.meta.url);
+    const statement = readdirSync(folder)
+      .filter((name) => name.endsWith('.sql'))
+      .flatMap((name) =>
+        readFileSync(new URL(name, folder), 'utf8').split('--> statement-breakpoint'),
+      )
+      .find((part) => part.includes('computed-before-tax-declarations'))!;
+    const locked = async () =>
+      (
+        await db()
+          .select({ fingerprint: payrollRuns.fingerprint })
+          .from(payrollRuns)
+          .where(eq(payrollRuns.id, augRun))
+      )[0];
+    const before = await locked();
+    const stale = async () => (await as(preparer, (s) => getRun(s, { runId: sepRun }))).stale;
+    expect(await stale()).toEqual([]);
+    await db().execute(sql.raw(statement));
+    const [finding] = await stale();
+    expect(finding!.reason).toBe('declaration_changed');
+    expect(finding!.people.map((p) => p.id)).toContain(team.fx.persons.chetan);
+    expect(await locked()).toEqual(before);
+    expect((await compute(sepRun)).stale).toEqual([]);
   });
 });

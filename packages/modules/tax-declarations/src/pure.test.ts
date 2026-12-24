@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { DeclarationData } from './data';
 import { declaredTaxOf, itemsOf, previousBasis } from './items';
 import { itemStatusOf, monthOfTaxYear, proofsOnlyOn, regimeLocked, rentItemKey } from './pure';
+import { taxYearRulesOn } from './pack';
+import { RulesError, type RuleBook, type RulesErrorCode } from '@solarhr/rules';
 
 const data: DeclarationData = {
   claims: { investments: '15000000', health_self: '2500000', donations: '0' },
@@ -101,9 +103,32 @@ describe('what the engine is given', () => {
     expect(given(true, nothing).claims['investments']).toEqual({ declared: 15_000_000n });
   });
 
+  const previousAccepted = (basis: string, exemptions: bigint, professionalTax: bigint) =>
+    new Map([
+      [
+        'previous_employer',
+        {
+          outcome: 'accepted' as const,
+          amount: 2_000_000n,
+          basis,
+          exemptions,
+          professionalTax,
+        },
+      ],
+    ]);
+
+  it('counts each of an earlier employer’s figures up to what was accepted of it', () => {
+    const part = previousAccepted(previousBasis(data)!, 40_000n, 900_000n);
+    expect(given(true, part).previousEmployers[0]).toMatchObject({
+      exemptions: 40_000n,
+      // Accepted never exceeds what is declared now.
+      professionalTax: 20_000n,
+    });
+    expect(given(false, part).previousEmployers[0]).toMatchObject({ exemptions: 100_000n });
+  });
+
   it('drops an earlier employer’s acceptance when any of their figures changes', () => {
-    const accepted = (basis: string) =>
-      new Map([['previous_employer', { outcome: 'accepted' as const, amount: 2_000_000n, basis }]]);
+    const accepted = (basis: string) => previousAccepted(basis, 100_000n, 20_000n);
     const after = (basis: string) => given(true, accepted(basis)).previousEmployers[0]!;
     expect(after(previousBasis(data)!)).toMatchObject({ tds: 2_000_000n, exemptions: 100_000n });
     // Accepted on other figures: nothing of theirs counts but the salary.
@@ -130,5 +155,30 @@ describe('what the engine is given', () => {
     expect(itemStatusOf(['a'], { outcome: 'rejected', proofIds: ['a'] })).toBe('rejected');
     expect(itemStatusOf(['a', 'b'], { outcome: 'rejected', proofIds: ['a'] })).toBe('pending');
     expect(itemStatusOf(['a'], { outcome: 'accepted', proofIds: ['a'] })).toBe('accepted');
+  });
+});
+
+describe('a pack that cannot be read', () => {
+  const failing = (code: RulesErrorCode) =>
+    ({
+      resolve: () => {
+        throw new RulesError(code, 'an invented failure');
+      },
+    }) as unknown as RuleBook;
+
+  it('is no tax year only when no version covers the date; anything else is thrown', () => {
+    expect(taxYearRulesOn(failing('NO_RULE'), '2026-05-01')).toBeNull();
+    expect(() => taxYearRulesOn(failing('UNKNOWN_FIELD'), '2026-05-01')).toThrow(
+      'an invented failure',
+    );
+    // A version without a field the declaration needs.
+    const incomplete = {
+      resolve: () => ({
+        date: () => {
+          throw new RulesError('UNKNOWN_FIELD', 'no tax_year_start');
+        },
+      }),
+    } as unknown as RuleBook;
+    expect(() => taxYearRulesOn(incomplete, '2026-05-01')).toThrow('no tax_year_start');
   });
 });

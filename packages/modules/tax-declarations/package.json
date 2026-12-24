@@ -32,6 +32,7 @@
     "@solarhr/module-compensation": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/module-settlements": "workspace:*",
     "tsx": "4.23.15"
   }
 }

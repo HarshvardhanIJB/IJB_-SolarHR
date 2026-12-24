@@ -296,8 +296,9 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
                as open
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public'
-         and p.proname in ('tax_pay_rows', 'tax_run_markers', 'tax_user_holds', 'tax_row_own')`);
-    expect(functions.rows).toHaveLength(4);
+         and p.proname in
+           ('tax_pay_rows', 'tax_run_markers', 'tax_user_holds', 'tax_user_reaches', 'tax_row_own')`);
+    expect(functions.rows).toHaveLength(5);
     for (const fn of functions.rows) {
       expect([fn.name, fn.open, fn.definer]).toEqual([fn.name, false, true]);
       expect(fn.config, fn.name).toContain('search_path=public, pg_temp');
@@ -334,8 +335,21 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     // Seeing results is not enough for either.
     expect(await rows(reader)).toEqual([]);
     expect(await markers(reader)).toEqual([]);
-    // Who prepares runs gets the rows; the person their own; a verifier theirs to verify.
-    for (const actor of [preparer, asha, verifier])
+    // Who prepares runs gets the rows, and who prepares a final settlement; the person their own; a
+    // verifier theirs to verify.
+    const [settling] = await db()
+      .insert(roles)
+      .values({ orgId: t.orgId, key: 'settle_only', name: 'Settlements only' })
+      .returning({ id: roles.id });
+    await db().insert(rolePermissions).values({
+      orgId: t.orgId,
+      roleId: settling!.id,
+      permission: 'settlements.settlement.prepare',
+    });
+    const settler = await (
+      await createCompStaff(t, { name: 'Sana Settles Demo-Who', roleKey: 'settle_only' })
+    ).actor();
+    for (const actor of [preparer, settler, asha, verifier])
       expect((await rows(actor)).slice(0, 2)).toEqual(['allowed', 'version']);
     // A director reads runs: identifiers for staleness, no rows.
     expect(await rows(team.managers.director)).toEqual([]);
@@ -473,6 +487,78 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
       expect(text).not.toContain(word);
   });
 
+  it('records no decision on a version that was replaced, and keeps a regime once chosen', async () => {
+    expect(
+      await errorOf(
+        as(verifier, (s) =>
+          decideProof(s, {
+            personId: ashaId(),
+            taxYear: '2026-27',
+            versionNo: 1,
+            itemKey: 'investments',
+            proofIds: [proofId],
+            outcome: 'accepted',
+            amount: '1',
+          }),
+        ),
+      ),
+    ).toContain('errors.tax.newerVersion');
+    // Submitting with no regime named keeps the choice: it cannot be undone that way.
+    await as(asha, (s) =>
+      saveDraft(s, {
+        taxYear: '2026-27',
+        regime: null,
+        data: { ...DATA, claims: { investments: '13000000', donations: '500000' } },
+      }),
+    );
+    await as(asha, (s) => submitDeclaration(s, { taxYear: '2026-27' }));
+    const mine = await as(asha, (s) => getMyTax(s, { taxYear: '2026-27' }));
+    expect(mine!.regime.inForce).toBe('old');
+    expect(mine!.history[0]!.regime).toBe('old');
+  });
+
+  it('the database honours a disabled login and the entity a grant is for', async () => {
+    const seen = (actor: Actor) =>
+      as(actor, async (s) => ({
+        rows: (
+          await s.tx.select().from(taxDeclarations).where(eq(taxDeclarations.personId, ashaId()))
+        ).length,
+        pay: (
+          await s.tx.execute(
+            sql`select kind from tax_pay_rows(${t.orgId}::uuid, ${ashaId()}::uuid, '2026-27')`,
+          )
+        ).rows.length,
+      }));
+    const entity = async (where: 'theirs' | 'another') => {
+      const found = await db().execute<{ code: string }>(
+        where === 'theirs'
+          ? sql`select code from legal_entities where id = ${team.fx.entityId}::uuid`
+          : sql`select code from legal_entities
+                 where org_id = ${t.orgId}::uuid and id <> ${team.fx.entityId}::uuid limit 1`,
+      );
+      return (
+        await createCompStaff(t, {
+          name: `Entity ${where} Demo-Who`,
+          roleKey: 'payroll',
+          scope: { entity: found.rows[0]!.code },
+        })
+      ).actor();
+    };
+    const near = await seen(await entity('theirs'));
+    expect(near.rows).toBeGreaterThan(0);
+    expect(near.pay).toBeGreaterThan(0);
+    const far = await entity('another');
+    expect(await seen(far)).toEqual({ rows: 0, pay: 0 });
+    await db().execute(
+      sql`update users set status = 'disabled' where id = ${verifier.userId!}::uuid`,
+    );
+    expect(await seen(verifier)).toEqual({ rows: 0, pay: 0 });
+    await db().execute(
+      sql`update users set status = 'active' where id = ${verifier.userId!}::uuid`,
+    );
+    expect((await seen(verifier)).pay).toBeGreaterThan(0);
+  });
+
   it('after the window only payroll can reopen a locked regime, and a second person approves', async () => {
     clock = at('2026-07-06');
     const mine = () => as(asha, (s) => getMyTax(s, { taxYear: '2026-27' }));
@@ -529,6 +615,17 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     );
     expect(shown).toContain('Chosen by mistake, per the written request.');
     for (const amount of ['13000000', '500000', '1500000']) expect(shown).not.toContain(amount);
+    // A decision written by hand is in the name of whoever writes it.
+    expect(
+      await errorOf(
+        as(verifier, (s) =>
+          s.tx
+            .update(taxRegimeReopens)
+            .set({ status: 'approved', decidedBy: admin.userId!, decidedAt: new Date() })
+            .where(eq(taxRegimeReopens.id, reopen.id)),
+        ),
+      ),
+    ).toContain('in the name of the user deciding it');
     await approve(verifier, 'tax.regime_reopen', reopen.id);
     expect((await mine())!.regime).toMatchObject({ locked: false, reopen: 'approved' });
     await change();

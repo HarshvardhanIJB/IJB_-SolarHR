@@ -78,6 +78,12 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
     await expect(mine.getByTestId('step-other')).toBeVisible();
+    // An earlier employer half filled in is never dropped in silence.
+    const earlier = mine.getByRole('switch', { name: 'I had an earlier employer this year' });
+    await earlier.click();
+    await mine.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(mine.getByTestId('step-other')).toContainText('This is needed.');
+    await earlier.click();
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
     const review = mine.getByTestId('step-review');
