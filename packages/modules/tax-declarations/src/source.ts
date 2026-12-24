@@ -17,9 +17,9 @@ import { activeWindow } from './windows';
  * payroll accepted, and the month from which only that counts.
  *
  * The rows are read through two database functions that check the signed-in user themselves
- * (migration guards): the pay rows for whoever may compute a run, the person or a verifier, and the
- * identifiers a stale run is told by for whoever may read a run. A refusal is never "nothing
- * declared": the run is told, and fails or says so.
+ * (migration guards): the pay rows for whoever may prepare a run that pays the person or their final
+ * settlement, the person or a verifier, and the identifiers a stale run is told by for whoever may
+ * read a run. A refusal is never "nothing declared": the run is told, and blocks the person or says so.
  */
 
 type PayRow = {

@@ -412,7 +412,21 @@ export async function buildRows(
       run.kind === 'off_cycle' || mode === 'one_off'
         ? null
         : await timeFactsOf(env, run, row.personId);
-    const tax = await taxFactsOf(s, env, member, run);
+    const tax = await taxFactsOf(s, env, member, run, { ifWithheld: 'default' });
+    // A declaration the database will not show this caller blocks the person, by name; it is never
+    // worked as if nothing had been declared.
+    if (tax.withheld) {
+      out.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: ['DECLARATION_WITHHELD'],
+        paySignature,
+        sourceSignature,
+      });
+      continue;
+    }
     const assembled = assembleInput({
       mode,
       period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
@@ -999,7 +1013,17 @@ async function buildAfterExit(
       paySignature: basis.signature,
       sourceSignature,
     };
-  const tax = await taxFactsOf(s, env, former, run);
+  const tax = await taxFactsOf(s, env, former, run, { ifWithheld: 'default' });
+  if (tax.withheld)
+    return {
+      row,
+      member: former,
+      input: null,
+      extras: null,
+      problems: ['DECLARATION_WITHHELD'],
+      paySignature: basis.signature,
+      sourceSignature,
+    };
   const assembled = assembleInput({
     mode: 'one_off',
     period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },

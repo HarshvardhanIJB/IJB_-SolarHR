@@ -137,59 +137,75 @@ CREATE POLICY "org_isolation" ON "tax_windows" AS PERMISSIVE FOR ALL TO "solarhr
 -- below that check the signed-in user themselves (helpdesk's way): no setting switches anything on. They read only
 -- `app.user_id` and the organisation, which withScope sets. A submitted version and a verification decision are never
 -- changed, by any connection.
--- Two checks of what a user holds: at all (an active login and a role in force today), and for one person's rows
--- (the assignment's scope reaches them, as the application judges it for an entity or a department). A grant for a
--- team or for oneself, or narrowed to either, reaches nobody here: the reporting line is not followed in SQL.
-CREATE FUNCTION tax_user_holds(p_org uuid, p_permission text) RETURNS boolean
+-- What a user holds: the role assignments in force today, of an active login, that carry a permission. The checks
+-- below judge their scope.
+CREATE FUNCTION tax_user_grants(p_org uuid, p_permission text)
+RETURNS TABLE (kind text, ref uuid, narrowed boolean, today date)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT p_org = nullif(current_setting('app.org_id', true), '')::uuid AND EXISTS (
-    SELECT 1 FROM public.role_assignments a
-    JOIN public.role_permissions rp ON rp.role_id = a.role_id AND rp.org_id = a.org_id
-    JOIN public.orgs o ON o.id = a.org_id
-    JOIN public.users u ON u.id = a.user_id AND u.org_id = a.org_id AND u.status = 'active'
-    WHERE a.org_id = p_org
-      AND a.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-      AND a.effective_from <= (now() AT TIME ZONE o.timezone)::date
-      AND (a.effective_to IS NULL OR a.effective_to >= (now() AT TIME ZONE o.timezone)::date)
-      AND (rp.permission = p_permission OR rp.permission = '*'
-        OR (right(rp.permission, 2) = '.*' AND starts_with(p_permission, left(rp.permission, -1))))
-  )
+  SELECT a.scope_type::text, a.scope_ref, rp.scope_limit IS NOT NULL, d.today
+  FROM public.role_assignments a
+  JOIN public.role_permissions rp ON rp.role_id = a.role_id AND rp.org_id = a.org_id
+  JOIN public.orgs o ON o.id = a.org_id
+  JOIN public.users u ON u.id = a.user_id AND u.org_id = a.org_id AND u.status = 'active'
+  CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE o.timezone)::date AS today) d
+  WHERE p_org = nullif(current_setting('app.org_id', true), '')::uuid AND a.org_id = p_org
+    AND a.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+    AND a.effective_from <= d.today
+    AND (a.effective_to IS NULL OR a.effective_to >= d.today)
+    AND (rp.permission = p_permission OR rp.permission = '*'
+      OR (right(rp.permission, 2) = '.*' AND starts_with(p_permission, left(rp.permission, -1))))
 $$;
 --> statement-breakpoint
+CREATE FUNCTION tax_user_holds(p_org uuid, p_permission text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.tax_user_grants(p_org, p_permission))
+$$;
+--> statement-breakpoint
+-- For one person's rows: the assignment's scope reaches them, as the application judges it for an entity or a
+-- department. A grant for a team or for oneself, or narrowed to either, reaches nobody here: the reporting line is
+-- not followed in SQL.
 CREATE FUNCTION tax_user_reaches(p_org uuid, p_permission text, p_person uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT p_org = nullif(current_setting('app.org_id', true), '')::uuid AND EXISTS (
-    SELECT 1 FROM public.role_assignments a
-    JOIN public.role_permissions rp ON rp.role_id = a.role_id AND rp.org_id = a.org_id
-    JOIN public.orgs o ON o.id = a.org_id
-    JOIN public.users u ON u.id = a.user_id AND u.org_id = a.org_id AND u.status = 'active'
-    CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE o.timezone)::date AS today) d
-    WHERE a.org_id = p_org
-      AND a.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-      AND a.effective_from <= d.today
-      AND (a.effective_to IS NULL OR a.effective_to >= d.today)
-      AND (rp.permission = p_permission OR rp.permission = '*'
-        OR (right(rp.permission, 2) = '.*' AND starts_with(p_permission, left(rp.permission, -1))))
-      AND rp.scope_limit IS NULL
-      AND (a.scope_type = 'all' OR (a.scope_type IN ('entity', 'department') AND EXISTS (
+  SELECT EXISTS (
+    SELECT 1 FROM public.tax_user_grants(p_org, p_permission) g
+    WHERE NOT g.narrowed
+      AND (g.kind = 'all' OR (g.kind IN ('entity', 'department') AND EXISTS (
         -- The seat of the person's latest employment: today's, the last day's or the first day's.
         SELECT 1 FROM public.employments e
         JOIN public.position_versions v ON v.org_id = e.org_id AND v.position_id = e.position_id
-        CROSS JOIN LATERAL (SELECT CASE WHEN e.start_date > d.today THEN e.start_date
-          ELSE least(coalesce(e.end_date, d.today), d.today) END AS day) seat
+        CROSS JOIN LATERAL (SELECT CASE WHEN e.start_date > g.today THEN e.start_date
+          ELSE least(coalesce(e.end_date, g.today), g.today) END AS day) seat
         WHERE e.org_id = p_org AND e.person_id = p_person
           AND e.start_date = (SELECT max(e2.start_date) FROM public.employments e2
             WHERE e2.org_id = p_org AND e2.person_id = p_person)
           AND v.effective_from <= seat.day AND (v.effective_to IS NULL OR v.effective_to >= seat.day)
-          AND ((a.scope_type = 'entity' AND v.legal_entity_id = a.scope_ref)
-            OR (a.scope_type = 'department' AND v.department_id IN (
+          AND ((g.kind = 'entity' AND v.legal_entity_id = g.ref)
+            OR (g.kind = 'department' AND v.department_id IN (
               WITH RECURSIVE tree(id) AS (
-                SELECT a.scope_ref
+                SELECT g.ref
                 UNION
                 SELECT c.id FROM public.departments c JOIN tree ON c.parent_id = tree.id WHERE c.org_id = p_org
               )
               SELECT id FROM tree)))
       )))
+  )
+$$;
+--> statement-breakpoint
+-- Whether the user may prepare a run, not yet locked, that pays this person, as the application judges a run:
+-- `payroll.run.prepare` and sight of the run (`payroll.run.read`), both for the run's own legal entity, which is its
+-- pay group's. A member is not asked where they are employed now: a rehire or a transfer changes nothing about who
+-- may compute the run that owes them.
+CREATE FUNCTION tax_prepares_run_of(p_org uuid, p_person uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.payroll_run_people m
+    JOIN public.payroll_runs r ON r.id = m.run_id AND r.org_id = m.org_id
+    WHERE m.org_id = p_org AND m.person_id = p_person AND m.state <> 'excluded' AND m.mode <> 'release'
+      AND r.status IN ('draft', 'verifying', 'approving', 'approved')
+      AND EXISTS (SELECT 1 FROM public.tax_user_grants(p_org, 'payroll.run.prepare') g
+        WHERE g.kind <> 'entity' OR g.ref = r.legal_entity_id)
+      AND EXISTS (SELECT 1 FROM public.tax_user_grants(p_org, 'payroll.run.read') g
+        WHERE NOT g.narrowed AND (g.kind = 'all' OR (g.kind = 'entity' AND g.ref = r.legal_entity_id)))
   )
 $$;
 --> statement-breakpoint
@@ -218,14 +234,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     AND public.tax_user_holds(p_org, 'payroll.run.read')
 $$;
 --> statement-breakpoint
--- The sealed rows a pay calculation needs for one person and year. For who may compute a run
--- (`payroll.run.prepare`), the person themselves, or a verifier. A first row 'allowed' says the caller may read;
--- no row at all is a refusal, which is not the same as nothing declared.
+-- The sealed rows a pay calculation needs for one person and year. For who may prepare a run that pays them, who
+-- may prepare a final settlement that reaches them, the person themselves, or a verifier who does. A first row
+-- 'allowed' says the caller may read; no row at all is a refusal, which is not the same as nothing declared.
 CREATE FUNCTION tax_pay_rows(p_org uuid, p_person uuid, p_year text)
 RETURNS TABLE (kind text, id uuid, seq integer, item_key text, label text, sealed text, reopen_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WITH may AS (
-    SELECT 1 WHERE public.tax_user_reaches(p_org, 'payroll.run.prepare', p_person)
+    SELECT 1 WHERE public.tax_prepares_run_of(p_org, p_person)
       OR public.tax_user_reaches(p_org, 'settlements.settlement.prepare', p_person)
       OR public.tax_row_own(p_org, p_person)
       OR public.tax_user_reaches(p_org, 'tax.declaration.verify', p_person)
@@ -241,7 +257,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WHERE c.org_id = p_org AND c.person_id = p_person AND c.tax_year = p_year
 $$;
 --> statement-breakpoint
-REVOKE EXECUTE ON FUNCTION tax_user_holds(uuid, text), tax_user_reaches(uuid, text, uuid), tax_row_own(uuid, uuid), tax_run_markers(uuid, text, uuid[]), tax_pay_rows(uuid, uuid, text) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION tax_user_grants(uuid, text), tax_prepares_run_of(uuid, uuid), tax_user_holds(uuid, text), tax_user_reaches(uuid, text, uuid), tax_row_own(uuid, uuid), tax_run_markers(uuid, text, uuid[]), tax_pay_rows(uuid, uuid, text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION tax_user_holds(uuid, text), tax_user_reaches(uuid, text, uuid), tax_row_own(uuid, uuid), tax_run_markers(uuid, text, uuid[]), tax_pay_rows(uuid, uuid, text) TO solarhr_app;
 --> statement-breakpoint

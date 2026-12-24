@@ -296,9 +296,9 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
                as open
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public'
-         and p.proname in
-           ('tax_pay_rows', 'tax_run_markers', 'tax_user_holds', 'tax_user_reaches', 'tax_row_own')`);
-    expect(functions.rows).toHaveLength(5);
+         and p.proname in ('tax_pay_rows', 'tax_run_markers', 'tax_user_holds', 'tax_user_reaches',
+           'tax_user_grants', 'tax_prepares_run_of', 'tax_row_own')`);
+    expect(functions.rows).toHaveLength(7);
     for (const fn of functions.rows) {
       expect([fn.name, fn.open, fn.definer]).toEqual([fn.name, false, true]);
       expect(fn.config, fn.name).toContain('search_path=public, pg_temp');
@@ -335,8 +335,8 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     // Seeing results is not enough for either.
     expect(await rows(reader)).toEqual([]);
     expect(await markers(reader)).toEqual([]);
-    // Who prepares runs gets the rows, and who prepares a final settlement; the person their own; a
-    // verifier theirs to verify.
+    // Who prepares a final settlement gets the rows; the person their own; a verifier theirs to
+    // verify (the preparer here is payroll, which is one too).
     const [settling] = await db()
       .insert(roles)
       .values({ orgId: t.orgId, key: 'settle_only', name: 'Settlements only' })

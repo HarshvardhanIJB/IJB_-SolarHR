@@ -304,6 +304,7 @@
       "pan": "No PAN",
       "employeeCode": "No employee code",
       "dateOfJoining": "No joining date",
+      "DECLARATION_WITHHELD": "Tax declaration not readable by whoever calculated: someone who may prepare runs for this legal entity has to",
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
@@ -691,7 +692,7 @@
     }
   },
   "errors": {
-    "declarationWithheld": "A tax declaration could not be read by whoever calculates this run. Someone who may prepare payroll runs has to calculate it.",
+    "declarationWithheld": "You may not read this person's tax declaration, so their tax cannot be worked out.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",
     "notFound": "That could not be found.",

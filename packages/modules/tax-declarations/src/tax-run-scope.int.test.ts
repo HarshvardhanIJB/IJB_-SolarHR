@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq, sql } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  payrollRunPeople,
+  roleAssignments,
+  rolePermissions,
+  roles,
+} from '@solarhr/db';
+import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import {
+  cancelRun,
+  createRun,
+  getPersonSheet,
+  queueCompute,
+  runChecks,
+  runComputeSweep,
+  setPayrollRunClockOverride,
+} from '@solarhr/module-payroll-run';
+import {
+  addTeamKyc,
+  closeAttendancePeriod,
+  createCompStaff,
+  createPayrollTeam,
+  seedPayrollRunForTest,
+  type PayrollTeam,
+} from '@solarhr/module-payroll-run/testing';
+import {
+  proposeWindow,
+  registerTaxDeclarationsModule,
+  saveDraft,
+  submitDeclaration,
+} from './index';
+import { seedTaxDeclarations } from './seed';
+
+/*
+ * Who computes a run reads the declarations of the people in it, and no one else's: the question is
+ * whether they may prepare the run (its legal entity), not where each member is employed today. A
+ * preparer limited to one entity or to a department computes a run holding someone who was rehired
+ * into another entity and someone about to transfer there. Someone who may not prepare that run is
+ * told whose declaration they could not read. The two preparers hold only the right to prepare and
+ * to see runs, so nothing but the run lets them read.
+ */
+
+const gate = await databaseTestGate();
+const at = (date: string) => new Date(zonedMs(date, '10:00', 'Asia/Kolkata'));
+const clock = at('2026-09-28');
+const pin = (on: boolean) => {
+  const fn = on ? () => clock : null;
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
+  setPeriodCloseClockOverride(fn);
+  setPayrollRunClockOverride(fn);
+};
+
+describe.skipIf(!gate.available)('a pay run and who may read its declarations (database)', () => {
+  let t: SeededTestDatabase;
+  let team: PayrollTeam;
+  let preparer: Actor;
+  let ofEntity: Actor;
+  let ofDepartment: Actor;
+  let ofAnotherEntity: Actor;
+  let runId: string;
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+
+  const payRows = (actor: Actor, personId: string) =>
+    as(actor, async (s) =>
+      (
+        await s.tx.execute<{ kind: string }>(
+          sql`select kind from tax_pay_rows(${t.orgId}::uuid, ${personId}::uuid, '2026-27')`,
+        )
+      ).rows.map((r) => r.kind),
+    );
+
+  /** Computes the run as someone; returns the people whose declaration they could not read. */
+  const computeAs = async (actor: Actor): Promise<string[]> => {
+    await as(actor, (s) => queueCompute(s, { runId }, { now: clock }));
+    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+    const rows = await db()
+      .select({ personId: payrollRunPeople.personId, codes: payrollRunPeople.issueCodes })
+      .from(payrollRunPeople)
+      .where(eq(payrollRunPeople.runId, runId));
+    return rows
+      .filter((r) => (r.codes as string[]).includes('DECLARATION_WITHHELD'))
+      .map((r) => r.personId);
+  };
+
+  /** Ends the person's job and starts another in a seat of another entity (test data only). */
+  const moveElsewhere = async (personId: string, lastDay: string, firstDay: string) => {
+    const seat = randomUUID();
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`
+        insert into position_versions
+        select * from jsonb_populate_record(null::position_versions, (
+          select to_jsonb(v) || jsonb_build_object(
+            'id', gen_random_uuid(), 'position_id', ${seat}::uuid, 'effective_from', '2020-01-01',
+            'effective_to', null, 'legal_entity_id', (
+              select id from legal_entities
+               where org_id = ${t.orgId}::uuid and id <> ${team.fx.entityId}::uuid limit 1))
+            from position_versions v join employments e on e.position_id = v.position_id
+           where e.person_id = ${personId}::uuid
+           order by v.effective_from desc limit 1))`);
+      await tx.execute(sql`
+        with had as (
+          update employments set end_date = ${lastDay}
+           where person_id = ${personId}::uuid and end_date is null returning *)
+        insert into employments
+        select (jsonb_populate_record(null::employments, to_jsonb(had) || jsonb_build_object(
+          'id', gen_random_uuid(), 'position_id', ${seat}::uuid, 'start_date', ${firstDay}::text,
+          'end_date', null, 'continued_by_employment_id', null))).*
+          from had`);
+    });
+  };
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedPayrollRunForTest(t);
+    await seedTaxDeclarations(db(), t.orgId);
+    registerLeaveSeams();
+    registerTaxDeclarationsModule();
+    pin(true);
+    team = await createPayrollTeam(t, { prefix: 'TXR', joinerStart: '2026-08-10' });
+    await addTeamKyc(t, team, { prefix: 'TXR' });
+    preparer = await (
+      await createCompStaff(t, { name: 'Prema Preparer Demo-Scope', roleKey: 'payroll' })
+    ).actor();
+
+    const role = async (key: string, permissions: string[]) => {
+      const [made] = await db()
+        .insert(roles)
+        .values({ orgId: t.orgId, key, name: key })
+        .returning({ id: roles.id });
+      for (const permission of permissions)
+        await db().insert(rolePermissions).values({ orgId: t.orgId, roleId: made!.id, permission });
+      return made!.id;
+    };
+    const preparerOnly = await role('preparer_only', ['payroll.run.prepare', 'payroll.run.read']);
+    await role('run_reader', ['payroll.run.read']);
+    const code = async (query: ReturnType<typeof sql>) =>
+      (await db().execute<{ id: string; code: string }>(query)).rows[0]!;
+    const own = await code(
+      sql`select id, code from legal_entities where id = ${team.fx.entityId}::uuid`,
+    );
+    const other = await code(
+      sql`select id, code from legal_entities
+           where org_id = ${t.orgId}::uuid and id <> ${team.fx.entityId}::uuid limit 1`,
+    );
+    const elsewhere = await code(
+      sql`select id, code from departments
+           where org_id = ${t.orgId}::uuid and id <> ${team.fx.departmentId}::uuid limit 1`,
+    );
+    ofEntity = await (
+      await createCompStaff(t, {
+        name: 'Esha Entity Demo-Scope',
+        roleKey: 'preparer_only',
+        scope: { entity: own.code },
+      })
+    ).actor();
+    // Sees every run, and prepares as of a department none of the team is in.
+    const withPrepare = async (name: string, scopeType: 'department' | 'entity', ref: string) => {
+      const staff = await createCompStaff(t, { name, roleKey: 'run_reader' });
+      await db()
+        .insert(roleAssignments)
+        .values({
+          orgId: t.orgId,
+          userId: (await staff.actor()).userId!,
+          roleId: preparerOnly,
+          scopeType,
+          scopeRef: ref,
+          effectiveFrom: '2024-04-01',
+        });
+      return staff.actor();
+    };
+    ofDepartment = await withPrepare('Devika Department Demo-Scope', 'department', elsewhere.id);
+    ofAnotherEntity = await withPrepare('Omar Otherentity Demo-Scope', 'entity', other.id);
+
+    const window = await as(preparer, (s) =>
+      proposeWindow(s, {
+        taxYear: '2026-27',
+        declareOpens: '2026-04-01',
+        declareCloses: '2026-09-30',
+        proofOpens: '2026-04-01',
+        proofCloses: '2027-01-31',
+        verifiedOnlyFrom: '2027-01',
+      }),
+    );
+    const [approval] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, 'tax.declaration_window'),
+          eq(approvalRequests.entityId, window.id),
+        ),
+      )
+      .orderBy(desc(approvalRequests.createdAt));
+    await as(team.hr, (s) => approveRequest(s, approval!.id, { comment: null }, { now: clock }));
+    for (const actor of [team.managers.director, team.managers.lead]) {
+      await as(actor, (s) =>
+        saveDraft(s, {
+          taxYear: '2026-27',
+          regime: 'old',
+          data: { claims: { investments: '15000000' } },
+        }),
+      );
+      await as(actor, (s) => submitDeclaration(s, { taxYear: '2026-27' }));
+    }
+    await closeAttendancePeriod(t, team, {
+      from: '2026-07-26',
+      to: '2026-08-25',
+      holidays: ['2026-08-15'],
+      now: clock,
+    });
+    // The director was rehired into another entity after August; the lead transfers there in March.
+    await moveElsewhere(team.fx.persons.director, '2026-09-30', '2026-10-01');
+    await moveElsewhere(team.fx.persons.lead, '2027-02-28', '2027-03-01');
+  }, 600_000);
+  afterAll(async () => {
+    pin(false);
+    await t?.drop();
+  });
+
+  it('reads nothing of someone in no run of theirs', async () => {
+    for (const actor of [ofEntity, ofDepartment, ofAnotherEntity])
+      for (const key of ['director', 'lead', 'head'] as const)
+        expect(await payRows(actor, team.fx.persons[key])).toEqual([]);
+    runId = (
+      await as(preparer, (s) =>
+        createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-08' }),
+      )
+    ).id;
+  });
+
+  it('computes for a preparer limited to the run’s entity, or to a department', async () => {
+    for (const actor of [ofEntity, ofDepartment]) {
+      expect(await computeAs(actor)).toEqual([]);
+      expect(await payRows(actor, team.fx.persons.director)).toEqual(['allowed', 'version']);
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId, personId: team.fx.persons.director }),
+      );
+      const old = sheet.tax!.regimes.find((r) => r.regime === 'old')!;
+      expect(old.lines.find((l) => l.key === 'deduction.investments')?.amount).toBe('15000000');
+    }
+  });
+
+  it('names whose declaration someone of another entity could not read', async () => {
+    expect(await computeAs(ofAnotherEntity)).toContain(team.fx.persons.director);
+    const blocked = (await as(preparer, (s) => runChecks(s, { runId }))).checks.find(
+      (c) => c.key === 'engine_blocked',
+    )!;
+    expect(blocked.items).toContainEqual(
+      expect.objectContaining({
+        personName: team.fx.names.director,
+        detail: 'DECLARATION_WITHHELD',
+      }),
+    );
+    expect(await computeAs(preparer)).toEqual([]);
+  });
+
+  it('stops reading once the run is gone', async () => {
+    await as(preparer, (s) => cancelRun(s, { runId }));
+    expect(await payRows(ofEntity, team.fx.persons.director)).toEqual([]);
+  });
+});
