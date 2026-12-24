@@ -825,7 +825,7 @@ It does not prove:
 
 - anything about a kind of record the database has no row of (the 43 above). 32 of the 43 known existence-by-answer procedures read such kinds (assets 7, pipeline 10, interviews 8, joining 1, three of offboarding's, company 1, access 2), so the sweep has never seen them differ; of the other 11 it has seen 9, all offboarding.
 - anything about a branch that only an optional field opens: one input is built per procedure, with optional fields left out.
-- anything a call answered "bad input" would have shown. Those calls are counted, and the procedures are listed below from the run.
+- anything a call answered "bad input" would have shown. Those calls are counted; on the run of `d1c7792e` they were all the real-row calls of four procedures, named in section 15.
 - that an unplanted value of a kind it does not plant stays in: an Aadhaar or UAN, a home address, a family member, a phone number of a nominee, a performance rating, the body of an ordinary helpdesk case. It plants one value of each of eight kinds.
 - anything about a login that holds a role, or about a candidate.
 - that a count is safe when its field is not named like a count (it is recognised by the field's name).
@@ -904,8 +904,8 @@ So an ordinary employee holds no `people.employment.manage` and no right over ex
 ## 13. What is still weak, and what I could not check
 
 - **The reading behind most rows is the passes' words.** The cited lines are verified by script and the outcome by the sweep; the sentences of each note are not all mine.
-- **The sweep is as strong as the records it has.** With the demo company of the test database it saw 10 of the 43 known existence differences (section 10); a leak in a by-id read of a kind of record that database has no row of would be asked about only with a made-up id.
-- **One line of the sweep's own report did not reach the run page** (the count of calls and the list of tables that changed); the test passed, so the tables that changed are within the allowed five, but which of them is not recorded.
+- **The sweep is as strong as the records it has.** The test database holds a row of 17 kinds of record and none of 43 others (section 10), so 32 of the 43 known existence differences have never been seen by it, and a leak in a by-id read of one of those 43 kinds would be asked about only with a made-up id. Running the sweep on a database that holds the demo story (candidates, offers, joinings, exits, pay runs) would close most of that; it is not done here.
+- **One note of the sweep's own report does not reach the run page** (the one listing the kinds of record with and without a row, and the tables that changed), for a reason I have not found; the other notes do. The test passes only when the changed tables are within the allowed four and every listed kind has a row, so nothing is unchecked, but the lists themselves are not on record for a run.
 - **Counts are recognised by field name**, and optional inputs are left out (section 10).
 - **Not read:** the row-level-security policies and migrations; the worker's render path; what the 547 guarded procedures do for a login that does hold their permission; what the 28 candidate procedures return to a candidate.
 - **`onboarding.formPreview`** is behind `onboarding.case.read`, not `onboarding.document.read`, and renders a form from what the candidate typed. Whether identity numbers appear unmasked in that preview was not checked. It does not reach Login A or B.
@@ -957,7 +957,7 @@ Seven findings came back from the review. Six are fixed here; the seventh is lis
 
 **3. Planted values (fixed).** Section 10, "Planted values".
 
-**4. Paths the sweep did not reach (fixed, except what needs rows the database does not have).** "No input could be built" is reported for either login. A listed kind of record with no row fails the test; the kinds the database has no row of are a named list and are in the run's notes. The external member is offered every record wherever an input takes one, a confidential matter among them. A real-row call answered "bad input" is counted, asked again with a second row where the input takes two records, and the procedures are named in the run's notes (listed below once the run is read). Section 10 now says what the sweep proves and what it does not.
+**4. Paths the sweep did not reach (fixed, except what needs rows the database does not have).** "No input could be built" is reported for either login. A listed kind of record with no row fails the test; the kinds the database has no row of are a named list and are in the run's notes. The external member is offered every record wherever an input takes one, a confidential matter among them. A real-row call answered "bad input" is counted, asked again with a second row where the input takes two records, and the procedures are named in the run's notes (listed under "On GitHub" below). Section 10 now says what the sweep proves and what it does not.
 
 **5. The guard needs no database (fixed).** The test that fails on a procedure with no permission and no line in `open-procedures.ts` is in a block of its own that does not need Postgres.
 
@@ -969,6 +969,14 @@ Seven findings came back from the review. Six are fixed here; the seventh is lis
 
 - **Go-live, "logins for imported people".** Not a procedure of its own: it is one step of `goLive.checklist`, behind `go_live.checklist.read`. The step's count of people who have a sign-in is filled only for a caller who holds `core.user.manage` or `core.role.manage` organisation-wide (`canSeeLogins`, `packages/modules/go-live/src/checklist.ts`), and `loginState` in core asks for the same again. The logins themselves are made in access administration, which batch A's procedures guard. Class: guarded, with a second check inside.
 - **Incentives, "my statements".** `incentives.mine.list`, `.get` and `.link` ask for `incentives.statement.own` at the procedure, and each then reads only the lines or the statement of the person linked to the caller (`packages/modules/incentives/src/statements.ts`). A cycle that is not approved, and a cycle with no line of the caller's, are both answered not-found, so there is no existence by answer. Class: guarded, and own-only inside.
+
+**On GitHub, `d1c7792e`.** "Lint, typecheck, build" is green. The browser groups `home`, `off`, `people`, `org`, `live` and `inc` are green. "Fresh database and tests" failed on one test of 4,132, which is not this branch's: `packages/modules/demo/src/story/story-dates.int.test.ts:153` (a fixed date in that test has been overtaken by the real clock; it fails on `main` too and is being fixed there). The other 4,131 passed, among them everything this section added. What the sweep reported:
+
+- 10,022 calls were made with a real row, of 17 kinds of record for each login (so none of the 43 kinds in `TABLES_WITHOUT_ROWS` held a row, and every value was planted: the test fails otherwise).
+- 38 procedures answer a login with no role and 41 the external member, the same ones as before the sweep was strengthened, and none with a name, a contact, a planted value, somebody else's identifier or a count in it. The external member was told nothing of the confidential matter it was offered.
+- Existence by answer was seen for the same 9 offboarding procedures and no other.
+- **Bad input: 4 procedures, 136 calls.** Every real-row call to `documents.consent.record`, `documents.upload.request`, `hiring.applications.enter` and `interviews.scorecard.submit` was answered "bad input", for both logins and all 17 kinds. A second row of the kind did not change that: these four check the rest of what they are sent (a document type key, the applicant's details, the scorecard's fields) before they ask who is calling. So for these four the sweep proves nothing about a real row. Getting that to zero needs an input each service accepts, written for each of the four, which is the one thing the sweep does not do (it builds inputs from the schema alone). The count is reported by the test, not yet held by it: a fifth such procedure would show in the run's notes and not fail.
+- One note of the sweep still does not reach the run page (the one that lists the kinds of record with and without a row); what it says is derived above from the others.
 
 **Counts after the merge:** 1,025 procedures: 547 guarded, 444 open, 28 candidate-only, 6 public. The open ones: 373 (a), 70 (b), 1 (d), 0 (c). Existence by answer: 43 for Logins A and B, plus the three of item 7 for other logins.
 
