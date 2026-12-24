@@ -102,6 +102,8 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
   setServerClockIst('2026-11-25', '10:00');
   await open(page, '/staff/attendance');
   await page.locator('[data-day="2026-11-24"] button').first().click();
+  // The person is told the last day they can ask: thirty days after the day itself.
+  await expect(page.getByTestId('correction-until')).toContainText('24 December 2026');
   await page.getByTestId('ask-correction').click();
   const form = page.getByRole('form', { name: 'Ask for a correction' });
   await form.getByLabel('Check-in time').fill('09:05');

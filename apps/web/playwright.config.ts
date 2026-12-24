@@ -2227,8 +2227,8 @@ export default defineConfig({
     },
     // Day codes, the company muster and late arrivals. `muster-setup` adds one person's late arrivals of last
     // month and signs in an HR administrator; `muster` (1440 px) and `muster-phone` (360 px) read the four
-    // screens in light and dark, `muster-keyboard` goes through them without a mouse, then `muster-flow` saves codes and a layout, makes the file and confirms a
-    // deduction. `muster-cleanup` (teardown) removes what was made. It changes the day codes every screen shows,
+    // screens in light and dark, then `muster-flow` saves codes and a layout, makes the file and confirms a
+    // deduction, and `muster-keyboard` does the codes, the layout preview and "Confirm all" without a mouse. `muster-cleanup` (teardown) removes what was made. It changes the day codes every screen shows,
     // so in the whole chain it runs after the other packages. E2E_MUSTER_ONLY=true skips them.
     {
       name: 'muster-setup',
@@ -2265,7 +2265,7 @@ export default defineConfig({
     {
       name: 'muster-keyboard',
       testMatch: /muster\/keyboard\.spec\.ts/,
-      dependencies: ['muster', 'muster-phone'],
+      dependencies: ['muster-flow'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -2277,7 +2277,7 @@ export default defineConfig({
     {
       name: 'muster-flow',
       testMatch: /muster\/flow\.spec\.ts/,
-      dependencies: ['muster-keyboard'],
+      dependencies: ['muster', 'muster-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],

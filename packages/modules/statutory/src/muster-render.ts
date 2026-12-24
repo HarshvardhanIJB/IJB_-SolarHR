@@ -108,7 +108,7 @@ export function musterHtml(doc: MusterDocument): string {
   const cell = (tag: 'th' | 'td', value: string | number, i: number) =>
     `<${tag} class="${doc.kinds[i]}">${esc(String(value))}</${tag}>`;
   return `<style>.mus{font-size:${size}} .mus table{border-collapse:collapse;width:100%}
-.mus .grid th,.mus .grid td{border:0.5px solid;padding:1px 2px} .mus .number{text-align:right} .mus .day{text-align:center}
+.mus .grid th,.mus .grid td{border:0.5px solid;padding:1px;overflow-wrap:anywhere} .mus .number{text-align:right} .mus .day{text-align:center}
 .mus .head td{vertical-align:top} .mus .control{text-align:right} .mus h1{font-size:11pt;margin:0} .mus p{margin:2px 0} .mus .params{width:auto} .mus .params th{text-align:left;padding-right:8px}</style>
 <div class="mus"><table class="head"><tr><td><h1>${esc(doc.entityName)}</h1>${doc.titleLines.map((line) => `<p>${esc(line)}</p>`).join('')}</td><td class="control">${controlLines(doc).map(esc).join('<br>')}</td></tr></table>
 ${doc.provisional ? `<p><strong>${esc(doc.provisional)}</strong></p>` : ''}

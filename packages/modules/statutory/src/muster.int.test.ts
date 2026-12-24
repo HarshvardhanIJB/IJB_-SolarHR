@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { eq } from '@solarhr/db/orm';
+import { and, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceLateDecisions,
@@ -9,6 +9,7 @@ import {
   leaveAdjustments,
   roleAssignments,
   roles,
+  statutoryMusterFiles,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -25,6 +26,8 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { readDocument } from '@solarhr/core/documents';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import {
   confirmLateDeduction,
   correctionWindow,
@@ -85,11 +88,13 @@ import {
   registerAttendanceBridge,
   registerLateCloseItems,
   requestMuster,
+  runMusterSweep,
   saveMusterLayout,
   saveMusterNote,
   type MusterColumn,
   type MusterLayout,
 } from './index';
+import { pdfPages } from './pdf-pages';
 import { seedStatutory } from './seed';
 
 /*
@@ -657,6 +662,57 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       await expect(
         as(login.asha, (s) => previewMuster(s, { ...request(), layoutKey: 'company' })),
       ).rejects.toBeInstanceOf(AccessDeniedError);
+    });
+
+    it('draws the PDF with its header, block, legend, columns, codes, totals and page numbers', async () => {
+      const renderer = createChromiumPdfRenderer();
+      try {
+        const swept = await runMusterSweep(db(), { deps: { store: store.store, renderer } });
+        expect(swept).toEqual({ rendered: 1, failed: 0 });
+      } finally {
+        await renderer.close();
+      }
+      const [file] = await db()
+        .select()
+        .from(statutoryMusterFiles)
+        .where(
+          and(eq(statutoryMusterFiles.format, 'pdf'), eq(statutoryMusterFiles.status, 'ready')),
+        );
+      const { bytes } = await as(systemActor(t.orgId), (s) =>
+        readDocument(s, file!.documentId!, {}, { store: store.store }),
+      );
+      const pages = await pdfPages(bytes);
+      // Words wrap inside narrow cells, so everything is compared without its spaces.
+      const bare = (text: string) => text.replace(/\s+/g, '');
+      const all = bare(pages.map((p) => p.text).join(' '));
+      const has = (text: string) => expect(all).toContain(bare(text));
+
+      expect(pages.flatMap((p) => p.outside)).toEqual([]);
+      pages.forEach((page, i) => {
+        for (const line of [
+          'Doc No: DEMO-HR-ATT-01',
+          'Rev No: 03',
+          `Page ${i + 1} of ${pages.length}`,
+        ])
+          expect(bare(page.text)).toContain(bare(line));
+      });
+      has('MUS Demo Close Private Limited');
+      for (const line of LAYOUT.titleLines) has(line);
+      for (const [label, value] of [
+        ['Attd Cycle Start Date', '26-Sep-26'],
+        ['Month', 'Oct-26'],
+        ['Attd Start Date', '26-Sep-26'],
+        ['Attd End Date', '25-Oct-26'],
+        ['Days as per Attd Cycle', '30'],
+        ['Days for Payroll', '30'],
+      ])
+        has(`${label} ${value}`);
+      for (const entry of CODES) has(`${entry.code} = ${entry.name}`);
+      const view = await preview();
+      has(view.document.headings.join(''));
+      const asha = view.document.rows.find((r) => r[1] === 'MUS004')!;
+      has(asha.join(''));
+      has(ashaDays.join(''));
     });
 
     it('holds only the people a scoped HR executive may see, and tells nothing of the rest', async () => {
