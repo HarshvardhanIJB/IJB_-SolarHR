@@ -138,3 +138,11 @@ export const hiringDecisionsResource = defineResource({
   permissions: rw(p['recruitment.scorecard.read'], p['recruitment.decision.propose']),
   scope: { entity: hiringDecisions.legalEntityId, department: hiringDecisions.departmentId },
 });
+
+/** Hiring analytics counts requisitions; which of them a viewer sees is decided in analytics. */
+export const analyticsResource = defineResource({
+  type: 'recruitment.requisition',
+  table: requisitions,
+  permissions: rw(p['recruitment.analytics.read'], p['recruitment.cost.manage']),
+  scope: { entity: requisitions.legalEntityId, department: requisitions.departmentId },
+});

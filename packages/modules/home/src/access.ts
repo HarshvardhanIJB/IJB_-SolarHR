@@ -1,6 +1,7 @@
 import { and, eq } from '@solarhr/db/orm';
-import { people } from '@solarhr/db';
+import { people, pettyCashFloats } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
+import { isAskedForTimesheet } from '@solarhr/module-timesheets';
 import { pageNow, settle } from './context';
 import { hasReports } from './team';
 import { visibleEntryIds, visibleHiringLinks, visiblePaletteLinks, type NavGrant } from './pure';
@@ -13,6 +14,8 @@ export async function navAccess(
   grants: NavGrant[];
   hasReports: boolean;
   hasPerson: boolean;
+  fillsTimesheet: boolean;
+  isCustodian: boolean;
   approvals: number;
 }> {
   const reports = await settle(() => hasReports(s));
@@ -28,11 +31,30 @@ export async function navAccess(
           ),
         )
     : [];
+  const floats = person[0]
+    ? await s.tx
+        .select({ id: pettyCashFloats.id })
+        .from(pettyCashFloats)
+        .where(
+          and(
+            eq(pettyCashFloats.orgId, s.actor.orgId),
+            eq(pettyCashFloats.custodianPersonId, person[0].id),
+            eq(pettyCashFloats.status, 'active'),
+          ),
+        )
+        .limit(1)
+    : [];
   const counts = await settle(() => inboxCounts(s, pageNow(options.now)));
+  // One query (and none without the permission): this runs on every page.
+  const timesheet = await settle(() =>
+    isAskedForTimesheet(s, options.now ? { now: options.now } : {}),
+  );
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),
     hasReports: reports ?? false,
     hasPerson: person.length > 0,
+    fillsTimesheet: timesheet ?? false,
+    isCustodian: floats.length > 0,
     approvals: counts?.total ?? 0,
   };
 }

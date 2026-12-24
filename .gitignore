@@ -49,12 +49,14 @@ apps/web/e2e/rules/.auth/
 apps/web/e2e/people/.auth/
 apps/web/e2e/attendance/.auth/
 apps/web/e2e/leave/.auth/
+apps/web/e2e/timesheets/.auth/
 apps/web/e2e/compensation/.auth/
 apps/web/e2e/revisions/.auth/
 apps/web/e2e/period-close/.auth/
 apps/web/e2e/payroll/.auth/
 apps/web/e2e/home/.auth/
 apps/web/e2e/helpdesk/.auth/
+apps/web/e2e/petty-cash/.auth/
 apps/web/e2e/learning/.auth/
 apps/web/e2e/payroll-outputs/.auth/
 apps/web/e2e/settlements/.auth/
@@ -63,6 +65,7 @@ apps/web/e2e/expenses/.auth/
 apps/web/e2e/travel/.auth/
 apps/web/e2e/loans/.auth/
 apps/web/e2e/incentives/.auth/
+apps/web/e2e/benefits/.auth/
 
 # Local planning checklist
 PROGRESS.md

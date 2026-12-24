@@ -10,6 +10,7 @@ import {
 import {
   AccessDeniedError,
   approveRequest,
+  businessDate,
   getFieldCipher,
   NotFoundError,
   rejectRequest,
@@ -699,13 +700,15 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
     );
     try {
       const book = await as('hradmin', (s) => policyBook(s));
-      const band = salaryBand(book, 'L6', '2027-01-15')!;
+      // A requisition refuses a joining date that has passed, so it is worked out from today.
+      const joining = businessDate('Asia/Kolkata', new Date(Date.now() + 60 * 86_400_000));
+      const band = salaryBand(book, 'L6', joining)!;
       const ids = await as('hradmin', (s) => positionIdsByCode(s, ['POS-0006']));
       const draft = (min: bigint, max: bigint) => ({
         positionId: ids.get('POS-0006')!,
         budgetMinPaise: min.toString(),
         budgetMaxPaise: max.toString(),
-        targetJoinDate: '2027-01-15',
+        targetJoinDate: joining,
         justification: 'Needed to keep project designs on schedule this year.',
       });
       expect(
@@ -726,11 +729,11 @@ describe.skipIf(!gate.available)('compensation (database)', () => {
       const analyst = (await as('hradmin', (s) => positionIdsByCode(s, ['POS-0010']))).get(
         'POS-0010',
       )!;
-      const sales = salaryBand(book, 'L3', '2027-01-15')!; // the seat's grade
+      const sales = salaryBand(book, 'L3', joining)!; // the seat's grade
       const maxOnly = (max: bigint) => ({
         positionId: analyst,
         budgetMaxPaise: max.toString(),
-        targetJoinDate: '2027-01-15',
+        targetJoinDate: joining,
         justification: 'Needed to keep the analysis work on schedule this year.',
       });
       expect(

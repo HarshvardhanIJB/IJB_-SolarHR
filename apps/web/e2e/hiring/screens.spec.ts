@@ -22,6 +22,8 @@ test.afterAll(async () => {
 
 const THEMES = ['light', 'dark'] as const;
 const DEMO_OPENING = '/careers/quality-engineer-ahmedabad-demo';
+/** The demo opening closes at the end of next year; the saved pictures say 2027. */
+const CLOSING_DATE = [{ pattern: /\b31 Dec \d{4}\b/, to: '31 Dec 2027' }];
 
 async function axe(page: Page, name: string) {
   await ready(page);
@@ -32,7 +34,7 @@ async function check(page: Page, name: string, theme: string, options: { shot?: 
   await ready(page);
   await axe(page, `${name} ${theme}`);
   if (options.shot !== false) {
-    await expectScreen(page, `${name}-${theme}.png`);
+    await expectScreen(page, `${name}-${theme}.png`, { fixedText: CLOSING_DATE });
   }
 }
 

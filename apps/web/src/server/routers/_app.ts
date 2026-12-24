@@ -15,10 +15,15 @@ import { compensation } from './compensation';
 import { demo } from './demo';
 import { company } from './company';
 import { documents } from './documents';
+import { engagementRouter } from './engagement';
 import { expenses } from './expenses';
+import { pettyCash } from './petty-cash';
 import { travel } from './travel';
+import { timesheets } from './timesheets';
+import { benefits } from './benefits';
 import { health } from './health';
 import { hiring } from './hiring';
+import { hiringAnalytics } from './hiring-analytics';
 import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
@@ -72,6 +77,7 @@ export const appRouter = router({
   imports,
   rules,
   hiring,
+  hiringAnalytics,
   careers,
   compensation,
   pipeline,
@@ -86,9 +92,12 @@ export const appRouter = router({
   payrollOutputs,
   statutory,
   expenses,
+  pettyCash,
   travel,
   backup: backupRouter,
   incentives: incentivesRouter,
+  timesheets,
+  benefits,
   loans: loansRouter,
   goLive: goLiveRouter,
   settlements,
@@ -100,6 +109,7 @@ export const appRouter = router({
   records: recordsRouter,
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
+  engagement: engagementRouter,
   learning: learningRouter,
 });
 

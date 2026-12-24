@@ -10,6 +10,7 @@ import { seedOffboarding } from '@solarhr/module-offboarding/seed';
 import { seedHelpdeskReference } from '@solarhr/module-helpdesk/seed';
 import { seedLearning } from '@solarhr/module-learning/seed';
 import { seedPerformance } from '@solarhr/module-performance/seed';
+import { seedEngagement } from '@solarhr/module-engagement/seed';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { seedJoiningForTest } from '@solarhr/module-joining/testing';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
@@ -49,6 +50,7 @@ export async function seedHomeForTest(t: Pick<SeededTestDatabase, 'client' | 'or
   await seedOffboarding(t.client.db, t.orgId);
   await seedPerformance(t.client.db, t.orgId);
   await seedHelpdeskReference(t.client.db, t.orgId);
+  await seedEngagement(t.client.db, t.orgId);
   await seedLearning(t.client.db, t.orgId);
 }
 

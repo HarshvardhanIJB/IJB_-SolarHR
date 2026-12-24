@@ -37,6 +37,7 @@
       "my-interviews": "My interviews",
       "offers": "Offers",
       "onboarding": "Onboarding",
+      "hiring-analytics": "Analytics",
       "directory": "Directory",
       "joining": "Joining",
       "probation": "Probation",
@@ -61,6 +62,13 @@
       "my-claims": "Claims",
       "my-trips": "Trips",
       "team-trips": "Team trips",
+      "recognition": "Recognition",
+      "my-surveys": "Surveys",
+      "announcements": "Announcements",
+      "survey-manage": "Manage surveys",
+      "announcement-manage": "Manage announcements",
+      "policy-signoffs": "Policy sign-offs",
+      "recognition-settings": "Recognition set-up",
       "my-goals": "Goals",
       "my-help": "Help",
       "my-learning": "Learning",
@@ -78,11 +86,14 @@
       "team-reviews": "Team reviews",
       "calibration": "Calibration",
       "review-cycles": "Review cycles",
+      "petty-cash": "Petty cash",
       "expenses": "Expenses",
       "my-loans": "My loans",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
       "incentives": "Incentives",
+      "my-benefits": "My benefits",
+      "benefits": "Benefits",
       "loans": "Loans",
       "my-assets": "My assets",
       "my-letters": "My pay letters",
@@ -99,7 +110,12 @@
       "gratuity": "Gratuity",
       "access": "Access",
       "roles": "Roles",
-      "my-access": "Your access"
+      "my-access": "Your access",
+      "my-timesheet": "Timesheet",
+      "team-timesheets": "Team timesheets",
+      "timesheet-reports": "Where hours went",
+      "timesheet-projects": "Projects",
+      "timesheet-settings": "Timesheets"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -268,6 +284,10 @@
     "approvals": "{count} to decide",
     "expense_verify": "{count, plural, one {# expense claim waiting to be verified} other {# expense claims waiting to be verified}}",
     "expense_pay": "{count, plural, one {# expense claim waiting for payment} other {# expense claims waiting for payment}}",
+    "petty_receive": "{count, plural, one {# petty cash amount to confirm as received} other {# petty cash amounts to confirm as received}}",
+    "petty_post": "{count, plural, one {# approved petty cash payment to post} other {# approved petty cash payments to post}}",
+    "petty_close": "{count, plural, one {# petty cash day to close} other {# petty cash days to close}}",
+    "petty_sign": "{count, plural, one {# float handover to sign} other {# float handovers to sign}}",
     "asset_acknowledgement": "{count, plural, one {# handover to sign for} other {# handovers to sign for}}",
     "move_letter": "{count, plural, one {# letter to sign} other {# letters to sign}}",
     "asset_report": "{count, plural, one {# loss or damage report to handle} other {# loss or damage reports to handle}}",
@@ -295,7 +315,10 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit"
+    "confidential_late": "A matter you may read is past a time limit",
+    "timesheet_due": "Submit your timesheet for the week of {week}",
+    "announcement": "Read and acknowledge {detail}",
+    "survey": "Answer {detail}"
   },
   "team": {
     "title": "Team",
@@ -536,6 +559,7 @@
       "compensation": "Compensation",
       "rules": "Rules",
       "templates": "Templates",
+      "petty_cash": "Petty cash",
       "expenses": "Expenses",
       "assets": "Assets",
       "movements": "Moves",
@@ -543,7 +567,10 @@
       "performance": "Performance",
       "access": "Access",
       "helpdesk": "Committees",
-      "company": "Company set-up"
+      "company": "Company set-up",
+      "timesheets": "Timesheets",
+      "benefits": "Benefits",
+      "engagement": "Recognition"
     },
     "kinds": {
       "leave_request": {
@@ -706,6 +733,10 @@
         "name": "Challan or acknowledgement record",
         "needs": "{count, plural, one {# challan record} other {# challan records}} to confirm"
       },
+      "benefits_enrolment": {
+        "name": "Insurance enrolment",
+        "needs": "{count, plural, one {# insurance enrolment} other {# insurance enrolments}} to decide"
+      },
       "loans_loan": {
         "name": "Loan or salary advance",
         "needs": "{count, plural, one {# loan request} other {# loan requests}} to decide"
@@ -713,6 +744,30 @@
       "loans_change": {
         "name": "Loan change",
         "needs": "{count, plural, one {# loan change} other {# loan changes}} to decide"
+      },
+      "pettycash_float_change": {
+        "name": "Petty cash float change",
+        "needs": "{count, plural, one {# petty cash float change} other {# petty cash float changes}} to decide"
+      },
+      "pettycash_cancellation": {
+        "name": "Voucher cancellation",
+        "needs": "{count, plural, one {# voucher cancellation} other {# voucher cancellations}} to decide"
+      },
+      "pettycash_settings": {
+        "name": "Petty cash limits",
+        "needs": "{count, plural, one {# petty cash limit change} other {# petty cash limit changes}} to decide"
+      },
+      "pettycash_voucher": {
+        "name": "Petty cash payment",
+        "needs": "{count, plural, one {# petty cash payment} other {# petty cash payments}} to decide"
+      },
+      "pettycash_variance": {
+        "name": "Cash count difference",
+        "needs": "{count, plural, one {# cash count difference} other {# cash count differences}} to decide"
+      },
+      "pettycash_replenishment": {
+        "name": "Petty cash replenishment",
+        "needs": "{count, plural, one {# petty cash replenishment} other {# petty cash replenishments}} to decide"
       },
       "expenses_claim": {
         "name": "Expense claim",
@@ -737,6 +792,10 @@
       "helpdesk_committee_change": {
         "name": "Committee change",
         "needs": "{count, plural, one {# committee change} other {# committee changes}} to decide"
+      },
+      "engagement_award": {
+        "name": "Award nomination",
+        "needs": "{count, plural, one {# award nomination} other {# award nominations}} to decide"
       },
       "performance_goal_change": {
         "name": "Goal change",
@@ -785,6 +844,10 @@
       "access_change": {
         "name": "Access change",
         "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
+      },
+      "timesheets_week": {
+        "name": "Timesheet",
+        "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"
       }
     },
     "delegations": {
