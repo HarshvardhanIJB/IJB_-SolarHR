@@ -145,6 +145,31 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'A statement is made for a person an approved or paid cycle pays something. The story pays the employee and the interviewer (a referral each, paid) and the site crew; these sign-ins sit on no scheme, so an empty list is the right thing for them to see.',
   },
   {
+    screen: '/staff/recognition/awards',
+    text: 'No nominations yet',
+    who: ['hrexec', 'payroll', 'payrollexec', 'interviewer', 'itsupport', 'officeadmin'],
+    sort: 'b',
+    why: 'The list is the nominations the person made (HR and the administrator see all): the story has the manager, the director and the employee nominate, not these.',
+  },
+  {
+    screen: '/staff/surveys/[id]',
+    text: /^No one, HR and administrators included, can see which answer is yours\./,
+    sort: 'b',
+    why: 'Not an empty list: the promise an anonymous survey makes before its first question, which happens to begin with “No one”.',
+  },
+  {
+    screen: '/staff/surveys/manage/[id]/results',
+    text: 'Results come when the survey closes',
+    sort: 'b',
+    why: 'An anonymous survey that is still open shows nothing by design (the story leaves one open).',
+  },
+  {
+    screen: '/staff/surveys/manage/[id]/results',
+    text: 'No group is large enough to show on its own.',
+    sort: 'b',
+    why: 'Only the demo logins answer the story’s surveys, so no department reaches the smallest group an anonymous result may show: saying so is the right thing to show.',
+  },
+  {
     screen: '/staff/confidential/[id]',
     text: 'No files',
     sort: 'b',
@@ -426,6 +451,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Their logins were made when the demo was set up and nobody has changed their access since. The story’s one access change is Payroll’s: Vikram Demo-Bose signed out everywhere, asked by the administrator and approved by the director (chapters/access.ts).',
   },
   {
+    screen: '/staff/learning/sessions/[id]',
+    text: 'Nobody you can see is booked.',
+    who: ['employee', 'interviewer', 'payroll', 'payrollexec', 'itsupport', 'officeadmin'],
+    sort: 'c',
+    why: 'Who else is booked on a session is shown to the trainer, HR and a booked person’s own manager. These sign-ins have no team, and on a session they are not booked on there is nobody for them to see (chapters/learning.ts books others).',
+  },
+  {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',
     who: ['former'],
@@ -471,7 +503,7 @@ export const ALLOWED: readonly Allowed[] = [
     who: ['hradmin', 'hrexec', 'director'],
     view: /Awaiting my approval/,
     sort: 'c',
-    why: 'The requisition waits for the head of engineering; HR already has five requests waiting.',
+    why: 'The requisition waits for the head of engineering; HR already has six requests waiting.',
   },
   {
     screen: '/staff/approvals',
@@ -779,6 +811,30 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
+  {
+    screen: '/staff/timesheets/approvals',
+    text: 'Nothing is waiting for your decision.',
+    who: ['admin', 'hradmin', 'hrexec'],
+    sort: 'c',
+    why: 'Only the reporting manager decides a week: the manager’s queue holds the employee’s newest one and the director’s the head of engineering’s.',
+  },
+  {
+    screen: '/staff/timesheets/reports',
+    text: 'No approved hours yet',
+    stale: true,
+    sort: 'd',
+    why: 'The report opens on the last four weeks, and the story logs the weeks up to the release: people log the later ones.',
+  },
+  // Petty cash (WP-43): a value about one record, not an empty list. Cash from accounts has no bill by
+  // nature, and a small payment (a cab fare, tea) may have none.
+  ...['/staff/petty-cash/vouchers/[id]', '/staff/petty-cash/payments/[id]'].map(
+    (screen): Allowed => ({
+      screen,
+      text: 'No bill attached',
+      sort: 'b',
+      why: 'A value about the voucher, not an empty list: not every cash voucher has a bill.',
+    }),
+  ),
   // ------------------------------------- new package, not in the story yet (one group, by route)
   ...NEW_PACKAGE_SCREENS.map((screen): Allowed => ({
     screen,

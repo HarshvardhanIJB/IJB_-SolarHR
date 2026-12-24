@@ -33,7 +33,10 @@ export type ModuleKey =
   | 'company'
   | 'access'
   | 'helpdesk'
-  | 'benefits';
+  | 'timesheets'
+  | 'petty_cash'
+  | 'benefits'
+  | 'engagement';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -162,6 +165,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     screen: (id) => `/staff/loans/changes/${id}`,
   },
   // A change to a goal after its lock date: decided on its own screen, where the before and after are.
+  'engagement.award': {
+    key: 'engagement_award',
+    module: 'engagement',
+    screen: to('/staff/recognition/awards'),
+  },
   'performance.goal_change': {
     key: 'performance_goal_change',
     module: 'performance',
@@ -172,6 +180,37 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'helpdesk_committee_change',
     module: 'helpdesk',
     screen: to('/staff/settings/committees'),
+  },
+  // Petty cash (WP-43) is money: decided on its own screens, never inline or in bulk.
+  'pettycash.float_change': {
+    key: 'pettycash_float_change',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.cancellation': {
+    key: 'pettycash_cancellation',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.settings': {
+    key: 'pettycash_settings',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.voucher': {
+    key: 'pettycash_voucher',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/payments/${id}`,
+  },
+  'pettycash.variance': {
+    key: 'pettycash_variance',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/days/${id}`,
+  },
+  'pettycash.replenishment': {
+    key: 'pettycash_replenishment',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/replenishments/${id}`,
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
@@ -348,6 +387,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'access_change',
     module: 'access',
     screen: (id) => `/staff/settings/access/changes/${id}`,
+  },
+  // A week is decided on its own page: the grid, the attendance beside it and what a correction changes.
+  'timesheets.week': {
+    key: 'timesheets_week',
+    module: 'timesheets',
+    screen: (id) => `/staff/timesheets/review/${id}`,
   },
   'templates.template_version': {
     key: 'templates_template_version',
