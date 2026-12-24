@@ -330,13 +330,6 @@
       "when": 1798097990606,
       "tag": "0046_helpdesk_followups",
       "breakpoints": true
-    },
-    {
-      "idx": 47,
-      "version": "7",
-      "when": 1798120381529,
-      "tag": "0047_joining_kit",
-      "breakpoints": true
     }
   ]
 }
