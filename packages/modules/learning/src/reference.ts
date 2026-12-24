@@ -38,6 +38,7 @@ export const STARTING_SETTINGS = {
   dueSoonDays: 14,
   renewalLeadDays: 30,
   overdueRepeatDays: 7,
+  creditMonths: 12,
   skillLevels: ['Learning', 'Working', 'Independent', 'Expert'],
 };
 

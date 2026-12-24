@@ -80,6 +80,8 @@ export const learningSettings = pgTable(
     renewalLeadDays: integer('renewal_lead_days').notNull(),
     /** An overdue assignment is chased again every this many days. */
     overdueRepeatDays: integer('overdue_repeat_days').notNull(),
+    /** How long an earlier session can still be counted, for a training no rule repeats. */
+    creditMonths: integer('credit_months').notNull().default(12),
     /** Names of the skill levels, lowest first; a level is a position in this list (from 1). */
     skillLevels: jsonb('skill_levels').$type<string[]>().notNull(),
     ...timestamps(),

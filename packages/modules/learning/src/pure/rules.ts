@@ -100,7 +100,7 @@ const key = (personId: string, trainingId: string) => `${personId}:${trainingId}
  * One row per person, training and cycle however many rules ask; the earliest date wins.
  *
  * `members` hold a seat today; `employed` have not left (a seat or one still to come). Someone
- * between two positions is left exactly as they are, so what they owe keeps its date. A row that
+ * between two positions keeps what they owe, with its date, while its rule runs. A row that
  * was closed (no rule asked, taken back by hand, the person left) stays closed: a new need is a
  * new row with dates of its own.
  */
@@ -114,13 +114,19 @@ export function planAssignments(input: {
 }): Plan {
   const { members, employed, rules, existing, today, renewalLeadDays } = input;
   const plan: Plan = { create: [], cancel: [], repoint: [] };
-  // The last row of each, for the numbering, and the last one that was not closed.
+  // The last row of each, for the numbering, and the one in hand: an open row before a done one.
   const latest = new Map<string, Existing>();
   const held = new Map<string, Existing>();
   for (const row of existing) {
     const k = key(row.personId, row.trainingId);
     if (row.cycle > (latest.get(k)?.cycle ?? 0)) latest.set(k, row);
-    if (!row.cancelledOn && row.cycle > (held.get(k)?.cycle ?? 0)) held.set(k, row);
+    if (row.cancelledOn) continue;
+    const have = held.get(k);
+    const better =
+      !have ||
+      (!row.completedOn && Boolean(have.completedOn)) ||
+      (Boolean(row.completedOn) === Boolean(have.completedOn) && row.cycle > have.cycle);
+    if (better) held.set(k, row);
   }
 
   const wanted = new Set<string>();
@@ -177,13 +183,16 @@ export function planAssignments(input: {
     if (row.completedOn || row.cancelledOn) continue;
     if (!employed.has(row.personId)) {
       plan.cancel.push({ id: row.id, why: 'left' });
-    } else if (
-      present.has(row.personId) &&
-      row.source === 'rule' &&
-      !wanted.has(key(row.personId, row.trainingId))
-    ) {
-      plan.cancel.push({ id: row.id, why: 'rule' });
+      continue;
     }
+    if (row.source !== 'rule') continue;
+    // With a seat: does any rule still ask. Between seats: has the row's own rule ended.
+    const asked = present.has(row.personId)
+      ? wanted.has(key(row.personId, row.trainingId))
+      : rules.some(
+          (r) => r.id === row.ruleId && (r.effectiveTo === null || r.effectiveTo >= today),
+        );
+    if (!asked) plan.cancel.push({ id: row.id, why: 'rule' });
   }
   return plan;
 }
