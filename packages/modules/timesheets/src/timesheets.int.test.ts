@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
@@ -71,6 +71,7 @@ import {
   type EntryInput,
   type WeekView,
 } from './index';
+import { oneLineEach } from './pure';
 import {
   addEmployeeLogin,
   createTeamFixture,
@@ -392,7 +393,7 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     ).toContain('the approved version of a week is one that was approved');
   });
 
-  it('refuses an edit made while the approval is under way', async () => {
+  it('makes a correction wait for the approval it would correct', async () => {
     const waiting = await save(login.bala, '2026-10-12', [line('2026-10-13', 60)]);
     await submit(login.bala, '2026-10-12');
     const request = await requestOf(waiting.weekId!);
@@ -403,13 +404,57 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       await held;
     });
     await Promise.race([arrived, deciding]);
-    const edit = outcomeOf(save(login.bala, '2026-10-12', [line('2026-10-13', 480)]));
+    let settled = false;
+    const correcting = outcomeOf(
+      as(login.bala, async (s) => {
+        await startCorrection(s, { weekId: waiting.weekId!, reason: 'One more hour' }, at);
+        const entries = [line('2026-10-13', 120)];
+        await saveWeek(s, { weekOf: '2026-10-12', entries, breaks: [] }, at);
+      }),
+    ).finally(() => (settled = true));
     await pause();
+    // The approval has not committed: the correction is neither refused nor gone ahead.
+    expect(settled).toBe(false);
     release();
     await deciding;
-    expect(await edit).toBeInstanceOf(ConflictError);
+    expect(await correcting).toBe('done');
     const after = await week(login.bala, '2026-10-12');
-    expect(after).toMatchObject({ status: 'approved', totals: { loggedMinutes: 60 } });
+    expect(after).toMatchObject({
+      status: 'draft',
+      approvedVersion: 1,
+      totals: { loggedMinutes: 120 },
+    });
+    expect(after.approved?.entries.map((e) => e.minutes)).toEqual([60]);
+    await as(login.bala, (s) => discardCorrection(s, { weekId: waiting.weekId! }, at));
+  });
+
+  it('does not let a save put back the status a withdrawal has just taken away', async () => {
+    const theirs = await save(login.bala, '2026-09-14', [line('2026-09-15', 60)]);
+    await submit(login.bala, '2026-09-14');
+    const request = await requestOf(theirs.weekId!);
+    await as(login.lead, (s) => sendBackRequest(s, request.id, { comment: 'Check' }, at));
+    const { release, reached, held, arrived } = gatePair();
+    const withdrawing = as(login.bala, async (s) => {
+      await withdrawRequest(s, request.id, {}, at);
+      reached();
+      await held;
+    });
+    await Promise.race([arrived, withdrawing]);
+    let settled = false;
+    const saving = outcomeOf(save(login.bala, '2026-09-14', [line('2026-09-15', 90)])).finally(
+      () => (settled = true),
+    );
+    await pause();
+    expect(settled).toBe(false);
+    release();
+    await withdrawing;
+    expect(await saving).toBe('done');
+    const [row] = await db()
+      .select({ status: timesheetWeeks.status })
+      .from(timesheetWeeks)
+      .where(eq(timesheetWeeks.id, theirs.weekId!));
+    expect(row!.status).toBe('draft');
+    expect((await week(login.bala, '2026-09-14')).status).toBe('draft');
   });
 
   it('keeps the approved week counting until its correction is approved', async () => {
@@ -804,6 +849,13 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     await save(login.asha, '2026-09-21', stripped(await week(login.asha, '2026-09-21')));
     const brought = await submit(login.asha, '2026-09-21');
     expect(brought).toMatchObject({ status: 'submitted', totals: { loggedMinutes: 150 } });
+    // Closed again while that waits: approving would count hours of a closed day, so it is not
+    // offered.
+    await setPeriod('closed');
+    const reclosed = await as(login.lead, (s) => openWeek(s, { id: sent.weekId! }, at));
+    expect(reclosed).toMatchObject({ status: 'submitted', closed: false, approvalBlocked: true });
+    await expect(approve(login.lead, sent.weekId!)).rejects.toThrow(ConflictError);
+    await setPeriod('reopened');
     await approve(login.lead, sent.weekId!);
     await setPeriod('closed');
 
@@ -898,6 +950,83 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     expect((await week(login.bala, '2026-08-31')).status).toBe('not_submitted');
   });
 
+  it('counts and keeps what was typed when closed days open and close around a send-back', async () => {
+    const setPeriod = (status: 'closed' | 'reopened') =>
+      db()
+        .update(periodClosePeriods)
+        .set({ status })
+        .where(
+          and(eq(periodClosePeriods.orgId, t.orgId), eq(periodClosePeriods.fromDate, '2026-08-26')),
+        );
+    const weekOf = '2026-08-24';
+    const sendBack = async (weekId: string) => {
+      const request = await requestOf(weekId);
+      await as(login.lead, (s) => sendBackRequest(s, request.id, { comment: 'Check' }, at));
+    };
+    // Thursday's hours are typed while open and sent only after it closed: left out.
+    await setPeriod('reopened');
+    const theirs = await save(login.bala, weekOf, [line(weekOf, 60), line('2026-08-27', 60)]);
+    await setPeriod('closed');
+    expect(await submit(login.bala, weekOf)).toMatchObject({ totals: { loggedMinutes: 60 } });
+    await sendBack(theirs.weekId!);
+    // Reopened and sent again without a save: the total is what the lines and reports count.
+    await setPeriod('reopened');
+    expect(await submit(login.bala, weekOf)).toMatchObject({ totals: { loggedMinutes: 120 } });
+    const listed = await as(login.lead, (s) => waitingWeeks(s));
+    expect(listed.find((w) => w.weekId === theirs.weekId)?.totalMinutes).toBe(120);
+
+    // Sent back; Thursday grows and Friday is new; then both days close.
+    await sendBack(theirs.weekId!);
+    await save(login.bala, weekOf, [
+      line(weekOf, 60),
+      line('2026-08-27', 90),
+      line('2026-08-28', 45),
+    ]);
+    await setPeriod('closed');
+    const figures = (view: WeekView) =>
+      ['2026-08-27', '2026-08-28'].map((date) => [
+        dayOf(view, date).loggedMinutes,
+        dayOf(view, date).leftOutMinutes,
+      ]);
+    const kept = [
+      [60, 30],
+      [0, 45],
+    ];
+    const shown = await week(login.bala, weekOf);
+    expect(figures(shown)).toEqual(kept);
+    // The screen holds one cell for a day and project, and sends it back whole.
+    const cells = oneLineEach(shown.entries).map(
+      ({ date, projectCode, taskId, minutes, note }) => ({
+        date,
+        projectCode,
+        taskId,
+        minutes,
+        note,
+      }),
+    );
+    expect(figures(await save(login.bala, weekOf, cells))).toEqual(kept);
+    const [row] = await db()
+      .select({ total: timesheetVersions.totalMinutes })
+      .from(timesheetVersions)
+      .where(eq(timesheetVersions.weekId, theirs.weekId!));
+    expect(row!.total).toBe(120);
+    const sent = await submit(login.bala, weekOf);
+    expect(sent).toMatchObject({ status: 'submitted', totals: { loggedMinutes: 120 } });
+    expect(figures(sent)).toEqual(kept);
+    const leftOut = async () =>
+      (
+        await as(login.lead, (s) => productivity(s, { from: weekOf, to: '2026-08-30' }, at))
+      ).notSubmitted
+        .filter((r) => r.personId === fx.persons.bala)
+        .map((r) => r.typedMinutes);
+    expect(await leftOut()).toEqual([75]);
+    await approve(login.lead, theirs.weekId!);
+    const stored = await week(login.bala, weekOf);
+    expect(stored).toMatchObject({ status: 'approved', totals: { loggedMinutes: 120 } });
+    expect(figures(stored)).toEqual(kept);
+    expect(await leftOut()).toEqual([75]);
+  });
+
   it('reminds once: those who have not sent a week, and whoever holds a waiting one', async () => {
     const sent = await save(login.bala, TODAY, [line('2026-10-26', 60)]);
     await submit(login.bala, TODAY);
@@ -972,6 +1101,38 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       .select({ at: timesheetSettings.closedSweptAt })
       .from(timesheetSettings);
     expect(mark!.at).not.toBeNull();
+  });
+
+  it('tries a message that failed again, long after its period closed', async () => {
+    const setPeriod = (status: 'closed' | 'reopened') =>
+      db()
+        .update(periodClosePeriods)
+        // Closed well before every run below, so no overlap of nights can reach back to it.
+        .set({ status, closedAt: new Date('2026-11-01T00:00:00Z') })
+        .where(
+          and(eq(periodClosePeriods.orgId, t.orgId), eq(periodClosePeriods.fromDate, '2026-09-26')),
+        );
+    await setPeriod('reopened');
+    await save(login.bala, '2026-09-28', [line('2026-09-28', 60)]);
+    await setPeriod('closed');
+    await db().execute(
+      sql`create function timesheets_test_refuse() returns trigger language plpgsql
+          as $$ begin raise exception 'a passing failure'; end $$`,
+    );
+    await db().execute(
+      sql`create trigger timesheets_test_refuse before insert on timesheet_reminders
+          for each row when (new.kind = 'closed') execute function timesheets_test_refuse()`,
+    );
+    const theirs = `closed:2026-09-28:${fx.persons.bala}`;
+    const first = await runTimesheetReminders(db(), { now: ist('2027-01-05', '09:00') });
+    expect(first.failed).toContain(theirs);
+    await db().execute(sql`drop trigger timesheets_test_refuse on timesheet_reminders`);
+    await db().execute(sql`drop function timesheets_test_refuse()`);
+    const later = await runTimesheetReminders(db(), { now: ist('2027-01-11', '09:00') });
+    expect(later.closed).toBe(1);
+    expect(later.failed).not.toContain(theirs);
+    const again = await runTimesheetReminders(db(), { now: ist('2027-01-12', '09:00') });
+    expect(again.closed).toBe(0);
   });
 
   /** Counts the statements sent to the database while `work` runs. */
