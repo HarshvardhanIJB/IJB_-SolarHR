@@ -1,0 +1,638 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  auditLog,
+  documentUploadIntents,
+  grades,
+  learningAssignments,
+  learningAttempts,
+  learningPersonCertifications,
+  notifications,
+} from '@solarhr/db';
+import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import {
+  addEmployeeLogin,
+  createTeamFixture,
+  grantRole,
+  seedLearningForTest,
+  type TeamFixture,
+} from './testing';
+import {
+  addRequirement,
+  assignTraining,
+  completeCertificateUpload,
+  completeVideoUpload,
+  decideRecord,
+  endRule,
+  expiryList,
+  getSession,
+  giveFeedback,
+  learningWork,
+  listCertificationTypes,
+  listSkills,
+  listTrainings,
+  markAttendance,
+  markItemDone,
+  myAssessment,
+  myLearning,
+  nominate,
+  personScores,
+  proposeCertification,
+  proposeSkill,
+  requestCertificateUpload,
+  requestVideoUpload,
+  runAssignmentSync,
+  runLearningReminders,
+  runPassCertificates,
+  saveAssessment,
+  saveCourseItem,
+  saveQuestion,
+  saveRule,
+  saveSession,
+  setLearningClockOverride,
+  skillMatrix,
+  startAttempt,
+  submitAttempt,
+  tracking,
+  trackingWorkbook,
+} from './index';
+
+/*
+ * One invented team, told through: a rule by grade, a joiner and a repeat with the clock moved, a
+ * session that completes an assignment, certificates proposed, confirmed and reminded, and an
+ * assessment marked on the server. Every date is fixed and the clock pinned.
+ */
+
+const gate = await databaseTestGate();
+const at = (date: string, hhmm = '10:30') => new Date(`${date}T${hhmm}:00+05:30`);
+let clock = at('2026-09-01');
+const pin = (date: string, hhmm?: string) => {
+  clock = at(date, hhmm);
+};
+const PDF = new TextEncoder().encode('%PDF-1.4\n% invented certificate\n');
+
+describe.skipIf(!gate.available)('learning (database)', () => {
+  let t: SeededTestDatabase;
+  let storage: TestObjectStore;
+  let team: TeamFixture;
+  let hr: Actor;
+  let hrExec: Actor;
+  let lead: Actor;
+  let asha: Actor;
+  let bala: Actor;
+  let dev: Actor;
+  let height = '';
+  let posh = '';
+  let induction = '';
+  let ruleId = '';
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(db(), actor, work);
+  const refusal = async (promise: PromiseLike<unknown>): Promise<string> => {
+    try {
+      await promise;
+      return 'NOT REFUSED';
+    } catch (error) {
+      return (error as { code?: string }).code ?? (error as Error).message;
+    }
+  };
+  const teamIds = () => Object.values(team.persons);
+  const rowsOf = (training: string) =>
+    db()
+      .select()
+      .from(learningAssignments)
+      .where(
+        and(
+          eq(learningAssignments.trainingId, training),
+          inArray(learningAssignments.personId, teamIds()),
+        ),
+      );
+  const rowOf = async (key: keyof TeamFixture['persons'], training: string) =>
+    (await rowsOf(training))
+      .filter((r) => r.personId === team.persons[key])
+      .sort((a, b) => b.cycle - a.cycle)[0]!;
+  const noticesOf = async (actor: Actor, eventKey: string) =>
+    (
+      await db()
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.userId, actor.userId!), eq(notifications.eventKey, eventKey)))
+    ).length;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    storage = await createTestObjectStore();
+    await seedLearningForTest(t);
+    setLearningClockOverride(() => clock);
+    team = await createTeamFixture(db(), t.orgId, { prefix: 'LRN', joinerStart: '2026-10-12' });
+    const login = (key: keyof TeamFixture['persons'], roleKey: string) =>
+      addEmployeeLogin(t, { name: team.names[key], personId: team.persons[key], roleKey });
+    lead = await login('lead', 'hiring_manager');
+    asha = await login('asha', 'employee');
+    bala = await login('bala', 'employee');
+    dev = await login('dev', 'employee');
+    hr = await t.actor('hradmin');
+    await grantRole(t, 'hrexec', 'hr_executive');
+    hrExec = await t.actor('hrexec');
+    const trainings = await as(hr, listTrainings);
+    const named = (name: string) => trainings.find((x) => x.name.startsWith(name))!.id;
+    height = named('Working at height');
+    posh = named('Prevention of sexual harassment');
+    induction = named('Site safety induction');
+  }, 300_000);
+
+  afterAll(async () => {
+    setLearningClockOverride(null);
+    await storage?.cleanup();
+    await t?.drop();
+  });
+
+  describe('mandatory training by grade', () => {
+    it('is assigned to everyone of the grade, once however often the job runs', async () => {
+      pin('2026-09-01');
+      const [l7] = await db()
+        .select({ id: grades.id })
+        .from(grades)
+        .where(and(eq(grades.orgId, t.orgId), eq(grades.code, 'L7')));
+      const input = {
+        name: 'Height refresher for technicians',
+        trainingId: height,
+        gradeIds: [l7!.id],
+        departmentIds: [],
+        positionIds: [],
+        locationIds: [],
+        legalEntityIds: [team.entityId],
+        joinersOnly: false,
+        dueDays: 30,
+        joinerDueDays: 7,
+        repeatMonths: 12,
+        effectiveFrom: '2026-09-01',
+      };
+      expect(await refusal(as(asha, (s) => saveRule(s, input)))).toBe('errors.core.accessDenied');
+      ruleId = (await as(hr, (s) => saveRule(s, input))).id;
+      expect(await runAssignmentSync(db(), { now: clock })).toEqual({
+        created: 3,
+        cancelled: 0,
+        restored: 0,
+      });
+      expect(await runAssignmentSync(db(), { now: clock })).toEqual({
+        created: 0,
+        cancelled: 0,
+        restored: 0,
+      });
+      const rows = await rowsOf(height);
+      expect(rows.map((r) => r.personId).sort()).toEqual(
+        [team.persons.asha, team.persons.bala, team.persons.dev].sort(),
+      );
+      expect(new Set(rows.map((r) => r.dueOn))).toEqual(new Set(['2026-10-01']));
+      expect(await noticesOf(asha, 'learning.notice.assigned')).toBe(1);
+    });
+
+    it('reaches a joiner on the day they join, due a week later', async () => {
+      pin('2026-10-12');
+      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(1);
+      const row = await rowOf('chetan', height);
+      expect(row.dueOn).toBe('2026-10-19');
+    });
+
+    it('is tracked for the manager’s team and for the company, with an Excel export', async () => {
+      pin('2026-10-13');
+      const mine = await as(lead, (s) => tracking(s, { view: 'team' }));
+      const states = new Map(mine.rows.map((r) => [r.personId, r.state]));
+      expect(states.get(team.persons.asha)).toBe('overdue');
+      expect(states.get(team.persons.chetan)).toBe('due');
+      // Not in the lead's reporting line (the seat above is under the head).
+      expect(states.has(team.persons.dev)).toBe(false);
+      const company = await as(hr, (s) => tracking(s, { view: 'company' }));
+      expect(company.rows.map((r) => r.personId)).toContain(team.persons.dev);
+      expect(await refusal(as(asha, (s) => tracking(s, { view: 'team' })))).toBe(
+        'errors.core.accessDenied',
+      );
+      const file = await as(lead, (s) => trackingWorkbook(s, { view: 'team' }));
+      expect(file.rows).toBe(mine.rows.length);
+      expect(file.fileName).toBe('training-team-2026-10-13.xlsx');
+      const work = await as(lead, learningWork);
+      expect(work.teamOverdue?.count).toBe(2);
+    });
+
+    it('is completed by attending a session the trainer marks, within the seats', async () => {
+      pin('2026-10-13');
+      const session = await as(hr, (s) =>
+        saveSession(s, {
+          trainingId: height,
+          mode: 'classroom',
+          startsLocal: '2026-10-13T15:00',
+          endsLocal: '2026-10-13T17:00',
+          trainerPersonId: team.persons.lead,
+          trainerName: '',
+          place: 'Training room, Pune yard',
+          link: '',
+          seats: 2,
+        }),
+      );
+      await as(asha, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.asha] }));
+      // A colleague cannot book another; a manager books their own people.
+      expect(
+        await refusal(
+          as(asha, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.bala] })),
+        ),
+      ).toBe('errors.core.notFound');
+      await as(lead, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.bala] }));
+      expect(
+        await refusal(
+          as(hr, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.chetan] })),
+        ),
+      ).toBe('errors.learning.sessionFull');
+
+      const marks = [
+        { personId: team.persons.asha, attendance: 'attended' as const },
+        { personId: team.persons.bala, attendance: 'absent' as const },
+      ];
+      expect(
+        await refusal(as(asha, (s) => markAttendance(s, { sessionId: session.id, marks }))),
+      ).toBe('errors.core.accessDenied');
+      // The colleague booked sees only their own seat.
+      const own = await as(asha, (s) => getSession(s, session.id));
+      expect(own.roster.map((r) => r.personId)).toEqual([team.persons.asha]);
+      expect(own.canMark).toBe(false);
+
+      await as(lead, (s) => markAttendance(s, { sessionId: session.id, marks }));
+      expect(await rowOf('asha', height)).toMatchObject({
+        completedOn: '2026-10-13',
+        completionKind: 'session',
+      });
+      expect((await rowOf('bala', height)).completedOn).toBeNull();
+
+      // Correcting the mark takes the completion back, and marking again gives it.
+      await as(lead, (s) =>
+        markAttendance(s, {
+          sessionId: session.id,
+          marks: [{ personId: team.persons.asha, attendance: 'absent' }],
+        }),
+      );
+      expect((await rowOf('asha', height)).completedOn).toBeNull();
+      await as(lead, (s) =>
+        markAttendance(s, {
+          sessionId: session.id,
+          marks: [{ personId: team.persons.asha, attendance: 'attended' }],
+        }),
+      );
+      expect((await rowOf('asha', height)).completedOn).toBe('2026-10-13');
+
+      await as(asha, (s) =>
+        giveFeedback(s, { sessionId: session.id, rating: 4, comment: 'Clear' }),
+      );
+      expect(
+        await refusal(
+          as(bala, (s) => giveFeedback(s, { sessionId: session.id, rating: 4, comment: '' })),
+        ),
+      ).toBe('errors.learning.notAttended');
+    });
+
+    it('comes round again twelve months after it was done, once', async () => {
+      pin('2027-09-12');
+      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(0);
+      pin('2027-09-13');
+      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(1);
+      expect(await rowOf('asha', height)).toMatchObject({ cycle: 2, dueOn: '2027-10-13' });
+      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(0);
+    });
+
+    it('ends with its rule: what is open is cancelled, what was done stays', async () => {
+      pin('2027-09-14');
+      await as(hr, (s) => endRule(s, ruleId));
+      const ended = await runAssignmentSync(db(), { now: clock });
+      expect(ended.cancelled).toBe(4);
+      const first = (await rowsOf(height)).find(
+        (r) => r.personId === team.persons.asha && r.cycle === 1,
+      )!;
+      expect(first).toMatchObject({ completedOn: '2026-10-13', cancelledOn: null });
+    });
+  });
+
+  describe('certificates and skills', () => {
+    let certification = '';
+    let heightType = '';
+
+    it('are proposed by the person and confirmed by somebody else, with the file', async () => {
+      pin('2026-11-01');
+      const types = await as(asha, listCertificationTypes);
+      heightType = types.find((x) => x.name === 'Working at height')!.id;
+      const input = {
+        personId: team.persons.asha,
+        certificationTypeId: heightType,
+        issuer: 'Demo Safety Institute',
+        certificateNumber: 'DEMO-WAH-001',
+        issuedOn: '2024-02-01',
+        expiresOn: '2027-01-31',
+      };
+      expect(await refusal(as(bala, (s) => proposeCertification(s, input)))).toBe(
+        'errors.core.notFound',
+      );
+      certification = (await as(asha, (s) => proposeCertification(s, input))).id;
+      expect(await refusal(as(asha, (s) => proposeCertification(s, input)))).toBe(
+        'errors.learning.alreadyWaiting',
+      );
+      const confirm = {
+        kind: 'certification' as const,
+        id: certification,
+        confirm: true,
+        note: '',
+      };
+      expect(await refusal(as(asha, (s) => decideRecord(s, confirm)))).toBe(
+        'errors.core.accessDenied',
+      );
+      expect(await refusal(as(lead, (s) => decideRecord(s, confirm)))).toBe(
+        'errors.learning.documentRequired',
+      );
+      const deps = { store: storage.store };
+      const ticket = await as(asha, (s) =>
+        requestCertificateUpload(
+          s,
+          certification,
+          { fileName: 'height.pdf', mediaType: 'application/pdf', sizeBytes: PDF.length },
+          deps,
+        ),
+      );
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, PDF, { contentType: 'application/pdf' });
+      await as(asha, (s) => completeCertificateUpload(s, certification, ticket.intentId, deps));
+      await as(lead, (s) => decideRecord(s, confirm));
+      const mine = await as(asha, myLearning);
+      expect(mine.certifications[0]).toMatchObject({
+        status: 'confirmed',
+        state: 'valid',
+        hasDocument: true,
+      });
+    });
+
+    it('cannot be confirmed by whoever recorded it, and a decided one cannot be rewritten', async () => {
+      const [skill] = await as(hr, listSkills);
+      const made = await as(hr, (s) =>
+        proposeSkill(s, { personId: team.persons.bala, skillId: skill!.id, level: 2, note: '' }),
+      );
+      const confirm = { kind: 'skill' as const, id: made.id, confirm: true, note: '' };
+      expect(await refusal(as(hr, (s) => decideRecord(s, confirm)))).toBe(
+        'errors.learning.ownRecord',
+      );
+      await as(lead, (s) => decideRecord(s, confirm));
+      await expect(
+        as(hr, (s) =>
+          s.tx
+            .update(learningPersonCertifications)
+            .set({ expiresOn: '2030-01-01' })
+            .where(eq(learningPersonCertifications.id, certification)),
+        ),
+      ).rejects.toThrow();
+      await expect(
+        as(hr, (s) =>
+          s.tx.execute(
+            sql`delete from learning_person_certifications where id = ${certification}::uuid`,
+          ),
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('remind the person and the manager once at each day count', async () => {
+      const run = async (date: string) => {
+        pin(date);
+        return (await runLearningReminders(db(), { now: clock })).certificates;
+      };
+      expect(await run('2026-12-01')).toBe(0);
+      expect(await run('2026-12-02')).toBe(1); // 60 days before
+      expect(await run('2026-12-02')).toBe(0);
+      expect(await run('2026-12-03')).toBe(0);
+      expect(await run('2027-01-01')).toBe(1); // 30 days
+      expect(await run('2027-01-24')).toBe(1); // 7 days
+      expect(await run('2027-01-31')).toBe(0); // valid through its last day
+      expect(await run('2027-02-01')).toBe(1); // expired
+      expect(await run('2027-02-02')).toBe(0);
+      expect(await noticesOf(asha, 'learning.notice.certificate_expiring')).toBe(3);
+      expect(await noticesOf(asha, 'learning.notice.certificate_expired')).toBe(1);
+      expect(await noticesOf(lead, 'learning.notice.team_certificate_expiring')).toBe(3);
+      expect(await noticesOf(lead, 'learning.notice.team_certificate_expired')).toBe(1);
+    });
+
+    it('are listed as expired or missing for a seat that asks for them', async () => {
+      pin('2027-02-02');
+      await as(hr, (s) =>
+        addRequirement(s, {
+          positionId: team.seats.bala,
+          certificationTypeId: heightType,
+          skillId: null,
+          minLevel: null,
+          effectiveFrom: '2027-01-01',
+        }),
+      );
+      const list = await as(lead, expiryList);
+      const row = (key: keyof TeamFixture['persons']) =>
+        list.rows.find((r) => r.personId === team.persons[key]);
+      expect(row('asha')).toMatchObject({ state: 'expired', required: false, inTeam: true });
+      expect(row('bala')).toMatchObject({ state: 'missing', required: true });
+      expect(row('dev')).toBeUndefined();
+      expect(await refusal(as(asha, expiryList))).toBe('errors.core.accessDenied');
+
+      const matrix = await as(lead, (s) => skillMatrix(s, {}));
+      const balaRow = matrix.rows.find((r) => r.personId === team.persons.bala)!;
+      const column = matrix.columns.findIndex((c) => c.id === heightType);
+      expect(balaRow.cells[column]).toMatchObject({ level: null, required: 1, gap: true });
+    });
+  });
+
+  describe('assessments', () => {
+    let attempt = '';
+
+    it('send the questions without any answer to the person taking them', async () => {
+      pin('2027-03-01');
+      await as(hr, (s) =>
+        saveAssessment(s, { trainingId: posh, passPercent: 60, attemptsAllowed: 2, active: true }),
+      );
+      await as(hr, (s) =>
+        saveQuestion(s, {
+          trainingId: posh,
+          text: 'Who can raise a concern?',
+          options: ['Anyone at work', 'Only managers'],
+          correct: [0],
+          sortOrder: 0,
+          active: true,
+        }),
+      );
+      await as(hr, (s) =>
+        saveQuestion(s, {
+          trainingId: posh,
+          text: 'Which are not acceptable?',
+          options: ['Unwelcome remarks', 'A project review', 'Unwanted touching'],
+          correct: [0, 2],
+          sortOrder: 1,
+          active: true,
+        }),
+      );
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.asha],
+          trainingId: posh,
+          dueOn: '2027-03-31',
+        }),
+      );
+      const started = await as(asha, (s) => startAttempt(s, posh));
+      attempt = started.attemptId;
+      for (const question of started.questions) {
+        expect(Object.keys(question).sort()).toEqual(['id', 'multiple', 'options', 'text']);
+        for (const option of question.options) {
+          expect(Object.keys(option).sort()).toEqual(['id', 'text']);
+        }
+      }
+      const payload = JSON.stringify(await as(asha, (s) => myAssessment(s, posh)));
+      expect(payload).not.toContain('correct');
+      expect(
+        await refusal(as(bala, (s) => submitAttempt(s, { attemptId: attempt, answers: {} }))),
+      ).toBe('errors.core.notFound');
+    });
+
+    it('are marked on the server, within the attempts allowed, and complete the training', async () => {
+      const open = (await as(asha, (s) => myAssessment(s, posh)))!.open!;
+      const [first, second] = open.questions;
+      const wrong = await as(asha, (s) =>
+        submitAttempt(s, { attemptId: open.attemptId, answers: { [first!.id]: ['o2'] } }),
+      );
+      expect(wrong).toEqual({ scorePercent: 0, passed: false, attemptsLeft: 1 });
+      const again = await as(asha, (s) => startAttempt(s, posh));
+      const right = await as(asha, (s) =>
+        submitAttempt(s, {
+          attemptId: again.attemptId,
+          answers: { [first!.id]: ['o1'], [second!.id]: ['o3', 'o1'] },
+        }),
+      );
+      expect(right).toMatchObject({ scorePercent: 100, passed: true });
+      attempt = again.attemptId;
+      expect(await rowOf('asha', posh)).toMatchObject({ completionKind: 'assessment' });
+      expect(await refusal(as(asha, (s) => startAttempt(s, posh)))).toBe(
+        'errors.learning.alreadyPassed',
+      );
+      // A submitted attempt is what was marked.
+      await expect(
+        as(hr, (s) =>
+          s.tx
+            .update(learningAttempts)
+            .set({ scorePercent: 100 })
+            .where(eq(learningAttempts.id, open.attemptId)),
+        ),
+      ).rejects.toThrow();
+
+      for (let i = 0; i < 2; i++) {
+        const tried = await as(bala, (s) => startAttempt(s, posh));
+        await as(bala, (s) => submitAttempt(s, { attemptId: tried.attemptId, answers: {} }));
+      }
+      expect(await refusal(as(bala, (s) => startAttempt(s, posh)))).toBe(
+        'errors.learning.noAttemptsLeft',
+      );
+    });
+
+    it('show scores to the person, their manager and the training administrator only', async () => {
+      const of = (actor: Actor) => as(actor, (s) => personScores(s, team.persons.asha));
+      expect((await of(asha)).map((r) => r.scorePercent).sort()).toEqual([0, 100]);
+      expect(await of(lead)).toHaveLength(2);
+      expect(await of(hr)).toHaveLength(2);
+      expect(await of(hrExec)).toEqual([]);
+      expect(await of(bala)).toEqual([]);
+      expect(await of(dev)).toEqual([]);
+      const audit = await db()
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityType, 'learning.attempt'));
+      expect(JSON.stringify(audit.map((a) => a.metadata))).not.toContain('score');
+    });
+
+    it('issue a certificate once, drawn by the worker', async () => {
+      const renderer = { fontCss: '', render: async () => Buffer.from(PDF) };
+      const deps = { renderer, store: storage.store, now: () => clock };
+      expect(await runPassCertificates(db(), deps)).toEqual({ drawn: 1, waiting: 0, failed: 0 });
+      expect(await runPassCertificates(db(), deps)).toEqual({ drawn: 0, waiting: 0, failed: 0 });
+      const [row] = await db()
+        .select()
+        .from(learningAttempts)
+        .where(eq(learningAttempts.id, attempt));
+      expect(row!.certificateDocumentId).not.toBeNull();
+    });
+  });
+
+  describe('courses', () => {
+    it('take only secure links, and finishing every item completes a training without questions', async () => {
+      pin('2027-03-01');
+      const item = {
+        trainingId: induction,
+        kind: 'link' as const,
+        title: 'Site rules',
+        url: 'javascript:alert(1)',
+        sortOrder: 0,
+      };
+      expect(await refusal(as(hr, (s) => saveCourseItem(s, item)))).toBe('errors.learning.badLink');
+      const one = await as(hr, (s) =>
+        saveCourseItem(s, { ...item, url: 'https://example.com/site-rules' }),
+      );
+      const two = await as(hr, (s) =>
+        saveCourseItem(s, { ...item, title: 'PPE', url: 'https://example.com/ppe', sortOrder: 1 }),
+      );
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.bala],
+          trainingId: induction,
+          dueOn: '2027-03-31',
+        }),
+      );
+      expect(await as(bala, (s) => markItemDone(s, one.id))).toEqual({ completed: false });
+      expect(await as(bala, (s) => markItemDone(s, two.id))).toEqual({ completed: true });
+      expect(await rowOf('bala', induction)).toMatchObject({ completionKind: 'course' });
+    });
+
+    it('accept an uploaded video only when the file is one, under its own key', async () => {
+      const made = await as(hr, (s) =>
+        saveCourseItem(s, {
+          trainingId: induction,
+          kind: 'video_file',
+          title: 'Harness check',
+          url: null,
+          sortOrder: 2,
+        }),
+      );
+      const deps = { store: storage.store };
+      const file = { fileName: 'harness.mp4', mediaType: 'video/mp4', sizeBytes: 16 };
+      const mp4 = new Uint8Array([0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 1, 2, 3, 4, 5, 6, 7, 8]);
+      const bad = await as(hr, (s) => requestVideoUpload(s, made.id, file, deps));
+      await storage.store.put(bad.key, PDF, { contentType: 'video/mp4' });
+      expect(
+        await refusal(
+          as(hr, (s) =>
+            completeVideoUpload(s, made.id, { key: bad.key, mediaType: 'video/mp4' }, deps),
+          ),
+        ),
+      ).toBe('errors.learning.videoType');
+      expect(
+        await refusal(
+          as(hr, (s) =>
+            completeVideoUpload(
+              s,
+              made.id,
+              { key: 'documents/other', mediaType: 'video/mp4' },
+              deps,
+            ),
+          ),
+        ),
+      ).toBe('errors.core.notFound');
+      const good = await as(hr, (s) => requestVideoUpload(s, made.id, file, deps));
+      await storage.store.put(good.key, mp4, { contentType: 'video/mp4' });
+      await as(hr, (s) =>
+        completeVideoUpload(s, made.id, { key: good.key, mediaType: 'video/mp4' }, deps),
+      );
+    });
+  });
+});

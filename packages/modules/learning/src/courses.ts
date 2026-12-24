@@ -356,6 +356,7 @@ export async function requestVideoUpload(
   s: ScopedSession,
   itemId: string,
   file: MaterialFile,
+  deps: DocumentDeps = {},
 ): Promise<{ key: string; url: string; headers: Record<string, string> }> {
   requirePermission(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
@@ -367,7 +368,7 @@ export async function requestVideoUpload(
     throw new ValidationError('errors.learning.videoSize');
   }
   const key = `${videoPrefix(s, item.id)}${randomUUID()}`;
-  const url = await getObjectStore().presignPut(key, {
+  const url = await (deps.store ?? getObjectStore()).presignPut(key, {
     expiresInSeconds: 600,
     contentType: file.mediaType,
     contentLength: file.sizeBytes,
@@ -379,6 +380,7 @@ export async function completeVideoUpload(
   s: ScopedSession,
   itemId: string,
   input: { key: string; mediaType: string },
+  deps: DocumentDeps = {},
 ): Promise<void> {
   requirePermission(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
@@ -386,7 +388,7 @@ export async function completeVideoUpload(
   if (item.kind !== 'video_file' || !input.key.startsWith(videoPrefix(s, item.id))) {
     throw new NotFoundError();
   }
-  const store = getObjectStore();
+  const store = deps.store ?? getObjectStore();
   const head = await store.head(input.key);
   if (!head) throw new ValidationError('errors.documents.missingObject');
   const reject = async (code: string) => {
@@ -422,7 +424,7 @@ export async function openItem(
   }
   if (kind === 'video_file') {
     if (!item.storageKey) throw new NotFoundError('errors.learning.noFile');
-    const url = await getObjectStore().presignGet(item.storageKey, {
+    const url = await (deps.store ?? getObjectStore()).presignGet(item.storageKey, {
       expiresInSeconds: 3600,
       fileName: `${item.title}.${item.mediaType === 'video/webm' ? 'webm' : 'mp4'}`,
       contentType: item.mediaType ?? 'video/mp4',

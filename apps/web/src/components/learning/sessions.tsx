@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   Combobox,
+  DatePicker,
   DescriptionList,
   EmptyState,
   Field,
@@ -53,8 +54,10 @@ function SessionSheet({
   const trainers = trpc.learning.sessions.trainers.useQuery(undefined, { enabled: open });
   const [trainingId, setTrainingId] = useState('');
   const [mode, setMode] = useState<'classroom' | 'online'>('classroom');
-  const [starts, setStarts] = useState('');
-  const [ends, setEnds] = useState('');
+  const today = useOrgToday();
+  const [date, setDate] = useState<string | null>(null);
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
   const [trainer, setTrainer] = useState<string | null>(null);
   const [trainerName, setTrainerName] = useState('');
   const [place, setPlace] = useState('');
@@ -73,8 +76,9 @@ function SessionSheet({
     if (!open) return;
     setTrainingId(detail?.session.trainingId ?? '');
     setMode(detail?.session.mode ?? 'classroom');
-    setStarts(detail?.startsLocal ?? '');
-    setEnds(detail?.endsLocal ?? '');
+    setDate(detail?.session.date ?? null);
+    setStartTime(detail?.session.startTime ?? '');
+    setEndTime(detail?.session.endTime ?? '');
     setTrainer(detail?.trainerPersonId ?? null);
     setTrainerName(detail && !detail.trainerPersonId ? detail.session.trainer : '');
     setPlace(detail?.session.place ?? '');
@@ -84,8 +88,9 @@ function SessionSheet({
   }, [open, detail, reset]);
   const valid =
     trainingId !== '' &&
-    starts !== '' &&
-    ends > starts &&
+    date !== null &&
+    startTime !== '' &&
+    endTime > startTime &&
     (trainer !== null || trainerName.trim() !== '') &&
     (mode === 'classroom' ? place.trim() !== '' : link.trim() !== '') &&
     Number(seats) >= 1;
@@ -120,8 +125,8 @@ function SessionSheet({
                 ...(detail ? { id: detail.session.id } : {}),
                 trainingId,
                 mode,
-                startsLocal: starts,
-                endsLocal: ends,
+                startsLocal: `${date}T${startTime}`,
+                endsLocal: `${date}T${endTime}`,
                 trainerPersonId: trainer,
                 trainerName: trainerName.trim(),
                 place: place.trim(),
@@ -150,25 +155,27 @@ function SessionSheet({
               { value: 'online', label: t('online') },
             ]}
           />
-          <Field label={t('starts')} required>
-            <Input
-              type="datetime-local"
-              value={starts}
-              onChange={(e) => {
-                setStarts(e.target.value);
-                if (!ends) setEnds(e.target.value);
-              }}
-              data-testid="session-starts"
-            />
+          <Field label={t('date')} required>
+            <DatePicker aria-label={t('date')} value={date} onValueChange={setDate} today={today} />
           </Field>
-          <Field label={t('ends')} required>
-            <Input
-              type="datetime-local"
-              value={ends}
-              onChange={(e) => setEnds(e.target.value)}
-              data-testid="session-ends"
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('starts')} required>
+              <Input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                data-testid="session-starts"
+              />
+            </Field>
+            <Field label={t('ends')} required>
+              <Input
+                type="time"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+                data-testid="session-ends"
+              />
+            </Field>
+          </div>
           <Field label={t('trainer')}>
             <Combobox
               aria-label={t('trainer')}

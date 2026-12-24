@@ -22,6 +22,7 @@ import {
   completeUpload,
   requestDownload,
   requestUpload,
+  storeDocument,
   type DocumentDeps,
 } from '@solarhr/core/documents';
 import { AUDIT, CERTIFICATE_DOCUMENT_TYPE, CERTIFICATION_OWNER, PATHS } from './constants';
@@ -230,7 +231,7 @@ async function mayProposeFor(s: ScopedSession, personId: string): Promise<void> 
     requirePermission(s, p['learning.self.use']);
     return;
   }
-  await requireInScope(s, personId, p['learning.record.manage']);
+  if (!(await inScope(s, personId, p['learning.record.manage']))) throw new NotFoundError();
 }
 
 export interface SkillProposal {
@@ -442,6 +443,46 @@ export async function completeCertificateUpload(
     .where(eq(learningPersonCertifications.id, row.id));
   await audit(s, 'attach', AUDIT.personCertification, row.id, { documentId: result.document.id });
   return { documentId: result.document.id };
+}
+
+/**
+ * Files a certificate from bytes already in hand (server code such as the demo story; the screens
+ * upload through `requestCertificateUpload`). The same rules apply.
+ */
+export async function storeCertificateFile(
+  s: ScopedSession,
+  certificationId: string,
+  file: { fileName: string; mediaType: string; bytes: Uint8Array },
+  deps: DocumentDeps = {},
+): Promise<{ documentId: string }> {
+  const row = await ownUpload(s, certificationId);
+  const seat = (await seatedPeople(s, await orgToday(s))).get(row.personId);
+  const [type] = await s.tx
+    .select({ name: learningCertificationTypes.name })
+    .from(learningCertificationTypes)
+    .where(eq(learningCertificationTypes.id, row.certificationTypeId));
+  const { document } = await storeDocument(
+    s,
+    {
+      typeKey: CERTIFICATE_DOCUMENT_TYPE,
+      ownerEntityType: CERTIFICATION_OWNER,
+      ownerEntityId: row.id,
+      subjectUserId: row.personId,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      title: type?.name ?? 'Certificate',
+      fileName: file.fileName,
+      mediaType: file.mediaType,
+      bytes: file.bytes,
+    },
+    deps,
+  );
+  await s.tx
+    .update(learningPersonCertifications)
+    .set({ documentId: document.id })
+    .where(eq(learningPersonCertifications.id, row.id));
+  await audit(s, 'attach', AUDIT.personCertification, row.id, { documentId: document.id });
+  return { documentId: document.id };
 }
 
 /** A short-lived link to the certificate, for the person, their manager and HR. */

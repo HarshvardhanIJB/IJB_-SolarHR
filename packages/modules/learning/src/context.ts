@@ -134,7 +134,8 @@ export async function requireOwnOrInScope(
 ): Promise<{ own: boolean }> {
   const own = await ownPersonOrNull(s);
   if (own?.personId === personId) return { own: true };
-  await requireInScope(s, personId, permission);
+  // Lacking the permission altogether answers the same as being out of scope.
+  if (!(await inScope(s, personId, permission))) throw new NotFoundError();
   return { own: false };
 }
 

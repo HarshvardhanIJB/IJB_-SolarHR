@@ -306,10 +306,11 @@ export async function myAssessment(
   trainingId: string,
 ): Promise<MyAssessment | null> {
   requirePermission(s, p['learning.self.use']);
-  const own = await ownPerson(s);
+  const own = await ownPersonOrNull(s);
   const training = await findTraining(s, trainingId);
   const assessment = await findAssessment(s, trainingId);
-  if (!assessment?.active) return null;
+  // A login with no employee record takes no assessment: the screen then shows none.
+  if (!own || !assessment?.active) return null;
   const assignment = await currentAssignment(s, own.personId, trainingId);
   const attempts = await attemptsNow(s, assessment.id, own.personId, assignment?.id ?? null);
   const open = attempts.find((a) => !a.submittedAt);

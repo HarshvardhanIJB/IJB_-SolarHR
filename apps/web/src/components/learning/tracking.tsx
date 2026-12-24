@@ -200,6 +200,8 @@ export function TrackingPage() {
     );
   }
   const data = query.data;
+  // Someone who reaches only their own line sees (and exports) it as their team.
+  const shown = data.companyView ? asked : 'team';
   return (
     <Page>
       <div data-testid="tracking-page">
@@ -213,7 +215,7 @@ export function TrackingPage() {
                 loading={exporter.isPending}
                 onClick={() =>
                   exporter.mutate({
-                    view: asked,
+                    view: shown,
                     ...(trainingId === 'all' ? {} : { trainingId }),
                   })
                 }

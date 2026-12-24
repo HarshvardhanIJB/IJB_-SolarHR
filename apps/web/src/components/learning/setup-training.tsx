@@ -341,7 +341,7 @@ export function TrainingSetupPage({ trainingId }: { trainingId: string }) {
   if (course.isLoading || assessment.isLoading) {
     return <PageSkeleton kind="record" label={t('loading')} />;
   }
-  if (!course.data || assessment.isError) {
+  if (!course.data || assessment.isLoadingError) {
     return (
       <Page>
         <LoadError query={course.data ? assessment : course} />
