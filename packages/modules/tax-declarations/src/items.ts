@@ -20,7 +20,11 @@ export interface DeclarationItem {
   /** Annual paise; for rent, the rent of one month; for an earlier employer, the tax deducted. */
   declared: bigint;
   rent?: { from: string; to: string; city: string };
+  /** An earlier employer's other figures that need the same proof, where declared. */
+  parts?: { key: StatementPart; declared: bigint }[];
 }
+
+export type StatementPart = 'exemptions' | 'professionalTax';
 
 export function itemsOf(data: DeclarationData): DeclarationItem[] {
   const out: DeclarationItem[] = [];
@@ -37,12 +41,17 @@ export function itemsOf(data: DeclarationData): DeclarationItem[] {
       declared: BigInt(line.monthlyRent),
       rent: { from: line.from, to: line.to, city: line.city },
     });
-  if (data.previousEmployer)
+  if (data.previousEmployer) {
+    const statement = data.previousEmployer;
     out.push({
       key: PREVIOUS_ITEM,
       kind: 'previous_employer',
-      declared: BigInt(data.previousEmployer.taxDeducted),
+      declared: BigInt(statement.taxDeducted),
+      parts: (['exemptions', 'professionalTax'] as const)
+        .map((key) => ({ key, declared: BigInt(statement[key]) }))
+        .filter((part) => part.declared > 0n),
     });
+  }
   return out;
 }
 
@@ -53,8 +62,11 @@ export const previousBasis = (data: DeclarationData): string | null => {
 };
 
 export interface Decision {
-  /** For the earlier employer only: the figures that were accepted. */
+  /** For the earlier employer only: the figures the decision was made on. */
   basis?: string;
+  /** For the earlier employer only: what was accepted of its exemptions and professional tax. */
+  exemptions?: bigint;
+  professionalTax?: bigint;
   id: string;
   itemKey: string;
   decisionNo: number;
@@ -66,16 +78,37 @@ export interface Decision {
   decidedAt: Date;
 }
 
-/** Opens the sealed amount of a decision: the digits, and for an earlier employer the figures. */
-export async function openAmount(
+/** What a decision seals: the amount, and for an earlier employer what else it was about. */
+export type SealedAmount = Pick<Decision, 'amount' | 'basis' | 'exemptions' | 'professionalTax'>;
+
+/** `amount`, or for an earlier employer `amount|basis|exemptions|professionalTax`. */
+export async function sealAmount(
   s: ScopedSession,
-  sealed: string | null,
-): Promise<{ amount: bigint | null; basis?: string }> {
+  value: {
+    amount: bigint;
+    previous?: { basis: string; exemptions: bigint; professionalTax: bigint };
+  },
+): Promise<string> {
+  const { amount, previous } = value;
+  return getFieldCipher().encrypt(
+    previous
+      ? [amount, previous.basis, previous.exemptions, previous.professionalTax].join('|')
+      : String(amount),
+    { orgId: s.actor.orgId, purpose: SEAL.amount },
+  );
+}
+
+export async function openAmount(s: ScopedSession, sealed: string | null): Promise<SealedAmount> {
   if (!sealed) return { amount: null };
-  const [amount, basis] = (
+  const [amount, basis, exemptions, professionalTax] = (
     await getFieldCipher().decrypt(sealed, { orgId: s.actor.orgId, purpose: SEAL.amount })
   ).split('|');
-  return { amount: BigInt(amount!), ...(basis ? { basis } : {}) };
+  return {
+    amount: BigInt(amount!),
+    ...(basis
+      ? { basis, exemptions: BigInt(exemptions!), professionalTax: BigInt(professionalTax!) }
+      : {}),
+  };
 }
 
 /** The latest decision on each item of each person for a tax year. */
@@ -199,7 +232,7 @@ export function acceptedAmount(
 export function declaredTaxOf(args: {
   regime: 'new' | 'old' | null;
   data: DeclarationData;
-  decisions: ReadonlyMap<string, Pick<Decision, 'outcome' | 'amount' | 'basis'>>;
+  decisions: ReadonlyMap<string, Pick<Decision, 'outcome'> & SealedAmount>;
   /** Whether this payment counts verified amounts only. */
   proofsOnly: boolean;
   regimeReopened: boolean;
@@ -214,10 +247,15 @@ export function declaredTaxOf(args: {
     return verified === null ? { declared } : { declared, verified };
   };
   const previous = data.previousEmployer;
-  const previousAccepted = previous
-    ? acceptedAmount(decisions.get(PREVIOUS_ITEM), BigInt(previous.taxDeducted))
-    : null;
-  const previousProven = decisions.get(PREVIOUS_ITEM)?.outcome === 'accepted';
+  const decided = decisions.get(PREVIOUS_ITEM);
+  const previousAccepted = previous ? acceptedAmount(decided, BigInt(previous.taxDeducted)) : null;
+  // Each figure of the statement counts up to what was accepted of it, and of what is declared.
+  const proven = (accepted: bigint | undefined, declared: string) =>
+    proofsOnly
+      ? decided?.outcome === 'accepted'
+        ? least(accepted ?? 0n, BigInt(declared))
+        : 0n
+      : BigInt(declared);
   return {
     regime: args.regime,
     regimeReopened: args.regimeReopened,
@@ -246,8 +284,8 @@ export function declaredTaxOf(args: {
       ? [
           {
             grossSalary: BigInt(previous.income),
-            exemptions: proofsOnly && !previousProven ? 0n : BigInt(previous.exemptions),
-            professionalTax: proofsOnly && !previousProven ? 0n : BigInt(previous.professionalTax),
+            exemptions: proven(decided?.exemptions, previous.exemptions),
+            professionalTax: proven(decided?.professionalTax, previous.professionalTax),
             tds: proofsOnly ? (previousAccepted ?? 0n) : BigInt(previous.taxDeducted),
           },
         ]

@@ -60,6 +60,8 @@ function Record({ data }: { data: TaxRecord }) {
   const reopen = trpc.taxDeclarations.requestReopen.useMutation();
   const [accepting, setAccepting] = useState<TaxItem | null>(null);
   const [amount, setAmount] = useState<bigint | null>(null);
+  // An earlier employer's exemptions and professional tax, accepted beside its tax.
+  const [parts, setParts] = useState<Record<string, bigint | null>>({});
   const [rejecting, setRejecting] = useState<TaxItem | null>(null);
   const [reopening, setReopening] = useState(false);
   const refresh = () => void utils.taxDeclarations.invalidate();
@@ -68,15 +70,30 @@ function Record({ data }: { data: TaxRecord }) {
   const record = data.inForce;
   const reopenWaiting = data.reopen?.status === 'pending';
 
+  const fits = (value: bigint | null, declared: string) =>
+    value !== null && value <= BigInt(declared);
+  const canAccept =
+    accepting !== null &&
+    fits(amount, accepting.declared) &&
+    accepting.parts.every((part) => fits(parts[part.key] ?? null, part.declared));
+
   const send = (item: TaxItem, outcome: 'accepted' | 'rejected', extra: string) =>
     decide.mutate(
       {
         personId,
         taxYear: data.taxYear,
+        versionNo: record!.versionNo,
         itemKey: item.key,
         proofIds: item.proofs.map((p) => p.id),
         outcome,
-        ...(outcome === 'accepted' ? { amount: extra } : { reason: extra }),
+        ...(outcome === 'accepted'
+          ? {
+              amount: extra,
+              ...Object.fromEntries(
+                item.parts.map((part) => [part.key, String(parts[part.key] ?? 0n)]),
+              ),
+            }
+          : { reason: extra }),
       },
       {
         onSuccess: () => {
@@ -182,6 +199,14 @@ function Record({ data }: { data: TaxRecord }) {
                             item.status === 'accepted' &&
                             ` · ${ti('accepted', { amount: money(item.accepted) })}`}
                         </p>
+                        {item.parts.map((part) => (
+                          <p key={part.key} className="num text-callout text-text-2">
+                            {ti(`part.${part.key}`, { amount: money(part.declared) })}
+                            {part.accepted !== null &&
+                              item.status === 'accepted' &&
+                              ` · ${ti('accepted', { amount: money(part.accepted) })}`}
+                          </p>
+                        ))}
                         {item.reason && <p className="mt-1 text-callout">{item.reason}</p>}
                         <ul className="mt-2 flex flex-col gap-1.5">
                           {item.proofs.map((proof) => (
@@ -216,6 +241,11 @@ function Record({ data }: { data: TaxRecord }) {
                               size="sm"
                               onClick={() => {
                                 setAmount(BigInt(item.declared));
+                                setParts(
+                                  Object.fromEntries(
+                                    item.parts.map((part) => [part.key, BigInt(part.declared)]),
+                                  ),
+                                );
                                 setAccepting(item);
                               }}
                             >
@@ -269,7 +299,7 @@ function Record({ data }: { data: TaxRecord }) {
               <Button
                 variant="primary"
                 loading={decide.isPending}
-                disabled={amount === null || !accepting || amount > BigInt(accepting.declared)}
+                disabled={!canAccept}
                 onClick={() =>
                   accepting && amount !== null && send(accepting, 'accepted', amount.toString())
                 }
@@ -279,12 +309,33 @@ function Record({ data }: { data: TaxRecord }) {
             </>
           }
         >
-          <Field
-            label={t('acceptAmount')}
-            hint={accepting ? t('acceptHint', { amount: money(accepting.declared) }) : undefined}
-          >
-            <MoneyInput aria-label={t('acceptAmount')} value={amount} onValueChange={setAmount} />
-          </Field>
+          <div className="flex flex-col gap-3">
+            <Field
+              label={t(accepting?.kind === 'previous_employer' ? 'acceptTax' : 'acceptAmount')}
+              hint={accepting ? t('acceptHint', { amount: money(accepting.declared) }) : undefined}
+            >
+              <MoneyInput
+                aria-label={t(
+                  accepting?.kind === 'previous_employer' ? 'acceptTax' : 'acceptAmount',
+                )}
+                value={amount}
+                onValueChange={setAmount}
+              />
+            </Field>
+            {accepting?.parts.map((part) => (
+              <Field
+                key={part.key}
+                label={t(`acceptPart.${part.key}`)}
+                hint={t('acceptHint', { amount: money(part.declared) })}
+              >
+                <MoneyInput
+                  aria-label={t(`acceptPart.${part.key}`)}
+                  value={parts[part.key] ?? null}
+                  onValueChange={(value) => setParts((had) => ({ ...had, [part.key]: value }))}
+                />
+              </Field>
+            ))}
+          </div>
         </DialogContent>
       </Dialog>
       <ReasonDialog

@@ -90,6 +90,14 @@ export function ItemsPanel({
                 </span>
               )}
             </p>
+            {item.parts.map((part) => (
+              <p key={part.key} className="num text-callout text-text-2" data-testid="item-part">
+                {t(`part.${part.key}`, { amount: money(part.declared) })}
+                {part.accepted !== null &&
+                  item.status === 'accepted' &&
+                  ` · ${t('accepted', { amount: money(part.accepted) })}`}
+              </p>
+            ))}
             {item.reason && (
               <div className="mt-2">
                 <Banner tone="negative" title={t('status.rejected')}>

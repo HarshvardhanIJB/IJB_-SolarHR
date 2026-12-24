@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns, people } from '@solarhr/db';
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
+import { personCondition } from '@solarhr/module-people';
 import { fromJson, type EmployeeInput, type EmployeeResult } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
 import { can, namesOf, require_, unseal } from './context';
@@ -302,6 +303,16 @@ function sentenceFor(
   return null;
 }
 
+/** Whether the caller's grant of a permission covers this person. */
+async function inScope(s: ScopedSession, permission: string, personId: string): Promise<boolean> {
+  const condition = await personCondition(s, permission);
+  const [seen] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(condition, eq(people.id, personId)));
+  return seen !== undefined;
+}
+
 /** One person's calculation sheet: every line with its explanation, the tax sheet, the issues. Needs `payroll.result.read`; the opening is audited. */
 export async function getPersonSheet(
   s: ScopedSession,
@@ -389,7 +400,8 @@ export async function getPersonSheet(
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
   const headDetail =
-    can(s, HEAD_DETAIL) || (s.actor.userId !== null && whose?.userId === s.actor.userId);
+    (s.actor.userId !== null && whose?.userId === s.actor.userId) ||
+    (can(s, HEAD_DETAIL) && (await inScope(s, HEAD_DETAIL, row.personId)));
   const lines = <L extends { key: string }>(all: L[], totals: (x: L[]) => L[]) =>
     headDetail ? all : totals(all);
   return {

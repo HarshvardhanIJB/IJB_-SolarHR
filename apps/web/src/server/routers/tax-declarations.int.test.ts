@@ -51,6 +51,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.taxDeclarations.decide({
       personId: ID,
       taxYear: YEAR,
+      versionNo: 1,
       itemKey: 'investments',
       proofIds: [ID],
       outcome: 'rejected',

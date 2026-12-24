@@ -28,7 +28,13 @@ import {
   type OneOffEarning,
   type PeriodInput,
 } from '@solarhr/payroll';
-import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
+import {
+  RulesError,
+  compileFormula,
+  evaluateFormula,
+  toDecimal,
+  type RuleBook,
+} from '@solarhr/rules';
 import { approvedAdjustments } from './adjustments';
 import { taxDeclarationSource, type DeclarationAnswer } from './declarations';
 import { COUNTRY, SEAL } from './constants';
@@ -266,8 +272,11 @@ export async function loadEnv(
       label: r.text('tax_year'),
     };
     defaultRegime = r.text('default_regime') === 'old' ? 'old' : 'new';
-  } catch {
-    // The engine reports the missing rule for each person.
+  } catch (error) {
+    // No rule for the date: the engine reports it for each person. A rule that cannot be read fails
+    // the run, which would otherwise take every declaration as absent.
+    if (!(error instanceof RulesError && (error.code === 'NO_RULE' || error.code === 'NO_REGIME')))
+      throw error;
   }
   let esiPeriodNumber: string | null = null;
   try {

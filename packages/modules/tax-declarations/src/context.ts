@@ -1,4 +1,4 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { employmentDetails, employments, orgs, people } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -129,4 +129,18 @@ export async function personLines(
       employeeCode: codeOf.get(row.id) ?? null,
     });
   return out;
+}
+
+/**
+ * Held to the end of the transaction by whoever submits or decides on a person's declaration of a
+ * year, so that a decision is never recorded against a version already replaced.
+ */
+export async function lockDeclaration(
+  s: ScopedSession,
+  personId: string,
+  taxYear: string,
+): Promise<void> {
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`tax.declaration:${personId}:${taxYear}`}))`,
+  );
 }

@@ -5,7 +5,7 @@ import { joiningDeclarationYears, joiningTaxDeclaration } from '@solarhr/module-
 import { hasTaxDeducted } from '@solarhr/module-payroll-run';
 import { z } from 'zod';
 import { AUDIT } from './constants';
-import { delegated, orgDates, ownPerson, today } from './context';
+import { delegated, lockDeclaration, orgDates, ownPerson, today } from './context';
 import {
   declarationDataSchema,
   emptyData,
@@ -14,7 +14,14 @@ import {
   type DeclarationData,
   type DeclarationDataInput,
 } from './data';
-import { itemsOf, latestDecisions, proofsOf, acceptedAmount, standing } from './items';
+import {
+  itemsOf,
+  latestDecisions,
+  proofsOf,
+  acceptedAmount,
+  standing,
+  type StatementPart,
+} from './items';
 import { ruleBook, taxYearRulesOn, type TaxYearRules } from './pack';
 import {
   addDays,
@@ -436,6 +443,7 @@ export async function submitDeclaration(
 ): Promise<{ versionNo: number }> {
   const me = await ownPerson(s);
   const rules = await requireYear(s, input.taxYear);
+  await lockDeclaration(s, me.personId, rules.label);
   const rows = (await versionsOf(s, [me.personId], rules.label)).get(me.personId) ?? [];
   const draft = rows.find((r) => r.status === 'draft');
   if (!draft) throw new ConflictError('errors.tax.nothingToSubmit');
@@ -444,7 +452,10 @@ export async function submitDeclaration(
   const data = checkData(await openData(s, draft.dataEnc), rules, inForce?.data ?? null);
   const state = await yearStateOf(s, me.personId, rules, on);
   const regime = await regimeStateOf(s, me.personId, rules, inForce, on);
-  const changesRegime = (draft.regime ?? rules.defaultRegime) !== regime.effective;
+  // A choice once made is carried forward: a version that names none does not undo it, which would
+  // leave the year without a choice and so open to the other regime after the month for changing.
+  const chosen = (draft.regime as Regime | null) ?? inForce?.regime ?? null;
+  const changesRegime = (chosen ?? rules.defaultRegime) !== regime.effective;
   if (changesRegime && regime.locked) throw new ConflictError('errors.tax.regimeLocked');
   if (!state.declarationOpen) {
     // Outside the window only the regime may change, while the pack or a reopening allows it.
@@ -458,6 +469,7 @@ export async function submitDeclaration(
     .update(taxDeclarations)
     .set({
       status: 'submitted',
+      regime: chosen,
       dataEnc: await sealData(s, data),
       submittedAt: new Date(),
       submittedBy: me.userId,
@@ -486,6 +498,8 @@ export interface ItemView {
   rent: { from: string; to: string; city: string } | null;
   status: ItemStatus;
   accepted: string | null;
+  /** An earlier employer's exemptions and professional tax, each with what was accepted of it. */
+  parts: { key: StatementPart; declared: string; accepted: string | null }[];
   reason: string | null;
   proofs: { id: string; fileName: string; uploadedOn: string }[];
 }
@@ -518,6 +532,17 @@ export async function itemViews(
       rent: item.rent ?? null,
       status,
       accepted: accepted === null ? null : String(accepted),
+      parts: (item.parts ?? []).map((part) => {
+        const of = acceptedAmount(
+          decision && { outcome: decision.outcome, amount: decision[part.key] ?? null },
+          part.declared,
+        );
+        return {
+          key: part.key,
+          declared: String(part.declared),
+          accepted: of === null ? null : String(of),
+        };
+      }),
       reason: status === 'rejected' ? (decision?.reason ?? null) : null,
       proofs: mine.map((p: { id: string; fileName: string; uploadedAt: Date }) => ({
         id: p.id,

@@ -1,8 +1,9 @@
 /*
  * A tax sheet for someone who checks a run but does not verify declarations: the totals the run is
- * checked against (deductions claimed, exemptions, taxable income, tax), never what a person spends
- * on. Lines are kept by an explicit list, so a new head or claim line is hidden until listed. Works
- * on the sheet as it leaves the service (amounts as text paise).
+ * checked against (salary, deductions claimed, exemptions, taxable income, tax), never what a person
+ * spends on. Salary shows as its total only: beside this employer's own lines, an earlier employer's
+ * salary would be the difference. Lines are kept by an explicit list, so a new head or claim line is
+ * hidden until listed. Works on the sheet as it leaves the service (amounts as text paise).
  */
 
 export interface SheetViewLine {
@@ -22,10 +23,7 @@ const PAY_AND_TOTALS = new Set([
 ]);
 
 const keptInYear = (key: string) =>
-  PAY_AND_TOTALS.has(key) ||
-  key.startsWith('salary.current.') ||
-  key.startsWith('perquisite.') ||
-  key.startsWith('tax.');
+  PAY_AND_TOTALS.has(key) || key.startsWith('perquisite.') || key.startsWith('tax.');
 
 const sum = (lines: readonly SheetViewLine[]) =>
   lines.reduce((total, l) => total + BigInt(l.amount), 0n);

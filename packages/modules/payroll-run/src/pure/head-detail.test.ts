@@ -33,7 +33,7 @@ describe('a tax sheet for someone who does not verify declarations', () => {
   it('keeps the totals and drops every claim line', () => {
     const shown = totalsOnlyLines(YEAR);
     expect(shown.map((l) => [l.key, l.amount])).toEqual([
-      ['salary.current.this_period', '30000000'],
+      // This employer's salary lines go too: beside them an earlier employer's salary is the rest.
       ['salary.gross', '400000000'],
       ['exempt.total', '20100000'],
       ['deduction.professional_tax', '250000'],

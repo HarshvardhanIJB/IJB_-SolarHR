@@ -27,6 +27,7 @@
     "proofSeen": "Payroll has already looked at this proof, so it stays on record.",
     "noProof": "There is no proof on this item yet.",
     "proofsChanged": "The proofs changed while you were looking. Check them again, then decide.",
+    "newerVersion": "The declaration changed while you were looking. Check it again, then decide.",
     "moreThanDeclared": "The accepted amount cannot be more than was declared.",
     "reasonNeeded": "Say why, in a few words.",
     "reopenWaiting": "A reopening for this person is already open.",
@@ -75,6 +76,10 @@
     },
     "declared": "Declared",
     "accepted": "Accepted {amount}",
+    "part": {
+      "exemptions": "Exemptions they allowed {amount}",
+      "professionalTax": "Professional tax they deducted {amount}"
+    },
     "addProof": "Add a proof",
     "proofHint": "Photo or PDF, up to 10 MB",
     "open": "Open",
@@ -161,6 +166,8 @@
     },
     "back": "Back",
     "continue": "Save and continue",
+    "needed": "This is needed.",
+    "unfinished": "Part of this is half filled in. Finish it or remove it.",
     "submit": "Submit declaration",
     "submitted": "Declaration submitted. Payroll uses it from the next calculation.",
     "regimeQuestion": "Which regime should payroll deduct your tax under?",
@@ -242,6 +249,11 @@
     "reject": "Send back",
     "acceptTitle": "Accept this item",
     "acceptAmount": "Amount accepted",
+    "acceptTax": "Tax deducted accepted",
+    "acceptPart": {
+      "exemptions": "Exemptions accepted",
+      "professionalTax": "Professional tax accepted"
+    },
     "acceptHint": "Up to {amount}, the declared amount.",
     "rejectTitle": "Send this back",
     "rejectReason": "Why, for the employee to read",

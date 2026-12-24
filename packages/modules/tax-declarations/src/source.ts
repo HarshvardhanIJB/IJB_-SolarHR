@@ -7,7 +7,7 @@ import { AUDIT } from './constants';
 import { delegated } from './context';
 import { inForceOf, type VersionFacts } from './declarations';
 import { declaredTaxOf, openAmount, type Decision } from './items';
-import { ruleBook, taxYearRulesOn } from './pack';
+import { packRulesOn, ruleBook } from './pack';
 import { proofsOnlyOn } from './pure';
 import { activeWindow } from './windows';
 
@@ -74,8 +74,11 @@ async function payRows(
 
 export const declarationSource: TaxDeclarationSource = {
   declarationFor: async (s, query) => {
-    const rules = taxYearRulesOn(await ruleBook(s), query.payDate);
-    if (!rules || rules.label !== query.taxYear.label) return null;
+    // The run has settled which year the payment is in; the pack gives that year's heads. A pack that
+    // cannot be read fails the run: it never becomes "nothing declared".
+    const version = packRulesOn(await ruleBook(s), query.payDate);
+    if (!version) throw new Error(`no income-tax rules on ${query.payDate}`);
+    const rules = { ...query.taxYear, heads: version.heads };
     const read = await payRows(s, query.personId, rules.label);
     if (!read) return 'withheld';
     const inForce = await inForceOf(s, query.personId, rules, read.versions);

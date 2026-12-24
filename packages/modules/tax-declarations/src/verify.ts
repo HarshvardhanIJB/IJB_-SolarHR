@@ -5,15 +5,15 @@ import {
   NotFoundError,
   ValidationError,
   assertNoSensitiveText,
-  getFieldCipher,
   hasPermission,
   notify,
   type ScopedSession,
 } from '@solarhr/core';
 import { personCondition } from '@solarhr/module-people';
 import { z } from 'zod';
-import { AUDIT, EVENTS, SEAL } from './constants';
+import { AUDIT, EVENTS } from './constants';
 import {
+  lockDeclaration,
   orgDates,
   personLines,
   requireOther,
@@ -32,7 +32,7 @@ import {
   type Regime,
   type RegimeState,
 } from './declarations';
-import { itemsOf, latestDecisions, previousBasis, proofsOf, standing } from './items';
+import { itemsOf, latestDecisions, previousBasis, proofsOf, sealAmount, standing } from './items';
 import { itemStatusOf, PREVIOUS_ITEM, type ItemKind } from './pure';
 import { yearByLabel, yearsAround } from './windows';
 
@@ -231,16 +231,23 @@ export async function getDeclarationRecord(
   };
 }
 
+const accepted = z
+  .string()
+  .regex(/^\d{1,12}$/, 'errors.tax.badAmount')
+  .optional();
+
 export const decisionInput = z.strictObject({
   personId: z.uuid(),
   taxYear: z.string().min(1).max(20),
+  /** The version on the verifier's screen (0: the joining declaration). */
+  versionNo: z.int().min(0),
   itemKey: z.string().min(1).max(80),
   outcome: z.enum(['accepted', 'rejected']),
-  /** Accepted annual paise (rent: a month's), up to what is declared. */
-  amount: z
-    .string()
-    .regex(/^\d{1,12}$/, 'errors.tax.badAmount')
-    .optional(),
+  /** Accepted annual paise (rent: a month's; an earlier employer: tax), up to what is declared. */
+  amount: accepted,
+  /** An earlier employer only: its exemptions and professional tax, each up to what is declared. */
+  exemptions: accepted,
+  professionalTax: accepted,
   reason: z.string().trim().max(300).optional(),
   /** The proofs the verifier was looking at. */
   proofIds: z.array(z.uuid()).min(1).max(100),
@@ -254,7 +261,11 @@ export async function decideProof(
   const person = await requireOther(s, value.personId, 'tax.declaration.verify');
   const rules = await yearByLabel(s, value.taxYear);
   if (!rules) throw new ValidationError('errors.tax.unknownYear');
+  // No submission of this declaration comes between reading it and recording the decision.
+  await lockDeclaration(s, person.personId, rules.label);
   const inForce = await inForceOf(s, person.personId, rules);
+  if (inForce && inForce.versionNo !== value.versionNo)
+    throw new ConflictError('errors.tax.newerVersion');
   const item = inForce ? itemsOf(inForce.data).find((i) => i.key === value.itemKey) : undefined;
   if (!item) throw new NotFoundError('errors.tax.noSuchItem');
   const proofs =
@@ -269,11 +280,28 @@ export async function decideProof(
     if (value.amount === undefined) throw new ValidationError('errors.tax.badAmount');
     if (BigInt(value.amount) > item.declared)
       throw new ValidationError('errors.tax.moreThanDeclared');
-    const basis = item.key === PREVIOUS_ITEM ? previousBasis(inForce!.data) : null;
-    amountEnc = await getFieldCipher().encrypt(
-      `${BigInt(value.amount)}${basis ? `|${basis}` : ''}`,
-      { orgId: s.actor.orgId, purpose: SEAL.amount },
-    );
+    let previous: Parameters<typeof sealAmount>[1]['previous'];
+    if (item.key === PREVIOUS_ITEM) {
+      const statement = inForce!.data.previousEmployer!;
+      const upTo = (given: string | undefined, declared: string): bigint => {
+        if (given === undefined) {
+          if (BigInt(declared) > 0n) throw new ValidationError('errors.tax.badAmount');
+          return 0n;
+        }
+        if (BigInt(given) > BigInt(declared))
+          throw new ValidationError('errors.tax.moreThanDeclared');
+        return BigInt(given);
+      };
+      previous = {
+        basis: previousBasis(inForce!.data)!,
+        exemptions: upTo(value.exemptions, statement.exemptions),
+        professionalTax: upTo(value.professionalTax, statement.professionalTax),
+      };
+    }
+    amountEnc = await sealAmount(s, {
+      amount: BigInt(value.amount),
+      ...(previous ? { previous } : {}),
+    });
   } else {
     reason = value.reason ?? '';
     if (reason.length < 5) throw new ValidationError('errors.tax.reasonNeeded');

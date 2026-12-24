@@ -190,7 +190,7 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
     await part(tally, `tax declaration of ${plan.who}`, async () => {
       const data = plan.data(year);
       await ctx.as(plan.who, (s) => saveDraft(s, { taxYear, regime: plan.regime, data }));
-      await ctx.as(plan.who, (s) => submitDeclaration(s, { taxYear }));
+      const { versionNo } = await ctx.as(plan.who, (s) => submitDeclaration(s, { taxYear }));
       tally.add('declarations');
       for (const proof of plan.proofs) {
         const rent = data.rent?.[0];
@@ -201,7 +201,14 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
         const verdict = proof.verdict;
         if (!verdict) continue;
         await ctx.as(PAYROLL, (s) =>
-          decideProof(s, { personId, taxYear, itemKey, proofIds: [proofId], ...verdict }),
+          decideProof(s, {
+            personId,
+            taxYear,
+            versionNo,
+            itemKey,
+            proofIds: [proofId],
+            ...verdict,
+          }),
         );
         tally.add('proofs decided');
       }

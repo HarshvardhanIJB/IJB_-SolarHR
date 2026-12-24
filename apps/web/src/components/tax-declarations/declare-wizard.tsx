@@ -97,6 +97,16 @@ function formOf(data: MyTax): Form {
   };
 }
 
+const rentComplete = (line: RentLine) =>
+  line.from !== null && line.to !== null && line.monthly !== null && line.monthly > 0n;
+
+/** The first step with a part half filled in: nothing typed is ever left out without saying. */
+function unfinishedStep(form: Form): number | null {
+  if (!form.rent.every(rentComplete)) return STEPS.indexOf('rent');
+  if (form.hadPrevious && !form.previous.name.trim()) return STEPS.indexOf('other');
+  return null;
+}
+
 const lastDay = (month: string) => {
   const [y, m] = month.split('-').map(Number) as [number, number];
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
@@ -112,20 +122,18 @@ function dataOf(form: Form) {
         .filter(([, v]) => v !== null && v > 0n)
         .map(([k, v]) => [k, v!.toString()]),
     ),
-    rent: form.rent
-      .filter((l) => l.monthly !== null && l.monthly > 0n && l.from && l.to)
-      .map((l) => ({
-        from: `${l.from}-01`,
-        to: lastDay(l.to!),
-        city: l.city,
-        monthlyRent: l.monthly!.toString(),
-        landlordName: l.landlordName.trim(),
-        ...(l.landlordPan.trim() ? { landlordPan: l.landlordPan.trim().toUpperCase() } : {}),
-      })),
+    rent: form.rent.filter(rentComplete).map((l) => ({
+      from: `${l.from}-01`,
+      to: lastDay(l.to!),
+      city: l.city,
+      monthlyRent: l.monthly!.toString(),
+      landlordName: l.landlordName.trim(),
+      ...(l.landlordPan.trim() ? { landlordPan: l.landlordPan.trim().toUpperCase() } : {}),
+    })),
     ...(form.homeLoan !== null && form.homeLoan > 0n
       ? { homeLoanInterest: form.homeLoan.toString() }
       : {}),
-    ...(form.hadPrevious && form.previous.name.trim()
+    ...(form.hadPrevious
       ? {
           previousEmployer: {
             name: form.previous.name.trim(),
@@ -181,6 +189,8 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
   const [form, setForm] = useState(() => formOf(data));
   const [step, setStep] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
+  // Set once saving was tried with a part unfinished: its fields then say what is missing.
+  const [missing, setMissing] = useState(false);
   const save = trpc.taxDeclarations.saveDraft.useMutation();
   const submit = trpc.taxDeclarations.submit.useMutation();
 
@@ -198,7 +208,15 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
     setDirection(to > step ? 1 : -1);
     setStep(to);
   };
-  const saveThen = (next: () => void) =>
+  const saveThen = (next: () => void) => {
+    const unfinished = unfinishedStep(form);
+    // A step not reached yet is filled in when it comes; one behind or here is finished first.
+    if (unfinished !== null && unfinished <= step) {
+      setMissing(true);
+      go(unfinished);
+      toast({ title: t('unfinished'), tone: 'negative' });
+      return;
+    }
     save.mutate(
       { taxYear: data.year.label, regime: form.regime, data: dataOf(form) },
       {
@@ -209,6 +227,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
         onError: failed,
       },
     );
+  };
   const send = () =>
     saveThen(() =>
       submit.mutate(
@@ -402,7 +421,11 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
           {form.rent.map((line) => (
             <Card key={line.key} padding="md" data-testid="rent-line">
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t('rentFrom')} required>
+                <Field
+                  label={t('rentFrom')}
+                  required
+                  {...(missing && !line.from ? { error: t('needed') } : {})}
+                >
                   <MonthPicker
                     aria-label={t('rentFrom')}
                     value={line.from}
@@ -412,7 +435,11 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
                     onValueChange={(v) => setLine(line.key, { from: v })}
                   />
                 </Field>
-                <Field label={t('rentTo')} required>
+                <Field
+                  label={t('rentTo')}
+                  required
+                  {...(missing && !line.to ? { error: t('needed') } : {})}
+                >
                   <MonthPicker
                     aria-label={t('rentTo')}
                     value={line.to}
@@ -430,7 +457,13 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
                     options={cities.map((c) => ({ value: c, label: cityName(tc as never, c) }))}
                   />
                 </Field>
-                <Field label={t('rentMonthly')} required>
+                <Field
+                  label={t('rentMonthly')}
+                  required
+                  {...(missing && !(line.monthly && line.monthly > 0n)
+                    ? { error: t('needed') }
+                    : {})}
+                >
                   <MoneyInput
                     aria-label={t('rentMonthly')}
                     value={line.monthly}
@@ -538,7 +571,12 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
           />
           {form.hadPrevious && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t('previousName')} required className="sm:col-span-2">
+              <Field
+                label={t('previousName')}
+                required
+                className="sm:col-span-2"
+                {...(missing && !form.previous.name.trim() ? { error: t('needed') } : {})}
+              >
                 <Input
                   value={form.previous.name}
                   maxLength={120}

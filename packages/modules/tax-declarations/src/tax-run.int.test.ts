@@ -324,6 +324,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
         decideProof(s, {
           personId,
           taxYear: '2026-27',
+          versionNo: record.inForce!.versionNo,
           itemKey,
           proofIds,
           outcome,
