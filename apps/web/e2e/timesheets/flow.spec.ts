@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, expectNoAxeViolations, hydrated, test } from '../auth/fixtures';
+import { expect, expectNoAxeViolations, hydrated, settle, test } from '../auth/fixtures';
 import { ASHA_STATE, BALA_STATE, LEAD_STATE } from './env';
 
 /*
@@ -13,6 +13,12 @@ const ALPHA = /Demo Site Alpha/;
 async function open(page: Page, path: string) {
   await page.goto(path);
   await hydrated(page);
+}
+
+/** axe reads colours as they are: wait for the rows and sheets to finish fading in first. */
+async function checkAccessibility(page: Page, name: string) {
+  await settle(page);
+  await expectNoAxeViolations(page, name);
 }
 
 /** Types the hours into whatever can be typed: every day on a wide screen, one day on a phone. */
@@ -39,7 +45,7 @@ test('a week is logged, sent back, approved and reported', async ({ browser }, i
     await expect(staff.getByTestId('week-status')).toHaveText('Not started');
     await staff.getByRole('button', { name: 'Add', exact: true }).click();
     await fillHours(staff, '7.5');
-    await expectNoAxeViolations(staff, 'my timesheet');
+    await checkAccessibility(staff, 'my timesheet');
 
     if (!phone) {
       // The keyboard: Tab goes to the next day, the arrows move between the projects of a day.
@@ -71,10 +77,10 @@ test('a week is logged, sent back, approved and reported', async ({ browser }, i
     await expect(lead.getByRole('heading', { name: 'Team timesheets', level: 1 })).toBeVisible();
     const waiting = lead.getByTestId('waiting-week').filter({ hasText: name });
     await expect(waiting).toBeVisible();
-    await expectNoAxeViolations(lead, 'team timesheets');
+    await checkAccessibility(lead, 'team timesheets');
     await waiting.locator('xpath=..').getByRole('link', { name: 'Open' }).click();
     await expect(lead.getByRole('heading', { level: 1 })).toContainText(name);
-    await expectNoAxeViolations(lead, 'a week under review');
+    await checkAccessibility(lead, 'a week under review');
     await lead.getByRole('button', { name: 'Send back' }).click();
     await lead.getByLabel('What should change').fill('Add the site visit');
     await lead.getByRole('dialog').getByRole('button', { name: 'Send back' }).click();
@@ -113,7 +119,7 @@ test('a week is logged, sent back, approved and reported', async ({ browser }, i
     await expect(lead.getByTestId('by-project')).toContainText(ALPHA);
     await expect(lead.getByTestId('by-person')).toContainText(name);
     await expect(lead.getByText('Utilisation', { exact: true }).first()).toBeVisible();
-    await expectNoAxeViolations(lead, 'where the hours went');
+    await checkAccessibility(lead, 'where the hours went');
     const download = lead.waitForEvent('download');
     await lead.getByRole('button', { name: 'Export to Excel' }).click();
     expect((await download).suggestedFilename()).toContain('timesheet-hours');
