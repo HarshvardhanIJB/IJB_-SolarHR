@@ -1,0 +1,103 @@
+{
+  "title": "Reports",
+  "subtitle": "Every list you may see, to filter and take away. Each download is recorded.",
+  "groups": {
+    "people": "People",
+    "attrition": "Joiners, leavers and attrition",
+    "time": "Attendance and leave",
+    "pay": "Payroll",
+    "compliance": "Compliance",
+    "approvals": "Approvals"
+  },
+  "all": "All",
+  "rows": "{count, plural, one {# row} other {# rows}}",
+  "capped": "Showing the first {shown} of {total} rows. A downloaded file holds them all.",
+  "excel": "Download Excel",
+  "pdf": "Download PDF",
+  "downloaded": "{count, plural, one {# row downloaded} other {# rows downloaded}}",
+  "queued": "Your file of {count, plural, one {# row} other {# rows}} is being made. It will appear under Your files.",
+  "files": {
+    "title": "Your files",
+    "hint": "Only you can download these. Each is removed after 7 days.",
+    "name": "{title} ({format})",
+    "format": { "xlsx": "Excel", "pdf": "PDF" },
+    "asked": "Asked on {day}",
+    "rows": "{count, plural, one {# row} other {# rows}}",
+    "status": {
+      "queued": "Waiting",
+      "running": "Being made",
+      "ready": "Ready",
+      "failed": "Could not be made",
+      "expired": "Removed"
+    },
+    "download": "Download"
+  },
+  "errors": {
+    "accessDenied": "You do not have access to this.",
+    "notFound": "This could not be found.",
+    "generic": "That did not work. Please try again.",
+    "filter": "One of the filters is not a choice you have.",
+    "period": "Choose a shorter range of dates, with the first before the last.",
+    "tooLarge": "There are too many rows for this format. Narrow the filters, or take Excel.",
+    "pickEntity": "Choose a legal entity.",
+    "expired": "This file has been removed. Download the report again.",
+    "notReady": "This file is not ready yet.",
+    "rightsChanged": "Your access has changed since this file was made. Download the report again.",
+    "tooMany": "There are more than 1,000 requests here. Choose a shorter range of dates or one status."
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "asOn": "As on {day}. Every number opens the list behind it.",
+    "which": "Which dashboard",
+    "views": {
+      "hr": "HR",
+      "director": "Director",
+      "manager": "My team",
+      "payroll": "Payroll"
+    },
+    "tiles": {
+      "headcount": "Headcount",
+      "teamSize": "Your team, with you",
+      "joiners": "Joiners this month",
+      "leavers": "Leavers this month",
+      "onNotice": "On notice",
+      "vacancies": "Vacant seats",
+      "exceptions": "Attendance exceptions, last 7 days",
+      "onLeave": "On leave today",
+      "pending": "Pending approvals, all",
+      "waiting": "Waiting for you",
+      "expiring": "Documents expiring in 60 days",
+      "blocking": "Records blocking payroll",
+      "payrollCost": "Payroll cost, latest month",
+      "attritionRate": "Attrition, last 12 months",
+      "leaversYear": "Leavers, last 12 months",
+      "dueSoon": "Statutory dues in 30 days",
+      "overdue": "Statutory dues overdue",
+      "leaveAsked": "Leave waiting for a decision",
+      "teamJoiners": "Joined or joining",
+      "teamLeavers": "Left or leaving",
+      "runsOpen": "Pay runs not locked",
+      "peoplePaid": "People paid, latest month",
+      "netPay": "Net pay, latest month",
+      "netChange": "Change in net pay"
+    },
+    "charts": {
+      "byDepartment": "Headcount by department",
+      "movement": "Joiners and leavers by month",
+      "costByDepartment": "Cost by department",
+      "costByEntity": "Cost by legal entity",
+      "netByMonth": "Net pay by month"
+    },
+    "series": {
+      "count": "People",
+      "cost": "Cost to company",
+      "net": "Net pay",
+      "Joined": "Joined",
+      "Left": "Left"
+    },
+    "openList": "Open the list: {title}",
+    "slots": {
+      "hiringFunnel": "The hiring funnel joins this page with hiring analytics."
+    }
+  }
+}

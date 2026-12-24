@@ -65,6 +65,8 @@ export interface FilterView {
   key: string;
   label: string;
   type: 'date' | 'month' | 'select';
+  /** Always has a value (there is no "all"). */
+  required: boolean;
   options: Option[] | null;
 }
 
@@ -102,6 +104,7 @@ export async function runReport(
       key: filter.key,
       label: filter.label,
       type: filter.type,
+      required: filter.initial !== undefined,
       options: choices,
     });
     if (!value) continue;

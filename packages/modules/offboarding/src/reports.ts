@@ -1,6 +1,6 @@
-import { inArray } from '@solarhr/db/orm';
-import { exitCases } from '@solarhr/db';
-import { hasPermission, ValidationError, type ScopedSession } from '@solarhr/core';
+import { and, eq, inArray, ne } from '@solarhr/db/orm';
+import { exitCases, settlements } from '@solarhr/db';
+import { grantsFor, hasPermission, ValidationError, type ScopedSession } from '@solarhr/core';
 import { registerReport, type Column, type Row } from '@solarhr/module-reports/registry';
 import {
   attrition,
@@ -35,13 +35,16 @@ import { offboardingPermissions as p } from './permissions';
 
 /*
  * Joiners and leavers, attrition and retention (WP-60, RPT-04). People's service history under the
- * viewer's scope, with how each exit closed it from the exit cases the viewer may read. The
+ * viewer's scope, with how each exit closed it from the exit cases the viewer may read, or from the
+ * final settlement where there is no case. The
  * definitions are in the reports module's pure functions and repeated in each report's note.
  */
 
 const readPeople = ['people.profile.read', 'people.profile.basic.read'] as const;
 /** The longest period worked out at once. */
 const MAX_YEARS = 10;
+
+const kindOf = (reason: string): ExitKind => (reason === 'resignation' ? 'resigned' : 'ended');
 
 const cache = new WeakMap<ScopedSession, Promise<{ history: PeopleHistory; all: Service[] }>>();
 
@@ -53,18 +56,45 @@ function readServices(s: ScopedSession) {
 
 async function load(s: ScopedSession): Promise<{ history: PeopleHistory; all: Service[] }> {
   const history = await peopleHistory(s);
-  const exited = history.stints.filter((st) => st.exit === 'unknown').map((st) => st.employmentId);
-  const kinds = new Map<string, ExitKind>();
-  if (exited.length > 0 && hasPermission(s.actor, p['offboarding.case.read'])) {
-    const cases = await s.list(casesResource, {
-      where: inArray(exitCases.stage, ['approved', 'left']),
-    });
-    for (const found of cases)
-      kinds.set(found.employmentId, found.reason === 'resignation' ? 'resigned' : 'ended');
-  }
-  const stints: Stint[] = history.stints.map((st) =>
-    st.exit === 'unknown' ? { ...st, exit: kinds.get(st.employmentId) ?? 'unknown' } : st,
+  const ended = history.stints.filter((st) => st.end !== null).map((st) => st.employmentId);
+  const mayRead = hasPermission(s.actor, p['offboarding.case.read']);
+  // A settlement is not scoped like a case, so its reason is told only to a reader of every case.
+  const readsAll = grantsFor(s.actor, p['offboarding.case.read']).some(
+    (g) => g.scopeType === 'all',
   );
+  const kinds = new Map<string, ExitKind>();
+  const settled = new Map<string, ExitKind>();
+  if (ended.length > 0) {
+    // A final settlement is an exit too (one can be opened without a case), and names its reason.
+    const rows = await s.tx
+      .select({ employmentId: settlements.employmentId, reason: settlements.reason })
+      .from(settlements)
+      .where(
+        and(
+          eq(settlements.orgId, s.actor.orgId),
+          ne(settlements.status, 'cancelled'),
+          inArray(settlements.employmentId, ended),
+        ),
+      );
+    for (const row of rows)
+      settled.set(row.employmentId, readsAll ? kindOf(row.reason) : 'unknown');
+    if (mayRead) {
+      const cases = await s.list(casesResource, {
+        where: inArray(exitCases.stage, ['approved', 'left']),
+      });
+      for (const found of cases) kinds.set(found.employmentId, kindOf(found.reason));
+    }
+  }
+  const stints: Stint[] = history.stints.map((st) => {
+    if (st.end === null) return st;
+    const fromCase = kinds.get(st.employmentId);
+    const fromSettlement = settled.get(st.employmentId);
+    return {
+      ...st,
+      closedByExit: st.closedByExit || fromCase !== undefined || fromSettlement !== undefined,
+      exit: fromCase ?? fromSettlement ?? st.exit,
+    };
+  });
   return { history, all: services(stints) };
 }
 
@@ -223,13 +253,24 @@ registerReport({
       yearLeavers: yearBefore?.leavers ?? 0,
       yearRate: yearBefore?.rate ?? null,
     });
-    const rows = now.groups
-      .map((g) =>
+    const keys = new Set([...now.groups, ...before.groups, ...year.groups].map((g) => g.key));
+    const nobody = (key: string): AttritionGroup => ({
+      key,
+      opening: 0,
+      closing: 0,
+      average: 0,
+      resigned: 0,
+      ended: 0,
+      leavers: 0,
+      rate: null,
+    });
+    const rows = [...keys]
+      .map((key) =>
         row(
-          labelOf(history, by, g.key),
-          g,
-          before.groups.find((x) => x.key === g.key),
-          year.groups.find((x) => x.key === g.key),
+          labelOf(history, by, key),
+          now.groups.find((x) => x.key === key) ?? nobody(key),
+          before.groups.find((x) => x.key === key),
+          year.groups.find((x) => x.key === key),
         ),
       )
       .sort((a, b) =>

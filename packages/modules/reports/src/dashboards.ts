@@ -206,7 +206,8 @@ export const DASHBOARD_DEFS: Record<DashboardKey, DashboardDef> = {
   },
   manager: {
     tiles: [
-      headcount,
+      // The team's own list, the manager included.
+      { ...headcount, id: 'teamSize' },
       onLeave,
       {
         id: 'leaveAsked',

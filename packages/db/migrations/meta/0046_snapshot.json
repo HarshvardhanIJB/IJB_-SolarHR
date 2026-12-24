@@ -1,5 +1,5 @@
 {
-  "id": "4135f423-879c-4381-8fed-200f9ce28d30",
+  "id": "ee9daa5b-bd77-4300-8cfe-a4112ba7ee53",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61014,6 +61014,12 @@
         "row_count": {
           "name": "row_count",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rights": {
+          "name": "rights",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

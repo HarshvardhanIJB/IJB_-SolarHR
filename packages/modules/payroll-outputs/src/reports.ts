@@ -9,6 +9,13 @@ import { costReport, DIMENSIONS, type Dimension } from './cost';
  * of small groups. A grant limited to legal entities reports on one of those at a time.
  */
 
+/*
+ * TEMPORARY. `costReport` does not limit a range of months to the legal entities of the viewer's
+ * grant (`lockedRunsIn` in cost.ts has no scope check), so this registration narrows it here: to one
+ * allowed entity at a time. Drop `allowedEntities` and its two uses once the service is fixed on
+ * main.
+ */
+
 /** Null: every entity. Otherwise the ones the viewer's cost grants name. */
 function allowedEntities(s: ScopedSession): string[] | null {
   const grants = grantsFor(s.actor, 'payroll.cost.read');

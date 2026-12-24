@@ -16,6 +16,7 @@ import {
 } from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import { requestDownload } from '@solarhr/core/documents';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -25,6 +26,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import {
   addEmployeeLogin,
   createTeamFixture,
+  grantRole,
   ist,
   pinClocks,
   seedHomeForTest,
@@ -34,12 +36,17 @@ import {
   downloadExport,
   listMyExports,
   loadDashboard,
+  PDF_MAX_ROWS,
+  registerReport,
   requestExport,
+  unregisterReport,
   runExportSweep,
   runReport,
   type ReportResult,
 } from '@solarhr/module-reports';
 import { seedReports } from '@solarhr/module-reports/seed';
+import { EXIT_END_REASON } from '@solarhr/module-offboarding';
+import { EXIT_END_MARKER } from '@solarhr/module-people/reports';
 import '../report-catalogue';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
@@ -143,12 +150,23 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       await expect(
         run(lead, 'people.headcount', { personId: fx.persons.dev }),
       ).rejects.toMatchObject({ code: 'errors.reports.filter' });
-      for (const id of ['people.records', 'approvals.pending', 'payroll.runs', 'payroll.cost'])
+      // A document right that reaches a whole department does not open the documents list.
+      for (const id of [
+        'people.records',
+        'people.documents_expiring',
+        'approvals.pending',
+        'payroll.runs',
+        'payroll.cost',
+      ])
         await expect(run(lead, id)).rejects.toMatchObject({ code: 'errors.core.accessDenied' });
       await expect(run(await t.actor('employee'), 'people.headcount')).rejects.toMatchObject({
         code: 'errors.core.accessDenied',
       });
     });
+  });
+
+  it('reads the same end reason offboarding writes, so a rehire is not taken for a transfer', () => {
+    expect(EXIT_END_MARKER).toBe(EXIT_END_REASON);
   });
 
   describe('masking and columns', () => {
@@ -310,6 +328,35 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       });
     });
 
+    it('does not hand out a file once the requester’s rights have changed', async () => {
+      const asked = await as(hrexec, (s) =>
+        requestExport(s, { id: 'people.headcount', format: 'xlsx' }, { now: NOW, directLimit: 0 }),
+      );
+      if (asked.kind !== 'queued') throw new Error('expected a queued file');
+      expect(
+        await runExportSweep(t.client.db, { deps: { store: objects.store }, now: NOW }),
+      ).toMatchObject({ made: 1 });
+      const take = async () =>
+        as(await t.actor('hrexec'), (s) =>
+          downloadExport(s, { id: asked.exportId }, { now: NOW, deps: { store: objects.store } }),
+        );
+      await expect(take()).resolves.toMatchObject({ fileName: `people-headcount-${DAY}.xlsx` });
+      await grantRole(t, 'hrexec', 'payroll');
+      try {
+        await expect(take()).rejects.toMatchObject({ code: 'errors.reports.rightsChanged' });
+      } finally {
+        await t.client.db
+          .delete(roleAssignments)
+          .where(
+            and(
+              eq(roleAssignments.userId, hrexec.userId!),
+              eq(roleAssignments.roleId, t.id('role:payroll')),
+            ),
+          );
+      }
+      await expect(take()).resolves.toBeDefined();
+    });
+
     it('makes nothing for someone who has lost the role since asking', async () => {
       const asked = await as(lead, (s) =>
         requestExport(s, { id: 'people.headcount', format: 'xlsx' }, { now: NOW, directLimit: 0 }),
@@ -333,6 +380,63 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
     });
   });
 
+  it('draws the largest PDF it allows through the worker, and refuses a row more', async () => {
+    let size = PDF_MAX_ROWS;
+    registerReport({
+      id: 'test.large',
+      title: 'Large test list',
+      note: 'Invented rows.',
+      group: 'people',
+      anyOf: ['reports.report.read'],
+      filters: [],
+      columns: Array.from({ length: 11 }, (_, i) => ({
+        key: `c${i}`,
+        header: `Column ${i}`,
+        type: 'text' as const,
+      })),
+      rows: async () =>
+        Array.from({ length: size }, (_, row) =>
+          Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`c${i}`, `Row ${row} value`])),
+        ),
+    });
+    const renderer = createChromiumPdfRenderer();
+    try {
+      const asked = await as(hr, (s) =>
+        requestExport(s, { id: 'test.large', format: 'pdf' }, { now: NOW }),
+      );
+      expect(asked).toMatchObject({ kind: 'queued', rows: PDF_MAX_ROWS });
+      let bytes = 0;
+      const measured = {
+        fontCss: renderer.fontCss,
+        render: async (input: { html: string; footerLeft?: string }) => {
+          const pdf = await renderer.render(input);
+          bytes = pdf.length;
+          return pdf;
+        },
+      };
+      const started = Date.now();
+      expect(
+        await runExportSweep(t.client.db, {
+          deps: { store: objects.store, renderer: measured },
+          now: NOW,
+        }),
+      ).toMatchObject({ made: 1, failed: 0 });
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      // Read from the run's page (a note) and quoted in the hand-off note.
+      const line = `${PDF_MAX_ROWS} rows x 11 columns: ${seconds} s, ${Math.round(bytes / 1024)} KB`;
+      process.stdout.write(
+        process.env.GITHUB_ACTIONS ? `::notice title=report-pdf::${line}\n` : `${line}\n`,
+      );
+      size = PDF_MAX_ROWS + 1;
+      await expect(
+        as(hr, (s) => requestExport(s, { id: 'test.large', format: 'pdf' }, { now: NOW })),
+      ).rejects.toMatchObject({ code: 'errors.reports.tooLarge' });
+    } finally {
+      await renderer.close();
+      unregisterReport('test.large');
+    }
+  }, 240_000);
+
   describe('dashboards', () => {
     it('shows numbers that are each the size or sum of the list they open', async () => {
       for (const [actor, key] of [
@@ -353,7 +457,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
 
     it('counts a manager’s own team only, and refuses another role’s dashboard', async () => {
       const view = await as(lead, (s) => loadDashboard(s, { key: 'manager' }, { now: NOW }));
-      expect(view.tiles.find((x) => x.id === 'headcount')?.value).toBe(4);
+      expect(view.tiles.find((x) => x.id === 'teamSize')?.value).toBe(4);
       await expect(as(lead, (s) => loadDashboard(s, { key: 'hr' }))).rejects.toMatchObject({
         code: 'errors.core.accessDenied',
       });

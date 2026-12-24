@@ -16,7 +16,8 @@ import { addDays, addMonths, daysBetween, monthEnd } from './dates';
  *   attrition    leavers / average headcount, for the period as it is (not annualised). No average
  *                headcount: no rate (shown as a dash, never 0 %).
  *   resigned     the leaver resigned. Every other ending (dismissal, retrenchment, retirement, end
- *                of contract, death, disablement, or an end with no exit case) is "dismissed or ended".
+ *                of contract, death, disablement, or an end with no exit case or settlement) is "dismissed or
+ *                ended".
  *                An exit whose case the viewer may not read counts as a leaver and as neither.
  *   retention    of the people who joined in a month, those still in service on the day that
  *                completes 3, 6 or 12 months. Shown only once everyone in the month has reached it.

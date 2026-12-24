@@ -1,4 +1,5 @@
-import { type ScopedSession } from '@solarhr/core';
+import { ValidationError, type ScopedSession } from '@solarhr/core';
+import { addMonths } from '@solarhr/module-reports/pure';
 import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import { balancesOverview, type BalanceOverview } from './ledger';
 import { leavePermissions as p } from './permissions';
@@ -16,6 +17,8 @@ function balances(s: ScopedSession, today: string) {
 }
 
 const days = (milli: number) => milli / 1000;
+/** What `listLeaveRequests` returns at most. */
+const LIST_LIMIT = 1000;
 
 registerReport({
   id: 'leave.balances',
@@ -67,12 +70,17 @@ const STATUS_WORDS: Record<string, string> = {
 registerReport({
   id: 'leave.requests',
   title: 'Leave taken and asked for',
-  note: 'Leave requests that touch the dates chosen. Without dates, the latest 1,000. Leave cut short ends on the day it was cut to.',
+  note: 'Leave requests that touch the dates chosen, from the last twelve months unless you say otherwise. Leave cut short ends on the day it was cut to.',
   group: 'time',
   anyOf: [p['leave.request.read']],
   wide: true,
   filters: [
-    { key: 'from', label: 'From', type: 'date' },
+    {
+      key: 'from',
+      label: 'From',
+      type: 'date',
+      initial: (today) => addMonths(`${today.slice(0, 7)}-01`, -11),
+    },
     { key: 'to', label: 'To', type: 'date' },
     {
       key: 'status',
@@ -95,6 +103,8 @@ registerReport({
       ...(filters.from ? { from: filters.from } : {}),
       ...(filters.to ? { to: filters.to } : {}),
     });
+    // The module's list stops at this many: a file that left some out would not say so.
+    if (found.length >= LIST_LIMIT) throw new ValidationError('errors.reports.tooMany');
     return found
       .filter((r) => !filters.from || (r.effectiveTo ?? r.toDate) >= filters.from)
       .map((r): Row => ({

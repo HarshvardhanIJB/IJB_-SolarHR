@@ -24,13 +24,15 @@ async function unitNames(s: ScopedSession): Promise<Map<string, string>> {
   return new Map(rows.map((r) => [r.id, r.label]));
 }
 
-async function openSeats(s: ScopedSession, asOf: string) {
+async function seatsOf(s: ScopedSession, asOf: string) {
   const scope = await s.where(positionsResource, p['org.position.read']);
-  const seats = await loadNodes(s.tx, s.actor.orgId, asOf, scope);
-  return seats.filter(
+  return loadNodes(s.tx, s.actor.orgId, asOf, scope);
+}
+
+const openSeats = async (s: ScopedSession, asOf: string) =>
+  (await seatsOf(s, asOf)).filter(
     (seat) => seat.status !== 'closed' && seat.status !== 'frozen' && seat.holder === null,
   );
-}
 
 const unitId = (seat: Awaited<ReturnType<typeof openSeats>>[number], unit: Unit) =>
   unit === 'department'
@@ -63,7 +65,8 @@ registerReport({
       type: 'select' as const,
       options: async ({ s, today }: { s: ScopedSession; today: string }) => {
         const names = await unitNames(s);
-        const used = new Set((await openSeats(s, today)).map((seat) => unitId(seat, unit)));
+        // Every unit with a seat, so a choice stays valid for a past date and once it is filled.
+        const used = new Set((await seatsOf(s, today)).map((seat) => unitId(seat, unit)));
         return [...used]
           .flatMap((id) => (id && names.has(id) ? [{ value: id, label: names.get(id)! }] : []))
           .sort((a, b) => a.label.localeCompare(b.label));

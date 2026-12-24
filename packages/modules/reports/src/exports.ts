@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lt, lte } from '@solarhr/db/orm';
 import { orgs, reportExports, type Database } from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
+  getSubjectResolver,
   hasPermission,
   loadActor,
   NotFoundError,
@@ -68,6 +69,22 @@ const userOf = (s: ScopedSession): string => {
   if (!s.actor.userId) throw new AccessDeniedError();
   return s.actor.userId;
 };
+
+/**
+ * What the person may see, as one value: their grants and, for a grant limited to their team, who
+ * is in it. A file made under one value is not handed out under another.
+ */
+async function rightsOf(s: ScopedSession): Promise<string> {
+  const grants = s.actor.grants.map((g) =>
+    [g.permission, g.scopeType, g.scopeRef ?? '', [...g.departmentIds].sort().join(',')].join('|'),
+  );
+  const team = s.actor.grants.some((g) => g.scopeType === 'team')
+    ? await getSubjectResolver().team({ db: s.tx, actor: s.actor })
+    : [];
+  return createHash('sha256')
+    .update(JSON.stringify([[...new Set(grants)].sort(), [...team].sort()]))
+    .digest('hex');
+}
 
 /** Extra rights for this module's own file, never for a caller's read. */
 function delegated(s: ScopedSession, permissions: readonly string[]): ScopedSession {
@@ -199,6 +216,7 @@ export async function downloadExport(
   if (row.status === 'expired' || (row.expiresAt && row.expiresAt <= (options.now ?? new Date())))
     throw new ConflictError('errors.reports.expired');
   if (row.status !== 'ready' || !row.documentId) throw new ConflictError('errors.reports.notReady');
+  if (row.rights !== (await rightsOf(s))) throw new ConflictError('errors.reports.rightsChanged');
   const access = delegated(s, [FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']);
   const link = await requestDownload(access, row.documentId, {}, options.deps ?? {});
   await s.audit({
@@ -243,14 +261,26 @@ export async function runExportSweep(
     .where(and(eq(reportExports.status, 'ready'), lte(reportExports.expiresAt, now)))
     .limit(100);
   for (const row of old) {
-    await withScope(db, systemActor(row.orgId), async (s) => {
-      if (row.documentId) await deleteDocument(s, row.documentId, 'Report file expired');
-      await s.tx
-        .update(reportExports)
-        .set({ status: 'expired' })
-        .where(eq(reportExports.id, row.id));
-    });
-    result.expired += 1;
+    try {
+      await withScope(db, systemActor(row.orgId), async (s) => {
+        if (row.documentId) {
+          try {
+            await deleteDocument(s, row.documentId, 'Report file expired');
+          } catch (error) {
+            // Removed already (by an administrator, say): the request is still closed.
+            if (!(error instanceof DomainError)) throw error;
+          }
+        }
+        await s.tx
+          .update(reportExports)
+          .set({ status: 'expired' })
+          .where(eq(reportExports.id, row.id));
+      });
+      result.expired += 1;
+    } catch {
+      // One row that cannot be closed must not hold up everybody's files.
+      result.failed += 1;
+    }
   }
 
   // A worker that stopped half way leaves a claim behind: it is taken again.
@@ -309,9 +339,14 @@ async function makeFile(
   // The requester's rights as they are now: a role taken away since asking takes the file with it.
   const actor = await loadActor(db, { orgId: row.orgId, userId: row.requestedBy });
   if (!actor.active) throw new AccessDeniedError();
-  const report: ReportResult = await withScope(db, actor, async (s) => {
+  const { report, rights } = await withScope(db, actor, async (s) => {
     need(s, 'reports.report.export');
-    return runReport(s, { id: row.reportId, filters: row.filters }, { now });
+    const made: ReportResult = await runReport(
+      s,
+      { id: row.reportId, filters: row.filters },
+      { now },
+    );
+    return { report: made, rights: await rightsOf(s) };
   });
   const format = row.format as ExportFormat;
   let bytes: Buffer;
@@ -343,6 +378,7 @@ async function makeFile(
       .set({
         status: 'ready',
         rowCount: report.rows.length,
+        rights,
         documentId: stored.document.id,
         readyAt: now,
         expiresAt: new Date(now.getTime() + EXPORT_KEEP_DAYS * 86_400_000),

@@ -39,6 +39,7 @@ import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
 import records from './records.json';
+import reports from './reports.json';
 import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
@@ -83,6 +84,7 @@ const en = {
   periodClose,
   pipeline,
   records,
+  reports,
   rules,
   showcase,
   screens,

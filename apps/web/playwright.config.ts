@@ -2095,6 +2095,45 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Reports and dashboards (WP-60). `reports-setup` makes its own legal entity (REP) and team, so a
+    // manager's figures are exact, and signs in its lead and an HR administrator. `reports` (1440 px)
+    // and then `reports-phone` (360 px): two dashboards, two reports with a download (Excel at once,
+    // PDF made by the worker's pass run from the test), light and dark, words and figures asserted.
+    // `reports-cleanup` (teardown) removes what it made. E2E_REPORTS_ONLY=true skips the other
+    // packages' projects before it.
+    {
+      name: 'reports-setup',
+      testMatch: /reports\/setup\.spec\.ts/,
+      teardown: 'reports-cleanup',
+      dependencies: process.env.E2E_REPORTS_ONLY ? [] : ['inc-flow'],
+    },
+    { name: 'reports-cleanup', testMatch: /reports\/cleanup\.spec\.ts/ },
+    {
+      name: 'reports',
+      testMatch: /reports\/screens\.spec\.ts/,
+      dependencies: ['reports-setup'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'reports-phone',
+      testMatch: /reports\/screens\.spec\.ts/,
+      dependencies: ['reports'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // A real site from empty: the setup screen, then every navigation entry (own server; see above).
     {
       name: 'real-site',

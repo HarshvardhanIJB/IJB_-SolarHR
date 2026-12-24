@@ -7,6 +7,7 @@ CREATE TABLE "report_exports" (
 	"filters" jsonb NOT NULL,
 	"status" text DEFAULT 'queued' NOT NULL,
 	"row_count" integer,
+	"rights" text,
 	"document_id" uuid,
 	"error_code" text,
 	"claimed_at" timestamp with time zone,

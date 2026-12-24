@@ -14,6 +14,7 @@ import {
   type Stint,
 } from '@solarhr/module-reports/pure';
 import { computeCompleteness, type CompletenessKey } from './completeness';
+import { PERSON_OWNER } from './documents';
 import { peoplePermissions as p } from './permissions';
 import { personCondition } from './scope';
 
@@ -314,7 +315,9 @@ registerReport({
       .filter(
         (svc) =>
           !filters.status ||
-          (filters.status === 'on_notice') === (svc.end !== null && svc.end >= today),
+          (filters.status === 'on_notice'
+            ? svc.end !== null && svc.end >= today
+            : svc.end === null),
       )
       .map((svc) => ({
         ...personCells(history, svc, asOf),
@@ -456,9 +459,10 @@ async function maskedNumbers(s: ScopedSession, personIds: string[]): Promise<Map
 registerReport({
   id: 'people.documents_expiring',
   title: 'Documents expiring',
-  note: 'Documents whose expiry date is within the days chosen, the expired ones included. Only documents your role may open are listed.',
+  note: 'Documents on a person’s record whose expiry date is within the days chosen, the expired ones included: for the people whose full record you may read.',
   group: 'compliance',
-  anyOf: ['documents.document.read'],
+  anyOf: [p['people.profile.read']],
+  allOf: ['documents.document.read'],
   wide: true,
   filters: [
     {
@@ -485,15 +489,25 @@ registerReport({
   rows: async ({ s, today, filters }) => {
     const until =
       filters.within === 'expired' ? addDays(today, -1) : addDays(today, Number(filters.within));
-    const found = await listDocuments(s, { limit: 100_000 });
-    const due = found.filter((d) => d.document.expiresOn && d.document.expiresOn <= until);
+    // A document right alone reaches wider than the record does (a whole department, say), so the
+    // list is held to the people whose full record the viewer reads, as that record's screen is.
+    const full = await s.tx.execute<{ id: string }>(
+      sql`select people.id as id from people where ${await personCondition(s, p['people.profile.read'])}`,
+    );
+    const fullIds = new Set(full.rows.map((r) => r.id));
+    const found = await listDocuments(s, { ownerEntityType: PERSON_OWNER, limit: 100_000 });
+    const due = found.filter(
+      (d) =>
+        d.document.expiresOn &&
+        d.document.expiresOn <= until &&
+        fullIds.has(d.document.ownerEntityId),
+    );
     const history = await peopleHistory(s);
     return due
       .map(({ document, typeName }) => ({
         document: document.title,
         kind: typeName,
-        // A person's documents carry the person's id as their subject.
-        name: history.people.get(document.subjectUserId ?? '')?.name ?? null,
+        name: history.people.get(document.ownerEntityId)?.name ?? null,
         expiresOn: document.expiresOn!,
         daysLeft: daysBetween(today, document.expiresOn!),
       }))

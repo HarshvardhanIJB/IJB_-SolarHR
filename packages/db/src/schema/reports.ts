@@ -27,6 +27,8 @@ export const reportExports = pgTable(
     filters: jsonb('filters').$type<Record<string, string>>().notNull(),
     status: text('status').notNull().default('queued'),
     rowCount: integer('row_count'),
+    /** A fingerprint of the requester's rights when the file was made; a change refuses the file. */
+    rights: text('rights'),
     documentId: uuid('document_id').references(() => documents.id),
     errorCode: text('error_code'),
     claimedAt: timestamp('claimed_at', { withTimezone: true }),

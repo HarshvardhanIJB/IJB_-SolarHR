@@ -65,3 +65,4 @@ apps/web/e2e/incentives/.auth/
 
 # Local planning checklist
 PROGRESS.md
+apps/web/e2e/reports/.auth/

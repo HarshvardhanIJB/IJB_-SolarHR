@@ -10,6 +10,7 @@ import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
+import { reportsChapter } from './reports';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
 import { timeChapter } from './time';
@@ -45,6 +46,8 @@ export const CHAPTERS: Chapter[] = [
   hiringChapter,
   // Independent of the others: help requests and a grievance, asked and answered by the demo logins.
   helpdeskChapter,
+  // Independent: the one list of the reports screens that no other chapter gives a row.
+  reportsChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];
