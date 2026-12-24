@@ -132,7 +132,11 @@ async function addProof(ctx: StoryContext, who: string, taxYear: string, itemKey
     body: new Uint8Array(bytes),
   });
   if (!response.ok) throw new Error(`proof upload refused by the storage (${response.status})`);
-  await ctx.as(who, (s) => completeProofUpload(s, { taxYear, itemKey, intentId: ticket.intentId }));
+  const done = await ctx.as(who, (s) =>
+    completeProofUpload(s, { taxYear, itemKey, intentId: ticket.intentId }),
+  );
+  if (done.status !== 'completed') throw new Error(`proof rejected: ${done.code}`);
+  return done.id;
 }
 
 async function personOf(ctx: StoryContext, key: string): Promise<string | null> {
@@ -192,11 +196,13 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
         const rent = data.rent?.[0];
         const itemKey =
           proof.item === 'rent' && rent ? `rent:${rent.from}:${rent.to}:${rent.city}` : proof.item;
-        await addProof(ctx, plan.who, taxYear, itemKey);
+        const proofId = await addProof(ctx, plan.who, taxYear, itemKey);
         tally.add('proofs');
         const verdict = proof.verdict;
         if (!verdict) continue;
-        await ctx.as(PAYROLL, (s) => decideProof(s, { personId, taxYear, itemKey, ...verdict }));
+        await ctx.as(PAYROLL, (s) =>
+          decideProof(s, { personId, taxYear, itemKey, proofIds: [proofId], ...verdict }),
+        );
         tally.add('proofs decided');
       }
     });

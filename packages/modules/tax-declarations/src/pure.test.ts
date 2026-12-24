@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DeclarationData } from './data';
-import { declaredTaxOf, itemsOf } from './items';
+import { declaredTaxOf, itemsOf, previousBasis } from './items';
 import { itemStatusOf, monthOfTaxYear, proofsOnlyOn, regimeLocked, rentItemKey } from './pure';
 
 const data: DeclarationData = {
@@ -58,13 +58,17 @@ describe('the regime lock', () => {
 });
 
 describe('what the engine is given', () => {
-  const nothing = new Map();
-  const decisions = new Map([
-    ['investments', { outcome: 'accepted' as const, amount: 20_000_000n }],
-    ['health_self', { outcome: 'rejected' as const, amount: null }],
-    [RENT, { outcome: 'accepted' as const, amount: 2_000_000n }],
+  type Given = Parameters<typeof declaredTaxOf>[0]['decisions'];
+  const nothing: Given = new Map();
+  const decisions: Given = new Map<
+    string,
+    { outcome: 'accepted' | 'rejected'; amount: bigint | null }
+  >([
+    ['investments', { outcome: 'accepted', amount: 20_000_000n }],
+    ['health_self', { outcome: 'rejected', amount: null }],
+    [RENT, { outcome: 'accepted', amount: 2_000_000n }],
   ]);
-  const given = (proofsOnly: boolean, map: typeof decisions | typeof nothing) =>
+  const given = (proofsOnly: boolean, map: Given) =>
     declaredTaxOf({ regime: 'old', data, decisions: map, proofsOnly, regimeReopened: false });
 
   it('before the cut-off keeps the declared figures and records what was accepted', () => {
@@ -95,6 +99,19 @@ describe('what the engine is given', () => {
     });
     expect(given(true, nothing).rent[0]).toMatchObject({ verified: false });
     expect(given(true, nothing).claims['investments']).toEqual({ declared: 15_000_000n });
+  });
+
+  it('drops an earlier employer’s acceptance when any of their figures changes', () => {
+    const accepted = (basis: string) =>
+      new Map([['previous_employer', { outcome: 'accepted' as const, amount: 2_000_000n, basis }]]);
+    const after = (basis: string) => given(true, accepted(basis)).previousEmployers[0]!;
+    expect(after(previousBasis(data)!)).toMatchObject({ tds: 2_000_000n, exemptions: 100_000n });
+    // Accepted on other figures: nothing of theirs counts but the salary.
+    expect(after('40000000:2000000:0:20000')).toMatchObject({
+      tds: 0n,
+      exemptions: 0n,
+      grossSalary: 40_000_000n,
+    });
   });
 
   it('asks proof for each amount declared, rent by the line', () => {

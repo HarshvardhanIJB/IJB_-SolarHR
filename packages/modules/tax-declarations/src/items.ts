@@ -46,7 +46,15 @@ export function itemsOf(data: DeclarationData): DeclarationItem[] {
   return out;
 }
 
+/** The earlier employer's figures a decision was made on: a change to any of them undoes it. */
+export const previousBasis = (data: DeclarationData): string | null => {
+  const p = data.previousEmployer;
+  return p ? [p.income, p.taxDeducted, p.exemptions, p.professionalTax].join(':') : null;
+};
+
 export interface Decision {
+  /** For the earlier employer only: the figures that were accepted. */
+  basis?: string;
   id: string;
   itemKey: string;
   decisionNo: number;
@@ -80,16 +88,19 @@ export async function latestDecisions(
   const cipher = getFieldCipher();
   for (const row of rows) {
     const mine = out.get(row.personId) ?? new Map<string, Decision>();
+    // The sealed amount is the digits, followed for an earlier employer by the figures it was of.
+    const [amount, basis] = row.amountEnc
+      ? (await cipher.decrypt(row.amountEnc, { orgId: s.actor.orgId, purpose: SEAL.amount })).split(
+          '|',
+        )
+      : [];
     mine.set(row.itemKey, {
+      ...(basis ? { basis } : {}),
       id: row.id,
       itemKey: row.itemKey,
       decisionNo: row.decisionNo,
       outcome: row.outcome as Decision['outcome'],
-      amount: row.amountEnc
-        ? BigInt(
-            await cipher.decrypt(row.amountEnc, { orgId: s.actor.orgId, purpose: SEAL.amount }),
-          )
-        : null,
+      amount: amount ? BigInt(amount) : null,
       reason: row.reason,
       proofIds: row.proofIds,
       decidedBy: row.decidedBy,
@@ -104,6 +115,7 @@ export interface Proof {
   id: string;
   itemKey: string;
   documentId: string;
+  versionId: string;
   fileName: string;
   uploadedAt: Date;
 }
@@ -117,10 +129,18 @@ export async function proofsOf(
   const out = new Map<string, Map<string, Proof[]>>();
   if (personIds.length === 0) return out;
   const rows = await s.tx
-    .select({ proof: taxProofs, fileName: documentVersions.fileName })
+    .select({
+      proof: taxProofs,
+      fileName: documentVersions.fileName,
+      versionId: documentVersions.id,
+    })
     .from(taxProofs)
     .innerJoin(documents, eq(documents.id, taxProofs.documentId))
-    .innerJoin(documentVersions, eq(documentVersions.id, documents.currentVersionId))
+    // The version the employee uploaded: a later version of the document changes nothing here.
+    .innerJoin(
+      documentVersions,
+      and(eq(documentVersions.documentId, documents.id), eq(documentVersions.versionNo, 1)),
+    )
     .where(
       and(
         eq(taxProofs.orgId, s.actor.orgId),
@@ -130,13 +150,14 @@ export async function proofsOf(
       ),
     )
     .orderBy(asc(taxProofs.createdAt), asc(taxProofs.id));
-  for (const { proof, fileName } of rows) {
+  for (const { proof, fileName, versionId } of rows) {
     const mine = out.get(proof.personId) ?? new Map<string, Proof[]>();
     const list = mine.get(proof.itemKey) ?? [];
     list.push({
       id: proof.id,
       itemKey: proof.itemKey,
       documentId: proof.documentId,
+      versionId,
       fileName,
       uploadedAt: proof.createdAt,
     });
@@ -147,6 +168,19 @@ export async function proofsOf(
 }
 
 const least = (a: bigint, b: bigint) => (a < b ? a : b);
+
+/** The decisions that still stand for a declaration: see `previousBasis`. */
+export function standing<D extends Pick<Decision, 'outcome' | 'basis'>>(
+  data: DeclarationData,
+  decisions: ReadonlyMap<string, D>,
+): ReadonlyMap<string, D> {
+  const previous = decisions.get(PREVIOUS_ITEM);
+  if (!previous || previous.outcome !== 'accepted' || previous.basis === previousBasis(data))
+    return decisions;
+  const out = new Map(decisions);
+  out.delete(PREVIOUS_ITEM);
+  return out;
+}
 
 /** What payroll accepted of an item, capped at what is declared now (null: nothing decided). */
 export function acceptedAmount(
@@ -161,7 +195,7 @@ export function acceptedAmount(
 export function declaredTaxOf(args: {
   regime: 'new' | 'old' | null;
   data: DeclarationData;
-  decisions: ReadonlyMap<string, Pick<Decision, 'outcome' | 'amount'>>;
+  decisions: ReadonlyMap<string, Pick<Decision, 'outcome' | 'amount' | 'basis'>>;
   /** Whether this payment counts verified amounts only. */
   proofsOnly: boolean;
   regimeReopened: boolean;
@@ -169,7 +203,8 @@ export function declaredTaxOf(args: {
   /** Amounts no head takes: given to the engine under their own keys, so it warns of each. */
   notCounted?: Readonly<Record<string, bigint>>;
 }): DeclaredTax {
-  const { data, decisions, proofsOnly } = args;
+  const { data, proofsOnly } = args;
+  const decisions = standing(data, args.decisions);
   const claim = (key: string, declared: bigint): DeclaredClaim => {
     const verified = acceptedAmount(decisions.get(key), declared);
     return verified === null ? { declared } : { declared, verified };

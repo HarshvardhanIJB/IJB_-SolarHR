@@ -52,6 +52,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       personId: ID,
       taxYear: YEAR,
       itemKey: 'investments',
+      proofIds: [ID],
       outcome: 'rejected',
       reason: 'Router test reason.',
     }),

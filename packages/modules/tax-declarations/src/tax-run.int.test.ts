@@ -41,6 +41,7 @@ import {
 import {
   compareRegimes,
   decideProof,
+  getDeclarationRecord,
   proposeWindow,
   registerTaxDeclarationsModule,
   saveDraft,
@@ -309,21 +310,25 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       await uploadProofForTest(db(), director, store, { taxYear: '2026-27', itemKey });
     for (const itemKey of ['nps_employer', 'previous_employer'])
       await uploadProofForTest(db(), head, store, { taxYear: '2026-27', itemKey });
-    const verify = (
+    const verify = async (
       personId: string,
       itemKey: string,
       outcome: 'accepted' | 'rejected',
       amount?: string,
-    ) =>
-      as(verifier, (s) =>
+    ) => {
+      const record = await as(verifier, (s) => getDeclarationRecord(s, { personId }));
+      const proofIds = record.items.find((i) => i.key === itemKey)!.proofs.map((p) => p.id);
+      await as(verifier, (s) =>
         decideProof(s, {
           personId,
           taxYear: '2026-27',
           itemKey,
+          proofIds,
           outcome,
           ...(amount ? { amount } : { reason: 'The receipt is for an earlier year.' }),
         }),
       );
+    };
     await verify(team.fx.persons.director, 'investments', 'accepted', '10000000');
     await verify(team.fx.persons.director, 'health_self', 'rejected');
     await verify(team.fx.persons.director, rent, 'accepted', '2000000');

@@ -340,7 +340,7 @@ export async function buildRows(
   const declarations = await declarationMarks(
     s,
     env,
-    todo.filter((r) => !r.afterExit).map((r) => r.personId),
+    todo.map((r) => r.personId),
   );
   const out: BuiltRow[] = [];
   let done = 0;
@@ -776,7 +776,7 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
   const declarations = await declarationMarks(
     s,
     env,
-    todo.filter((r) => !r.afterExit).map((r) => r.personId),
+    todo.map((r) => r.personId),
   );
   return fingerprintOf(s, run, env, rows, built, members, declarations);
 }

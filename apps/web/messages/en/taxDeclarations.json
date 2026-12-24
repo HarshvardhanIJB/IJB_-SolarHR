@@ -26,6 +26,7 @@
     "noSuchItem": "That item is no longer on the declaration.",
     "proofSeen": "Payroll has already looked at this proof, so it stays on record.",
     "noProof": "There is no proof on this item yet.",
+    "proofsChanged": "The proofs changed while you were looking. Check them again, then decide.",
     "moreThanDeclared": "The accepted amount cannot be more than was declared.",
     "reasonNeeded": "Say why, in a few words.",
     "reopenWaiting": "A reopening for this person is already open.",

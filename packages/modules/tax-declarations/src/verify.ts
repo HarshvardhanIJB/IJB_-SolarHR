@@ -32,8 +32,8 @@ import {
   type Regime,
   type RegimeState,
 } from './declarations';
-import { itemsOf, latestDecisions, proofsOf } from './items';
-import { itemStatusOf, type ItemKind } from './pure';
+import { itemsOf, latestDecisions, previousBasis, proofsOf, standing } from './items';
+import { itemStatusOf, PREVIOUS_ITEM, type ItemKind } from './pure';
 import { yearByLabel, yearsAround } from './windows';
 
 /*
@@ -124,9 +124,10 @@ export async function verificationQueue(
     if (!inForce) continue;
     let waiting = 0;
     let since: Date | null = null;
+    const stands = standing(inForce.data, decisions.get(id) ?? new Map());
     for (const item of itemsOf(inForce.data)) {
       const mine = proofs.get(id)?.get(item.key) ?? [];
-      const decision = decisions.get(id)?.get(item.key) ?? null;
+      const decision = stands.get(item.key) ?? null;
       if (
         itemStatusOf(
           mine.map((p) => p.id),
@@ -241,6 +242,8 @@ export const decisionInput = z.strictObject({
     .regex(/^\d{1,12}$/, 'errors.tax.badAmount')
     .optional(),
   reason: z.string().trim().max(300).optional(),
+  /** The proofs the verifier was looking at. */
+  proofIds: z.array(z.uuid()).min(1).max(100),
 });
 
 export async function decideProof(
@@ -257,16 +260,20 @@ export async function decideProof(
   const proofs =
     (await proofsOf(s, [person.personId], rules.label)).get(person.personId)?.get(item.key) ?? [];
   if (proofs.length === 0) throw new ConflictError('errors.tax.noProof');
+  // Added or withdrawn since the screen was opened: look again before deciding.
+  if (proofs.length !== value.proofIds.length || proofs.some((p) => !value.proofIds.includes(p.id)))
+    throw new ConflictError('errors.tax.proofsChanged');
   let amountEnc: string | null = null;
   let reason: string | null = null;
   if (value.outcome === 'accepted') {
     if (value.amount === undefined) throw new ValidationError('errors.tax.badAmount');
     if (BigInt(value.amount) > item.declared)
       throw new ValidationError('errors.tax.moreThanDeclared');
-    amountEnc = await getFieldCipher().encrypt(String(BigInt(value.amount)), {
-      orgId: s.actor.orgId,
-      purpose: SEAL.amount,
-    });
+    const basis = item.key === PREVIOUS_ITEM ? previousBasis(inForce!.data) : null;
+    amountEnc = await getFieldCipher().encrypt(
+      `${BigInt(value.amount)}${basis ? `|${basis}` : ''}`,
+      { orgId: s.actor.orgId, purpose: SEAL.amount },
+    );
   } else {
     reason = value.reason ?? '';
     if (reason.length < 5) throw new ValidationError('errors.tax.reasonNeeded');

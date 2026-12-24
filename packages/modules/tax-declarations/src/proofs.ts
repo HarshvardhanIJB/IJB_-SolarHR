@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { AUDIT, PROOF_ACCESS, PROOF_OWNER, PROOF_TYPE } from './constants';
 import { delegated, ownPerson, requireOther, today } from './context';
 import { inForceOf, requireYear, yearStateOf } from './declarations';
-import { itemsOf, latestDecisions } from './items';
+import { itemsOf, latestDecisions, proofsOf } from './items';
 
 /*
  * Proofs are restricted documents no generic route can open: the employee adds them to an item of
@@ -150,6 +150,16 @@ export async function openProof(
     ? (await ownPerson(s).catch(() => null))?.personId === proof.personId
     : false;
   if (!own) await requireOther(s, proof.personId, 'tax.declaration.verify');
-  const link = await requestDownload(delegated(s, FILE_GRANTS), proof.documentId, {}, deps);
+  const uploaded = (await proofsOf(s, [proof.personId], proof.taxYear))
+    .get(proof.personId)
+    ?.get(proof.itemKey)
+    ?.find((p) => p.id === proof.id);
+  if (!uploaded) throw new NotFoundError();
+  const link = await requestDownload(
+    delegated(s, FILE_GRANTS),
+    proof.documentId,
+    { versionId: uploaded.versionId },
+    deps,
+  );
   return { url: link.url, fileName: link.fileName };
 }

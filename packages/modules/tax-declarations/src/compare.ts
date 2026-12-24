@@ -131,7 +131,8 @@ export async function compareRegimes(
   };
   const newer = await project('new');
   const older = await project('old');
-  if (!newer.sheet || !older.sheet)
+  // A failed projection still carries the last locked month's sheet: never show that as this answer.
+  if (!newer.sheet || !older.sheet || newer.problems.length > 0 || older.problems.length > 0)
     return { status: 'cannot_compute', problems: newer.problems.concat(older.problems) };
 
   const applied = chosen ?? rules.defaultRegime;

@@ -73,6 +73,7 @@ function Record({ data }: { data: TaxRecord }) {
         personId,
         taxYear: data.taxYear,
         itemKey: item.key,
+        proofIds: item.proofs.map((p) => p.id),
         outcome,
         ...(outcome === 'accepted' ? { amount: extra } : { reason: extra }),
       },
@@ -86,7 +87,11 @@ function Record({ data }: { data: TaxRecord }) {
           setRejecting(null);
           refresh();
         },
-        onError: failed,
+        onError: (error) => {
+          failed(error);
+          // The proofs may have changed: show what is there now.
+          refresh();
+        },
       },
     );
 

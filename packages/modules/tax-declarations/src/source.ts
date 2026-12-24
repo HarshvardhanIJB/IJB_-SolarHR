@@ -1,9 +1,10 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { taxDeclarations, taxProofDecisions, taxWindows } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
+import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import type { TaxDeclarationSource } from '@solarhr/module-payroll-run';
 import { AUDIT } from './constants';
-import { asEngine } from './context';
+import { asEngine, delegated } from './context';
 import { inForceOf, versionsOf } from './declarations';
 import { declaredTaxOf, latestDecisions } from './items';
 import { ruleBook, taxYearRulesOn } from './pack';
@@ -94,13 +95,19 @@ export const declarationSource: TaxDeclarationSource = {
             eq(taxWindows.status, 'active'),
           ),
         );
+      // A joining declaration of this year is read through the window too (no amount is opened).
+      const joining = await joiningDeclarationYears(delegated(s, ['onboarding.case.read']), [
+        ...personIds,
+      ]);
       for (const personId of personIds) {
         const submitted = (versions.get(personId) ?? []).filter((v) => v.status === 'submitted');
         const mine = decisions
           .filter((d) => d.personId === personId)
           .map((d) => d.id)
           .sort();
-        if (submitted.length === 0 && mine.length === 0) continue;
+        const joinedThisYear =
+          window !== undefined && joining.get(personId)?.start === taxYear.start;
+        if (submitted.length === 0 && mine.length === 0 && !joinedThisYear) continue;
         out.set(personId, [submitted.at(-1)?.id ?? '', window?.id ?? '', ...mine].join('|'));
       }
       return out;

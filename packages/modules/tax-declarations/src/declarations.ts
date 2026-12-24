@@ -14,7 +14,7 @@ import {
   type DeclarationData,
   type DeclarationDataInput,
 } from './data';
-import { itemsOf, latestDecisions, proofsOf, acceptedAmount } from './items';
+import { itemsOf, latestDecisions, proofsOf, acceptedAmount, standing } from './items';
 import { ruleBook, taxYearRulesOn, type TaxYearRules } from './pack';
 import {
   addDays,
@@ -176,6 +176,28 @@ export interface YearState {
   joinerUntil: string | null;
 }
 
+/**
+ * The first day of the person's latest continuous service. A seat move closes a row and opens a new
+ * one that the old row names as its continuation: that is not a joining.
+ */
+async function joinedOn(s: ScopedSession, personId: string): Promise<string | null> {
+  const rows = await s.tx
+    .select({
+      id: employments.id,
+      start: employments.startDate,
+      continuedBy: employments.continuedByEmploymentId,
+    })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.personId, personId)))
+    .orderBy(desc(employments.startDate));
+  const live = rows.find((r) => r.continuedBy === null);
+  if (!live) return null;
+  return rows.reduce(
+    (first, r) => (r.continuedBy === live.id && r.start < first ? r.start : first),
+    live.start,
+  );
+}
+
 /** What is open for a person in a tax year today. */
 export async function yearStateOf(
   s: ScopedSession,
@@ -184,17 +206,12 @@ export async function yearStateOf(
   on: string,
 ): Promise<YearState> {
   const window = await activeWindow(s, rules.label);
-  const [job] = await s.tx
-    .select({ start: employments.startDate })
-    .from(employments)
-    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.personId, personId)))
-    .orderBy(desc(employments.startDate))
-    .limit(1);
+  const job = await joinedOn(s, personId);
   const { joinerDays } = await readSettings(s);
   let joinerUntil: string | null = null;
-  if (job && between(job.start, rules.start, rules.end)) {
-    const until = addDays(job.start, joinerDays);
-    if (between(on, job.start, until)) joinerUntil = until;
+  if (job && between(job, rules.start, rules.end)) {
+    const until = addDays(job, joinerDays);
+    if (between(on, job, until)) joinerUntil = until;
   }
   const later = (a: string | null, b: string | null) => (a && b ? (a > b ? a : b) : (a ?? b));
   const yearOpen = window !== null && between(on, window.declareOpens, window.declareCloses);
@@ -476,7 +493,10 @@ export async function itemViews(
   data: DeclarationData,
 ): Promise<ItemView[]> {
   const proofs = (await proofsOf(s, [personId], taxYear)).get(personId) ?? new Map();
-  const decisions = (await latestDecisions(s, [personId], taxYear)).get(personId) ?? new Map();
+  const decisions = standing(
+    data,
+    (await latestDecisions(s, [personId], taxYear)).get(personId) ?? new Map(),
+  );
   const dateOf = await orgDates(s);
   return itemsOf(data).map((item) => {
     const mine = proofs.get(item.key) ?? [];

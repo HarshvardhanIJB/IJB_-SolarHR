@@ -214,6 +214,7 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
               personId: ashaId(),
               taxYear: '2026-27',
               itemKey: 'investments',
+              proofIds: [proofId],
               outcome: 'accepted',
               amount: '1',
             }),
@@ -315,11 +316,27 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
   });
 
   it('a decision is never edited, and nobody verifies their own', async () => {
+    // A decision names the proofs the verifier saw; anything else is refused.
+    expect(
+      await errorOf(
+        as(verifier, (s) =>
+          decideProof(s, {
+            personId: ashaId(),
+            taxYear: '2026-27',
+            itemKey: 'investments',
+            proofIds: [randomUUID()],
+            outcome: 'accepted',
+            amount: '1',
+          }),
+        ),
+      ),
+    ).toContain('errors.tax.proofsChanged');
     await as(verifier, (s) =>
       decideProof(s, {
         personId: ashaId(),
         taxYear: '2026-27',
         itemKey: 'investments',
+        proofIds: [proofId],
         outcome: 'accepted',
         amount: '10000000',
       }),
@@ -335,6 +352,7 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
             personId: ashaId(),
             taxYear: '2026-27',
             itemKey: 'investments',
+            proofIds: [proofId],
             outcome: 'accepted',
             amount: '99999999',
           }),
