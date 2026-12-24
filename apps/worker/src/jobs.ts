@@ -11,7 +11,11 @@ import {
   dispatchQueuedDeliveries,
   runSlaSweep,
 } from '@solarhr/core';
-import { runExpirySweep, runRetentionSweep } from '@solarhr/core/documents';
+import {
+  closeRemovableFileOwners,
+  runExpirySweep,
+  runRetentionSweep,
+} from '@solarhr/core/documents';
 import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
@@ -171,6 +175,8 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   requireSettlementGates([CLEARANCE_GATE]);
   // And every check in front of a payment after exit (WP-39): the worker computes runs.
   requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+  // Every module is loaded: none may claim more files as removable from here on.
+  closeRemovableFileOwners();
   const now = deps.now ?? (() => new Date());
   const schedules =
     deps.schedules === undefined

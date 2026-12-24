@@ -1,3 +1,4 @@
+import { closeRemovableFileOwners } from '@solarhr/core/documents';
 import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
 import {
   FORMER_PAYMENT_CHECK,
@@ -55,6 +56,8 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// Every module is loaded: none may claim more files as removable from here on.
+closeRemovableFileOwners();
 
 export const appRouter = router({
   health,

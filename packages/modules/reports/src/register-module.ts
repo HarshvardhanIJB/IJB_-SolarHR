@@ -8,6 +8,6 @@ export function registerReportsModule(): void {
   if (done) return;
   done = true;
   // Export files are temporary: core lets this module remove them.
-  registerRemovableFileOwner(OWNER_TYPE);
+  registerRemovableFileOwner('reports', OWNER_TYPE);
   registerApprovalReports();
 }

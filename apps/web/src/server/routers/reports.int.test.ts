@@ -60,7 +60,7 @@ import {
 import { EXIT_END_REASON } from '@solarhr/module-offboarding';
 import { runOutputsSweep } from '@solarhr/module-payroll-outputs';
 import { addDebitAccount, lockAugust, startStory } from '@solarhr/module-payroll-outputs/testing';
-import { runSummary } from '@solarhr/module-payroll-run';
+import { runSummary, setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import { PERSON_OWNER } from '@solarhr/module-people';
 import { EXIT_END_MARKER } from '@solarhr/module-people/reports';
 import {
@@ -402,6 +402,88 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       expect(theirs.notice).toBeNull();
       for (const from of column(theirs, 'periodFrom'))
         expect(String(from) >= '2026-11-01').toBe(true);
+    });
+
+    /** Gives company B registrations for one test and takes them away again. */
+    async function withRegistrations(
+      rows: { kind: 'tan' | 'lwf' | 'pt'; stateCode: string | null }[],
+      work: () => Promise<void>,
+    ) {
+      const made = await t.client.db
+        .insert(legalEntityRegistrations)
+        .values(
+          rows.map((row, i) => ({
+            ...row,
+            orgId: t.orgId,
+            legalEntityId: other.entityId,
+            registrationNumber: `DEMOOTHX${i}`,
+            effectiveFrom: '2024-01-01',
+          })),
+        )
+        .returning({ id: legalEntityRegistrations.id });
+      try {
+        await work();
+      } finally {
+        for (const { id } of made)
+          await t.client.db
+            .delete(legalEntityRegistrations)
+            .where(eq(legalEntityRegistrations.id, id));
+      }
+    }
+
+    it('names as undated only the months the calendar has no rule for', async () => {
+      // A quarterly return (TAN), a once-a-year fund (Karnataka), and a state with no rules at all.
+      await withRegistrations(
+        [
+          { kind: 'tan', stateCode: null },
+          { kind: 'lwf', stateCode: 'KA' },
+          { kind: 'pt', stateCode: 'WB' },
+        ],
+        async () => {
+          const dues = await run(hrB, 'statutory.dues');
+          expect(dues.notice).toContain('Professional tax (WB) Nov 2026 to Feb 2027 (4)');
+          // Months an entry does not apply to are not filings, dated or not.
+          expect(dues.notice).not.toContain('TDS');
+          expect(dues.notice).not.toContain('welfare');
+        },
+      );
+    });
+
+    it('keeps last month once this month is recorded, and whatever has still to fall due', async () => {
+      const months = async () => column(await run(hrB, 'statutory.dues'), 'periodFrom') as string[];
+      expect(await months()).toContain('2026-11-01');
+      const [record] = await t.client.db
+        .insert(statutoryObligations)
+        .values({
+          orgId: t.orgId,
+          legalEntityId: other.entityId,
+          kind: 'pf',
+          periodFrom: '2026-12-01',
+        })
+        .returning({ id: statutoryObligations.id });
+      try {
+        expect(await months()).toContain('2026-11-01');
+      } finally {
+        await t.client.db
+          .delete(statutoryObligations)
+          .where(eq(statutoryObligations.id, record!.id));
+      }
+
+      // In May the March quarter's TDS statement (due 31 May) is keyed two months back.
+      const may = ist('2027-05-10', '10:00');
+      setPayrollRunClockOverride(() => may);
+      try {
+        await withRegistrations([{ kind: 'tan', stateCode: null }], async () => {
+          const dues = await as(hrB, (s) => runReport(s, { id: 'statutory.dues' }, { now: may }));
+          expect(
+            dues.rows
+              .filter((r) => String(r.periodFrom) < '2027-04-01')
+              .map((r) => [r.kind, r.periodFrom, r.dueDate]),
+          ).toEqual([['Quarterly TDS return', '2027-03-01', '2027-05-31']]);
+        });
+      } finally {
+        setPayrollRunClockOverride(null);
+      }
     });
 
     it('shows each company its own history of someone who moved between them', async () => {
@@ -841,6 +923,43 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
         .from(documents)
         .where(eq(documents.id, stored!.id));
       expect(document!.status).toBe('purged');
+    });
+
+    it('records nothing for a pass that lost its claim while drawing, and keeps no file', async () => {
+      const asked = await as(hr, (s) =>
+        requestExport(s, { id: 'people.headcount', format: 'pdf' }, { now: NOW }),
+      );
+      if (asked.kind !== 'queued') throw new Error('expected a queued file');
+      const renderer = {
+        fontCss: '',
+        render: async () => {
+          // Another pass takes the request over while this one is still at work.
+          await t.client.db
+            .update(reportExports)
+            .set({ claimedAt: new Date(NOW.getTime() + 1000) })
+            .where(eq(reportExports.id, asked.exportId));
+          return Buffer.from('%PDF-1.7\n');
+        },
+      };
+      expect(
+        await runExportSweep(t.client.db, { deps: { store: objects.store, renderer }, now: NOW }),
+      ).toMatchObject({ made: 0, failed: 0 });
+      const [row] = await t.client.db
+        .select()
+        .from(reportExports)
+        .where(eq(reportExports.id, asked.exportId));
+      expect([row!.status, row!.documentId]).toEqual(['running', null]);
+      const stored = await t.client.db
+        .select({ status: documents.status, key: documentVersions.storageKey })
+        .from(documents)
+        .innerJoin(documentVersions, eq(documentVersions.documentId, documents.id))
+        .where(eq(documents.ownerEntityId, asked.exportId));
+      expect(stored.map((d) => d.status)).toEqual(['purged']);
+      expect(await objects.store.head(stored[0]!.key)).toBeNull();
+      await t.client.db
+        .update(reportExports)
+        .set({ status: 'failed' })
+        .where(eq(reportExports.id, asked.exportId));
     });
 
     it('keeps one person’s requests from another in the database itself', async () => {

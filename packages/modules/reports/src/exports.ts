@@ -250,6 +250,17 @@ export interface SweepResult {
 
 const STALE_CLAIM_MS = 15 * 60_000;
 
+/** A pass that outlived its claim: another one has the request now. */
+class Superseded extends Error {}
+
+/** The request, only while this pass still holds it. */
+const stillMine = (id: string, claimedAt: Date) =>
+  and(
+    eq(reportExports.id, id),
+    eq(reportExports.status, 'running'),
+    eq(reportExports.claimedAt, claimedAt),
+  );
+
 /** The rights this module uses on its own files: read them back, and remove them. */
 const OWN_FILES = [
   FILE_ACCESS,
@@ -358,13 +369,15 @@ export async function runExportSweep(
       await makeFile(db, row, deps, now);
       result.made += 1;
     } catch (error) {
+      // Another pass has it: its state is that pass's to set.
+      if (error instanceof Superseded) continue;
       await db
         .update(reportExports)
         .set({
           status: 'failed',
           errorCode: error instanceof DomainError ? error.code : 'errors.reports.failed',
         })
-        .where(eq(reportExports.id, row.id));
+        .where(stillMine(row.id, now));
       result.failed += 1;
     }
   }
@@ -420,7 +433,7 @@ async function makeFile(
   });
   try {
     await withScope(db, actor, async (s) => {
-      await s.tx
+      const recorded = await s.tx
         .update(reportExports)
         .set({
           status: 'ready',
@@ -430,7 +443,10 @@ async function makeFile(
           readyAt: now,
           expiresAt: new Date(now.getTime() + EXPORT_KEEP_DAYS * 86_400_000),
         })
-        .where(eq(reportExports.id, row.id));
+        // `now` is this pass's claim.
+        .where(stillMine(row.id, now))
+        .returning({ id: reportExports.id });
+      if (recorded.length === 0) throw new Superseded();
       await s.audit({
         action: 'reports.export',
         entityType: AUDIT_EXPORT,

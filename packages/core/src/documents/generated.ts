@@ -14,16 +14,33 @@ import type { DocumentDeps } from './service';
  */
 
 const removable = new Set<string>();
+let closed = false;
 
 /**
- * A module says, once at start-up, that the files under this owner type of its own are temporary and
- * may be removed. A payslip, a letter or a register is a record and is never registered.
+ * A module says, at start-up, that the files under an owner type of its own are temporary and may
+ * be removed. The type must be named after the module; a payslip, a letter or a register is a
+ * record and is never registered. After start-up is closed nothing new is taken (the same
+ * registration again, from a module loaded twice, changes nothing).
  */
-export function registerRemovableFileOwner(ownerEntityType: string): void {
+export function registerRemovableFileOwner(moduleName: string, ownerEntityType: string): void {
   if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(ownerEntityType)) {
     throw new Error(`Owner type "${ownerEntityType}" must look like module.record`);
   }
+  if (!ownerEntityType.startsWith(`${moduleName}.`)) {
+    throw new Error(`Owner type "${ownerEntityType}" is not module "${moduleName}"’s own`);
+  }
+  if (removable.has(ownerEntityType)) return;
+  if (closed) {
+    throw new Error(
+      `Removable owner types are registered at start-up: "${ownerEntityType}" is late`,
+    );
+  }
   removable.add(ownerEntityType);
+}
+
+/** Start-up is over: the web app and the worker call this once their modules are loaded. */
+export function closeRemovableFileOwners(): void {
+  closed = true;
 }
 
 /**

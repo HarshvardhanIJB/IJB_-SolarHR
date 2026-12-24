@@ -5,7 +5,8 @@ import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import { addMonths, monthStart } from '@solarhr/module-reports/pure';
 import { calendarEntities, getCalendar, type Calendar, type CalendarRow } from './calendar';
 import { statutoryPermissions as p } from './permissions';
-import { obligationsFor } from './pure';
+import { obligationsFor, type DueLookup } from './pure';
+import { dueLookup, ruleBook, type Gap } from './rules';
 
 /*
  * The statutory module's report (WP-60): what its compliance calendar holds, as a list.
@@ -28,10 +29,11 @@ const STATUS_WORDS: Record<CalendarRow['status'], string> = {
 };
 const done = (row: CalendarRow) => row.status === 'filed' || row.status === 'paid';
 
-/** A filing the registrations call for that no rule gives a due date: the calendar cannot list it. */
+/** A filing of a month the calendar has no rule for: it cannot be dated, so it cannot be listed. */
 interface Undated {
   entityId: string;
   kind: string;
+  stateCode: string | null;
   periodFrom: string;
 }
 type Dues = Pick<Calendar, 'entities' | 'rows'> & { undated: Undated[] };
@@ -41,10 +43,20 @@ const monthsFrom = (from: string, to: string) =>
   (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
   (Number(to.slice(5, 7)) - Number(from.slice(5, 7)));
 
+/** Marks an obligation the registrations call for that no rule dates. */
+const NO_RULE = '';
+
 /**
- * Each company from the first month the system has a locked pay run or a filing record of its own
- * (one with neither, from last month), to three months ahead. Overdue is overdue however old;
- * months before a company used the system are not made up.
+ * The months read back for filings still to fall due. In the demo packs the longest wait is the
+ * March quarter's TDS statement, keyed two months before its due date of 31 May.
+ */
+const LOOK_BACK_MONTHS = 6;
+
+/**
+ * Each company from the earlier of last month and the first month the system has a locked pay run
+ * or a filing record of its own, to three months ahead; and from further back, whatever has still
+ * to fall due. Overdue is overdue however old; months before a company used the system are not made
+ * up.
  */
 async function readCalendar(s: ScopedSession, today: string): Promise<Dues> {
   const org = s.actor.orgId;
@@ -56,26 +68,31 @@ async function readCalendar(s: ScopedSession, today: string): Promise<Dues> {
        where org_id = ${org}::uuid and status in ('locked', 'paid')
     ) used group by legal_entity_id`);
   const firstOf = new Map(firsts.map((r) => [r.id, monthStart(r.first)]));
+  const lastMonth = addMonths(monthStart(today), -1);
+  const lookBack = addMonths(monthStart(today), -LOOK_BACK_MONTHS);
   const end = addMonths(monthStart(today), 3);
+  const book = await ruleBook(s);
+  // The calendar's own lookup: null without a gap is a month the entry does not apply to; null with
+  // one is a month there is no rule for.
+  const due: DueLookup = (query) => {
+    const gaps: Gap[] = [];
+    const answer = dueLookup(book, gaps)(query);
+    return answer ?? (gaps.length > 0 ? { date: NO_RULE, versionId: '' } : null);
+  };
   const found: Dues = { entities: await calendarEntities(s), rows: [], undated: [] };
   for (const entity of found.entities) {
-    const first = firstOf.get(entity.id) ?? addMonths(monthStart(today), -1);
-    let gaps = 0;
-    const listed = new Set<string>();
+    const first = firstOf.get(entity.id);
+    // A record made this month does not move the start past last month.
+    const since = first && first < lastMonth ? first : lastMonth;
     // The calendar gives two years at a time.
-    for (let from = first; from < end; from = addMonths(from, 24)) {
+    for (let from = since < lookBack ? since : lookBack; from < end; from = addMonths(from, 24)) {
       const part = await getCalendar(s, {
         legalEntityId: entity.id,
         fromMonth: from,
         months: Math.min(24, monthsFrom(from, end)),
       });
-      gaps += part.gaps.length;
-      for (const row of part.rows)
-        listed.add(`${row.kind}|${row.stateCode ?? ''}|${row.periodFrom}`);
-      found.rows.push(...part.rows);
+      found.rows.push(...part.rows.filter((r) => r.periodFrom >= since || r.dueDate >= today));
     }
-    if (gaps === 0) continue;
-    // What the registrations call for, less what could be dated, is what is not listed.
     const registrations = await s.tx
       .select()
       .from(legalEntityRegistrations)
@@ -87,13 +104,15 @@ async function readCalendar(s: ScopedSession, today: string): Promise<Dues> {
       );
     const called = obligationsFor({
       registrations,
-      due: ({ periodFrom }) => ({ date: periodFrom, versionId: '' }),
-      fromMonth: first,
-      months: monthsFrom(first, end),
+      due,
+      fromMonth: since,
+      months: monthsFrom(since, end),
     });
-    for (const item of called)
-      if (!listed.has(`${item.kind}|${item.stateCode ?? ''}|${item.periodFrom}`))
-        found.undated.push({ entityId: entity.id, kind: item.kind, periodFrom: item.periodFrom });
+    for (const item of called) {
+      if (item.dueDate !== NO_RULE) continue;
+      const { kind, stateCode, periodFrom } = item;
+      found.undated.push({ entityId: entity.id, kind, stateCode, periodFrom });
+    }
   }
   found.rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.key.localeCompare(b.key));
   return found;
@@ -123,16 +142,18 @@ function missingWords(
       (filters.window !== 'overdue' || u.periodFrom < month),
   );
   if (shown.length === 0) return null;
-  const kinds = [...new Set(shown.map((u) => u.kind))].sort().map((kind) => {
+  const nameOf = (u: Undated) =>
+    `${KIND_WORDS[u.kind] ?? u.kind}${u.stateCode ? ` (${u.stateCode})` : ''}`;
+  const kinds = [...new Set(shown.map(nameOf))].sort().map((name) => {
     const months = shown
-      .filter((u) => u.kind === kind)
+      .filter((u) => nameOf(u) === name)
       .map((u) => u.periodFrom)
       .sort();
     const span =
       months[0] === months.at(-1)
         ? monthWords(months[0]!)
         : `${monthWords(months[0]!)} to ${monthWords(months.at(-1)!)}`;
-    return `${KIND_WORDS[kind] ?? kind} ${span} (${months.length})`;
+    return `${name} ${span} (${months.length})`;
   });
   return `Not listed, because the rule packs give no due date: ${kinds.join(', ')}.`;
 }
@@ -140,7 +161,7 @@ function missingWords(
 registerReport({
   id: 'statutory.dues',
   title: 'Statutory due dates',
-  note: 'Filings and payments up to three months ahead, for each company from its first month with a locked pay run or a filing record, with the due date the rule packs give. "Overdue" is past its date with no confirmed record.',
+  note: 'Filings and payments up to three months ahead: for each company from its first month with a locked pay run or a filing record (at least last month), and anything older still to fall due, with the due date the rule packs give. "Overdue" is past its date with no confirmed record.',
   group: 'compliance',
   anyOf: [p['statutory.calendar.read']],
   wide: true,

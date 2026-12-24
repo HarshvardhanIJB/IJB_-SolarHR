@@ -4,12 +4,16 @@ import { auditLog, documentVersions } from '@solarhr/db';
 import { withScope, type ScopedSession } from '../access/scope';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
-import { registerRemovableFileOwner, removeGeneratedDocument } from './generated';
+import {
+  closeRemovableFileOwners,
+  registerRemovableFileOwner,
+  removeGeneratedDocument,
+} from './generated';
 import { storeDocument, upsertDocumentType } from './service';
 
 const gate = await databaseTestGate();
 const OWNER = 'test.export';
-registerRemovableFileOwner(OWNER);
+registerRemovableFileOwner('test', OWNER);
 
 describe.skipIf(!gate.available)('removing a generated document', () => {
   let t: SeededTestDatabase;
@@ -95,5 +99,15 @@ describe.skipIf(!gate.available)('removing a generated document', () => {
       });
       expect(await storage.store.head(record.version.storageKey)).not.toBeNull();
     }
+  });
+
+  // Last: registration stays closed for the rest of this file.
+  it('takes only a module’s own owner types, and only at start-up', () => {
+    expect(() => registerRemovableFileOwner('reports', 'payroll.payslip')).toThrow(/own/);
+    expect(() => registerRemovableFileOwner('test', 'testing.export')).toThrow(/own/);
+    closeRemovableFileOwners();
+    expect(() => registerRemovableFileOwner('test', 'test.late')).toThrow(/start-up/);
+    // The same one again, from a module loaded twice, is no new right.
+    expect(() => registerRemovableFileOwner('test', OWNER)).not.toThrow();
   });
 });
