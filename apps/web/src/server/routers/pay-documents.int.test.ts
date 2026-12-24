@@ -64,16 +64,17 @@ describe.skipIf(!gate.available)('pay document procedures (database)', { timeout
   it('refuses every procedure to someone without the permission', async () => {
     const employee = as('employee').payDocuments;
     const calls = [
-      employee.setup(),
-      employee.versions(where()),
-      employee.current(where()),
-      employee.pending(),
-      employee.preview({ ...where(), layout: proposal().layout }),
-      employee.propose(proposal()),
-      employee.branding.get({ entityId: entityId() }),
-      employee.branding.propose({ entityId: entityId(), logo: null }),
+      () => employee.setup(),
+      () => employee.versions(where()),
+      () => employee.current(where()),
+      () => employee.pending(),
+      () => employee.preview({ ...where(), layout: proposal().layout }),
+      () => employee.propose(proposal()),
+      () => employee.branding.get({ entityId: entityId() }),
+      () => employee.branding.propose({ entityId: entityId(), logo: null }),
     ];
-    for (const call of calls) expect(await code(call)).toBe('FORBIDDEN');
+    // Each is made only when it is awaited, so no refusal is left unheard.
+    for (const call of calls) expect(await code(call())).toBe('FORBIDDEN');
     // Payroll sets layouts, not the company's pictures.
     expect(await code(as('payroll').payDocuments.branding.get({ entityId: entityId() }))).toBe(
       'FORBIDDEN',
