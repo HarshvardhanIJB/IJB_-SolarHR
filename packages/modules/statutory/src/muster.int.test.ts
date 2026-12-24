@@ -688,6 +688,14 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const has = (text: string) => expect(all).toContain(bare(text));
 
       expect(pages.flatMap((p) => p.outside)).toEqual([]);
+      // A3 landscape (1191 by 842 points), and words and dates printed whole, not letter by letter.
+      for (const page of pages) {
+        expect(Math.round(page.width)).toBeGreaterThan(1180);
+        expect(Math.round(page.height)).toBeLessThan(850);
+      }
+      const words = pages.map((p) => p.text).join(' ');
+      for (const word of ['Asha', 'Pillai', 'MUS004', 'Division', 'Present', '26-Sep', '25-Oct'])
+        expect(words).toContain(word);
       pages.forEach((page, i) => {
         for (const line of [
           'Doc No: DEMO-HR-ATT-01',
@@ -709,10 +717,23 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         has(`${label} ${value}`);
       for (const entry of CODES) has(`${entry.code} = ${entry.name}`);
       const view = await preview();
-      has(view.document.headings.join(''));
+      // The sheets carry the columns in the company's order; the first ones are repeated on each.
+      const inOrder = (from: number, parts: readonly (string | number)[]) =>
+        parts.reduce<number>((at, part) => {
+          const found = all.indexOf(bare(String(part)), at);
+          expect(found, String(part)).toBeGreaterThanOrEqual(0);
+          return found + bare(String(part)).length;
+        }, from);
+      inOrder(0, view.document.headings);
       const asha = view.document.rows.find((r) => r[1] === 'MUS004')!;
-      has(asha.join(''));
+      inOrder(
+        all.indexOf(bare(`${asha[0]}${asha[1]}`)),
+        asha.filter((cell) => cell !== ''),
+      );
       has(ashaDays.join(''));
+      // Her totals, by their headings' order at the end of the row.
+      has(asha.slice(-5).join(''));
+      expect(all.split('MUS004').length - 1).toBeGreaterThanOrEqual(2);
     });
 
     it('holds only the people a scoped HR executive may see, and tells nothing of the rest', async () => {

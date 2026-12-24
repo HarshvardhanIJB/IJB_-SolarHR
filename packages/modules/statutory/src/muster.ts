@@ -19,7 +19,6 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { readDocument, requestDownload, storeDocument } from '@solarhr/core/documents';
-import { buildDocumentHtml, type LetterEntity } from '@solarhr/core/templates';
 import { DEFAULT_DAY_CODES, codeSetOn } from '@solarhr/module-attendance';
 import { loadSummaries, personCondition } from '@solarhr/module-people';
 import {
@@ -450,20 +449,7 @@ export async function runMusterSweep(
           legalEntitiesResource,
           row.legalEntityId,
         );
-        const letter: LetterEntity = {
-          legalName: entity.legalName,
-          tradeName: entity.tradeName,
-          cin: entity.cin,
-          addressLines: [],
-        };
-        const html = buildDocumentHtml({
-          title: titleOf(doc, row.periodTo),
-          bodyHtml: musterHtml(doc),
-          entity: letter,
-          logoDataUri: null,
-          letterheadDataUri: null,
-          fontCss: renderer.fontCss,
-        });
+        const html = musterHtml(doc, renderer.fontCss);
         const bytes = Buffer.from(
           await renderer.render({
             html,
