@@ -11,6 +11,7 @@ import {
   type KitDefinition,
   type KitFile,
 } from './model';
+import { proposeReveals, revealStandings, type RevealStanding } from './reveals';
 import { kitProblems, type KitProblem } from './validate';
 
 /*
@@ -78,6 +79,8 @@ export interface KitConfiguration {
   kit: KitDefinition;
   forms: FormDefinition[];
   problems: KitProblem[];
+  /** Per form code: the numbers approved to print in full, and those waiting for a second person. */
+  reveals: Record<string, RevealStanding>;
 }
 
 export async function readKitConfiguration(s: ScopedSession): Promise<KitConfiguration> {
@@ -88,15 +91,17 @@ export async function readKitConfiguration(s: ScopedSession): Promise<KitConfigu
     kit: loaded?.kit ?? EMPTY_KIT,
     forms: loaded?.forms ?? [],
     problems: loaded ? kitProblems(loaded.kit, loaded.forms) : [],
+    reveals: Object.fromEntries(await revealStandings(s.tx, s.actor.orgId)),
   };
 }
 
 function refuse(problems: KitProblem[]): void {
   const first = problems[0];
   if (first) {
-    throw new ValidationError(`errors.onboarding.kit.${first.code}`, [
+    throw new ValidationError(
+      `errors.onboarding.kit.${first.code}`,
       [first.form, first.value].filter(Boolean).join(': '),
-    ]);
+    );
   }
 }
 
@@ -235,7 +240,7 @@ export async function saveKitForm(
   const loaded = await current(s, today);
   const replaced = input.originalCode ?? form.code;
   if (!input.originalCode && loaded.forms.some((f) => f.code === form.code))
-    throw new ConflictError('errors.onboarding.kit.duplicateCode', [form.code]);
+    throw new ConflictError('errors.onboarding.kit.duplicateCode', form.code);
   const forms = [...loaded.forms.filter((f) => f.code !== replaced), form];
   refuse(kitProblems(loaded.kit, forms));
   if (!(await loadKit(s.tx, s.actor.orgId, today))) await writeKit(s, loaded.kit, today);
@@ -245,6 +250,7 @@ export async function saveKitForm(
     await closeForm(s, replaced, today);
   }
   await writeForm(s, form, order, today);
+  await proposeReveals(s, [form]);
   await s.audit({
     action: 'onboarding.kit.form.save',
     entityType: AUDIT_KIT,
@@ -299,6 +305,7 @@ export async function writeKitFile(s: ScopedSession, file: KitFile, today: strin
   for (const [index, form] of file.forms.entries()) {
     await writeForm(s, form, (index + 1) * 10, today);
   }
+  await proposeReveals(s, file.forms);
 }
 
 export async function importKit(s: ScopedSession, input: unknown): Promise<{ forms: number }> {

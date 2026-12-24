@@ -90,7 +90,13 @@
       "fromDocument": "This line follows the uploaded document",
       "badWitness": "Choose a colleague with a staff login",
       "sameWitness": "The two witnesses must be different people",
-      "changed": "The forms changed meanwhile. Reload and try again"
+      "changed": "The forms changed meanwhile. Reload and try again",
+      "fullNotIdentity": "Only identity numbers may print in full",
+      "copiesBuiltin": "The record already holds this: use the built-in answer",
+      "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner",
+      "revealWaiting": "A change to what this form prints in full is waiting for approval",
+      "revealNotWaiting": "That change is not waiting any more",
+      "revealOwnApproval": "Someone else approves what you proposed"
     }
   },
   "problems": {
@@ -1068,7 +1074,10 @@
       "paperOnly": "This box is signed on paper. Upload the scan once signed.",
       "read": "Read the page you are signing",
       "prepare": "Prepare to sign",
-      "making": "Making the page"
+      "making": "Making the page",
+      "signedInk": "Signed on paper, {date}",
+      "changedSinceSigned": "Changed since it was signed: {answers}. Sign it again.",
+      "changedSinceMade": "Changed since the page was made: {answers}. Make it again."
     },
     "scan": {
       "title": "Upload the form signed on paper",
@@ -1151,7 +1160,8 @@
       "witness": "Witness who signs online",
       "witnessHint": "A colleague with a staff login. Or leave empty and witness on paper.",
       "noWitness": "No one online",
-      "open": "Company forms"
+      "open": "Company forms",
+      "fingerprint": "Answers fingerprint {fingerprint}. A scanned page shows the one it was printed with."
     },
     "checklist": {
       "notApplicable": "Not applicable",
@@ -1260,7 +1270,7 @@
       "moveDown": "Move {number} down",
       "remove": "Remove {number}",
       "ownAnswer": "Your question: {label}",
-      "printInFull": "Print the number in full on this form",
+      "printInFull": "Print the number in full on this form (another person approves)",
       "headingText": "Heading",
       "wording": "Wording",
       "boxed": "Print in a box",
@@ -1376,7 +1386,9 @@
         "money": "Amount",
         "number": "Number",
         "phone": "Phone number"
-      }
+      },
+      "signing": "How it is signed",
+      "revealWaiting": "Full numbers wait for approval"
     },
     "problems": {
       "title": "Not saved yet",
@@ -1392,7 +1404,10 @@
       "choiceNeedsOptions": "A list question needs its choices",
       "duplicateCode": "Two forms have the same code",
       "duplicateSlot": "Two signature boxes have the same short name",
-      "duplicateStatutory": "Two forms stand for the same declaration"
+      "duplicateStatutory": "Two forms stand for the same declaration",
+      "fullNotIdentity": "Only identity numbers may print in full",
+      "copiesBuiltin": "The record already holds this: use the built-in answer",
+      "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner"
     }
   }
 }

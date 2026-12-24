@@ -8,7 +8,7 @@ import {
   BUILTIN_ANSWERS,
   PARTIES,
   ROW_SOURCES,
-  builtinAnswer,
+  isFullIdentifier,
   type AnswerDef,
   type Block,
   type Column,
@@ -255,7 +255,6 @@ function ColumnEditor({
 }) {
   const t = useT('kit.designer');
   const fields = source ? (ROW_SOURCES[source]?.fields ?? []) : [];
-  const info = column.answer ? builtinAnswer(column.answer) : undefined;
   return (
     <div className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -289,7 +288,7 @@ function ColumnEditor({
           }}
         />
       </div>
-      {(info?.secret || column.field === 'amount') && (
+      {column.answer && isFullIdentifier(column.answer) && (
         <Checkbox
           checked={column.full ?? false}
           onCheckedChange={(v) => set({ ...column, full: v === true })}
@@ -536,7 +535,7 @@ function BlockEditor({
                   onChange={(v) => setField({ ...field, answer: v! })}
                 />
               </div>
-              {builtinAnswer(field.answer)?.secret && (
+              {isFullIdentifier(field.answer) && (
                 <Checkbox
                   checked={field.full ?? false}
                   onCheckedChange={(v) => setField({ ...field, full: v === true })}

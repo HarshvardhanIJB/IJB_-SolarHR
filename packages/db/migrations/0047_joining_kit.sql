@@ -38,6 +38,8 @@ CREATE TABLE "onboarding_kit_renders" (
 	"slot" text,
 	"signer_user_id" uuid,
 	"data_hash" text NOT NULL,
+	"printed" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"in_full" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"title" text NOT NULL,
 	"footer" text DEFAULT '' NOT NULL,
 	"html_enc" text,
@@ -59,6 +61,22 @@ CREATE TABLE "onboarding_kit_renders" (
 );
 --> statement-breakpoint
 ALTER TABLE "onboarding_kit_renders" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "onboarding_kit_reveals" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"form_code" text NOT NULL,
+	"identifiers" jsonb NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"decided_by" uuid,
+	"decided_at" timestamp with time zone,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "onboarding_kit_reveals_status_ck" CHECK ("onboarding_kit_reveals"."status" in ('pending', 'approved', 'rejected', 'withdrawn'))
+);
+--> statement-breakpoint
+ALTER TABLE "onboarding_kit_reveals" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "onboarding_kit_states" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -97,6 +115,7 @@ ALTER TABLE "onboarding_kit_renders" ADD CONSTRAINT "onboarding_kit_renders_case
 ALTER TABLE "onboarding_kit_renders" ADD CONSTRAINT "onboarding_kit_renders_signer_user_id_users_id_fk" FOREIGN KEY ("signer_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_renders" ADD CONSTRAINT "onboarding_kit_renders_document_id_documents_id_fk" FOREIGN KEY ("document_id") REFERENCES "public"."documents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_renders" ADD CONSTRAINT "onboarding_kit_renders_signing_request_id_signing_requests_id_fk" FOREIGN KEY ("signing_request_id") REFERENCES "public"."signing_requests"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "onboarding_kit_reveals" ADD CONSTRAINT "onboarding_kit_reveals_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_states" ADD CONSTRAINT "onboarding_kit_states_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_states" ADD CONSTRAINT "onboarding_kit_states_case_id_onboarding_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."onboarding_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kits" ADD CONSTRAINT "onboarding_kits_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -106,15 +125,18 @@ CREATE INDEX "onboarding_kit_forms_lookup_idx" ON "onboarding_kit_forms" USING b
 CREATE INDEX "onboarding_kit_renders_case_idx" ON "onboarding_kit_renders" USING btree ("case_id","form_code");--> statement-breakpoint
 CREATE INDEX "onboarding_kit_renders_queue_idx" ON "onboarding_kit_renders" USING btree ("render_state","updated_at");--> statement-breakpoint
 CREATE INDEX "onboarding_kit_renders_signer_idx" ON "onboarding_kit_renders" USING btree ("org_id","signer_user_id","sign_state");--> statement-breakpoint
+CREATE INDEX "onboarding_kit_reveals_form_idx" ON "onboarding_kit_reveals" USING btree ("org_id","form_code","status");--> statement-breakpoint
+CREATE UNIQUE INDEX "onboarding_kit_reveals_pending_uq" ON "onboarding_kit_reveals" USING btree ("org_id","form_code") WHERE "onboarding_kit_reveals"."status" = 'pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "onboarding_kit_states_case_form_uq" ON "onboarding_kit_states" USING btree ("case_id","form_code");--> statement-breakpoint
 CREATE UNIQUE INDEX "onboarding_kits_open_uq" ON "onboarding_kits" USING btree ("org_id") WHERE "onboarding_kits"."effective_to" is null;--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kit_answers" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_answers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_answers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kit_forms" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_forms"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_forms"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kit_renders" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_renders"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_renders"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "onboarding_kit_reveals" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_reveals"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_reveals"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kit_states" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kits" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kits"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kits"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- HAND-WRITTEN START (joining kit guards): re-append this block if the migration is regenerated.
-REVOKE DELETE, TRUNCATE ON onboarding_kits, onboarding_kit_forms, onboarding_kit_answers, onboarding_kit_states, onboarding_kit_renders FROM solarhr_app;
+REVOKE DELETE, TRUNCATE ON onboarding_kits, onboarding_kit_forms, onboarding_kit_answers, onboarding_kit_states, onboarding_kit_renders, onboarding_kit_reveals FROM solarhr_app;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION onboarding_kit_renders_guard() RETURNS trigger AS $$
 BEGIN
@@ -126,6 +148,8 @@ BEGIN
     OR NEW.slot IS DISTINCT FROM OLD.slot
     OR NEW.signer_user_id IS DISTINCT FROM OLD.signer_user_id
     OR NEW.data_hash IS DISTINCT FROM OLD.data_hash
+    OR NEW.printed IS DISTINCT FROM OLD.printed
+    OR NEW.in_full IS DISTINCT FROM OLD.in_full
     OR NEW.html_enc IS DISTINCT FROM OLD.html_enc THEN
     RAISE EXCEPTION 'what a joining form was printed from never changes: make a new one' USING ERRCODE = 'check_violation';
   END IF;
@@ -143,4 +167,22 @@ $$ LANGUAGE plpgsql;
 --> statement-breakpoint
 CREATE TRIGGER onboarding_kit_renders_guard BEFORE UPDATE ON onboarding_kit_renders
   FOR EACH ROW EXECUTE FUNCTION onboarding_kit_renders_guard();
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION onboarding_kit_reveals_guard() RETURNS trigger AS $$
+BEGIN
+  IF NEW.org_id IS DISTINCT FROM OLD.org_id
+    OR NEW.form_code IS DISTINCT FROM OLD.form_code
+    OR NEW.identifiers IS DISTINCT FROM OLD.identifiers
+    OR NEW.created_by IS DISTINCT FROM OLD.created_by THEN
+    RAISE EXCEPTION 'what was asked to print in full never changes: propose again' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD.status <> 'pending' AND NEW.status IS DISTINCT FROM OLD.status THEN
+    RAISE EXCEPTION 'a decided proposal stays decided' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+--> statement-breakpoint
+CREATE TRIGGER onboarding_kit_reveals_guard BEFORE UPDATE ON onboarding_kit_reveals
+  FOR EACH ROW EXECUTE FUNCTION onboarding_kit_reveals_guard();
 -- HAND-WRITTEN END (joining kit guards)

@@ -1,4 +1,4 @@
-import type { AnswerDef, AnswerType, Filler } from './model';
+import type { AnswerDef, AnswerType, Filler, FormDefinition } from './model';
 
 /*
  * The answers the product already holds, by the name a form uses for them. A form never stores a
@@ -119,6 +119,38 @@ export const BUILTIN_ANSWERS: readonly BuiltinAnswer[] = [
 ];
 
 const byKey = new Map(BUILTIN_ANSWERS.map((x) => [x.key, x]));
+
+/** The numbers a form may print in full, once a second person has approved it. No other field may. */
+export const FULL_IDENTIFIERS = [
+  'identity.aadhaar',
+  'identity.pan',
+  'identity.uan',
+  'identity.esic',
+] as const;
+export type FullIdentifier = (typeof FULL_IDENTIFIERS)[number];
+export const isFullIdentifier = (ref: string): ref is FullIdentifier =>
+  (FULL_IDENTIFIERS as readonly string[]).includes(ref);
+
+/** The identity numbers a form asks to print in full. */
+export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): FullIdentifier[] => [
+  ...new Set(
+    form.blocks.flatMap((b) =>
+      b.kind === 'fields'
+        ? b.fields.flatMap((f) => (f.full && isFullIdentifier(f.answer) ? [f.answer] : []))
+        : b.kind === 'table'
+          ? b.columns.flatMap((c) =>
+              c.full && c.answer && isFullIdentifier(c.answer) ? [c.answer] : [],
+            )
+          : [],
+    ),
+  ),
+];
+
+/** The last part of every built-in name (`dateOfBirth`): a company question may not copy one. */
+const BUILTIN_NAMES: ReadonlySet<string> = new Set(
+  BUILTIN_ANSWERS.map((x) => x.key.slice(x.key.indexOf('.') + 1).toLowerCase()),
+);
+export const copiesBuiltin = (ownName: string): boolean => BUILTIN_NAMES.has(ownName.toLowerCase());
 export const builtinAnswer = (key: string): BuiltinAnswer | undefined => byKey.get(key);
 
 /** Lists of the record a table can print, with the columns each row has. */
@@ -159,7 +191,7 @@ export const ROW_SOURCES: Record<string, { label: string; fields: readonly strin
     label: 'Family for ESI',
     fields: ['name', 'relation', 'dateOfBirth', 'age', 'residing', 'residence'],
   },
-  taxHeads: { label: 'Declared deductions', fields: ['head', 'amount'] },
+  taxHeads: { label: 'Declared deductions', fields: ['head', 'key', 'amount'] },
   assets: {
     label: 'Assets handed over',
     fields: ['category', 'item', 'serial', 'condition', 'issuedOn', 'returned', 'returnedOn'],

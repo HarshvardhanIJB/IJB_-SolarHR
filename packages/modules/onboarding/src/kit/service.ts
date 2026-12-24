@@ -1,4 +1,4 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   documentUploadIntents,
   legalEntities,
@@ -6,23 +6,32 @@ import {
   onboardingKitRenders,
   onboardingItems,
   onboardingKitStates,
+  roleAssignments,
+  rolePermissions,
   users,
   type KitParty,
 } from '@solarhr/db';
-import { ConflictError, getFieldCipher, NotFoundError, ValidationError } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  getFieldCipher,
+  hasPermission,
+  NotFoundError,
+  ValidationError,
+} from '@solarhr/core';
 import { completeUpload, requestDownload, requestUpload } from '@solarhr/core/documents';
 import type { DocumentDeps } from '@solarhr/core/documents';
 import { cancelSigningRequest, signDocument } from '@solarhr/core/esign';
 import { getObjectStore } from '@solarhr/core/storage';
-import { AUDIT, CASE_OWNER_TYPE, DOCUMENT_TYPES } from '../permissions';
-import { trustedSession, type CaseAccess } from '../context';
+import { AUDIT, CASE_OWNER_TYPE, DOCUMENT_TYPES, onboardingPermissions as p } from '../permissions';
+import { delegated, onboardingCasesResource, trustedSession, type CaseAccess } from '../context';
 import type { SignFormInput } from '../forms-service';
 import { IncompleteError, markSaved } from '../items';
 import { dataProblems } from '../sections-forms';
 import { submitSection } from '../sections';
 import { kitFormFor, refreshKitSections } from './statutory';
 import { notifySigners, notifyWitness } from './notices';
-import { answerInfo, ownKey, type AnswerInfo } from './answers';
+import { answerInfo, ownKey, type AnswerInfo, type FullIdentifier } from './answers';
 import { KIT_ANSWERS_PURPOSE, readOwnAnswers } from './data';
 import {
   signatureSlots,
@@ -31,7 +40,8 @@ import {
   type KitDefinition,
   type Party,
 } from './model';
-import { loadCaseKit, partyHash, type CaseKit, type FormStanding } from './load';
+import { loadCaseKit, type CaseKit, type FormStanding } from './load';
+import { changedSince, fingerprintOf, printedOf, shortFingerprint } from './printed';
 import {
   blockRefs,
   partBlocks,
@@ -105,11 +115,48 @@ async function branding(access: CaseAccess, deps: DocumentDeps): Promise<Brandin
 const marksOf = (standing: FormStanding): Record<string, SignatureMark | undefined> =>
   Object.fromEntries(standing.slots.map((s) => [s.slot.id, s.mark]));
 
-const renderForm = (kit: CaseKit, standing: FormStanding): RenderForm => ({
+/** What a number printed in full takes: the right to see that number. */
+const REVEAL: Record<FullIdentifier, string> = {
+  'identity.aadhaar': 'sensitive.aadhaar.reveal',
+  'identity.pan': 'sensitive.pan.reveal',
+  'identity.uan': 'sensitive.uan.reveal',
+  'identity.esic': 'sensitive.esic.reveal',
+};
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Of these numbers, the ones the caller may have in full: the joiner their own; staff only with the
+ * right to see that number for this case's department and company.
+ */
+async function mayReveal(access: CaseAccess, refs: Iterable<string>): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const ref of refs) {
+    if (access.via === 'candidate') out.add(ref);
+    else {
+      const permission = REVEAL[ref as FullIdentifier];
+      if (
+        permission &&
+        hasPermission(access.s.actor, permission) &&
+        (await access.s.allows(onboardingCasesResource, permission, access.row))
+      )
+        out.add(ref);
+    }
+  }
+  return out;
+}
+
+const renderForm = (
+  kit: CaseKit,
+  standing: FormStanding,
+  inFull: ReadonlySet<string> = NONE,
+): RenderForm => ({
   form: standing.form,
   data: kit.data,
   marks: marksOf(standing),
   checklist: standing.checklist,
+  inFull,
+  stamp: shortFingerprint(standing.fingerprint),
 });
 
 const done = (standing: FormStanding) =>
@@ -127,31 +174,14 @@ const indexOf = (kit: CaseKit): IndexEntry[] =>
 async function context(
   access: CaseAccess,
   kit: CaseKit,
-  reveal: boolean,
   deps: DocumentDeps,
 ): Promise<RenderContext> {
   return {
     kit: kit.kit,
     branding: await branding(access, deps),
     fontCss: FONT_PLACEHOLDER,
-    reveal,
   };
 }
-
-/** The answers a print carries in full, for the audit line. */
-const revealed = (forms: readonly FormDefinition[]): string[] => [
-  ...new Set(
-    forms.flatMap((f) =>
-      f.blocks.flatMap((b) =>
-        b.kind === 'fields'
-          ? b.fields.filter((x) => x.full).map((x) => x.answer)
-          : b.kind === 'table'
-            ? b.columns.filter((c) => c.full).map((c) => c.answer ?? `${b.source}.${c.field}`)
-            : [],
-      ),
-    ),
-  ),
-];
 
 function standingOf(kit: CaseKit, code: string): FormStanding {
   const standing = kit.standings.find((s) => s.form.code === code);
@@ -183,6 +213,8 @@ export function questionsFor(
   );
   const refs = [...new Set(forms.flatMap((f) => f.blocks.flatMap(blockRefs)))];
   const out: KitQuestion[] = [];
+  // An office signer answers line by line without being told whose lines they are.
+  const namesRows = party === 'joiner' || party === 'hr';
   for (const ref of refs) {
     const key = ownKey(ref);
     const def = key === null ? undefined : kit.answers.find((a) => a.key === key);
@@ -196,7 +228,7 @@ export function questionsFor(
           for (const row of table.rows) found.set(row.key, row.cells?.find(Boolean) ?? row.key);
         } else {
           for (const row of data.rows[table.source ?? ''] ?? []) {
-            found.set(row.key, rowLabel(row.fields));
+            found.set(row.key, namesRows ? rowLabel(row.fields) : '');
           }
         }
       }
@@ -224,7 +256,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function cleanValue(info: AnswerInfo, raw: string): string {
   const value = raw.trim();
-  const bad = () => new ValidationError('errors.onboarding.kit.badValue', [info.label]);
+  const bad = () => new ValidationError('errors.onboarding.kit.badValue', info.label);
   switch (info.type) {
     case 'date':
       if (!DATE.test(value) || Number.isNaN(Date.parse(value))) throw bad();
@@ -268,9 +300,9 @@ export async function saveAnswers(
     const [ref, rowKey] = name.split('#', 2) as [string, string | undefined];
     const info = answerInfo(ref, kit.kit.answers);
     if (!info || ownKey(ref) === null || info.by !== party || (allowed && !allowed.has(ref)))
-      throw new ValidationError('errors.onboarding.kit.notYourQuestion', [ref]);
+      throw new ValidationError('errors.onboarding.kit.notYourQuestion', ref);
     if (info.perRow !== (rowKey !== undefined) || (rowKey?.length ?? 0) > 400)
-      throw new ValidationError('errors.onboarding.kit.badValue', [info.label]);
+      throw new ValidationError('errors.onboarding.kit.badValue', info.label);
     if (raw === null || raw.trim() === '') delete values[name];
     else values[name] = cleanValue(info, raw);
   }
@@ -310,8 +342,9 @@ export function slotView(standing: FormStanding, viewer: string): KitSlotView[] 
     title: s.slot.title,
     how: s.slot.how,
     state: s.state,
-    signedBy: s.mark?.name ?? null,
-    signedOn: s.mark?.on ?? null,
+    signedBy: s.signedBy?.name ?? null,
+    signedOn: s.signedBy?.on ?? null,
+    changed: s.changed,
     renderId: s.state === 'ready' && s.render?.signerUserId === viewer ? s.render.id : null,
   }));
 }
@@ -348,6 +381,7 @@ function formView(standing: FormStanding, viewer: CaseAccess): KitFormView {
     slots: slotView(standing, viewer.userId),
     checklist: checklistView(standing),
     verified: standing.verified,
+    fingerprint: shortFingerprint(standing.fingerprint),
     witnesses: viewer.via === 'hr' ? (standing.state?.witnesses ?? {}) : {},
     hasScan: standing.slots.some((s) => s.render?.purpose === 'paper'),
   };
@@ -397,7 +431,7 @@ export async function previewKit(
   const kit = await mustKit(access);
   const standings =
     code === null ? kit.standings.filter((s) => s.applies !== 'not') : [standingOf(kit, code)];
-  const ctx = await context(access, kit, false, deps);
+  const ctx = await context(access, kit, deps);
   const html = renderKitHtml(ctx, {
     title: code ?? kit.kit.cover.title,
     cover: code === null ? { data: kit.data, index: indexOf(kit) } : undefined,
@@ -413,8 +447,8 @@ const sealHtml = (access: CaseAccess, html: string) =>
 
 /**
  * Queues the PDF of one form, or of the whole kit (cover, index and every form that applies) with
- * page numbers running through it. Identity numbers print in full where a form says so, so the
- * audit line names them.
+ * page numbers running through it. An identity number prints in full where the form was approved to
+ * and this caller may see it; the audit line names them.
  */
 export async function requestPrint(
   access: CaseAccess,
@@ -424,13 +458,16 @@ export async function requestPrint(
   const kit = await mustKit(access);
   const standings =
     code === null ? kit.standings.filter((s) => s.applies !== 'not') : [standingOf(kit, code)];
-  const ctx = await context(access, kit, true, deps);
+  const allowed = await mayReveal(access, new Set(standings.flatMap((s) => [...s.inFull])));
+  const fullOf = (s: FormStanding) => new Set([...s.inFull].filter((ref) => allowed.has(ref)));
+  const ctx = await context(access, kit, deps);
   const title = code === null ? kit.kit.cover.title : `${code} ${standings[0]!.form.title}`;
   const html = renderKitHtml(ctx, {
     title,
     cover: code === null ? { data: kit.data, index: indexOf(kit) } : undefined,
-    forms: standings.map((s) => renderForm(kit, s)),
+    forms: standings.map((s) => renderForm(kit, s, fullOf(s))),
   });
+  const inFull = [...new Set(standings.flatMap((s) => [...fullOf(s)]))].sort();
   const [row] = await access.s.tx
     .insert(onboardingKitRenders)
     .values({
@@ -439,6 +476,7 @@ export async function requestPrint(
       formCode: code,
       purpose: 'print',
       dataHash: '',
+      inFull,
       title,
       footer: kit.kit.footer,
       htmlEnc: await sealHtml(access, html),
@@ -449,11 +487,7 @@ export async function requestPrint(
     action: 'onboarding.kit.print',
     entityType: AUDIT.case,
     entityId: access.row.id,
-    metadata: {
-      form: code ?? 'all',
-      renderId: row!.id,
-      inFull: revealed(standings.map((s) => s.form)),
-    },
+    metadata: { form: code ?? 'all', renderId: row!.id, inFull },
   });
   return { renderId: row!.id };
 }
@@ -469,7 +503,20 @@ export async function renderFile(
 ): Promise<KitFile> {
   if (render.renderState === 'failed') return { state: 'failed' };
   if (render.renderState !== 'ready' || !render.documentId) return { state: 'making' };
-  const result = await requestDownload(access.writer, render.documentId, {}, deps);
+  let reader = access.writer;
+  if (render.inFull.length > 0) {
+    // The store holds the file under a right no role has: it is opened here, after this check.
+    const allowed = await mayReveal(access, render.inFull);
+    if (allowed.size !== render.inFull.length) throw new AccessDeniedError();
+    reader = delegated(access.writer, [p['onboarding.identity_form.file_access']]);
+    await access.s.audit({
+      action: 'onboarding.kit.file.open_in_full',
+      entityType: AUDIT.case,
+      entityId: access.row.id,
+      metadata: { renderId: render.id, form: render.formCode, inFull: render.inFull },
+    });
+  }
+  const result = await requestDownload(reader, render.documentId, {}, deps);
   return { state: 'ready', url: result.url, fileName: result.fileName };
 }
 
@@ -538,23 +585,31 @@ export async function prepareSignature(
     const problems = await dataProblems(access, standing.form.standsFor);
     if (problems.length > 0) throw new IncompleteError(problems);
   }
-  const hash = partyHash(kit, kit.data, standing.form, party);
+  const printed = printedOf(kit, kit.data, standing.form, party);
+  const dataHash = fingerprintOf(printed);
+  const inFull = party === 'joiner' ? [...standing.inFull].sort() : [];
   const earlier = kit.renders.filter(
     (r) => r.formCode === code && r.purpose === 'sign' && r.slot === slotId,
   );
-  const waiting = earlier.find(
-    (r) => r.dataHash === hash && r.signerUserId === signerUserId && r.renderState !== 'failed',
-  );
-  if (waiting && slot.state !== 'stale') return { renderId: waiting.id };
+  // A page already waiting for this person, on the same answers and the same approval, is kept.
+  const waiting =
+    (slot.state === 'ready' || slot.state === 'preparing') &&
+    slot.render?.purpose === 'sign' &&
+    slot.render.signerUserId === signerUserId &&
+    slot.render.inFull.join() === inFull.join()
+      ? slot.render
+      : null;
+  if (waiting) return { renderId: waiting.id };
   await supersede(access, earlier, 'The details changed before the form was signed.');
 
+  const stamp = shortFingerprint(dataHash);
   const joinerSlot = standing.slots.find((s) => s.slot.party === 'joiner' && s.mark);
-  const ctx = await context(access, kit, party === 'joiner', deps);
+  const ctx = await context(access, kit, deps);
   const html =
     party === 'joiner'
       ? renderKitHtml(ctx, {
           title: `${code} ${standing.form.title}`,
-          forms: [renderForm(kit, standing)],
+          forms: [{ ...renderForm(kit, standing, new Set(inFull)), stamp }],
         })
       : renderPartHtml(ctx, {
           form: standing.form,
@@ -562,6 +617,7 @@ export async function prepareSignature(
           data: kit.data,
           marks: marksOf(standing),
           joinerReference: joinerSlot?.mark?.reference ?? null,
+          stamp,
         });
   const [row] = await access.s.tx
     .insert(onboardingKitRenders)
@@ -573,7 +629,9 @@ export async function prepareSignature(
       party: party as KitParty,
       slot: slotId,
       signerUserId,
-      dataHash: hash,
+      dataHash,
+      printed,
+      inFull,
       title: `${code} ${standing.form.title}`,
       footer: kit.kit.footer,
       htmlEnc: await sealHtml(access, html),
@@ -584,12 +642,7 @@ export async function prepareSignature(
     action: 'onboarding.kit.sign.prepare',
     entityType: AUDIT.case,
     entityId: access.row.id,
-    metadata: {
-      form: code,
-      slot: slotId,
-      renderId: row!.id,
-      ...(party === 'joiner' ? { inFull: revealed([standing.form]) } : {}),
-    },
+    metadata: { form: code, slot: slotId, renderId: row!.id, inFull },
   });
   return { renderId: row!.id };
 }
@@ -609,7 +662,9 @@ export async function signRender(
     throw new ConflictError('errors.onboarding.formNotReady');
   const kit = await mustKit(access);
   const standing = standingOf(kit, render.formCode!);
-  if (render.dataHash !== partyHash(kit, kit.data, standing.form, render.party as Party))
+  const party = render.party as Party;
+  const current = printedOf(kit, kit.data, standing.form, party);
+  if (changedSince(kit, render.printed, current, party, false).length > 0)
     throw new ConflictError('errors.onboarding.formStale');
   const signed = await signDocument(
     access.s,
@@ -657,18 +712,19 @@ export async function requestScanUpload(
   input: { fileName: string; mediaType: string; sizeBytes: number },
   deps: DocumentDeps = {},
 ) {
-  standingOf(await mustKit(access), code);
+  const standing = standingOf(await mustKit(access), code);
   const ticket = await requestUpload(
     access.writer,
     {
-      typeKey: DOCUMENT_TYPES.signedForm,
+      // A scan of a form that carries numbers in full is as closely held as its print.
+      typeKey: standing.inFull.size > 0 ? DOCUMENT_TYPES.identityForm : DOCUMENT_TYPES.signedForm,
       ownerEntityType: CASE_OWNER_TYPE,
       ownerEntityId: access.row.id,
       // A scan is the person's own file, whoever uploads it.
       subjectUserId: access.row.candidateUserId,
       legalEntityId: access.row.legalEntityId,
       departmentId: access.row.departmentId,
-      title: `${code} signed on paper`,
+      title: `${code} signed on paper (the joiner’s own copy)`,
       fileName: input.fileName,
       mediaType: input.mediaType,
       sizeBytes: input.sizeBytes,
@@ -678,7 +734,10 @@ export async function requestScanUpload(
   return { intentId: ticket.intentId, url: ticket.url, headers: ticket.headers };
 }
 
-/** Files the scan of a form signed on paper. It covers every signature box of the form. */
+/**
+ * Files the scan of a form signed on paper. HR's scan stands for every box that may be signed in
+ * ink; one the joiner files themself only for their own box and their witnesses'.
+ */
 export async function completeScanUpload(
   access: CaseAccess,
   code: string,
@@ -700,21 +759,30 @@ export async function completeScanUpload(
     throw new NotFoundError();
   const result = await completeUpload(access.writer, intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
+  const mine = access.via === 'candidate';
   await supersede(
     access,
     kit.renders.filter(
       (r) =>
         r.formCode === code &&
-        (r.purpose === 'paper' || (r.purpose === 'sign' && r.signState === 'unsigned')),
+        // The joiner's scan never takes back HR's scan or a page waiting for an office signer.
+        (r.purpose === 'paper'
+          ? !mine || r.recordedBy === access.userId
+          : r.purpose === 'sign' &&
+            r.signState === 'unsigned' &&
+            (!mine || r.party === 'joiner' || r.party === 'witness')),
     ),
     'Replaced by a form signed on paper.',
   );
+  const printed = printedOf(kit, kit.data, standing.form, 'joiner');
   await access.s.tx.insert(onboardingKitRenders).values({
     orgId: orgOf(access),
     caseId: access.row.id,
     formCode: code,
     purpose: 'paper',
-    dataHash: partyHash(kit, kit.data, standing.form, 'joiner'),
+    dataHash: fingerprintOf(printed),
+    printed,
+    inFull: [...standing.inFull].sort(),
     title: `${code} ${standing.form.title}`,
     renderState: 'ready',
     documentId: result.document.id,
@@ -783,7 +851,7 @@ export async function setVerified(access: CaseAccess, code: string, on: boolean)
     if (mine) throw new ConflictError('errors.onboarding.kit.ownScan');
   }
   const row = await stateRow(access, code);
-  const hash = `${partyHash(kit, kit.data, standing.form, 'joiner')}:${partyHash(kit, kit.data, standing.form, 'hr')}`;
+  const hash = standing.fingerprint;
   await access.s.tx
     .update(onboardingKitStates)
     .set(
@@ -839,8 +907,8 @@ export async function setChecklistRow(
         ...state.checklist,
         [rowKey]: {
           ...before,
-          remarks: input.remarks ?? undefined,
-          due: input.due ?? undefined,
+          ...(input.remarks === null ? { remarks: '' } : { remarks: input.remarks }),
+          ...(input.due === null ? { due: '' } : { due: input.due }),
           ...(input.submitted === undefined ? {} : { submitted: input.submitted }),
           ...(input.verified === undefined ? {} : { verified: input.verified }),
         },
@@ -868,18 +936,8 @@ export async function setWitness(
   const slot = signatureSlots(standing.form).find((s) => s.id === slotId && s.party === 'witness');
   if (!slot) throw new NotFoundError();
   if (userId) {
-    const [user] = await access.s.tx
-      .select({ id: users.id })
-      .from(users)
-      .where(
-        and(
-          eq(users.orgId, orgOf(access)),
-          eq(users.id, userId),
-          eq(users.userType, 'staff'),
-          eq(users.status, 'active'),
-        ),
-      );
-    if (!user || userId === access.row.candidateUserId)
+    const choices = await witnessChoices(access.s);
+    if (!choices.some((c) => c.userId === userId) || userId === access.row.candidateUserId)
       throw new ValidationError('errors.onboarding.kit.badWitness');
     const taken = Object.entries(standing.state?.witnesses ?? {}).some(
       ([other, id]) => other !== slotId && id === userId,
@@ -912,6 +970,31 @@ export async function setWitness(
     metadata: { form: code, slot: slotId, witness: userId },
   });
   if (userId) await notifyWitness(access, userId);
+}
+
+/** Colleagues who may be asked to witness online: active staff logins that may sign a named part. */
+export async function witnessChoices(
+  s: CaseAccess['s'],
+): Promise<{ userId: string; name: string }[]> {
+  return s.tx
+    .selectDistinct({ userId: users.id, name: users.name })
+    .from(users)
+    .innerJoin(roleAssignments, eq(roleAssignments.userId, users.id))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        eq(users.orgId, s.actor.orgId),
+        eq(users.userType, 'staff'),
+        eq(users.status, 'active'),
+        inArray(rolePermissions.permission, [
+          p['onboarding.kit.sign_named'],
+          'onboarding.kit.*',
+          'onboarding.*',
+          '*',
+        ]),
+      ),
+    )
+    .orderBy(asc(users.name));
 }
 
 /** Whether a party has anything to fill or sign on a form. */

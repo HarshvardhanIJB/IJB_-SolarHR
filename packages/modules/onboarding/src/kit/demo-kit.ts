@@ -107,7 +107,6 @@ const answers: KitDefinition['answers'] = [
     ],
     by: 'hr',
   },
-  { key: 'payslipName', label: 'Name as the bank has it', type: 'text', by: 'joiner' },
   {
     key: 'bankMobile',
     label: 'Mobile number the bank knows',
@@ -373,6 +372,7 @@ const gratuity: FormDefinition = {
   title: 'Gratuity: who receives it (Form F)',
   subtitle: 'Nomination under the gratuity law',
   standsFor: 'gratuity_nomination',
+  signing: 'paper',
   documentNumber: 'SUN/PEOPLE/08',
   revision: '1',
   departmentLabel: 'People team',
@@ -613,8 +613,8 @@ const bankForm = form('SUN-F04', 'Where your pay goes', 'Everyone', [
       { answer: 'bank.holder', label: 'Account holder' },
       { answer: 'bank.name', label: 'Bank' },
       { answer: 'bank.branch', label: 'Branch' },
-      { answer: 'bank.account', label: 'Account number', full: true },
-      { answer: 'bank.account', label: 'Account number again', full: true },
+      { answer: 'bank.account', label: 'Account number' },
+      { answer: 'bank.account', label: 'Account number again' },
       { answer: 'bank.ifsc', label: 'IFSC' },
       { answer: 'bank.micr', label: 'MICR' },
     ],
@@ -736,12 +736,12 @@ const fundDeclaration = form(
       columns: 1,
       fields: [
         { answer: 'identity.uan', label: '8a. Universal account number', full: true },
-        { answer: 'pf.previousAccount', label: '8b. Earlier account number', full: true },
+        { answer: 'pf.previousAccount', label: '8b. Earlier account number' },
         { answer: 'pf.dateOfLeaving', label: '8c. Left the earlier employer on' },
         { answer: 'pf.schemeCertificateNo', label: '8d. Scheme certificate number' },
         { answer: 'pf.country', label: '9b. Country of origin' },
-        { answer: 'identity.passport', label: '9c. Passport', full: true },
-        { answer: 'bank.account', label: '10a. Bank account', full: true },
+        { answer: 'identity.passport', label: '9c. Passport' },
+        { answer: 'bank.account', label: '10a. Bank account' },
         { answer: 'bank.ifsc', label: '10a. IFSC' },
         { answer: 'identity.aadhaar', label: '10b. Aadhaar', full: true },
         { answer: 'identity.pan', label: '10c. PAN', full: true },
@@ -765,7 +765,7 @@ const fundDeclaration = form(
       sign('hr', 'hr', 'For the employer', { lines: ['name', 'designation', 'date'] }),
     ),
   ],
-  { standsFor: 'pf_declaration' },
+  { signing: 'paper', standsFor: 'pf_declaration' },
 );
 
 const fundNomination = form(
@@ -816,7 +816,7 @@ const fundNomination = form(
       sign('hr', 'hr', 'Certificate of the employer'),
     ),
   ],
-  { standsFor: 'pf_nomination' },
+  { signing: 'paper', standsFor: 'pf_nomination' },
 );
 
 const esi = form(
@@ -866,7 +866,11 @@ const esi = form(
     },
     signatures(sign('joiner', 'joiner', 'Insured person'), sign('hr', 'hr', 'Checked by HR')),
   ],
-  { standsFor: 'esi_declaration', appliesWhen: [{ fact: 'esiApplies', op: 'eq', value: true }] },
+  {
+    signing: 'paper',
+    standsFor: 'esi_declaration',
+    appliesWhen: [{ fact: 'esiApplies', op: 'eq', value: true }],
+  },
 );
 
 const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, income tax', [
@@ -888,8 +892,8 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
     fields: [
       { answer: 'tax.previousEmployer', label: 'Name' },
       { answer: 'own.previousTan', label: 'Tax account number' },
-      { answer: 'tax.previousIncome', label: 'Pay earned', full: true },
-      { answer: 'tax.previousTaxDeducted', label: 'Tax deducted', full: true },
+      { answer: 'tax.previousIncome', label: 'Pay earned' },
+      { answer: 'tax.previousTaxDeducted', label: 'Tax deducted' },
     ],
   },
   heading('Rent and home loan'),
@@ -909,28 +913,28 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
     columns: [
       { label: 'Section', width: 1 },
       { label: 'What counts', width: 4 },
-      { label: 'Amount a year', field: 'amount', width: 2, full: true },
+      { label: 'Amount a year', field: 'amount', width: 2 },
     ],
     rows: [
       {
         key: 'savings',
         cells: ['80C', 'Savings, insurance and tuition'],
-        match: { field: 'head', values: ['savings'] },
+        match: { field: 'key', values: ['savings'] },
       },
       {
         key: 'medical',
         cells: ['80D', 'Medical insurance'],
-        match: { field: 'head', values: ['medical_insurance'] },
+        match: { field: 'key', values: ['medical_insurance'] },
       },
       {
         key: 'education',
         cells: ['80E', 'Education loan interest'],
-        match: { field: 'head', values: ['education_loan_interest'] },
+        match: { field: 'key', values: ['education_loan_interest'] },
       },
       {
         key: 'pension',
         cells: ['80CCD', 'National pension'],
-        match: { field: 'head', values: ['pension_contribution'] },
+        match: { field: 'key', values: ['pension_contribution'] },
       },
     ],
   },
@@ -962,7 +966,7 @@ const secrecy = form('SUN-F11', 'Keeping confidences and ownership of work', 'Ev
   ),
   signatures(
     sign('joiner', 'joiner', 'Accepted by', { lines: ['name', 'code', 'date'] }),
-    sign('witness', 'hr', 'Witnessed for the company', {
+    sign('witness', 'witness', 'Witness', {
       lines: ['name', 'designation', 'place', 'date'],
     }),
   ),

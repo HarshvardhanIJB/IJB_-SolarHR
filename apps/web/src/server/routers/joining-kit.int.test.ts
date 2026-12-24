@@ -6,7 +6,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { demoKitDefinition, demoKitForms } from '@solarhr/module-onboarding';
+import { demoKitDefinition, demoKitForms, kitSourceNames } from '@solarhr/module-onboarding';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
@@ -123,6 +123,10 @@ describe.skipIf(!gate.available)('joining kit router permissions (database)', ()
       return error instanceof TRPCError ? error.code : String(error);
     }
   };
+
+  it('registers, at start-up, what a form reads from the modules above onboarding', () => {
+    expect(kitSourceNames()).toEqual(['joining.assets', 'joining.report']);
+  });
 
   it('has a case for every procedure', () => {
     const paths = Object.keys(appRouter._def.procedures).filter((k) => k.startsWith('joiningKit.'));

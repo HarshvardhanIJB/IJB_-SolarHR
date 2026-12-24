@@ -257,6 +257,9 @@ function FormPanel({ caseId, form }: { caseId: string; form: KitForm }) {
             {form.revision ? ` · ${t('revision', { revision: form.revision })}` : ''}
           </p>
           <h2 className="text-title-3">{form.title}</h2>
+          <p className="text-caption text-text-2">
+            {t('fingerprint', { fingerprint: form.fingerprint })}
+          </p>
         </div>
         <KitStatusBadge status={form.status} />
       </div>

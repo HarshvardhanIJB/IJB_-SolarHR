@@ -210,6 +210,9 @@ function FormList({
               </span>
             </span>
             {form.standsFor && <Badge tone="accent">{t(`statutory.${form.standsFor}`)}</Badge>}
+            {config.reveals[form.code]?.waiting && (
+              <Badge tone="warning">{t('revealWaiting')}</Badge>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -447,6 +450,15 @@ function FormEditor({
             value={form.applicability}
             onChange={(v) => patch({ applicability: v })}
             testId="form-applicability"
+          />
+          <Pick
+            label={t('signing')}
+            value={form.signing ?? 'either'}
+            onChange={(v) => patch({ signing: v as 'either' | 'paper' })}
+            options={[
+              { value: 'either', label: t('how.either') },
+              { value: 'paper', label: t('how.paper') },
+            ]}
           />
           <Pick
             label={t('standsFor')}

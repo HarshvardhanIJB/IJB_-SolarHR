@@ -565,7 +565,7 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
         .filter((h) => heads[h.key] !== undefined)
         .map((h) => ({
           key: h.key,
-          fields: { head: h.key, amount: '••••' },
+          fields: { head: h.label, key: h.key, amount: '••••' },
           ...(full.has('tax.heads') ? { sealed: { amount: rupees(heads[h.key]!) } } : {}),
         }));
     }

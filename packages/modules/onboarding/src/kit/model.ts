@@ -223,6 +223,8 @@ export const formDefinition = z.strictObject({
   /** The words the index prints for when the form applies. */
   applicability: wording(80),
   appliesWhen: rules.optional(),
+  /** `paper`: the form is printed, signed in ink and its scan recorded; no box is signed online. */
+  signing: z.enum(['either', 'paper']).optional(),
   /** The statutory declaration this form is the company's version of. */
   standsFor: z
     .enum(['pf_declaration', 'pf_nomination', 'gratuity_nomination', 'esi_declaration'])

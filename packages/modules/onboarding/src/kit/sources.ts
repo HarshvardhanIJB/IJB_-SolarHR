@@ -27,6 +27,9 @@ export function registerKitSource(name: string, source: KitSource): void {
   sources.set(name, source);
 }
 
+/** The names registered so far: a test of each composition asks for the ones it must have. */
+export const kitSourceNames = (): string[] => [...sources.keys()].sort();
+
 export async function readKitSources(
   s: ScopedSession,
   subject: KitSubject,

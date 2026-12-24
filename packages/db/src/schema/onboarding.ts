@@ -617,8 +617,12 @@ export const onboardingKitRenders = pgTable(
     /** The signature box of the form. */
     slot: text('slot'),
     signerUserId: uuid('signer_user_id').references(() => users.id),
-    /** Fingerprint of the answers on the page. */
+    /** Fingerprint of the answers on the page, printed beside its code and revision. */
     dataHash: text('data_hash').notNull(),
+    /** Each answer on the page → a keyed hash of its value then, so a later change can be named. */
+    printed: jsonb('printed').$type<Record<string, string>>().notNull().default({}),
+    /** The identity numbers the page carries in full: who may open the file depends on them. */
+    inFull: jsonb('in_full').$type<string[]>().notNull().default([]),
     title: text('title').notNull(),
     footer: text('footer').notNull().default(''),
     /** The page to print, sealed. Null for a scan. */
@@ -646,6 +650,37 @@ export const onboardingKitRenders = pgTable(
       sql`${t.renderState} in ('queued', 'rendering', 'ready', 'failed')`,
     ),
     check('onboarding_kit_renders_sign_ck', sql`${t.signState} in ('unsigned', 'signed', 'paper')`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * Which identity numbers a joining form prints in full. One user proposes by saving the form, another
+ * approves through the approval engine; until then the number prints masked. The latest approved row of
+ * a form code is in force, and a form never prints more than it says here.
+ */
+export const onboardingKitReveals = pgTable(
+  'onboarding_kit_reveals',
+  {
+    id: id(),
+    orgId: orgRef(),
+    formCode: text('form_code').notNull(),
+    identifiers: jsonb('identifiers').$type<string[]>().notNull(),
+    status: text('status').notNull().default('pending'),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('onboarding_kit_reveals_form_idx').on(t.orgId, t.formCode, t.status),
+    uniqueIndex('onboarding_kit_reveals_pending_uq')
+      .on(t.orgId, t.formCode)
+      .where(sql`${t.status} = 'pending'`),
+    check(
+      'onboarding_kit_reveals_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn')`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

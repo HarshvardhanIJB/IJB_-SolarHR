@@ -27,10 +27,10 @@ import { kitFormFor } from './kit/statutory';
 
 const orgOf = (access: CaseAccess) => access.s.actor.orgId;
 
-/** The company's own version of the declaration, where the kit has one, else the product's form. */
+/** Signed on the company's own version where the kit has one, or on the product's form. */
 async function signedSomewhere(access: CaseAccess, kind: FormKind): Promise<boolean> {
-  const company = await kitFormFor(access, kind);
-  return company ? company.signed : (await formStatus(access, kind)).signedCurrent;
+  if ((await formStatus(access, kind)).signedCurrent) return true;
+  return (await kitFormFor(access, kind))?.signed ?? false;
 }
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();

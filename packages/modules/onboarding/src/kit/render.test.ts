@@ -6,11 +6,10 @@ import { emptyKitData, partBlocks, printValue, renderKitHtml, type RenderContext
 import { formStatusOf, ruleApplicability } from './status';
 import { kitProblems } from './validate';
 
-const context = (reveal: boolean): RenderContext => ({
+const context = (): RenderContext => ({
   kit: demoKitDefinition,
   branding: { entity: { legalName: 'Invented Solar Ltd', addressLines: ['1 Invented Road'] } },
   fontCss: '',
-  reveal,
 });
 
 describe('the demo kit', () => {
@@ -49,10 +48,18 @@ describe('printing', () => {
     return d;
   };
   const sheet = demoKitForms.find((f) => f.code === 'SUN-F03')!;
-  const html = (reveal: boolean) =>
-    renderKitHtml(context(reveal), {
+  const html = (inFull: boolean) =>
+    renderKitHtml(context(), {
       title: 't',
-      forms: [{ form: sheet, data: data(), marks: {} }],
+      forms: [
+        {
+          form: sheet,
+          data: data(),
+          marks: {},
+          ...(inFull ? { inFull: new Set(['identity.pan']) } : {}),
+          stamp: 'ABC123',
+        },
+      ],
     });
 
   it('prints an identity number in full only where the form says so and the print asks for it', () => {

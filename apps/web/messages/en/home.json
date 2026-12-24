@@ -689,6 +689,10 @@
         "name": "Template change",
         "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
       },
+      "onboarding_kit_reveal": {
+        "name": "Joining form change",
+        "needs": "{count, plural, one {# joining form change} other {# joining form changes}} to decide"
+      },
       "unknown": {
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"

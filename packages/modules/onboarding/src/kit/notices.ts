@@ -1,4 +1,4 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import { people, roleAssignments, rolePermissions, users } from '@solarhr/db';
 import { sessionToday, trustedSession, type CaseAccess } from '../context';
 import { managerOf } from '@solarhr/module-org';
@@ -17,8 +17,10 @@ const PART_PERMISSION: Partial<Record<Party, string>> = {
   it: p['onboarding.kit.sign_it'],
 };
 
+/** Holders of one of these rights today, for this case's company and department. */
 async function holders(access: CaseAccess, permissions: string[]): Promise<string[]> {
   if (permissions.length === 0) return [];
+  const today = await sessionToday(access.s);
   const rows = await access.s.tx
     .selectDistinct({ id: users.id })
     .from(roleAssignments)
@@ -29,6 +31,23 @@ async function holders(access: CaseAccess, permissions: string[]): Promise<strin
         eq(roleAssignments.orgId, access.s.actor.orgId),
         eq(users.status, 'active'),
         inArray(rolePermissions.permission, permissions),
+        lte(roleAssignments.effectiveFrom, today),
+        or(isNull(roleAssignments.effectiveTo), gte(roleAssignments.effectiveTo, today)),
+        or(
+          eq(roleAssignments.scopeType, 'all'),
+          and(
+            eq(roleAssignments.scopeType, 'department'),
+            eq(roleAssignments.scopeRef, access.row.departmentId),
+          ),
+          ...(access.row.legalEntityId
+            ? [
+                and(
+                  eq(roleAssignments.scopeType, 'entity'),
+                  eq(roleAssignments.scopeRef, access.row.legalEntityId),
+                ),
+              ]
+            : []),
+        ),
       ),
     );
   return rows.map((r) => r.id);

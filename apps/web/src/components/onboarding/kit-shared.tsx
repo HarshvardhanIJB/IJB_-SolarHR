@@ -323,11 +323,17 @@ export function SlotRow({
           {t(`state.${slot.state}`)}
         </Badge>
       </div>
-      {signed && slot.signedBy !== null && (
+      {slot.signedOn !== null && (
         <p className="text-caption text-text-2">
-          {t('signedBy', {
-            name: slot.signedBy,
-            date: slot.signedOn ? formatDate(slot.signedOn) : '',
+          {slot.signedBy
+            ? t('signedBy', { name: slot.signedBy, date: formatDate(slot.signedOn) })
+            : t('signedInk', { date: formatDate(slot.signedOn) })}
+        </p>
+      )}
+      {slot.state === 'stale' && (
+        <p className="text-callout text-warning-ink" data-testid={`reason-${slot.id}`}>
+          {t(slot.signedOn === null ? 'changedSinceMade' : 'changedSinceSigned', {
+            answers: slot.changed.join(', '),
           })}
         </p>
       )}

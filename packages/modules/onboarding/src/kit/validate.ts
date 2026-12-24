@@ -1,4 +1,4 @@
-import { ROW_SOURCES, answerInfo, ownKey } from './answers';
+import { ROW_SOURCES, answerInfo, copiesBuiltin, isFullIdentifier, ownKey } from './answers';
 import {
   placeholdersOf,
   signatureSlots,
@@ -43,7 +43,10 @@ function blockProblems(
       wording(block.text);
       break;
     case 'fields':
-      block.fields.forEach((f) => ref(f.answer));
+      block.fields.forEach((f) => {
+        ref(f.answer);
+        if (f.full && !isFullIdentifier(f.answer)) problem('fullNotIdentity', f.answer);
+      });
       break;
     case 'ticks':
       ref(block.answer);
@@ -54,6 +57,8 @@ function blockProblems(
       if (block.source && !source) problem('unknownList', block.source);
       for (const column of block.columns) {
         if (column.answer) ref(column.answer);
+        if (column.full && !(column.answer && isFullIdentifier(column.answer)))
+          problem('fullNotIdentity', column.answer ?? column.field ?? column.label);
         if (column.field && !source?.fields.includes(column.field))
           problem('unknownColumn', column.field);
       }
@@ -99,6 +104,8 @@ export function kitProblems(kit: KitDefinition, forms: readonly FormDefinition[]
   for (const key of new Set(keys.filter((k, i) => keys.indexOf(k) !== i)))
     out.push({ form: '', code: 'duplicateAnswer', value: key });
   for (const answer of kit.answers) {
+    // The record already holds it, or asks for it in the standard steps: one answer, one place.
+    if (copiesBuiltin(answer.key)) out.push({ form: '', code: 'copiesBuiltin', value: answer.key });
     if (answer.type === 'choice' && !(answer.options && answer.options.length > 0))
       out.push({ form: '', code: 'choiceNeedsOptions', value: answer.key });
   }
@@ -114,6 +121,9 @@ export function kitProblems(kit: KitDefinition, forms: readonly FormDefinition[]
     out.push({ form: '', code: 'duplicateStatutory', value: kind });
   for (const form of forms) {
     for (const block of form.blocks) out.push(...blockProblems(block, kit, form.code, false));
+    // Signing it is what sends the declaration it stands for, so the joiner must have a box.
+    if (form.standsFor && !signatureSlots(form).some((s) => s.party === 'joiner'))
+      out.push({ form: form.code, code: 'standsForNeedsJoiner', value: form.standsFor });
     const slots = signatureSlots(form).map((s) => s.id);
     for (const id of new Set(slots.filter((s, i) => slots.indexOf(s) !== i)))
       out.push({ form: form.code, code: 'duplicateSlot', value: id });

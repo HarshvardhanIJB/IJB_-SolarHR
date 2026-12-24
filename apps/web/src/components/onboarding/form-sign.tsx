@@ -135,7 +135,8 @@ export function FormSignPanel({
   const ok = method === 'typed' ? name.trim().length >= 2 && agree : ink && agree;
 
   // The company's own form stands for this declaration: it is signed with the other company forms.
-  if (kitForm) {
+  // A declaration already signed on the product's own form stays as it is.
+  if (kitForm && !form?.signedCurrent) {
     return (
       <Card padding="md" className="flex flex-col gap-3 bg-surface-2" data-testid={`form-${kind}`}>
         <h3 className="text-headline">{t('companyTitle')}</h3>

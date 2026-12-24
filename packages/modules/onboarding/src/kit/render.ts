@@ -27,7 +27,7 @@ export interface KitRow {
   /** Stable name of the row, for answers asked once per row. */
   key: string;
   fields: Record<string, string | null>;
-  /** Fields printed in full only where the column says so (`fields` holds their masked form). */
+  /** Values never printed, kept so a signature notices them change (`fields` holds the masked form). */
   sealed?: Record<string, string>;
 }
 
@@ -73,6 +73,10 @@ export interface RenderForm {
   data: KitData;
   marks: Record<string, SignatureMark | undefined>;
   checklist?: Record<string, ChecklistState | undefined>;
+  /** The identity numbers this page prints in full: approved for this form, and asked by this print. */
+  inFull?: ReadonlySet<string> | undefined;
+  /** The fingerprint of what the page shows, printed with its code and revision. */
+  stamp?: string | undefined;
 }
 
 export interface Branding {
@@ -85,8 +89,6 @@ export interface RenderContext {
   kit: KitDefinition;
   branding: Branding;
   fontCss: string;
-  /** Whether fields marked `full` may print their number in full. */
-  reveal: boolean;
 }
 
 // ------------------------------------------------------------------------------------ values
@@ -139,8 +141,10 @@ export function printValue(info: AnswerInfo, raw: string | null | undefined): st
 interface Scope {
   own: readonly AnswerDef[];
   data: KitData;
-  reveal: boolean;
+  inFull: ReadonlySet<string>;
 }
+
+const NOTHING: ReadonlySet<string> = new Set();
 
 const infoOf = (scope: Scope, ref: string): AnswerInfo =>
   answerInfo(ref, scope.own) ?? {
@@ -160,7 +164,7 @@ function textOf(scope: Scope, ref: string, full: boolean, rowKey?: string): stri
   const info = infoOf(scope, ref);
   const key = rowKey !== undefined && info.perRow ? `${ref}#${rowKey}` : ref;
   if (info.secret) {
-    const value = full && scope.reveal ? scope.data.values[key] : null;
+    const value = full && scope.inFull.has(ref) ? scope.data.values[key] : null;
     return value ? printValue(info, value) : (scope.data.masked[key] ?? '');
   }
   return printValue(info, scope.data.values[key]);
@@ -258,8 +262,7 @@ function cellHtml(
     text = textOf(scope, column.answer, column.full ?? false, row.key);
   } else if (column.field && row.source) {
     value = row.source.fields[column.field] ?? null;
-    const open = column.full && scope.reveal ? row.source.sealed?.[column.field] : undefined;
-    text = open ?? value ?? '';
+    text = value ?? '';
   }
   if (column.options) return `<td>${tickList(column.options, value)}</td>`;
   if (!column.answer && !(column.field && row.source)) {
@@ -389,7 +392,8 @@ export function renderBlock(
         const detail = block.other.answer
           ? textOf(scope, block.other.answer, false)
           : value !== null && !listed
-            ? printValue(infoOf(scope, block.answer), value)
+            ? // Through the same door as any field: a sealed number stays masked here.
+              textOf(scope, block.answer, false)
             : '';
         other = `<span class="tick">${box(value !== null && !listed)} ${escapeHtml(block.other.label)}: ${filled(detail)}</span>`;
       }
@@ -477,6 +481,7 @@ ol.strike { margin: 0 0 7px; padding-left: 18px; }
   font-size: 8pt; color: #8E8E93; margin-bottom: 3px; }
 .signed { min-height: 40px; border-bottom: 1px solid #1D1D1F; font-size: 8.5pt; margin-bottom: 3px; }
 .line { margin-top: 3px; }
+.stamp { margin: 10px 0 0; font-size: 7.5pt; color: #55555A; clear: both; }
 `;
 
 function header(ctx: RenderContext, form: FormDefinition | null): string {
@@ -515,14 +520,27 @@ const sheet = (head: string, body: string) =>
 const titleBlock = (title: string, subtitle: string | undefined) =>
   `<h1>${escapeHtml(title)}</h1><div class="subtitle">${escapeHtml(subtitle ?? '')}</div>`;
 
+/** What the page is: its code, its revision and the fingerprint of the answers on it. */
+const stampLine = (form: FormDefinition, stamp: string | undefined) =>
+  stamp
+    ? `<p class="stamp">${escapeHtml(form.code)} · revision ${escapeHtml(form.revision || '—')} · answers fingerprint ${escapeHtml(stamp)}</p>`
+    : '';
+
 function formSection(ctx: RenderContext, item: RenderForm): string {
-  const scope: Scope = { own: ctx.kit.answers, data: item.data, reveal: ctx.reveal };
+  const scope: Scope = {
+    own: ctx.kit.answers,
+    data: item.data,
+    inFull: item.inFull ?? NOTHING,
+  };
   const body = item.form.blocks.map((b) => renderBlock(scope, b, item)).join('\n');
-  return sheet(header(ctx, item.form), `${titleBlock(item.form.title, item.form.subtitle)}${body}`);
+  return sheet(
+    header(ctx, item.form),
+    `${titleBlock(item.form.title, item.form.subtitle)}${body}${stampLine(item.form, item.stamp)}`,
+  );
 }
 
 function coverSection(ctx: RenderContext, cover: CoverInput): string {
-  const scope: Scope = { own: ctx.kit.answers, data: cover.data, reveal: false };
+  const scope: Scope = { own: ctx.kit.answers, data: cover.data, inFull: NOTHING };
   const body = ctx.kit.cover.blocks
     .map((b) => renderBlock(scope, b, { marks: {}, index: cover.index }))
     .join('\n');
@@ -589,8 +607,8 @@ export function blockRefs(block: Block): string[] {
 }
 
 /**
- * The part of a form one office signer fills and signs: the form's identification, the blocks that
- * hold their own answers (without anything of the joiner's), and their signature box.
+ * The part of a form one office signer fills and signs: the blocks that hold their own answers, with
+ * every column and box of anyone else's taken out, and their signature box.
  */
 export function partBlocks(form: FormDefinition, party: Party, own: readonly AnswerDef[]): Block[] {
   const mine = (ref: string) => answerInfo(ref, own)?.by === party;
@@ -600,13 +618,48 @@ export function partBlocks(form: FormDefinition, party: Party, own: readonly Ans
       const fields = block.fields.filter((f) => mine(f.answer));
       if (fields.length > 0) out.push({ ...block, fields });
     } else if (block.kind === 'ticks') {
-      if (mine(block.answer)) out.push(block);
+      if (!mine(block.answer)) continue;
+      const theirs = { ...block };
+      if (theirs.other?.answer && !mine(theirs.other.answer)) delete theirs.other;
+      out.push(theirs);
     } else if (block.kind === 'table') {
-      if (!block.source && block.columns.some((c) => c.answer && mine(c.answer))) out.push(block);
+      if (!block.columns.some((c) => c.answer && mine(c.answer))) continue;
+      // Their own columns and the company's wording; a column of the record or of another is left out.
+      const columns = block.columns.filter((c) => (c.answer ? mine(c.answer) : !c.field));
+      out.push({ ...block, columns, ...(block.source ? { numbered: true } : {}) });
     } else if (block.kind === 'signatures') {
       const slots = block.slots.filter((s) => s.party === party);
       if (slots.length > 0) out.push({ ...block, slots });
     }
+  }
+  return out;
+}
+
+/** Who the sheet is about, on every office part. */
+const PART_HEAD = ['person.fullName', 'job.employeeCode', 'job.designation', 'job.entity'];
+
+/**
+ * The record as an office signer's part may see it: their own answers, who the sheet is about, and
+ * of a list they answer against only how many lines it has. Nothing of the joiner's can leak through
+ * a blank or a column, because it is not here.
+ */
+export function partData(
+  data: KitData,
+  form: FormDefinition,
+  party: Party,
+  own: readonly AnswerDef[],
+): KitData {
+  const out = emptyKitData();
+  for (const [key, value] of Object.entries(data.values)) {
+    const ref = key.split('#')[0]!;
+    if (PART_HEAD.includes(ref) || answerInfo(ref, own)?.by === party) out.values[key] = value;
+  }
+  for (const block of partBlocks(form, party, own)) {
+    if (block.kind !== 'table' || !block.source) continue;
+    out.rows[block.source] = (data.rows[block.source] ?? []).map((row) => ({
+      key: row.key,
+      fields: {},
+    }));
   }
   return out;
 }
@@ -620,9 +673,11 @@ export function renderPartHtml(
     marks: Record<string, SignatureMark | undefined>;
     /** The joiner's signature this part belongs to, when the joiner has signed online. */
     joinerReference: string | null;
+    stamp: string | undefined;
   },
 ): string {
-  const scope: Scope = { own: ctx.kit.answers, data: input.data, reveal: false };
+  const data = partData(input.data, input.form, input.party, ctx.kit.answers);
+  const scope: Scope = { own: ctx.kit.answers, data, inFull: NOTHING };
   const who = [
     textOf(scope, 'person.fullName', false),
     textOf(scope, 'job.employeeCode', false),
@@ -641,7 +696,7 @@ export function renderPartHtml(
     `${input.form.code} ${input.form.title}`,
     sheet(
       header(ctx, input.form),
-      `${titleBlock(input.form.title, input.form.subtitle)}<p class="filled">${escapeHtml(who)}</p>${reference}${body}`,
+      `${titleBlock(input.form.title, input.form.subtitle)}<p class="filled">${escapeHtml(who)}</p>${reference}${body}${stampLine(input.form, input.stamp)}`,
     ),
   );
 }

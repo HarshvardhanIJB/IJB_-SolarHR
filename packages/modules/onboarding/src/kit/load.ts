@@ -5,22 +5,25 @@ import {
   onboardingKitStates,
   orgs,
   signingRequests,
+  users,
 } from '@solarhr/db';
 import { businessDate } from '@solarhr/core';
-import { hashMergeData, type MergeData } from '@solarhr/core/templates';
 import { sessionToday, type CaseAccess } from '../context';
 import { caseFacts } from '../cases';
-import { BUILTIN_ANSWERS, ROW_SOURCES, answerInfo } from './answers';
+import { BUILTIN_ANSWERS, answerInfo, fullAskedBy } from './answers';
 import { loadKit, type LoadedKit } from './definitions';
 import { loadKitData } from './data';
 import { signatureSlots, type FormDefinition, type Party, type SignatureSlot } from './model';
 import {
-  blockRefs,
-  type ChecklistState,
-  type KitData,
-  type SignatureMark,
-  printDate,
-} from './render';
+  changedLabels,
+  changedSince,
+  fingerprintOf,
+  printedOf,
+  refsOf,
+  type Printed,
+} from './printed';
+import { type ChecklistState, type KitData, type SignatureMark, printDate } from './render';
+import { approvedFullOf } from './reveals';
 import { formStatusOf, ruleApplicability, type KitFormStatus, type RuleContext } from './status';
 import type { Applicability } from '../applicability';
 
@@ -56,10 +59,15 @@ export type SlotState =
   | 'open';
 
 export interface SlotStanding {
+  /** As the form defines it, except that a form signed only on paper says so on every box. */
   slot: SignatureSlot;
   state: SlotState;
   render: RenderRow | null;
   mark: SignatureMark | undefined;
+  /** Who had signed and when, kept while the signature no longer counts. */
+  signedBy: { name: string; on: string } | null;
+  /** What changed since the page was made, when it is stale. */
+  changed: string[];
 }
 
 export interface FormStanding {
@@ -71,6 +79,10 @@ export interface FormStanding {
   checklist: Record<string, ChecklistState | undefined>;
   state: StateRow | null;
   verified: boolean;
+  /** Names what the joiner's page would show now: HR compares it with a scan. */
+  fingerprint: string;
+  /** The identity numbers this form may print in full (asked by the form and approved). */
+  inFull: ReadonlySet<string>;
 }
 
 export interface CaseKit extends LoadedKit {
@@ -102,51 +114,10 @@ const SOURCE_SECTION: Record<string, string> = {
 const OPEN_ITEM = new Set(['not_started', 'in_progress', 'rejected']);
 const GIVEN_ITEM = new Set(['submitted', 'accepted', 'to_follow']);
 
-export const refsOf = (form: Pick<FormDefinition, 'blocks'>): string[] => [
-  ...new Set(form.blocks.flatMap(blockRefs)),
-];
-
 const tablesOf = (form: FormDefinition) => form.blocks.filter((b) => b.kind === 'table');
 
-/**
- * A fingerprint of what one party put on a form: their own answers and, for the joiner, the lists of
- * the record the form prints. Company facts (the date, the employee code) are left out, so filling
- * those in later does not undo a signature. Keyed, so a low-entropy value cannot be recovered.
- */
-export function partyHash(
-  kit: LoadedKit,
-  data: KitData,
-  form: FormDefinition,
-  party: Party,
-): string {
-  const owner = party === 'witness' ? 'joiner' : party;
-  const entries: [string, string | null][] = [];
-  for (const ref of refsOf(form)) {
-    const info = answerInfo(ref, kit.kit.answers);
-    if (!info || info.by !== owner) continue;
-    if (info.perRow) {
-      for (const [key, value] of Object.entries(data.values)) {
-        if (key.startsWith(`${ref}#`)) entries.push([key, value]);
-      }
-    } else {
-      entries.push([ref, data.values[ref] ?? null]);
-    }
-  }
-  if (owner === 'joiner') {
-    for (const table of tablesOf(form)) {
-      const source = table.kind === 'table' ? table.source : undefined;
-      if (!source || !ROW_SOURCES[source] || source === 'assets') continue;
-      for (const row of data.rows[source] ?? []) {
-        const fields: Record<string, string | null> = { ...row.fields, ...row.sealed };
-        // An age moves on a birthday; the date of birth beside it is what was signed.
-        delete fields.age;
-        entries.push([`${source}#${row.key}`, JSON.stringify(fields)]);
-      }
-    }
-  }
-  entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return hashMergeData(Object.fromEntries(entries) as MergeData);
-}
+/** The boxes a scan the joiner filed themself can fill: ink of theirs and of their witnesses. */
+const OWN_SCAN_PARTIES: ReadonlySet<Party> = new Set(['joiner', 'witness']);
 
 export interface LoadCaseOptions {
   /** A kit already read, when several cases are walked at once. */
@@ -185,13 +156,24 @@ export async function loadCaseKit(
     .from(onboardingKitStates)
     .where(eq(onboardingKitStates.caseId, access.row.id));
   const requestIds = renders.flatMap((r) => (r.signingRequestId ? [r.signingRequestId] : []));
-  const references = requestIds.length
-    ? await tx
-        .select({ id: signingRequests.id, reference: signingRequests.reference })
-        .from(signingRequests)
-        .where(inArray(signingRequests.id, requestIds))
+  const requests = requestIds.length
+    ? await tx.select().from(signingRequests).where(inArray(signingRequests.id, requestIds))
     : [];
-  const referenceOf = new Map(references.map((r) => [r.id, r.reference]));
+  const requestOf = new Map(requests.map((r) => [r.id, r]));
+  // Signed on the platform's own signing page rather than ours: the request says so.
+  const signerIds = renders.flatMap((r) => (r.signerUserId ? [r.signerUserId] : []));
+  const signerNames = new Map(
+    signerIds.length
+      ? (
+          await tx
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(inArray(users.id, signerIds))
+        ).map((u) => [u.id, u.name])
+      : [],
+  );
+  const approved = await approvedFullOf(tx, orgId);
+  const now = Date.now();
   const [org] = await tx.select({ zone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const dateOf = (at: Date) => businessDate(org?.zone ?? 'Asia/Kolkata', at);
 
@@ -199,26 +181,55 @@ export async function loadCaseKit(
     const applies = ruleApplicability(form.appliesWhen, ctx);
     const state = states.find((s) => s.formCode === form.code) ?? null;
     const mine = renders.filter((r) => r.formCode === form.code);
-    const hashes = new Map<Party, string>();
-    const hashFor = (party: Party) => {
-      let hash = hashes.get(party);
-      if (!hash) {
-        hash = partyHash(loaded, data, form, party);
-        hashes.set(party, hash);
+    const pages = new Map<Party, Printed>();
+    const current = (party: Party) => {
+      let page = pages.get(party);
+      if (!page) {
+        page = printedOf(loaded, data, form, party);
+        pages.set(party, page);
       }
-      return hash;
+      return page;
     };
-    const scan = mine.filter((r) => r.purpose === 'paper').at(-1) ?? null;
-    const slots = signatureSlots(form).map((slot): SlotStanding => {
-      const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1) ?? null;
-      const render = scan && scan.dataHash === hashFor('joiner') ? scan : (online ?? scan);
+    const changesOf = (render: RenderRow, party: Party, signed: boolean) =>
+      changedSince(loaded, render.printed, current(party), party, signed);
+    const scans = mine.filter((r) => r.purpose === 'paper');
+    const filed = scans.filter((r) => r.recordedBy !== access.row.candidateUserId).at(-1);
+    const own = scans.filter((r) => r.recordedBy === access.row.candidateUserId).at(-1);
+
+    const slots = signatureSlots(form).map((definition): SlotStanding => {
+      const slot: SignatureSlot =
+        form.signing === 'paper' ? { ...definition, how: 'paper' } : definition;
+      // A scan carries ink: never a box signed only online, and a scan the joiner filed
+      // themself never stands for an office signer's signature.
+      const usable =
+        slot.how === 'online'
+          ? []
+          : (OWN_SCAN_PARTIES.has(slot.party) ? [filed, own] : [filed]).filter(
+              (r): r is RenderRow => r !== undefined,
+            );
+      const scan = usable.find((r) => changesOf(r, 'joiner', true).length === 0);
+      const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1);
+      const render = scan ?? online ?? usable[0] ?? null;
+
       let slotState: SlotState = 'open';
+      let changed: string[] = [];
+      let signedAt: Date | null = null;
+      let signedName = render?.signedName ?? '';
+      const request = render?.signingRequestId ? requestOf.get(render.signingRequestId) : undefined;
       if (render) {
         const party: Party = render.purpose === 'paper' ? 'joiner' : slot.party;
-        if (render.dataHash !== hashFor(party)) slotState = 'stale';
-        else if (render.signState === 'signed') slotState = 'signed';
-        else if (render.signState === 'paper') slotState = 'paper';
+        if (render.signState !== 'unsigned') signedAt = render.signedAt;
+        else if (request?.status === 'completed') {
+          signedAt = request.completedAt;
+          signedName = signerNames.get(render.signerUserId ?? '') ?? '';
+        }
+        changed = changesOf(render, party, signedAt !== null);
+        if (changed.length > 0) slotState = 'stale';
+        else if (signedAt) slotState = render.signState === 'paper' ? 'paper' : 'signed';
         else if (render.renderState === 'failed') slotState = 'failed';
+        // A request that was declined, taken back or has run out leaves the box to be asked again.
+        else if (request && (request.status !== 'pending' || request.expiresAt.getTime() <= now))
+          slotState = 'open';
         else slotState = render.renderState === 'ready' ? 'ready' : 'preparing';
       }
       const signed = slotState === 'signed' || slotState === 'paper';
@@ -226,15 +237,15 @@ export async function loadCaseKit(
         slot,
         state: slotState,
         render,
+        changed: changedLabels(loaded, changed),
+        signedBy: signedAt ? { name: signedName, on: dateOf(signedAt) } : null,
         mark:
-          signed && render?.signedAt
+          signed && signedAt
             ? {
-                name: render.signedName ?? '',
-                on: dateOf(render.signedAt),
+                name: signedName,
+                on: dateOf(signedAt),
                 how: slotState === 'paper' ? 'paper' : 'online',
-                reference: render.signingRequestId
-                  ? (referenceOf.get(render.signingRequestId) ?? null)
-                  : null,
+                reference: request?.reference ?? null,
               }
             : undefined,
       };
@@ -310,8 +321,14 @@ export async function loadCaseKit(
       (m, i) => missing.findIndex((n) => n.kind === m.kind && n.key === m.key) === i,
     );
 
-    const signedHash = `${hashFor('joiner')}:${hashFor('hr')}`;
-    const verified = state?.verifiedAt !== null && state?.verifiedHash === signedHash;
+    const fingerprint = fingerprintOf(current('joiner'));
+    const signedAll = slots.every((s) => s.state === 'signed' || s.state === 'paper');
+    // HR's tick covers what was on the page and every signature under it, and falls with either.
+    const verified =
+      state?.verifiedAt != null &&
+      state.verifiedHash === fingerprint &&
+      signedAll &&
+      unique.length === 0;
     return {
       form,
       applies,
@@ -320,6 +337,8 @@ export async function loadCaseKit(
       checklist,
       state,
       verified,
+      fingerprint,
+      inFull: new Set(fullAskedBy(form).filter((ref) => approved.get(form.code)?.has(ref))),
       status: formStatusOf({
         applies,
         missing: unique,

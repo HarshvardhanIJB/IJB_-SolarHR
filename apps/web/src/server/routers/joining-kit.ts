@@ -46,7 +46,8 @@ import { anyPermissionProcedure, authedProcedure, permissionProcedure, router } 
  * The company's own joining kit. Every call goes through the module's services, which decide the
  * permission, the scope and whose case it is; this file checks the shape of the input. `candidate.*`
  * are the joiner's own (their case is found by their account). `parts.*` are for the other signers:
- * a manager, a witness, finance, safety and IT, each reaching only their part. Answers travel in
+ * a manager, a witness, finance, safety and IT, each reaching only their part (and each holding the right
+ * to sign one, which every staff role has for a part that names them). Answers travel in
  * mutations, so nothing personal is put in a URL.
  */
 
@@ -221,31 +222,39 @@ const forms = router({
   export: permissionProcedure(SETTINGS).query(({ ctx }) => ctx.scope((s) => exportKit(s))),
 });
 
+/** Any of the rights to sign a part; which part is the caller's is decided by the service. */
+const signerProcedure = anyPermissionProcedure(
+  'onboarding.kit.sign_named',
+  'onboarding.kit.sign_finance',
+  'onboarding.kit.sign_safety',
+  'onboarding.kit.sign_it',
+);
+
 const parts = router({
-  mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => listMyKitParts(s))),
-  get: authedProcedure
+  mine: signerProcedure.query(({ ctx }) => ctx.scope((s) => listMyKitParts(s))),
+  get: signerProcedure
     .input(z.object({ caseId: id, code, party }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => getMyKitPart(s, input.caseId, input.code, input.party)),
     ),
-  save: authedProcedure
+  save: signerProcedure
     .input(z.object({ caseId: id, code, party, values: answers }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => saveMyKitPart(s, input.caseId, input.code, input.party, input.values)),
     ),
-  prepare: authedProcedure
+  prepare: signerProcedure
     .input(z.object({ caseId: id, code, party, slot }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) =>
         prepareMyPartSignature(s, input.caseId, input.code, input.party, input.slot),
       ),
     ),
-  sign: authedProcedure
+  sign: signerProcedure
     .input(z.object({ caseId: id, renderId: id, signature }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => signCaseKit(s, input.caseId, input.renderId, input.signature)),
     ),
-  file: authedProcedure
+  file: signerProcedure
     .input(z.object({ caseId: id, renderId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => getMyPartFile(s, input.caseId, input.renderId))),
 });

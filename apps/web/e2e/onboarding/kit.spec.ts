@@ -7,7 +7,7 @@ import {
   submitMyItem,
 } from '@solarhr/module-onboarding';
 import { expect, expectNoAxeViolations, hydrated, setTheme, settle, test } from '../auth/fixtures';
-import { ONB_APPROVER_STATE, ONB_HR_STATE, CANDIDATES, onbCandidateState } from './env';
+import { CANDIDATES, ONB_APPROVER_STATE, ONB_HR_STATE, onbCandidateState, PEOPLE } from './env';
 import { actorById, closeOnboardingDb, database_, makeForms, query, readEnv } from './support';
 
 /*
@@ -17,7 +17,7 @@ import { actorById, closeOnboardingDb, database_, makeForms, query, readEnv } fr
  */
 
 const JOINER = 'other';
-/** A form that needs only what the joiner's steps already hold, signed by the joiner and by HR. */
+/** A form that needs only what the joiner's steps already hold, signed by the joiner and a witness. */
 const UNDERTAKING = 'SUN-F11';
 
 const own = () => {
@@ -62,10 +62,19 @@ async function joinerActor() {
   return actorById(row!.id);
 }
 
-/** The demo kit, with no form standing for a statutory section: other projects share this database. */
+/**
+ * The demo kit, with no form standing for a statutory section and no number printed in full: other
+ * projects share this database, and an approval request would stay in their inboxes.
+ */
 function kitFile() {
   const file = demoKitFile();
-  for (const form of file.forms) delete form.standsFor;
+  for (const form of file.forms) {
+    delete form.standsFor;
+    for (const block of form.blocks) {
+      if (block.kind === 'fields') for (const field of block.fields) delete field.full;
+      if (block.kind === 'table') for (const column of block.columns) delete column.full;
+    }
+  }
   return file;
 }
 
@@ -187,7 +196,7 @@ test.describe("a company's own joining forms", () => {
     await dark.context.close();
   });
 
-  test('HR sees where every form stands, signs and marks one checked', async ({
+  test('HR sees where every form stands, a colleague witnesses, and HR marks it checked', async ({
     browser,
     baseURL,
   }) => {
@@ -203,7 +212,22 @@ test.describe("a company's own joining forms", () => {
     await page.getByTestId(`index-${UNDERTAKING}`).getByRole('button').click();
     const panel = page.getByTestId(`desk-form-${UNDERTAKING}`);
     await expect(panel).toBeVisible();
-    await sign(page, 'witness');
+    await panel.getByRole('combobox', { name: 'Witness who signs online' }).click();
+    await page.getByRole('option', { name: PEOPLE.approver }).click();
+
+    // The colleague sees only their own part, on their own screen, and signs it there.
+    const colleague = await session(browser, baseURL!, ONB_APPROVER_STATE, false);
+    await colleague.page.goto('/staff/joining-forms');
+    await colleague.page.getByTestId(`part-${UNDERTAKING}-witness`).click();
+    await expect(colleague.page.getByTestId('kit-part')).toBeVisible();
+    await settle(colleague.page);
+    await expectNoAxeViolations(colleague.page, 'signer’s part light');
+    await sign(colleague.page, 'witness');
+    await colleague.context.close();
+
+    await page.reload();
+    await hydrated(page);
+    await page.getByTestId(`index-${UNDERTAKING}`).getByRole('button').click();
     await page.getByTestId(`verify-${UNDERTAKING}`).click();
     await expect(page.getByTestId(`index-${UNDERTAKING}`)).toContainText('Checked by HR');
     await settle(page);

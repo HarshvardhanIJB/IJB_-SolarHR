@@ -1,10 +1,9 @@
-import { and, asc, desc, eq, isNull, ne } from '@solarhr/db/orm';
+import { and, desc, eq, gte, inArray, isNull, ne, or } from '@solarhr/db/orm';
 import {
   employments,
   onboardingCases,
   onboardingKitStates,
   people,
-  users,
   type Database,
 } from '@solarhr/db';
 import {
@@ -33,9 +32,10 @@ import type { SignFormInput } from '../forms-service';
 import { p } from '../permissions';
 import { readOwnAnswers } from './data';
 import { loadKit, type LoadedKit } from './definitions';
-import { loadCaseKit, refsOf, type CaseKit, type FormStanding } from './load';
+import { loadCaseKit, type CaseKit, type FormStanding } from './load';
 import { signatureSlots, type Party } from './model';
-import { renderPartHtml } from './render';
+import { partData, renderPartHtml } from './render';
+import { fingerprintOf, printedOf, refsOf, shortFingerprint } from './printed';
 import * as kit from './service';
 import type { KitPartSummary, KitPartView, KitViewOrNone } from './views';
 
@@ -104,25 +104,23 @@ export const getMyKitFile = (
     return kit.renderFile(access, render, deps);
   });
 
+/** The page under the joiner's own signature on one form, when it counts. */
+async function signedCopy(access: CaseAccess, code: string) {
+  const loaded = await loadCaseKit(access);
+  const slot = loaded?.standings
+    .find((x) => x.form.code === code)
+    ?.slots.find((x) => x.slot.party === 'joiner' && x.mark);
+  if (!slot?.render) throw new NotFoundError();
+  return slot.render;
+}
+
 /** The signed (or scanned) copy of one form of theirs, if there is one. */
 export const getMySignedForm = (
   db: Database,
   actor: Actor,
   code: string,
   deps: DocumentDeps = {},
-) =>
-  own(db, actor, async (access) => {
-    const loaded = await loadCaseKit(access);
-    const render = loaded?.renders
-      .filter(
-        (r) =>
-          r.formCode === code &&
-          (r.signState === 'paper' || (r.signState === 'signed' && r.party === 'joiner')),
-      )
-      .at(-1);
-    if (!render) throw new NotFoundError();
-    return kit.renderFile(access, render, deps);
-  });
+) => own(db, actor, async (access) => kit.renderFile(access, await signedCopy(access, code), deps));
 
 export const prepareMySignature = (
   db: Database,
@@ -220,16 +218,7 @@ export async function getCaseSignedForm(
   deps: DocumentDeps = {},
 ) {
   const access = await documentAccess(s, caseId);
-  const loaded = await loadCaseKit(access);
-  const render = loaded?.renders
-    .filter(
-      (r) =>
-        r.formCode === code &&
-        (r.signState === 'paper' || (r.signState === 'signed' && r.party === 'joiner')),
-    )
-    .at(-1);
-  if (!render) throw new NotFoundError();
-  return kit.renderFile(access, render, deps);
+  return kit.renderFile(access, await signedCopy(access, code), deps);
 }
 
 export async function saveCaseKitAnswers(
@@ -313,19 +302,13 @@ export async function setCaseWitness(
   return kit.setWitness(await hr(s, caseId, p['onboarding.case.manage'], true), code, slot, userId);
 }
 
-/** Colleagues with a staff login, to choose a witness from: names only. */
+/** Colleagues who can be asked to witness online: names only. */
 export async function listWitnessChoices(
   s: ScopedSession,
 ): Promise<{ userId: string; name: string }[]> {
   requireStaff(s);
   requirePermission(s, p['onboarding.case.manage']);
-  return s.tx
-    .select({ userId: users.id, name: users.name })
-    .from(users)
-    .where(
-      and(eq(users.orgId, s.actor.orgId), eq(users.userType, 'staff'), eq(users.status, 'active')),
-    )
-    .orderBy(asc(users.name));
+  return kit.witnessChoices(s);
 }
 
 // ------------------------------------------------------------------------------------ other signers
@@ -370,7 +353,7 @@ async function signer(s: ScopedSession): Promise<Signer> {
         and(
           eq(employments.orgId, s.actor.orgId),
           eq(employments.personId, person.id),
-          isNull(employments.endDate),
+          or(isNull(employments.endDate), gte(employments.endDate, await sessionToday(s))),
         ),
       );
     const today = await sessionToday(s);
@@ -458,10 +441,29 @@ export async function listMyKitParts(s: ScopedSession): Promise<KitPartSummary[]
   const me = await signer(s);
   const defined: LoadedKit | null = await loadKit(s.tx, s.actor.orgId, await sessionToday(s));
   if (!defined) return [];
+  const witnessed = await s.tx
+    .select({ caseId: onboardingKitStates.caseId, witnesses: onboardingKitStates.witnesses })
+    .from(onboardingKitStates)
+    .where(eq(onboardingKitStates.orgId, s.actor.orgId));
+  const mine = new Set<string>([
+    ...Object.values(me.permitted).flatMap((cases) => [...cases]),
+    ...witnessed.flatMap((w) => (Object.values(w.witnesses).includes(me.userId) ? [w.caseId] : [])),
+  ]);
+  const seats = [...me.below];
+  if (mine.size === 0 && seats.length === 0) return [];
   const rows = await s.tx
     .select()
     .from(onboardingCases)
-    .where(and(eq(onboardingCases.orgId, s.actor.orgId), ne(onboardingCases.status, 'cancelled')))
+    .where(
+      and(
+        eq(onboardingCases.orgId, s.actor.orgId),
+        ne(onboardingCases.status, 'cancelled'),
+        or(
+          ...(mine.size > 0 ? [inArray(onboardingCases.id, [...mine])] : []),
+          ...(seats.length > 0 ? [inArray(onboardingCases.positionId, seats)] : []),
+        ),
+      ),
+    )
     .orderBy(desc(onboardingCases.joiningDate))
     .limit(200);
   const out: KitPartSummary[] = [];
@@ -532,6 +534,7 @@ export async function getMyKitPart(
   const { access, loaded, standing, witnessSlots } = await partyAccess(s, caseId, code, party);
   const answers = (await readOwnAnswers(access, [party]))[party] ?? {};
   const mine = new Set(mySlots(standing, party, witnessSlots).map((x) => x.slot.id));
+  const seen = partData(loaded.data, standing.form, party, loaded.kit.answers);
   const html = renderPartHtml(
     {
       kit: loaded.kit,
@@ -539,7 +542,6 @@ export async function getMyKitPart(
         entity: { legalName: loaded.data.values['job.entity'] ?? '', addressLines: [] },
       },
       fontCss: '',
-      reveal: false,
     },
     {
       form: standing.form,
@@ -548,6 +550,7 @@ export async function getMyKitPart(
       marks: Object.fromEntries(standing.slots.map((x) => [x.slot.id, x.mark])),
       joinerReference:
         standing.slots.find((x) => x.slot.party === 'joiner' && x.mark)?.mark?.reference ?? null,
+      stamp: shortFingerprint(fingerprintOf(printedOf(loaded, loaded.data, standing.form, party))),
     },
   );
   return {
@@ -556,7 +559,7 @@ export async function getMyKitPart(
     code,
     title: standing.form.title,
     party,
-    questions: kit.questionsFor(loaded.kit, loaded.data, [standing.form], party, answers),
+    questions: kit.questionsFor(loaded.kit, seen, [standing.form], party, answers),
     slots: kit.slotView(standing, access.userId).filter((x) => mine.has(x.id)),
     html,
   };

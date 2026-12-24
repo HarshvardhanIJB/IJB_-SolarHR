@@ -2,6 +2,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { onboardingItems, type FormKind } from '@solarhr/db';
 import { addEvent, sessionToday, type CaseAccess } from '../context';
 import { moveItem } from '../items';
+import { formStatus } from '../form-state';
 import { loadKit } from './definitions';
 import { loadCaseKit, type FormStanding } from './load';
 
@@ -27,9 +28,11 @@ export async function kitFormFor(access: CaseAccess, kind: FormKind): Promise<St
   if (!standing || standing.applies === 'not') return null;
   return {
     code: standing.form.code,
-    signed: standing.slots
-      .filter((s) => s.slot.party === 'joiner')
-      .every((s) => s.state === 'signed' || s.state === 'paper'),
+    signed:
+      standing.slots.some((s) => s.slot.party === 'joiner') &&
+      standing.slots
+        .filter((s) => s.slot.party === 'joiner')
+        .every((s) => s.state === 'signed' || s.state === 'paper'),
     standing,
   };
 }
@@ -41,6 +44,8 @@ export async function refreshKitSections(access: CaseAccess): Promise<void> {
     if (!form.standsFor) continue;
     const company = await kitFormFor(access, form.standsFor);
     if (!company || company.signed) continue;
+    // Signed on the product's own form before the company had one: that signature still counts.
+    if ((await formStatus(access, form.standsFor)).signedCurrent) continue;
     const [item] = await access.s.tx
       .select()
       .from(onboardingItems)

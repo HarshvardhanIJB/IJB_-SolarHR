@@ -26,8 +26,11 @@ export interface KitSlotView {
   title: string;
   how: 'online' | 'paper' | 'either';
   state: SlotState;
+  /** Who signed and when, kept while a changed answer leaves the signature not counting. */
   signedBy: string | null;
   signedOn: string | null;
+  /** What changed since the page was made, in words. */
+  changed: string[];
   /** The page waiting for this viewer's signature. */
   renderId: string | null;
 }
@@ -55,6 +58,8 @@ export interface KitFormView {
   slots: KitSlotView[];
   checklist: KitChecklistRowView[];
   verified: boolean;
+  /** Printed on each page made now: HR compares it with a scanned page. */
+  fingerprint: string;
   /** Witness box → the colleague asked (HR's view only). */
   witnesses: Record<string, string>;
   hasScan: boolean;
