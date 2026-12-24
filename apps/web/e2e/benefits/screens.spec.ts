@@ -20,8 +20,9 @@ interface Screen {
   prepare: (page: Page) => Promise<void>;
 }
 
+// A table also draws its rows as hidden phone cards, so only what is on screen counts.
 const shows = async (page: Page, text: string | RegExp) =>
-  expect(page.getByText(text).first()).toBeVisible();
+  expect(page.getByText(text).filter({ visible: true }).first()).toBeVisible();
 
 const screens: Screen[] = [
   {

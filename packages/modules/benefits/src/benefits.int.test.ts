@@ -593,7 +593,13 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
 
     it('deducts the share in the next run and writes down the month it took', async () => {
       clock = at('2026-08-28');
-      await closeAttendancePeriod(t, team, { from: '2026-07-26', to: '2026-08-25', now: clock });
+      // 15 August is a holiday: punched as a working day it would raise claims that block the close.
+      await closeAttendancePeriod(t, team, {
+        from: '2026-07-26',
+        to: '2026-08-25',
+        holidays: ['2026-08-15'],
+        now: clock,
+      });
       august = await runMonth('2026-08');
       const lines = await insuranceLines(august, 'chetan');
       expect(lines.map((l) => [l.code, String(l.amount)])).toEqual([
