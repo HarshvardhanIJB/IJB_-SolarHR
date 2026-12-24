@@ -1,6 +1,10 @@
 import { registerEncashmentValuer } from '@solarhr/module-leave';
-import { registerPayrollInputSource, registerRunPaidHook } from '@solarhr/module-payroll-run';
-import { leaveEncashmentSource, markPaidByRun } from './source';
+import {
+  registerPayrollInputSource,
+  registerRunLockedHook,
+  registerRunPaidHook,
+} from '@solarhr/module-payroll-run';
+import { debitOnLock, leaveEncashmentSource, markPaidByRun } from './source';
 import { valueByPay } from './value';
 
 /*
@@ -9,7 +13,7 @@ import { valueByPay } from './value';
  * The web app and the worker call it once at start.
  */
 
-export { leaveEncashmentSource, LEAVE_SOURCE_KEY, markPaidByRun } from './source';
+export { debitOnLock, leaveEncashmentSource, LEAVE_SOURCE_KEY, markPaidByRun } from './source';
 export { valueByPay } from './value';
 
 let registered = false;
@@ -20,5 +24,6 @@ export function registerLeavePayroll(): void {
   if (registered) return;
   registered = true;
   registerPayrollInputSource(leaveEncashmentSource);
+  registerRunLockedHook(debitOnLock);
   registerRunPaidHook(markPaidByRun);
 }

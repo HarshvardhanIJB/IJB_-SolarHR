@@ -183,7 +183,7 @@ export async function runAccrual(
   if (ids.length === 0) return summary;
 
   const book = await policyBook(t);
-  const { yearStartMonth } = await readLeaveSettings(t);
+  const { yearStarts } = await readLeaveSettings(t);
   const facts = await personFacts(t, ids, to);
   // Segments need the grade on every day of a period, which can start a year before `from`.
   const directory = await loadDirectory(t, ids, addDays(input.from, -400), to);
@@ -226,7 +226,7 @@ export async function runAccrual(
         frequencyPolicy.frequency,
         addDays(firstDay, -366),
         to,
-        yearStartMonth,
+        yearStarts,
       ).filter(
         (period) =>
           period.to >= firstDay && period.to >= input.from && (!inArrears || period.to < today),
@@ -252,7 +252,7 @@ export async function runAccrual(
         });
         const mine = all.filter((x) => x.row.leaveTypeId === type.id);
         const lines = mine.map((x) => x.line);
-        const year = leaveYearOf(period.from, yearStartMonth);
+        const year = leaveYearOf(period.from, yearStarts);
         const paused = rules.pause
           ? await pausedFor(t, { personId, rule: rules.pause, year, upTo: period.to })
           : undefined;

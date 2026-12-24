@@ -1,27 +1,51 @@
 import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
-import { leaveBaseLocations, leaveSettings, locations, people } from '@solarhr/db';
+import { approvalRequests, leaveSettings, leaveYearStarts } from '@solarhr/db';
 import {
   AccessDeniedError,
-  NotFoundError,
+  ConflictError,
   ValidationError,
+  defineApprovalEntity,
   hasPermission,
+  submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
-import { AUDIT } from './constants';
+import { now as clockNow } from './clock';
+import { AUDIT, YEAR_START_ENTITY } from './constants';
 import { leavePermissions as p } from './permissions';
-import { requireVisiblePerson, trustedSession } from './person';
-import { baseLocationsResource } from './resources';
-import { addDays, isDate } from './pure';
+import { orgToday, trustedSession } from './person';
+import { yearStartsResource } from './resources';
+import { isDate, leaveYearOf, type YearStart } from './pure';
 
 /*
- * The company's leave settings (leave year, absence alerts) and where each person is based. A seat
- * at another location than the base is a posting; the distance between the two places decides
- * whether it earns site rotation leave.
+ * The company's leave settings: when HR is told of an absence without leave, and when the leave year
+ * starts. The year's first month is dated: it changes only from a day still to come, and a second
+ * person approves, so no past year ever moves.
  */
 
 export interface LeaveSettings {
-  yearStartMonth: number;
   absenceAlertDays: number | null;
+  /** Approved changes of the leave year's first month, oldest first; none = the calendar year. */
+  yearStarts: YearStart[];
+}
+
+const startsOfTransaction = new WeakMap<object, Promise<YearStart[]>>();
+
+/**
+ * The approved leave-year changes, read once a transaction: balances are asked for one person after
+ * another on the busiest screens, and the answer is the same for all of them.
+ */
+export function yearStartsOnce(s: ScopedSession): Promise<YearStart[]> {
+  let found = startsOfTransaction.get(s.tx);
+  if (!found) {
+    found = s.tx
+      .select({ from: leaveYearStarts.effectiveFrom, month: leaveYearStarts.startMonth })
+      .from(leaveYearStarts)
+      .where(and(eq(leaveYearStarts.orgId, s.actor.orgId), eq(leaveYearStarts.status, 'approved')))
+      .orderBy(asc(leaveYearStarts.effectiveFrom))
+      .then((rows) => rows);
+    startsOfTransaction.set(s.tx, found);
+  }
+  return found;
 }
 
 /** The settings in force; a company that never set any keeps the calendar year and no alerts. */
@@ -30,158 +54,170 @@ export async function readLeaveSettings(s: ScopedSession): Promise<LeaveSettings
     .select()
     .from(leaveSettings)
     .where(eq(leaveSettings.orgId, s.actor.orgId));
-  return {
-    yearStartMonth: row?.yearStartMonth ?? 1,
-    absenceAlertDays: row?.absenceAlertDays ?? null,
-  };
+  const starts = await s.tx
+    .select({ from: leaveYearStarts.effectiveFrom, month: leaveYearStarts.startMonth })
+    .from(leaveYearStarts)
+    .where(and(eq(leaveYearStarts.orgId, s.actor.orgId), eq(leaveYearStarts.status, 'approved')))
+    .orderBy(asc(leaveYearStarts.effectiveFrom));
+  return { absenceAlertDays: row?.absenceAlertDays ?? null, yearStarts: starts };
 }
 
 /** Needs `leave.settings.manage`. */
 export async function saveLeaveSettings(
   s: ScopedSession,
-  input: LeaveSettings,
-): Promise<LeaveSettings> {
+  input: { absenceAlertDays: number | null },
+): Promise<void> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
-  if (
-    !Number.isInteger(input.yearStartMonth) ||
-    input.yearStartMonth < 1 ||
-    input.yearStartMonth > 12
-  ) {
-    throw new ValidationError('errors.leave.badMonth');
-  }
   const days = input.absenceAlertDays;
   if (days !== null && (!Number.isInteger(days) || days < 1 || days > 90)) {
     throw new ValidationError('errors.leave.badAbsenceDays');
   }
   const t = trustedSession(s);
-  const before = await readLeaveSettings(t);
+  const before = (await readLeaveSettings(t)).absenceAlertDays;
   const [row] = await t.tx
     .insert(leaveSettings)
-    .values({ orgId: s.actor.orgId, ...input, createdBy: s.actor.userId })
+    .values({ orgId: s.actor.orgId, absenceAlertDays: days, createdBy: s.actor.userId })
     .onConflictDoUpdate({
       target: leaveSettings.orgId,
-      set: { ...input, updatedBy: s.actor.userId, updatedAt: new Date() },
+      set: { absenceAlertDays: days, updatedBy: s.actor.userId, updatedAt: new Date() },
     })
     .returning({ id: leaveSettings.id });
   await s.audit({
     action: 'leave.settings.save',
     entityType: AUDIT.settings,
     entityId: row!.id,
-    before: { ...before },
-    after: { ...input },
+    before: { absenceAlertDays: before },
+    after: { absenceAlertDays: days },
   });
-  return input;
 }
 
-export type BaseLocationRow = typeof leaveBaseLocations.$inferSelect;
-
-/** The base location of each of `personIds` on a date (people without one are absent). */
-export async function baseLocationsOn(
-  t: ScopedSession,
-  personIds: readonly string[],
-  date: string,
-): Promise<Map<string, BaseLocationRow>> {
-  if (personIds.length === 0) return new Map();
-  const rows = await t.tx
-    .select()
-    .from(leaveBaseLocations)
+/** Asks for the leave year to start in another month from a date to come. Needs `leave.settings.manage`. */
+export async function proposeLeaveYearStart(
+  s: ScopedSession,
+  input: { startMonth: number; effectiveFrom: string },
+  options: { now?: Date } = {},
+): Promise<{ id: string }> {
+  if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
+  const at = options.now ?? clockNow();
+  const { startMonth, effectiveFrom } = input;
+  if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) {
+    throw new ValidationError('errors.leave.badMonth');
+  }
+  const first = `-${String(startMonth).padStart(2, '0')}-01`;
+  if (!isDate(effectiveFrom) || !effectiveFrom.endsWith(first)) {
+    throw new ValidationError('errors.leave.badYearStart');
+  }
+  const t = trustedSession(s);
+  // Only a year that has not begun: the running one may already have its year's credit.
+  const current = leaveYearOf(await orgToday(s, at), (await readLeaveSettings(t)).yearStarts);
+  if (effectiveFrom <= current.to) throw new ValidationError('errors.leave.yearAlreadyBegun');
+  const [clash] = await t.tx
+    .select({ id: leaveYearStarts.id })
+    .from(leaveYearStarts)
     .where(
       and(
-        eq(leaveBaseLocations.orgId, t.actor.orgId),
-        inArray(leaveBaseLocations.personId, [...personIds]),
+        eq(leaveYearStarts.orgId, s.actor.orgId),
+        inArray(leaveYearStarts.status, ['pending', 'sent_back']),
       ),
-    )
-    .orderBy(asc(leaveBaseLocations.effectiveFrom));
-  const out = new Map<string, BaseLocationRow>();
-  for (const row of rows) {
-    if (row.effectiveFrom <= date && (row.effectiveTo === null || row.effectiveTo >= date)) {
-      out.set(row.personId, row);
-    }
-  }
-  return out;
+    );
+  if (clash) throw new ConflictError('errors.leave.changeWaiting');
+  const row = await s.create(yearStartsResource, { effectiveFrom, startMonth, status: 'pending' });
+  await submitForApproval(
+    s,
+    {
+      entityType: YEAR_START_ENTITY,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title: `Leave year from ${effectiveFrom}`,
+      facts: {},
+    },
+    { now: at },
+  );
+  return { id: row.id };
 }
 
-export interface BaseLocationView {
+export interface YearStartView {
   id: string;
-  personId: string;
-  personName: string;
-  locationId: string;
-  locationName: string;
   effectiveFrom: string;
-  effectiveTo: string | null;
+  startMonth: number;
+  status: string;
+  approvalRequestId: string | null;
 }
 
-/** Base locations in scope, newest first. Needs `leave.balance.read`. */
-export async function listBaseLocations(s: ScopedSession): Promise<BaseLocationView[]> {
-  const rows = await s.list(baseLocationsResource, {
-    orderBy: [desc(leaveBaseLocations.effectiveFrom)],
-    limit: 1000,
+/** Changes of the leave year, newest first. Needs `leave.type.read`. */
+export async function listYearStarts(s: ScopedSession): Promise<YearStartView[]> {
+  const rows = await s.list(yearStartsResource, {
+    orderBy: [desc(leaveYearStarts.effectiveFrom)],
+    limit: 50,
   });
   if (rows.length === 0) return [];
   const t = trustedSession(s);
-  const names = await t.tx
-    .select({ id: people.id, name: people.fullName })
-    .from(people)
-    .where(eq(people.orgId, s.actor.orgId));
-  const places = await t.tx
-    .select({ id: locations.id, name: locations.name })
-    .from(locations)
-    .where(eq(locations.orgId, s.actor.orgId));
-  const nameOf = new Map(names.map((n) => [n.id, n.name]));
-  const placeOf = new Map(places.map((n) => [n.id, n.name]));
-  return rows.map((row) => ({
-    id: row.id,
-    personId: row.personId,
-    personName: nameOf.get(row.personId) ?? '',
-    locationId: row.locationId,
-    locationName: placeOf.get(row.locationId) ?? '',
-    effectiveFrom: row.effectiveFrom,
-    effectiveTo: row.effectiveTo,
+  const approvals = await t.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, YEAR_START_ENTITY),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
+        ),
+      ),
+    )
+    .orderBy(asc(approvalRequests.createdAt));
+  const approvalOf = new Map(approvals.map((a) => [a.entityId, a.id]));
+  return rows.map((r) => ({
+    id: r.id,
+    effectiveFrom: r.effectiveFrom,
+    startMonth: r.startMonth,
+    status: r.status,
+    approvalRequestId: approvalOf.get(r.id) ?? null,
   }));
 }
 
-/** Records where a person is based from a date, closing the one before. Needs `leave.settings.manage`. */
-export async function saveBaseLocation(
-  s: ScopedSession,
-  input: { personId: string; locationId: string; effectiveFrom: string },
-): Promise<void> {
-  if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
-  if (!isDate(input.effectiveFrom)) throw new ValidationError('errors.leave.badDate');
-  await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
-  const t = trustedSession(s);
-  const [place] = await t.tx
-    .select({ id: locations.id })
-    .from(locations)
-    .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.id, input.locationId)));
-  if (!place) throw new NotFoundError();
-  const mine = await t.tx
-    .select()
-    .from(leaveBaseLocations)
-    .where(
-      and(
-        eq(leaveBaseLocations.orgId, s.actor.orgId),
-        eq(leaveBaseLocations.personId, input.personId),
-      ),
-    )
-    .orderBy(asc(leaveBaseLocations.effectiveFrom));
-  const last = mine[mine.length - 1];
-  if (last && last.effectiveFrom >= input.effectiveFrom) {
-    throw new ValidationError('errors.leave.versionNotLater');
-  }
-  if (last && last.effectiveTo === null) {
-    await t.tx
-      .update(leaveBaseLocations)
-      .set({ effectiveTo: addDays(input.effectiveFrom, -1), updatedBy: s.actor.userId })
-      .where(eq(leaveBaseLocations.id, last.id));
-  }
-  const [row] = await t.tx
-    .insert(leaveBaseLocations)
-    .values({ orgId: s.actor.orgId, ...input, createdBy: s.actor.userId })
-    .returning({ id: leaveBaseLocations.id });
-  await s.audit({
-    action: 'leave.base_location.save',
-    entityType: AUDIT.settings,
-    entityId: row!.id,
-    after: { ...input },
+/** Declares the leave-year approval once, at import. */
+export function registerYearStartApproval(): void {
+  const close = async (
+    t: ScopedSession,
+    id: string,
+    status: 'rejected' | 'sent_back' | 'withdrawn',
+  ) => {
+    await t.update(yearStartsResource, id, { status, decidedAt: new Date() });
+  };
+  defineApprovalEntity({
+    entityType: YEAR_START_ENTITY,
+    subject: 'none',
+    noSubjectReason: 'The leave year is one setting of the whole company.',
+    readPermission: p['leave.type.read'],
+    onApproved: async ({ trusted, request }) => {
+      const [row] = await trusted.tx
+        .select()
+        .from(leaveYearStarts)
+        .where(eq(leaveYearStarts.id, request.entityId))
+        .for('update');
+      if (!row) throw new ValidationError('errors.leave.notFound');
+      // Approved too late, it would move a year that has begun.
+      const current = leaveYearOf(
+        await orgToday(trusted),
+        (await readLeaveSettings(trusted)).yearStarts,
+      );
+      if (row.effectiveFrom <= current.to) {
+        throw new ConflictError('errors.leave.yearAlreadyBegun');
+      }
+      await trusted.update(yearStartsResource, row.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
+      await trusted.audit({
+        action: 'leave.year_start.approve',
+        entityType: AUDIT.settings,
+        entityId: row.id,
+        after: { effectiveFrom: row.effectiveFrom, startMonth: row.startMonth },
+      });
+    },
+    onRejected: async ({ trusted, request }) => close(trusted, request.entityId, 'rejected'),
+    onSentBack: async ({ trusted, request }) => close(trusted, request.entityId, 'sent_back'),
+    onWithdrawn: async ({ trusted, request }) => close(trusted, request.entityId, 'withdrawn'),
   });
 }

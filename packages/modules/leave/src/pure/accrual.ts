@@ -1,6 +1,6 @@
 import { addDays, daysBetween, eachDate, maxDate, minDate, monthEnd, monthStart } from './dates';
 import type { ExplanationStep } from './types';
-import { leaveYearOf } from './year';
+import { leaveYearOf, type YearStarts } from './year';
 
 /*
  * Leave accrual as a pure function: no database, no clock, no rule lookups. The caller resolves the
@@ -33,19 +33,29 @@ export interface AccrualPeriod {
 }
 
 /** The period (month, or quarter or year of the leave year) that contains a date. */
-export function periodOf(frequency: Frequency, date: string, startMonth = 1): AccrualPeriod {
+export function periodOf(
+  frequency: Frequency,
+  date: string,
+  starts: YearStarts = 1,
+): AccrualPeriod {
   if (frequency === 'monthly') return { from: monthStart(date), to: monthEnd(date), months: 1 };
-  const year = leaveYearOf(date, startMonth);
+  const year = leaveYearOf(date, starts);
+  // A year cut short by a change of first month has shorter periods, credited for their months only.
+  const months = (from: string, to: string) =>
+    Number(to.slice(0, 4)) * 12 +
+    Number(to.slice(5, 7)) -
+    (Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7))) +
+    1;
   if (frequency === 'quarterly') {
     let from = year.from;
-    let to = monthEnd(addDays(from, 75));
+    let to = minDate(monthEnd(addDays(from, 75)), year.to);
     while (to < date) {
       from = addDays(to, 1);
-      to = monthEnd(addDays(from, 75));
+      to = minDate(monthEnd(addDays(from, 75)), year.to);
     }
-    return { from, to, months: 3 };
+    return { from, to, months: months(from, to) };
   }
-  return { from: year.from, to: year.to, months: 12 };
+  return { from: year.from, to: year.to, months: months(year.from, year.to) };
 }
 
 /** Every period of a frequency that starts between two dates (both included). */
@@ -53,14 +63,14 @@ export function periodsStartingBetween(
   frequency: Frequency,
   from: string,
   to: string,
-  startMonth = 1,
+  starts: YearStarts = 1,
 ): AccrualPeriod[] {
   const out: AccrualPeriod[] = [];
-  let cursor = periodOf(frequency, from, startMonth);
-  if (cursor.from < from) cursor = periodOf(frequency, addDays(cursor.to, 1), startMonth);
+  let cursor = periodOf(frequency, from, starts);
+  if (cursor.from < from) cursor = periodOf(frequency, addDays(cursor.to, 1), starts);
   while (cursor.from <= to) {
     out.push(cursor);
-    cursor = periodOf(frequency, addDays(cursor.to, 1), startMonth);
+    cursor = periodOf(frequency, addDays(cursor.to, 1), starts);
   }
   return out;
 }

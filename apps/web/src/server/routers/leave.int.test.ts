@@ -9,6 +9,7 @@ import {
 import { grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
 import { runAccrual } from '@solarhr/module-leave';
 import { withScope } from '@solarhr/core';
+import { listPayrollInputSources } from '@solarhr/module-payroll-run';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -130,12 +131,22 @@ Object.assign(calls, {
       overrideReason: 'Router test of the override',
     }),
   'leave.settings.get': (c: Caller) => c.leave.settings.get(),
-  'leave.settings.save': (c: Caller) =>
-    c.leave.settings.save({ yearStartMonth: 1, absenceAlertDays: null }),
-  'leave.settings.bases': (c: Caller) => c.leave.settings.bases(),
-  'leave.settings.saveBase': (c: Caller) =>
-    c.leave.settings.saveBase({ personId: ID, locationId: ID, effectiveFrom: DAY }),
-  'leave.settings.missingPostings': (c: Caller) => c.leave.settings.missingPostings(),
+  'leave.settings.save': (c: Caller) => c.leave.settings.save({ absenceAlertDays: null }),
+  'leave.settings.yearStarts': (c: Caller) => c.leave.settings.yearStarts(),
+  'leave.settings.proposeYearStart': (c: Caller) =>
+    c.leave.settings.proposeYearStart({ startMonth: 4, effectiveFrom: '2031-04-01' }),
+  'leave.settings.postings': (c: Caller) => c.leave.settings.postings(),
+  'leave.settings.savePosting': (c: Caller) =>
+    c.leave.settings.savePosting({
+      personId: ID,
+      siteLocationId: ID,
+      baseLocationId: '00000000-0000-4000-8000-000000000002',
+      fromDate: DAY,
+      toDate: null,
+    }),
+  'leave.settings.endPosting': (c: Caller) => c.leave.settings.endPosting({ id: ID, toDate: DAY }),
+  'leave.types.changes': (c: Caller) => c.leave.types.changes(),
+  'leave.types.payComponents': (c: Caller) => c.leave.types.payComponents(),
   'leave.settings.choices': (c: Caller) => c.leave.settings.choices(),
   'leave.yearEnd.list': (c: Caller) => c.leave.yearEnd.list(),
   'leave.yearEnd.propose': (c: Caller) => c.leave.yearEnd.propose(),
@@ -172,9 +183,19 @@ const employeeMay = new Set([
   'leave.me.encashOptions',
   'leave.me.encash',
   'leave.settings.get',
-  'leave.settings.bases',
+  'leave.settings.yearStarts',
+  'leave.settings.postings',
+  'leave.types.changes',
   'leave.encashments.list',
 ]);
+
+// The web application computes and locks pay runs: loading its router has to register the pay line.
+describe('web start-up', () => {
+  it('registers the pay line of an encashment', () => {
+    expect(appRouter._def.procedures).toBeDefined();
+    expect(listPayrollInputSources().map((source) => source.key)).toContain('leave');
+  });
+});
 
 describe.skipIf(!gate.available)('leave router permissions (database)', () => {
   let t: SeededTestDatabase;
@@ -258,8 +279,10 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
       'leave.overrides.preview',
       'leave.overrides.submit',
       'leave.settings.save',
-      'leave.settings.saveBase',
-      'leave.settings.missingPostings',
+      'leave.settings.proposeYearStart',
+      'leave.settings.savePosting',
+      'leave.settings.endPosting',
+      'leave.types.payComponents',
       'leave.settings.choices',
       'leave.yearEnd.list',
       'leave.yearEnd.propose',

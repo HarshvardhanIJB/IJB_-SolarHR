@@ -20,11 +20,11 @@ const code = z.string().regex(/^[A-Z][A-Z0-9_]{0,15}$/);
 const hours = z.number().min(0).max(24);
 
 export const typeRulesSchema = z
-  .object({
+  .strictObject({
     /** Least notice before the first day; the strictest tier that applies to the length counts. */
     notice: z
       .array(
-        z.object({
+        z.strictObject({
           /** The tier applies to requests of more than this many days (0 = every request). */
           moreThanDays: days,
           amount: whole,
@@ -34,7 +34,7 @@ export const typeRulesSchema = z
       .max(5)
       .optional(),
     /** No notice needed, but the manager must have been told this soon after the shift started. */
-    emergency: z.object({ toldWithinHours: hours }).optional(),
+    emergency: z.strictObject({ toldWithinHours: hours }).optional(),
     /** The policy's longest request applies to the whole stretch, joined requests included. */
     stretchAcrossRequests: z.boolean().optional(),
     /** Types that may not touch this one, directly or across days off. */
@@ -60,8 +60,8 @@ export const typeRulesSchema = z
     statutory: z.literal('maternity').optional(),
     yearEnd: z
       .discriminatedUnion('mode', [
-        z.object({ mode: z.literal('lapse') }),
-        z.object({
+        z.strictObject({ mode: z.literal('lapse') }),
+        z.strictObject({
           mode: z.literal('carry'),
           /** Null: the policy's balance cap for the grade. 0: no limit. */
           capDays: days.nullable(),
@@ -70,7 +70,7 @@ export const typeRulesSchema = z
       ])
       .optional(),
     encashment: z
-      .object({
+      .strictObject({
         onRequest: z.boolean(),
         maxDaysPerYear: days,
         /** Days that must stay in the balance after an encashment on request. */
@@ -78,14 +78,16 @@ export const typeRulesSchema = z
       })
       .optional(),
     /** Instead of the yearly figure: one day for every `perDays` days worked. */
-    daysWorked: z.object({ perDays: whole.min(1) }).optional(),
+    daysWorked: z.strictObject({ perDays: whole.min(1) }).optional(),
     /** Accrual stops while there are more than this many days of leave without pay. */
-    pause: z.object({ lwpDays: whole, counting: z.enum(['stretch', 'leave_year']) }).optional(),
+    pause: z
+      .strictObject({ lwpDays: whole, counting: z.enum(['stretch', 'leave_year']) })
+      .optional(),
     compOff: z
-      .object({
+      .strictObject({
         bands: z
           .array(
-            z.object({
+            z.strictObject({
               fromHours: hours,
               /** Inclusive; null = no upper end. */
               toHours: hours.nullable(),
@@ -96,7 +98,18 @@ export const typeRulesSchema = z
         validFrom: z.enum(['work_date', 'approval']),
       })
       .optional(),
-    rotation: z.object({ distanceKm: whole, daysAtSite: whole.min(1), leaveDays: days }).optional(),
+    /** The payroll catalogue entry (an earning) that pays encashed days: its treatment is data there. */
+    payComponent: z.string().trim().min(1).max(60).optional(),
+    rotation: z
+      .strictObject({
+        /** The policy's distance from base; shown beside a posting as a hint, never decides it. */
+        distanceKm: whole,
+        daysAtSite: whole.min(1),
+        leaveDays: days,
+        /** Which days count: every day of the posting, or the days attended at the site. */
+        count: z.enum(['calendar', 'attended']),
+      })
+      .optional(),
   })
   .strict();
 
@@ -107,6 +120,25 @@ export type NoticeTier = NonNullable<TypeRules['notice']>[number];
 export function readTypeRules(value: unknown): TypeRules {
   const parsed = typeRulesSchema.safeParse(value ?? {});
   return parsed.success ? parsed.data : {};
+}
+
+/** The rules that move balances or money: a second person approves a change to them. */
+export const MONEY_RULES = [
+  'daysWorked',
+  'pause',
+  'yearEnd',
+  'encashment',
+  'payComponent',
+  'compOff',
+  'rotation',
+] as const;
+
+export function moneyRulesChanged(before: TypeRules, after: TypeRules): boolean {
+  return MONEY_RULES.some(
+    (key) =>
+      rulesKey({ [key]: before[key] } as TypeRules) !==
+      rulesKey({ [key]: after[key] } as TypeRules),
+  );
 }
 
 /** A canonical form, for telling whether two sets of rules are the same. */

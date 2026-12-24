@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { grades, leaveTypes, legalEntities, locations, people } from '@solarhr/db';
+import {
+  grades,
+  leaveTypes,
+  legalEntities,
+  locations,
+  payrollAdjustmentTypes,
+  people,
+} from '@solarhr/db';
 import { and, eq, isNull } from '@solarhr/db/orm';
 import {
   applyForLeave,
@@ -36,7 +43,6 @@ import {
   runAccrual,
   runCompOffExpiry,
   saveHolidays,
-  saveLeaveType,
   setLeaveClockOverride,
   startCalendarChange,
   statutoryShortfalls,
@@ -46,20 +52,24 @@ import {
   trustedSession,
   whoIsOut,
   ledgerFor,
+  endPosting,
   listAbsenceAlerts,
-  listBaseLocations,
   listEncashments,
+  listPostings,
+  listTypeChanges,
   listYearEnds,
-  missingPostingData,
+  listYearStarts,
   myEncashOptions,
   overrideLeave,
   overrideOptions,
   previewOverride,
+  proposeLeaveYearStart,
   proposeYearEnd,
   readLeaveSettings,
   requestEncashment,
-  saveBaseLocation,
   saveLeaveSettings,
+  saveOrSubmitLeaveType,
+  savePosting,
   submitYearEnd,
   typeRulesSchema,
   HOLIDAY_KINDS,
@@ -205,22 +215,36 @@ const overrides = router({
 
 const settingsManage = permissionProcedure('leave.settings.manage');
 const settings = router({
-  get: typeRead.query(({ ctx }) => ctx.scope((s) => readLeaveSettings(s))),
+  get: typeRead.query(({ ctx }) =>
+    ctx.scope(async (s) => ({
+      ...(await readLeaveSettings(s)),
+      today: await orgToday(s, serverNow()),
+    })),
+  ),
   save: settingsManage
+    .input(z.object({ absenceAlertDays: z.number().int().min(1).max(90).nullable() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),
+  yearStarts: typeRead.query(({ ctx }) => ctx.scope((s) => listYearStarts(s))),
+  proposeYearStart: settingsManage
+    .input(z.object({ startMonth: z.number().int().min(1).max(12), effectiveFrom: date }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => proposeLeaveYearStart(s, input, { now: serverNow() })),
+    ),
+  postings: balanceRead.query(({ ctx }) => ctx.scope((s) => listPostings(s, { now: serverNow() }))),
+  savePosting: settingsManage
     .input(
       z.object({
-        yearStartMonth: z.number().int().min(1).max(12),
-        absenceAlertDays: z.number().int().min(1).max(90).nullable(),
+        personId: id,
+        siteLocationId: id,
+        baseLocationId: id,
+        fromDate: date,
+        toDate: date.nullable(),
       }),
     )
-    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),
-  bases: balanceRead.query(({ ctx }) => ctx.scope((s) => listBaseLocations(s))),
-  saveBase: settingsManage
-    .input(z.object({ personId: id, locationId: id, effectiveFrom: date }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => saveBaseLocation(s, input))),
-  missingPostings: settingsManage.query(({ ctx }) =>
-    ctx.scope((s) => missingPostingData(s, { now: serverNow() })),
-  ),
+    .mutation(({ ctx, input }) => ctx.scope((s) => savePosting(s, input))),
+  endPosting: settingsManage
+    .input(z.object({ id, toDate: date }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => endPosting(s, input))),
   choices: settingsManage.query(({ ctx }) =>
     ctx.scope(async (s) => {
       const t = trustedSession(s);
@@ -332,7 +356,27 @@ const types = router({
     .query(({ ctx, input }) => ctx.scope((s) => leaveTypeHistory(s, input.id))),
   save: permissionProcedure('leave.type.manage')
     .input(typeInput)
-    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveType(s, input))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => saveOrSubmitLeaveType(s, input, { now: serverNow() })),
+    ),
+  changes: typeRead.query(({ ctx }) => ctx.scope((s) => listTypeChanges(s))),
+  /** The payroll catalogue entries that can pay an encashment. */
+  payComponents: permissionProcedure('leave.type.manage').query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const t = trustedSession(s);
+      return t.tx
+        .select({ key: payrollAdjustmentTypes.key, label: payrollAdjustmentTypes.label })
+        .from(payrollAdjustmentTypes)
+        .where(
+          and(
+            eq(payrollAdjustmentTypes.orgId, s.actor.orgId),
+            eq(payrollAdjustmentTypes.kind, 'earning'),
+            eq(payrollAdjustmentTypes.active, true),
+          ),
+        )
+        .orderBy(payrollAdjustmentTypes.label);
+    }),
+  ),
 });
 
 const calendars = router({

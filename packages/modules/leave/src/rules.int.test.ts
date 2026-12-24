@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Actor } from '@solarhr/core';
+import { eq } from '@solarhr/db/orm';
+import { employments, leaveYearEndLines } from '@solarhr/db';
+import { systemActor, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -9,6 +11,14 @@ import { recomputeDays, resetSeams } from '@solarhr/module-attendance';
 import {
   applyForLeave,
   balancesFor,
+  cancelLeave,
+  listLeaveRequests,
+  lossOfPayRegister,
+  periodBalances,
+  recordPenaltyLossOfPay,
+  reverseLossOfPay,
+  submitLeaveType,
+  listTypeChanges,
   listAbsenceAlerts,
   listYearEnds,
   overrideLeave,
@@ -90,8 +100,18 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     await addEmployeeLogin(t, { name: 'Lakshmi Demo-Rules', personId: lakshmiId });
     registerLeaveSeams();
     pin(() => now);
-    await h.as(kavita, async (s) => {
-      await runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now });
+    // One person joins in July and one leaves in June, for the year end to tell apart.
+    await t.client.db
+      .update(employments)
+      .set({ startDate: '2026-07-01' })
+      .where(eq(employments.personId, t.id('person:POS-0008')));
+    await t.client.db
+      .update(employments)
+      .set({ endDate: '2026-06-30' })
+      .where(eq(employments.personId, t.id('person:POS-0006')));
+    await h.as(kavita, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now }));
+    // The rules are written as seeded data; a person's own change to them is tested below.
+    await withScope(t.client.db, systemActor(t.orgId), async (s) => {
       for (const type of await listLeaveTypes(s, { asOf: '2026-11-06' })) {
         const rules = RULES[type.code];
         const v = type.version;
@@ -181,6 +201,19 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     await h.as(kavita, (s) =>
       runAccrual(s, { from: '2026-11-01', to: '2026-12-31' }, { now: january }),
     );
+    // Leave of the old year still waiting is decided first: those lines are not proposed.
+    const early1 = await h.as(kavita, (s) => proposeYearEnd(s, { now: january }));
+    const waiting = await h.as(sameer, (s) =>
+      listLeaveRequests(s, { personId: sameerId, status: ['pending'] }),
+    );
+    expect(waiting.length).toBeGreaterThan(0);
+    const proposed = async () =>
+      t.client.db.select().from(leaveYearEndLines).where(eq(leaveYearEndLines.personId, sameerId));
+    expect(early1.lines).toBeGreaterThan(0);
+    expect((await proposed()).length).toBe(0);
+    for (const request of waiting) {
+      await h.as(sameer, (s) => cancelLeave(s, { requestId: request.id }, { now: january }));
+    }
     const before = {
       casual: await h.balanceOf(sameerId, 'CL'),
       earned: await h.balanceOf(sameerId, 'EL'),
@@ -194,6 +227,10 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     const proposal = await h.as(kavita, (s) => proposeYearEnd(s, { now: january }));
     expect(proposal).toMatchObject({ yearFrom: '2026-01-01', yearTo: '2026-12-31' });
     expect(proposal.lines).toBeGreaterThan(0);
+    const people = (await t.client.db.select().from(leaveYearEndLines)).map((l) => l.personId);
+    // Whoever joined inside the year is closed; whoever left is settled instead.
+    expect(people).toContain(t.id('person:POS-0008'));
+    expect(people).not.toContain(t.id('person:POS-0006'));
     expect(await h.balanceOf(sameerId, 'CL')).toBe(before.casual);
     await h.as(kavita, (s) => submitYearEnd(s, proposal.runId!, { now: january }));
     expect(await h.balanceOf(sameerId, 'CL')).toBe(before.casual);
@@ -212,10 +249,97 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     expect(balances.find((b) => b.code === 'CL')!.balanceMilli).toBe(0);
   });
 
+  it('states each balance over a period, with the lapse on the last day of the year', async () => {
+    const [casual] = (
+      await h.as(kavita, (s) =>
+        periodBalances(s, { personIds: [sameerId], from: '2026-12-01', to: '2026-12-31' }),
+      )
+    ).filter((row) => row.typeCode === 'CL');
+    expect(casual!.lapsedMilli).toBeGreaterThan(0);
+    expect(casual!.closingMilli).toBe(0);
+    expect(
+      casual!.openingMilli +
+        casual!.creditedMilli -
+        casual!.takenMilli -
+        casual!.lapsedMilli -
+        casual!.encashedMilli +
+        casual!.adjustedMilli,
+    ).toBe(casual!.closingMilli);
+    // An employee sees their own only.
+    const theirs = await h.as(sameer, (s) =>
+      periodBalances(s, { personIds: [sameerId, lakshmiId], from: '2026-01-01', to: '2026-12-31' }),
+    );
+    expect(new Set(theirs.map((row) => row.personId))).toEqual(new Set([sameerId]));
+  });
+
+  it('makes a second person approve a rule that moves balances or money', async () => {
+    const [type] = (await h.as(kavita, (s) => listLeaveTypes(s, { asOf: '2026-11-06' }))).filter(
+      (x) => x.code === 'SL',
+    );
+    const v = type!.version!;
+    const change = {
+      id: type!.id,
+      code: type!.code,
+      name: type!.name,
+      category: 'sick' as const,
+      effectiveFrom: '2027-02-01',
+      paid: v.paid,
+      halfDaysAllowed: v.halfDaysAllowed,
+      documentAfterDays: v.documentAfterDays,
+      accrues: v.accrues,
+      eligibleGender: null,
+      eligibleEmploymentTypes: [],
+      rules: { yearEnd: { mode: 'lapse' as const } },
+    };
+    await expect(h.as(kavita, (s) => saveLeaveType(s, change))).rejects.toThrow(
+      'errors.leave.rulesNeedApproval',
+    );
+    const filed = await h.as(kavita, (s) => submitLeaveType(s, change, { now }));
+    expect((await h.as(kavita, (s) => listTypeChanges(s))).map((c) => c.typeCode)).toEqual(['SL']);
+    await expect(h.approve(kavita, filed.id, now)).rejects.toThrow();
+    await h.approve(second, filed.id, now);
+    const [after] = (await h.as(kavita, (s) => listLeaveTypes(s, { asOf: '2027-02-01' }))).filter(
+      (x) => x.code === 'SL',
+    );
+    expect(after!.version!.rules).toEqual({ yearEnd: { mode: 'lapse' } });
+  });
+
+  it('records a penalty on a day worked, once, never past a day, never for oneself', async () => {
+    pin(() => now);
+    const penalty = {
+      personId: lakshmiId,
+      date: '2026-11-05',
+      milliDays: 500,
+      reason: 'Late beyond the limit',
+      ref: 'late:2026-11:1',
+    };
+    const first = await h.as(kavita, (s) => recordPenaltyLossOfPay(s, penalty, { now }));
+    expect(first).toMatchObject({ source: 'penalty', milliDays: 500 });
+    const again = await h.as(kavita, (s) => recordPenaltyLossOfPay(s, penalty, { now }));
+    expect(again.id).toBe(first.id);
+    await expect(
+      h.as(kavita, (s) =>
+        recordPenaltyLossOfPay(s, { ...penalty, milliDays: 1000, ref: 'late:2026-11:2' }, { now }),
+      ),
+    ).rejects.toThrow('errors.leave.alreadyLossOfPay');
+    await expect(
+      h.as(sameer, (s) =>
+        recordPenaltyLossOfPay(s, { ...penalty, personId: sameerId, ref: 'x' }, { now }),
+      ),
+    ).rejects.toThrow();
+    await h.as(kavita, (s) =>
+      reverseLossOfPay(s, { entryId: first.id, reason: 'Recorded in error' }, { now }),
+    );
+    const register = await h.as(kavita, (s) =>
+      lossOfPayRegister(s, { from: '2026-11-01', to: '2026-11-30', personId: lakshmiId }),
+    );
+    expect(register.map((r) => r.kind).sort()).toEqual(['entry', 'reversal']);
+  });
+
   it('tells HR once of a spell of absence without leave', async () => {
     pin(() => now);
     await h.as(kavita, async (s) => {
-      await saveLeaveSettings(s, { yearStartMonth: 1, absenceAlertDays: 3 });
+      await saveLeaveSettings(s, { absenceAlertDays: 3 });
       await recomputeDays(s, {
         personIds: [lakshmiId],
         from: '2026-11-02',

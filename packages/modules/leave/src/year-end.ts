@@ -3,6 +3,8 @@ import {
   approvalRequests,
   leaveEncashments,
   leaveLedgerEntries,
+  leaveRequests,
+  leaveTypeVersions,
   leaveTypes,
   leaveYearEndLines,
   leaveYearEndRuns,
@@ -20,7 +22,7 @@ import {
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
 import { AUDIT, YEAR_END_ENTITY } from './constants';
-import { sealAmount, valueEncashment } from './encashment';
+import { heldEncashmentMilli, payComponentExists, sealAmount, valueEncashment } from './encashment';
 import { leaveEvents } from './events';
 import { listLeaveTypes } from './leave-types';
 import { ledgerLines, postLedgerEntry, type LedgerRow } from './ledger';
@@ -31,7 +33,6 @@ import { policyBook, readLeavePolicy } from './policy';
 import { yearEndRunsResource, yearEndLinesResource } from './resources';
 import { readLeaveSettings } from './settings';
 import {
-  addDays,
   previousLeaveYear,
   readTypeRules,
   sumBalance,
@@ -48,15 +49,38 @@ import {
  * so running it twice adds nothing.
  */
 
-/** Days taken, less days given back, after a date. */
+/** Days taken or taken back, less days given back, after a date. */
 function usedSince(rows: readonly LedgerRow[], date: string): number {
   return rows
     .filter(
       (r) =>
         r.effectiveOn > date &&
-        (r.kind === 'debit' || (r.kind === 'adjustment' && r.sourceType === 'request_release')),
+        (r.kind === 'debit' ||
+          (r.kind === 'adjustment' && (r.sourceType === 'request_release' || r.milliDays < 0))),
     )
     .reduce((sum, r) => sum - r.milliDays, 0);
+}
+
+/** Days of the old year still waiting for a decision: they are neither carried nor lapsed yet. */
+async function waitingMilli(
+  t: ScopedSession,
+  personId: string,
+  leaveTypeId: string,
+  yearTo: string,
+): Promise<number> {
+  const rows = await t.tx
+    .select({ milli: leaveRequests.milliDays })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, personId),
+        eq(leaveRequests.leaveTypeId, leaveTypeId),
+        eq(leaveRequests.status, 'pending'),
+        lte(leaveRequests.fromDate, yearTo),
+      ),
+    );
+  return rows.reduce((sum, r) => sum + r.milli, 0);
 }
 
 async function amountsFor(
@@ -72,10 +96,14 @@ async function amountsFor(
   const rows = await ledgerLines(t, input.personId, input.leaveTypeId);
   const atEnd = rows.filter((x) => x.row.effectiveOn <= input.year.to);
   if (atEnd.length === 0) return null;
+  // Days spoken for (waiting requests, encashment not yet paid) are not the year end's to move.
+  const spoken =
+    (await waitingMilli(t, input.personId, input.leaveTypeId, input.year.to)) +
+    (await heldEncashmentMilli(t, input.personId, input.leaveTypeId));
   return yearEndAmounts({
     rule: input.rule,
     policyCapMilli: input.capMilli,
-    balanceAtEndMilli: sumBalance(atEnd.map((x) => x.line)),
+    balanceAtEndMilli: sumBalance(atEnd.map((x) => x.line)) - spoken,
     usedSinceMilli: usedSince(
       rows.map((x) => x.row),
       input.year.to,
@@ -107,28 +135,46 @@ async function isClosed(
   return !!row;
 }
 
+/** The year-end rule of a type as it stood on a date. */
+async function yearEndRuleOn(
+  t: ScopedSession,
+  leaveTypeId: string,
+  date: string,
+): Promise<NonNullable<TypeRules['yearEnd']> | undefined> {
+  const [version] = await t.tx
+    .select({ rules: leaveTypeVersions.rules, to: leaveTypeVersions.effectiveTo })
+    .from(leaveTypeVersions)
+    .where(
+      and(
+        eq(leaveTypeVersions.orgId, t.actor.orgId),
+        eq(leaveTypeVersions.leaveTypeId, leaveTypeId),
+        lte(leaveTypeVersions.effectiveFrom, date),
+      ),
+    )
+    .orderBy(desc(leaveTypeVersions.effectiveFrom))
+    .limit(1);
+  if (!version || (version.to !== null && version.to < date)) return undefined;
+  return readTypeRules(version.rules).yearEnd;
+}
+
 /**
  * What the year end before `from` will still take from the balance: a request for the new year is
  * not offered days that are about to lapse or be paid out, whether or not anyone has approved yet.
+ * The rule read is the one the proposal for that year will read.
  */
 export async function unclosedYearEndMilli(
   t: ScopedSession,
-  input: {
-    personId: string;
-    leaveTypeId: string;
-    rules: TypeRules;
-    capMilli: number;
-    from: string;
-  },
+  input: { personId: string; leaveTypeId: string; capMilli: number; from: string },
 ): Promise<number> {
-  if (!input.rules.yearEnd) return 0;
   const settings = await readLeaveSettings(t);
-  const year = previousLeaveYear(input.from, settings.yearStartMonth);
+  const year = previousLeaveYear(input.from, settings.yearStarts);
+  const rule = await yearEndRuleOn(t, input.leaveTypeId, year.to);
+  if (!rule) return 0;
   if (await isClosed(t, input.personId, input.leaveTypeId, year.from)) return 0;
   const amounts = await amountsFor(t, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
-    rule: input.rules.yearEnd,
+    rule,
     capMilli: input.capMilli,
     year,
   });
@@ -154,7 +200,7 @@ export async function proposeYearEnd(
   const t = trustedSession(s);
   const today = await orgToday(s, options.now ?? clockNow());
   const settings = await readLeaveSettings(t);
-  const year = previousLeaveYear(today, settings.yearStartMonth);
+  const year = previousLeaveYear(today, settings.yearStarts);
   const result: YearEndProposal = { runId: null, yearFrom: year.from, yearTo: year.to, lines: 0 };
 
   const [open] = await t.tx
@@ -206,6 +252,8 @@ export async function proposeYearEnd(
     const seat = directory.seatOf(holder.personId, year.to);
     // A person who has left is settled, not carried forward.
     if (!seat) continue;
+    // Leave of the old year still waiting is decided first; the next proposal takes this one.
+    if ((await waitingMilli(t, holder.personId, holder.typeId, year.to)) > 0) continue;
     const policy = readLeavePolicy(book, {
       gradeCode: seat.gradeCode,
       typeCode: type.code,
@@ -389,7 +437,8 @@ async function applyRun(
   if (run.status !== 'pending') throw new ConflictError('errors.leave.notPending');
   const today = await orgToday(t);
   const year = { from: run.yearFrom, to: run.yearTo };
-  const effectiveOn = addDays(run.yearTo, 1);
+  // What lapses does so on the last day of the year.
+  const effectiveOn = run.yearTo;
   const lines = await t.tx
     .select()
     .from(leaveYearEndLines)
@@ -420,11 +469,22 @@ async function applyRun(
       capMilli: policy?.capMilli ?? 0,
       year,
     });
-    // The approver approved these figures. A line that no longer matches waits for the next proposal.
-    if (!now || now.lapseMilli !== line.lapseMilli || now.encashMilli !== line.encashMilli)
+    // The approver approved these figures. A line that no longer matches in any of them, or whose
+    // person has leave of the old year still waiting, is left for the next proposal.
+    if (
+      !now ||
+      now.closingMilli !== line.closingMilli ||
+      now.carryMilli !== line.carryMilli ||
+      now.lapseMilli !== line.lapseMilli ||
+      now.encashMilli !== line.encashMilli ||
+      (await waitingMilli(t, line.personId, line.leaveTypeId, run.yearTo)) > 0
+    ) {
       continue;
+    }
+    const component = readTypeRules(type.version!.rules).payComponent;
     let value: Awaited<ReturnType<typeof valueEncashment>> | null = null;
     if (line.encashMilli > 0) {
+      if (!component || !(await payComponentExists(t, component))) continue;
       value = await valueEncashment(t, {
         personId: line.personId,
         milliDays: line.encashMilli,
@@ -432,23 +492,16 @@ async function applyRun(
       });
       if ('problem' in value) continue;
     }
-    const base = {
-      personId: line.personId,
-      leaveTypeId: line.leaveTypeId,
-      effectiveOn,
-      sourceId: run.id,
-      legalEntityId: line.legalEntityId,
-      departmentId: line.departmentId,
-      createdBy: actorUserId,
-    };
-    const key = `year_end:${run.yearFrom}:${line.personId}:${line.leaveTypeId}`;
     if (line.lapseMilli > 0) {
       await postLedgerEntry(t, {
-        ...base,
+        personId: line.personId,
+        leaveTypeId: line.leaveTypeId,
         kind: 'expiry',
         milliDays: -line.lapseMilli,
+        effectiveOn,
         sourceType: 'year_end',
-        idempotencyKey: `${key}:lapse`,
+        sourceId: run.id,
+        idempotencyKey: `year_end:${run.yearFrom}:${line.personId}:${line.leaveTypeId}:lapse`,
         explanation: [
           {
             code: 'year_end.lapsed',
@@ -456,43 +509,28 @@ async function applyRun(
             versionIds: [],
           },
         ],
+        legalEntityId: line.legalEntityId,
+        departmentId: line.departmentId,
+        createdBy: actorUserId,
       });
     }
+    // The days to be paid are held; they leave the balance with the pay run that pays them.
     if (value && !('problem' in value)) {
-      const [encashment] = await t.tx
-        .insert(leaveEncashments)
-        .values({
-          orgId: t.actor.orgId,
-          personId: line.personId,
-          leaveTypeId: line.leaveTypeId,
-          milliDays: line.encashMilli,
-          amountEnc: await sealAmount(t, value.amount),
-          wageCategory: value.wageCategory,
-          ruleVersionIds: value.versionIds,
-          source: 'year_end',
-          yearFrom: run.yearFrom,
-          status: 'approved',
-          decidedAt: new Date(),
-          legalEntityId: line.legalEntityId,
-          departmentId: line.departmentId,
-          createdBy: actorUserId,
-        })
-        .returning({ id: leaveEncashments.id });
-      await postLedgerEntry(t, {
-        ...base,
-        kind: 'debit',
-        milliDays: -line.encashMilli,
-        sourceType: 'encashment',
-        sourceId: encashment!.id,
-        idempotencyKey: `${key}:encash`,
-        explanation: [
-          {
-            code: 'encashment.paid',
-            params: { milliDays: line.encashMilli },
-            versionIds: value.versionIds,
-          },
-        ],
-        versionIds: value.versionIds,
+      await t.tx.insert(leaveEncashments).values({
+        orgId: t.actor.orgId,
+        personId: line.personId,
+        leaveTypeId: line.leaveTypeId,
+        milliDays: line.encashMilli,
+        amountEnc: await sealAmount(t, value.amount),
+        componentKey: component!,
+        ruleVersionIds: value.versionIds,
+        source: 'year_end',
+        yearFrom: run.yearFrom,
+        status: 'approved',
+        decidedAt: new Date(),
+        legalEntityId: line.legalEntityId,
+        departmentId: line.departmentId,
+        createdBy: actorUserId,
       });
     }
     await t.tx

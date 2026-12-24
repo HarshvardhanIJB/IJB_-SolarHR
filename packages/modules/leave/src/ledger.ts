@@ -19,12 +19,13 @@ import {
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
 import { AUDIT, ADJUSTMENT_ENTITY } from './constants';
+import { heldEncashmentMilli } from './encashment';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { adjustmentsResource, ledgerResource } from './resources';
-import { readLeaveSettings } from './settings';
+import { yearStartsOnce } from './settings';
 import {
   availableMilli,
   creditRemainders,
@@ -185,7 +186,7 @@ export async function balancesFor(
       ),
     )
     .groupBy(leaveRequests.leaveTypeId);
-  const year = leaveYearOf(input.asOf, (await readLeaveSettings(t)).yearStartMonth);
+  const year = leaveYearOf(input.asOf, await yearStartsOnce(t));
   const out: BalanceView[] = [];
   for (const type of types) {
     const version = type.version;
@@ -352,7 +353,8 @@ export async function requestAdjustment(
   const today = await orgToday(s, at);
   if (input.milliDays < 0) {
     const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
-    if (availableMilli(lines, today) + input.milliDays < 0) {
+    const held = await heldEncashmentMilli(t, input.personId, input.leaveTypeId);
+    if (availableMilli(lines, today) - held + input.milliDays < 0) {
       throw new ConflictError('errors.leave.adjustmentBelowZero');
     }
   }
@@ -486,7 +488,8 @@ export function registerAdjustmentApproval(): void {
         const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map(
           (x) => x.line,
         );
-        if (availableMilli(lines, today) + row.milliDays < 0) {
+        const held = await heldEncashmentMilli(trusted, row.personId, row.leaveTypeId);
+        if (availableMilli(lines, today) - held + row.milliDays < 0) {
           throw new ConflictError('errors.leave.adjustmentBelowZero');
         }
       }

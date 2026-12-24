@@ -43,12 +43,10 @@ export const valueByPay: EncashmentValuer = async (t, { personId, milliDays, dat
   if (result.status !== 'ok' || basicDa === undefined) return { problem: 'noPayOnRecord' };
   const scope = { country: COUNTRY };
   let source: string;
-  let wageCategory: string;
   let versionId: string;
   try {
     const resolution = book.resolve(SETTLEMENT_PACK, { date, scope });
     source = resolution.formula('encashment').source;
-    wageCategory = resolution.text('encashment_category');
     versionId = resolution.versionId;
   } catch {
     return { problem: 'noEncashmentFormula' };
@@ -70,5 +68,5 @@ export const valueByPay: EncashmentValuer = async (t, { personId, milliDays, dat
     rules: book.session().rules({ date, scope }),
   }).value;
   if (value.t !== 'money' || value.v <= 0n) return { problem: 'noEncashmentFormula' };
-  return { amount: value.v, wageCategory, versionIds: [versionId] };
+  return { amount: value.v, versionIds: [versionId] };
 };

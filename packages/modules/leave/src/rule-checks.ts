@@ -9,6 +9,7 @@ import { ledgerLines } from './ledger';
 import { policyBook } from './policy';
 import {
   availableMilli,
+  bridgeStands,
   checkNotice,
   checkToldManager,
   isJoined,
@@ -56,9 +57,13 @@ export async function requestSpans(
         excludeRequestId ? ne(leaveRequests.id, excludeRequestId) : undefined,
       ),
     );
+  const byId = new Map(rows.map(({ r }) => [r.id, r]));
   return rows.map(({ r, code }) => {
     const end = r.effectiveTo ?? r.toDate;
-    const counted = r.breakdown.filter((d) => d.milliDays > 0 && (d.bridge || d.date <= end));
+    const counted = r.breakdown.filter(
+      (d) =>
+        d.milliDays > 0 && (d.bridge ? bridgeStands(d.date, byId.get(d.bridge)) : d.date <= end),
+    );
     return {
       id: r.id,
       typeCode: code,

@@ -1,17 +1,15 @@
-import { and, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
-  attendanceLocations,
   employments,
   leaveAbsenceAlerts,
   leaveRequests,
-  locations,
+  leaveRotationPostings,
   orgs,
   people,
   type Database,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
-  distanceMeters,
   hasPermission,
   systemActor,
   withScope,
@@ -19,6 +17,8 @@ import {
 } from '@solarhr/core';
 import { dailyRecords, loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
+import { closeLeaversEncashments } from './encashment';
+import { accrualHeldForGoLive } from './jobs';
 import { AUDIT } from './constants';
 import { leaveEvents } from './events';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
@@ -27,53 +27,23 @@ import { notifyHr } from './notify-hr';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, trustedSession } from './person';
 import { absenceAlertsResource } from './resources';
-import { baseLocationsOn, readLeaveSettings } from './settings';
+import { readLeaveSettings } from './settings';
 import { proposeYearEnd } from './year-end';
-import { absenceSpells, addDays, readTypeRules, rotationCycles, type DayMark } from './pure';
+import {
+  absenceSpells,
+  addDays,
+  readTypeRules,
+  rotationCycles,
+  type DayMark,
+  type RotationDay,
+} from './pure';
 
 /*
  * The background work of the company's rules: site rotation blocks as cycles complete, telling HR of
  * absence without leave, and proposing the close of a leave year. Each is safe to run twice.
  */
 
-/** How far back a posting is followed. */
-const POSTING_DAYS = 730;
 const ABSENCE_LOOKBACK_DAYS = 90;
-
-interface Point {
-  lat: number;
-  lng: number;
-}
-
-/** A centre for each location that has one: attendance's boundary first, else its geofence. */
-async function centres(t: ScopedSession): Promise<Map<string, Point>> {
-  const rows = await t.tx
-    .select({ id: locations.id, geofence: locations.geofence })
-    .from(locations)
-    .where(eq(locations.orgId, t.actor.orgId));
-  const out = new Map<string, Point>();
-  for (const row of rows) {
-    const fence = row.geofence as
-      { type: 'circle'; lat: number; lng: number } | { type: 'polygon'; points: Point[] } | null;
-    if (!fence) continue;
-    if (fence.type === 'circle') out.set(row.id, { lat: fence.lat, lng: fence.lng });
-    else if (fence.points.length > 0) {
-      const sum = fence.points.reduce((a, b) => ({ lat: a.lat + b.lat, lng: a.lng + b.lng }), {
-        lat: 0,
-        lng: 0,
-      });
-      out.set(row.id, { lat: sum.lat / fence.points.length, lng: sum.lng / fence.points.length });
-    }
-  }
-  const boundaries = await t.tx
-    .select()
-    .from(attendanceLocations)
-    .where(eq(attendanceLocations.orgId, t.actor.orgId));
-  for (const b of boundaries) {
-    out.set(b.locationId, { lat: Number(b.centreLat), lng: Number(b.centreLng) });
-  }
-  return out;
-}
 
 /** The daily records of a person over any length of range. */
 async function recordsOver(t: ScopedSession, personId: string, from: string, to: string) {
@@ -85,58 +55,14 @@ async function recordsOver(t: ScopedSession, personId: string, from: string, to:
   return out;
 }
 
-export interface PostingStatus {
-  personId: string;
-  personName: string;
-  /** Why no rotation leave is earned although the person is at a project site. */
-  missing: 'base' | 'coordinates';
-}
+/** What a day of a posting is worth towards a block, when attendance is counted. */
+const ATTENDED = new Set(['present', 'half_day', 'on_duty']);
+const AWAY = new Set(['absent', 'on_leave']);
 
-/** People at project sites for whom the distance from base cannot be known. Needs `leave.balance.read`. */
-export async function missingPostingData(
-  s: ScopedSession,
-  options: { now?: Date } = {},
-): Promise<PostingStatus[]> {
-  if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
-  const t = trustedSession(s);
-  const today = await orgToday(s, options.now ?? clockNow());
-  const types = await listLeaveTypes(t, { asOf: today });
-  if (!types.some((x) => readTypeRules(x.version?.rules).rotation)) return [];
-  const sites = await t.tx
-    .select({ id: locations.id })
-    .from(locations)
-    .where(and(eq(locations.orgId, s.actor.orgId), eq(locations.kind, 'project_site')));
-  const siteIds = new Set(sites.map((x) => x.id));
-  if (siteIds.size === 0) return [];
-  const staff = await t.tx
-    .selectDistinct({ id: people.id, name: people.fullName })
-    .from(people)
-    .innerJoin(employments, eq(employments.personId, people.id))
-    .where(
-      and(
-        eq(people.orgId, s.actor.orgId),
-        lte(employments.startDate, today),
-        or(isNull(employments.endDate), gte(employments.endDate, today)),
-      ),
-    );
-  const ids = staff.map((x) => x.id);
-  const directory = await loadDirectory(t, ids, today, today);
-  const bases = await baseLocationsOn(t, ids, today);
-  const points = await centres(t);
-  const out: PostingStatus[] = [];
-  for (const person of staff) {
-    const at = directory.seatOf(person.id, today)?.locationId;
-    if (!at || !siteIds.has(at)) continue;
-    const base = bases.get(person.id);
-    if (!base) out.push({ personId: person.id, personName: person.name, missing: 'base' });
-    else if (base.locationId !== at && (!points.has(at) || !points.has(base.locationId))) {
-      out.push({ personId: person.id, personName: person.name, missing: 'coordinates' });
-    }
-  }
-  return out.sort((a, b) => a.personName.localeCompare(b.personName));
-}
-
-/** Credits a block of rotation leave for every cycle completed at a distant site. */
+/**
+ * Credits a block of rotation leave for every cycle completed in a posting HR recorded. Cycles are
+ * counted from the posting's first day, so a later run never counts them differently.
+ */
 export async function runRotationGrants(
   s: ScopedSession,
   options: { now?: Date } = {},
@@ -144,65 +70,65 @@ export async function runRotationGrants(
   if (!hasPermission(s.actor, p['leave.accrual.run'])) throw new AccessDeniedError();
   const t = trustedSession(s);
   const today = await orgToday(s, options.now ?? clockNow());
+  const yesterday = addDays(today, -1);
   const summary = { granted: 0 };
   const types = (await listLeaveTypes(t, { asOf: today })).filter(
     (x) => readTypeRules(x.version?.rules).rotation,
   );
   if (types.length === 0) return summary;
-  const staff = await t.tx
-    .selectDistinct({ id: employments.personId })
-    .from(employments)
+  const postings = await t.tx
+    .select()
+    .from(leaveRotationPostings)
     .where(
       and(
-        eq(employments.orgId, s.actor.orgId),
-        lte(employments.startDate, today),
-        or(isNull(employments.endDate), gte(employments.endDate, today)),
+        eq(leaveRotationPostings.orgId, s.actor.orgId),
+        lte(leaveRotationPostings.fromDate, yesterday),
       ),
-    );
-  const ids = staff.map((x) => x.id);
-  const bases = await baseLocationsOn(t, ids, today);
-  if (bases.size === 0) return summary;
-  const points = await centres(t);
-  const facts = await personFacts(t, [...bases.keys()], today);
-  const directory = await loadDirectory(t, [...bases.keys()], addDays(today, -POSTING_DAYS), today);
-  for (const [personId, base] of bases) {
-    const earliest = addDays(today, -POSTING_DAYS);
-    const from = base.effectiveFrom > earliest ? base.effectiveFrom : earliest;
-    const upTo = addDays(today, -1);
-    const home = points.get(base.locationId);
-    if (from > upTo || !home) continue;
-    const records = await recordsOver(t, personId, from, upTo);
-    const away = new Set(
-      records
-        .filter((r) => r.status === 'absent' || r.status === 'on_leave')
-        .map((r) => r.workDate),
-    );
-    const person = facts.get(personId);
+    )
+    .orderBy(asc(leaveRotationPostings.fromDate));
+  if (postings.length === 0) return summary;
+  const facts = await personFacts(t, [...new Set(postings.map((x) => x.personId))], today);
+  for (const posting of postings) {
+    const upTo = posting.toDate && posting.toDate < yesterday ? posting.toDate : yesterday;
+    const person = facts.get(posting.personId);
+    if (!person) continue;
+    const directory = await loadDirectory(t, [posting.personId], posting.fromDate, upTo);
+    let statuses: Map<string, string> | null = null;
     for (const type of types) {
       const rule = readTypeRules(type.version!.rules).rotation!;
-      if (!person || typeIneligibility(type.version!, person)) continue;
-      const atSite = (date: string): boolean => {
-        const seat = directory.seatOf(personId, date);
-        if (!seat?.locationId || seat.locationId === base.locationId || away.has(date))
-          return false;
-        const site = points.get(seat.locationId);
-        return !!site && distanceMeters(home, site) > rule.distanceKm * 1000;
+      if (typeIneligibility(type.version!, person)) continue;
+      // Every block of a posting long over has lapsed already.
+      if (addDays(upTo, rule.daysAtSite) < today) continue;
+      if (rule.count === 'attended' && statuses === null) {
+        const records = await recordsOver(t, posting.personId, posting.fromDate, upTo);
+        statuses = new Map(records.map((r) => [r.workDate, r.status]));
+      }
+      const dayAt = (date: string): RotationDay => {
+        if (rule.count === 'calendar') return 'counts';
+        const status = statuses!.get(date);
+        if (status && ATTENDED.has(status)) return 'counts';
+        return status && AWAY.has(status) ? 'breaks' : 'neutral';
       };
-      for (const cycle of rotationCycles({ from, upTo, cycleDays: rule.daysAtSite, atSite })) {
-        const effectiveOn = addDays(cycle.to, 1);
+      for (const cycle of rotationCycles({
+        from: posting.fromDate,
+        upTo,
+        cycleDays: rule.daysAtSite,
+        dayAt,
+      })) {
         // A block does not add to the next: it lapses when the next could be earned.
         const expiresOn = addDays(cycle.to, rule.daysAtSite);
         if (expiresOn < today) continue;
-        const seat = directory.seatOf(personId, cycle.to);
+        const seat = directory.seatOf(posting.personId, cycle.to);
         const posted = await postLedgerEntry(t, {
-          personId,
+          personId: posting.personId,
           leaveTypeId: type.id,
           kind: 'credit',
           milliDays: Math.round(rule.leaveDays * 1000),
-          effectiveOn,
+          effectiveOn: addDays(cycle.to, 1),
           expiresOn,
           sourceType: 'rotation',
-          idempotencyKey: `rotation:${personId}:${type.id}:${cycle.from}`,
+          sourceId: posting.id,
+          idempotencyKey: `rotation:${posting.id}:${type.id}:${cycle.from}`,
           explanation: [
             {
               code: 'rotation.earned',
@@ -284,6 +210,31 @@ export async function runAbsenceAlerts(
     );
     for (const spell of spells) {
       const seat = directory.seatOf(person.id, today);
+      // A run already told that goes on (or whose start has slid out of view) is the same run.
+      const [open] = await t.tx
+        .select()
+        .from(leaveAbsenceAlerts)
+        .where(
+          and(
+            eq(leaveAbsenceAlerts.orgId, s.actor.orgId),
+            eq(leaveAbsenceAlerts.personId, person.id),
+            gte(leaveAbsenceAlerts.toDate, spell.from),
+            lte(leaveAbsenceAlerts.fromDate, spell.to),
+          ),
+        )
+        .limit(1);
+      if (open) {
+        if (spell.to > open.toDate) {
+          const more = mine.filter(
+            (r) => r.workDate > open.toDate && r.workDate <= spell.to && r.status === 'absent',
+          ).length;
+          await t.tx
+            .update(leaveAbsenceAlerts)
+            .set({ toDate: spell.to, workingDays: open.workingDays + more })
+            .where(eq(leaveAbsenceAlerts.id, open.id));
+        }
+        continue;
+      }
       const [added] = await t.tx
         .insert(leaveAbsenceAlerts)
         .values({
@@ -375,7 +326,11 @@ export async function runLeaveRulesJob(
     result.orgs += 1;
     try {
       await withScope(db, systemActor(org.id), async (s) => {
-        result.granted += (await runRotationGrants(s, options)).granted;
+        await closeLeaversEncashments(trustedSession(s), await orgToday(s, options.now));
+        // Like accrual, grants wait until a company going live has brought its balances over.
+        if (!(await accrualHeldForGoLive(s))) {
+          result.granted += (await runRotationGrants(s, options)).granted;
+        }
         result.alerts += (await runAbsenceAlerts(s, options)).alerts;
         const proposal = await proposeYearEnd(s, options);
         if (proposal.lines > 0) result.proposals += 1;

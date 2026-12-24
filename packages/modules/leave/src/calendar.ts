@@ -32,9 +32,18 @@ export async function personCalendar(
   personId: string,
   from: string,
   to: string,
+  /**
+   * The dates a request covers: the holidays of every place of work inside them apply to all of
+   * them, as a request's count always has. Outside them each date takes its own place's holidays.
+   */
+  core: { from: string; to: string } = { from, to: from },
 ): Promise<PersonCalendar> {
   const directory = await loadDirectory(t, [personId], from, to);
   const timeZone = await orgTimeZone(t);
+  const keyOn = (date: string): string | null => {
+    const at = directory.seatOf(personId, date);
+    return at ? `${at.legalEntityId}|${at.locationId}|${at.stateCode}` : null;
+  };
   const places = new Map<
     string,
     { legalEntityId: string | null; locationId: string | null; stateCode: string | null }
@@ -42,17 +51,33 @@ export async function personCalendar(
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const at = directory.seatOf(personId, date);
     if (!at) continue;
-    places.set(`${at.legalEntityId}|${at.locationId}|${at.stateCode}`, {
+    places.set(keyOn(date)!, {
       legalEntityId: at.legalEntityId,
       locationId: at.locationId,
       stateCode: at.stateCode,
     });
   }
-  const holidays = new Map<string, string>();
-  for (const place of places.values()) {
+  const byPlace = new Map<string, Map<string, string>>();
+  for (const [key, place] of places) {
     const found: readonly HolidayEntry[] = await holidaysAt(t, { from, to, ...place });
-    for (const h of found) holidays.set(h.date, h.label);
+    byPlace.set(key, new Map(found.map((h) => [h.date, h.label])));
   }
+  const merged = new Map<string, string>();
+  const inCore = new Set<string>();
+  for (let date = core.from; date <= core.to; date = addDays(date, 1)) {
+    const key = keyOn(date);
+    if (key) inCore.add(key);
+  }
+  for (const key of inCore) {
+    for (const [date, label] of byPlace.get(key) ?? []) {
+      if (date >= core.from && date <= core.to) merged.set(date, label);
+    }
+  }
+  const holidayOn = (date: string): string | null => {
+    if (date >= core.from && date <= core.to) return merged.get(date) ?? null;
+    const key = keyOn(date);
+    return key ? (byPlace.get(key)?.get(date) ?? null) : null;
+  };
   const rosterOn = (date: string) => {
     const at = directory.seatOf(personId, date);
     return at ? directory.rosterOf(personId, at, date) : null;
@@ -65,9 +90,9 @@ export async function personCalendar(
     directory,
     timeZone,
     isWeeklyOff: weeklyOff,
-    holidayOn: (date) => holidays.get(date) ?? null,
-    isOff: (date) => weeklyOff(date) || holidays.has(date),
+    holidayOn,
+    isOff: (date) => weeklyOff(date) || holidayOn(date) !== null,
     shiftStart: (date) =>
-      new Date(zonedMs(date, (rosterOn(date)?.shift?.startTime ?? '00:00').slice(0, 5), timeZone)),
+      new Date(zonedMs(date, (rosterOn(date)?.shift?.start ?? '00:00').slice(0, 5), timeZone)),
   };
 }

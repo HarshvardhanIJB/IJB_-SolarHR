@@ -3,6 +3,9 @@ import type { Database } from '@solarhr/db';
 import { runAccrualJob, runCompOffJob, runLeaveRulesJob } from '@solarhr/module-leave';
 import { registerLeavePayroll } from '@solarhr/module-leave-pay';
 
+// The pay line of an encashment, for the runs this worker computes and locks.
+registerLeavePayroll();
+
 /** Credits leave accrual for the periods that have started (LVE-03). */
 export const LEAVE_ACCRUAL_QUEUE = 'leave.accrual';
 /** Credits approved holiday work as compensatory days off, warns about expiring credits and expires unused ones (LVE-05). */
@@ -20,8 +23,6 @@ export async function registerLeaveJobs(
     schedules: { leaveAccrual?: string; leaveCompOff?: string } | null;
   },
 ): Promise<void> {
-  // The pay line of an encashment, for the runs this worker computes.
-  registerLeavePayroll();
   await boss.createQueue(LEAVE_ACCRUAL_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(LEAVE_ACCRUAL_QUEUE, async () => {
     const result = await runAccrualJob(deps.db, { now: deps.now() });

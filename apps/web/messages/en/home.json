@@ -796,6 +796,14 @@
       "leave_encashment": {
         "name": "Leave paid instead of taken",
         "needs": "{count, plural, one {# request to pay leave} other {# requests to pay leave}} to decide"
+      },
+      "leave_type_change": {
+        "name": "Leave type rules",
+        "needs": "{count, plural, one {# change to leave rules} other {# changes to leave rules}} to decide"
+      },
+      "leave_year_start": {
+        "name": "Leave year change",
+        "needs": "{count, plural, one {# leave year change} other {# leave year changes}} to decide"
       }
     },
     "delegations": {

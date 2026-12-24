@@ -18,6 +18,8 @@ export const TWO_STEP_ENTITY = 'leave.request_two_step';
 export const OVERRIDE_ENTITY = 'leave.override';
 export const YEAR_END_ENTITY = 'leave.year_end';
 export const ENCASHMENT_ENTITY = 'leave.encashment';
+export const TYPE_CHANGE_ENTITY = 'leave.type_change';
+export const YEAR_START_ENTITY = 'leave.year_start';
 
 /** Audit entity types. */
 export const AUDIT = {

@@ -35,7 +35,7 @@ import {
   TWO_STEP_ENTITY,
 } from './constants';
 import { personCalendar } from './calendar';
-import { pendingEncashmentMilli } from './encashment';
+import { heldEncashmentMilli } from './encashment';
 import { checkTypeRules, isMaternityCase, maternityFigures, requestSpans } from './rule-checks';
 import { unclosedYearEndMilli } from './year-end';
 import { now as clockNow } from './clock';
@@ -68,6 +68,7 @@ import {
   PORTIONS,
   addDays,
   applySandwich,
+  bridgeStands,
   daysBetween,
   readTypeRules,
   sandwichBridges,
@@ -232,7 +233,10 @@ export async function evaluateLeave(
 
   const facts = (await personFacts(t, [personId], from)).get(personId);
   // Joined requests may lie some way either side of this one.
-  const calendar = await personCalendar(t, personId, addDays(from, -90), addDays(to, 90));
+  const calendar = await personCalendar(t, personId, addDays(from, -90), addDays(to, 90), {
+    from,
+    to,
+  });
   const directory = calendar.directory;
   const seat = directory.seatOf(personId, from);
   if (
@@ -442,11 +446,10 @@ export async function evaluateLeave(
     (await unclosedYearEndMilli(t, {
       personId,
       leaveTypeId: type.id,
-      rules,
       capMilli: policy.capMilli,
       from,
     }));
-  const waiting = (pending[0]?.milli ?? 0) + (await pendingEncashmentMilli(t, personId, type.id));
+  const waiting = (pending[0]?.milli ?? 0) + (await heldEncashmentMilli(t, personId, type.id));
   const check = checkBalance({
     // Rotation blocks are earned: they are never taken beyond what was earned.
     mode: policy.balanceCheck || type.category === 'rotation' ? 'block' : 'none',
@@ -800,11 +803,14 @@ async function releaseDays(
 ): Promise<number> {
   // Days the sandwich rule added around the request go with it.
   const whole = input.fromDate <= request.fromDate;
+  // Days counted because of a neighbour that no longer encloses them were given back then.
+  const partners = await bridgePartners(t, request.breakdown);
   const released = request.breakdown
     .filter(
       (d) =>
         (whole || d.date >= input.fromDate) &&
-        (d.date <= effectiveEnd(request) || (!!d.bridge && request.effectiveTo === null)),
+        (d.date <= effectiveEnd(request) || (!!d.bridge && request.effectiveTo === null)) &&
+        (!d.bridge || bridgeStands(d.date, partners.get(d.bridge))),
     )
     .reduce((sum, d) => sum + d.milliDays, 0);
   if (released > 0) {
@@ -858,9 +864,23 @@ async function releaseDays(
   return released;
 }
 
+/** The neighbours named by a request's bridge days, as they stand now. */
+async function bridgePartners(
+  t: ScopedSession,
+  breakdown: LeaveRequestRow['breakdown'],
+): Promise<Map<string, LeaveRequestRow>> {
+  const ids = [...new Set(breakdown.flatMap((d) => (d.bridge ? [d.bridge] : [])))];
+  if (ids.length === 0) return new Map();
+  const rows = await t.tx
+    .select()
+    .from(leaveRequests)
+    .where(and(eq(leaveRequests.orgId, t.actor.orgId), inArray(leaveRequests.id, ids)));
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
 /**
- * A request that no longer stands (withdrawn, refused, cancelled) no longer encloses the days off
- * beside it: a neighbour that counted them because of it gets them back.
+ * A request that no longer stands (withdrawn, refused, cancelled or cut short) no longer encloses
+ * the days off beside it: a neighbour that counted them because of it gets them back.
  */
 async function releaseBridges(
   t: ScopedSession,
@@ -877,8 +897,14 @@ async function releaseBridges(
         eq(leaveRequests.status, 'approved'),
       ),
     );
+  const [now] = await t.tx
+    .select()
+    .from(leaveRequests)
+    .where(and(eq(leaveRequests.orgId, t.actor.orgId), eq(leaveRequests.id, gone.id)));
   for (const other of neighbours) {
-    const days = other.breakdown.filter((d) => d.bridge === gone.id && d.milliDays > 0);
+    const days = other.breakdown.filter(
+      (d) => d.bridge === gone.id && d.milliDays > 0 && !bridgeStands(d.date, now),
+    );
     if (days.length === 0) continue;
     const milli = days.reduce((sum, d) => sum + d.milliDays, 0);
     const [debit] = await t.tx
@@ -900,7 +926,7 @@ async function releaseBridges(
         effectiveOn: input.today,
         sourceType: 'request_release',
         sourceId: other.id,
-        idempotencyKey: `unbridge:${other.id}:${gone.id}`,
+        idempotencyKey: `unbridge:${other.id}:${gone.id}:${days[0]!.date}`,
         explanation: [
           {
             code: 'request.release',
@@ -1312,8 +1338,10 @@ function requestDecision(): RequestHandlers {
         type!.category === 'rotation' ||
         (policy?.balanceCheck ?? false);
       // Days off counted because of a neighbour that no longer stands are not taken.
-      const standing = new Set((await requestSpans(trusted, row.personId)).map((x) => x.id));
-      const stale = row.breakdown.filter((d) => d.bridge && !standing.has(d.bridge));
+      const partners = await bridgePartners(trusted, row.breakdown);
+      const stale = row.breakdown.filter(
+        (d) => d.bridge && !bridgeStands(d.date, partners.get(d.bridge)),
+      );
       const taken = row.milliDays - stale.reduce((sum, d) => sum + d.milliDays, 0);
       const overBalance = override?.problems.some((x) => x.code === 'errors.leave.insufficient');
       if ((policy?.balanceCheck || type!.category === 'rotation') && !overBalance) {
@@ -1416,9 +1444,7 @@ function defineCancellationDecision(): void {
         today,
         actorUserId: session.actor.userId,
       });
-      if (whole) {
-        await releaseBridges(trusted, row, { today, actorUserId: session.actor.userId });
-      }
+      await releaseBridges(trusted, row, { today, actorUserId: session.actor.userId });
       await trusted.update(cancellationsResource, cancellation.id, {
         status: 'approved',
         decidedAt: new Date(),

@@ -101,7 +101,17 @@
     "encashTooMany": "That is more than can be paid now.",
     "noPayOnRecord": "There is no pay on record to value the days.",
     "noEncashmentFormula": "The settlement policy has no formula for paying leave.",
-    "encashmentNotAvailable": "Paying leave is not switched on here."
+    "encashmentNotAvailable": "Paying leave is not switched on here.",
+    "badPenaltyDays": "A penalty is more than nothing and at most one day.",
+    "badRef": "That reference is already used for another day or person.",
+    "rulesNeedApproval": "A change to a rule that moves balances or money needs a second person’s approval.",
+    "noEncashmentComponent": "Pick the pay component that pays the days.",
+    "yearEndNotForExpiring": "This kind of leave lapses on its own, so it takes no year-end rule.",
+    "changeWaiting": "A change is already waiting for approval.",
+    "badYearStart": "The new leave year must start on the first day of its month.",
+    "yearAlreadyBegun": "Pick a date after the current leave year ends.",
+    "postingAtBase": "The site and the base must be different places.",
+    "postingOverlaps": "This person already has a posting in those dates."
   },
   "me": {
     "title": "My leave",
@@ -233,7 +243,9 @@
       "probation": "Probation",
       "trainee": "Trainee",
       "consultant": "Consultant"
-    }
+    },
+    "sentForApproval": "Sent to a second approver",
+    "pendingChange": "Changed rules of {name} from {date} are waiting for a second approver."
   },
   "categories": {
     "earned": "Earned",
@@ -486,7 +498,8 @@
     "source": "Source",
     "sources": {
       "unpaid_leave": "Unpaid leave",
-      "absence": "Absence"
+      "absence": "Absence",
+      "penalty": "Penalty"
     },
     "days": "Days",
     "kind": "Entry",
@@ -647,7 +660,10 @@
       "onRequest": "May be asked to be paid",
       "hint": "Valued by the settlement policy’s formula and paid through payroll.",
       "max": "Most days a leave year",
-      "keep": "Days that must stay"
+      "keep": "Days that must stay",
+      "component": "Paid under",
+      "componentHint": "The payroll catalogue entry: it says how the amount counts for wages and tax.",
+      "pickComponent": "Pick a pay component"
     },
     "accrual": {
       "title": "Accrual",
@@ -682,7 +698,12 @@
       "hint": "For people posted further than this from their base. Each full cycle at site earns the days; one day away starts the count again.",
       "distanceKm": "Distance from base (km)",
       "daysAtSite": "Days in a row at site",
-      "leaveDays": "Days of leave earned"
+      "leaveDays": "Days of leave earned",
+      "count": "Days that count",
+      "counts": {
+        "calendar": "Every calendar day of the posting",
+        "attended": "Days attended at the site"
+      }
     }
   },
   "yearEnd": {
@@ -720,26 +741,37 @@
   },
   "settings": {
     "title": "Leave settings",
-    "subtitle": "The leave year, absence alerts and where people are based.",
+    "subtitle": "The leave year, absence alerts and postings away from base.",
     "save": "Save",
     "saved": "Saved",
     "never": "Never",
     "yearStart": "Leave year starts in",
-    "yearStartHint": "Accrual, lapse and carry forward follow it.",
+    "yearStartHint": "Accrual, lapse and carry forward follow it. A change needs a second approver and starts only after the current year ends.",
+    "calendarYear": "January (the calendar year)",
+    "yearFrom": "{month}, from {date}",
+    "yearWaiting": "{month}, from {date}: waiting for approval",
+    "proposeYear": "Ask for a change",
+    "proposed": "Sent to a second approver",
+    "month": "First month",
+    "fromYear": "Starting in the year",
     "absenceDays": "Tell HR after (working days absent without leave)",
     "absenceHint": "Empty to never tell.",
-    "basesTitle": "Base locations",
-    "basesText": "A seat at another location is a posting. Distance is measured between the boundaries set for attendance.",
+    "postingsTitle": "Postings away from base",
+    "postingsText": "Site rotation leave reads this record. The distance shown is a straight line, for information only.",
+    "addPosting": "Record posting",
     "person": "Person",
-    "location": "Base location",
+    "site": "Site",
+    "base": "Base location",
+    "baseHint": "A company location, never a home address.",
     "from": "From",
-    "addBase": "Set base",
-    "baseLine": "{name}: based at {place} from {from}",
-    "missing": "No rotation leave can be worked out for: {people}.",
-    "missingWhat": {
-      "base": "no base location",
-      "coordinates": "a location has no boundary"
-    }
+    "to": "To",
+    "toHint": "Empty while the posting is open.",
+    "postingLine": "{name}: at {site}, base {base}, {from} to {to}",
+    "postingOpen": "{name}: at {site}, base {base}, from {from}",
+    "noDistance": "Distance not known: a location has no boundary.",
+    "distance": "About {km} km from base",
+    "underDistance": "under the policy’s {km} km",
+    "endToday": "End today"
   },
   "encash": {
     "title": "Paid instead of taken",
@@ -759,6 +791,7 @@
     "days": "Days",
     "cancel": "Cancel",
     "send": "Send",
-    "sent": "Sent to HR"
+    "sent": "Sent to HR",
+    "held": "{days} approved, waiting for a pay run"
   }
 }

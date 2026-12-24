@@ -17,7 +17,9 @@ import {
   OVERRIDE_ENTITY,
   SUPPORTING_DOCUMENT_TYPE,
   TWO_STEP_ENTITY,
+  TYPE_CHANGE_ENTITY,
   YEAR_END_ENTITY,
+  YEAR_START_ENTITY,
 } from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { ensureMaternityFigures } from './maternity';
@@ -81,6 +83,16 @@ const WORKFLOWS: { entityType: string; name: string; steps: Step[] }[] = [
     entityType: ENCASHMENT_ENTITY,
     name: 'Leave paid instead of taken (HR)',
     steps: [hr('HR approval')],
+  },
+  {
+    entityType: TYPE_CHANGE_ENTITY,
+    name: 'Leave rules that move balances or money (a second approver)',
+    steps: [hr('Second approver')],
+  },
+  {
+    entityType: YEAR_START_ENTITY,
+    name: 'Leave year change (a second approver)',
+    steps: [hr('Second approver')],
   },
 ];
 

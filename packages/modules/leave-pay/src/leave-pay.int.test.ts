@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from '@solarhr/db/orm';
-import { approvalRequests, leaveEncashments, leaveTypes } from '@solarhr/db';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import { and, eq } from '@solarhr/db/orm';
+import { approvalRequests, leaveEncashments, leaveLedgerEntries, leaveTypes } from '@solarhr/db';
+import {
+  approveRequest,
+  rejectRequest,
+  systemActor,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -13,6 +20,7 @@ import { createCompStaff } from '@solarhr/module-compensation/testing';
 import {
   listEncashments,
   listLeaveTypes,
+  myEncashOptions,
   requestEncashment,
   runAccrual,
   saveLeaveType,
@@ -29,7 +37,9 @@ import {
   lockRun,
   queueCompute,
   recordPayment,
+  requestHold,
   runComputeSweep,
+  saveAdjustmentType,
   sendForVerification,
   setPayrollRunClockOverride,
   verifyRun,
@@ -45,9 +55,10 @@ import { seedSettlements } from '@solarhr/module-settlements/seed';
 import { registerLeavePayroll } from './index';
 
 /*
- * Leave paid instead of taken, from the request to the paid pay run: the days are valued by the
- * settlement policy's formula, a second person approves, the August run carries one line for the
- * person and paying the run marks the encashment paid. Invented people and figures.
+ * Leave paid instead of taken, from the request to the paid pay run. Approval holds the days without
+ * moving the balance; a refusal frees them; the run that pays them debits them when it is locked; a
+ * person whose pay is held in that run keeps them held. The amount follows the settlement policy's
+ * formula and the line follows a payroll catalogue entry. Invented people and figures.
  */
 
 const gate = await databaseTestGate();
@@ -65,6 +76,7 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
   let t: SeededTestDatabase;
   let team: PayrollTeam;
   let asha: Actor;
+  let bala: Actor;
   let hr: Actor;
   let preparer: Actor;
   let verifier: Actor;
@@ -72,6 +84,30 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
   let earned: string;
   const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(t.client.db, actor, work);
+  const asSystem = <R>(work: (s: ScopedSession) => Promise<R>) =>
+    withScope(t.client.db, systemActor(t.orgId), work);
+  const approvalOf = async (entityId: string) => {
+    const [row] = await t.client.db
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entityId));
+    return row!.id;
+  };
+  const ask = async (who: Actor, milliDays: number) =>
+    as(who, (s) => requestEncashment(s, { leaveTypeId: earned, milliDays }, { now: clock }));
+  const decide = (who: Actor, entityId: string) =>
+    approvalOf(entityId).then((id) =>
+      as(who, (s) => approveRequest(s, id, { comment: null }, { now: clock })),
+    );
+  const balance = async (personId: string) => {
+    const rows = await t.client.db
+      .select({ milli: leaveLedgerEntries.milliDays })
+      .from(leaveLedgerEntries)
+      .where(
+        and(eq(leaveLedgerEntries.personId, personId), eq(leaveLedgerEntries.leaveTypeId, earned)),
+      );
+    return rows.reduce((sum, r) => sum + r.milli, 0);
+  };
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -84,6 +120,7 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
     await addTeamKyc(t, team, { prefix: 'LVP' });
     hr = team.hr;
     asha = await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha });
+    bala = await addEmployeeLogin(t, { name: team.fx.names.bala, personId: team.fx.persons.bala });
     const staff = async (name: string) =>
       (await createCompStaff(t, { name: `${name} Demo-Lvp`, roleKey: 'payroll' })).actor();
     preparer = await staff('Prema Preparer');
@@ -100,7 +137,14 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
       .from(leaveTypes)
       .where(eq(leaveTypes.code, 'EL'));
     earned = type!.id;
-    await as(hr, async (s) => {
+    await asSystem(async (s) => {
+      await saveAdjustmentType(s, {
+        key: 'leave_paid',
+        label: 'Leave paid',
+        kind: 'earning',
+        category: 'other_excluded',
+        taxable: true,
+      });
       const el = (await listLeaveTypes(s, { asOf: '2026-09-28' })).find((x) => x.code === 'EL')!;
       const v = el.version!;
       await saveLeaveType(s, {
@@ -115,11 +159,18 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
         accrues: v.accrues,
         eligibleGender: null,
         eligibleEmploymentTypes: [],
-        rules: { encashment: { onRequest: true, maxDaysPerYear: 6, keepDays: 1 } },
+        rules: {
+          encashment: { onRequest: true, maxDaysPerYear: 6, keepDays: 1 },
+          payComponent: 'leave_paid',
+        },
       });
       await runAccrual(
         s,
-        { from: '2026-01-01', to: '2026-09-28', personIds: [team.fx.persons.asha] },
+        {
+          from: '2026-01-01',
+          to: '2026-09-28',
+          personIds: [team.fx.persons.asha, team.fx.persons.bala],
+        },
         { now: clock },
       );
     });
@@ -129,64 +180,87 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
     await t?.drop();
   });
 
-  it('refuses more than the yearly limit allows, then values the days and waits for a second person', async () => {
-    await expect(
-      as(asha, (s) =>
-        requestEncashment(s, { leaveTypeId: earned, milliDays: 6500 }, { now: clock }),
-      ),
-    ).rejects.toThrow('errors.leave.encashTooMany');
-    const made = await as(asha, (s) =>
-      requestEncashment(s, { leaveTypeId: earned, milliDays: 2000 }, { now: clock }),
-    );
+  it('values the days, holds them on approval without moving the balance, and frees a refusal', async () => {
+    await expect(ask(asha, 6500)).rejects.toThrow('errors.leave.encashTooMany');
+    const before = await balance(team.fx.persons.asha);
+    const made = await ask(asha, 2000);
     const [row] = await t.client.db
       .select()
       .from(leaveEncashments)
       .where(eq(leaveEncashments.id, made.id));
-    expect(row).toMatchObject({ status: 'pending', milliDays: 2000 });
+    expect(row).toMatchObject({ status: 'pending', milliDays: 2000, debitedAt: null });
     // The amount is not stored readable.
     expect(row!.amountEnc).toBeTruthy();
     expect(row!.amountEnc).not.toMatch(/^\d+$/);
-    const [approval] = await t.client.db
-      .select()
-      .from(approvalRequests)
-      .where(eq(approvalRequests.entityId, made.id));
-    await expect(
-      as(asha, (s) => approveRequest(s, approval!.id, { comment: null }, { now: clock })),
-    ).rejects.toThrow();
-    await as(hr, (s) => approveRequest(s, approval!.id, { comment: null }, { now: clock }));
+    await expect(decide(asha, made.id)).rejects.toThrow();
+    await decide(hr, made.id);
+    expect(await balance(team.fx.persons.asha)).toBe(before);
+    const options = () => as(asha, (s) => myEncashOptions(s, { now: clock }));
+    expect((await options())[0]!.heldMilli).toBe(2000);
+
+    const refused = await ask(asha, 1000);
+    expect((await options())[0]!.heldMilli).toBe(3000);
+    const approval = await approvalOf(refused.id);
+    await as(hr, (s) => rejectRequest(s, approval, { comment: 'Not this month' }, { now: clock }));
+    expect((await options())[0]!.heldMilli).toBe(2000);
+
+    // The approver sees days; the rupee value is for a reader of the person's payslip.
+    const [own] = await as(asha, (s) => listEncashments(s));
+    expect(own!.amount).toBeNull();
+    const executive = (
+      await createCompStaff(t, { name: 'Hema Demo-Lvp', roleKey: 'hr_executive' })
+    ).actor();
+    const seen = await as(executive, (s) => listEncashments(s));
+    expect(seen.length).toBeGreaterThan(0);
+    for (const item of seen) expect(item.amount).toBeNull();
+    const payroll = await as(preparer, (s) => listEncashments(s));
+    expect(payroll.some((item) => item.amount !== null)).toBe(true);
   });
 
-  it('puts one line on the next run and is paid when the run is paid', async () => {
-    const [own] = await as(asha, (s) => listEncashments(s));
-    expect(own!.status).toBe('approved');
-    expect(BigInt(own!.amount!)).toBeGreaterThan(0n);
+  it('debits when the paying run locks, keeps a held person’s days held, and is paid with the run', async () => {
+    const theirs = await ask(bala, 1000);
+    await decide(hr, theirs.id);
+    const before = {
+      asha: await balance(team.fx.persons.asha),
+      bala: await balance(team.fx.persons.bala),
+    };
     const run = await as(preparer, (s) =>
       createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: '2026-08' }),
     );
-    await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
-    expect((await runComputeSweep(t.client.db, { now: clock })).failed).toBe(0);
+    const hold = await as(preparer, (s) =>
+      requestHold(s, {
+        runId: run.id,
+        personId: team.fx.persons.bala,
+        reason: 'Bank account awaited from the employee.',
+      }),
+    );
+    await decide(approver, hold.id);
+    const compute = async () => {
+      await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
+      expect((await runComputeSweep(t.client.db, { now: clock })).failed).toBe(0);
+    };
+    await compute();
     const lines = async () => {
       const rows = await as(preparer, (s) => listRunPeople(s, { runId: run.id }));
       const mine = rows.find((r) => r.personName === team.fx.names.asha)!;
       const sheet = await as(preparer, (s) =>
         getPersonSheet(s, { runId: run.id, personId: mine.personId }),
       );
-      return sheet.sections
-        .flatMap((x) => x.lines)
-        .filter((l) => l.label.startsWith('Leave paid instead of taken'));
+      return sheet.sections.flatMap((x) => x.lines).filter((l) => l.label.startsWith('Leave paid'));
     };
-    expect((await lines()).map((l) => [l.label, l.amount])).toEqual([
-      ['Leave paid instead of taken (2 days)', own!.amount],
-    ]);
-    // A second compute takes it once.
-    await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
-    expect((await runComputeSweep(t.client.db, { now: clock })).failed).toBe(0);
+    expect((await lines()).map((l) => l.label)).toEqual(['Leave paid (2 days)']);
+    // A second compute takes it once, and nothing has left the balance yet.
+    await compute();
     expect(await lines()).toHaveLength(1);
+    expect(await balance(team.fx.persons.asha)).toBe(before.asha);
 
     await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
     await as(verifier, (s) => verifyRun(s, { runId: run.id }));
     await as(approver, (s) => approveRun(s, { runId: run.id }));
     await as(preparer, (s) => lockRun(s, { runId: run.id }));
+    expect(await balance(team.fx.persons.asha)).toBe(before.asha - 2000);
+    expect(await balance(team.fx.persons.bala)).toBe(before.bala);
+
     await as(verifier, (s) =>
       recordPayment(
         s,
@@ -194,7 +268,11 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
         { now: clock },
       ),
     );
-    const [paid] = await as(asha, (s) => listEncashments(s));
-    expect(paid!.status).toBe('paid');
+    const rows = await t.client.db.select().from(leaveEncashments);
+    const statusOf = (personId: string) =>
+      rows.filter((r) => r.personId === personId && r.status !== 'rejected').map((r) => r.status);
+    expect(statusOf(team.fx.persons.asha)).toEqual(['paid']);
+    expect(statusOf(team.fx.persons.bala)).toEqual(['approved']);
+    expect(await balance(team.fx.persons.bala)).toBe(before.bala);
   });
 });

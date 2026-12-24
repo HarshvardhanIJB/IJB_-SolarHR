@@ -1,9 +1,9 @@
 import { addDays } from './dates';
 
 /*
- * Site rotation leave: every so many consecutive days at a site away from base earn a block of paid
- * days. One day away from the site breaks the cycle. Days off at the site count; a block earned does
- * not add to the block before it.
+ * Site rotation leave: every so many consecutive days of a posting away from base earn a block of
+ * paid days. What counts as a day is the company's choice: every calendar day of the posting, or
+ * days attended at the site. A block earned does not add to the block before it.
  */
 
 export interface RotationCycle {
@@ -13,19 +13,23 @@ export interface RotationCycle {
   to: string;
 }
 
-/** The completed cycles among the days at site, up to `upTo`. `atSite` answers for one date. */
+/** A day counts, is passed over (a day off when attendance is counted), or ends the run. */
+export type RotationDay = 'counts' | 'neutral' | 'breaks';
+
 export function rotationCycles(input: {
   from: string;
   upTo: string;
   cycleDays: number;
-  atSite: (date: string) => boolean;
+  dayAt: (date: string) => RotationDay;
 }): RotationCycle[] {
   const out: RotationCycle[] = [];
   let start: string | null = null;
   let run = 0;
   let number = 0;
   for (let date = input.from; date <= input.upTo; date = addDays(date, 1)) {
-    if (!input.atSite(date)) {
+    const day = input.dayAt(date);
+    if (day === 'neutral') continue;
+    if (day === 'breaks') {
       start = null;
       run = 0;
       number = 0;

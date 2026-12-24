@@ -5,6 +5,7 @@ import type { TypeRules } from '@solarhr/module-leave/client';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
+import { trpc } from '../../trpc/client';
 
 /*
  * The rules of one leave type, beyond the policy pack's figures. Everything left empty or off does
@@ -101,6 +102,12 @@ export function TypeRulesForm({
   disabled: boolean;
 }) {
   const t = useTranslations('leave.rules');
+  const components = trpc.leave.types.payComponents.useQuery(undefined, {
+    enabled: !disabled,
+    retry: false,
+  });
+  const pays =
+    !!value.encashment || (value.yearEnd?.mode === 'carry' && value.yearEnd.excess === 'encash');
   const set = <K extends keyof TypeRules>(key: K, next: TypeRules[K] | undefined) => {
     const copy: TypeRules = { ...value };
     if (next === undefined || next === false) delete copy[key];
@@ -309,66 +316,68 @@ export function TypeRulesForm({
         )}
       </Group>
 
-      <Group title={t('yearEnd.title')}>
-        <Field label={t('yearEnd.mode')}>
-          <Select
-            aria-label={t('yearEnd.mode')}
-            value={yearEnd}
-            disabled={disabled}
-            onValueChange={(mode) =>
-              set(
-                'yearEnd',
-                mode === 'none'
-                  ? undefined
-                  : mode === 'lapse'
-                    ? { mode: 'lapse' }
-                    : { mode: 'carry', capDays: null, excess: 'lapse' },
-              )
-            }
-            options={(['none', 'lapse', 'carry'] as const).map((m) => ({
-              value: m,
-              label: t(`yearEnd.modes.${m}`),
-            }))}
-          />
-        </Field>
-        {value.yearEnd?.mode === 'carry' && (
-          <>
-            <NumberField
-              label={t('yearEnd.cap')}
-              hint={t('yearEnd.capHint')}
-              value={value.yearEnd.capDays}
+      {category !== 'comp_off' && category !== 'rotation' && (
+        <Group title={t('yearEnd.title')}>
+          <Field label={t('yearEnd.mode')}>
+            <Select
+              aria-label={t('yearEnd.mode')}
+              value={yearEnd}
               disabled={disabled}
-              onChange={(n) =>
-                set('yearEnd', {
-                  mode: 'carry',
-                  capDays: n ?? null,
-                  excess: value.yearEnd?.mode === 'carry' ? value.yearEnd.excess : 'lapse',
-                })
+              onValueChange={(mode) =>
+                set(
+                  'yearEnd',
+                  mode === 'none'
+                    ? undefined
+                    : mode === 'lapse'
+                      ? { mode: 'lapse' }
+                      : { mode: 'carry', capDays: null, excess: 'lapse' },
+                )
               }
+              options={(['none', 'lapse', 'carry'] as const).map((m) => ({
+                value: m,
+                label: t(`yearEnd.modes.${m}`),
+              }))}
             />
-            {category !== 'comp_off' && (
-              <Field label={t('yearEnd.excess')}>
-                <Select
-                  aria-label={t('yearEnd.excess')}
-                  value={value.yearEnd.excess}
-                  disabled={disabled}
-                  onValueChange={(excess) =>
-                    set('yearEnd', {
-                      mode: 'carry',
-                      capDays: value.yearEnd?.mode === 'carry' ? value.yearEnd.capDays : null,
-                      excess: excess as 'lapse' | 'encash',
-                    })
-                  }
-                  options={(['lapse', 'encash'] as const).map((x) => ({
-                    value: x,
-                    label: t(`yearEnd.excesses.${x}`),
-                  }))}
-                />
-              </Field>
-            )}
-          </>
-        )}
-      </Group>
+          </Field>
+          {value.yearEnd?.mode === 'carry' && (
+            <>
+              <NumberField
+                label={t('yearEnd.cap')}
+                hint={t('yearEnd.capHint')}
+                value={value.yearEnd.capDays}
+                disabled={disabled}
+                onChange={(n) =>
+                  set('yearEnd', {
+                    mode: 'carry',
+                    capDays: n ?? null,
+                    excess: value.yearEnd?.mode === 'carry' ? value.yearEnd.excess : 'lapse',
+                  })
+                }
+              />
+              {category !== 'comp_off' && (
+                <Field label={t('yearEnd.excess')}>
+                  <Select
+                    aria-label={t('yearEnd.excess')}
+                    value={value.yearEnd.excess}
+                    disabled={disabled}
+                    onValueChange={(excess) =>
+                      set('yearEnd', {
+                        mode: 'carry',
+                        capDays: value.yearEnd?.mode === 'carry' ? value.yearEnd.capDays : null,
+                        excess: excess as 'lapse' | 'encash',
+                      })
+                    }
+                    options={(['lapse', 'encash'] as const).map((x) => ({
+                      value: x,
+                      label: t(`yearEnd.excesses.${x}`),
+                    }))}
+                  />
+                </Field>
+              )}
+            </>
+          )}
+        </Group>
+      )}
 
       {category !== 'comp_off' && (
         <Group title={t('encash.title')}>
@@ -403,6 +412,19 @@ export function TypeRulesForm({
             </>
           )}
         </Group>
+      )}
+
+      {pays && category !== 'comp_off' && (
+        <Field label={t('encash.component')} hint={t('encash.componentHint')}>
+          <Select
+            aria-label={t('encash.component')}
+            value={value.payComponent ?? ''}
+            disabled={disabled}
+            placeholder={value.payComponent ?? t('encash.pickComponent')}
+            onValueChange={(v) => set('payComponent', v || undefined)}
+            options={(components.data ?? []).map((c) => ({ value: c.key, label: c.label }))}
+          />
+        </Field>
       )}
 
       <Group title={t('accrual.title')}>
@@ -546,17 +568,37 @@ export function TypeRulesForm({
               value={value.rotation?.[key]}
               disabled={disabled}
               onChange={(n) => {
-                const next = {
+                set('rotation', {
+                  distanceKm: 0,
+                  daysAtSite: 1,
+                  leaveDays: 0,
+                  count: 'calendar',
+                  ...value.rotation,
+                  [key]: n ?? 0,
+                });
+              }}
+            />
+          ))}
+          <Field label={t('rotation.count')}>
+            <Select
+              aria-label={t('rotation.count')}
+              value={value.rotation?.count ?? 'calendar'}
+              disabled={disabled}
+              onValueChange={(c) =>
+                set('rotation', {
                   distanceKm: 0,
                   daysAtSite: 1,
                   leaveDays: 0,
                   ...value.rotation,
-                  [key]: n ?? 0,
-                };
-                set('rotation', next);
-              }}
+                  count: c as 'calendar' | 'attended',
+                })
+              }
+              options={(['calendar', 'attended'] as const).map((c) => ({
+                value: c,
+                label: t(`rotation.counts.${c}`),
+              }))}
             />
-          ))}
+          </Field>
         </Group>
       )}
     </div>

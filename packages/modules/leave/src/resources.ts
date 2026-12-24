@@ -1,8 +1,10 @@
 import {
   leaveAbsenceAlerts,
   leaveAdjustments,
-  leaveBaseLocations,
   leaveEncashments,
+  leaveRotationPostings,
+  leaveTypeChanges,
+  leaveYearStarts,
   leaveYearEndLines,
   leaveYearEndRuns,
   leaveCancellations,
@@ -173,16 +175,46 @@ export const lossOfPayResource = defineResource({
   },
 });
 
-export const baseLocationsResource = defineResource({
+export const postingsResource = defineResource({
   type: AUDIT.settings,
-  table: leaveBaseLocations,
+  table: leaveRotationPostings,
   permissions: {
     read: p['leave.balance.read'],
     create: p['leave.settings.manage'],
     update: p['leave.settings.manage'],
     delete: p['leave.settings.manage'],
   },
-  scope: { subject: leaveBaseLocations.personId },
+  scope: {
+    entity: leaveRotationPostings.legalEntityId,
+    department: leaveRotationPostings.departmentId,
+    subject: leaveRotationPostings.personId,
+  },
+});
+
+export const yearStartsResource = defineResource({
+  type: AUDIT.settings,
+  table: leaveYearStarts,
+  permissions: {
+    read: p['leave.type.read'],
+    create: p['leave.settings.manage'],
+    update: p['leave.settings.manage'],
+    delete: p['leave.settings.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
+});
+
+export const typeChangesResource = defineResource({
+  type: AUDIT.type,
+  table: leaveTypeChanges,
+  permissions: {
+    read: p['leave.type.read'],
+    create: p['leave.type.manage'],
+    update: p['leave.type.manage'],
+    delete: p['leave.type.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
 });
 
 export const yearEndRunsResource = defineResource({

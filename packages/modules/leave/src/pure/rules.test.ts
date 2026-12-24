@@ -11,6 +11,8 @@ import {
   encashableMilli,
   isJoined,
   leaveYearOf,
+  moneyRulesChanged,
+  typeRulesSchema,
   occasionProblems,
   pausedDates,
   periodOf,
@@ -338,13 +340,31 @@ describe('site rotation', () => {
         from: '2030-01-01',
         upTo: '2030-03-31',
         cycleDays: 30,
-        atSite: (d) => !away.includes(d),
+        dayAt: (d) => (away.includes(d) ? 'breaks' : 'counts'),
       });
     expect(run([]).map((c) => c.to)).toEqual(['2030-01-30', '2030-03-01', '2030-03-31']);
     expect(run(['2030-01-30'])).toEqual([
       { number: 1, from: '2030-01-31', to: '2030-03-01' },
       { number: 2, from: '2030-03-02', to: '2030-03-31' },
     ]);
+  });
+});
+
+describe('a change of leave year', () => {
+  const starts = [{ from: '2031-04-01', month: 4 }];
+  it('ends the year before early and starts the new one on the date', () => {
+    expect(leaveYearOf('2031-02-10', starts)).toEqual({ from: '2031-01-01', to: '2031-03-31' });
+    expect(leaveYearOf('2031-04-01', starts)).toEqual({ from: '2031-04-01', to: '2032-03-31' });
+    expect(previousLeaveYear('2031-05-01', starts)).toEqual({
+      from: '2031-01-01',
+      to: '2031-03-31',
+    });
+    expect(periodOf('yearly', '2031-02-10', starts)).toMatchObject({ months: 3 });
+    expect(periodOf('quarterly', '2031-02-10', starts)).toMatchObject({
+      from: '2031-01-01',
+      to: '2031-03-31',
+      months: 3,
+    });
   });
 });
 
@@ -408,6 +428,14 @@ describe('conditions of an occasion', () => {
 });
 
 describe('stored rules', () => {
+  it('refuses keys it does not know, at any depth, and knows which rules move money', () => {
+    expect(typeRulesSchema.safeParse({ sandwhich: true }).success).toBe(false);
+    expect(typeRulesSchema.safeParse({ yearEnd: { mode: 'lapse', capDays: 3 } }).success).toBe(
+      false,
+    );
+    expect(moneyRulesChanged({ sandwich: true }, {})).toBe(false);
+    expect(moneyRulesChanged({}, { yearEnd: { mode: 'lapse' } })).toBe(true);
+  });
   it('reads nothing from an empty or unreadable object', () => {
     expect(readTypeRules({})).toEqual({});
     expect(readTypeRules(null)).toEqual({});

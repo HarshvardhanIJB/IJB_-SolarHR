@@ -29,8 +29,7 @@ export function EncashSection() {
   const [days, setDays] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const open = (options.data ?? []).find((o) => o.leaveTypeId === asking);
-  // Only the reader's own rows carry an amount, and they are the ones shown here.
-  const mine = (list.data ?? []).filter((r) => r.amount !== null);
+  const mine = (list.data ?? []).filter((r) => r.mine);
   if ((options.data ?? []).length === 0 && mine.length === 0) return null;
   const milli = parseDays(days);
 
@@ -47,6 +46,7 @@ export function EncashSection() {
           >
             <span>
               {t('option', { type: o.typeName, days: toDays(o.encashableMilli), keep: o.keepDays })}
+              {o.heldMilli > 0 && ` · ${t('held', { days: toDays(o.heldMilli) })}`}
             </span>
             <Button
               size="sm"

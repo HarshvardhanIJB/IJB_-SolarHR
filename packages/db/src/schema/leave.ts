@@ -463,7 +463,7 @@ export const ENCASHMENT_STATUS_VALUES = [
 ] as const;
 
 export const LOP_KIND_VALUES = ['entry', 'reversal'] as const;
-export const LOP_SOURCE_VALUES = ['unpaid_leave', 'absence'] as const;
+export const LOP_SOURCE_VALUES = ['unpaid_leave', 'absence', 'penalty'] as const;
 
 /**
  * The loss-of-pay register: append-only. An entry is a day (or half day) of unpaid time on its
@@ -485,6 +485,8 @@ export const leaveLossOfPay = pgTable(
     requestId: uuid('request_id').references(() => leaveRequests.id),
     reversesId: uuid('reverses_id'),
     reason: text('reason'),
+    /** The caller's own reference of a penalty, so a repeat adds nothing. */
+    ref: text('ref'),
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),
     createdBy: uuid('created_by'),
@@ -496,6 +498,9 @@ export const leaveLossOfPay = pgTable(
     uniqueIndex('leave_loss_of_pay_reversal_uq')
       .on(t.reversesId)
       .where(sql`${t.reversesId} is not null`),
+    uniqueIndex('leave_loss_of_pay_ref_uq')
+      .on(t.orgId, t.ref)
+      .where(sql`${t.ref} is not null and ${t.kind} = 'entry'`),
     uniqueIndex('leave_loss_of_pay_request_day_uq')
       .on(t.requestId, t.workDate)
       .where(sql`${t.kind} = 'entry' and ${t.requestId} is not null`),
@@ -532,41 +537,93 @@ export const leaveSettings = pgTable(
   {
     id: id(),
     orgId: orgRef(),
-    /** First month of the leave year, 1 to 12. */
-    yearStartMonth: integer('year_start_month').notNull().default(1),
     /** Tell HR after this many working days absent without leave; null = never. */
     absenceAlertDays: integer('absence_alert_days'),
     ...makers(),
     ...timestamps(),
   },
-  (t) => [
-    unique('leave_settings_org_uq').on(t.orgId),
-    check('leave_settings_month_ck', sql`${t.yearStartMonth} between 1 and 12`),
-    orgIsolation(t.orgId),
-  ],
+  (t) => [unique('leave_settings_org_uq').on(t.orgId), orgIsolation(t.orgId)],
 );
 
-/** Where a person is based, from a date; a seat elsewhere means they are posted away. */
-export const leaveBaseLocations = pgTable(
-  'leave_base_locations',
+/** When the leave year starts, from a date: a change needs a second person. */
+export const leaveYearStarts = pgTable(
+  'leave_year_starts',
   {
     id: id(),
     orgId: orgRef(),
-    personId: personRef(),
-    locationId: uuid('location_id')
-      .notNull()
-      .references(() => locations.id),
     effectiveFrom: date('effective_from').notNull(),
-    effectiveTo: date('effective_to'),
+    startMonth: integer('start_month').notNull(),
+    status: text('status').notNull().default('pending'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
-    index('leave_base_locations_person_idx').on(t.orgId, t.personId, t.effectiveFrom),
+    uniqueIndex('leave_year_starts_uq')
+      .on(t.orgId, t.effectiveFrom)
+      .where(sql`${t.status} in ('pending', 'approved')`),
+    check('leave_year_starts_month_ck', sql`${t.startMonth} between 1 and 12`),
+    check('leave_year_starts_status_ck', sql`${t.status} in (${list(DECISION_STATUS_VALUES)})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** A change to a leave type's rules that move balances or money, waiting for a second person. */
+export const leaveTypeChanges = pgTable(
+  'leave_type_changes',
+  {
+    id: id(),
+    orgId: orgRef(),
+    /** Null for a new type. */
+    leaveTypeId: uuid('leave_type_id').references(() => leaveTypes.id),
+    typeCode: text('type_code').notNull(),
+    /** What `saveLeaveType` will be given. */
+    change: jsonb('change').$type<Record<string, unknown>>().notNull(),
+    status: text('status').notNull().default('pending'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('leave_type_changes_open_uq')
+      .on(t.orgId, t.typeCode)
+      .where(sql`${t.status} = 'pending'`),
+    check('leave_type_changes_status_ck', sql`${t.status} in (${list(DECISION_STATUS_VALUES)})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * A posting away from base, as HR records it: who, which site, which base, from and to. Site rotation
+ * leave reads this record and nothing else. Base location belongs with people or the organisation and
+ * is kept here only until it lives there.
+ */
+export const leaveRotationPostings = pgTable(
+  'leave_rotation_postings',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    siteLocationId: uuid('site_location_id')
+      .notNull()
+      .references(() => locations.id),
+    baseLocationId: uuid('base_location_id')
+      .notNull()
+      .references(() => locations.id),
+    fromDate: date('from_date').notNull(),
+    toDate: date('to_date'),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('leave_rotation_postings_person_idx').on(t.orgId, t.personId, t.fromDate),
     check(
-      'leave_base_locations_dates_ck',
-      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+      'leave_rotation_postings_dates_ck',
+      sql`${t.toDate} is null or ${t.toDate} >= ${t.fromDate}`,
     ),
+    check('leave_rotation_postings_places_ck', sql`${t.siteLocationId} <> ${t.baseLocationId}`),
     orgIsolation(t.orgId),
   ],
 );
@@ -636,7 +693,8 @@ export const leaveEncashments = pgTable(
     milliDays: integer('milli_days').notNull(),
     /** Encrypted paise; null until it can be valued. */
     amountEnc: text('amount_enc'),
-    wageCategory: text('wage_category'),
+    /** The payroll catalogue entry the pay line uses: its wage and tax treatment is data there. */
+    componentKey: text('component_key').notNull(),
     ruleVersionIds: text('rule_version_ids')
       .array()
       .notNull()
@@ -644,8 +702,9 @@ export const leaveEncashments = pgTable(
     source: text('source').notNull(),
     yearFrom: date('year_from').notNull(),
     status: text('status').notNull().default('pending'),
-    /** The pay run that took it, and when that run was paid. */
+    /** The pay run that took it, when the days left the balance, and when the run was paid. */
     payRunId: uuid('pay_run_id'),
+    debitedAt: timestamp('debited_at', { withTimezone: true }),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),

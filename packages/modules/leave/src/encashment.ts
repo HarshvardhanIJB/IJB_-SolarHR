@@ -1,5 +1,11 @@
-import { and, desc, eq, inArray } from '@solarhr/db/orm';
-import { leaveEncashments, leaveTypes, people } from '@solarhr/db';
+import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import {
+  leaveEncashments,
+  leaveRequests,
+  leaveTypes,
+  payrollAdjustmentTypes,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -16,21 +22,24 @@ import { AUDIT, ENCASHMENT_ENTITY, ENCASHMENT_PURPOSE } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
-import { orgToday, ownPerson, personFacts, trustedSession } from './person';
+import { orgToday, ownPerson, personFacts, trustedSession, visiblePeopleIds } from './person';
+import { policyBook, readLeavePolicy } from './policy';
 import { encashmentsResource } from './resources';
 import { readLeaveSettings } from './settings';
+import { unclosedYearEndMilli } from './year-end';
 import { availableMilli, encashableMilli, leaveYearOf, readTypeRules } from './pure';
 
 /*
- * Leave paid instead of taken. The days leave the balance when a second person approves; the amount
- * is computed by the formula of the settlement policy (the same one a leaver's balance is valued by)
- * and paid through a payroll run. The amount is stored encrypted and shown only to its owner.
+ * Leave paid instead of taken. Approval holds the days; they leave the balance only when the pay run
+ * that pays them is locked, and are free again if the request is refused. The amount is computed by
+ * the formula of the settlement policy (the same one a leaver's balance is valued by) and paid under a
+ * payroll catalogue entry, which says how it is treated for wages and tax. The amount is stored
+ * encrypted; only a reader who may see that person's payslip sees it.
  */
 
 export interface EncashmentValue {
   /** Paise. */
   amount: bigint;
-  wageCategory: string;
   versionIds: string[];
 }
 
@@ -48,6 +57,8 @@ let valuer: EncashmentValuer | null = null;
 export function registerEncashmentValuer(next: EncashmentValuer | null): void {
   valuer = next;
 }
+
+export const hasEncashmentValuer = (): boolean => valuer !== null;
 
 export async function valueEncashment(
   t: ScopedSession,
@@ -67,21 +78,58 @@ export const openAmount = async (t: ScopedSession, envelope: string): Promise<bi
     }),
   );
 
-/** Days of encashment still waiting for a decision (they are spoken for). */
-export async function pendingEncashmentMilli(
+/** Whether the key names a payroll catalogue entry that can pay an earning. */
+export async function payComponentExists(t: ScopedSession, key: string): Promise<boolean> {
+  const [row] = await t.tx
+    .select({ id: payrollAdjustmentTypes.id })
+    .from(payrollAdjustmentTypes)
+    .where(
+      and(
+        eq(payrollAdjustmentTypes.orgId, t.actor.orgId),
+        eq(payrollAdjustmentTypes.key, key),
+        eq(payrollAdjustmentTypes.kind, 'earning'),
+        eq(payrollAdjustmentTypes.active, true),
+      ),
+    );
+  return !!row;
+}
+
+/** Days asked for or approved that have not yet left the balance: they are spoken for. */
+export async function heldEncashmentMilli(
   t: ScopedSession,
   personId: string,
   leaveTypeId: string,
+  excludeId?: string,
 ): Promise<number> {
   const rows = await t.tx
-    .select({ milli: leaveEncashments.milliDays })
+    .select({ id: leaveEncashments.id, milli: leaveEncashments.milliDays })
     .from(leaveEncashments)
     .where(
       and(
         eq(leaveEncashments.orgId, t.actor.orgId),
         eq(leaveEncashments.personId, personId),
         eq(leaveEncashments.leaveTypeId, leaveTypeId),
-        inArray(leaveEncashments.status, ['pending', 'sent_back']),
+        inArray(leaveEncashments.status, ['pending', 'sent_back', 'approved']),
+        isNull(leaveEncashments.debitedAt),
+      ),
+    );
+  return rows.filter((r) => r.id !== excludeId).reduce((sum, r) => sum + r.milli, 0);
+}
+
+async function waitingLeaveMilli(
+  t: ScopedSession,
+  personId: string,
+  leaveTypeId: string,
+): Promise<number> {
+  const rows = await t.tx
+    .select({ milli: leaveRequests.milliDays })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, personId),
+        eq(leaveRequests.leaveTypeId, leaveTypeId),
+        eq(leaveRequests.status, 'pending'),
       ),
     );
   return rows.reduce((sum, r) => sum + r.milli, 0);
@@ -92,6 +140,8 @@ export interface EncashOption {
   typeName: string;
   availableMilli: number;
   encashableMilli: number;
+  /** Approved days waiting for a pay run. */
+  heldMilli: number;
   keepDays: number;
   maxDaysPerYear: number;
 }
@@ -101,19 +151,23 @@ async function optionsFor(
   t: ScopedSession,
   personId: string,
   today: string,
+  excludeId?: string,
 ): Promise<EncashOption[]> {
   const settings = await readLeaveSettings(t);
-  const year = leaveYearOf(today, settings.yearStartMonth);
+  const year = leaveYearOf(today, settings.yearStarts);
   const facts = (await personFacts(t, [personId], today)).get(personId);
   if (!facts) return [];
+  const book = await policyBook(t);
+  const seat = (await loadDirectory(t, [personId], today, today)).seatOf(personId, today);
   const out: EncashOption[] = [];
   for (const type of await listLeaveTypes(t, { asOf: today })) {
-    const rule = readTypeRules(type.version?.rules).encashment;
+    const rules = readTypeRules(type.version?.rules);
+    const rule = rules.encashment;
     if (!type.version || !rule?.onRequest || type.category === 'comp_off') continue;
     if (typeIneligibility(type.version, facts)) continue;
     const lines = (await ledgerLines(t, personId, type.id)).map((x) => x.line);
     const earlier = await t.tx
-      .select({ milli: leaveEncashments.milliDays, status: leaveEncashments.status })
+      .select({ id: leaveEncashments.id, milli: leaveEncashments.milliDays })
       .from(leaveEncashments)
       .where(
         and(
@@ -125,18 +179,35 @@ async function optionsFor(
           inArray(leaveEncashments.status, ['pending', 'sent_back', 'approved', 'paid']),
         ),
       );
-    const available = availableMilli(lines, today);
+    const policy = readLeavePolicy(book, {
+      gradeCode: seat?.gradeCode ?? null,
+      typeCode: type.code,
+      date: today,
+    });
+    // Days about to lapse or be paid by the year end are not paid a second way.
+    const available =
+      availableMilli(lines, today) -
+      (await unclosedYearEndMilli(t, {
+        personId,
+        leaveTypeId: type.id,
+        capMilli: policy?.capMilli ?? 0,
+        from: today,
+      }));
+    const held = await heldEncashmentMilli(t, personId, type.id, excludeId);
     out.push({
       leaveTypeId: type.id,
       typeName: type.name,
       availableMilli: available,
       encashableMilli: encashableMilli({
         availableMilli: available,
-        pendingMilli: await pendingEncashmentMilli(t, personId, type.id),
+        pendingMilli: held + (await waitingLeaveMilli(t, personId, type.id)),
         keepMilli: Math.round(rule.keepDays * 1000),
         maxPerYearMilli: Math.round(rule.maxDaysPerYear * 1000),
-        usedThisYearMilli: earlier.reduce((sum, r) => sum + r.milli, 0),
+        usedThisYearMilli: earlier
+          .filter((r) => r.id !== excludeId)
+          .reduce((sum, r) => sum + r.milli, 0),
       }),
+      heldMilli: held,
       keepDays: rule.keepDays,
       maxDaysPerYear: rule.maxDaysPerYear,
     });
@@ -168,6 +239,10 @@ export async function requestEncashment(
   if (!Number.isInteger(input.milliDays) || input.milliDays <= 0 || input.milliDays % 500 !== 0) {
     throw new ValidationError('errors.leave.badEncashDays');
   }
+  // The same lock a leave request takes, so the two cannot spend the same days.
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:' + personId}, 0))`,
+  );
   const option = (await optionsFor(t, personId, today)).find(
     (o) => o.leaveTypeId === input.leaveTypeId,
   );
@@ -176,6 +251,11 @@ export async function requestEncashment(
     throw Object.assign(new ConflictError('errors.leave.encashTooMany'), {
       params: { days: option.encashableMilli / 1000 },
     });
+  }
+  const type = (await listLeaveTypes(t, { asOf: today })).find((x) => x.id === input.leaveTypeId)!;
+  const component = readTypeRules(type.version?.rules).payComponent;
+  if (!component || !(await payComponentExists(t, component))) {
+    throw new ConflictError('errors.leave.noEncashmentComponent');
   }
   const value = await valueEncashment(t, { personId, milliDays: input.milliDays, date: today });
   if ('problem' in value) throw new ConflictError(`errors.leave.${value.problem}`);
@@ -186,10 +266,10 @@ export async function requestEncashment(
     leaveTypeId: input.leaveTypeId,
     milliDays: input.milliDays,
     amountEnc: await sealAmount(t, value.amount),
-    wageCategory: value.wageCategory,
+    componentKey: component,
     ruleVersionIds: value.versionIds,
     source: 'request',
-    yearFrom: leaveYearOf(today, settings.yearStartMonth).from,
+    yearFrom: leaveYearOf(today, settings.yearStarts).from,
     status: 'pending',
     legalEntityId: seat?.legalEntityId ?? null,
     departmentId: seat?.departmentId ?? null,
@@ -213,6 +293,89 @@ export async function requestEncashment(
   return { id: row.id };
 }
 
+/**
+ * Takes an approved encashment's days out of the balance: called when the pay run that pays it is
+ * locked. A second call adds nothing.
+ */
+export async function debitEncashment(
+  t: ScopedSession,
+  id: string,
+  actorUserId: string | null,
+): Promise<void> {
+  const [row] = await t.tx
+    .select()
+    .from(leaveEncashments)
+    .where(and(eq(leaveEncashments.orgId, t.actor.orgId), eq(leaveEncashments.id, id)))
+    .for('update');
+  if (!row || row.status !== 'approved' || row.debitedAt) return;
+  const today = await orgToday(t);
+  await postLedgerEntry(t, {
+    personId: row.personId,
+    leaveTypeId: row.leaveTypeId,
+    kind: 'debit',
+    milliDays: -row.milliDays,
+    effectiveOn: today,
+    sourceType: 'encashment',
+    sourceId: row.id,
+    idempotencyKey: `encashment:${row.id}`,
+    explanation: [
+      {
+        code: 'encashment.paid',
+        params: { milliDays: row.milliDays },
+        versionIds: row.ruleVersionIds,
+      },
+    ],
+    versionIds: row.ruleVersionIds,
+    legalEntityId: row.legalEntityId,
+    departmentId: row.departmentId,
+    createdBy: actorUserId,
+  });
+  await t.tx
+    .update(leaveEncashments)
+    .set({ debitedAt: new Date() })
+    .where(eq(leaveEncashments.id, row.id));
+}
+
+/**
+ * A leaver's balance is valued whole by the final settlement, held days included, so an approved
+ * encashment not yet paid by a run is closed once the employment has ended.
+ */
+export async function closeLeaversEncashments(t: ScopedSession, today: string): Promise<number> {
+  const rows = await t.tx
+    .select()
+    .from(leaveEncashments)
+    .where(
+      and(
+        eq(leaveEncashments.orgId, t.actor.orgId),
+        eq(leaveEncashments.status, 'approved'),
+        isNull(leaveEncashments.debitedAt),
+      ),
+    );
+  if (rows.length === 0) return 0;
+  const facts = await personFacts(
+    t,
+    rows.map((r) => r.personId),
+    today,
+  );
+  let closed = 0;
+  for (const row of rows) {
+    const exit = facts.get(row.personId)?.exitDate;
+    if (!exit || exit >= today) continue;
+    await t.tx
+      .update(leaveEncashments)
+      .set({ status: 'withdrawn' })
+      .where(eq(leaveEncashments.id, row.id));
+    await t.audit({
+      action: 'leave.encashment.left_to_settlement',
+      entityType: AUDIT.encashment,
+      entityId: row.id,
+      after: { personId: row.personId },
+    });
+    closed += 1;
+  }
+  return closed;
+}
+
 export interface EncashmentView {
   id: string;
   personId: string;
@@ -221,7 +384,9 @@ export interface EncashmentView {
   milliDays: number;
   source: string;
   status: string;
-  /** Paise as text, only on the signed-in person's own rows. */
+  /** The signed-in person's own. */
+  mine: boolean;
+  /** Paise as text, only for a reader who may see the person's payslip. */
   amount: string | null;
   createdAt: string;
   paidAt: string | null;
@@ -235,23 +400,27 @@ export async function listEncashments(s: ScopedSession): Promise<EncashmentView[
   });
   if (rows.length === 0) return [];
   const t = trustedSession(s);
+  const ids = [...new Set(rows.map((r) => r.personId))];
   const names = await t.tx
     .select({ id: people.id, name: people.fullName, userId: people.userId })
     .from(people)
-    .where(
-      and(
-        eq(people.orgId, s.actor.orgId),
-        inArray(people.id, [...new Set(rows.map((r) => r.personId))]),
-      ),
-    );
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids)));
   const types = await t.tx
     .select({ id: leaveTypes.id, name: leaveTypes.name })
     .from(leaveTypes)
     .where(eq(leaveTypes.orgId, s.actor.orgId));
+  // The same permissions a payslip's figures need: one's own, or both rights over the person.
+  const payslips = new Set(
+    hasPermission(s.actor, 'payroll.payslip.read') && hasPermission(s.actor, 'payroll.result.read')
+      ? await visiblePeopleIds(s, ids, 'payroll.payslip.read')
+      : [],
+  );
+  const ownPayslip = hasPermission(s.actor, 'payroll.payslip.own');
   const out: EncashmentView[] = [];
   for (const row of rows) {
     const person = names.find((n) => n.id === row.personId);
     const mine = !!person?.userId && person.userId === s.actor.userId;
+    const maySee = payslips.has(row.personId) || (mine && ownPayslip);
     out.push({
       id: row.id,
       personId: row.personId,
@@ -260,7 +429,8 @@ export async function listEncashments(s: ScopedSession): Promise<EncashmentView[
       milliDays: row.milliDays,
       source: row.source,
       status: row.status,
-      amount: mine && row.amountEnc ? String(await openAmount(t, row.amountEnc)) : null,
+      mine,
+      amount: maySee && row.amountEnc ? String(await openAmount(t, row.amountEnc)) : null,
       createdAt: row.createdAt.toISOString(),
       paidAt: row.paidAt?.toISOString() ?? null,
     });
@@ -281,7 +451,7 @@ export function registerEncashmentApproval(): void {
     entityType: ENCASHMENT_ENTITY,
     subject: 'person',
     readPermission: p['leave.encashment.read'],
-    onApproved: async ({ session, trusted, request }) => {
+    onApproved: async ({ trusted, request }) => {
       const [row] = await trusted.tx
         .select()
         .from(leaveEncashments)
@@ -294,35 +464,16 @@ export function registerEncashmentApproval(): void {
         .for('update');
       if (!row) throw new ValidationError('errors.leave.notFound');
       if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
-      const today = await orgToday(trusted);
-      const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
-      if (availableMilli(lines, today) < row.milliDays) {
+      // What could have changed since it was asked: days taken, requested or about to lapse.
+      const option = (
+        await optionsFor(trusted, row.personId, await orgToday(trusted), row.id)
+      ).find((o) => o.leaveTypeId === row.leaveTypeId);
+      if (!option || row.milliDays > option.encashableMilli) {
         throw new ConflictError('errors.leave.insufficient');
       }
       await trusted.update(encashmentsResource, row.id, {
         status: 'approved',
         decidedAt: new Date(),
-      });
-      await postLedgerEntry(trusted, {
-        personId: row.personId,
-        leaveTypeId: row.leaveTypeId,
-        kind: 'debit',
-        milliDays: -row.milliDays,
-        effectiveOn: today,
-        sourceType: 'encashment',
-        sourceId: row.id,
-        idempotencyKey: `encashment:${row.id}`,
-        explanation: [
-          {
-            code: 'encashment.paid',
-            params: { milliDays: row.milliDays },
-            versionIds: row.ruleVersionIds,
-          },
-        ],
-        versionIds: row.ruleVersionIds,
-        legalEntityId: row.legalEntityId,
-        departmentId: row.departmentId,
-        createdBy: session.actor.userId,
       });
       await trusted.audit({
         action: 'leave.encashment.approve',

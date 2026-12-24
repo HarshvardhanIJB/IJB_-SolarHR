@@ -3,7 +3,14 @@ import { leaveTypeVersions, leaveTypes } from '@solarhr/db';
 import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { LEAVE_CATEGORIES, type LeaveCategory } from './constants';
 import { typeVersionsResource, typesResource } from './resources';
-import { addDays, readTypeRules, rulesKey, typeRulesSchema, type TypeRules } from './pure';
+import {
+  addDays,
+  moneyRulesChanged,
+  readTypeRules,
+  rulesKey,
+  typeRulesSchema,
+  type TypeRules,
+} from './pure';
 import type { PersonFacts } from './person';
 
 export type LeaveTypeRow = typeof leaveTypes.$inferSelect;
@@ -84,15 +91,8 @@ export interface SaveLeaveTypeInput {
 
 const CODE = /^[A-Z][A-Z0-9_]{0,15}$/;
 
-/**
- * Creates a leave type, or changes one: the change is a new version from `effectiveFrom` that closes
- * the version in force the day before, so earlier requests keep the rules they were made under.
- * Needs `leave.type.manage`.
- */
-export async function saveLeaveType(
-  s: ScopedSession,
-  input: SaveLeaveTypeInput,
-): Promise<LeaveTypeView> {
+/** Everything about the input that can be judged without reading what is stored. */
+export function checkTypeInput(input: SaveLeaveTypeInput): { code: string; name: string } {
   const code = input.code.trim().toUpperCase();
   const name = input.name.trim();
   if (!CODE.test(code)) throw new ValidationError('errors.leave.badTypeCode');
@@ -112,12 +112,48 @@ export async function saveLeaveType(
   if (input.rules !== undefined && !typeRulesSchema.safeParse(input.rules).success) {
     throw new ValidationError('errors.leave.badRules');
   }
-  if (
-    input.category === 'comp_off' &&
-    (input.rules?.encashment ||
-      (input.rules?.yearEnd?.mode === 'carry' && input.rules.yearEnd.excess === 'encash'))
-  ) {
+  const paid = input.rules?.yearEnd?.mode === 'carry' && input.rules.yearEnd.excess === 'encash';
+  if (input.category === 'comp_off' && (input.rules?.encashment || paid)) {
     throw new ValidationError('errors.leave.compOffNeverPaid');
+  }
+  // Credits that lapse on their own are not also closed by a year end.
+  if (input.rules?.yearEnd && (input.category === 'comp_off' || input.category === 'rotation')) {
+    throw new ValidationError('errors.leave.yearEndNotForExpiring');
+  }
+  if ((input.rules?.encashment || paid) && !input.rules?.payComponent) {
+    throw new ValidationError('errors.leave.noEncashmentComponent');
+  }
+  return { code, name };
+}
+
+/** Whether the change moves balances or money, so that a second person has to approve it. */
+export async function needsSecondPerson(
+  s: ScopedSession,
+  input: SaveLeaveTypeInput,
+): Promise<boolean> {
+  if (input.rules === undefined) return false;
+  const versions = input.id
+    ? await s.list(typeVersionsResource, {
+        where: eq(leaveTypeVersions.leaveTypeId, input.id),
+        orderBy: [asc(leaveTypeVersions.effectiveFrom)],
+      })
+    : [];
+  return moneyRulesChanged(readTypeRules(versions[versions.length - 1]?.rules), input.rules);
+}
+
+/**
+ * Creates a leave type, or changes one: the change is a new version from `effectiveFrom` that closes
+ * the version in force the day before, so earlier requests keep the rules they were made under.
+ * Needs `leave.type.manage`. A person cannot save a rule that moves balances or money by themselves
+ * (`submitLeaveType`); seeding and the approval itself act as the system.
+ */
+export async function saveLeaveType(
+  s: ScopedSession,
+  input: SaveLeaveTypeInput,
+): Promise<LeaveTypeView> {
+  const { code, name } = checkTypeInput(input);
+  if (s.actor.userId && (await needsSecondPerson(s, input))) {
+    throw new ValidationError('errors.leave.rulesNeedApproval');
   }
 
   let type: LeaveTypeRow;

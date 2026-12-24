@@ -1,6 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import { leaveLossOfPay, leaveRequests, leaveTypeVersions, leaveTypes, people } from '@solarhr/db';
-import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { assertPeriodOpen, dailyRecords, loadDirectory } from '@solarhr/module-attendance';
 import { AUDIT } from './constants';
 import { leavePermissions as p } from './permissions';
@@ -243,6 +248,108 @@ export async function convertAbsenceToLossOfPay(
     entityType: AUDIT.lossOfPay,
     entityId: row!.id,
     after: { personId: input.personId, workDate: input.date, milliDays: milli, source: 'absence' },
+  });
+  return row!;
+}
+
+/**
+ * Loss of pay as a penalty, for a day the person may well have worked (late arrivals when there is no
+ * casual leave left to take). `ref` is the caller's own reference: a repeat with it returns the entry
+ * already made and adds nothing. Needs `leave.lop.manage`; never for oneself; the day's period must be
+ * open; a day never loses more than one day of pay. Reversed like any other entry.
+ */
+export async function recordPenaltyLossOfPay(
+  s: ScopedSession,
+  input: { personId: string; date: string; milliDays: number; reason: string; ref: string },
+  options: { now?: Date } = {},
+): Promise<LossOfPayRow> {
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 500)
+    throw new ValidationError('errors.leave.reasonLength');
+  if (!isDate(input.date)) throw new ValidationError('errors.leave.badDate');
+  if (!Number.isInteger(input.milliDays) || input.milliDays <= 0 || input.milliDays > MILLI_PER_DAY)
+    throw new ValidationError('errors.leave.badPenaltyDays');
+  const ref = input.ref.trim();
+  if (ref.length === 0 || ref.length > 200) throw new ValidationError('errors.leave.badRef');
+  await requireVisiblePerson(s, input.personId, p['leave.lop.manage']);
+  const t = trustedSession(s);
+  const [person] = await t.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
+  if (s.actor.userId && person?.userId === s.actor.userId) throw new AccessDeniedError();
+  // One penalty at a time per person, so two cannot both pass the one-day limit.
+  await t.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:lop:' + input.personId}, 0))`,
+  );
+  const [made] = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, s.actor.orgId),
+        eq(leaveLossOfPay.ref, ref),
+        eq(leaveLossOfPay.kind, 'entry'),
+      ),
+    );
+  if (made) {
+    if (made.personId !== input.personId || made.workDate !== input.date) {
+      throw new ConflictError('errors.leave.badRef');
+    }
+    return made;
+  }
+  const today = await orgToday(s, options.now);
+  if (input.date > today) throw new ValidationError('errors.leave.badDate');
+  await assertPeriodOpen(t, { personId: input.personId, date: input.date });
+  const existing = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, s.actor.orgId),
+        eq(leaveLossOfPay.personId, input.personId),
+        eq(leaveLossOfPay.workDate, input.date),
+      ),
+    );
+  const net = existing.reduce(
+    (sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays),
+    0,
+  );
+  if (net + input.milliDays > MILLI_PER_DAY) {
+    throw new ConflictError('errors.leave.alreadyLossOfPay');
+  }
+  const seat = (await loadDirectory(t, [input.personId], input.date, input.date)).seatOf(
+    input.personId,
+    input.date,
+  );
+  const [row] = await t.tx
+    .insert(leaveLossOfPay)
+    .values({
+      orgId: s.actor.orgId,
+      personId: input.personId,
+      kind: 'entry',
+      source: 'penalty',
+      workDate: input.date,
+      milliDays: input.milliDays,
+      effectiveOn: input.date,
+      reason,
+      ref,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      createdBy: s.actor.userId,
+    })
+    .returning();
+  await s.audit({
+    action: 'leave.loss_of_pay.entry',
+    entityType: AUDIT.lossOfPay,
+    entityId: row!.id,
+    after: {
+      personId: input.personId,
+      workDate: input.date,
+      milliDays: input.milliDays,
+      source: 'penalty',
+      ref,
+    },
   });
   return row!;
 }
