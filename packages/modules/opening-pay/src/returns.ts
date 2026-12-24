@@ -10,7 +10,7 @@ import {
 import type { OpeningMonth } from '@solarhr/module-payroll-run';
 import { fromJson, toJson } from '@solarhr/payroll';
 import { BATCH_AUDIT } from './constants';
-import { peopleInScope, requirePermission } from './context';
+import { peopleInScope, requireFigures } from './context';
 import { unsealMonths } from './data';
 import { loadBatch, type BatchRow } from './imports';
 import { openingPayPermissions as p } from './permissions';
@@ -152,7 +152,7 @@ export async function saveReturnFigures(
     }[];
   },
 ): Promise<void> {
-  requirePermission(s, p['opening_pay.figures.approve']);
+  requireFigures(s, p['opening_pay.figures.approve']);
   const batch = await loadBatch(s, input.batchId, true);
   if (batch.kind !== 'figures' || batch.status !== 'awaiting_approval')
     throw new ConflictError('errors.openingPay.notAwaiting');

@@ -555,6 +555,16 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       );
       expect(sealed.rows).toEqual([]);
     }
+    // The administrator holds these permissions without the salary reveal: no figure, no change.
+    const admin = await t.actor('admin');
+    await expect(as(admin, (s) => personRecord(s, personId('director')))).rejects.toThrow();
+    await expect(as(admin, (s) => reviewBatch(s, fileBatch))).rejects.toThrow();
+    await expect(
+      as(admin, (s) =>
+        recordNoEarlierPay(s, { personIds: [personId('dev')], reason: 'Nothing was paid.' }),
+      ),
+    ).rejects.toThrow('errors.core.accessDenied');
+    expect((await as(admin, (s) => overview(s))).canPrepare).toBe(false);
     const view = await as(verifier, (s) => overview(s));
     const states = view.people.filter((p) => teamIds().includes(p.personId)).map((p) => p.state);
     expect(states.filter((x) => x === 'approved')).toHaveLength(2);

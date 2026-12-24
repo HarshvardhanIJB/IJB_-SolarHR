@@ -30,10 +30,10 @@ export interface OpeningProgress {
   canOpen: boolean;
 }
 
-/** The tax year opening figures are brought in for: today's; null without rules for it. */
-export async function openingTaxYear(s: ScopedSession): Promise<TaxYear | null> {
+/** The tax year of a date (default today), for opening figures; null without rules for it. */
+export async function openingTaxYear(s: ScopedSession, on?: string): Promise<TaxYear | null> {
   try {
-    return taxYearOn(await policyBook(s), await payrollRunToday(s));
+    return taxYearOn(await policyBook(s), on ?? (await payrollRunToday(s)));
   } catch (error) {
     // A company with no rule packs yet has no tax year to bring anything into.
     if (error instanceof RulesError) return null;

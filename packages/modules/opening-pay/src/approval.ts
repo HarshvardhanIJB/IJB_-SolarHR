@@ -3,7 +3,7 @@ import { openingPayBatches, openingPayRecords } from '@solarhr/db';
 import { AccessDeniedError, ConflictError, type ScopedSession } from '@solarhr/core';
 import { entitySpans } from '@solarhr/module-payroll-run';
 import { BATCH_AUDIT } from './constants';
-import { currentYear, peopleInScope, requirePermission } from './context';
+import { currentYear, peopleInScope, requireFigures } from './context';
 import { loadBatch, rejectRecords } from './imports';
 import { openingPayPermissions as p } from './permissions';
 import { quarterSums, sealReturns, storedReturns, withBrought } from './returns';
@@ -15,7 +15,7 @@ import { firstLockedMonths, monthProblem } from './rules';
  */
 
 export async function commitBatch(session: ScopedSession, batchId: string): Promise<void> {
-  requirePermission(session, p['opening_pay.figures.approve']);
+  requireFigures(session, p['opening_pay.figures.approve']);
   const batch = await loadBatch(session, batchId, true);
   if (batch.status !== 'awaiting_approval')
     throw new ConflictError('errors.openingPay.notAwaiting');

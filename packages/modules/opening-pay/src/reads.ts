@@ -15,10 +15,16 @@ import {
 } from '@solarhr/module-payroll-run';
 import type { BatchStatus, OpeningState } from './client';
 import { BATCH_AUDIT, RECORD_AUDIT } from './constants';
-import { currentYear, peopleInScope, requirePermission, userNames } from './context';
+import {
+  currentYear,
+  peopleInScope,
+  requireFigures,
+  requirePermission,
+  userNames,
+} from './context';
 import { unsealMonths } from './data';
 import { loadBatch, type BatchRow } from './imports';
-import { openingPayPermissions as p } from './permissions';
+import { REVEAL, openingPayPermissions as p } from './permissions';
 import { quarterSums, storedReturns } from './returns';
 import { differs, salaryOnRecord } from './salary';
 
@@ -105,7 +111,7 @@ export async function toleranceOf(
 
 /** The tolerance beyond which a figure is pointed out to the approver. */
 export async function saveTolerance(s: ScopedSession, input: { percent: number }): Promise<void> {
-  requirePermission(s, p['opening_pay.figures.approve']);
+  requireFigures(s, p['opening_pay.figures.approve']);
   if (!Number.isInteger(input.percent) || input.percent < 0 || input.percent > 100)
     throw new ValidationError('errors.openingPay.badTolerance');
   const before = await toleranceOf(s);
@@ -145,9 +151,11 @@ export async function overview(s: ScopedSession): Promise<Overview> {
     taxYear: year.taxYear?.label ?? null,
     month: year.runMonth,
     imports: await batchViews(s, imports),
-    canPrepare: hasPermission(s.actor, p['opening_pay.figures.prepare']),
+    canPrepare:
+      hasPermission(s.actor, p['opening_pay.figures.prepare']) && hasPermission(s.actor, REVEAL),
     tolerance: { percent: tolerance.percent, floorPaise: String(tolerance.floorPaise) },
-    canSetTolerance: hasPermission(s.actor, p['opening_pay.figures.approve']),
+    canSetTolerance:
+      hasPermission(s.actor, p['opening_pay.figures.approve']) && hasPermission(s.actor, REVEAL),
   };
   const counts = {
     missing: 0,
@@ -330,7 +338,7 @@ const sum = <T>(list: readonly T[], of: (x: T) => bigint): bigint =>
 
 /** An import as its approver sees it: by quarter and legal entity, and person by person. */
 export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchReview> {
-  requirePermission(s, p['opening_pay.figures.read']);
+  requireFigures(s, p['opening_pay.figures.read']);
   const batch = await loadBatch(s, id);
   const all = await s.tx
     .select()
@@ -449,7 +457,7 @@ export interface PersonRecord {
 }
 
 export async function personRecord(s: ScopedSession, personId: string): Promise<PersonRecord> {
-  requirePermission(s, p['opening_pay.figures.read']);
+  requireFigures(s, p['opening_pay.figures.read']);
   const person = (await peopleInScope(s, p['opening_pay.figures.read'], [personId])).get(personId);
   if (!person) throw new NotFoundError();
   const year = await currentYear(s);

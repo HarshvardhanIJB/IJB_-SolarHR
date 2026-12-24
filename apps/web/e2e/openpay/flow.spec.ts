@@ -45,7 +45,8 @@ test('the block, the import with errors, the approval and the statement', async 
     const card = blocked(mine);
     await expect(card).toContainText('Earlier pay of this tax year is missing');
     await expect(card.getByTestId('check-item').filter({ hasText: name })).toContainText(
-      'Apr 2026 – Sep 2026',
+      // en-IN words September as "Sept" or "Sep", by the ICU the server runs.
+      /Apr 2026 – Sept? 2026/,
     );
     await expect(card.getByTestId('check-item').filter({ hasText: names.chetan })).toHaveCount(0);
     await expectNoAxeViolations(mine, 'run checks');

@@ -44,8 +44,8 @@ async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
   const checkerUser = await ctx.userId(CHECKER);
   const missing = await ctx.as(PREPARER, async (s) => {
     const view = await overview(s);
-    if (!view.taxYear) return [];
-    const year = await openingTaxYear(s);
+    // The year of the story's first month, which is not today's on a release after the packs end.
+    const year = await openingTaxYear(s, `${line.start}-01`);
     if (!year) return [];
     // Who the story's first pay month would hold back.
     const standings = await openingStandings(s, {

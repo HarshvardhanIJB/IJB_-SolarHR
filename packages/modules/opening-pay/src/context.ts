@@ -11,12 +11,19 @@ import { payrollRunToday, policyBook } from '@solarhr/module-payroll-run';
 import { personCondition } from '@solarhr/module-people';
 import { RulesError, type RuleBook } from '@solarhr/rules';
 import { COUNTRY } from './constants';
+import { REVEAL } from './permissions';
 
 /** The organisation's date (never the browser's, never UTC); the payroll clock, so tests can set it. */
 export const today = (s: ScopedSession): Promise<string> => payrollRunToday(s);
 
 export function requirePermission(s: ScopedSession, permission: string): void {
   if (!hasPermission(s.actor, permission)) throw new AccessDeniedError();
+}
+
+/** A right that shows amounts or changes figures: held together with the right to reveal salary. */
+export function requireFigures(s: ScopedSession, permission: string): void {
+  requirePermission(s, permission);
+  requirePermission(s, REVEAL);
 }
 
 /** The caller's own session plus only the grants one checked read needs (audit names the person). */

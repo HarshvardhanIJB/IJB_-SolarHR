@@ -45,7 +45,8 @@ const MAY: Record<string, string[]> = {
   payroll: [...PAYROLL, 'openingPay.progress'],
   // The go-live checklist's card (names and counts, no amount) and nothing else.
   hradmin: ['openingPay.progress'],
-  admin: ['openingPay.progress'],
+  // The administrator holds every permission but not the salary reveal: who is accounted for, only.
+  admin: ['openingPay.progress', 'openingPay.overview'],
 };
 
 describe.skipIf(!gate.available)('opening pay router permissions (database)', () => {

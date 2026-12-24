@@ -122,7 +122,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WHERE r.org_id = p_org AND r.id = ANY (p_ids) AND r.status = 'approved' AND r.kind = 'figures'
     AND (public.tax_row_own(p_org, r.person_id) OR public.tax_prepares_run_of(p_org, r.person_id)
       OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
-        'opening_pay.figures.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare']))
+        'settlements.settlement.prepare', 'settlements.bonus.prepare'])
+      OR (public.tax_user_reaches(p_org, 'opening_pay.figures.read', r.person_id)
+        AND public.tax_user_holds(p_org, 'sensitive.salary.reveal')))
 $$;
 --> statement-breakpoint
 -- Whether figures were brought in for a person's tax year: a payslip says that its year to date does not hold them.
@@ -148,6 +150,7 @@ CREATE POLICY "opening_pay_records_read" ON "opening_pay_records" AS RESTRICTIVE
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_add" ON "opening_pay_records" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
   WITH CHECK (tax_user_reaches(org_id, 'opening_pay.figures.prepare', person_id) AND status = 'pending'
+    AND tax_user_holds(org_id, 'sensitive.salary.reveal')
     AND created_by = nullif(current_setting('app.user_id', true), '')::uuid);
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_change" ON "opening_pay_records" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
@@ -161,7 +164,7 @@ CREATE POLICY "opening_pay_batches_read" ON "opening_pay_batches" AS RESTRICTIVE
   USING (tax_user_holds(org_id, 'opening_pay.figures.read'));
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_add" ON "opening_pay_batches" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_user_holds(org_id, 'opening_pay.figures.prepare')
+  WITH CHECK (tax_user_holds(org_id, 'opening_pay.figures.prepare') AND tax_user_holds(org_id, 'sensitive.salary.reveal')
     AND created_by = nullif(current_setting('app.user_id', true), '')::uuid);
 --> statement-breakpoint
 CREATE POLICY "opening_pay_batches_change" ON "opening_pay_batches" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
@@ -204,7 +207,8 @@ BEGIN
     END IF;
     IF current_user = 'solarhr_app' AND (
          NEW.approved_by IS DISTINCT FROM nullif(current_setting('app.user_id', true), '')::uuid
-         OR NOT public.tax_user_reaches(NEW.org_id, 'opening_pay.figures.approve', NEW.person_id)) THEN
+         OR NOT public.tax_user_reaches(NEW.org_id, 'opening_pay.figures.approve', NEW.person_id)
+         OR NOT public.tax_user_holds(NEW.org_id, 'sensitive.salary.reveal')) THEN
       RAISE EXCEPTION 'opening figures are approved by the user deciding, who may approve them'
         USING ERRCODE = 'check_violation';
     END IF;
