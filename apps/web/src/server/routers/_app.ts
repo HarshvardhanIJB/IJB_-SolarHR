@@ -17,6 +17,7 @@ import { company } from './company';
 import { documents } from './documents';
 import { expenses } from './expenses';
 import { travel } from './travel';
+import { benefits } from './benefits';
 import { health } from './health';
 import { hiring } from './hiring';
 import { home } from './home';
@@ -83,6 +84,7 @@ export const appRouter = router({
   statutory,
   expenses,
   travel,
+  benefits,
   loans: loansRouter,
   settlements,
   demo,

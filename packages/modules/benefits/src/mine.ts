@@ -1,0 +1,206 @@
+import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import {
+  benefitDeductions,
+  benefitEnrolments,
+  benefitPolicies,
+  benefitPremiumRecoveries,
+  nominees as personNominees,
+} from '@solarhr/db';
+import { hasPermission, type ScopedSession } from '@solarhr/core';
+import type { BenefitKind, EnrolmentStatus } from './constants';
+import { findOwnPerson, orgToday, personFacts, requirePermission } from './context';
+import {
+  eligibility,
+  esiCovered,
+  openWindows,
+  type EligibilityProblem,
+  type OpenWindow,
+} from './eligibility';
+import { familySuggestions, listDependants, type DependantRow } from './enrolments';
+import type { FamilySuggestion } from './enrolments';
+import { membersAsOf, type MemberView } from './members';
+import { periodOf, readWindowDays, termsOn, type PolicyRow } from './policies';
+import { benefitPermissions as p } from './permissions';
+import { monthlyShare, sortByClass } from './pure';
+
+/* The employee's own page: what they have, who is covered, what they pay, and what is open to them. */
+
+export interface MyPolicy {
+  id: string;
+  kind: BenefitKind;
+  name: string;
+  insurer: string;
+  policyNumber: string;
+  periodFrom: string;
+  periodTo: string;
+  problem: EligibilityProblem | null;
+  window: OpenWindow | null;
+  covered: MemberView[];
+  annualEmployeePaise: bigint | null;
+  /** This month's share under the current enrolment. */
+  monthlyEmployeePaise: bigint | null;
+  deductedPaise: bigint;
+  enrolment: { id: string; status: EnrolmentStatus } | null;
+}
+
+export interface MyBenefits {
+  today: string;
+  personId: string | null;
+  policies: MyPolicy[];
+  dependants: DependantRow[];
+  suggestions: FamilySuggestion[];
+  /** The insurance nominees on the person's own record, for a term policy. */
+  nominees: { fullName: string; relation: string; shareBp: number }[];
+}
+
+export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
+  requirePermission(s, p['benefits.own']);
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const personId = await findOwnPerson(s);
+  const empty: MyBenefits = {
+    today,
+    personId,
+    policies: [],
+    dependants: [],
+    suggestions: [],
+    nominees: [],
+  };
+  if (!personId) return empty;
+  const facts = await personFacts(s, personId, today);
+  const members = sortByClass(await membersAsOf(s, { personId }, today));
+  const esi = await esiCovered(s, personId);
+  const days = await readWindowDays(s);
+  const all = await s.tx
+    .select()
+    .from(benefitPolicies)
+    .where(
+      and(
+        eq(benefitPolicies.orgId, s.actor.orgId),
+        inArray(benefitPolicies.status, ['active', 'closed']),
+      ),
+    )
+    .orderBy(benefitPolicies.kind, desc(benefitPolicies.periodFrom));
+
+  const enrolments = await s.tx
+    .select({
+      id: benefitEnrolments.id,
+      policyId: benefitEnrolments.policyId,
+      status: benefitEnrolments.status,
+    })
+    .from(benefitEnrolments)
+    .where(
+      and(eq(benefitEnrolments.orgId, s.actor.orgId), eq(benefitEnrolments.personId, personId)),
+    )
+    .orderBy(benefitEnrolments.createdAt);
+  const deductions = await s.tx
+    .select()
+    .from(benefitDeductions)
+    .where(
+      and(
+        eq(benefitDeductions.orgId, s.actor.orgId),
+        eq(benefitDeductions.personId, personId),
+        isNull(benefitDeductions.toDate),
+      ),
+    );
+  const taken = await s.tx
+    .select({
+      policyId: benefitPremiumRecoveries.policyId,
+      total: sql<string>`sum(${benefitPremiumRecoveries.amountPaise})`,
+    })
+    .from(benefitPremiumRecoveries)
+    .where(
+      and(
+        eq(benefitPremiumRecoveries.orgId, s.actor.orgId),
+        eq(benefitPremiumRecoveries.personId, personId),
+      ),
+    )
+    .groupBy(benefitPremiumRecoveries.policyId);
+
+  const policies: MyPolicy[] = [];
+  for (const policy of all) {
+    const covered = members.filter(
+      (m) => m.policyId === policy.id && (m.state === 'covered' || m.state === 'ending'),
+    );
+    const enrolment = enrolments.filter((e) => e.policyId === policy.id).at(-1) ?? null;
+    const terms = await termsOn(s, policy.id, today);
+    const problem = facts ? eligibility(policy, facts, terms, esi, today) : 'entity';
+    // A policy that has ended or closed is shown only while the person was covered by it.
+    if ((policy.status === 'closed' || policy.periodTo < today) && covered.length === 0) continue;
+    const window =
+      facts && !problem ? ((await openWindows(s, facts, policy, days, today))[0] ?? null) : null;
+    const deduction = deductions.find((d) => d.policyId === policy.id);
+    policies.push({
+      id: policy.id,
+      kind: policy.kind,
+      name: policy.name,
+      insurer: policy.insurer,
+      policyNumber: policy.policyNumber,
+      periodFrom: policy.periodFrom,
+      periodTo: policy.periodTo,
+      problem: covered.length > 0 && problem === 'esi' ? null : problem,
+      window,
+      covered,
+      annualEmployeePaise: deduction?.annualEmployeePaise ?? null,
+      monthlyEmployeePaise: deduction
+        ? monthlyShare(
+            deduction.annualEmployeePaise,
+            periodOf(policy as PolicyRow),
+            today < policy.periodFrom ? policy.periodFrom : today,
+          )
+        : null,
+      deductedPaise: BigInt(taken.find((t) => t.policyId === policy.id)?.total ?? '0'),
+      enrolment: enrolment ? { id: enrolment.id, status: enrolment.status } : null,
+    });
+  }
+  const dependants = await listDependants(s, personId);
+  const nominees = await s.tx
+    .select({
+      fullName: personNominees.fullName,
+      relation: personNominees.relation,
+      shareBp: personNominees.shareBp,
+    })
+    .from(personNominees)
+    .where(
+      and(
+        eq(personNominees.orgId, s.actor.orgId),
+        eq(personNominees.personId, personId),
+        eq(personNominees.nominationType, 'insurance'),
+        isNull(personNominees.effectiveTo),
+      ),
+    );
+  return {
+    ...empty,
+    policies,
+    dependants,
+    suggestions: await familySuggestions(s, personId, dependants),
+    nominees,
+  };
+}
+
+/**
+ * What Home shows the person: each enrolment window open to them that they have not used. Nothing for
+ * someone without a person record or without `benefits.own`.
+ */
+export async function openEnrolmentWindows(
+  s: ScopedSession,
+): Promise<{ policyId: string; policyName: string; closesOn: string }[]> {
+  if (!hasPermission(s.actor, p['benefits.own'])) return [];
+  const personId = await findOwnPerson(s);
+  if (!personId) return [];
+  const [any] = await s.tx
+    .select({ id: benefitPolicies.id })
+    .from(benefitPolicies)
+    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.status, 'active')))
+    .limit(1);
+  if (!any) return [];
+  const mine = await myBenefits(s);
+  return mine.policies.flatMap((policy) => {
+    const window = policy.window;
+    if (!window) return [];
+    if (policy.enrolment?.status === 'pending') return [];
+    // Joining and renewal are not asked for again once enrolled; an event's window is its own.
+    const once = window.reason === 'joining' || window.reason === 'renewal';
+    if (once && policy.covered.length > 0) return [];
+    return [{ policyId: policy.id, policyName: policy.name, closesOn: window.to }];
+  });
+}

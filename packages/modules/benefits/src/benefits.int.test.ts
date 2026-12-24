@@ -1,0 +1,560 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, like, sql } from '@solarhr/db/orm';
+import {
+  auditLog,
+  benefitClaims,
+  benefitDeductions,
+  benefitDependants,
+  benefitEnrolmentMembers,
+  benefitMembers,
+  benefitPremiumRecoveries,
+  employments,
+  notifications,
+  approvalRequests,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  NotFoundError,
+  approveRequest,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import {
+  databaseTestGate,
+  createSeededTestDatabase,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { storeOwnedDocument } from '@solarhr/core/documents';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { createCompStaff } from '@solarhr/module-compensation/testing';
+import {
+  approveRun,
+  createRun,
+  getPersonSheet,
+  getVariance,
+  listPayrollInputSources,
+  lockRun,
+  markReviewed,
+  queueCompute,
+  runComputeSweep,
+  sendForVerification,
+  setPayrollRunClockOverride,
+  verifyRun,
+} from '@solarhr/module-payroll-run';
+import {
+  addTeamKyc,
+  closeAttendancePeriod,
+  createPayrollTeam,
+  type PayrollTeam,
+} from '@solarhr/module-payroll-run/testing';
+import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import {
+  addClaimStep,
+  addDependant,
+  createEndorsement,
+  createPolicy,
+  getEnrolment,
+  listClaims,
+  listEnrolments,
+  listMembers,
+  myBenefits,
+  myClaims,
+  openWindow,
+  previewEndorsement,
+  previewEnrolment,
+  recordClaim,
+  saveTerms,
+  setBenefitsClockOverride,
+  setPolicyStatus,
+  submitEnrolment,
+} from './index';
+import { premiumCode } from './pure';
+import { addEmployeeLogin, seedBenefitsForTest } from './testing';
+
+/*
+ * The board's test told as one story with invented people: HR makes a health policy; a joiner (chetan)
+ * enrols with a spouse inside the joining window; another person approves; the members and the
+ * deduction appear, the next payroll run deducts the share, and an exit ends cover on the policy's
+ * date and stops the deduction. Along the way, who reads what is checked in the services and in the
+ * database itself, for the person, the benefits administrator, payroll, the person's manager, a
+ * director and an unrelated employee.
+ */
+
+const gate = await databaseTestGate();
+const TZ = 'Asia/Kolkata';
+const at = (date: string, hhmm = '10:00') => new Date(zonedMs(date, hhmm, TZ));
+let clock = at('2026-08-12');
+const pin = (on: boolean) => {
+  const fn = on ? () => clock : null;
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
+  setPeriodCloseClockOverride(fn);
+  setPayrollRunClockOverride(fn);
+  setBenefitsClockOverride(fn);
+};
+
+const SPOUSE = 'Meera Demo-Spouse';
+const SPOUSE_BORN = '1996-03-17';
+const HOSPITAL = 'Sahyadri Demo Hospital';
+/** A 1x1 PNG standing in for a scanned proof. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
+  let t: SeededTestDatabase;
+  let team: PayrollTeam;
+  let storage: TestObjectStore;
+  let preparer: Actor;
+  let verifier: Actor;
+  let director: Actor;
+  let joiner: Actor;
+  let unrelated: Actor;
+  let policyId: string;
+  let enrolmentId: string;
+  let requestId: string;
+  let claimId: string;
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+  const person = (key: keyof PayrollTeam['fx']['persons']) => team.fx.persons[key];
+  const rejection = async (promise: PromiseLike<unknown>) => {
+    try {
+      await promise;
+      return null;
+    } catch (error) {
+      return error as { code?: string; message: string; cause?: { message?: string } };
+    }
+  };
+
+  async function runMonth(month: string): Promise<string> {
+    const run = await as(preparer, (s) =>
+      createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month }),
+    );
+    await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
+    const swept = await runComputeSweep(db(), { now: clock });
+    expect(swept.failed).toBe(0);
+    await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
+    const variance = await as(verifier, (s) => getVariance(s, { runId: run.id }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length > 0)
+      await as(verifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+    await as(verifier, (s) => verifyRun(s, { runId: run.id }));
+    await as(team.reviewer, (s) => approveRun(s, { runId: run.id }));
+    await as(preparer, (s) => lockRun(s, { runId: run.id }));
+    return run.id;
+  }
+
+  /** The insurance lines of one person on a run's sheet. */
+  async function insuranceLines(runId: string, key: 'chetan' | 'bala' | 'asha') {
+    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: person(key) }));
+    return sheet.sections.flatMap((x) => x.lines).filter((l) => l.code.includes('src.benefits.'));
+  }
+
+  const proofFor = (actor: Actor, personId: string) =>
+    as(actor, async (s) => {
+      const stored = await storeOwnedDocument(
+        s,
+        {
+          typeKey: 'benefit_proof',
+          ownerEntityType: 'benefits.proof',
+          ownerEntityId: personId,
+          title: 'Proof for insurance',
+          fileName: 'proof.png',
+          mediaType: 'image/png',
+          bytes: PNG,
+        },
+        { store: storage.store },
+      );
+      return stored.document.id;
+    });
+
+  const counts = (actor: Actor, personId: string) =>
+    as(actor, async (s) => {
+      const count = async (
+        table:
+          | typeof benefitDependants
+          | typeof benefitMembers
+          | typeof benefitClaims
+          | typeof benefitEnrolmentMembers
+          | typeof benefitDeductions,
+      ) =>
+        (await s.tx.select({ id: table.id }).from(table).where(eq(table.personId, personId)))
+          .length;
+      return {
+        dependants: await count(benefitDependants),
+        members: await count(benefitMembers),
+        claims: await count(benefitClaims),
+        asked: await count(benefitEnrolmentMembers),
+        deductions: await count(benefitDeductions),
+      };
+    });
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    storage = await createTestObjectStore();
+    await seedBenefitsForTest(t);
+    registerLeaveSeams();
+    pin(true);
+    team = await createPayrollTeam(t, { prefix: 'WBN', joinerStart: '2026-08-10' });
+    await addTeamKyc(t, team, { prefix: 'WBN', noBank: [] });
+    const staff = (name: string, roleKey: string) =>
+      createCompStaff(t, { name, roleKey }).then((x) => x.actor());
+    preparer = await staff('Prema Preparer Demo-Cover', 'payroll');
+    verifier = await staff('Vikram Verifier Demo-Cover', 'payroll');
+    director = await staff('Divya Director Demo-Cover', 'director');
+    joiner = await addEmployeeLogin(t, { name: 'Chetan Demo-Cover', personId: person('chetan') });
+    unrelated = await addEmployeeLogin(t, { name: 'Asha Demo-Cover', personId: person('asha') });
+
+    const created = await as(team.hr, (s) =>
+      createPolicy(s, {
+        kind: 'health',
+        name: 'Group health 2026-27',
+        insurer: 'Demo Mutual Insurance',
+        policyNumber: 'DM-GH-2627',
+        periodFrom: '2026-04-01',
+        periodTo: '2027-03-31',
+        legalEntityIds: null,
+        employmentTypes: null,
+        excludesEsi: true,
+      }),
+    );
+    policyId = created.id;
+    const rate = (memberClass: 'self' | 'spouse' | 'child', premium: string, employee: string) => ({
+      gradeId: null,
+      memberClass,
+      sumInsured: '30000000',
+      premium,
+      employee,
+    });
+    await as(team.hr, (s) =>
+      saveTerms(s, policyId, {
+        effectiveFrom: '2026-04-01',
+        covers: [
+          { memberClass: 'self', minAge: null, maxAge: null, maxCount: null },
+          { memberClass: 'spouse', minAge: 18, maxAge: 65, maxCount: 1 },
+          { memberClass: 'child', minAge: null, maxAge: 25, maxCount: 2 },
+        ],
+        deductionStart: 'cover_month',
+        partMonth: 'full_month',
+        unpaidLeave: 'deduct',
+        exitCover: 'month_end',
+        rates: [
+          rate('self', '1200000', '240000'),
+          rate('spouse', '1500000', '360000'),
+          rate('child', '600000', '120000'),
+        ],
+      }),
+    );
+    await as(team.hr, (s) => setPolicyStatus(s, policyId, 'active'));
+  }, 600_000);
+
+  afterAll(async () => {
+    pin(false);
+    await storage?.cleanup();
+    await t?.drop();
+  });
+
+  describe('enrolling', () => {
+    it('shows the person their window and, with a dependant, their own share', async () => {
+      const mine = await as(joiner, (s) => myBenefits(s));
+      const policy = mine.policies.find((p) => p.id === policyId)!;
+      expect(policy.problem).toBeNull();
+      expect(policy.window).toMatchObject({ reason: 'joining', to: '2026-09-08' });
+
+      // A dependant needs a proof of the person's own.
+      const none = as(joiner, (s) =>
+        addDependant(s, {
+          relationship: 'spouse',
+          fullName: SPOUSE,
+          dateOfBirth: SPOUSE_BORN,
+          proofDocumentId: '00000000-0000-4000-8000-000000000001',
+        }),
+      );
+      expect((await rejection(none))?.code).toBe('errors.benefits.proofRequired');
+      const proofDocumentId = await proofFor(joiner, person('chetan'));
+      const spouse = await as(joiner, (s) =>
+        addDependant(s, {
+          relationship: 'spouse',
+          fullName: SPOUSE,
+          dateOfBirth: SPOUSE_BORN,
+          proofDocumentId,
+        }),
+      );
+      const preview = await as(joiner, (s) =>
+        previewEnrolment(s, { policyId, dependantIds: [spouse.id] }),
+      );
+      expect(preview.annualEmployeePaise).toBe(600_000n);
+      expect(preview.monthlyEmployeePaise).toBe(50_000n);
+      expect(preview.effectiveFrom).toBe('2026-08-10');
+      expect(preview.lines.map((l) => l.memberClass)).toEqual(['self', 'spouse']);
+
+      const sent = await as(joiner, (s) =>
+        submitEnrolment(s, { policyId, dependantIds: [spouse.id] }),
+      );
+      enrolmentId = sent.id;
+      requestId = sent.approvalRequestId;
+      // Nothing is covered or deducted before someone else approves.
+      expect(await counts(joiner, person('chetan'))).toMatchObject({ members: 0, deductions: 0 });
+      const again = as(joiner, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+      expect((await rejection(again))?.code).toBe('errors.benefits.alreadyWaiting');
+    });
+
+    it('is approved by another person, and only then makes members and a deduction', async () => {
+      const own = as(joiner, (s) => approveRequest(s, requestId, {}, { now: clock }));
+      expect(await rejection(own)).not.toBeNull();
+      await as(team.hr, (s) => approveRequest(s, requestId, {}, { now: clock }));
+
+      const members = await as(team.hr, (s) => listMembers(s, { policyId }));
+      expect(members.map((m) => [m.fullName, m.memberClass, m.coverFrom, m.coverTo])).toEqual([
+        [team.fx.names.chetan, 'self', '2026-08-10', null],
+        [SPOUSE, 'spouse', '2026-08-10', null],
+      ]);
+      const [deduction] = await db()
+        .select()
+        .from(benefitDeductions)
+        .where(eq(benefitDeductions.personId, person('chetan')));
+      expect(deduction).toMatchObject({
+        annualEmployeePaise: 600_000n,
+        fromDate: '2026-08-10',
+        toDate: null,
+      });
+      const mine = await as(joiner, (s) => myBenefits(s));
+      expect(mine.policies.find((p) => p.id === policyId)).toMatchObject({
+        monthlyEmployeePaise: 50_000n,
+        enrolment: { id: enrolmentId, status: 'approved' },
+      });
+    });
+
+    it('opens outside a window only when HR opens one with a reason', async () => {
+      const forBala = { personId: person('bala'), policyId, dependantIds: [] };
+      const closed = as(team.hr, (s) => submitEnrolment(s, forBala));
+      expect((await rejection(closed))?.code).toBe('errors.benefits.noWindow');
+      await as(team.hr, (s) =>
+        openWindow(s, {
+          personId: person('bala'),
+          policyId,
+          closesOn: '2026-08-31',
+          note: 'Missed the renewal while on site.',
+        }),
+      );
+      // Entered by HR for the person, so a second HR person approves it.
+      const sent = await as(team.hr, (s) => submitEnrolment(s, forBala));
+      const own = as(team.hr, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+      expect((await rejection(own))?.code).toBe('errors.approvals.makerChecker');
+      await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+      expect((await as(team.hr, (s) => listMembers(s, { policyId }))).length).toBe(3);
+    });
+  });
+
+  describe('who reads what', () => {
+    it('lets the person and the benefits administrator read, and records a claim', async () => {
+      const members = await as(team.hr, (s) => listMembers(s, { policyId }));
+      const spouse = members.find((m) => m.fullName === SPOUSE)!;
+      const claim = await as(joiner, (s) =>
+        recordClaim(s, {
+          memberId: spouse.id,
+          mode: 'reimbursement',
+          hospital: HOSPITAL,
+          admittedOn: '2026-08-11',
+          dischargedOn: '2026-08-12',
+          claimed: '1500000',
+        }),
+      );
+      claimId = claim.id;
+      await as(team.hr, (s) =>
+        addClaimStep(s, { claimId, status: 'submitted', onDate: '2026-08-12' }),
+      );
+      await as(team.hr, (s) =>
+        addClaimStep(s, { claimId, status: 'approved', onDate: '2026-08-12', approved: '1400000' }),
+      );
+      const [mine] = await as(joiner, (s) => myClaims(s));
+      expect(mine).toMatchObject({
+        hospital: HOSPITAL,
+        status: 'approved',
+        claimedPaise: 1_500_000n,
+        approvedPaise: 1_400_000n,
+      });
+      expect(mine!.steps.map((x) => x.status)).toEqual(['intimated', 'submitted', 'approved']);
+      expect((await as(team.hr, (s) => listClaims(s))).map((c) => c.id)).toEqual([claimId]);
+      expect((await as(team.hr, (s) => getEnrolment(s, enrolmentId))).lines.length).toBe(2);
+    });
+
+    it('refuses everyone else in the services', async () => {
+      const others: [string, Actor][] = [
+        ['manager', team.managers.lead],
+        ['director', director],
+        ['payroll', preparer],
+        ['unrelated', unrelated],
+      ];
+      for (const [who, actor] of others) {
+        for (const read of [
+          (a: Actor) => as(a, (s) => listEnrolments(s)),
+          (a: Actor) => as(a, (s) => listMembers(s)),
+          (a: Actor) => as(a, (s) => listClaims(s)),
+          (a: Actor) => as(a, (s) => previewEndorsement(s, policyId)),
+          (a: Actor) => as(a, (s) => getEnrolment(s, enrolmentId)),
+          (a: Actor) =>
+            as(a, (s) =>
+              previewEnrolment(s, { personId: person('chetan'), policyId, dependantIds: [] }),
+            ),
+          (a: Actor) =>
+            as(a, (s) =>
+              addClaimStep(s, { claimId, status: 'settled', onDate: '2026-08-12', settled: '1' }),
+            ),
+        ]) {
+          const refused = await rejection(read(actor));
+          expect([
+            who,
+            refused instanceof AccessDeniedError || refused instanceof NotFoundError,
+          ]).toEqual([who, true]);
+        }
+        const theirs = await as(actor, (s) => myBenefits(s));
+        expect(
+          JSON.stringify(theirs, (_, v) => (typeof v === 'bigint' ? String(v) : v)),
+        ).not.toContain(SPOUSE);
+      }
+    });
+
+    it('refuses everyone else in the database, whatever a service might forget', async () => {
+      const chetan = person('chetan');
+      const nothing = { dependants: 0, members: 0, claims: 0, asked: 0 };
+      const all = { dependants: 1, members: 2, claims: 1, asked: 2 };
+      expect(await counts(joiner, chetan)).toEqual({ ...all, deductions: 1 });
+      expect(await counts(team.hr, chetan)).toEqual({ ...all, deductions: 1 });
+      // Payroll (and the director, who approves payroll runs) reads the amounts and nothing else.
+      expect(await counts(preparer, chetan)).toEqual({ ...nothing, deductions: 1 });
+      expect(await counts(director, chetan)).toEqual({ ...nothing, deductions: 1 });
+      expect(await counts(team.managers.lead, chetan)).toEqual({ ...nothing, deductions: 0 });
+      expect(await counts(unrelated, chetan)).toEqual({ ...nothing, deductions: 0 });
+
+      // Nobody else writes about the person either.
+      const forged = as(unrelated, (s) =>
+        s.tx.insert(benefitDependants).values({
+          orgId: t.orgId,
+          personId: chetan,
+          relationship: 'child',
+          fullName: 'Forged Demo',
+          dateOfBirth: '2020-01-01',
+        }),
+      );
+      expect((await rejection(forged))?.cause?.message ?? '').toMatch(/row-level security/);
+      // The person cannot write their own cover or deduction around the approval.
+      const changed = await as(joiner, (s) =>
+        s.tx
+          .update(benefitDeductions)
+          .set({ annualEmployeePaise: 0n })
+          .where(eq(benefitDeductions.personId, chetan))
+          .returning({ id: benefitDeductions.id }),
+      );
+      expect(changed).toEqual([]);
+    });
+
+    it('keeps dependants, dates of birth and claims out of audit, notices and approval titles', async () => {
+      const audits = await db()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, t.orgId), like(auditLog.action, 'benefits.%')));
+      const notices = await db()
+        .select()
+        .from(notifications)
+        .where(eq(notifications.orgId, t.orgId));
+      const titles = await db()
+        .select({ title: approvalRequests.title })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.entityType, 'benefits.enrolment'));
+      const text = JSON.stringify([audits, notices, titles], (_, v) =>
+        typeof v === 'bigint' ? String(v) : v,
+      );
+      for (const secret of [SPOUSE, SPOUSE_BORN, HOSPITAL, '1400000', '1500000'])
+        expect(text).not.toContain(secret);
+      expect(audits.length).toBeGreaterThan(5);
+    });
+  });
+
+  describe('payroll, the insurer and an exit', () => {
+    let august: string;
+    let september: string;
+
+    it('deducts the share in the next run and writes down the month it took', async () => {
+      clock = at('2026-08-28');
+      await closeAttendancePeriod(t, team, { from: '2026-07-26', to: '2026-08-25', now: clock });
+      august = await runMonth('2026-08');
+      const lines = await insuranceLines(august, 'chetan');
+      expect(lines.map((l) => [l.code, String(l.amount)])).toEqual([
+        [`deduction.src.benefits.${premiumCode(policyId, '2026-08-01')}`, '50000'],
+      ]);
+      expect((await insuranceLines(august, 'bala')).map((l) => String(l.amount))).toEqual([
+        '20000',
+      ]);
+      expect(await insuranceLines(august, 'asha')).toEqual([]);
+      const taken = await db()
+        .select()
+        .from(benefitPremiumRecoveries)
+        .where(eq(benefitPremiumRecoveries.personId, person('chetan')));
+      expect(taken.map((r) => [r.month, r.amountPaise, r.runId])).toEqual([
+        ['2026-08-01', 50_000n, august],
+      ]);
+    }, 900_000);
+
+    it('lists the additions for the insurer once', async () => {
+      const list = await as(team.hr, (s) => createEndorsement(s, policyId));
+      expect(list).toMatchObject({ number: 1, additions: 3, deletions: 0 });
+      expect((await rejection(as(team.hr, (s) => createEndorsement(s, policyId))))?.code).toBe(
+        'errors.benefits.nothingToSend',
+      );
+    });
+
+    it('ends cover on the date the policy says when the person leaves, and stops the deduction', async () => {
+      clock = at('2026-09-28');
+      await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
+      // Leaving on the 27th; this policy covers to the end of the month of leaving.
+      await db()
+        .update(employments)
+        .set({ endDate: '2026-09-27' })
+        .where(and(eq(employments.personId, person('bala')), sql`${employments.endDate} is null`));
+      const bala = (await as(team.hr, (s) => listMembers(s, { policyId }))).find(
+        (m) => m.personId === person('bala'),
+      )!;
+      expect(bala.coverTo).toBe('2026-09-30');
+      const lines = await as(team.hr, (s) => previewEndorsement(s, policyId));
+      expect(lines.map((l) => [l.action, l.fullName, l.effectiveDate])).toEqual([
+        ['delete', team.fx.names.bala, '2026-09-30'],
+      ]);
+
+      september = await runMonth('2026-09');
+      expect((await insuranceLines(september, 'chetan')).map((l) => String(l.amount))).toEqual([
+        '50000',
+      ]);
+      expect((await insuranceLines(september, 'bala')).map((l) => String(l.amount))).toEqual([
+        '20000',
+      ]);
+
+      // The month after, nothing is asked for the person who left.
+      const source = listPayrollInputSources().find((x) => x.key === 'benefits')!;
+      const [job] = await db()
+        .select({ id: employments.id })
+        .from(employments)
+        .where(eq(employments.personId, person('bala')));
+      const october = await as(preparer, (s) =>
+        source.load(s, {
+          run: {
+            id: september,
+            kind: 'regular',
+            legalEntityId: '00000000-0000-4000-8000-000000000001',
+            periodFrom: '2026-10-01',
+            periodTo: '2026-10-31',
+            payDate: '2026-10-31',
+          },
+          people: [{ personId: person('bala'), employmentId: job!.id }],
+          purpose: 'read',
+        }),
+      );
+      expect(october.get(person('bala'))).toBeUndefined();
+    }, 900_000);
+  });
+});
