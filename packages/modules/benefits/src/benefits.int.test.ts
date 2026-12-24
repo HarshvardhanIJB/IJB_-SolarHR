@@ -22,6 +22,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  ConflictError,
   NotFoundError,
   approveRequest,
   systemActor,
@@ -154,6 +155,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
   let late: Actor;
   let lowPaid: Actor;
   let policyId: string;
+  let esiPolicy: string;
   let enrolmentId: string;
   let requestId: string;
   let claimId: string;
@@ -233,6 +235,15 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       );
       return stored.document.id;
     });
+
+  /** How many times the audit says pay was previewed to learn whether ESI covers a person. */
+  const checksOf = async (personId: string) =>
+    (
+      await db()
+        .select({ id: auditLog.id })
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'benefits.esi.check'), eq(auditLog.entityId, personId)))
+    ).length;
 
   const counts = (actor: Actor, personId: string) =>
     as(actor, async (s) => {
@@ -434,8 +445,12 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         problem: 'esi',
         esi: { answer: 'covered', checkedOn: '2026-08-12' },
       });
+      const asked = () => checksOf(person('dev'));
+      const before = await asked();
       const sent = as(lowPaid, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
       expect((await rejection(sent))?.code).toBe('errors.benefits.eligibility.esi');
+      // Refused, and still on record that pay was previewed to find that out.
+      expect(await asked()).toBe(before + 1);
     });
 
     it('offers it to a joiner above the limit', async () => {
@@ -735,6 +750,12 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       const close = () => as(team.hr, (s) => setPolicyStatus(s, policyId, 'closed'));
       expect((await rejection(close()))?.code).toBe('errors.benefits.policyHasCover');
 
+      // Nor from inside a month already charged for: nothing refunds a deduction.
+      const inside = as(team.hr, (s) =>
+        proposeEndOfCover(s, { personId: chetan, policyId, from: '2026-09-30' }),
+      );
+      expect((await rejection(inside))?.code).toBe('errors.benefits.endDateBilled');
+
       // Or HR proposes ending it, and a second person approves.
       const sent = await as(team.hr, (s) =>
         proposeEndOfCover(s, { personId: chetan, policyId, from: '2026-10-01' }),
@@ -874,11 +895,77 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         AccessDeniedError,
       );
 
+      // A transfer is one employment: a change made after it is owed once, with what came before.
+      const [first] = await db().select().from(employments).where(eq(employments.personId, bala));
+      const job = { orgId: t.orgId, personId: bala, positionId: team.fx.seats.vacant };
+      const [moved] = await db()
+        .insert(employments)
+        .values({ ...job, startDate: '2026-09-01', endDate: '2026-09-27' })
+        .returning();
+      await db()
+        .update(employments)
+        .set({ endDate: '2026-08-31', continuedByEmploymentId: moved!.id })
+        .where(eq(employments.id, first!.id));
+      const [before] = await db()
+        .select()
+        .from(benefitDeductions)
+        .where(eq(benefitDeductions.personId, bala));
+      const row = { ...before!, id: undefined, createdAt: undefined, updatedAt: undefined };
+      const close = (id: string, toDate: string | null) =>
+        db().update(benefitDeductions).set({ toDate }).where(eq(benefitDeductions.id, id));
+      await close(before!.id, '2026-08-31');
+      const [after] = await db()
+        .insert(benefitDeductions)
+        .values({ ...row, employmentId: moved!.id, fromDate: '2026-09-01', toDate: null })
+        .returning();
+      await db()
+        .update(benefitPremiumRecoveries)
+        .set({ deductionId: after!.id })
+        .where(
+          and(
+            eq(benefitPremiumRecoveries.personId, bala),
+            eq(benefitPremiumRecoveries.month, '2026-09-01'),
+          ),
+        );
+      expect(await outstanding()).toMatchObject([owed]);
+      expect(await outstanding()).toHaveLength(1);
+
+      // Taken on again: what the new employment owes is not the leaver's.
+      const [again] = await db()
+        .insert(employments)
+        .values({ ...job, startDate: '2026-09-28' })
+        .returning();
+      await close(after!.id, '2026-09-27');
+      const [rehired] = await db()
+        .insert(benefitDeductions)
+        .values({ ...row, employmentId: again!.id, fromDate: '2026-09-28', toDate: null })
+        .returning();
+      await db().insert(benefitPremiumRecoveries).values({
+        orgId: t.orgId,
+        deductionId: rehired!.id,
+        personId: bala,
+        policyId,
+        month: '2026-09-01',
+        runId: august,
+        billedPaise: 20_000n,
+        amountPaise: 0n,
+      });
+      expect(await outstanding()).toMatchObject([owed]);
+      await db()
+        .delete(benefitPremiumRecoveries)
+        .where(eq(benefitPremiumRecoveries.deductionId, rehired!.id));
+      await db().delete(benefitDeductions).where(eq(benefitDeductions.id, rehired!.id));
+      await db().delete(employments).where(eq(employments.id, again!.id));
+      await close(after!.id, null);
+
       const ask = () => as(team.hr, (s) => proposeWriteOff(s, { personId: bala, policyId }));
-      // Not while the month of leaving still runs.
-      clock = at('2026-09-28');
+      // Not before the pay run of the month of leaving is locked: here October's is not.
+      const leaves = (endDate: string) =>
+        db().update(employments).set({ endDate }).where(eq(employments.id, moved!.id));
+      await leaves('2026-10-02');
+      expect(await outstanding()).toMatchObject([{ leftOn: '2026-10-02', canWriteOff: false }]);
       expect((await rejection(ask()))?.code).toBe('errors.benefits.writeOffTooEarly');
-      clock = at('2026-10-05');
+      await leaves('2026-09-27');
       const sent = await ask();
       expect((await rejection(ask()))?.code).toBe('errors.benefits.alreadyWaiting');
       expect(await outstanding()).toMatchObject([{ ...owed, waiting: true }]);
@@ -907,6 +994,21 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       expect((await rejection(declare('2026-09-01')))?.code).toBe('errors.benefits.eventTooOld');
       await declare('2026-10-01');
       expect((await rejection(declare('2026-10-02')))?.code).toBe('errors.benefits.proofUsed');
+      // Twice at once, both past the first look: the second is still told in words.
+      const other = await proofFor(team.hr, person('lead'));
+      const send = () =>
+        as(lead, (s) =>
+          declareLifeEvent(s, {
+            event: 'marriage',
+            eventDate: '2026-10-01',
+            proofDocumentId: other,
+          }),
+        );
+      const twice = await Promise.allSettled([send(), send()]);
+      expect(twice.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(twice.find((x) => x.status === 'rejected')).toMatchObject({
+        reason: { code: 'errors.benefits.proofUsed' },
+      });
 
       const sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
       expect(await as(team.hr, (s) => getEnrolment(s, sent.id))).toMatchObject({
@@ -920,32 +1022,129 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       await as(lead, (s) => withdrawEnrolment(s, sent.id));
     });
 
-    it('takes a check that failed for no answer: held on sending, stopped at approval', async () => {
+    /** A second policy with its own terms, so that the health policy's story stays as it is. */
+    async function addPolicy(
+      kind: 'health' | 'accident',
+      policyNumber: string,
+      excludesEsi: boolean,
+    ): Promise<string> {
+      const { id } = await as(team.hr, (s) =>
+        createPolicy(s, {
+          kind,
+          name: `Cover ${policyNumber}`,
+          insurer: 'Demo Mutual Insurance',
+          policyNumber,
+          periodFrom: '2026-04-01',
+          periodTo: '2027-03-31',
+          legalEntityIds: null,
+          employmentTypes: null,
+          excludesEsi,
+        }),
+      );
+      await as(team.hr, (s) => saveTerms(s, id, selfTerms('2026-04-01', 'full_month')));
+      await as(team.hr, (s) => setPolicyStatus(s, id, 'active'));
+      return id;
+    }
+
+    const selfTerms = (effectiveFrom: string, partMonth: 'full_month' | 'daily') => ({
+      effectiveFrom,
+      covers: [{ memberClass: 'self' as const, minAge: null, maxAge: null, maxCount: null }],
+      deductionStart: 'cover_month' as const,
+      partMonth,
+      unpaidLeave: 'deduct' as const,
+      exitCover: 'month_end' as const,
+      rates: [
+        {
+          gradeId: null,
+          memberClass: 'self' as const,
+          sumInsured: '100000',
+          premium: '1000',
+          employee: '1000',
+        },
+      ],
+    });
+
+    const approveBy = (actor: Actor, requestId: string) =>
+      as(actor, (s) => approveRequest(s, requestId, {}, { now: clock }));
+
+    it('takes a check that failed for no answer, and missing pay settings for not known', async () => {
       const lead = team.managers.lead;
-      let failing = true;
+      let wrong: Error | null = new Error('no connection');
       registerPayrollInputSource({
         key: 'zz_fail',
         label: 'Fails when told to (test)',
         async load() {
-          if (failing) throw new Error('no connection');
+          if (wrong) throw wrong;
           return new Map();
         },
       });
       // Switched off again whatever happens here: the tests after this one ask payroll too.
-      let sent: Awaited<ReturnType<typeof submitEnrolment>> | undefined;
       try {
-        sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
-        const read = () => as(team.hr, (s) => getEnrolment(s, sent!.id));
-        expect((await read()).holdReason).toBe('esi_check_failed');
-        const approve = as(team.hr, (s) =>
-          approveRequest(s, sent!.approvalRequestId, {}, { now: clock }),
-        );
+        const failed = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+        const read = (id: string) => as(team.hr, (s) => getEnrolment(s, id));
+        expect((await read(failed.id)).holdReason).toBe('esi_check_failed');
+        const before = await checksOf(person('lead'));
+        const approve = approveBy(team.hr, failed.approvalRequestId);
         expect((await rejection(approve))?.code).toBe('errors.benefits.esiCheckFailed');
-        expect((await read()).status).toBe('pending');
+        expect((await read(failed.id)).status).toBe('pending');
+        expect(await checksOf(person('lead'))).toBe(before + 1);
+        await as(lead, (s) => withdrawEnrolment(s, failed.id));
+
+        // Payroll with no settings to work from is not a fault: HR checks, and may approve.
+        wrong = new ConflictError('errors.payrollRun.noSettings');
+        esiPolicy = await addPolicy('health', 'DM-ESI-2627', true);
+        const held = await as(lead, (s) =>
+          submitEnrolment(s, { policyId: esiPolicy, dependantIds: [] }),
+        );
+        expect((await read(held.id)).holdReason).toBe('esi_unknown');
+        await approveBy(team.hr, held.approvalRequestId);
+        expect((await read(held.id)).status).toBe('approved');
       } finally {
-        failing = false;
+        wrong = null;
       }
-      await as(lead, (s) => withdrawEnrolment(s, sent!.id));
+    });
+
+    it('keeps an ESI review waiting while cover it is about goes on', async () => {
+      const lead = team.managers.lead;
+      const id = person('lead');
+      const accident = await addPolicy('accident', 'DM-PA-LEAD', false);
+      const sent = await as(lead, (s) =>
+        submitEnrolment(s, { policyId: accident, dependantIds: [] }),
+      );
+      await approveBy(team.hr, sent.approvalRequestId);
+      await db()
+        .update(benefitEsiCover)
+        .set({ covered: true, changedOn: '2026-10-05' })
+        .where(eq(benefitEsiCover.personId, id));
+      const waiting = async () =>
+        (await as(team.hr, (s) => listEsiReviews(s))).map((r) => r.personId);
+      expect(await waiting()).toEqual([id]);
+
+      const member = (await as(team.hr, (s) => listMembers(s, { policyId: accident })))[0]!;
+      await as(lead, (s) =>
+        recordClaim(s, {
+          memberId: member.id,
+          mode: 'cashless',
+          hospital: HOSPITAL,
+          admittedOn: '2026-10-03',
+          claimed: '100',
+        }),
+      );
+      const end = (policy: string, from: string) =>
+        as(team.hr, (s) => proposeEndOfCover(s, { personId: id, policyId: policy, from }));
+      // Cover does not end before an admission that is claimed for.
+      expect((await rejection(end(accident, '2026-10-02')))?.code).toBe(
+        'errors.benefits.endDateClaim',
+      );
+      await approveBy(team.reviewer, (await end(accident, '2026-10-04')).approvalRequestId);
+      expect(await waiting()).toEqual([id]);
+      await approveBy(team.reviewer, (await end(esiPolicy, '2026-10-05')).approvalRequestId);
+      expect(await waiting()).toEqual([]);
+    });
+
+    it('keeps the part-month rule once anyone is paying, though amounts may change', async () => {
+      const change = as(team.hr, (s) => saveTerms(s, policyId, selfTerms('2026-11-01', 'daily')));
+      expect((await rejection(change))?.code).toBe('errors.benefits.partMonthFixed');
     });
   });
 

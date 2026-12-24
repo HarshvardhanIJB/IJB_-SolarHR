@@ -65,10 +65,13 @@
     "policyHasCover": "Cover is still being paid for on this policy. End it person by person under Members, then close.",
     "policyHasRequests": "A request on this policy is waiting. Decide it, then close.",
     "nothingOutstanding": "Nothing is owed on this policy.",
-    "writeOffTooEarly": "Wait until the month of leaving is over.",
+    "writeOffTooEarly": "Wait until the pay run for the month of leaving is locked.",
     "writeOffChanged": "The amount owed has changed since this was asked. Send it back and ask again.",
     "proofUsed": "This proof has already been used for a life event. Add the proof of this one.",
-    "esiCheckFailed": "Whether ESI covers this person could not be checked. Nothing was changed. Try again."
+    "esiCheckFailed": "Whether ESI covers this person could not be checked. Nothing was changed. Try again.",
+    "partMonthFixed": "How a part month counts cannot change once anyone is paying under this policy. New amounts can.",
+    "endDateBilled": "Premium is already billed up to the end of a month on or after this date. Start from the month after.",
+    "endDateClaim": "A claim stands for an admission on or after this date. Choose a later date."
   },
   "status": {
     "enrolment": {
@@ -513,7 +516,7 @@
     "owed": "{amount} not taken",
     "writeOff": "Write off",
     "waiting": "Waiting for approval",
-    "later": "Can be written off once the month of leaving is over.",
+    "later": "Can be written off once the pay run for the month of leaving is locked.",
     "confirmTitle": "Write off",
     "confirmBody": "A second person approves. After that this amount is never taken from pay.",
     "sent": "Sent for approval"
