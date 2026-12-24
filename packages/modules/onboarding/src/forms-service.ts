@@ -47,6 +47,7 @@ import { listItemDocuments } from './files';
 import { loadSettings } from './settings';
 import { dataProblems } from './sections-forms';
 import { submitSection } from './sections';
+import { runKitSweep } from './kit/renders';
 
 /*
  * The statutory declarations as documents (ONB-04). The merge data is built from the record and sealed
@@ -398,5 +399,7 @@ export async function runFormSweep(
     if (outcome === 'ready') result.ready += 1;
     if (outcome === 'failed') result.failed += 1;
   }
-  return result;
+  // The same pass makes the pages of the company's own joining forms.
+  const kit = await runKitSweep(db, deps, { limit });
+  return { ready: result.ready + kit.ready, failed: result.failed + kit.failed };
 }

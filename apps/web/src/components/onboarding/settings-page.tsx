@@ -20,7 +20,8 @@ import {
   formatDate,
   toast,
 } from '@solarhr/ui';
-import { Plus } from 'lucide-react';
+import { FileText, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { FACTS } from '@solarhr/module-onboarding/client';
 import { trpc } from '../../trpc/client';
@@ -29,6 +30,7 @@ import { HiringSectionNav } from '../hiring/section-nav';
 import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { BOX } from './fields';
+import { KIT_PATHS } from './kit-shared';
 import { ONBOARDING_PATHS, useCan, useOnboardingError, useT, type Configuration } from './hooks';
 
 /*
@@ -65,6 +67,17 @@ export function SettingsPage() {
         title={t('title')}
         subtitle={t('subtitle')}
         back={{ href: ONBOARDING_PATHS.queue, label: t('back') }}
+        {...(can('onboarding.settings.manage')
+          ? {
+              actions: (
+                <Button asChild variant="secondary" leading={<FileText aria-hidden="true" />}>
+                  <Link href={KIT_PATHS.designer} data-testid="company-forms-designer">
+                    {t('companyForms')}
+                  </Link>
+                </Button>
+              ),
+            }
+          : {})}
       />
       <div className="mb-6">
         <HiringSectionNav />

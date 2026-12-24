@@ -15,6 +15,7 @@ import { nominationProblems } from './nominations';
 import { familyOptions, formNotes, formSource, formStatus } from './form-state';
 import { loadSettings } from './settings';
 import type { SectionModule } from './section-types';
+import { kitFormFor } from './kit/statutory';
 
 /*
  * The four statutory declarations as sections (ONB-04). Only what the record does not already hold
@@ -25,6 +26,12 @@ import type { SectionModule } from './section-types';
  */
 
 const orgOf = (access: CaseAccess) => access.s.actor.orgId;
+
+/** The company's own version of the declaration, where the kit has one, else the product's form. */
+async function signedSomewhere(access: CaseAccess, kind: FormKind): Promise<boolean> {
+  const company = await kitFormFor(access, kind);
+  return company ? company.signed : (await formStatus(access, kind)).signedCurrent;
+}
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -188,6 +195,7 @@ const pfDeclaration: SectionModule = {
     const source = await formSource(access);
     const notes = await formNotes(access);
     return {
+      kitForm: (await kitFormFor(access, 'pf_declaration'))?.code ?? null,
       relativeName: notes.relativeName,
       relativeRelation: notes.relativeRelation,
       pf: source.pf
@@ -252,7 +260,7 @@ const pfDeclaration: SectionModule = {
       if (!source.pf.country) out.push('country');
       if (!source.passport) out.push('passport');
     }
-    if (!(await formStatus(access, 'pf_declaration')).signedCurrent) out.push('formNotSigned');
+    if (!(await signedSomewhere(access, 'pf_declaration'))) out.push('formNotSigned');
     return out;
   },
 };
@@ -261,6 +269,7 @@ const pfNomination: SectionModule = {
   async read(access) {
     const source = await formSource(access);
     return {
+      kitForm: (await kitFormFor(access, 'pf_nomination'))?.code ?? null,
       nominees: source.pfNominees,
       pension: source.pensionMembers,
       minorAgeYears: (await loadSettings(access.s.tx, orgOf(access))).minorAgeYears,
@@ -289,7 +298,7 @@ const pfNomination: SectionModule = {
   async problems(access) {
     const source = await formSource(access);
     const out = await nominationCodes(access, source.pfNominees);
-    if (!(await formStatus(access, 'pf_nomination')).signedCurrent) out.push('formNotSigned');
+    if (!(await signedSomewhere(access, 'pf_nomination'))) out.push('formNotSigned');
     return out;
   },
 };
@@ -298,6 +307,7 @@ const gratuityNomination: SectionModule = {
   async read(access) {
     const source = await formSource(access);
     return {
+      kitForm: (await kitFormFor(access, 'gratuity_nomination'))?.code ?? null,
       nominees: source.gratuityNominees,
       minorAgeYears: (await loadSettings(access.s.tx, orgOf(access))).minorAgeYears,
       family: await familyOptions(access),
@@ -320,7 +330,7 @@ const gratuityNomination: SectionModule = {
   async problems(access) {
     const source = await formSource(access);
     const out = await nominationCodes(access, source.gratuityNominees);
-    if (!(await formStatus(access, 'gratuity_nomination')).signedCurrent) out.push('formNotSigned');
+    if (!(await signedSomewhere(access, 'gratuity_nomination'))) out.push('formNotSigned');
     return out;
   },
 };
@@ -329,6 +339,7 @@ const esiDeclaration: SectionModule = {
   async read(access) {
     const source = await formSource(access);
     return {
+      kitForm: (await kitFormFor(access, 'esi_declaration'))?.code ?? null,
       previousEmployer: source.previousEmployer,
       members: source.esiMembers,
       esicOnFile: source.esicNumber !== null,
@@ -350,7 +361,7 @@ const esiDeclaration: SectionModule = {
   async problems(access) {
     const out: string[] = [];
     // An empty family is an answer; the form is signed all the same.
-    if (!(await formStatus(access, 'esi_declaration')).signedCurrent) out.push('formNotSigned');
+    if (!(await signedSomewhere(access, 'esi_declaration'))) out.push('formNotSigned');
     return out;
   },
 };

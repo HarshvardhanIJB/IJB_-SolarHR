@@ -484,3 +484,168 @@ export const onboardingReminders = pgTable(
     orgIsolation(t.orgId),
   ],
 );
+
+/*
+ * The company's joining kit (forms as data). The cover and each form are effective-dated JSON
+ * definitions: a change is a new row, so what was in force on a day can still be read. A company
+ * with no rows has no kit and sees no change. The joiner's answers to the company's own questions
+ * are sealed, one envelope per case and filler. A render is one PDF being made: a print, or a
+ * signature asked of one person on a frozen copy of the page; its HTML is sealed because it may
+ * carry identity numbers in full.
+ */
+
+export const KIT_PARTIES = [
+  'joiner',
+  'hr',
+  'manager',
+  'finance',
+  'safety',
+  'it',
+  'witness',
+] as const;
+export type KitParty = (typeof KIT_PARTIES)[number];
+
+export const onboardingKits = pgTable(
+  'onboarding_kits',
+  {
+    id: id(),
+    orgId: orgRef(),
+    /** Cover sheet, header and footer wording, the company's own questions. */
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('onboarding_kits_open_uq')
+      .on(t.orgId)
+      .where(sql`${t.effectiveTo} is null`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const onboardingKitForms = pgTable(
+  'onboarding_kit_forms',
+  {
+    id: id(),
+    orgId: orgRef(),
+    code: text('code').notNull(),
+    title: text('title').notNull(),
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('onboarding_kit_forms_open_uq')
+      .on(t.orgId, t.code)
+      .where(sql`${t.effectiveTo} is null`),
+    index('onboarding_kit_forms_lookup_idx').on(t.orgId, t.code, t.effectiveFrom),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const onboardingKitAnswers = pgTable(
+  'onboarding_kit_answers',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => onboardingCases.id, { onDelete: 'cascade' }),
+    party: text('party').notNull(),
+    /** Sealed JSON `{ "own.key": value, "own.key#row": value }`. */
+    valuesEnc: text('values_enc').notNull(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('onboarding_kit_answers_case_party_uq').on(t.caseId, t.party),
+    check('onboarding_kit_answers_party_ck', sql.raw(`"party" in (${list(KIT_PARTIES)})`)),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** What HR keeps about one form of one case: the verification tick, checklist remarks, witnesses. */
+export const onboardingKitStates = pgTable(
+  'onboarding_kit_states',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => onboardingCases.id, { onDelete: 'cascade' }),
+    formCode: text('form_code').notNull(),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verifiedBy: uuid('verified_by'),
+    /** Fingerprint of the answers that were verified: a change makes the tick fall away. */
+    verifiedHash: text('verified_hash'),
+    /** Witness slot → the staff login asked to sign it. */
+    witnesses: jsonb('witnesses').$type<Record<string, string>>().notNull().default({}),
+    /** Checklist row → remarks, due date and ticks for a line with no uploaded document. */
+    checklist: jsonb('checklist')
+      .$type<
+        Record<string, { remarks?: string; due?: string; submitted?: boolean; verified?: boolean }>
+      >()
+      .notNull()
+      .default({}),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('onboarding_kit_states_case_form_uq').on(t.caseId, t.formCode),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const onboardingKitRenders = pgTable(
+  'onboarding_kit_renders',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => onboardingCases.id, { onDelete: 'cascade' }),
+    /** Null for a print of the whole kit. */
+    formCode: text('form_code'),
+    /** `print`, `sign` (a signature asked online) or `paper` (a scan of the signed form). */
+    purpose: text('purpose').notNull(),
+    party: text('party'),
+    /** The signature box of the form. */
+    slot: text('slot'),
+    signerUserId: uuid('signer_user_id').references(() => users.id),
+    /** Fingerprint of the answers on the page. */
+    dataHash: text('data_hash').notNull(),
+    title: text('title').notNull(),
+    footer: text('footer').notNull().default(''),
+    /** The page to print, sealed. Null for a scan. */
+    htmlEnc: text('html_enc'),
+    renderState: text('render_state').notNull().default('queued'),
+    renderAttempts: integer('render_attempts').notNull().default(0),
+    documentId: uuid('document_id').references(() => documents.id),
+    signingRequestId: uuid('signing_request_id').references(() => signingRequests.id),
+    signState: text('sign_state').notNull().default('unsigned'),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    signedName: text('signed_name'),
+    /** Who recorded a scan. */
+    recordedBy: uuid('recorded_by'),
+    requestedBy: uuid('requested_by'),
+    superseded: boolean('superseded').notNull().default(false),
+    ...timestamps(),
+  },
+  (t) => [
+    index('onboarding_kit_renders_case_idx').on(t.caseId, t.formCode),
+    index('onboarding_kit_renders_queue_idx').on(t.renderState, t.updatedAt),
+    index('onboarding_kit_renders_signer_idx').on(t.orgId, t.signerUserId, t.signState),
+    check('onboarding_kit_renders_purpose_ck', sql`${t.purpose} in ('print', 'sign', 'paper')`),
+    check(
+      'onboarding_kit_renders_render_ck',
+      sql`${t.renderState} in ('queued', 'rendering', 'ready', 'failed')`,
+    ),
+    check('onboarding_kit_renders_sign_ck', sql`${t.signState} in ('unsigned', 'signed', 'paper')`),
+    orgIsolation(t.orgId),
+  ],
+);

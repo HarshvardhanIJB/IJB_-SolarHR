@@ -1,0 +1,219 @@
+import type { AnswerDef, AnswerType, Filler } from './model';
+
+/*
+ * The answers the product already holds, by the name a form uses for them. A form never stores a
+ * copy: it reads the person's record, the case or the joining record. What a company asks that is
+ * not here is one of its own answers (`own.<key>`), stored once and read by every form. Pure.
+ */
+
+export type SecretKind =
+  'aadhaar' | 'pan' | 'uan' | 'esic' | 'bank_account' | 'document' | 'amount';
+
+export interface BuiltinAnswer {
+  key: string;
+  label: string;
+  type: AnswerType;
+  /** `joiner`: the joiner's own answer. `company`: the company's own fact about the job. */
+  by: 'joiner' | 'company';
+  /** Sealed: masked unless a form prints it in full. */
+  secret?: SecretKind;
+  /** The onboarding section where the joiner answers it. */
+  section?: string;
+}
+
+const a = (
+  key: string,
+  label: string,
+  type: AnswerType,
+  section: string | null,
+  secret?: SecretKind,
+): BuiltinAnswer => ({
+  key,
+  label,
+  type,
+  by: section ? 'joiner' : 'company',
+  ...(section ? { section } : {}),
+  ...(secret ? { secret } : {}),
+});
+
+export const BUILTIN_ANSWERS: readonly BuiltinAnswer[] = [
+  a('person.fullName', 'Full name', 'text', 'personal'),
+  a('person.preferredName', 'Preferred name', 'text', 'personal'),
+  a('person.mobile', 'Mobile number', 'phone', 'personal'),
+  a('person.alternatePhone', 'Other phone number', 'phone', 'personal'),
+  a('person.email', 'Personal email', 'text', 'personal'),
+  a('person.dateOfBirth', 'Date of birth', 'date', 'personal'),
+  a('person.gender', 'Gender', 'choice', 'personal'),
+  a('person.maritalStatus', 'Marital status', 'choice', 'personal'),
+  a('person.dateOfMarriage', 'Date of marriage', 'date', 'personal'),
+  a('person.bloodGroup', 'Blood group', 'text', 'personal'),
+  a('person.nationality', 'Nationality', 'text', 'personal'),
+  a('person.fatherName', "Father's name", 'text', 'family'),
+  a('person.motherName', "Mother's name", 'text', 'family'),
+  a('person.spouseName', "Spouse's name", 'text', 'family'),
+  a('person.parentOrSpouseName', "Father's or spouse's name", 'text', 'family'),
+  a('person.relativeRelation', 'Which of them that is', 'choice', 'family'),
+  a('address.current', 'Current address', 'multiline', 'address'),
+  a('address.currentPincode', 'Current PIN code', 'text', 'address'),
+  a('address.permanent', 'Permanent address', 'multiline', 'address'),
+  a('address.permanentPincode', 'Permanent PIN code', 'text', 'address'),
+  a('address.permanentCity', 'Permanent town or city', 'text', 'address'),
+  a('address.sameAsCurrent', 'Permanent address is the current one', 'yesno', 'address'),
+  a('identity.aadhaar', 'Aadhaar number', 'text', 'identity', 'aadhaar'),
+  a('identity.pan', 'PAN', 'text', 'identity', 'pan'),
+  a('identity.uan', 'Universal account number', 'text', 'identity', 'uan'),
+  a('identity.esic', 'Insurance (ESI) number', 'text', 'identity', 'esic'),
+  a('identity.passport', 'Passport number', 'text', 'identity', 'document'),
+  a('identity.passportExpiry', 'Passport valid until', 'date', 'identity'),
+  a('identity.licence', 'Driving licence number', 'text', 'identity', 'document'),
+  a('identity.licenceExpiry', 'Driving licence valid until', 'date', 'identity'),
+  a('bank.holder', 'Account holder', 'text', 'bank'),
+  a('bank.name', 'Bank', 'text', 'bank'),
+  a('bank.branch', 'Branch', 'text', 'bank'),
+  a('bank.account', 'Account number', 'text', 'bank', 'bank_account'),
+  a('bank.ifsc', 'IFSC code', 'text', 'bank'),
+  a('bank.micr', 'MICR code', 'text', 'bank'),
+  a('bank.accountType', 'Account type', 'choice', 'bank'),
+  a('pf.previousMember', 'Earlier member of the provident fund', 'yesno', 'pf_declaration'),
+  a('pf.previousPensionMember', 'Earlier member of the pension scheme', 'yesno', 'pf_declaration'),
+  a(
+    'pf.previousAccount',
+    'Earlier provident fund account',
+    'text',
+    'pf_declaration',
+    'bank_account',
+  ),
+  a('pf.previousEstablishment', 'Earlier establishment', 'text', 'pf_declaration'),
+  a('pf.dateOfLeaving', 'Date of leaving it', 'date', 'pf_declaration'),
+  a('pf.schemeCertificateNo', 'Scheme certificate number', 'text', 'pf_declaration'),
+  a('pf.internationalWorker', 'International worker', 'yesno', 'pf_declaration'),
+  a('pf.country', 'Country of origin', 'text', 'pf_declaration'),
+  a('health.hasConditions', 'Has health conditions', 'yesno', 'declarations'),
+  a('health.details', 'Health conditions', 'multiline', 'declarations'),
+  a('legal.hasRecord', 'Has a legal or disciplinary record', 'yesno', 'declarations'),
+  a('legal.details', 'Legal or disciplinary record', 'multiline', 'declarations'),
+  a('consent.background', 'Agreed to background verification', 'yesno', 'consents'),
+  a('consent.data', 'Agreed to the processing of personal data', 'yesno', 'consents'),
+  a('tax.regime', 'Tax regime', 'choice', 'tax'),
+  a('tax.previousEmployer', 'Earlier employer this year', 'text', 'tax'),
+  a('tax.previousIncome', 'Pay from the earlier employer this year', 'money', 'tax', 'amount'),
+  a('tax.previousTaxDeducted', 'Tax the earlier employer deducted', 'money', 'tax', 'amount'),
+  a('job.employeeCode', 'Employee code', 'text', null),
+  a('job.designation', 'Designation', 'text', null),
+  a('job.department', 'Department', 'text', null),
+  a('job.location', 'Place of posting', 'text', null),
+  a('job.postingKind', 'Office or site', 'choice', null),
+  a('job.joiningDate', 'Date of joining', 'date', null),
+  a('job.entity', 'Employer', 'text', null),
+  a('job.managerName', 'Reporting manager', 'text', null),
+  a('job.firstJob', 'First job', 'yesno', 'personal'),
+  a('job.joinsMidYear', 'Joins part-way through the tax year', 'yesno', null),
+  a('job.esiApplies', 'Covered by ESI', 'yesno', null),
+  a('job.reportedDate', 'Date reported for duty', 'date', null),
+  a('job.reportedTime', 'Time reported', 'text', null),
+  a('job.reportedPlace', 'Place reported', 'text', null),
+  a('exit.assetsReturned', 'All assets returned', 'yesno', null),
+  a('exit.clearedBy', 'Return cleared by', 'text', null),
+  a('exit.clearedOn', 'Return cleared on', 'date', null),
+  a('kit.today', 'Today', 'date', null),
+];
+
+const byKey = new Map(BUILTIN_ANSWERS.map((x) => [x.key, x]));
+export const builtinAnswer = (key: string): BuiltinAnswer | undefined => byKey.get(key);
+
+/** Lists of the record a table can print, with the columns each row has. */
+export const ROW_SOURCES: Record<string, { label: string; fields: readonly string[] }> = {
+  emergency: {
+    label: 'Emergency contacts',
+    fields: ['name', 'relation', 'phone', 'alternatePhone'],
+  },
+  family: {
+    label: 'Family',
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'dependent', 'occupation'],
+  },
+  education: {
+    label: 'Education',
+    fields: ['level', 'qualification', 'institution', 'board', 'year', 'result'],
+  },
+  experience: {
+    label: 'Earlier employment',
+    fields: ['employer', 'designation', 'from', 'to', 'reason'],
+  },
+  references: {
+    label: 'References',
+    fields: ['name', 'organisation', 'relation', 'phone', 'email'],
+  },
+  pfNominees: {
+    label: 'Provident fund nominees',
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'address'],
+  },
+  gratuityNominees: {
+    label: 'Gratuity nominees',
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'address'],
+  },
+  pensionFamily: {
+    label: 'Family for the pension',
+    fields: ['name', 'relation', 'dateOfBirth', 'age'],
+  },
+  esiFamily: {
+    label: 'Family for ESI',
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'residing', 'residence'],
+  },
+  taxHeads: { label: 'Declared deductions', fields: ['head', 'amount'] },
+  assets: {
+    label: 'Assets handed over',
+    fields: ['category', 'item', 'serial', 'condition', 'issuedOn', 'returned', 'returnedOn'],
+  },
+};
+export type RowSource = keyof typeof ROW_SOURCES;
+
+export const OWN = 'own.';
+export const ownKey = (ref: string): string | null =>
+  ref.startsWith(OWN) ? ref.slice(OWN.length) : null;
+
+/** What a form needs to know about any answer it names, built in or the company's own. */
+export interface AnswerInfo {
+  ref: string;
+  label: string;
+  type: AnswerType;
+  by: Filler | 'company';
+  perRow: boolean;
+  required: boolean;
+  secret: SecretKind | null;
+  section: string | null;
+  options: { value: string; label: string }[];
+}
+
+export function answerInfo(ref: string, own: readonly AnswerDef[]): AnswerInfo | null {
+  const key = ownKey(ref);
+  if (key !== null) {
+    const def = own.find((d) => d.key === key);
+    return def
+      ? {
+          ref,
+          label: def.label,
+          type: def.type,
+          by: def.by,
+          perRow: def.perRow ?? false,
+          required: def.required ?? false,
+          secret: null,
+          section: null,
+          options: def.options ?? [],
+        }
+      : null;
+  }
+  const def = builtinAnswer(ref);
+  return def
+    ? {
+        ref,
+        label: def.label,
+        type: def.type,
+        by: def.by,
+        perRow: false,
+        required: false,
+        secret: def.secret ?? null,
+        section: def.section ?? null,
+        options: [],
+      }
+    : null;
+}

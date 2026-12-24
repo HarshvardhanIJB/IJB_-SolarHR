@@ -1,0 +1,596 @@
+import { and, asc, desc, eq, ne } from '@solarhr/db/orm';
+import { onboardingCases, onboardingKitStates, people, users, type Database } from '@solarhr/db';
+import {
+  hasPermission,
+  NotFoundError,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
+import type { DocumentDeps } from '@solarhr/core/documents';
+import { managerOf } from '@solarhr/module-org';
+import {
+  candidateAccess,
+  delegated,
+  DOCUMENT_GRANTS,
+  onboardingCasesResource,
+  requirePermission,
+  requireStaff,
+  sessionToday,
+  staffAccess,
+  trustedSession,
+  type CaseAccess,
+  type CaseRow,
+} from '../context';
+import type { SignFormInput } from '../forms-service';
+import { p } from '../permissions';
+import { readOwnAnswers } from './data';
+import { loadKit, type LoadedKit } from './definitions';
+import { loadCaseKit, refsOf, type CaseKit, type FormStanding } from './load';
+import { signatureSlots, type Party } from './model';
+import { renderPartHtml } from './render';
+import * as kit from './service';
+import type { KitPartSummary, KitPartView, KitViewOrNone } from './views';
+
+/*
+ * Who may do what with a kit. The joiner reaches their own case because they own it, checked under
+ * their own session. HR comes in through the case in its scope. A manager signs for the joiners of
+ * the seats below theirs, a witness for the box HR asked them to sign, and finance, safety and IT by
+ * a permission for that part; each of those sees their own part and nothing of the joiner's answers.
+ */
+
+// ------------------------------------------------------------------------------------ the joiner
+
+const own = <R>(
+  db: Database,
+  actor: Actor,
+  work: (access: CaseAccess) => Promise<R>,
+  lock = false,
+) =>
+  withScope(db, actor, async (s: ScopedSession) =>
+    work(await candidateAccess(s, undefined, { lock })),
+  );
+
+export async function getMyKit(db: Database, actor: Actor): Promise<KitViewOrNone> {
+  try {
+    return await own(db, actor, (access) => kit.kitView(access, 'joiner'));
+  } catch (error) {
+    if (error instanceof NotFoundError) return { configured: false };
+    throw error;
+  }
+}
+
+export const saveMyKitAnswers = (
+  db: Database,
+  actor: Actor,
+  values: Record<string, string | null>,
+) => own(db, actor, (access) => kit.saveAnswers(access, 'joiner', values), true);
+
+export const previewMyKit = (
+  db: Database,
+  actor: Actor,
+  code: string | null,
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => kit.previewKit(access, code, deps));
+
+export const printMyKit = (
+  db: Database,
+  actor: Actor,
+  code: string | null,
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => kit.requestPrint(access, code, deps), true);
+
+/** A print they asked for, their own signature page, or the scan of their signed form. */
+export const getMyKitFile = (
+  db: Database,
+  actor: Actor,
+  renderId: string,
+  deps: DocumentDeps = {},
+) =>
+  own(db, actor, async (access) => {
+    const render = await kit.renderOfCase(access, renderId);
+    const theirs =
+      render.requestedBy === access.userId ||
+      render.signerUserId === access.userId ||
+      render.purpose === 'paper';
+    if (!theirs) throw new NotFoundError();
+    return kit.renderFile(access, render, deps);
+  });
+
+/** The signed (or scanned) copy of one form of theirs, if there is one. */
+export const getMySignedForm = (
+  db: Database,
+  actor: Actor,
+  code: string,
+  deps: DocumentDeps = {},
+) =>
+  own(db, actor, async (access) => {
+    const loaded = await loadCaseKit(access);
+    const render = loaded?.renders
+      .filter(
+        (r) =>
+          r.formCode === code &&
+          (r.signState === 'paper' || (r.signState === 'signed' && r.party === 'joiner')),
+      )
+      .at(-1);
+    if (!render) throw new NotFoundError();
+    return kit.renderFile(access, render, deps);
+  });
+
+export const prepareMySignature = (
+  db: Database,
+  actor: Actor,
+  code: string,
+  slot: string,
+  deps: DocumentDeps = {},
+) =>
+  own(
+    db,
+    actor,
+    async (access) => {
+      const loaded = await loadCaseKit(access);
+      const found = loaded?.standings
+        .find((s) => s.form.code === code)
+        ?.slots.find((s) => s.slot.id === slot);
+      if (!found || found.slot.party !== 'joiner') throw new NotFoundError();
+      return kit.prepareSignature(access, code, slot, access.userId, deps);
+    },
+    true,
+  );
+
+export const signMyKit = (
+  db: Database,
+  actor: Actor,
+  renderId: string,
+  input: SignFormInput,
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => kit.signRender(access, renderId, input, deps), true);
+
+export const requestMyKitScan = (
+  db: Database,
+  actor: Actor,
+  code: string,
+  file: { fileName: string; mediaType: string; sizeBytes: number },
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => kit.requestScanUpload(access, code, file, deps), true);
+
+export const completeMyKitScan = (
+  db: Database,
+  actor: Actor,
+  code: string,
+  intentId: string,
+  deps: DocumentDeps = {},
+) => own(db, actor, (access) => kit.completeScanUpload(access, code, intentId, deps), true);
+
+// ------------------------------------------------------------------------------------ HR
+
+const hr = (s: ScopedSession, caseId: string, permission: string, lock = false) =>
+  staffAccess(s, caseId, permission, { lock });
+
+export async function getCaseKit(s: ScopedSession, caseId: string): Promise<KitViewOrNone> {
+  return kit.kitView(await hr(s, caseId, p['onboarding.case.read']), 'hr');
+}
+
+export async function previewCaseKit(
+  s: ScopedSession,
+  caseId: string,
+  code: string | null,
+  deps: DocumentDeps = {},
+) {
+  return kit.previewKit(await hr(s, caseId, p['onboarding.case.read']), code, deps);
+}
+
+/** The printed PDF carries numbers in full where the forms say so: it needs the right to open documents. */
+async function documentAccess(s: ScopedSession, caseId: string) {
+  requirePermission(s, p['onboarding.document.read']);
+  await hr(s, caseId, p['onboarding.document.read']);
+  return hr(s, caseId, p['onboarding.case.read'], true);
+}
+
+export async function printCaseKit(
+  s: ScopedSession,
+  caseId: string,
+  code: string | null,
+  deps: DocumentDeps = {},
+) {
+  return kit.requestPrint(await documentAccess(s, caseId), code, deps);
+}
+
+export async function getCaseKitFile(
+  s: ScopedSession,
+  caseId: string,
+  renderId: string,
+  deps: DocumentDeps = {},
+) {
+  const access = await documentAccess(s, caseId);
+  return kit.renderFile(access, await kit.renderOfCase(access, renderId), deps);
+}
+
+export async function getCaseSignedForm(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  deps: DocumentDeps = {},
+) {
+  const access = await documentAccess(s, caseId);
+  const loaded = await loadCaseKit(access);
+  const render = loaded?.renders
+    .filter(
+      (r) =>
+        r.formCode === code &&
+        (r.signState === 'paper' || (r.signState === 'signed' && r.party === 'joiner')),
+    )
+    .at(-1);
+  if (!render) throw new NotFoundError();
+  return kit.renderFile(access, render, deps);
+}
+
+export async function saveCaseKitAnswers(
+  s: ScopedSession,
+  caseId: string,
+  values: Record<string, string | null>,
+) {
+  return kit.saveAnswers(await hr(s, caseId, p['onboarding.case.manage'], true), 'hr', values);
+}
+
+/** HR signs HR's box. */
+export async function prepareCaseSignature(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  slot: string,
+  deps: DocumentDeps = {},
+) {
+  const access = await hr(s, caseId, p['onboarding.case.manage'], true);
+  const loaded = await loadCaseKit(access);
+  const found = loaded?.standings
+    .find((f) => f.form.code === code)
+    ?.slots.find((x) => x.slot.id === slot);
+  if (!found || found.slot.party !== 'hr') throw new NotFoundError();
+  return kit.prepareSignature(access, code, slot, access.userId, deps);
+}
+
+export async function requestCaseKitScan(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  file: { fileName: string; mediaType: string; sizeBytes: number },
+  deps: DocumentDeps = {},
+) {
+  return kit.requestScanUpload(
+    await hr(s, caseId, p['onboarding.case.manage'], true),
+    code,
+    file,
+    deps,
+  );
+}
+
+export async function completeCaseKitScan(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  intentId: string,
+  deps: DocumentDeps = {},
+) {
+  return kit.completeScanUpload(
+    await hr(s, caseId, p['onboarding.case.manage'], true),
+    code,
+    intentId,
+    deps,
+  );
+}
+
+export async function verifyCaseForm(s: ScopedSession, caseId: string, code: string, on: boolean) {
+  return kit.setVerified(await hr(s, caseId, p['onboarding.item.verify'], true), code, on);
+}
+
+export async function setCaseChecklistRow(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  row: string,
+  input: kit.ChecklistInput,
+) {
+  const ticks = input.submitted !== undefined || input.verified !== undefined;
+  const permission = ticks ? p['onboarding.item.verify'] : p['onboarding.case.manage'];
+  return kit.setChecklistRow(await hr(s, caseId, permission, true), code, row, input);
+}
+
+export async function setCaseWitness(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  slot: string,
+  userId: string | null,
+) {
+  return kit.setWitness(await hr(s, caseId, p['onboarding.case.manage'], true), code, slot, userId);
+}
+
+/** Colleagues with a staff login, to choose a witness from: names only. */
+export async function listWitnessChoices(
+  s: ScopedSession,
+): Promise<{ userId: string; name: string }[]> {
+  requireStaff(s);
+  requirePermission(s, p['onboarding.case.manage']);
+  return s.tx
+    .select({ userId: users.id, name: users.name })
+    .from(users)
+    .where(
+      and(eq(users.orgId, s.actor.orgId), eq(users.userType, 'staff'), eq(users.status, 'active')),
+    )
+    .orderBy(asc(users.name));
+}
+
+// ------------------------------------------------------------------------------------ other signers
+
+const PART_PERMISSION = {
+  finance: p['onboarding.kit.sign_finance'],
+  safety: p['onboarding.kit.sign_safety'],
+  it: p['onboarding.kit.sign_it'],
+} as const;
+type PermittedParty = keyof typeof PART_PERMISSION;
+
+interface Signer {
+  userId: string;
+  personId: string | null;
+  /** Cases in scope for each permitted party the person holds. */
+  permitted: Partial<Record<PermittedParty, Set<string>>>;
+}
+
+async function signer(s: ScopedSession): Promise<Signer> {
+  const userId = requireStaff(s);
+  const [person] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, userId)));
+  const permitted: Signer['permitted'] = {};
+  for (const [party, permission] of Object.entries(PART_PERMISSION)) {
+    if (!hasPermission(s.actor, permission)) continue;
+    const rows = await s.tx
+      .select({ id: onboardingCases.id })
+      .from(onboardingCases)
+      .where(await s.where(onboardingCasesResource, permission));
+    permitted[party as PermittedParty] = new Set(rows.map((r) => r.id));
+  }
+  return { userId, personId: person?.id ?? null, permitted };
+}
+
+/** The parties this person is for one case. */
+async function partiesFor(
+  s: ScopedSession,
+  me: Signer,
+  row: CaseRow,
+): Promise<{ parties: Party[]; witnessSlots: Set<string> }> {
+  const parties: Party[] = [];
+  if (row.candidateUserId === me.userId || (me.personId && row.personId === me.personId))
+    return { parties, witnessSlots: new Set() };
+  for (const [party, cases] of Object.entries(me.permitted)) {
+    if (cases.has(row.id)) parties.push(party as Party);
+  }
+  if (me.personId) {
+    const { manager } = await managerOf(trustedSession(s), row.positionId, await sessionToday(s));
+    if (manager?.holder?.personId === me.personId) parties.push('manager');
+  }
+  const states = await s.tx
+    .select({ code: onboardingKitStates.formCode, witnesses: onboardingKitStates.witnesses })
+    .from(onboardingKitStates)
+    .where(eq(onboardingKitStates.caseId, row.id));
+  const witnessSlots = new Set(
+    states.flatMap((state) =>
+      Object.entries(state.witnesses)
+        .filter(([, id]) => id === me.userId)
+        .map(([slot]) => `${state.code}#${slot}`),
+    ),
+  );
+  if (witnessSlots.size > 0) parties.push('witness');
+  return { parties, witnessSlots };
+}
+
+const partyCase = (s: ScopedSession, row: CaseRow, userId: string): CaseAccess => ({
+  row,
+  via: 'hr',
+  userId,
+  s,
+  writer: delegated(s, DOCUMENT_GRANTS),
+});
+
+/** Whether the form asks anything of this party, for this person. */
+function asks(
+  loaded: CaseKit,
+  standing: FormStanding,
+  party: Party,
+  witnessSlots: Set<string>,
+): boolean {
+  if (standing.applies === 'not') return false;
+  if (party === 'witness')
+    return signatureSlots(standing.form).some((slot) =>
+      witnessSlots.has(`${standing.form.code}#${slot.id}`),
+    );
+  return kit.hasPart(loaded.kit, standing.form, party);
+}
+
+const mySlots = (standing: FormStanding, party: Party, witnessSlots: Set<string>) =>
+  standing.slots.filter(
+    (x) =>
+      x.slot.party === party &&
+      (party !== 'witness' || witnessSlots.has(`${standing.form.code}#${x.slot.id}`)),
+  );
+
+const waitingFor = (standing: FormStanding, party: Party, witnessSlots: Set<string>) => {
+  const slots = mySlots(standing, party, witnessSlots);
+  return slots.length > 0
+    ? slots.some((x) => x.state !== 'signed' && x.state !== 'paper')
+    : standing.missing.some((m) => m.by === party);
+};
+
+/** Every form that asks something of the signed-in person in another's case. HR's work is on the case. */
+export async function listMyKitParts(s: ScopedSession): Promise<KitPartSummary[]> {
+  const me = await signer(s);
+  const defined: LoadedKit | null = await loadKit(s.tx, s.actor.orgId, await sessionToday(s));
+  if (!defined) return [];
+  const rows = await s.tx
+    .select()
+    .from(onboardingCases)
+    .where(and(eq(onboardingCases.orgId, s.actor.orgId), ne(onboardingCases.status, 'cancelled')))
+    .orderBy(desc(onboardingCases.joiningDate))
+    .limit(200);
+  const out: KitPartSummary[] = [];
+  for (const row of rows) {
+    const { parties, witnessSlots } = await partiesFor(s, me, row);
+    const relevant = parties.filter((party) =>
+      party === 'witness'
+        ? true
+        : defined.forms.some((form) => kit.hasPart(defined.kit, form, party)),
+    );
+    if (relevant.length === 0) continue;
+    const loaded = await loadCaseKit(partyCase(s, row, me.userId), { kit: defined });
+    if (!loaded) continue;
+    for (const standing of loaded.standings) {
+      for (const party of relevant) {
+        if (!asks(loaded, standing, party, witnessSlots)) continue;
+        out.push({
+          caseId: row.id,
+          joinerName: loaded.data.values['person.fullName'] ?? '',
+          joiningDate: row.joiningDate,
+          code: standing.form.code,
+          title: standing.form.title,
+          party,
+          waiting: waitingFor(standing, party, witnessSlots),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+async function partyAccess(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  party: Party,
+  lock = false,
+) {
+  const me = await signer(s);
+  const query = s.tx
+    .select()
+    .from(onboardingCases)
+    .where(
+      and(
+        eq(onboardingCases.orgId, s.actor.orgId),
+        eq(onboardingCases.id, caseId),
+        ne(onboardingCases.status, 'cancelled'),
+      ),
+    );
+  const [row] = await (lock ? query.for('update') : query);
+  if (!row) throw new NotFoundError();
+  const { parties, witnessSlots } = await partiesFor(s, me, row);
+  if (!parties.includes(party)) throw new NotFoundError();
+  const access = partyCase(s, row, me.userId);
+  const loaded = await loadCaseKit(access);
+  const standing = loaded?.standings.find((x) => x.form.code === code);
+  if (!loaded || !standing || !asks(loaded, standing, party, witnessSlots))
+    throw new NotFoundError();
+  return { access, loaded, standing, witnessSlots };
+}
+
+export async function getMyKitPart(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  party: Party,
+): Promise<KitPartView> {
+  const { access, loaded, standing, witnessSlots } = await partyAccess(s, caseId, code, party);
+  const answers = (await readOwnAnswers(access, [party]))[party] ?? {};
+  const mine = new Set(mySlots(standing, party, witnessSlots).map((x) => x.slot.id));
+  const html = renderPartHtml(
+    {
+      kit: loaded.kit,
+      branding: {
+        entity: { legalName: loaded.data.values['job.entity'] ?? '', addressLines: [] },
+      },
+      fontCss: '',
+      reveal: false,
+    },
+    {
+      form: standing.form,
+      party,
+      data: loaded.data,
+      marks: Object.fromEntries(standing.slots.map((x) => [x.slot.id, x.mark])),
+      joinerReference:
+        standing.slots.find((x) => x.slot.party === 'joiner' && x.mark)?.mark?.reference ?? null,
+    },
+  );
+  return {
+    caseId,
+    joinerName: loaded.data.values['person.fullName'] ?? '',
+    code,
+    title: standing.form.title,
+    party,
+    questions: kit.questionsFor(loaded.kit, loaded.data, [standing.form], party, answers),
+    slots: kit.slotView(standing, access.userId).filter((x) => mine.has(x.id)),
+    html,
+  };
+}
+
+export async function saveMyKitPart(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  party: Party,
+  values: Record<string, string | null>,
+) {
+  const { access, standing } = await partyAccess(s, caseId, code, party, true);
+  return kit.saveAnswers(access, party, values, new Set(refsOf(standing.form)));
+}
+
+export async function prepareMyPartSignature(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  party: Party,
+  slot: string,
+  deps: DocumentDeps = {},
+) {
+  const { access, standing, witnessSlots } = await partyAccess(s, caseId, code, party, true);
+  if (!mySlots(standing, party, witnessSlots).some((x) => x.slot.id === slot))
+    throw new NotFoundError();
+  return kit.prepareSignature(access, code, slot, access.userId, deps);
+}
+
+/** Signs a page waiting for the signed-in staff member (HR's box, or another signer's part). */
+export async function signCaseKit(
+  s: ScopedSession,
+  caseId: string,
+  renderId: string,
+  input: SignFormInput,
+  deps: DocumentDeps = {},
+) {
+  const userId = requireStaff(s);
+  const [row] = await s.tx
+    .select()
+    .from(onboardingCases)
+    .where(and(eq(onboardingCases.orgId, s.actor.orgId), eq(onboardingCases.id, caseId)))
+    .for('update');
+  if (!row || row.status === 'cancelled') throw new NotFoundError();
+  // `signRender` refuses every page that is not waiting for this very person.
+  return kit.signRender(partyCase(s, row, userId), renderId, input, deps);
+}
+
+/** The page waiting for this signer, to read before signing. */
+export async function getMyPartFile(
+  s: ScopedSession,
+  caseId: string,
+  renderId: string,
+  deps: DocumentDeps = {},
+) {
+  const userId = requireStaff(s);
+  const [row] = await s.tx
+    .select()
+    .from(onboardingCases)
+    .where(and(eq(onboardingCases.orgId, s.actor.orgId), eq(onboardingCases.id, caseId)));
+  if (!row) throw new NotFoundError();
+  const access = partyCase(s, row, userId);
+  const render = await kit.renderOfCase(access, renderId);
+  if (render.signerUserId !== userId) throw new NotFoundError();
+  return kit.renderFile(access, render, deps);
+}

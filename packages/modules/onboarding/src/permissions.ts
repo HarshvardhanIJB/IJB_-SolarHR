@@ -15,7 +15,13 @@ export const onboardingPermissions = definePermissions({
   'onboarding.document.read':
     'Open the documents a candidate gave in cases in scope (every opening is logged)',
   'onboarding.settings.manage':
-    'Edit the onboarding checklist, wordings, tax heads, insurance rules and settings',
+    'Edit the onboarding checklist, wordings, tax heads, insurance rules, settings and the joining forms',
+  'onboarding.kit.sign_finance':
+    'Fill and sign the finance part of a joiner’s forms in scope (that part only)',
+  'onboarding.kit.sign_safety':
+    'Fill and sign the safety officer’s part of a joiner’s forms in scope (that part only)',
+  'onboarding.kit.sign_it':
+    'Fill and sign the IT part of a joiner’s forms in scope (that part only)',
 });
 export type OnboardingPermission = keyof typeof onboardingPermissions;
 export const p = onboardingPermissions;
@@ -69,7 +75,9 @@ export const ROLE_GRANTS: Record<string, string[]> = {
     'onboarding.item.verify',
     'onboarding.document.read',
     'onboarding.settings.manage',
+    'onboarding.kit.sign_safety',
   ],
+  payroll: ['onboarding.kit.sign_finance'],
   hr_executive: [
     'onboarding.case.read',
     'onboarding.case.manage',

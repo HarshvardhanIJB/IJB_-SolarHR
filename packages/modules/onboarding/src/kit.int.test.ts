@@ -1,0 +1,692 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { createChromiumPdfRenderer, type ChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { storeDocument } from '@solarhr/core/documents';
+import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { registerOrgModule } from '@solarhr/module-org';
+import { seedCompensationForTest } from '@solarhr/module-compensation/testing';
+import {
+  APPLICATION_CONSENT,
+  RESUME_OWNER_TYPE,
+  moveApplication,
+  submitApplication,
+  type SubmitApplicationInput,
+} from '@solarhr/module-recruitment';
+import {
+  createCandidate,
+  createStaffWithRole,
+  seedRecruitmentForTest,
+  type TestStaff,
+} from '@solarhr/module-recruitment/testing';
+import {
+  acceptOffer,
+  runLetterSweep,
+  saveProposal,
+  sendOffer,
+  submitProposal,
+} from '@solarhr/module-offers';
+import { seedOffersForTest } from '@solarhr/module-offers/testing';
+import {
+  addDays,
+  completeMyKitScan,
+  demoKitFile,
+  getCaseKit,
+  getMyKit,
+  getMyKitFile,
+  getMyKitPart,
+  getMySection,
+  getMySignedForm,
+  importKit,
+  listMyKitParts,
+  prepareCaseSignature,
+  prepareMyPartSignature,
+  prepareMySignature,
+  previewMyKit,
+  printMyKit,
+  requestMyKitScan,
+  runFormSweep,
+  saveCaseKitAnswers,
+  saveMyKitAnswers,
+  saveMySection,
+  setCaseWitness,
+  signCaseKit,
+  signMyKit,
+  submitMyItem,
+  verifyCaseForm,
+  type KitView,
+} from './index';
+import { seedOnboardingForTest } from './testing';
+import { account, IFSC, pan, tinyPdf, uan, aadhaar } from './test-support';
+
+/*
+ * The company's own joining kit, filled by an invented site joiner and an invented experienced
+ * office joiner, printed and read back as text.
+ */
+
+registerOrgModule();
+const gate = await databaseTestGate();
+
+const errorOf = (promise: Promise<unknown>) =>
+  promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+const codeOf = async (promise: Promise<unknown>) => {
+  const error = await errorOf(promise);
+  return error instanceof Error ? ((error as { code?: string }).code ?? error.message) : undefined;
+};
+
+/** Text of a PDF without its spacing: how the renderer splits words is not the point. */
+async function pdfPages(bytes: Uint8Array): Promise<string[]> {
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 });
+  const pdf = await task.promise;
+  const pages: string[] = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const content = await (await pdf.getPage(n)).getTextContent();
+    pages.push(
+      content.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join('')
+        .replace(/\s+/g, ''),
+    );
+  }
+  await task.destroy();
+  return pages;
+}
+
+const squash = (value: string) => value.replace(/\s+/g, '');
+
+/** Each label is found after the one before it. */
+function expectInOrder(text: string, parts: readonly string[]) {
+  let from = 0;
+  for (const part of parts) {
+    const at = text.indexOf(squash(part), from);
+    expect(at, `${part} after position ${from}`).toBeGreaterThanOrEqual(0);
+    from = at + squash(part).length;
+  }
+}
+
+const SLUG = 'quality-engineer-ahmedabad-demo';
+const TODAY = businessDate('Asia/Kolkata');
+const JOIN = addDays(TODAY, 30);
+const VALID = addDays(TODAY, 14);
+const INSIDE = 70_000_000n.toString();
+const F03 = 'SUN-F03';
+const F08 = 'SUN-F08';
+
+type Who = 'site' | 'office';
+
+describe.skipIf(!gate.available)("a company's own joining kit (database)", () => {
+  let t: SeededTestDatabase;
+  let storage: TestObjectStore;
+  let renderer: ChromiumPdfRenderer;
+  let maker: TestStaff;
+  let approver: TestStaff;
+  let hr: TestStaff;
+  let hr2: TestStaff;
+  let plain: TestStaff;
+  const places: Record<Who, string> = { site: '', office: '' };
+  const seeds: Record<Who, number> = { site: 41, office: 52 };
+  const names: Record<Who, string> = {
+    site: 'Sona Demo-Sitework',
+    office: 'Omi Demo-Deskwork',
+  };
+  const apps: Record<
+    string,
+    { id: string; candidate: Awaited<ReturnType<typeof createCandidate>>; offerId?: string }
+  > = {};
+  const deps = () => ({ store: storage.store });
+
+  const as = async <R>(
+    who: string | TestStaff | Actor,
+    work: Parameters<typeof withScope<R>>[2],
+  ) => {
+    const actor =
+      typeof who === 'string' ? await t.actor(who) : 'actor' in who ? await who.actor() : who;
+    return withScope(t.client.db, actor, work);
+  };
+  const q = async <R = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+    (await t.client.pool.query(sql, params)).rows as R[];
+  const cand = (key: string) => apps[key]!.candidate.actor();
+  const apply = async (key: string, name: string) => {
+    const candidate = await createCandidate(t, name);
+    const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
+      const { document } = await storeDocument(
+        s,
+        {
+          typeKey: 'resume',
+          ownerEntityType: RESUME_OWNER_TYPE,
+          ownerEntityId: candidate.id,
+          subjectUserId: candidate.id,
+          title: 'Resume',
+          fileName: 'resume.pdf',
+          mediaType: 'application/pdf',
+          bytes: tinyPdf(),
+        },
+        { store: storage.store },
+      );
+      return document.id;
+    });
+    const result = await submitApplication(t.client.db, await candidate.actor(), {
+      slug: SLUG,
+      fullName: name,
+      email: `${key}@example.test`,
+      totalExperienceYears: 4,
+      currentLocation: 'Pune',
+      noticePeriodDays: 30,
+      solarExperience: true,
+      solarExperienceYears: 2,
+      experienceSummary: 'Quality checks on rooftop plants.',
+      resumeDocumentId: resume,
+      consentAccepted: true,
+      consentVersion: APPLICATION_CONSENT.version,
+    } as SubmitApplicationInput);
+    apps[key] = { id: result.id, candidate };
+    return result.id;
+  };
+
+  const readyApp = async (key: string, name: string) => {
+    const id = await apply(key, name);
+    await q(
+      `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,
+                                     decision, rationale, status, proposed_by, decided_at)
+       select a.org_id, a.id, p.candidate_id, a.department_id, a.legal_entity_id,
+              'hire', 'Invented rationale for tests.', 'approved', $2, now()
+         from applications a join application_pipeline p on p.application_id = a.id
+        where a.id = $1`,
+      [id, t.userId('hradmin')],
+    );
+    await as('hradmin', (s) =>
+      moveApplication(s, { applicationId: id, toKind: 'offer' }, { via: 'service' }),
+    );
+    return id;
+  };
+
+  const approveFully = async (requestId: string) => {
+    for (let i = 0; i < 6; i++) {
+      const rows = await q<{ status: string }>(
+        `select status from approval_requests where id = $1`,
+        [requestId],
+      );
+      if (rows[0]!.status === 'approved') return;
+      try {
+        await as(approver, (s) => approveRequest(s, requestId));
+      } catch {
+        // the next round
+      }
+    }
+  };
+
+  /** An accepted offer for one application, through the module's own services. The case opens by the hook. */
+  const acceptedOffer = async (key: string, locationId: string) => {
+    const appId = apps[key]!.id;
+    await as(maker, (s) =>
+      saveProposal(s, appId, {
+        annualPay: INSIDE,
+        joiningDate: JOIN,
+        validUntil: VALID,
+        locationId,
+      }),
+    );
+    const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, appId));
+    await approveFully(approvalRequestId);
+    const swept = await runLetterSweep(t.client.db, { renderer, ...deps() });
+    expect(swept.failed).toBe(0);
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    await acceptOffer(
+      t.client.db,
+      await cand(key),
+      { offerId, method: 'typed', typedName: 'Demo Candidate', consentAccepted: true },
+      deps(),
+    );
+    apps[key]!.offerId = offerId;
+    return offerId;
+  };
+
+  const caseIdOf = async (key: string): Promise<string> =>
+    (
+      await q<{ id: string }>(`select id from onboarding_cases where application_id = $1`, [
+        apps[key]!.id,
+      ])
+    )[0]!.id;
+
+  const sweep = async () => {
+    const swept = await runFormSweep(t.client.db, { renderer, ...deps() });
+    expect(swept.failed).toBe(0);
+  };
+
+  const bytesOfDocument = async (documentId: string) => {
+    const [version] = await q<{ storage_key: string }>(
+      `select v.storage_key from documents d join document_versions v on v.id = d.current_version_id where d.id = $1`,
+      [documentId],
+    );
+    return (await storage.store.get(version!.storage_key))!;
+  };
+  const pagesOfRender = async (renderId: string) => {
+    const [row] = await q<{ document_id: string }>(
+      `select document_id from onboarding_kit_renders where id = $1`,
+      [renderId],
+    );
+    return pdfPages(await bytesOfDocument(row!.document_id));
+  };
+  const printed = async (who: Who, code: string | null) => {
+    const { renderId } = await printMyKit(t.client.db, await cand(who), code, deps());
+    await sweep();
+    expect((await getMyKitFile(t.client.db, await cand(who), renderId, deps())).state).toBe(
+      'ready',
+    );
+    return pagesOfRender(renderId);
+  };
+
+  const myKit = async (who: Who) => {
+    const view = await getMyKit(t.client.db, await cand(who));
+    expect(view.configured).toBe(true);
+    return view as KitView;
+  };
+  const formOf = (view: KitView, code: string) => view.forms.find((f) => f.code === code)!;
+
+  /** What the joiner gives through the product's own steps, once. */
+  const fillRecord = async (who: Who) => {
+    const actor = await cand(who);
+    const n = seeds[who];
+    const name = names[who];
+    const save = (key: string, data: unknown) => saveMySection(t.client.db, actor, key, data);
+    await save('personal', {
+      dateOfBirth: '1994-08-23',
+      gender: who === 'site' ? 'female' : 'male',
+      maritalStatus: 'married',
+      dateOfMarriage: '2022-11-05',
+      nationality: 'Indian',
+      bloodGroup: 'B+',
+      personalEmail: `${who}@example.test`,
+      firstJob: who === 'site',
+    });
+    await save('address', {
+      current: { line1: `${n} Invented Road`, city: 'Pune', stateCode: 'MH', pincode: '411001' },
+      sameAsCurrent: true,
+    });
+    await save('emergency', {
+      rows: [{ fullName: `Kin ${n} Demo`, relation: 'mother', phone: '9000041111', priority: 1 }],
+    });
+    await save('family', {
+      rows: [
+        { relation: 'father', fullName: `Father ${n} Demo`, dateOfBirth: '1962-02-02' },
+        { relation: 'mother', fullName: `Mother ${n} Demo`, dateOfBirth: '1965-03-03' },
+        { relation: 'spouse', fullName: `Spouse ${n} Demo`, dateOfBirth: '1995-04-04' },
+      ],
+    });
+    await save('education', {
+      rows: [
+        {
+          level: 'graduate',
+          qualification: 'B.E. Electrical',
+          institution: 'Invented Institute',
+          yearOfPassing: 2016,
+        },
+      ],
+    });
+    if (who === 'office') {
+      await save('experience', {
+        rows: [
+          {
+            employer: 'Earlier Works Demo',
+            designation: 'Technician',
+            fromDate: '2016-07-01',
+            toDate: '2026-06-30',
+            reasonForLeaving: 'Moving city',
+          },
+        ],
+      });
+    }
+    await save('references', {
+      rows: [
+        { fullName: 'Ref One Demo', relationship: 'Former manager', phone: '9000022222' },
+        { fullName: 'Ref Two Demo', relationship: 'Colleague', phone: '9000033333' },
+      ],
+    });
+    await save('declarations', { health: { hasItems: false }, legal: { hasItems: false } });
+    await save('consents', { accept: ['background_verification', 'data_protection'] });
+    await save('identity', {
+      aadhaar: aadhaar(n),
+      pan: pan(n),
+      uan: uan(n),
+      aadhaarConsent: true,
+    });
+    await save('bank', {
+      accountHolderName: name,
+      bankName: 'Invented Bank',
+      ifsc: IFSC,
+      accountType: 'savings',
+      accountNumber: account(n),
+    });
+    const family = (
+      (await getMySection(t.client.db, actor, 'family')).data as {
+        rows: { id: string; relation: string }[];
+      }
+    ).rows;
+    await save('gratuity_nomination', {
+      nominees: [{ familyId: family.find((f) => f.relation === 'spouse')!.id, shareBp: 10_000 }],
+    });
+    for (const key of [
+      'personal',
+      'address',
+      'emergency',
+      'family',
+      'education',
+      ...(who === 'office' ? ['experience'] : []),
+      'references',
+      'declarations',
+      'consents',
+      'identity',
+      'bank',
+    ]) {
+      await submitMyItem(t.client.db, actor, key);
+    }
+  };
+
+  /** The company's own questions, asked once each, answered by the joiner and by HR. */
+  const answerKit = async (who: Who) => {
+    const view = await myKit(who);
+    const values: Record<string, string> = {
+      'own.religion': 'Not stated here',
+      'own.hasNoFamily': 'no',
+      'own.parentsNotDependent': 'father',
+    };
+    for (const question of view.questions) {
+      for (const row of question.rows ?? []) {
+        values[`${question.ref}#${row.key}`] =
+          question.type === 'money'
+            ? '42000000'
+            : `${question.ref.slice(4)} ${row.key}`.slice(0, 40);
+      }
+    }
+    await saveMyKitAnswers(t.client.db, await cand(who), values);
+    await as(hr, async (s) =>
+      saveCaseKitAnswers(s, await caseIdOf(who), {
+        'own.employmentCategory': who === 'site' ? 'engineer' : 'office',
+        'own.hrContact': 'Hari Demo-Desk',
+        ...(who === 'site' ? { 'own.siteName': 'Invented Ridge Plant' } : {}),
+      }),
+    );
+  };
+
+  const typed = {
+    method: 'typed' as const,
+    typedName: 'Demo Signer',
+    consentAccepted: true as const,
+  };
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedRecruitmentForTest(t);
+    await seedCompensationForTest(t);
+    await seedOffersForTest(t);
+    await seedOnboardingForTest(t);
+    storage = await createTestObjectStore();
+    const locations = await q<{ id: string }>(
+      `select id from locations where org_id = $1 and active order by code limit 2`,
+      [t.orgId],
+    );
+    places.office = locations[0]!.id;
+    places.site = locations[1]!.id;
+    await q(`update locations set kind = 'project_site' where id = $1`, [places.site]);
+    await q(`update locations set kind = 'head_office' where id = $1`, [places.office]);
+    renderer = createChromiumPdfRenderer();
+    maker = await createStaffWithRole(t, { name: 'Hana Demo-Maker', roleKey: 'hr_executive' });
+    approver = await createStaffWithRole(t, { name: 'Anil Demo-Approver', roleKey: 'hr_admin' });
+    hr = await createStaffWithRole(t, { name: 'Hari Demo-Desk', roleKey: 'hr_executive' });
+    hr2 = await createStaffWithRole(t, { name: 'Hema Demo-Admin', roleKey: 'hr_admin' });
+    plain = await createStaffWithRole(t, { name: 'Pia Demo-Staff', roleKey: 'employee' });
+    for (const who of ['site', 'office'] as const) {
+      await readyApp(who, names[who]);
+      await acceptedOffer(who, places[who]);
+    }
+    await fillRecord('site');
+    await fillRecord('office');
+  }, 240_000);
+  afterAll(async () => {
+    await renderer?.close();
+    await storage?.cleanup?.();
+    await t?.drop();
+  });
+
+  it('shows nothing new to a company that has defined no kit', async () => {
+    expect(await getMyKit(t.client.db, await cand('site'))).toEqual({ configured: false });
+    expect(await as(hr, async (s) => getCaseKit(s, await caseIdOf('site')))).toEqual({
+      configured: false,
+    });
+  });
+
+  it('asks each question once and says what is missing, to the joiner and to HR', async () => {
+    expect(await codeOf(as(hr, (s) => importKit(s, demoKitFile())))).toBeDefined();
+    await as(approver, (s) => importKit(s, demoKitFile()));
+    const before = await myKit('office');
+    expect(before.forms.map((f) => [f.code, f.status])).toEqual([
+      [F03, 'to_fill'],
+      [F08, 'to_fill'],
+    ]);
+    const asked = before.questions.map((question) => question.ref);
+    // Religion is asked by one form, the last pay once for the one earlier employer; no question twice.
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(before.questions.find((x) => x.ref === 'own.lastPay')!.rows).toHaveLength(1);
+    expect(formOf(before, F08).missing.map((m) => m.key)).toContain('own.religion');
+    await answerKit('office');
+    await answerKit('site');
+    const after = await myKit('office');
+    expect(after.forms.map((f) => f.status)).toEqual(['to_sign', 'to_sign']);
+    const desk = (await as(hr, async (s) => getCaseKit(s, await caseIdOf('office')))) as KitView;
+    expect(desk.forms.map((f) => f.status)).toEqual(['to_sign', 'to_sign']);
+    // Only the joiner answers the joiner's questions, and only HR's account HR's.
+    expect(
+      await codeOf(saveMyKitAnswers(t.client.db, await cand('office'), { 'own.hrContact': 'Me' })),
+    ).toBe('errors.onboarding.kit.notYourQuestion');
+  });
+
+  it('keeps identity numbers masked on every screen', async () => {
+    const actor = await cand('office');
+    const { html } = await previewMyKit(t.client.db, actor, null, deps());
+    const n = seeds.office;
+    for (const secret of [pan(n), aadhaar(n), uan(n)]) {
+      expect(html).not.toContain(secret);
+      expect(JSON.stringify(await myKit('office'))).not.toContain(secret);
+    }
+    expect(html).toContain(`•••• ${pan(n).slice(-4)}`);
+  });
+
+  it('prints each form with its code, its fields in order and the right boxes ticked', async () => {
+    for (const who of ['site', 'office'] as const) {
+      const n = seeds[who];
+      const sheet = (await printed(who, F03)).join('');
+      expectInOrder(sheet, [
+        F03,
+        'Your details sheet',
+        'Name in full',
+        names[who],
+        'Father',
+        `Father ${n} Demo`,
+        'Mother',
+        `Mother ${n} Demo`,
+        'Spouse',
+        `Spouse ${n} Demo`,
+        'Born on',
+        '23/08/1994',
+        'Gender',
+        'Marital state',
+        'PAN',
+        pan(n),
+        'Aadhaar',
+        aadhaar(n),
+        'Where you live now',
+        `${n} Invented Road`,
+        'Whom to call',
+        `Kin ${n} Demo`,
+        'Family',
+        'Studies',
+        'B.E. Electrical',
+        'Earlier work',
+        'Health and legal',
+        'Signed by the joiner',
+        'Checked by HR',
+      ]);
+      expect(sheet).toContain(who === 'site' ? 'XWoman' : 'XMan');
+      expect(sheet).not.toContain(who === 'site' ? 'XMan' : 'XWoman');
+      expect(sheet).toContain('XMarried');
+      expect(sheet).not.toContain('XSingle');
+
+      const nomination = (await printed(who, F08)).join('');
+      expectInOrder(nomination, [
+        F08,
+        'Gratuity',
+        'I,',
+        who === 'site' ? 'Ms' : 'Mr',
+        names[who],
+        'Nominees',
+        `Spouse ${n} Demo`,
+        'About the employee',
+        'Religion',
+        'Not stated here',
+        'Witnesses',
+        'First witness',
+        'Second witness',
+        'Recorded for the employer',
+      ]);
+      // Given once, printed on both forms.
+      expect(nomination).toContain(squash(names[who]));
+      expect(nomination).toContain(who === 'site' ? 'XWoman' : 'XMan');
+    }
+    const office = (await printed('office', F03)).join('');
+    expect(office).toContain(squash('Earlier Works Demo'));
+    expect(office).toContain('4,20,000.00');
+  });
+
+  it('strikes out what was not chosen', async () => {
+    const { html } = await previewMyKit(t.client.db, await cand('site'), F08, deps());
+    expect(html).toContain('<s>I have no family as the law describes it.</s>');
+    expect(html).not.toContain('<s>The people named are members of my family.</s>');
+    expect(html).toContain('<span>father</span> / <s>mother</s> / <s>parents</s>');
+  });
+
+  it('prints the whole kit as one document, cover first, with page numbers running through', async () => {
+    for (const who of ['site', 'office'] as const) {
+      const pages = await printed(who, null);
+      expect(pages.length).toBeGreaterThanOrEqual(3);
+      pages.forEach((page, i) => {
+        expect(page).toContain(`Page${i + 1}of${pages.length}`);
+        expect(page).toContain(squash('Demonstration kit. Confidential.'));
+      });
+      expectInOrder(pages[0]!, [
+        'Your joining forms',
+        'New colleague',
+        names[who],
+        'Category',
+        'Posted to',
+        'Enclosed forms',
+        F03,
+        F08,
+      ]);
+      expect(pages[0]).toContain(who === 'site' ? 'XFieldengineer' : 'XOfficestaff');
+      expect(pages[0]).toContain(who === 'site' ? 'XAsite' : 'XAnoffice');
+      if (who === 'site') expect(pages[0]).toContain(squash('Invented Ridge Plant'));
+    }
+  });
+
+  it('takes the signatures online: the joiner, two witnesses and HR, each their own part', async () => {
+    const actor = await cand('site');
+    const caseId = await caseIdOf('site');
+    await prepareMySignature(t.client.db, actor, F08, 'joiner', deps());
+    await sweep();
+    const ready = formOf(await myKit('site'), F08).slots.find((s) => s.id === 'joiner')!;
+    expect(ready.state).toBe('ready');
+    await signMyKit(t.client.db, actor, ready.renderId!, typed, deps());
+    expect(formOf(await myKit('site'), F08).status).toBe('waiting');
+    // The company's form stands for the statutory one: its section is with HR now.
+    expect((await getMySection(t.client.db, actor, 'gratuity_nomination')).status).toBe(
+      'submitted',
+    );
+    const signed = await getMySignedForm(t.client.db, actor, F08, deps());
+    expect(signed.state).toBe('ready');
+
+    // A witness is asked, and sees the form's name and their own box, nothing of the joiner's answers.
+    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessOne', maker.userId));
+    await as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', approver.userId));
+    expect(
+      await codeOf(as(hr, (s) => setCaseWitness(s, caseId, F08, 'witnessTwo', maker.userId))),
+    ).toBe('errors.onboarding.kit.sameWitness');
+    for (const [witness, slot] of [
+      [maker, 'witnessOne'],
+      [approver, 'witnessTwo'],
+    ] as const) {
+      const parts = await as(witness, (s) => listMyKitParts(s));
+      expect(parts.map((p) => [p.code, p.party, p.waiting])).toContainEqual([F08, 'witness', true]);
+      const part = await as(witness, (s) => getMyKitPart(s, caseId, F08, 'witness'));
+      expect(part.html).not.toContain('Invented Road');
+      expect(part.html).not.toContain(pan(seeds.site).slice(-4));
+      expect(part.slots.map((x) => x.id)).toEqual([slot]);
+      const { renderId } = await as(witness, (s) =>
+        prepareMyPartSignature(s, caseId, F08, 'witness', slot, deps()),
+      );
+      await sweep();
+      // Nobody else can sign the page made for this witness.
+      expect(
+        await codeOf(as(hr, (s) => signCaseKit(s, caseId, renderId, typed, deps()))),
+      ).toBeDefined();
+      await as(witness, (s) => signCaseKit(s, caseId, renderId, typed, deps()));
+    }
+    const { renderId } = await as(hr, (s) => prepareCaseSignature(s, caseId, F08, 'hr', deps()));
+    await sweep();
+    await as(hr, (s) => signCaseKit(s, caseId, renderId, typed, deps()));
+    expect(formOf(await myKit('site'), F08).status).toBe('complete');
+    const printedSigned = (await printed('site', F08)).join('');
+    expect(printedSigned).toContain(squash('Signed online by Hari Demo-Desk'));
+    expect(printedSigned).toContain('RefESG-');
+    await as(hr2, (s) => verifyCaseForm(s, caseId, F08, true));
+    expect(formOf(await myKit('site'), F08).status).toBe('verified');
+    expect(await codeOf(as(plain, (s) => getCaseKit(s, caseId)))).toBeDefined();
+    expect(await codeOf(as(plain, (s) => getMyKitPart(s, caseId, F08, 'witness')))).toBeDefined();
+    // Another joiner's page is not theirs to open.
+    expect(
+      await codeOf(getMyKitFile(t.client.db, await cand('office'), renderId, deps())),
+    ).toBeDefined();
+  });
+
+  it('takes a scan of a form signed on paper, and a changed answer asks for the signature again', async () => {
+    const actor = await cand('office');
+    const caseId = await caseIdOf('office');
+    const bytes = tinyPdf();
+    const ticket = await requestMyKitScan(
+      t.client.db,
+      actor,
+      F03,
+      { fileName: 'signed.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+      deps(),
+    );
+    const [intent] = await q<{ storage_key: string }>(
+      `select storage_key from document_upload_intents where id = $1`,
+      [ticket.intentId],
+    );
+    await storage.store.put(intent!.storage_key, bytes, { contentType: 'application/pdf' });
+    await completeMyKitScan(t.client.db, actor, F03, ticket.intentId, deps());
+    const sheet = formOf(await myKit('office'), F03);
+    expect(sheet.status).toBe('complete');
+    expect(sheet.slots.map((s) => s.state)).toEqual(['paper', 'paper']);
+    const [doc] = await q<{ subject_user_id: string; title: string }>(
+      `select d.subject_user_id, d.title from onboarding_kit_renders r join documents d on d.id = r.document_id where r.case_id = $1 and r.purpose = 'paper'`,
+      [caseId],
+    );
+    expect(doc).toEqual({
+      subject_user_id: apps.office!.candidate.id,
+      title: `${F03} signed on paper`,
+    });
+    await saveMyKitAnswers(t.client.db, actor, { 'own.contactCity#kin 52 demo': 'Nashik' });
+    expect(formOf(await myKit('office'), F03).slots.map((s) => s.state)).toEqual([
+      'stale',
+      'stale',
+    ]);
+  });
+});

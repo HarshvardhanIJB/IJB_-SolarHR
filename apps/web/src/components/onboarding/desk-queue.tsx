@@ -18,6 +18,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { caseTone, ONBOARDING_PATHS, useT, type QueueRow } from './hooks';
+import { KIT_PATHS } from './kit-shared';
 import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<QueueRow>();
@@ -36,6 +37,7 @@ export function DeskQueuePage() {
     retry: false,
   });
   const settings = trpc.onboarding.settings.get.useQuery(undefined, { retry: false });
+  const parts = trpc.joiningKit.parts.mine.useQuery(undefined, { retry: false });
 
   const columns = useMemo(
     () => [
@@ -132,11 +134,21 @@ export function DeskQueuePage() {
       header={{
         title: t('title'),
         subtitle: t('subtitle'),
-        actions: settings.data ? (
-          <Button asChild variant="secondary" leading={<Settings aria-hidden="true" />}>
-            <Link href={ONBOARDING_PATHS.settings}>{t('settings')}</Link>
-          </Button>
-        ) : undefined,
+        actions:
+          settings.data || (parts.data?.length ?? 0) > 0 ? (
+            <>
+              {(parts.data?.length ?? 0) > 0 && (
+                <Button asChild variant="secondary">
+                  <Link href={KIT_PATHS.parts}>{t('partsToSign')}</Link>
+                </Button>
+              )}
+              {settings.data && (
+                <Button asChild variant="secondary" leading={<Settings aria-hidden="true" />}>
+                  <Link href={ONBOARDING_PATHS.settings}>{t('settings')}</Link>
+                </Button>
+              )}
+            </>
+          ) : undefined,
       }}
       above={
         <div className="flex flex-col gap-4">

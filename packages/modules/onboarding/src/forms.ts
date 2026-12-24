@@ -129,7 +129,7 @@ const nomineeTable = `<table>
 </table>`;
 
 export const FORM_BODIES: Record<FormKind, string> = {
-  pf_declaration: `<p class="subject">Provident fund declaration</p>
+  pf_declaration: `<p class="subject">Provident fund declaration — Form 11</p>
 <p>I, the undersigned, give the following particulars for my membership of the provident fund on joining {{@entityName}}.</p>
 ${personBlock}
 <table class="details">
@@ -148,7 +148,7 @@ ${personBlock}
 </table>
 <p>I declare that the particulars above are true to the best of my knowledge and I will tell the company of any change.</p>
 ${signBlock}`,
-  pf_nomination: `<p class="subject">Provident fund and pension nomination</p>
+  pf_nomination: `<p class="subject">Provident fund and pension nomination — Form 2 (revised)</p>
 <p>I, the undersigned, nominate the persons below to receive the amount standing to my credit in the provident fund in the event of my death, in the shares shown (together 100 %).</p>
 ${personBlock}
 <h3>Nominees</h3>
@@ -160,14 +160,14 @@ ${nomineeTable}
 </table>
 <p>I may change this nomination by a fresh nomination at any time.</p>
 ${signBlock}`,
-  gratuity_nomination: `<p class="subject">Gratuity nomination</p>
+  gratuity_nomination: `<p class="subject">Gratuity nomination — Form F</p>
 <p>I, the undersigned, nominate the persons below to receive the gratuity payable to me in the event of my death, in the shares shown (together 100 %).</p>
 ${personBlock}
 <h3>Nominees</h3>
 ${nomineeTable}
 <p>I may change this nomination by a fresh nomination at any time.</p>
 ${signBlock}`,
-  esi_declaration: `<p class="subject">ESI declaration</p>
+  esi_declaration: `<p class="subject">ESI declaration — Form 1</p>
 <p>I, the undersigned, give the following particulars of myself and of my family for the purposes of the employees' state insurance scheme.</p>
 ${personBlock}
 <table class="details">
