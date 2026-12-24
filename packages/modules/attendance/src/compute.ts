@@ -71,6 +71,7 @@ interface Seat {
   departmentId: string;
   locationId: string | null;
   stateCode: string | null;
+  locationCode: string | null;
   reportsToPositionId: string | null;
 }
 
@@ -153,7 +154,7 @@ export async function loadDirectory(
     .from(grades)
     .where(eq(grades.orgId, orgId));
   const locationRows = await s.tx
-    .select({ id: locations.id, stateCode: locations.stateCode })
+    .select({ id: locations.id, stateCode: locations.stateCode, code: locations.code })
     .from(locations)
     .where(eq(locations.orgId, orgId));
   const assignments = await s.tx
@@ -217,6 +218,7 @@ export async function loadDirectory(
 
   const gradeCodes = new Map(gradeRows.map((g) => [g.id, g.code]));
   const states = new Map(locationRows.map((l) => [l.id, l.stateCode]));
+  const placeCodes = new Map(locationRows.map((l) => [l.id, l.code]));
   const versionsByPosition = new Map<string, PositionVersion[]>();
   for (const v of versionRows) {
     const list = versionsByPosition.get(v.positionId) ?? [];
@@ -247,6 +249,7 @@ export async function loadDirectory(
       departmentId: v.departmentId,
       locationId: v.locationId,
       stateCode: v.locationId ? (states.get(v.locationId) ?? null) : null,
+      locationCode: v.locationId ? (placeCodes.get(v.locationId) ?? null) : null,
       reportsToPositionId: v.reportsToPositionId,
     };
   };
@@ -450,9 +453,9 @@ export async function recomputeDays(
         summary.unchanged += 1;
         continue;
       }
-      const policyKey = `${seat.gradeCode ?? ''}|${date}`;
+      const policyKey = `${seat.gradeCode ?? ''}|${seat.locationCode ?? ''}|${date}`;
       if (!policyCache.has(policyKey))
-        policyCache.set(policyKey, readGradePolicy(book, seat.gradeCode, date));
+        policyCache.set(policyKey, readGradePolicy(book, seat.gradeCode, date, seat.locationCode));
       const policy = policyCache.get(policyKey);
       if (!policy) {
         summary.skipped += 1;

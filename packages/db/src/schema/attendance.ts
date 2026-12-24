@@ -430,3 +430,74 @@ export const attendanceHolidayClaims = pgTable(
     orgIsolation(t.orgId),
   ],
 );
+
+/**
+ * The codes and names a company shows for each situation of a day. A change is a new version from a
+ * date; a version is never edited (migration guard).
+ */
+export const attendanceCodeSets = pgTable(
+  'attendance_code_sets',
+  {
+    id: id(),
+    orgId: orgRef(),
+    version: integer('version').notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    codes: jsonb('codes').$type<{ situation: string; code: string; name: string }[]>().notNull(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_code_sets_org_version_uq').on(t.orgId, t.version),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const LATE_DECISION_VALUES = ['confirmed', 'dismissed'] as const;
+
+/**
+ * What a person decided about one deduction for late arrivals that the product proposed: the n-th of
+ * a month for one employee. Only decisions are stored; proposals are worked out from the records.
+ */
+export const attendanceLateDecisions = pgTable(
+  'attendance_late_decisions',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    /** The first day of the month (calendar month or attendance cycle) the arrivals are in. */
+    monthFrom: date('month_from').notNull(),
+    ordinal: integer('ordinal').notNull(),
+    /** The arrival that made the deduction due. */
+    workDate: date('work_date').notNull(),
+    arrivalDates: text('arrival_dates').array().notNull(),
+    milliDays: integer('milli_days').notNull(),
+    leaveTypeCode: text('leave_type_code'),
+    leaveMilli: integer('leave_milli').notNull().default(0),
+    lopMilli: integer('lop_milli').notNull().default(0),
+    decision: text('decision').notNull(),
+    reason: text('reason'),
+    /** The leave balance adjustment raised for the leave part, decided by a second person. */
+    leaveAdjustmentId: uuid('leave_adjustment_id'),
+    lossOfPayId: uuid('loss_of_pay_id'),
+    versionIds: text('version_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_late_decisions_uq').on(t.orgId, t.personId, t.monthFrom, t.ordinal),
+    check(
+      'attendance_late_decisions_decision_ck',
+      sql`${t.decision} in ('confirmed', 'dismissed')`,
+    ),
+    check(
+      'attendance_late_decisions_days_ck',
+      sql`${t.milliDays} > 0 and ${t.leaveMilli} >= 0 and ${t.lopMilli} >= 0 and ${t.leaveMilli} + ${t.lopMilli} <= ${t.milliDays}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);

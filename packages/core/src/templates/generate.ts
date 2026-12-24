@@ -18,7 +18,14 @@ import { getPublishedVersion } from './service';
 export interface PdfRenderer {
   /** `@font-face` rules the layout embeds, so rendering needs no network. */
   readonly fontCss: string;
-  render(input: { html: string; footerLeft?: string }): Promise<Buffer>;
+  render(input: {
+    html: string;
+    footerLeft?: string;
+    /** Lines at the top right of every page, with the page number under them. */
+    headerRight?: readonly string[];
+    /** A4 portrait unless a wide table asks otherwise. */
+    page?: { size: 'A4' | 'A3'; landscape: boolean };
+  }): Promise<Buffer>;
 }
 
 export interface GenerateInput {

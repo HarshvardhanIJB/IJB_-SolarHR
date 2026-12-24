@@ -17,6 +17,7 @@ import {
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import { orgs } from './org';
 import { legalEntities } from './org';
+import { people } from './org-structure';
 
 /*
  * Statutory filings and the compliance calendar (WP-36). A filing is one obligation of one legal
@@ -397,6 +398,90 @@ export const statutoryRegisterFiles = pgTable(
     check('statutory_register_files_status_ck', sql`${t.status} in ('queued', 'ready', 'failed')`),
     check(
       'statutory_register_files_ready_ck',
+      sql`${t.status} <> 'ready' or ${t.documentId} is not null`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * The layout of a company's monthly muster: header, parameter block, legend, columns and totals, as
+ * data. A change is a new version; a version is never edited (migration guard).
+ */
+export const statutoryMusterLayouts = pgTable(
+  'statutory_muster_layouts',
+  {
+    id: id(),
+    orgId: orgRef(),
+    key: text('key').notNull(),
+    version: integer('version').notNull(),
+    name: text('name').notNull(),
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('statutory_muster_layouts_org_key_version_uq').on(t.orgId, t.key, t.version),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Free values a company keeps per person per cycle for its muster (remarks, owner, and so on). */
+export const statutoryMusterNotes = pgTable(
+  'statutory_muster_notes',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: uuid('person_id')
+      .notNull()
+      .references(() => people.id),
+    cycleFrom: date('cycle_from').notNull(),
+    field: text('field').notNull(),
+    value: text('value').notNull(),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('statutory_muster_notes_uq').on(t.orgId, t.personId, t.cycleFrom, t.field),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * A muster that was asked for: the table as it was when asked (so the PDF drawn later is the same
+ * one), and the file made from it.
+ */
+export const statutoryMusterFiles = pgTable(
+  'statutory_muster_files',
+  {
+    id: id(),
+    orgId: orgRef(),
+    legalEntityId: entityRef(),
+    periodFrom: date('period_from').notNull(),
+    periodTo: date('period_to').notNull(),
+    layoutId: uuid('layout_id')
+      .notNull()
+      .references(() => statutoryMusterLayouts.id),
+    layoutVersion: integer('layout_version').notNull(),
+    provisional: boolean('provisional').notNull(),
+    format: text('format').notNull(),
+    status: text('status').notNull().default('queued'),
+    errorCode: text('error_code'),
+    document: jsonb('document').$type<Record<string, unknown>>().notNull(),
+    documentId: uuid('document_id'),
+    fileSha256: text('file_sha256'),
+    rowCount: integer('row_count').notNull(),
+    madeBy: uuid('made_by').notNull(),
+    madeAt: timestamp('made_at', { withTimezone: true }).notNull().defaultNow(),
+    readyAt: timestamp('ready_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('statutory_muster_files_entity_idx').on(t.orgId, t.legalEntityId, t.periodFrom),
+    index('statutory_muster_files_status_idx').on(t.orgId, t.status),
+    check('statutory_muster_files_format_ck', sql`${t.format} in ('xlsx', 'pdf')`),
+    check('statutory_muster_files_status_ck', sql`${t.status} in ('queued', 'ready', 'failed')`),
+    check(
+      'statutory_muster_files_ready_ck',
       sql`${t.status} <> 'ready' or ${t.documentId} is not null`,
     ),
     orgIsolation(t.orgId),

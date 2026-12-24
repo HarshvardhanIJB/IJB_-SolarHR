@@ -44,10 +44,10 @@ export function createChromiumPdfRenderer(
 
   return {
     fontCss: offlineFontCss(),
-    async render({ html, footerLeft }) {
+    async render(input) {
       active += 1;
       try {
-        return await renderOnce({ html, footerLeft });
+        return await renderOnce(input);
       } finally {
         active -= 1;
         if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
@@ -59,10 +59,13 @@ export function createChromiumPdfRenderer(
   async function renderOnce({
     html,
     footerLeft,
-  }: {
-    html: string;
-    footerLeft?: string | undefined;
-  }) {
+    headerRight,
+    page: paper,
+  }: Parameters<PdfRenderer['render']>[0]) {
+    const pageNumber = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
+    const header = headerRight
+      ? `<div style="${FOOTER_STYLE} flex-direction: column; align-items: flex-end;">${headerRight.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${pageNumber}</span></div>`
+      : '<div></div>';
     const instance = await launch();
     const context = await instance.newContext({
       javaScriptEnabled: false,
@@ -79,12 +82,15 @@ export function createChromiumPdfRenderer(
       });
       await page.setContent(html, { waitUntil: 'load' });
       const pdf = await page.pdf({
-        format: 'A4',
+        format: paper?.size ?? 'A4',
+        landscape: paper?.landscape ?? false,
         printBackground: true,
         displayHeaderFooter: true,
-        headerTemplate: '<div></div>',
-        footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
-        margin: { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
+        headerTemplate: header,
+        footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>${headerRight ? '' : pageNumber}</span></div>`,
+        margin: paper
+          ? { top: '18mm', right: '8mm', bottom: '14mm', left: '8mm' }
+          : { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
       });
       if (blocked) throw new RemoteResourceError(blocked);
       return Buffer.from(pdf);

@@ -25,6 +25,7 @@
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/payroll": "workspace:*",
     "@solarhr/rules": "workspace:*",
@@ -33,7 +34,6 @@
   },
   "devDependencies": {
     "@solarhr/module-compensation": "workspace:*",
-    "@solarhr/module-period-close": "workspace:*",
     "pdfjs-dist": "6.5.438",
     "tsx": "4.23.15"
   }

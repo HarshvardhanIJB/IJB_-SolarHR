@@ -3,6 +3,9 @@
  * modules. The day engine's types describe the stored record's explanation and flags.
  */
 export * from './constants';
+export * from './pure/day-codes';
+export * from './pure/late';
+export { WINDOW_UNITS, type WindowUnit } from './pure/correction';
 export type {
   DayStatus,
   ExplanationStep,

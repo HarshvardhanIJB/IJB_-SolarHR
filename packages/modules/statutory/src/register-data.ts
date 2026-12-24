@@ -1,8 +1,8 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
-import { dailyRecords } from '@solarhr/module-attendance';
-import { balancesFor } from '@solarhr/module-leave';
+import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
+import { balancesFor, leaveTaken } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
@@ -135,6 +135,18 @@ export async function registerData(
           to,
         })
       : [];
+    // The company's codes where it has saved some; the register's own letters otherwise.
+    const codes = ids.length
+      ? await dayCodesFor(s, { personIds: ids, from: input.month, to })
+      : null;
+    // Unpaid leave is not payable, however the day it was taken on came out.
+    const taken = ids.length
+      ? await leaveTaken(delegated(s, ['leave.export.read']), {
+          from: input.month,
+          to,
+          personIds: ids,
+        })
+      : null;
     for (const mine of ordered) {
       const first = mine[0]!;
       const mineRecords = records.filter((r) => r.personId === first.personId);
@@ -150,7 +162,9 @@ export async function registerData(
       dayColumns.forEach((_label, i) => {
         const date = addDaysIso(input.month, i);
         const rec = mineRecords.find((r) => r.workDate === date);
-        row[`day_${i + 1}`] = rec ? (MARK[rec.status] ?? rec.status) : '';
+        row[`day_${i + 1}`] = rec
+          ? (codes?.of(first.personId, date, rec)?.code ?? MARK[rec.status] ?? rec.status)
+          : '';
         if (!rec) return;
         if (rec.status === 'present' || rec.status === 'work_from_home' || rec.status === 'on_duty')
           present += 1;
@@ -167,7 +181,15 @@ export async function registerData(
       row['leave'] = leave;
       row['holiday'] = holiday;
       row['weekly_off'] = off;
-      row['payable'] = present + leave + holiday + off;
+      const unpaid = (taken?.days ?? [])
+        .filter(
+          (d) =>
+            d.personId === first.personId &&
+            !d.paid &&
+            mineRecords.some((r) => r.workDate === d.date),
+        )
+        .reduce((sum, d) => sum + d.milliDays / 1000, 0);
+      row['payable'] = Math.max(0, present + leave + holiday + off - unpaid);
       rows.push(row);
     }
   } else {

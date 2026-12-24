@@ -13,6 +13,9 @@ export const AUDIT = {
   registerTemplate: 'statutory.register_template',
   settings: 'statutory.settings',
   owner: 'statutory.owner',
+  muster: 'statutory.muster',
+  musterLayout: 'statutory.muster_layout',
+  musterNote: 'statutory.muster_note',
 } as const;
 
 /** Purposes of the sealed columns (`<table>.<column>`). */
