@@ -131,12 +131,6 @@ const read = () => permissionProcedure(p['benefits.enrolment.read']);
 
 const staffRouter = router({
   list: manage().query(({ ctx }) => ctx.scope((s) => benefitStaff(s))),
-  preview: manage()
-    .input(enrolmentInput.required({ personId: true }))
-    .query(({ ctx, input }) => ctx.scope(async (s) => plain(await previewEnrolment(s, input)))),
-  submit: manage()
-    .input(enrolmentInput.required({ personId: true }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => submitEnrolment(s, input))),
   openWindow: manage()
     .input(hrWindowInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => openWindow(s, input))),
