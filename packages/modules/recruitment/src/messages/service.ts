@@ -423,6 +423,8 @@ export async function sendMessage(
       body: x.body,
       deliveryId: delivery!.id,
       sentBy: s.actor.userId!,
+      // The candidate timeline's clock, so a message sorts after what caused it.
+      createdAt: new Date(),
     })
     .returning({ id: candidateMessages.id });
   await s.tx

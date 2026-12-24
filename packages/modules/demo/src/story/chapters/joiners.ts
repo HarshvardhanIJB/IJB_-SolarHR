@@ -1133,9 +1133,13 @@ async function openingFor(run: Run): Promise<string> {
       at(run, -70, '11:00', async () => {
         const band = await ctx.as(HR, (s) => salaryBandFor(s, joiner.seat.grade, j));
         if (!band) throw new Error(`no salary band for ${joiner.seat.grade}`);
+        // The Engineering joiner's requisition is the Engineering manager's own, so their hiring
+        // figures (WP-19) have a filled seat to count.
+        const manager = joiner.seat.dept === 'ENG' ? await ctx.userId('manager') : null;
         const made = await ctx.as(HR, (s) =>
           createRequisition(s, {
             positionId: seatId,
+            ...(manager ? { hiringManagerUserId: manager } : {}),
             reason: 'new_seat',
             budgetMinPaise: band.minPaise.toString(),
             budgetMaxPaise: band.maxPaise.toString(),

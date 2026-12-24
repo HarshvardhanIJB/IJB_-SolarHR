@@ -1,0 +1,161 @@
+{
+  "title": "Hiring analytics",
+  "subtitle": "How hiring is going and where it is slow",
+  "back": "All figures",
+  "behind": "Behind this figure",
+  "export": "Export to Excel",
+  "noRows": "No rows behind this figure.",
+  "noRowsBody": "Choose a figure above, or change the period.",
+  "days": "{count, plural, one {# day} other {# days}}",
+  "none": "Not measured",
+  "filters": {
+    "label": "Filters",
+    "from": "From",
+    "to": "To",
+    "department": "Department",
+    "location": "Location",
+    "legalEntity": "Legal entity",
+    "recruiter": "Recruiter",
+    "requisition": "Requisition",
+    "all": "All",
+    "clear": "Clear filters",
+    "badPeriod": "The first day is after the last day."
+  },
+  "measures": {
+    "time-to-fill": "Time to fill",
+    "conversion": "Stage conversion",
+    "sources": "Source quality",
+    "acceptance": "Offer acceptance",
+    "cost": "Cost per hire"
+  },
+  "overview": {
+    "filled": "Median of {count, plural, one {# requisition} other {# requisitions}} filled",
+    "join": "Time to join: {days}",
+    "hired": "{hired} of {received} applications received have been hired",
+    "sources": "Applications received, from {count, plural, one {# source} other {# sources}}",
+    "accepted": "{accepted} accepted of {decided} decided offers",
+    "cost": "{total} on {count, plural, one {# hire} other {# hires}}"
+  },
+  "howTitle": "How this is counted",
+  "how": {
+    "scope": "Figures cover only the requisitions you may see, and the filters apply to the requisition. Each figure takes the period from the day of its own event. One requisition is one seat and one opening.",
+    "time-to-fill": "Days from the requisition's approval to the accepted offer that filled it, not counting days on hold. Time to join runs to the joining day instead. An offer later withdrawn, or a person who did not join, does not fill the seat. Cancelled and closed requisitions are left out unless somebody joined.",
+    "conversion": "From the pipeline's stage history. An application reaches the furthest stage it was ever moved to, so skipped stages count as passed and moving back changes nothing. Days in a stage add up every visit; the median is over applications that have left it. One person on two requisitions counts twice.",
+    "sources": "Applications by the day received, interviews by the first interview not cancelled, offers by the day first sent, joiners by the joining day, acceptance by the day decided. A later column can be larger than an earlier one.",
+    "acceptance": "Accepted decisions divided by accepted, declined and lapsed ones, each on its own day. A sent offer that expired stays a lapse even if it is re-issued, so one offer can count a lapse and later an acceptance. A version replaced before an answer counts nothing. An offer the company withdrew before an answer is shown but not counted; one withdrawn after acceptance stays accepted.",
+    "cost": "All costs recorded on the requisitions filled in the period, divided by those hires. A hire with no recorded cost counts as ₹0."
+  },
+  "stages": {
+    "new": "New",
+    "screening": "Screening",
+    "interview": "Interview",
+    "offer": "Offer",
+    "hired": "Hired",
+    "rejected": "Rejected",
+    "withdrawn": "Withdrawn",
+    "on_hold": "On hold"
+  },
+  "outcomes": {
+    "accepted": "Accepted",
+    "declined": "Declined",
+    "lapsed": "Lapsed",
+    "withdrawn": "Withdrawn by us",
+    "open": "Awaiting answer"
+  },
+  "time": {
+    "toFill": "Median time to fill",
+    "toJoin": "Median time to join",
+    "byDepartment": "By department",
+    "department": "Department",
+    "hires": "Requisitions",
+    "median": "Median days"
+  },
+  "conversion": {
+    "chart": "Applications reaching each stage",
+    "stage": "Stage",
+    "entered": "Entered",
+    "advanced": "Moved on",
+    "rate": "Conversion",
+    "median": "Median days in stage",
+    "open": "{figure} at {stage}: {value}"
+  },
+  "sources": {
+    "chart": "Applications and joiners by source",
+    "source": "Source",
+    "applications": "Applications",
+    "interviews": "Interviews",
+    "offers": "Offers",
+    "joiners": "Joiners",
+    "acceptance": "Acceptance",
+    "open": "{figure} from {source}: {value}"
+  },
+  "acceptance": {
+    "rate": "Acceptance rate",
+    "decided": "Decided offers"
+  },
+  "cost": {
+    "perHire": "Cost per hire",
+    "total": "Total cost",
+    "hires": "Hires",
+    "without": "Hires with no cost recorded",
+    "byKind": "By kind of cost",
+    "kind": "Kind",
+    "amount": "Amount",
+    "kinds": {
+      "agency_fee": "Agency fee",
+      "job_board": "Job board",
+      "referral_bonus": "Referral bonus"
+    },
+    "recorded": "Recorded costs",
+    "record": "Record a cost",
+    "recordHint": "For the figures only: this pays nothing.",
+    "requisition": "Requisition",
+    "pickRequisition": "Choose a requisition",
+    "incurredOn": "Date of the cost",
+    "note": "Note",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Cost recorded.",
+    "void": "Void",
+    "voidLabel": "Void {kind} of {amount} on {number}",
+    "voidTitle": "Void this cost entry",
+    "voidBody": "It stays on record with your reason and no longer counts.",
+    "reason": "Reason",
+    "voided": "Voided: {reason}",
+    "voidedDone": "Cost voided.",
+    "noEntries": "No costs recorded yet."
+  },
+  "cols": {
+    "requisition": "Requisition",
+    "approved": "Approved",
+    "accepted": "Accepted",
+    "joined": "Joined",
+    "held": "Days on hold",
+    "days": "Days",
+    "candidate": "Candidate",
+    "source": "Source",
+    "received": "Applied",
+    "stage": "Stage now",
+    "offer": "Offer",
+    "daysInStage": "Days in stage",
+    "filled": "Filled",
+    "cost": "Cost",
+    "decided": "Decided"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "analytics": {
+      "badPeriod": "Choose a period whose first day is not after its last.",
+      "badKind": "Choose a kind of cost.",
+      "badAmount": "Enter an amount above zero.",
+      "badDate": "The date of a cost cannot be in the future.",
+      "reasonRequired": "Say why this entry is wrong.",
+      "alreadyVoided": "This entry is already voided."
+    }
+  },
+  "paging": {
+    "shown": "{first}–{last} of {total}",
+    "previous": "Previous",
+    "next": "Next"
+  }
+}

@@ -2023,7 +2023,7 @@ export default defineConfig({
       name: 'petty-setup',
       testMatch: /petty-cash\/setup\.spec\.ts/,
       teardown: 'petty-cleanup',
-      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['sheets-phone'],
+      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['analytics-flow'],
     },
     { name: 'petty-cleanup', testMatch: /petty-cash\/cleanup\.spec\.ts/ },
     {
@@ -2423,6 +2423,52 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Hiring analytics (WP-19). Writes its own requisitions with fixed days, reads the figures at
+    // 1440 and 360 px, then the flow that records a cost; the teardown removes the rows again.
+    // E2E_ANALYTICS_ONLY=true runs these without the hiring projects before them.
+    {
+      name: 'analytics-setup',
+      testMatch: /analytics\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_ANALYTICS_ONLY ? [] : ['interviews-safety', 'sheets-phone'],
+      teardown: 'analytics-cleanup',
+    },
+    { name: 'analytics-cleanup', testMatch: /analytics\/cleanup\.spec\.ts/ },
+    {
+      name: 'analytics',
+      testMatch: /analytics\/screens\.spec\.ts/,
+      dependencies: ['analytics-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'analytics-phone',
+      testMatch: /analytics\/screens\.spec\.ts/,
+      dependencies: ['analytics-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'analytics-flow',
+      testMatch: /analytics\/flow\.spec\.ts/,
+      dependencies: ['analytics', 'analytics-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
