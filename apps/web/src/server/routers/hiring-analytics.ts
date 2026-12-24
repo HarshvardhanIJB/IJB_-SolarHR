@@ -2,8 +2,8 @@ import { z } from 'zod';
 import {
   analyticsOptions,
   COST_KINDS,
-  exportHiringList,
-  hiringReport,
+  hiringFigures,
+  hiringList,
   listCosts,
   recordCost,
   voidCost,
@@ -27,7 +27,10 @@ const requisitionFilter = z.object({
   recruiterUserId: id.optional(),
   requisitionId: id.optional(),
 });
-const filter = requisitionFilter.extend({ from: day, to: day });
+/** The period and the requisition filters: also what the download route takes. */
+export const analyticsFilter = requisitionFilter.extend({ from: day, to: day });
+/** Which figure's rows: `timeToFill`, `stage:new:entered`, … */
+export const analyticsPick = z.string().max(100);
 
 const costs = router({
   list: viewer
@@ -53,15 +56,19 @@ const costs = router({
 });
 
 export const hiringAnalytics = router({
-  report: viewer.input(filter).query(({ ctx, input }) => ctx.scope((s) => hiringReport(s, input))),
-  options: viewer.query(({ ctx }) => ctx.scope((s) => analyticsOptions(s))),
-  /** A mutation: an export is audited. */
-  export: viewer
-    .input(filter.extend({ pick: z.string().max(100) }))
-    .mutation(async ({ ctx, input }) => {
-      const { pick, ...rest } = input;
-      const result = await ctx.scope((s) => exportHiringList(s, rest, pick));
-      return { fileBase64: result.bytes.toString('base64'), rows: result.rows };
+  /** Figures only: no record and no name. */
+  report: viewer
+    .input(analyticsFilter)
+    .query(({ ctx, input }) => ctx.scope((s) => hiringFigures(s, input))),
+  /** One page of the rows behind a figure. The whole list downloads from the export route. */
+  list: viewer
+    .input(
+      analyticsFilter.extend({ pick: analyticsPick, page: z.number().int().min(1).max(1_000_000) }),
+    )
+    .query(({ ctx, input }) => {
+      const { pick, page, ...rest } = input;
+      return ctx.scope((s) => hiringList(s, rest, pick, page));
     }),
+  options: viewer.query(({ ctx }) => ctx.scope((s) => analyticsOptions(s))),
   costs,
 });

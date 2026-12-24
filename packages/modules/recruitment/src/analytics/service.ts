@@ -1,6 +1,8 @@
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { and, asc, desc, eq, isNull, sql } from '@solarhr/db/orm';
 import {
+  applicationPipeline,
+  applications,
   departments,
   legalEntities,
   locations,
@@ -9,12 +11,23 @@ import {
   users,
 } from '@solarhr/db';
 import { recruitmentPermissions as p } from '../permissions';
-import { analyticsResource } from '../resources';
+import { analyticsResource, applicationsResource } from '../resources';
 import { sessionToday } from '../util';
-import { filterSql, loadFacts, visibleRequisitions, type RequisitionFilter } from './load';
+import { anyOf, filterSql, loadFacts, visibleRequisitions, type RequisitionFilter } from './load';
 import { COST_KINDS, type CostKind } from './pure/cost';
 import type { Period } from './pure/model';
-import { buildReport, type HiringReport } from './pure/report';
+import {
+  buildReport,
+  LIST_PAGE_SIZE,
+  listOf,
+  summarize,
+  type ApplicationPick,
+  type HiringReport,
+  type HiringSummary,
+  type ListPage,
+  type ListRows,
+  type ReportList,
+} from './pure/report';
 
 /* Hiring analytics (REC-14): the figures, the filter choices and the hiring costs. */
 
@@ -24,7 +37,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isDate = (value: string) =>
   ISO_DATE.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 
-/** Every figure of the screen and the ids behind each, for what this viewer may see. */
+/** Every figure and the ids behind each, for what this viewer may see. Stays on the server. */
 export async function hiringReport(
   s: ScopedSession,
   filter: AnalyticsFilter,
@@ -32,7 +45,119 @@ export async function hiringReport(
   if (!isDate(filter.from) || !isDate(filter.to) || filter.from > filter.to) {
     throw new ValidationError('errors.analytics.badPeriod');
   }
-  return buildReport(await loadFacts(s, filter), { from: filter.from, to: filter.to });
+  const period = { from: filter.from, to: filter.to };
+  return buildReport(await loadFacts(s, filter, period), period);
+}
+
+/** The figures of the screen: what the browser is sent. */
+export async function hiringFigures(
+  s: ScopedSession,
+  filter: AnalyticsFilter,
+): Promise<HiringSummary> {
+  return summarize(await hiringReport(s, filter));
+}
+
+/**
+ * The words of some rows of a list. Names are read here, for these rows only, and only from
+ * applications the viewer may read; no phone number or e-mail address is ever selected.
+ */
+export async function listRows(
+  s: ScopedSession,
+  report: HiringReport,
+  list: ReportList,
+): Promise<ListRows> {
+  const requisition = (id: string) => report.requisitions[id]!;
+  if (list.type === 'requisitions') {
+    return {
+      type: 'requisitions',
+      rows: list.rows.map((r) => ({
+        requisitionId: r.requisitionId,
+        number: requisition(r.requisitionId).number,
+        title: requisition(r.requisitionId).title,
+        approvedOn: r.approvedOn,
+        endedOn: r.endedOn,
+        heldDays: r.heldDays,
+        days: r.days,
+      })),
+    };
+  }
+  if (list.type === 'costs') {
+    return {
+      type: 'costs',
+      rows: list.rows.map((r) => ({
+        requisitionId: r.requisitionId,
+        number: requisition(r.requisitionId).number,
+        title: requisition(r.requisitionId).title,
+        filledOn: r.filledOn,
+        costPaise: r.costPaise,
+      })),
+    };
+  }
+  return { type: 'applications', rows: await applicationRows(s, report, list.rows) };
+}
+
+async function applicationRows(s: ScopedSession, report: HiringReport, picks: ApplicationPick[]) {
+  const ids = [...new Set(picks.map((p) => p.applicationId))];
+  const people = ids.length
+    ? await s.tx
+        .select({
+          id: applications.id,
+          orgId: applications.orgId,
+          departmentId: applications.departmentId,
+          legalEntityId: applications.legalEntityId,
+          fullName: applications.fullName,
+          candidateId: applicationPipeline.candidateId,
+        })
+        .from(applications)
+        .leftJoin(applicationPipeline, eq(applicationPipeline.applicationId, applications.id))
+        .where(anyOf(applications.id, ids))
+    : [];
+  const read = p['recruitment.application.read'];
+  const readable = new Map<string, { name: string; candidateId: string | null }>();
+  for (const person of people) {
+    // In memory: no query per row (the session reads its subjects once).
+    if (await s.allows(applicationsResource, read, person)) {
+      readable.set(person.id, { name: person.fullName, candidateId: person.candidateId });
+    }
+  }
+  return picks.map(({ applicationId, days, decision }) => {
+    const a = report.applications[applicationId]!;
+    return {
+      key: decision ? `${applicationId}:${decision.versionNo}` : applicationId,
+      applicationId,
+      number: a.number,
+      name: readable.get(applicationId)?.name ?? null,
+      candidateId: readable.get(applicationId)?.candidateId ?? null,
+      requisition: report.requisitions[a.requisitionId]!.number,
+      source: a.source,
+      receivedOn: a.receivedOn,
+      stage: a.stage,
+      // For a list of decisions, the row is that decision, not where the offer stands now.
+      offer: decision?.outcome ?? a.offer,
+      decidedOn: decision?.on ?? null,
+      joinedOn: a.joinedOn,
+      days,
+    };
+  });
+}
+
+/** One page of the rows behind a figure; empty when the filters leave that figure nothing. */
+export async function hiringList(
+  s: ScopedSession,
+  filter: AnalyticsFilter,
+  pick: string,
+  page: number,
+): Promise<ListPage> {
+  const report = await hiringReport(s, filter);
+  const list = listOf(report, pick) ?? { type: 'applications' as const, rows: [] };
+  const from = (page - 1) * LIST_PAGE_SIZE;
+  const shown = { ...list, rows: list.rows.slice(from, from + LIST_PAGE_SIZE) } as ReportList;
+  return {
+    ...(await listRows(s, report, shown)),
+    total: list.rows.length,
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
 }
 
 export interface Choice {

@@ -1,10 +1,8 @@
 'use client';
 
-import { Button, toast } from '@solarhr/ui';
+import { Button } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { trpc } from '../../trpc/client';
-import { downloadWorkbook } from '../hiring/pipeline-hooks';
 import {
   AcceptanceBreakdown,
   ConversionBreakdown,
@@ -14,7 +12,7 @@ import {
 } from './breakdowns';
 import { RecordedCosts } from './costs';
 import { AnalyticsFrame } from './frame';
-import { ANALYTICS_PATH, useAnalyticsErrorText, useAnalyticsFilter, type Measure } from './hooks';
+import { ANALYTICS_PATH, exportHref, useAnalyticsFilter, type Measure } from './hooks';
 import { FigureList } from './list';
 
 /** The list shown before a figure is chosen. */
@@ -37,15 +35,9 @@ const BREAKDOWNS = {
 /** One measure: its breakdown, and the rows behind whichever figure is chosen. */
 export function AnalyticsDetail({ measure }: { measure: Measure }) {
   const t = useTranslations('analytics');
-  const errorText = useAnalyticsErrorText();
   const { filter, change, href, pick } = useAnalyticsFilter();
   const chosen = pick ?? FIRST_PICK[measure];
   const path = `${ANALYTICS_PATH}/${measure}`;
-  const exportList = trpc.hiringAnalytics.export.useMutation({
-    onSuccess: ({ fileBase64 }) =>
-      downloadWorkbook(`hiring-${measure}-${filter.from}-${filter.to}.xlsx`, fileBase64),
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-  });
   const Breakdown = BREAKDOWNS[measure];
   return (
     <AnalyticsFrame
@@ -58,11 +50,10 @@ export function AnalyticsDetail({ measure }: { measure: Measure }) {
           <Button asChild>
             <Link href={href(ANALYTICS_PATH)}>{t('back')}</Link>
           </Button>
-          <Button
-            loading={exportList.isPending}
-            onClick={() => exportList.mutate({ ...filter, pick: chosen })}
-          >
-            {t('export')}
+          <Button asChild>
+            <a href={exportHref(filter, chosen)} download>
+              {t('export')}
+            </a>
           </Button>
         </div>
       }
@@ -70,7 +61,8 @@ export function AnalyticsDetail({ measure }: { measure: Measure }) {
       {(report) => (
         <>
           <Breakdown report={report} picks={{ to: (p) => href(path, p), chosen }} />
-          <FigureList report={report} pick={chosen} />
+          {/* A new figure or filter starts its list at page one. */}
+          <FigureList key={`${chosen}:${JSON.stringify(filter)}`} filter={filter} pick={chosen} />
           {measure === 'cost' && <RecordedCosts filter={filter} />}
         </>
       )}

@@ -412,7 +412,7 @@ export const requisitionCosts = pgTable(
     orgId: orgRef(),
     requisitionId: uuid('requisition_id')
       .notNull()
-      .references(() => requisitions.id, { onDelete: 'cascade' }),
+      .references(() => requisitions.id, { onDelete: 'restrict' }),
     kind: text('kind').notNull(),
     amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
     incurredOn: date('incurred_on').notNull(),
@@ -430,7 +430,10 @@ export const requisitionCosts = pgTable(
       sql`${t.kind} in ('agency_fee','job_board','referral_bonus')`,
     ),
     check('requisition_costs_amount_ck', sql`${t.amountPaise} > 0`),
-    check('requisition_costs_void_ck', sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+    check(
+      'requisition_costs_void_ck',
+      sql`(${t.voidedAt} is null) = (${t.voidReason} is null) and (${t.voidedAt} is null) = (${t.voidedBy} is null)`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

@@ -2,11 +2,10 @@
 
 import { Card, CardHeader, StatTile, TileGrid, formatMoney } from '@solarhr/ui';
 import { BarChart } from '@solarhr/ui/charts';
-import { median } from '@solarhr/module-recruitment/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { countUp, useFormats, type HiringReport } from './hooks';
+import { countUp, useFormats, type HiringSummary } from './hooks';
 
 /** Where a figure's rows are: the same screen with that figure chosen. */
 export interface Picks {
@@ -15,7 +14,7 @@ export interface Picks {
 }
 
 interface Props {
-  report: HiringReport;
+  report: HiringSummary;
   picks: Picks;
 }
 
@@ -137,14 +136,7 @@ const tileDays = (figure: number | null, write: (value: number) => string) =>
 export function TimeBreakdown({ report, picks }: Props) {
   const t = useTranslations('analytics');
   const f = useFormats();
-  const departments = [
-    ...new Map(
-      report.timeToFill.rows.map((r) => {
-        const { departmentId, department } = report.requisitions[r.requisitionId]!;
-        return [departmentId, department];
-      }),
-    ),
-  ].sort((a, b) => a[1].localeCompare(b[1]));
+  const departments = report.timeToFill.byDepartment;
   return (
     <>
       <TileGrid>
@@ -166,10 +158,7 @@ export function TimeBreakdown({ report, picks }: Props) {
           title={t('time.byDepartment')}
           testId="table-time"
           columns={[t('time.department'), t('time.hires'), t('time.median')]}
-          rows={departments.map(([id, name]) => {
-            const rows = report.timeToFill.rows.filter(
-              (r) => report.requisitions[r.requisitionId]!.departmentId === id,
-            );
+          rows={departments.map(({ id, name, count, medianDays }) => {
             const figure = (value: number, what: string) => (
               <Figure
                 picks={picks}
@@ -183,10 +172,7 @@ export function TimeBreakdown({ report, picks }: Props) {
             return {
               key: id,
               name,
-              cells: [
-                figure(rows.length, t('time.hires')),
-                figure(median(rows.map((r) => r.days))!, t('time.median')),
-              ],
+              cells: [figure(count, t('time.hires')), figure(medianDays, t('time.median'))],
             };
           })}
         />
@@ -205,7 +191,7 @@ export function ConversionBreakdown({ report, picks }: Props) {
           title={t('conversion.chart')}
           data={report.conversion.map((s) => ({
             name: t(`stages.${s.kind}`),
-            entered: s.entered.length,
+            entered: s.entered,
           }))}
           x="name"
           series={[{ key: 'entered', label: t('conversion.entered') }]}
@@ -245,15 +231,10 @@ export function ConversionBreakdown({ report, picks }: Props) {
             key: s.kind,
             name: stage,
             cells: [
-              figure('entered', s.entered.length, t('conversion.entered'), s.entered.length === 0),
+              figure('entered', s.entered, t('conversion.entered'), s.entered === 0),
               last
                 ? null
-                : figure(
-                    'advanced',
-                    s.advanced.length,
-                    t('conversion.advanced'),
-                    s.advanced.length === 0,
-                  ),
+                : figure('advanced', s.advanced, t('conversion.advanced'), s.advanced === 0),
               last || s.conversion === null
                 ? null
                 : figure('advanced', f.percent(s.conversion), t('conversion.rate'), false),
@@ -278,8 +259,8 @@ export function SourceBreakdown({ report, picks }: Props) {
           title={t('sources.chart')}
           data={report.sources.map((s) => ({
             name: s.name,
-            applications: s.applications.length,
-            joiners: s.joiners.length,
+            applications: s.applications,
+            joiners: s.joiners,
           }))}
           x="name"
           series={[
@@ -313,8 +294,8 @@ export function SourceBreakdown({ report, picks }: Props) {
             </Figure>
           );
           const count = (part: 'applications' | 'interviews' | 'offers' | 'joiners') =>
-            figure(part, s[part].length, t(`sources.${part}`), s[part].length === 0);
-          const { rate } = s.acceptance;
+            figure(part, s[part], t(`sources.${part}`), s[part] === 0);
+          const { rate } = s;
           return {
             key: s.sourceId,
             name: s.name,
@@ -338,8 +319,7 @@ export function AcceptanceBreakdown({ report, picks }: Props) {
   const t = useTranslations('analytics');
   const f = useFormats();
   const { acceptance } = report;
-  const decided =
-    acceptance.accepted.length + acceptance.declined.length + acceptance.lapsed.length;
+  const decided = acceptance.accepted + acceptance.declined + acceptance.lapsed;
   const count = (v: number | bigint) => String(Math.round(Number(v)));
   return (
     <TileGrid>
@@ -362,7 +342,7 @@ export function AcceptanceBreakdown({ report, picks }: Props) {
         <Headline
           key={outcome}
           label={t(`outcomes.${outcome}`)}
-          value={acceptance[outcome].length}
+          value={acceptance[outcome]}
           format={count}
           picks={picks}
           pick={`acceptance:${outcome}`}
@@ -396,7 +376,7 @@ export function CostBreakdown({ report, picks }: Props) {
         />
         <Headline
           label={t('cost.hires')}
-          value={cost.rows.length}
+          value={cost.hires}
           format={count}
           picks={picks}
           pick="cost"

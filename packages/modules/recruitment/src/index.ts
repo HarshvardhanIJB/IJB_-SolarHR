@@ -51,7 +51,7 @@ export * from './screening/service';
 export * from './screening/assessments';
 export * from './checks/service';
 export * from './analytics/service';
-export { exportHiringList } from './analytics/export';
+export * from './analytics/export';
 export * from './analytics/pure/report';
 export { COST_KINDS, type CostKind } from './analytics/pure/cost';
 

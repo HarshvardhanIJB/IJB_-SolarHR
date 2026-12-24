@@ -1,5 +1,5 @@
 {
-  "id": "b51091bd-4a9f-4d72-877e-d07c706d9f20",
+  "id": "817f3222-0659-4a78-bfdd-9b18d907e9b3",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -14186,7 +14186,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         }
       },
@@ -14215,7 +14215,7 @@
         },
         "requisition_costs_void_ck": {
           "name": "requisition_costs_void_ck",
-          "value": "(\"requisition_costs\".\"voided_at\" is null) = (\"requisition_costs\".\"void_reason\" is null)"
+          "value": "(\"requisition_costs\".\"voided_at\" is null) = (\"requisition_costs\".\"void_reason\" is null) and (\"requisition_costs\".\"voided_at\" is null) = (\"requisition_costs\".\"voided_by\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -16618,6 +16618,23 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "application_stage_events_seq_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
         }
       },
       "indexes": {

@@ -4,6 +4,8 @@
  * A requisition is one seat and one opening; an application is one person on one requisition.
  */
 
+import type { OfferDecision } from './offers';
+
 export interface Period {
   /** First and last day counted, both included. */
   from: string;
@@ -34,11 +36,14 @@ export interface StageStep {
 
 export interface OfferFact {
   state: string;
+  /** The day it first went to the candidate; null if it never did. */
   sentOn: string | null;
+  /** The day it was accepted, if it ever was (it may have been withdrawn since). */
   acceptedOn: string | null;
-  declinedOn: string | null;
-  lapsedOn: string | null;
-  withdrawnOn: string | null;
+  /** Each decision on a version that was sent (see `offers.ts`). */
+  decisions: readonly OfferDecision[];
+  /** The newest sent version still waits for an answer. */
+  open: boolean;
 }
 
 export interface ApplicationFact {

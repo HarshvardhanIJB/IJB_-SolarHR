@@ -45,6 +45,8 @@ export async function removeAnalyticsData(): Promise<void> {
     candidates.rows.map((r) => r.candidate_id),
   ]);
   await pool.query(`delete from job_openings where requisition_id in (${mine})`, numbers);
+  // Cost entries restrict their requisition's removal: these are the test's own.
+  await pool.query(`delete from requisition_costs where requisition_id in (${mine})`, numbers);
   await pool.query(`delete from requisitions where number = any($1)`, numbers);
 }
 

@@ -350,16 +350,18 @@ export async function moveApplication(
     reasonName = reason.name;
   }
   const note = input.note?.trim() || null;
+  // One time for the move: the board position and its history agree (see `insertApplication`).
+  const at = new Date();
 
   const [updated] = await s.tx
     .update(applicationPipeline)
     .set({
       stageId: to.id,
       version: pipe.version + 1,
-      stageEnteredAt: sql`now()`,
+      stageEnteredAt: at,
       rejectionReasonId: reasonId,
       rejectionNote: to.kind === 'rejected' ? note : null,
-      updatedAt: sql`now()`,
+      updatedAt: at,
     })
     .where(
       and(
@@ -371,7 +373,7 @@ export async function moveApplication(
   if (!updated) throw new ConflictError('errors.pipeline.conflict');
   await s.tx
     .update(applications)
-    .set({ status: to.kind, updatedAt: sql`now()`, updatedBy: s.actor.userId })
+    .set({ status: to.kind, updatedAt: at, updatedBy: s.actor.userId })
     .where(eq(applications.id, application.id));
   const via = context.via ?? 'board';
   await s.tx.insert(applicationStageEvents).values({
@@ -388,8 +390,7 @@ export async function moveApplication(
     note,
     via,
     actorUserId: s.actor.userId,
-    // The application's clock, not the database's, so the demo story's dates reach the history.
-    createdAt: new Date(),
+    createdAt: at,
   });
   // The audit entry names stages and the reason, never the applicant's details.
   await s.audit({
@@ -517,7 +518,7 @@ export async function listStageEvents(s: ScopedSession, applicationIds: string[]
     .innerJoin(applications, eq(applications.id, applicationStageEvents.applicationId))
     .leftJoin(rejectionReasons, eq(rejectionReasons.id, applicationStageEvents.reasonId))
     .where(and(scope, inArray(applicationStageEvents.applicationId, applicationIds)))
-    .orderBy(desc(applicationStageEvents.createdAt));
+    .orderBy(desc(applicationStageEvents.createdAt), desc(applicationStageEvents.seq));
 }
 
 /** The stage an application is in now (for the interview and offer packages). */

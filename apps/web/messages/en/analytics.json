@@ -42,7 +42,7 @@
     "time-to-fill": "Days from the requisition's approval to the accepted offer that filled it, not counting days on hold. Time to join runs to the joining day instead. An offer later withdrawn, or a person who did not join, does not fill the seat. Cancelled and closed requisitions are left out unless somebody joined.",
     "conversion": "From the pipeline's stage history. An application reaches the furthest stage it was ever moved to, so skipped stages count as passed and moving back changes nothing. Days in a stage add up every visit; the median is over applications that have left it. One person on two requisitions counts twice.",
     "sources": "Applications by the day received, interviews by the first interview not cancelled, offers by the day first sent, joiners by the joining day, acceptance by the day decided. A later column can be larger than an earlier one.",
-    "acceptance": "Accepted offers divided by accepted, declined and lapsed ones. An offer the company withdrew before an answer is shown but not counted; one withdrawn after acceptance stays accepted.",
+    "acceptance": "Accepted decisions divided by accepted, declined and lapsed ones, each on its own day. A sent offer that expired stays a lapse even if it is re-issued, so one offer can count a lapse and later an acceptance. A version replaced before an answer counts nothing. An offer the company withdrew before an answer is shown but not counted; one withdrawn after acceptance stays accepted.",
     "cost": "All costs recorded on the requisitions filled in the period, divided by those hires. A hire with no recorded cost counts as ₹0."
   },
   "stages": {
@@ -139,7 +139,8 @@
     "offer": "Offer",
     "daysInStage": "Days in stage",
     "filled": "Filled",
-    "cost": "Cost"
+    "cost": "Cost",
+    "decided": "Decided"
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",
@@ -151,5 +152,10 @@
       "reasonRequired": "Say why this entry is wrong.",
       "alreadyVoided": "This entry is already voided."
     }
+  },
+  "paging": {
+    "shown": "{first}–{last} of {total}",
+    "previous": "Previous",
+    "next": "Next"
   }
 }

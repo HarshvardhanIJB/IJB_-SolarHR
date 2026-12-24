@@ -42,9 +42,8 @@ for (const key of ['hradmin', 'admin', 'hrexec', 'manager']) {
     for (const [measure] of MEASURES) {
       await page.goto(`/staff/hiring/analytics/${measure}`);
       await hydrated(page);
-      const list = page.getByTestId('figure-list');
-      await expect(list, measure).toBeVisible();
-      await expect(list, measure).not.toContainText('No rows behind this figure.');
+      // The list counts its rows once they have arrived; an empty figure has no count.
+      await expect(page.getByTestId('figure-list'), measure).toContainText(/\d+–\d+ of [1-9]/);
     }
   });
 }

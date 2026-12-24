@@ -141,6 +141,8 @@ export async function placeApplication(
       openingId: application.openingId,
       candidateId,
       stageId: first.id,
+      // The application entered its first stage when it was submitted.
+      stageEnteredAt: application.submittedAt,
     })
     .onConflictDoNothing()
     .returning({ id: applicationPipeline.applicationId });
@@ -157,7 +159,7 @@ export async function placeApplication(
     toName: first.name,
     via: 'system',
     actorUserId: application.enteredByUserId,
-    createdAt: new Date(),
+    createdAt: application.submittedAt,
   });
 }
 

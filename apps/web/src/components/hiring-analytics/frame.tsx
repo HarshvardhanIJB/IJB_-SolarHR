@@ -11,7 +11,7 @@ import {
   useAnalyticsErrorText,
   useReport,
   type AnalyticsInput,
-  type HiringReport,
+  type HiringSummary,
   type Measure,
 } from './hooks';
 
@@ -30,7 +30,7 @@ export function AnalyticsFrame({
   onChange: (next: Record<string, string | undefined>) => void;
   /** The measure explained on this screen; all of them on the overview. */
   how: readonly Measure[];
-  children: (report: HiringReport) => ReactNode;
+  children: (report: HiringSummary) => ReactNode;
 }) {
   const t = useTranslations('analytics');
   const errorText = useAnalyticsErrorText();

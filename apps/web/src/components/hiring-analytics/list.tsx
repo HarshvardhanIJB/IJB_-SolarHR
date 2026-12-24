@@ -1,55 +1,96 @@
 'use client';
 
-import { Card, CardHeader, createDataTableColumns, DataTable, EmptyState } from '@solarhr/ui';
-import { listOf, type ApplicationInfo, type ReportList } from '@solarhr/module-recruitment/client';
+import {
+  Button,
+  Card,
+  CardHeader,
+  createDataTableColumns,
+  DataTable,
+  EmptyState,
+  Skeleton,
+} from '@solarhr/ui';
+import type { ListPage } from '@solarhr/module-recruitment/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo } from 'react';
-import { useFormats, type HiringReport } from './hooks';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { useFormats, type AnalyticsInput } from './hooks';
 
-/** The rows behind the chosen figure: the same ids the figure counted. */
-export function FigureList({ report, pick }: { report: HiringReport; pick: string }) {
+/**
+ * The rows behind the chosen figure: the ones the figure counted, a page at a time from the server.
+ * The screen gives it a new key when the figure or a filter changes, so it starts at page one.
+ */
+export function FigureList({ filter, pick }: { filter: AnalyticsInput; pick: string }) {
   const t = useTranslations('analytics');
-  const list = useMemo(() => listOf(report, pick), [report, pick]);
+  const [page, setPage] = useState(1);
+  const query = trpc.hiringAnalytics.list.useQuery(
+    { ...filter, pick, page },
+    { retry: false, placeholderData: (previous) => previous },
+  );
+  const list = query.data;
   return (
     <Card data-testid="figure-list">
       <CardHeader title={t('behind')} />
-      {!list || list.rows.length === 0 ? (
+      {query.isError ? (
+        <LoadError query={query} />
+      ) : !list ? (
+        <Skeleton className="h-48 w-full" rounded="card" />
+      ) : list.total === 0 ? (
         <EmptyState illustration="inbox" title={t('noRows')} description={t('noRowsBody')} />
-      ) : list.type === 'requisitions' ? (
-        <Requisitions report={report} rows={list.rows} pick={pick} />
-      ) : list.type === 'applications' ? (
-        <Applications report={report} rows={list.rows} />
       ) : (
-        <Costs report={report} rows={list.rows} />
+        <>
+          <Rows list={list} pick={pick} />
+          <Pages list={list} onPage={setPage} />
+        </>
       )}
     </Card>
   );
 }
 
-type Rows<T extends ReportList['type']> = Extract<ReportList, { type: T }>['rows'];
+function Pages({ list, onPage }: { list: ListPage; onPage: (page: number) => void }) {
+  const t = useTranslations('analytics.paging');
+  const first = (list.page - 1) * list.pageSize + 1;
+  const last = first + list.rows.length - 1;
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+      <p className="num text-callout text-text-2" aria-live="polite">
+        {t('shown', { first, last, total: list.total })}
+      </p>
+      {list.total > list.pageSize && (
+        <div className="flex gap-2">
+          <Button size="sm" disabled={list.page === 1} onClick={() => onPage(list.page - 1)}>
+            {t('previous')}
+          </Button>
+          <Button size="sm" disabled={last >= list.total} onClick={() => onPage(list.page + 1)}>
+            {t('next')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Rows({ list, pick }: { list: ListPage; pick: string }) {
+  if (list.type === 'requisitions') return <Requisitions rows={list.rows} pick={pick} />;
+  if (list.type === 'applications') return <Applications rows={list.rows} />;
+  return <Costs rows={list.rows} />;
+}
+
+type RowsOf<T extends ListPage['type']> = Extract<ListPage, { type: T }>['rows'];
 
 const requisitionPath = (id: string) => `/staff/hiring/requisitions/${id}`;
 
-function Requisitions({
-  report,
-  rows,
-  pick,
-}: {
-  report: HiringReport;
-  rows: Rows<'requisitions'>;
-  pick: string;
-}) {
+function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: string }) {
   const t = useTranslations('analytics');
   const f = useFormats();
   const router = useRouter();
-  const data = rows.map((r) => ({ ...r, ...report.requisitions[r.requisitionId]! }));
-  const helper = createDataTableColumns<(typeof data)[number]>();
+  const helper = createDataTableColumns<(typeof rows)[number]>();
   const ended = pick.startsWith('timeToJoin') ? t('cols.joined') : t('cols.accepted');
   return (
     <DataTable
       label={t('behind')}
-      data={data}
+      data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}
@@ -89,20 +130,16 @@ function Requisitions({
   );
 }
 
-function Applications({ report, rows }: { report: HiringReport; rows: Rows<'applications'> }) {
+function Applications({ rows }: { rows: RowsOf<'applications'> }) {
   const t = useTranslations('analytics');
   const f = useFormats();
   const router = useRouter();
-  const data = rows.map((r) => {
-    const a = report.applications[r.applicationId]!;
-    return { ...a, ...r, requisition: report.requisitions[a.requisitionId]!.number };
-  });
-  const helper = createDataTableColumns<(typeof data)[number]>();
+  const helper = createDataTableColumns<(typeof rows)[number]>();
   return (
     <DataTable
       label={t('behind')}
-      data={data}
-      getRowId={(r) => r.applicationId}
+      data={rows}
+      getRowId={(r) => r.key}
       selectable={false}
       onRowOpen={(r) => {
         if (r.candidateId) router.push(`/staff/hiring/candidates/${r.candidateId}`);
@@ -137,11 +174,20 @@ function Applications({ report, rows }: { report: HiringReport; rows: Rows<'appl
           header: t('cols.offer'),
           cell: (c) => {
             // The table helper gives cell values no type.
-            const offer = c.getValue() as ApplicationInfo['offer'];
+            const offer = c.getValue() as RowsOf<'applications'>[number]['offer'];
             return offer ? t(`outcomes.${offer}`) : null;
           },
           meta: { label: t('cols.offer') },
         }),
+        ...(rows.some((r) => r.decidedOn !== null)
+          ? [
+              helper.accessor('decidedOn', {
+                header: t('cols.decided'),
+                cell: (c) => <span className="num">{f.date(c.getValue())}</span>,
+                meta: { label: t('cols.decided') },
+              }),
+            ]
+          : []),
         helper.accessor('joinedOn', {
           header: t('cols.joined'),
           cell: (c) => <span className="num">{f.date(c.getValue())}</span>,
@@ -161,16 +207,15 @@ function Applications({ report, rows }: { report: HiringReport; rows: Rows<'appl
   );
 }
 
-function Costs({ report, rows }: { report: HiringReport; rows: Rows<'costs'> }) {
+function Costs({ rows }: { rows: RowsOf<'costs'> }) {
   const t = useTranslations('analytics');
   const f = useFormats();
   const router = useRouter();
-  const data = rows.map((r) => ({ ...r, ...report.requisitions[r.requisitionId]! }));
-  const helper = createDataTableColumns<(typeof data)[number]>();
+  const helper = createDataTableColumns<(typeof rows)[number]>();
   return (
     <DataTable
       label={t('behind')}
-      data={data}
+      data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}

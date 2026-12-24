@@ -2,7 +2,7 @@
 
 import type { inferRouterInputs, inferRouterOutputs } from '@trpc/server';
 import { TRPCClientError } from '@trpc/client';
-import type { HiringReport } from '@solarhr/module-recruitment/client';
+import type { HiringSummary, ListPage } from '@solarhr/module-recruitment/client';
 import { formatDate, formatMoney, formatPercent } from '@solarhr/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams, usePathname, useRouter } from 'next/navigation';
@@ -15,7 +15,7 @@ import { MEASURES, type Measure } from './measures';
 export type AnalyticsOptions = inferRouterOutputs<AppRouter>['hiringAnalytics']['options'];
 export type AnalyticsInput = inferRouterInputs<AppRouter>['hiringAnalytics']['report'];
 export type CostEntry = inferRouterOutputs<AppRouter>['hiringAnalytics']['costs']['list'][number];
-export type { HiringReport };
+export type { HiringSummary, ListPage };
 
 export const ANALYTICS_PATH = '/staff/hiring/analytics';
 
@@ -99,6 +99,15 @@ export function useReport(filter: AnalyticsInput) {
     retry: false,
     placeholderData: (previous) => previous,
   });
+}
+
+/** Where the whole list behind a figure downloads from. */
+export function exportHref(filter: AnalyticsInput, pick: string): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...filter, pick })) {
+    if (value) search.set(key, value);
+  }
+  return `/api/hiring/analytics/export?${search.toString()}`;
 }
 
 export function useFormats() {

@@ -1,20 +1,28 @@
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
-import {
-  exportRecords,
-  type CellValue,
-  type ColumnDef,
-  type ImportSpec,
-} from '@solarhr/core/excel';
+import { writeExport, type CellValue, type ColumnDef, type ImportSpec } from '@solarhr/core/excel';
+import type { Writable } from 'node:stream';
 import { recruitmentPermissions as p } from '../permissions';
-import type { HiringReport, ReportList } from './pure/report';
-import { listOf } from './pure/report';
-import { hiringReport, type AnalyticsFilter } from './service';
+import { listOf, type ListRows } from './pure/report';
+import { hiringReport, listRows, type AnalyticsFilter } from './service';
 
 /*
- * A figure's list as a workbook (core's Excel kit, which audits the export). The rows are the ones
- * the screen lists, from the same computation and scope. There is no phone number or e-mail in a
- * report, so there is none to export.
+ * A figure's list as a workbook, written row by row with core's Excel kit. The rows are all of the
+ * ones the screen lists, from the same computation and scope. No phone number or e-mail address is
+ * read for them, so there is none to export. The export is audited as the kit's own exports are.
  */
+
+const KEY = 'recruitment.hiring_analytics';
+
+/** The measure a list belongs to, for the file's name. */
+const MEASURE_OF: Record<string, string> = {
+  timeToFill: 'time-to-fill',
+  timeToJoin: 'time-to-join',
+  stage: 'conversion',
+  hired: 'conversion',
+  source: 'sources',
+  acceptance: 'acceptance',
+  cost: 'cost',
+};
 
 const column = (
   key: string,
@@ -42,33 +50,24 @@ const OUTCOME_NAMES: Record<string, string> = {
   open: 'Awaiting answer',
 };
 
-function sheetOf(
-  report: HiringReport,
-  list: ReportList,
-): { columns: ColumnDef[]; rows: Record<string, CellValue>[] } {
-  const requisition = (id: string) => report.requisitions[id]!;
-  const application = (id: string) => report.applications[id]!;
+function sheetOf(list: ListRows): { columns: ColumnDef[]; rows: Record<string, CellValue>[] } {
   if (list.type === 'requisitions') {
     return {
       columns: [
         column('number', 'Requisition no.', 'text', 'REQ/DEMO/0001'),
         column('title', 'Title', 'text', 'Design Engineer'),
-        column('department', 'Department', 'text', 'Engineering'),
         column('approved', 'Approved on', 'date', '2026-10-01'),
         column('ended', 'Accepted or joined on', 'date', '2026-11-01'),
         column('held', 'Days on hold', 'integer', 0),
         column('days', 'Days', 'integer', 31),
-        column('application', 'Application no.', 'text', 'APP/26-27/00001'),
       ],
       rows: list.rows.map((r) => ({
-        number: requisition(r.requisitionId).number,
-        title: requisition(r.requisitionId).title,
-        department: requisition(r.requisitionId).department,
+        number: r.number,
+        title: r.title,
         approved: r.approvedOn,
         ended: r.endedOn,
         held: r.heldDays,
         days: r.days,
-        application: application(r.applicationId).number,
       })),
     };
   }
@@ -81,8 +80,8 @@ function sheetOf(
         column('cost', 'Cost', 'money', 1500),
       ],
       rows: list.rows.map((r) => ({
-        number: requisition(r.requisitionId).number,
-        title: requisition(r.requisitionId).title,
+        number: r.number,
+        title: r.title,
         filled: r.filledOn,
         cost: BigInt(r.costPaise),
       })),
@@ -97,33 +96,44 @@ function sheetOf(
       column('received', 'Applied on', 'date', '2026-10-01'),
       column('stage', 'Stage now', 'text', 'Interview'),
       column('offer', 'Offer', 'text', 'Accepted'),
+      column('decided', 'Decided on', 'date', '2026-10-20'),
       column('joined', 'Joined on', 'date', '2026-11-01'),
       column('days', 'Days in stage', 'integer', 3),
     ],
-    rows: list.rows.map(({ applicationId, days }) => {
-      const a = application(applicationId);
-      return {
-        number: a.number,
-        name: a.name ?? undefined,
-        requisition: requisition(a.requisitionId).number,
-        source: a.source,
-        received: a.receivedOn,
-        stage: STAGE_NAMES[a.stage] ?? a.stage,
-        offer: a.offer ? OUTCOME_NAMES[a.offer] : undefined,
-        joined: a.joinedOn ?? undefined,
-        days: days ?? undefined,
-      };
-    }),
+    rows: list.rows.map((r) => ({
+      number: r.number,
+      name: r.name ?? undefined,
+      requisition: r.requisition,
+      source: r.source,
+      received: r.receivedOn,
+      stage: STAGE_NAMES[r.stage] ?? r.stage,
+      offer: r.offer ? OUTCOME_NAMES[r.offer] : undefined,
+      decided: r.decidedOn ?? undefined,
+      joined: r.joinedOn ?? undefined,
+      days: r.days ?? undefined,
+    })),
   };
 }
 
-export async function exportHiringList(s: ScopedSession, filter: AnalyticsFilter, pick: string) {
+export interface HiringExport {
+  fileName: string;
+  rows: number;
+  /** Writes the workbook. Needs no database: everything was read before. */
+  write: (out: Writable) => Promise<void>;
+}
+
+/** Reads and audits an export inside the caller's session; the writing happens after it. */
+export async function prepareHiringExport(
+  s: ScopedSession,
+  filter: AnalyticsFilter,
+  pick: string,
+): Promise<HiringExport> {
   const report = await hiringReport(s, filter);
   const list = listOf(report, pick);
   if (!list) throw new NotFoundError();
-  const { columns, rows } = sheetOf(report, list);
+  const { columns, rows } = sheetOf(await listRows(s, report, list));
   const spec: ImportSpec = {
-    key: 'recruitment.hiring_analytics',
+    key: KEY,
     version: 1,
     title: 'Hiring analytics',
     sheetName: 'Hiring analytics',
@@ -137,5 +147,18 @@ export async function exportHiringList(s: ScopedSession, filter: AnalyticsFilter
     },
     exportRows: async () => rows,
   };
-  return exportRecords(s, spec);
+  await s.audit({
+    action: 'excel.export',
+    entityType: 'excel.import_spec',
+    entityId: KEY,
+    metadata: { rows: rows.length, pick, sensitiveColumnsRevealed: false },
+  });
+  const measure = MEASURE_OF[pick.split(':')[0]!] ?? 'list';
+  return {
+    fileName: `hiring-${measure}-${filter.from}-${filter.to}.xlsx`,
+    rows: rows.length,
+    write: async (out) => {
+      await writeExport(spec, { s, now: new Date() }, out, { reveal: false });
+    },
+  };
 }

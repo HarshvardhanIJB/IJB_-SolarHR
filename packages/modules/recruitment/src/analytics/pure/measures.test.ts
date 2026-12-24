@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { applicationToHire, journeyOf, stageConversion } from './conversion';
 import { costPerHire } from './cost';
 import { daysBetween, median, type ApplicationFact, type RequisitionFact } from './model';
-import { offerAcceptance, outcomeOf } from './offers';
-import { buildReport, listOf, type ReportFacts } from './report';
+import { latestOutcome, offerAcceptance, offerFactOf, type OfferRecords } from './offers';
+import { buildReport, listOf, summarize, type ReportFacts } from './report';
 import { sourceQuality } from './sources';
 import { heldDays, hireOf, timeToFill, timeToJoin } from './time';
 
@@ -19,17 +19,28 @@ const req = (over: Partial<RequisitionFact> = {}): RequisitionFact => ({
   ...over,
 });
 
-const offer = (over: Partial<NonNullable<ApplicationFact['offer']>> = {}) => ({
-  state: 'sent',
-  sentOn: '2026-03-20',
-  acceptedOn: null,
-  declinedOn: null,
-  lapsedOn: null,
-  withdrawnOn: null,
-  ...over,
+type Sent = OfferRecords['versions'][number];
+const version = (versionNo: number, validUntil = '2026-04-03'): Sent => ({
+  id: `v${versionNo}`,
+  versionNo,
+  validUntil,
 });
 
-const accepted = (on: string, state = 'accepted') => offer({ state, acceptedOn: on });
+/** An offer as its records have it: one version, sent on 20 March and waiting. */
+const offer = (over: Partial<OfferRecords> = {}) =>
+  offerFactOf({
+    state: 'sent',
+    acceptedVersionId: null,
+    respondedOn: null,
+    sentOn: '2026-03-20',
+    withdrawnOn: null,
+    versions: [version(1)],
+    expiredVersionIds: [],
+    ...over,
+  });
+
+const accepted = (on: string, state = 'accepted') =>
+  offer({ state, acceptedVersionId: 'v1', respondedOn: on });
 
 const app = (over: Partial<ApplicationFact> = {}): ApplicationFact => ({
   id: 'a1',
@@ -143,6 +154,11 @@ describe('time to fill', () => {
     expect(timeToFill([req()], [a], { from: '2026-04-01', to: '2026-12-31' }).rows).toHaveLength(0);
   });
 
+  it('never counts a negative number of days', () => {
+    const before = app({ offer: accepted('2026-02-20') });
+    expect(timeToFill([req()], [before], year).rows).toMatchObject([{ days: 0, heldDays: 0 }]);
+  });
+
   it('ignores a requisition that was never approved', () => {
     const a = app({ offer: accepted('2026-03-31') });
     expect(timeToFill([req({ approvedOn: null })], [a], year).rows).toEqual([]);
@@ -239,41 +255,81 @@ describe('stage conversion', () => {
 describe('offer acceptance', () => {
   const decided = [
     app({ id: 'yes', offer: accepted('2026-04-01') }),
-    app({ id: 'no', offer: offer({ state: 'declined', declinedOn: '2026-04-02' }) }),
-    app({ id: 'late', offer: offer({ state: 'expired', lapsedOn: '2026-04-03' }) }),
+    app({ id: 'no', offer: offer({ state: 'declined', respondedOn: '2026-04-02' }) }),
+    app({ id: 'late', offer: offer({ state: 'expired', expiredVersionIds: ['v1'] }) }),
     app({ id: 'ours', offer: offer({ state: 'withdrawn', withdrawnOn: '2026-04-04' }) }),
     app({ id: 'open', offer: offer() }),
     app({
       id: 'never',
-      offer: offer({ state: 'withdrawn', sentOn: null, withdrawnOn: '2026-04-04' }),
+      offer: offer({ state: 'withdrawn', sentOn: null, versions: [], withdrawnOn: '2026-04-04' }),
     }),
   ];
+  const ids = (list: { applicationId: string }[]) => list.map((d) => d.applicationId);
+  const facts = (o: ReturnType<typeof offer>) => o.decisions.map((d) => [d.outcome, d.on]);
 
   it('is accepted of accepted, declined and lapsed; our own withdrawals are only listed', () => {
-    expect(offerAcceptance(decided, year)).toEqual({
-      rate: 1 / 3,
-      accepted: ['yes'],
-      declined: ['no'],
-      lapsed: ['late'],
-      withdrawn: ['ours'],
+    const measure = offerAcceptance(decided, year);
+    expect(measure.rate).toBe(1 / 3);
+    expect(ids(measure.accepted)).toEqual(['yes']);
+    expect(ids(measure.declined)).toEqual(['no']);
+    expect(measure.lapsed).toEqual([{ applicationId: 'late', on: '2026-04-03', versionNo: 1 }]);
+    expect(ids(measure.withdrawn)).toEqual(['ours']);
+  });
+
+  it('keeps a lapse when a new draft is started, and when that draft is withdrawn unsent', () => {
+    const lapsed = [['lapsed', '2026-04-03']];
+    const redrafted = offer({ state: 'draft', expiredVersionIds: ['v1'] });
+    expect(facts(redrafted)).toEqual(lapsed);
+    expect(latestOutcome(redrafted)).toBe('lapsed');
+    const dropped = offer({
+      state: 'withdrawn',
+      withdrawnOn: '2026-05-10',
+      expiredVersionIds: ['v1'],
+    });
+    expect(facts(dropped)).toEqual(lapsed);
+    expect(dropped.open).toBe(false);
+  });
+
+  it('counts a lapse and later the acceptance of a re-issued offer, each on its own day', () => {
+    const reissued = offer({
+      state: 'accepted',
+      versions: [version(1), version(2, '2026-05-30')],
+      expiredVersionIds: ['v1'],
+      acceptedVersionId: 'v2',
+      respondedOn: '2026-05-12',
+    });
+    expect(facts(reissued)).toEqual([
+      ['lapsed', '2026-04-03'],
+      ['accepted', '2026-05-12'],
+    ]);
+    const measure = offerAcceptance([app({ offer: reissued })], year);
+    expect(measure.rate).toBe(0.5);
+    const may = { from: '2026-05-01', to: '2026-05-31' };
+    expect(offerAcceptance([app({ offer: reissued })], may)).toMatchObject({
+      rate: 1,
+      lapsed: [],
     });
   });
 
-  it('keeps an offer lapsed when it is withdrawn afterwards, on the lapse day', () => {
-    const tidied = offer({ state: 'withdrawn', lapsedOn: '2026-04-03', withdrawnOn: '2026-05-10' });
-    expect(outcomeOf(tidied)).toEqual({ outcome: 'lapsed', on: '2026-04-03' });
+  it('counts nothing for a version replaced before an answer, and only the newest can be open', () => {
+    const revised = offer({ versions: [version(1), version(2)] });
+    expect(revised.decisions).toEqual([]);
+    expect(revised.open).toBe(true);
+    const withdrawn = offer({
+      state: 'withdrawn',
+      versions: [version(1), version(2)],
+      withdrawnOn: '2026-04-09',
+    });
+    expect(withdrawn.decisions).toEqual([{ outcome: 'withdrawn', on: '2026-04-09', versionNo: 2 }]);
   });
 
   it('keeps an offer withdrawn after acceptance as accepted', () => {
-    expect(outcomeOf(accepted('2026-04-01', 'withdrawn'))).toEqual({
-      outcome: 'accepted',
-      on: '2026-04-01',
-    });
+    expect(facts(accepted('2026-04-01', 'withdrawn'))).toEqual([['accepted', '2026-04-01']]);
   });
 
   it('takes the period from the decision day, and has no rate with nothing decided', () => {
     const second = { from: '2026-04-02', to: '2026-04-02' };
-    expect(offerAcceptance(decided, second)).toMatchObject({ rate: 0, declined: ['no'] });
+    expect(offerAcceptance(decided, second)).toMatchObject({ rate: 0 });
     expect(offerAcceptance(decided, { from: '2027-01-01', to: '2027-01-31' }).rate).toBeNull();
   });
 });
@@ -353,7 +409,7 @@ describe('the lists behind the figures', () => {
     applications: [
       app({ offer: accepted('2026-03-31') }),
       app({ id: 'a2', requisitionId: 'r2', offer: accepted('2026-03-21') }),
-    ].map((a) => ({ ...a, number: a.id, name: a.id, candidateId: null, source: 'Career page' })),
+    ].map((a) => ({ ...a, number: a.id, source: 'Career page' })),
     costs: [
       { requisitionId: 'r1', kind: 'job_board', amountPaise: 500n },
       { requisitionId: 'r1', kind: 'agency_fee', amountPaise: 4500n },
@@ -377,10 +433,33 @@ describe('the lists behind the figures', () => {
     expect(listOf(report, 'source:elsewhere:applications')).toBeNull();
   });
 
-  it('is plain JSON with money as strings and no contact details', () => {
-    const text = JSON.stringify(report);
-    expect(JSON.parse(text)).toEqual(report);
-    expect(report.cost.totalPaise).toBe('5000');
-    expect(text).not.toMatch(/phone|email/i);
+  it('sends the browser figures only: plain JSON, money as strings, no id of a person', () => {
+    const summary = summarize(report);
+    const text = JSON.stringify(summary);
+    expect(JSON.parse(text)).toEqual(summary);
+    expect(summary.cost).toMatchObject({ totalPaise: '5000', hires: 2 });
+    expect(summary.timeToFill.byDepartment).toEqual([
+      { id: 'd1', name: 'Design', count: 1, medianDays: 30 },
+      { id: 'd2', name: 'Sites', count: 1, medianDays: 20 },
+    ]);
+    expect(text).not.toMatch(/applicationId|phone|email|"a2"/i);
+  });
+
+  it('lists a decision each, so a re-issued offer is two rows of the decided list', () => {
+    const twice = offer({
+      state: 'accepted',
+      versions: [version(1), version(2)],
+      expiredVersionIds: ['v1'],
+      acceptedVersionId: 'v2',
+      respondedOn: '2026-05-12',
+    });
+    const list = listOf(
+      buildReport({ ...facts, applications: [{ ...facts.applications[0]!, offer: twice }] }, year),
+      'acceptance:decided',
+    );
+    expect(list?.rows).toMatchObject([
+      { decision: { outcome: 'accepted', versionNo: 2 } },
+      { decision: { outcome: 'lapsed', versionNo: 1 } },
+    ]);
   });
 });

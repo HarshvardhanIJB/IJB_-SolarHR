@@ -10,7 +10,7 @@ import {
   countUp,
   useAnalyticsFilter,
   useFormats,
-  type HiringReport,
+  type HiringSummary,
   type Measure,
 } from './hooks';
 
@@ -27,14 +27,13 @@ export function AnalyticsOverview() {
   );
 }
 
-function Tiles({ report, href }: { report: HiringReport; href: (measure: Measure) => string }) {
+function Tiles({ report, href }: { report: HiringSummary; href: (measure: Measure) => string }) {
   const t = useTranslations('analytics');
   const f = useFormats();
   const fill = report.timeToFill;
   const { acceptance, cost, toHire } = report;
-  const decided =
-    acceptance.accepted.length + acceptance.declined.length + acceptance.lapsed.length;
-  const received = report.sources.reduce((n, s) => n + s.applications.length, 0);
+  const decided = acceptance.accepted + acceptance.declined + acceptance.lapsed;
+  const received = report.sources.reduce((n, source) => n + source.applications, 0);
   const tile = (
     measure: Measure,
     value: number | bigint | null,
@@ -61,7 +60,7 @@ function Tiles({ report, href }: { report: HiringReport; href: (measure: Measure
         'time-to-fill',
         fill.medianDays === null ? null : days.value,
         days.format,
-        `${t('overview.filled', { count: fill.rows.length })} · ${t('overview.join', {
+        `${t('overview.filled', { count: fill.count })} · ${t('overview.join', {
           days: f.days(report.timeToJoin.medianDays),
         })}`,
       )}
@@ -69,27 +68,27 @@ function Tiles({ report, href }: { report: HiringReport; href: (measure: Measure
         'conversion',
         toHire.rate === null ? null : hired.value,
         hired.format,
-        t('overview.hired', { hired: toHire.hired.length, received: toHire.received.length }),
+        t('overview.hired', { hired: toHire.hired, received: toHire.received }),
       )}
       {tile(
         'sources',
         received,
         (v) => String(Math.round(Number(v))),
         t('overview.sources', {
-          count: report.sources.filter((s) => s.applications.length > 0).length,
+          count: report.sources.filter((source) => source.applications > 0).length,
         }),
       )}
       {tile(
         'acceptance',
         acceptance.rate === null ? null : accepted.value,
         accepted.format,
-        t('overview.accepted', { accepted: acceptance.accepted.length, decided }),
+        t('overview.accepted', { accepted: acceptance.accepted, decided }),
       )}
       {tile(
         'cost',
         cost.perHirePaise === null ? null : BigInt(cost.perHirePaise),
         (v) => formatMoney(BigInt(v)),
-        t('overview.cost', { total: f.money(cost.totalPaise), count: cost.rows.length }),
+        t('overview.cost', { total: f.money(cost.totalPaise), count: cost.hires }),
       )}
     </TileGrid>
   );
