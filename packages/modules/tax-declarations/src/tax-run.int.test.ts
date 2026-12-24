@@ -605,7 +605,9 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
         detail: 'DECLARATION_WITHHELD',
       }),
     );
-    await expect(as(preparer, (s) => sendForVerification(s, { runId: sepRun }))).rejects.toThrow();
+    await expect(as(preparer, (s) => sendForVerification(s, { runId: sepRun }))).rejects.toThrow(
+      'errors.payrollRun.blockingChecks',
+    );
     registerTaxDeclarationsModule();
     await compute(sepRun);
     // A preview by someone who may not compute runs (the benefits package previews pay from an
