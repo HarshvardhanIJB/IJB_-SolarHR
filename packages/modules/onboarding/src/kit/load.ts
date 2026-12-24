@@ -332,7 +332,9 @@ export async function loadCaseKit(
     // A section the case has that was not sent yet: what it holds is not all there.
     for (const key of sections) {
       const item = items.find((i) => i.key === key);
-      if (item && OPEN_ITEM.has(item.status))
+      // The section this form stands for is sent by signing the form, so it cannot hold it back.
+      const sentBySigning = key === form.standsFor && item?.status === 'in_progress';
+      if (item && OPEN_ITEM.has(item.status) && !sentBySigning)
         missing.push({ kind: 'section', key, label: item.label, by: 'joiner' });
     }
     const unique = missing.filter(

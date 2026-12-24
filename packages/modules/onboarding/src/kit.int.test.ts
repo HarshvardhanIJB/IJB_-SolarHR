@@ -117,8 +117,18 @@ const TODAY = businessDate('Asia/Kolkata');
 const JOIN = addDays(TODAY, 30);
 const VALID = addDays(TODAY, 14);
 const INSIDE = 70_000_000n.toString();
-const F03 = 'SUN-F03';
-const F08 = 'SUN-F08';
+const code = (n: number) => `SUN-F${String(n).padStart(2, '0')}`;
+const ALL = Array.from({ length: 14 }, (_, i) => code(i + 1));
+const F01 = code(1);
+const F03 = code(3);
+const F08 = code(8);
+const F09 = code(9);
+const F14 = code(14);
+/** An office joiner outside ESI gets neither the insurance form nor the site safety one. */
+const APPLIES = {
+  site: ALL.filter((c) => c !== F09),
+  office: ALL.filter((c) => c !== F09 && c !== F14),
+};
 
 type Who = 'site' | 'office';
 
@@ -373,7 +383,32 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     await save('gratuity_nomination', {
       nominees: [{ familyId: family.find((f) => f.relation === 'spouse')!.id, shareBp: 10_000 }],
     });
+    await save('pf_declaration', {
+      relativeName: `Father ${n} Demo`,
+      relativeRelation: 'father',
+      previousMember: false,
+      internationalWorker: false,
+    });
+    await save('pf_nomination', {
+      nominees: [{ familyId: family.find((f) => f.relation === 'mother')!.id, shareBp: 10_000 }],
+      pension: [{ fullName: `Spouse ${n} Demo`, relation: 'spouse', dateOfBirth: '1995-04-04' }],
+    });
+    await save('tax', {
+      regime: 'old',
+      heads: { savings: '15000000' },
+      ...(who === 'office'
+        ? {
+            hasPreviousEmployer: true,
+            previous: {
+              employerName: 'Earlier Works Demo',
+              income: '30000000',
+              taxDeducted: '100',
+            },
+          }
+        : { hasPreviousEmployer: false }),
+    });
     for (const key of [
+      'tax',
       'personal',
       'address',
       'emergency',
@@ -393,28 +428,48 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
   /** The company's own questions, asked once each, answered by the joiner and by HR. */
   const answerKit = async (who: Who) => {
     const view = await myKit(who);
-    const values: Record<string, string> = {
+    const values = answersTo(view.questions, {
       'own.religion': 'Not stated here',
       'own.hasNoFamily': 'no',
       'own.parentsNotDependent': 'father',
-    };
-    for (const question of view.questions) {
-      for (const row of question.rows ?? []) {
-        values[`${question.ref}#${row.key}`] =
-          question.type === 'money'
-            ? '42000000'
-            : `${question.ref.slice(4)} ${row.key}`.slice(0, 40);
-      }
-    }
+    });
     await saveMyKitAnswers(t.client.db, await cand(who), values);
-    await as(hr, async (s) =>
-      saveCaseKitAnswers(s, await caseIdOf(who), {
-        'own.employmentCategory': who === 'site' ? 'engineer' : 'office',
-        'own.hrContact': 'Hari Demo-Desk',
-        ...(who === 'site' ? { 'own.siteName': 'Invented Ridge Plant' } : {}),
-      }),
-    );
+    await as(hr, async (s) => {
+      const caseId = await caseIdOf(who);
+      const desk = (await getCaseKit(s, caseId)) as KitView;
+      await saveCaseKitAnswers(
+        s,
+        caseId,
+        answersTo(desk.questions, {
+          'own.employmentCategory': who === 'site' ? 'engineer' : 'office',
+          'own.hrContact': 'Hari Demo-Desk',
+          'own.siteName': who === 'site' ? 'Invented Ridge Plant' : '',
+        }),
+      );
+    });
   };
+
+  /** An answer of the right kind to every question not given one here. */
+  function answersTo(questions: KitView['questions'], given: Record<string, string>) {
+    const values: Record<string, string> = {};
+    for (const question of questions) {
+      const fill = (row: string): string =>
+        ({
+          money: '42000000',
+          date: '2026-07-01',
+          yesno: 'yes',
+          choice: question.options[0]?.value ?? '',
+          number: '7',
+          phone: '9000077777',
+          text: `${question.ref.slice(4)} ${row}`.trim().slice(0, 40),
+          multiline: 'Invented note',
+        })[question.type];
+      if (question.rows) {
+        for (const row of question.rows) values[`${question.ref}#${row.key}`] = fill(row.key);
+      } else values[question.ref] = given[question.ref] ?? fill('');
+    }
+    return values;
+  }
 
   const typed = {
     method: 'typed' as const,
@@ -467,10 +522,14 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect(await codeOf(as(hr, (s) => importKit(s, demoKitFile())))).toBeDefined();
     await as(approver, (s) => importKit(s, demoKitFile()));
     const before = await myKit('office');
-    expect(before.forms.map((f) => [f.code, f.status])).toEqual([
-      [F03, 'to_fill'],
-      [F08, 'to_fill'],
-    ]);
+    expect(before.forms.map((f) => f.code)).toEqual(ALL);
+    expect(before.forms.filter((f) => f.applies !== 'not').map((f) => f.code)).toEqual(
+      APPLIES.office,
+    );
+    expect(formOf(before, F09).status).toBe('not_applicable');
+    expect(formOf(before, F14).status).toBe('not_applicable');
+    expect(formOf(before, F03).status).toBe('to_fill');
+    expect(formOf(await myKit('site'), F14).applies).toBe('applies');
     const asked = before.questions.map((question) => question.ref);
     // Religion is asked by one form, the last pay once for the one earlier employer; no question twice.
     expect(new Set(asked).size).toBe(asked.length);
@@ -479,9 +538,20 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     await answerKit('office');
     await answerKit('site');
     const after = await myKit('office');
-    expect(after.forms.map((f) => f.status)).toEqual(['to_sign', 'to_sign']);
+    // The checklist still waits for the files; every other form that applies is ready to sign.
+    const ready = APPLIES.office.filter((c) => c !== F01);
+    expect(
+      after.forms.filter((f) => ready.includes(f.code)).map((f) => [f.code, f.status]),
+    ).toEqual(ready.map((c) => [c, 'to_sign']));
+    expect(formOf(after, F01).status).toBe('to_fill');
+    expect(formOf(after, F01).missing.map((m) => m.kind)).toContain('document');
+    const rows = Object.fromEntries(formOf(after, F01).checklist.map((r) => [r.key, r]));
+    expect(rows.relieving!.applies).toBe(true);
+    expect(rows.fitness!.applies).toBe(false);
+    // "Pay at most ₹1" leaves the allowance line out for both.
+    expect(rows.allowance!.applies).toBe(false);
     const desk = (await as(hr, async (s) => getCaseKit(s, await caseIdOf('office')))) as KitView;
-    expect(desk.forms.map((f) => f.status)).toEqual(['to_sign', 'to_sign']);
+    expect(desk.forms.map((f) => f.status)).toEqual(after.forms.map((f) => f.status));
     // Only the joiner answers the joiner's questions, and only HR's account HR's.
     expect(
       await codeOf(saveMyKitAnswers(t.client.db, await cand('office'), { 'own.hrContact': 'Me' })),
@@ -593,8 +663,19 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect(pages[0]).toContain(who === 'site' ? 'XFieldengineer' : 'XOfficestaff');
       expect(pages[0]).toContain(who === 'site' ? 'XAsite' : 'XAnoffice');
       if (who === 'site') expect(pages[0]).toContain(squash('Invented Ridge Plant'));
+      // Every form that applies is in the kit, in order, and no other.
+      const rest = pages.slice(1).join('');
+      expectInOrder(rest, APPLIES[who]);
+      for (const absent of ALL.filter((c) => !APPLIES[who].includes(c))) {
+        expect(rest).not.toContain(absent);
+      }
+      // A name given once is on every form that asks it.
+      for (const form of APPLIES[who].filter((c) => c !== F01)) {
+        const one = (await printed(who, form)).join('');
+        expect(one, form).toContain(squash(names[who]));
+      }
     }
-  });
+  }, 180_000);
 
   it('takes the signatures online: the joiner, two witnesses and HR, each their own part', async () => {
     const actor = await cand('site');
