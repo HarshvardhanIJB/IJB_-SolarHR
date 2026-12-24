@@ -652,7 +652,7 @@ describe.skipIf(!gate.available)('hiring analytics (database)', () => {
       `select id from audit_log where action = 'excel.export'
         and entity_id = 'recruitment.hiring_analytics'`,
     );
-    expect(audited.length).toBeGreaterThanOrEqual(1);
+    expect(audited.length).toBeGreaterThanOrEqual(2);
   });
 
   it('refuses a period that runs backwards', async () => {
@@ -710,6 +710,40 @@ describe.skipIf(!gate.available)('hiring analytics (database)', () => {
       'recruitment.requisition.hold',
       'recruitment.requisition.resume',
     ]);
+  });
+
+  it('fills a seat with an earlier acceptance from before the period, not a later one in it', async () => {
+    const g = await requisition('G', { department: 'ENG', approved: '2027-02-01' });
+    for (const [key, day] of [
+      ['G1', '2027-02-10'],
+      ['G2', '2027-03-10'],
+    ] as const) {
+      await application(key, g, {
+        source: 'job_board',
+        received: '2027-01-15',
+        offer: sent('accepted', '2027-02-05', day),
+      });
+    }
+    const hr = as('hradmin');
+    const february = await report(hr, { from: '2027-02-01', to: '2027-02-28' });
+    expect(february.timeToFill).toMatchObject({ count: 1, medianDays: 9 });
+    // March holds the second acceptance only: the seat was filled before it.
+    const march = await report(hr, { from: '2027-03-01', to: '2027-03-31' });
+    expect(march.timeToFill.count).toBe(0);
+    expect(march.acceptance.accepted).toBe(1);
+  });
+
+  it('takes off a hold that began before the period', async () => {
+    const h = await requisition('H', { department: 'ENG', approved: '2027-05-01' });
+    await holdRow(h.id, 'hold', '2027-05-05');
+    await holdRow(h.id, 'resume', '2027-06-05');
+    await application('H1', h, {
+      source: 'job_board',
+      received: '2027-05-02',
+      offer: sent('accepted', '2027-06-10', '2027-06-15'),
+    });
+    const rows = await list(as('hradmin'), 'timeToFill', { from: '2027-06-01', to: '2027-06-30' });
+    expect(rows.rows).toMatchObject([{ requisitionId: h.id, heldDays: 31, days: 14 }]);
   });
 
   /** Applications in bulk: each with two moves, every fifth with a declined offer. */

@@ -14,6 +14,7 @@ import { RecordedCosts } from './costs';
 import { AnalyticsFrame } from './frame';
 import { ANALYTICS_PATH, exportHref, useAnalyticsFilter, type Measure } from './hooks';
 import { FigureList } from './list';
+import { useDownload } from './use-download';
 
 /** The list shown before a figure is chosen. */
 const FIRST_PICK: Record<Measure, string> = {
@@ -39,6 +40,7 @@ export function AnalyticsDetail({ measure }: { measure: Measure }) {
   const chosen = pick ?? FIRST_PICK[measure];
   const path = `${ANALYTICS_PATH}/${measure}`;
   const Breakdown = BREAKDOWNS[measure];
+  const download = useDownload();
   return (
     <AnalyticsFrame
       title={t(`measures.${measure}`)}
@@ -50,10 +52,11 @@ export function AnalyticsDetail({ measure }: { measure: Measure }) {
           <Button asChild>
             <Link href={href(ANALYTICS_PATH)}>{t('back')}</Link>
           </Button>
-          <Button asChild>
-            <a href={exportHref(filter, chosen)} download>
-              {t('export')}
-            </a>
+          <Button
+            loading={download.pending}
+            onClick={() => void download.start(exportHref(filter, chosen))}
+          >
+            {t('export')}
           </Button>
         </div>
       }

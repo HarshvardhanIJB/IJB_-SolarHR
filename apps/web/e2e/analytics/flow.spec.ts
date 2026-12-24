@@ -18,7 +18,7 @@ test('HR opens a measure by keyboard and exports the rows behind it', async ({ p
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: 'Time to fill' })).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Export to Excel' }).click();
+  await page.getByRole('button', { name: 'Export to Excel' }).click();
   expect((await download).suggestedFilename()).toBe(
     'hiring-time-to-fill-2026-03-01-2026-05-31.xlsx',
   );
