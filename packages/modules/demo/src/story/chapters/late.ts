@@ -1,10 +1,6 @@
 import { and, desc, eq } from '@solarhr/db/orm';
 import { attendanceLateDecisions } from '@solarhr/db';
-import {
-  confirmLateDeduction,
-  dismissLateDeduction,
-  lateReview,
-} from '@solarhr/module-attendance';
+import { confirmLateDeduction, dismissLateDeduction, lateReview } from '@solarhr/module-attendance';
 import { ADJUSTMENT_ENTITY } from '@solarhr/module-leave';
 import { preCloseChecks } from '@solarhr/module-period-close';
 import { LATE_CLOSE_ITEMS, registerLateCloseItems } from '@solarhr/module-statutory';
@@ -33,9 +29,7 @@ export async function decideLateArrivals(
     const input = { personId, month: item.date.slice(0, 7), ordinal: Number(ordinalText) };
     const view = async (login: string) =>
       (
-        await ctx.as(login, (s) =>
-          lateReview(s, { month: input.month, personId }, { now: at }),
-        )
+        await ctx.as(login, (s) => lateReview(s, { month: input.month, personId }, { now: at }))
       ).people[0]?.deductions.find((d) => d.ordinal === input.ordinal);
     let by = HR;
     let due = await view(by);
