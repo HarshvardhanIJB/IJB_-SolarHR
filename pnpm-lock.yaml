@@ -125,6 +125,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../../packages/modules/reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../../packages/modules/rules-admin
@@ -192,6 +195,9 @@ importers:
       '@tailwindcss/postcss':
         specifier: 4.3.5
         version: 4.3.5
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
       '@types/react':
         specifier: 19.3.0
         version: 19.3.0
@@ -207,6 +213,9 @@ importers:
       lighthouse:
         specifier: 13.6.0
         version: 13.6.0
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       postcss:
         specifier: 8.5.33
         version: 8.5.33
@@ -267,12 +276,18 @@ importers:
       '@solarhr/module-onboarding':
         specifier: workspace:*
         version: link:../../packages/modules/onboarding
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../../packages/modules/org
       '@solarhr/module-payroll-outputs':
         specifier: workspace:*
         version: link:../../packages/modules/payroll-outputs
       '@solarhr/module-payroll-run':
         specifier: workspace:*
         version: link:../../packages/modules/payroll-run
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../../packages/modules/people
       '@solarhr/module-performance':
         specifier: workspace:*
         version: link:../../packages/modules/performance
@@ -282,6 +297,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../../packages/modules/reports
       '@solarhr/module-settlements':
         specifier: workspace:*
         version: link:../../packages/modules/settlements
@@ -412,6 +430,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -571,6 +592,9 @@ importers:
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -902,6 +926,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -1028,6 +1055,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -1148,6 +1178,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
@@ -1175,6 +1208,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/payroll':
         specifier: workspace:*
         version: link:../../payroll
@@ -1233,6 +1269,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -1261,6 +1300,9 @@ importers:
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../org
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
@@ -1352,6 +1394,25 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/reports:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -1462,6 +1523,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin

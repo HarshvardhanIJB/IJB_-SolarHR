@@ -21,6 +21,7 @@ import { reference as people } from '@solarhr/module-people/reference';
 import { reference as performance } from '@solarhr/module-performance/reference';
 import { reference as periodClose } from '@solarhr/module-period-close/reference';
 import { reference as recruitment } from '@solarhr/module-recruitment/reference';
+import { reference as reports } from '@solarhr/module-reports/reference';
 import { reference as rules } from '@solarhr/module-rules/reference';
 import { reference as settlements } from '@solarhr/module-settlements/reference';
 import { reference as statutory } from '@solarhr/module-statutory/reference';
@@ -58,6 +59,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-helpdesk', reference: helpdesk },
   { package: '@solarhr/module-backup', reference: backup },
   { package: '@solarhr/module-go-live', reference: goLive },
+  { package: '@solarhr/module-reports', reference: reports },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

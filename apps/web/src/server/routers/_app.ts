@@ -43,6 +43,7 @@ import { performanceRouter } from './performance';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
+import { reportsRouter } from './reports';
 import { rules } from './rules';
 import { settlements } from './settlements';
 import { signing } from './signing';
@@ -99,6 +100,7 @@ export const appRouter = router({
   records: recordsRouter,
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
+  reports: reportsRouter,
 });
 
 export type AppRouter = typeof appRouter;
