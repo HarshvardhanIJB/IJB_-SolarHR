@@ -446,11 +446,11 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         esi: { answer: 'covered', checkedOn: '2026-08-12' },
       });
       const asked = () => checksOf(person('dev'));
-      const before = await asked();
+      const earlier = await asked();
       const sent = as(lowPaid, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
       expect((await rejection(sent))?.code).toBe('errors.benefits.eligibility.esi');
       // Refused, and still on record that pay was previewed to find that out.
-      expect(await asked()).toBe(before + 1);
+      expect(await asked()).toBe(earlier + 1);
     });
 
     it('offers it to a joiner above the limit', async () => {
@@ -940,13 +940,23 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         .insert(benefitDeductions)
         .values({ ...row, employmentId: again!.id, fromDate: '2026-09-28', toDate: null })
         .returning();
+      // Billed by a run that did not bill this month for them: August's.
+      const [augusts] = await db()
+        .select({ runId: benefitPremiumRecoveries.runId })
+        .from(benefitPremiumRecoveries)
+        .where(
+          and(
+            eq(benefitPremiumRecoveries.personId, bala),
+            eq(benefitPremiumRecoveries.month, '2026-08-01'),
+          ),
+        );
       await db().insert(benefitPremiumRecoveries).values({
         orgId: t.orgId,
         deductionId: rehired!.id,
         personId: bala,
         policyId,
         month: '2026-09-01',
-        runId: august,
+        runId: augusts!.runId,
         billedPaise: 20_000n,
         amountPaise: 0n,
       });
