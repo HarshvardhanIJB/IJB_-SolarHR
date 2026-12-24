@@ -59,7 +59,15 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   agentRules: false,
   devIndicators: false,
-  experimental: { optimizePackageImports: ['@solarhr/ui'] },
+  experimental: {
+    optimizePackageImports: ['@solarhr/ui'],
+    // The dev server keeps what it compiles in a cache on disk. A GitHub runner starts every lane from
+    // an empty folder and throws it away, so the cache is never read there, and writing and compacting
+    // it held page loads up for as long as two minutes (docs/handoffs/sweep-compile-cache.md).
+    // E2E_NO_DEV_CACHE=true, set only by .github/workflows/e2e.yml, turns it off. Unset (the laptop,
+    // `pnpm dev`), nothing changes.
+    ...(process.env.E2E_NO_DEV_CACHE === 'true' ? { turbopackFileSystemCacheForDev: false } : {}),
+  },
 };
 
 export default withNextIntl(nextConfig);
