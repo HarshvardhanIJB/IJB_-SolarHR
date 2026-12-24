@@ -2,10 +2,15 @@ export {
   activeDelegationsTo,
   createDelegation,
   delegationCovers,
+  hasDelegationPartyRule,
   listMyDelegations,
+  mayReceiveApprovals,
   orgBusinessDate,
+  registerDelegationPartyRule,
+  resetDelegationPartyRule,
   revokeDelegation,
   type DelegationInput,
+  type DelegationPartyRule,
   type DelegationRow,
 } from './delegations';
 export {
