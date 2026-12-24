@@ -10,7 +10,15 @@ import {
   utilisationPercent,
   type PersonInfo,
 } from './report';
-import { compareWithAttendance, sameDay, validateWeek, weekChanges, type EntryInput } from './week';
+import {
+  compareWithAttendance,
+  oneLineEach,
+  sameDay,
+  unsentHours,
+  validateWeek,
+  weekChanges,
+  type EntryInput,
+} from './week';
 
 const ZONE = 'Asia/Kolkata';
 // Monday 7 to Sunday 13 December 2026.
@@ -299,5 +307,43 @@ describe('productivity', () => {
         averageWorkedMinutes: 380,
       },
     ]);
+  });
+});
+
+describe('hours typed on a day that closed before they were sent', () => {
+  const line = (date: string, minutes: number, projectCode = 'A', note: string | null = null) => ({
+    date,
+    projectCode,
+    taskId: null,
+    minutes,
+    note,
+  });
+  const closed = new Set(['2026-08-27', '2026-08-28']);
+  const sent = [line('2026-08-27', 60, 'A', 'Survey'), line('2026-08-28', 60)];
+
+  it('keeps what a sent line grew by and a new line whole, on closed days only', () => {
+    const written = [
+      line('2026-08-24', 90),
+      line('2026-08-27', 90, 'A', 'Survey'),
+      line('2026-08-27', 45, 'B', 'Drawings'),
+      line('2026-08-28', 30),
+    ];
+    expect(unsentHours(written, sent, closed, [])).toEqual([
+      { ...line('2026-08-27', 30), leftOut: true },
+      { ...line('2026-08-27', 45, 'B', 'Drawings'), leftOut: true },
+    ]);
+  });
+
+  it('keeps what an earlier send set aside, and does not count it twice', () => {
+    const kept = [{ ...line('2026-08-27', 30), leftOut: true }];
+    expect(unsentHours(sent, sent, closed, kept)).toEqual(kept);
+  });
+
+  it('shows the two as one cell, and compares only what counts', () => {
+    const both = [...sent, { ...line('2026-08-27', 30), leftOut: true }];
+    expect(oneLineEach(both)).toEqual([line('2026-08-27', 90, 'A', 'Survey'), sent[1]]);
+    expect(
+      weekChanges(['2026-08-27'], { entries: sent, breaks: [] }, { entries: both, breaks: [] }),
+    ).toEqual([]);
   });
 });
