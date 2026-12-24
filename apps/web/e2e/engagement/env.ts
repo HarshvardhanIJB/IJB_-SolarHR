@@ -20,7 +20,9 @@ export const prefixOf = (lane: Lane) => (lane === 'wide' ? 'WEW' : 'WEP');
 export const departmentName = (lane: Lane) => `${prefixOf(lane)} site`;
 export const personName = (lane: Lane, n: number) => `${prefixOf(lane)} site person ${n}`;
 export const surveyTitle = (lane: Lane) => `Site pulse ${prefixOf(lane)} ${SUFFIX}`;
-export const announcementTitle = (lane: Lane) => `Gate timings ${prefixOf(lane)} ${SUFFIX}`;
+/** A retry writes its own, so what an earlier attempt left does not answer for it. */
+export const announcementTitle = (lane: Lane, attempt: number) =>
+  `Gate timings ${prefixOf(lane)} ${attempt} ${SUFFIX}`;
 export const THANKS = `Kept the whole crew safe on the roof. ${SUFFIX}`;
 
 export interface LaneIds {
