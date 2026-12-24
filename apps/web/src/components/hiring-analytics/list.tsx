@@ -32,9 +32,9 @@ export function FigureList({ filter, pick }: { filter: AnalyticsInput; pick: str
   return (
     <Card data-testid="figure-list">
       <CardHeader title={t('behind')} />
-      {query.isError ? (
-        <LoadError query={query} />
-      ) : !list ? (
+      {query.isError && <LoadError query={query} />}
+      {/* A failed refresh keeps the rows on screen; only a first load that failed has none. */}
+      {query.isLoadingError ? null : !list ? (
         <Skeleton className="h-48 w-full" rounded="card" />
       ) : list.total === 0 ? (
         <EmptyState illustration="inbox" title={t('noRows')} description={t('noRowsBody')} />

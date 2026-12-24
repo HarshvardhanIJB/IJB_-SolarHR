@@ -18,6 +18,7 @@ import { COST_KINDS, type CostKind } from '@solarhr/module-recruitment/client';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import {
   FILTER_KEYS,
@@ -47,6 +48,7 @@ export function RecordedCosts({ filter }: { filter: AnalyticsInput }) {
           ? { action: <Button onClick={() => setRecording(true)}>{t('record')}</Button> }
           : {})}
       />
+      {list.isError && <LoadError query={list} />}
       {list.data?.length === 0 && <p className="text-callout text-text-2">{t('noEntries')}</p>}
       <ul className="divide-y divide-border">
         {(list.data ?? []).map((entry) => {
