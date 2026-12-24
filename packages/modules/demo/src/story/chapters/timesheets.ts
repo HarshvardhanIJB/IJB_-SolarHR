@@ -18,9 +18,9 @@ import { part, type Chapter } from './shared';
  * Timesheets: the weeks of the demo sign-ins who are asked to fill one (engineering), so their own
  * screen, the team page and the hours report show how they look in use. Everything goes through the
  * module's services as the person named. The last five finished weeks are logged against the two
- * demo sites and approved, except the newest of the head of engineering, which waits for the
- * director: the one request this chapter adds to a role's inbox (the inboxes have bounds the story
- * test holds, and the manager's is full).
+ * demo sites and approved, except two newest ones: the employee's waits for the manager and the head
+ * of engineering's for the director. One request each is all this chapter adds to a role's inbox
+ * (the inboxes have bounds the story test holds).
  *
  * Closing an attendance period locks its days, so the time chapter calls `logWeeks` before it closes
  * one, and this chapter fills the weeks that are still open afterwards. A week that exists is left
@@ -29,7 +29,7 @@ import { part, type Chapter } from './shared';
 
 /** Who fills a timesheet among the sign-ins, and who decides it. */
 const WEEKS: readonly { who: string; approver: string; newestWaits: boolean }[] = [
-  { who: 'employee', approver: 'manager', newestWaits: false },
+  { who: 'employee', approver: 'manager', newestWaits: true },
   { who: 'interviewer', approver: 'manager', newestWaits: false },
   { who: 'manager', approver: 'director', newestWaits: true },
 ];

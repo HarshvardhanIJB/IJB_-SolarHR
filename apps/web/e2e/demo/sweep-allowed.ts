@@ -782,9 +782,9 @@ export const ALLOWED: readonly Allowed[] = [
   {
     screen: '/staff/timesheets/approvals',
     text: 'Nothing is waiting for your decision.',
-    who: ['admin', 'hradmin', 'hrexec', 'manager'],
+    who: ['admin', 'hradmin', 'hrexec'],
     sort: 'c',
-    why: 'Only the reporting manager decides a week: the director’s queue holds the head of engineering’s newest one. The manager’s inbox is full at the four requests the story test allows.',
+    why: 'Only the reporting manager decides a week: the manager’s queue holds the employee’s newest one and the director’s the head of engineering’s.',
   },
   {
     screen: '/staff/timesheets/reports',
