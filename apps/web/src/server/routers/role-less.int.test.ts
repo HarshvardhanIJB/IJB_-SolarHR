@@ -213,6 +213,59 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
     });
   }
 
+  for (const [label, who] of [
+    ['an external committee member', () => external],
+    ['a login with no role', () => roleless],
+  ] as const) {
+    it(`keeps go-live, backup and incentives from ${label}: every call refused, nothing changed`, async () => {
+      const c = as(who());
+      const watched = [
+        'go_live_batches',
+        'backup_runs',
+        'backup_settings',
+        'backup_document_objects',
+        'incentive_schemes',
+        'incentive_inputs',
+        'incentive_cycles',
+        'incentive_statements',
+      ];
+      const counts = async () =>
+        Promise.all(
+          watched.map(
+            async (table) =>
+              (await t.client.pool.query(`select count(*)::int as n from ${table}`)).rows[0]!.n,
+          ),
+        );
+      const before = await counts();
+      const paths = Object.keys(appRouter._def.procedures).filter((path) =>
+        /^(goLive|backup|incentives)\./.test(path),
+      );
+      // Every procedure of the three routers is covered, including any added later.
+      expect(paths.length).toBeGreaterThan(30);
+      const refusals: string[] = [];
+      for (const path of paths) {
+        const procedure = path
+          .split('.')
+          .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], c) as (
+          input?: unknown,
+        ) => Promise<unknown>;
+        try {
+          await procedure({});
+          refusals.push(`${path} answered`);
+        } catch (error) {
+          if (!(error instanceof TRPCError && error.code === 'FORBIDDEN')) {
+            refusals.push(`${path} -> ${error instanceof TRPCError ? error.code : String(error)}`);
+          }
+        }
+      }
+      expect(refusals).toEqual([]);
+      expect(await counts()).toEqual(before);
+      const nav = await c.home.nav();
+      for (const entry of ['go-live', 'backup', 'incentives', 'my-incentives', 'team-incentives'])
+        expect(nav.entries, entry).not.toContain(entry);
+    });
+  }
+
   it('shows a colleague (a login linked to a current person, no role) this month’s joiner, the Company entry and delegates', async () => {
     const c = as(colleague);
     const organisation = await c.home.organisation();

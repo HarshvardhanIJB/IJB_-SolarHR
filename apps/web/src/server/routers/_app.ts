@@ -23,7 +23,10 @@ import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
 import { leave } from './leave';
+import { backupRouter } from './backup';
+import { incentivesRouter } from './incentives';
 import { loansRouter } from './loans';
+import { goLiveRouter } from './go-live';
 import { me } from './me';
 import { movementsRouter } from './movements';
 import { offboardingRouter } from './offboarding';
@@ -83,7 +86,10 @@ export const appRouter = router({
   statutory,
   expenses,
   travel,
+  backup: backupRouter,
+  incentives: incentivesRouter,
   loans: loansRouter,
+  goLive: goLiveRouter,
   settlements,
   demo,
   home,

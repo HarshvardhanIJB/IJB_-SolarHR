@@ -10,7 +10,7 @@ import type { Portion } from './types';
 
 export interface LedgerLine {
   id: string;
-  kind: 'credit' | 'debit' | 'adjustment' | 'expiry';
+  kind: 'credit' | 'debit' | 'adjustment' | 'expiry' | 'opening';
   milliDays: number;
   effectiveOn: string;
   expiresOn: string | null;
@@ -34,7 +34,11 @@ export interface CreditRemainder {
  */
 export function creditRemainders(lines: readonly LedgerLine[]): CreditRemainder[] {
   const credits = lines
-    .filter((l) => l.kind === 'credit' || (l.kind === 'adjustment' && l.milliDays > 0))
+    .filter(
+      (l) =>
+        l.kind === 'credit' ||
+        ((l.kind === 'adjustment' || l.kind === 'opening') && l.milliDays > 0),
+    )
     .map((l) => ({ line: l, left: l.milliDays }))
     .sort((a, b) => {
       const ea = a.line.expiresOn ?? '9999-12-31';

@@ -1,0 +1,98 @@
+{
+  "page": {
+    "title": "Backup and restore test",
+    "subtitle": "Every night the database is copied, sealed and stored. Every night after, the newest copy is restored into a scratch database and checked.",
+    "demoTitle": "Backups are off in demo mode",
+    "demoText": "This site holds invented people only, so nothing is backed up. A real site backs up every night.",
+    "loadError": "The backup screen could not be loaded."
+  },
+  "gap": {
+    "noKey": "No backup key is set, so this site is not backed up. Set BACKUP_ENCRYPTION_KEY on the worker and the web service (see “Backup and restore” in the deployment guide).",
+    "noSecondBucket": "No second bucket is set. Backups and uploaded documents live only in the site’s own bucket, so losing that bucket loses both. Set the BACKUP_S3_* values to copy them elsewhere."
+  },
+  "gapsTitle": "Not set up",
+  "tiles": {
+    "lastBackup": "Last backup",
+    "restoreTest": "Last restore test",
+    "documents": "Uploaded documents",
+    "kept": "Backups kept"
+  },
+  "backup": {
+    "none": "No backup has run yet",
+    "ok": "Succeeded",
+    "failed": "Failed",
+    "running": "Running",
+    "age": "{hours, plural, =0 {less than an hour ago} one {# hour ago} other {# hours ago}}",
+    "ageDays": "{days, plural, one {# day ago} other {# days ago}}",
+    "size": "Size {size}",
+    "migration": "Database version {level}",
+    "secondCopy": "Also copied to the second bucket",
+    "noSecondCopy": "Not copied to a second bucket",
+    "lastGood": "The newest good backup is {when}.",
+    "staleTitle": "The newest backup is more than {hours} hours old",
+    "staleText": "Administrators have been told. Check the worker’s log, and that the backup key and storage are set.",
+    "neverTitle": "No backup has succeeded yet",
+    "restoreTested": "A restore test passed on this backup: it is good",
+    "notYetTested": "Uploaded, not yet restore-tested: it counts as good only after a restore test passes",
+    "secondCopyFailed": "This backup did not reach the second bucket."
+  },
+  "test": {
+    "none": "No restore test has run yet",
+    "ok": "Passed",
+    "failed": "Failed",
+    "running": "Running",
+    "failedTitle": "The last restore test failed",
+    "overdueTitle": "The restore test is overdue",
+    "overdueText": "The newest restore test is more than a day old. It runs by itself after the nightly backup; if the worker was asleep it catches up when it wakes.",
+    "checksTitle": "What the test checked",
+    "check": {
+      "migration_level": "Database version matches the manifest",
+      "tables": "Every table is present",
+      "row_counts": "Row counts match the manifest",
+      "field_decrypt": "An encrypted field opens with this site’s keys",
+      "audit_trail": "The audit trail is whole and still refuses edits",
+      "no_backup": "A backup to test",
+      "dump_missing": "The backup file is in the bucket",
+      "checksum_mismatch": "The backup file is undamaged",
+      "wrong_key": "The backup key fits",
+      "unreadable": "The backup can be read",
+      "scratch_failed": "A scratch database could be made",
+      "restore_failed": "The dump restores",
+      "tool_missing": "The PostgreSQL tools are installed",
+      "tool_version": "The PostgreSQL tools are new enough",
+      "unexpected": "The test ran to the end"
+    },
+    "status": {
+      "ok": "OK",
+      "failed": "Failed",
+      "skipped": "Nothing to check"
+    }
+  },
+  "documents": {
+    "summary": "{count, plural, =0 {No uploaded documents yet} one {# document, {size}} other {# documents, {size}}}",
+    "copied": "{count} copied to the second bucket",
+    "problems": "{count, plural, one {# document object is missing or does not match its checksum} other {# document objects are missing or do not match their checksum}}",
+    "noSecond": "Without a second bucket, documents exist only in the site’s own bucket."
+  },
+  "retention": {
+    "title": "How long backups are kept",
+    "description": "The newest backup of each of the last days, weeks and months is kept. The newest backup, and the newest one a restore test passed on, are always kept.",
+    "daily": "Daily backups",
+    "weekly": "Weekly backups",
+    "monthly": "Monthly backups",
+    "backupAt": "Backup time",
+    "restoreTestAt": "Restore test time",
+    "timeHint": "Hours and minutes (HH:MM) on the organisation’s own clock. A worker that was asleep catches up when it wakes.",
+    "invalidTime": "Give a time as hours and minutes, for example 02:00.",
+    "save": "Save",
+    "saved": "Saved",
+    "invalid": "Use whole numbers: at least 1 daily, up to 52 weekly and 60 monthly."
+  },
+  "errors": {
+    "generic": "Something went wrong. Try again, and if it keeps happening tell an administrator.",
+    "accessDenied": "You don’t have permission to do that.",
+    "retention": {
+      "invalid": "Use whole numbers: at least 1 daily, up to 52 weekly and 60 monthly."
+    }
+  }
+}
