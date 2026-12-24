@@ -3,6 +3,7 @@ import { coreReference } from '@solarhr/core/reference-data';
 import { reference as assets } from '@solarhr/module-assets/reference';
 import { reference as attendance } from '@solarhr/module-attendance/reference';
 import { reference as compensation } from '@solarhr/module-compensation/reference';
+import { reference as engagement } from '@solarhr/module-engagement/reference';
 import { reference as expenses } from '@solarhr/module-expenses/reference';
 import { reference as helpdesk } from '@solarhr/module-helpdesk/reference';
 import { reference as joining } from '@solarhr/module-joining/reference';
@@ -52,6 +53,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-offboarding', reference: offboarding },
   { package: '@solarhr/module-performance', reference: performance },
   { package: '@solarhr/module-helpdesk', reference: helpdesk },
+  { package: '@solarhr/module-engagement', reference: engagement },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);
