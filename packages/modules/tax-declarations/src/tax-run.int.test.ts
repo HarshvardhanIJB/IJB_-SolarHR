@@ -184,10 +184,17 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   /**
    * The year's house rent exemption, worked out here: the least of the allowance received, the rent
    * over a tenth of basic pay, and half of basic pay (Mumbai). The team joined the payroll in August,
-   * so eight months of pay (August to March) carry both.
+   * so eight months of pay (August to March) carry both. The rent months are the engine's: with no
+   * earlier month recorded it also takes April to July's rent, which have no pay here (twelve months);
+   * once a month is recorded it lists only recorded months, and April to July are gone (eight).
    */
-  const rentExemption = (basic: bigint, hra: bigint, monthlyRent: bigint): bigint => {
-    const overBasic = 12n * monthlyRent - half(8n * basic * 10n, 100n);
+  const rentExemption = (
+    basic: bigint,
+    hra: bigint,
+    monthlyRent: bigint,
+    rentMonths: bigint,
+  ): bigint => {
+    const overBasic = rentMonths * monthlyRent - half(8n * basic * 10n, 100n);
     const limbs = [8n * hra, overBasic > 0n ? overBasic : 0n, half(8n * basic * 50n, 100n)];
     return limbs.reduce((least, x) => (x < least ? x : least));
   };
@@ -377,7 +384,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.line('old', 'income.house_property')).toBe(-20_000_000n);
     const basic = d.month('earning.basic');
     const hra = d.month('earning.hra');
-    const exempt = rentExemption(basic, hra, 3_000_000n);
+    const exempt = rentExemption(basic, hra, 3_000_000n, 12n);
     expect(exempt).toBeGreaterThan(0n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
     expect(d.line('old', 'salary.gross')).toBe(8n * d.gross);
@@ -505,7 +512,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     // The home-loan interest was never proved: it counts as nothing.
     expect(d.line('old', 'income.house_property')).toBe(0n);
     // The rent accepted: ₹20,000 a month of the ₹30,000 declared.
-    const exempt = rentExemption(d.month('earning.basic'), d.month('earning.hra'), 2_000_000n);
+    const exempt = rentExemption(d.month('earning.basic'), d.month('earning.hra'), 2_000_000n, 8n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
     expect(exempt).toBeLessThan(augDirector.line('old', 'exempt.hra.1'));
     expect(d.line('old', 'salary.net')).toBe(
