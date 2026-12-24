@@ -5,6 +5,7 @@ import {
   type DeclarationReader,
   type TaxProjection,
 } from '@solarhr/module-payroll-run';
+import { taxLineWords } from '@solarhr/module-payroll-run/pure';
 import { delegated, ownPerson, today } from './context';
 import { emptyData, openData } from './data';
 import { inForceOf, requireYear, versionsOf, type Regime } from './declarations';
@@ -27,10 +28,10 @@ export interface RegimeSide {
   /** The deduction of the next month still to be paid. */
   nextMonth: string | null;
   months: { month: string; tds: string; actual: boolean; proofsOnly: boolean }[];
+  /** The engine's own lines for this regime, in the calculation sheet's words. */
   lines: {
     key: string;
-    labelKey: string;
-    labelParams: Record<string, string>;
+    label: string;
     role: string;
     amount: string;
     section: string | null;
@@ -71,8 +72,7 @@ const sideOf = (regime: Regime, projection: TaxProjection): RegimeSide => {
     })),
     lines: mine.lines.map((l) => ({
       key: l.key,
-      labelKey: l.labelKey,
-      labelParams: l.labelParams ?? {},
+      label: taxLineWords(l.key, l.labelKey),
       role: l.role,
       amount: String(l.amount),
       section: l.reference?.section ?? null,

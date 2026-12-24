@@ -49,6 +49,36 @@ export interface VerificationQueue {
   taxYear: string;
   years: string[];
   rows: QueueRow[];
+  /** Regime reopenings waiting for a second person. */
+  reopens: {
+    id: string;
+    personId: string;
+    fullName: string;
+    taxYear: string;
+    reason: string;
+  }[];
+}
+
+async function waitingReopens(s: ScopedSession): Promise<VerificationQueue['reopens']> {
+  const condition = await personCondition(s, 'tax.declaration.verify');
+  return s.tx
+    .select({
+      id: taxRegimeReopens.id,
+      personId: taxRegimeReopens.personId,
+      fullName: people.fullName,
+      taxYear: taxRegimeReopens.taxYear,
+      reason: taxRegimeReopens.reason,
+    })
+    .from(taxRegimeReopens)
+    .innerJoin(people, eq(people.id, taxRegimeReopens.personId))
+    .where(
+      and(
+        condition,
+        eq(taxRegimeReopens.orgId, s.actor.orgId),
+        eq(taxRegimeReopens.status, 'pending'),
+      ),
+    )
+    .orderBy(asc(taxRegimeReopens.createdAt));
 }
 
 export async function verificationQueue(
@@ -59,7 +89,8 @@ export async function verificationQueue(
   const on = await today(s);
   const years = await yearsAround(s, on);
   const rules = input.taxYear ? await yearByLabel(s, input.taxYear) : years[0];
-  if (!rules) return { taxYear: input.taxYear ?? '', years: [], rows: [] };
+  const reopens = await waitingReopens(s);
+  if (!rules) return { taxYear: input.taxYear ?? '', years: [], rows: [], reopens };
   const condition = await personCondition(s, 'tax.declaration.verify');
   const candidates = await s.tx
     .selectDistinct({ personId: taxProofs.personId, userId: people.userId })
@@ -110,7 +141,7 @@ export async function verificationQueue(
     });
   }
   rows.sort((a, b) => (a.since < b.since ? -1 : 1));
-  return { taxYear: rules.label, years: years.map((y) => y.label), rows };
+  return { taxYear: rules.label, years: years.map((y) => y.label), rows, reopens };
 }
 
 export interface DeclarationRecord {
