@@ -63,6 +63,13 @@ const EXIT_ENTRIES: Record<string, string[]> = {
   former_employee: [],
   external_member: [],
 };
+/**
+ * Company set-up (legal entities, locations, document types, limits) opens with `core.entity.manage`,
+ * which only the two administrator roles hold. Asserted in words too, for the same reason as the exits.
+ */
+const COMPANY_ENTRY = 'Company set-up';
+const COMPANY_ENTRY_ROLES = ['admin', 'hr_admin'];
+
 /** A login linked to a person also gets their own exit page. */
 const EXIT_ENTRIES_WITH_PERSON = ['Leaving'];
 
@@ -152,6 +159,13 @@ for (const { role, name } of ROLES) {
       page.locator(phone ? '[role="dialog"] a[href]' : 'aside a[href]').first(),
     ).toBeVisible();
     expect((await exitEntries(page, phone)).sort()).toEqual([...EXIT_ENTRIES[role]!].sort());
+    const links = await page
+      .locator(phone ? '[role="dialog"] a[href]' : 'aside a[href]')
+      .allInnerTexts();
+    expect(
+      links.filter((text) => text.trim() === COMPANY_ENTRY).length,
+      `${role}: the "${COMPANY_ENTRY}" entry`,
+    ).toBe(COMPANY_ENTRY_ROLES.includes(role) ? 1 : 0);
   });
 }
 

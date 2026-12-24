@@ -58,6 +58,29 @@ export async function createOrgStaff(name: string, roleKeys: string[]): Promise<
   return { id, ...staff };
 }
 
+/**
+ * Takes the roles off the administrators the company screens test made in earlier runs (their names end
+ * in "Demo-Company"), so the approval trail lists the same people on every run. The access guards on
+ * role assignments stop a normal delete; this runs as the owner with triggers off, in one transaction.
+ */
+export async function removeCompanyTestAdmins(): Promise<void> {
+  const { pool } = database();
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    await c.query(
+      `delete from role_assignments where user_id in (select id from users where name like '% Demo-Company')`,
+    );
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
 /** Removes what browser tests added: imports, change requests, extra people, seats and masters. */
 export async function resetOrgData(): Promise<void> {
   const { pool } = database();
