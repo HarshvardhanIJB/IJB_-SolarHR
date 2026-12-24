@@ -2023,7 +2023,7 @@ export default defineConfig({
       name: 'petty-setup',
       testMatch: /petty-cash\/setup\.spec\.ts/,
       teardown: 'petty-cleanup',
-      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['sheets-phone'],
     },
     { name: 'petty-cleanup', testMatch: /petty-cash\/cleanup\.spec\.ts/ },
     {
@@ -2086,7 +2086,7 @@ export default defineConfig({
       name: 'benefits-setup',
       testMatch: /benefits\/setup\.spec\.ts/,
       teardown: 'benefits-cleanup',
-      dependencies: process.env.E2E_BENEFITS_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_BENEFITS_ONLY ? [] : ['petty-flow-phone'],
     },
     { name: 'benefits-cleanup', testMatch: /benefits\/cleanup\.spec\.ts/ },
     {
@@ -2145,7 +2145,7 @@ export default defineConfig({
       name: 'engage-setup',
       testMatch: /engagement\/setup\.spec\.ts/,
       teardown: 'engage-cleanup',
-      dependencies: process.env.E2E_ENGAGE_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_ENGAGE_ONLY ? [] : ['benefits-flow-phone'],
     },
     { name: 'engage-cleanup', testMatch: /engagement\/cleanup\.spec\.ts/ },
     {
@@ -2170,7 +2170,7 @@ export default defineConfig({
       name: 'learn-setup',
       testMatch: /learning\/setup\.spec\.ts/,
       teardown: 'learn-cleanup',
-      dependencies: process.env.E2E_LEARN_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_LEARN_ONLY ? [] : ['engage-phone'],
     },
     { name: 'learn-cleanup', testMatch: /learning\/cleanup\.spec\.ts/ },
     {
@@ -2266,7 +2266,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['sheets-phone'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['learn-flow-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
