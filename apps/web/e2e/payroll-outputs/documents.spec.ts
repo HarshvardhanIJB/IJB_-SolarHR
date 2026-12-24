@@ -76,7 +76,8 @@ test('a company’s own payslip is set out and previewed', async ({ browser, bas
 test('the logo of a legal entity has its own tab', async ({ browser, baseURL, viewport }) => {
   const hr = await session(browser, baseURL!, VIEWER_STATE, viewport!);
   await open(hr.page, '/staff/settings/company');
-  await hr.page.getByRole('row').nth(1).click();
+  // A table row at 1440 px, a card at 360: the entity's name opens it in both.
+  await hr.page.getByText('Demo Helios Engineering Private Limited').first().click();
   await hr.page.getByRole('tab', { name: 'Logo and letterhead' }).click();
   await expect(hr.page.getByTestId('branding-logo')).toBeVisible();
   await expect(hr.page.getByTestId('branding-letterhead')).toBeVisible();
