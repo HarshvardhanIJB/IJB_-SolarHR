@@ -713,7 +713,7 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     );
   });
 
-  it('waits for a close under way, then refuses the write', async () => {
+  it('serialises a write and a period close, whichever comes first', async () => {
     const [settings] = await db()
       .select()
       .from(periodCloseSettings)
@@ -758,25 +758,65 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       fingerprint: 'test',
     });
 
-    // Another connection closes the period and has not committed yet.
+    const closeSql = `update period_close_periods
+        set status = 'closed', current_version = 1, closed_at = now() where id = $1`;
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 750));
+    const outcomeOf = (work: Promise<unknown>) =>
+      work.then(
+        () => 'written' as const,
+        (error: unknown) => error,
+      );
     const closing = await t.client.pool.connect();
     try {
+      // The write first: it holds the period open, so the close waits for it to commit.
+      let release = () => {};
+      let wrote = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const written = new Promise<void>((resolve) => (wrote = resolve));
+      const first = as(login.dev, async (s) => {
+        await saveWeek(
+          s,
+          { weekOf: TODAY, entries: [line('2026-10-26', 60)], breaks: [] },
+          { now: NOW },
+        );
+        wrote();
+        await held;
+      });
+      await Promise.race([written, first]);
+      // A second write by the same person queues on their own lock behind the first.
+      const second = outcomeOf(save(login.dev, TODAY, [line('2026-10-26', 90)]));
       await closing.query('begin');
-      await closing.query(
-        `update period_close_periods set status = 'closed', current_version = 1, closed_at = now()
-          where id = $1`,
-        [period!.id],
+      let closed = false;
+      const update = closing.query(closeSql, [period!.id]).then(() => {
+        closed = true;
+      });
+      await pause();
+      expect(closed).toBe(false);
+      release();
+      await first;
+      await update;
+      await closing.query('commit');
+      // The second either wrote before the close or was refused after it: never a deadlock.
+      const late = await second;
+      if (late !== 'written') expect(late).toBeInstanceOf(ConflictError);
+      const kept = await week(login.dev, TODAY);
+      expect(kept.closed).toBe(true);
+      expect(kept.entries).toHaveLength(1);
+      await expect(save(login.dev, TODAY, [line('2026-10-26', 120)])).rejects.toThrow(
+        ConflictError,
       );
+
+      // The close first, not yet committed: the write waits, then sees the day closed.
+      await closing.query(`update period_close_periods set status = 'open' where id = $1`, [
+        period!.id,
+      ]);
+      await closing.query('begin');
+      await closing.query(closeSql, [period!.id]);
       let settled = false;
-      const outcome = save(login.dev, TODAY, [line('2026-10-26', 60)])
-        .then(
-          () => 'written' as const,
-          (error: unknown) => error,
-        )
-        .finally(() => {
-          settled = true;
-        });
-      await new Promise((resolve) => setTimeout(resolve, 750));
+      const outcome = outcomeOf(save(login.dev, TODAY, [line('2026-10-26', 45)])).finally(() => {
+        settled = true;
+      });
+      await pause();
       expect(settled).toBe(false);
       await closing.query('commit');
       expect(await outcome).toBeInstanceOf(ConflictError);
