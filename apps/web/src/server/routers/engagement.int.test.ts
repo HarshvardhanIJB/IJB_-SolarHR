@@ -257,7 +257,11 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
 
     // Every query the router has for this module, so a new one is asked too.
     const reads = Object.entries(appRouter._def.procedures)
-      .filter(([path, p]) => path.startsWith('engagement.') && p._def.type === 'query')
+      .filter(([path, procedure]) => {
+        // The router's types do not say what kind a procedure is; the value does.
+        const { type } = (procedure as unknown as { _def: { type: string } })._def;
+        return path.startsWith('engagement.') && type === 'query';
+      })
       .map(([path]) => path.split('.').slice(1));
     expect(reads.length).toBeGreaterThan(20);
     const ask = async (key: string, path: string[]) => {

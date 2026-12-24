@@ -373,6 +373,15 @@ async function hasAnswered(s: ScopedSession, survey: SurveyRow, personId: string
   return (await answeredAmong(s, personId, [survey.id])).has(survey.id);
 }
 
+export interface MySurvey {
+  id: string;
+  title: string;
+  anonymous: boolean;
+  closesOn: string;
+  questions: number;
+  answered: boolean;
+}
+
 /** Which of these surveys one person has answered, in two reads however many there are. */
 async function answeredAmong(s: ScopedSession, personId: string, ids: string[]) {
   if (ids.length === 0) return new Set<string>();
