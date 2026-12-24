@@ -1,7 +1,7 @@
 'use client';
 
 import { Card, CardHeader, createDataTableColumns, DataTable, EmptyState } from '@solarhr/ui';
-import { listOf, type ReportList } from '@solarhr/module-recruitment/client';
+import { listOf, type ApplicationInfo, type ReportList } from '@solarhr/module-recruitment/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
@@ -136,7 +136,8 @@ function Applications({ report, rows }: { report: HiringReport; rows: Rows<'appl
         helper.accessor('offer', {
           header: t('cols.offer'),
           cell: (c) => {
-            const offer = c.getValue();
+            // The table helper gives cell values no type.
+            const offer = c.getValue() as ApplicationInfo['offer'];
             return offer ? t(`outcomes.${offer}`) : null;
           },
           meta: { label: t('cols.offer') },
