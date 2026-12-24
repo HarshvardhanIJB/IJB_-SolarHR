@@ -1,5 +1,6 @@
 import { and, eq } from '@solarhr/db/orm';
 import {
+  people,
   pettyCashChanges,
   pettyCashDayCloses,
   pettyCashDrafts,
@@ -8,7 +9,7 @@ import {
   pettyCashReplenishments,
   pettyCashVouchers,
 } from '@solarhr/db';
-import { ConflictError, defineApprovalEntity, type ScopedSession } from '@solarhr/core';
+import { ConflictError, defineApprovalEntity, notify, type ScopedSession } from '@solarhr/core';
 import { lockFloat } from './access';
 import {
   AUDIT,
@@ -20,6 +21,7 @@ import {
   VOUCHER_ENTITY,
 } from './constants';
 import { pettyCashPermissions as p } from './permissions';
+import { pettyCashEvents } from './events';
 import { assertWithinLimit } from './limits';
 import { insertVoucher } from './posting';
 import { applySettings } from './settings';
@@ -53,6 +55,25 @@ async function lockChange(s: ScopedSession, id: string) {
   return row!;
 }
 
+/**
+ * The custodian is told what they should no longer expect: cash that did arrive then shows as a
+ * count difference they can explain.
+ */
+async function tellCustodian(s: ScopedSession, floatId: string, what: string): Promise<void> {
+  const [row] = await s.tx
+    .select({ code: pettyCashFloats.code, userId: people.userId })
+    .from(pettyCashFloats)
+    .innerJoin(people, eq(people.id, pettyCashFloats.custodianPersonId))
+    .where(eq(pettyCashFloats.id, floatId));
+  if (!row?.userId) return;
+  await notify(s, {
+    event: pettyCashEvents.calledOff,
+    recipients: [row.userId],
+    vars: { float: row.code, what },
+    link: { path: `/staff/petty-cash/${floatId}` },
+  });
+}
+
 /** Frees approved cash that never arrived: the target is called off and holds nothing. */
 async function applyCallOff(s: ScopedSession, change: Awaited<ReturnType<typeof lockChange>>) {
   if (change.targetReplenishmentId) {
@@ -75,6 +96,7 @@ async function applyCallOff(s: ScopedSession, change: Awaited<ReturnType<typeof 
           eq(pettyCashReplenishmentLines.live, true),
         ),
       );
+    await tellCustodian(s, change.floatId!, 'replenishment');
     return;
   }
   const [target] = await s.tx
@@ -89,6 +111,7 @@ async function applyCallOff(s: ScopedSession, change: Awaited<ReturnType<typeof 
     .update(pettyCashChanges)
     .set({ status: 'called_off' })
     .where(eq(pettyCashChanges.id, target!.id));
+  await tellCustodian(s, change.floatId!, target!.kind === 'open' ? 'opening cash' : 'top-up');
 }
 
 async function approveFloatChange({ session, request }: Decision): Promise<void> {

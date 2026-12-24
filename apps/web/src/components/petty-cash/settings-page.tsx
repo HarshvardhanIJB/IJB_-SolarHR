@@ -92,7 +92,8 @@ export function SettingsPage() {
                     voucherLimitPaise: String(voucherLimit ?? data.voucherLimitPaise),
                     varianceReviewPaise: String(variance ?? data.varianceReviewPaise),
                     duplicateNeedsApproval: duplicate ?? data.duplicateNeedsApproval,
-                    backdateLimitDays: Number(days ?? data.backdateLimitDays),
+                    // An empty field leaves the setting as it is.
+                    backdateLimitDays: days ? Number(days) : data.backdateLimitDays,
                     reason,
                   });
                 }}
