@@ -448,7 +448,8 @@ export async function evaluateLeave(
     }));
   const waiting = (pending[0]?.milli ?? 0) + (await pendingEncashmentMilli(t, personId, type.id));
   const check = checkBalance({
-    mode: policy.balanceCheck ? 'block' : 'none',
+    // Rotation blocks are earned: they are never taken beyond what was earned.
+    mode: policy.balanceCheck || type.category === 'rotation' ? 'block' : 'none',
     availableMilli: available,
     pendingMilli: waiting,
     requestedMilli: count.totalMilli,
@@ -1308,13 +1309,14 @@ function requestDecision(): RequestHandlers {
         lines.length > 0 ||
         version!.accrues ||
         type!.category === 'comp_off' ||
+        type!.category === 'rotation' ||
         (policy?.balanceCheck ?? false);
       // Days off counted because of a neighbour that no longer stands are not taken.
       const standing = new Set((await requestSpans(trusted, row.personId)).map((x) => x.id));
       const stale = row.breakdown.filter((d) => d.bridge && !standing.has(d.bridge));
       const taken = row.milliDays - stale.reduce((sum, d) => sum + d.milliDays, 0);
       const overBalance = override?.problems.some((x) => x.code === 'errors.leave.insufficient');
-      if (policy?.balanceCheck && !overBalance) {
+      if ((policy?.balanceCheck || type!.category === 'rotation') && !overBalance) {
         const check = checkBalance({
           mode: 'block',
           availableMilli: availableMilli(lines, row.fromDate),

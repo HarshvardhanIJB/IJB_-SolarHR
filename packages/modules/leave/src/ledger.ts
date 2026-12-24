@@ -218,6 +218,7 @@ export async function balancesFor(
         lines.length > 0 ||
         version.accrues ||
         type.category === 'comp_off' ||
+        type.category === 'rotation' ||
         (policy?.balanceCheck ?? false),
       eligible: reason === null,
       ineligibleReason: reason,
