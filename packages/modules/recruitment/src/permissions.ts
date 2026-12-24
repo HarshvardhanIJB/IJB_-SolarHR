@@ -44,6 +44,12 @@ export const recruitmentPermissions = definePermissions({
   'recruitment.check.read': 'See references and background checks in scope',
   'recruitment.check.manage':
     'Record references, start background checks and record their results in scope',
+  // WP-19 hiring analytics
+  'recruitment.analytics.read':
+    'See hiring analytics, with applicants’ offer outcomes and joining days, for the requisitions you manage, recruit for or raised, in scope',
+  'recruitment.analytics.read_all':
+    'See hiring analytics, with applicants’ offer outcomes and joining days, for every requisition in scope',
+  'recruitment.cost.manage': 'Record and void what hiring cost on requisitions in scope',
 });
 export type RecruitmentPermission = keyof typeof recruitmentPermissions;
 

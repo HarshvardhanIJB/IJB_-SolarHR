@@ -1023,7 +1023,7 @@ async function requisitionWaiting(ctx: StoryContext, tally: Tally) {
     }),
   );
   await ctx.as('hrexec', (s) => submitRequisition(s, made.id));
-  // It waits for the head of engineering (the HR administrator already has five waiting).
+  // It waits for the head of engineering (the HR administrator already has six waiting).
   tally.add('requisitions waiting');
 }
 
