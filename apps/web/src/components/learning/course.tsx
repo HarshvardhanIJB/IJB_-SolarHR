@@ -159,18 +159,17 @@ function Assessment({ trainingId }: { trainingId: string }) {
     passed: boolean;
     attemptsLeft: number;
   } | null>(null);
+  // A refusal means what is on screen is out of date too, so both ways refresh.
   const start = trpc.learning.assessment.start.useMutation({
     onSuccess: () => {
       setAnswers({});
       setResult(null);
-      void refresh();
     },
+    onSettled: () => void refresh(),
   });
   const submit = trpc.learning.assessment.submit.useMutation({
-    onSuccess: (marked) => {
-      setResult(marked);
-      void refresh();
-    },
+    onSuccess: (marked) => setResult(marked),
+    onSettled: () => void refresh(),
   });
   const certificate = trpc.learning.assessment.certificate.useMutation({
     onSuccess: (file) => {
@@ -219,6 +218,10 @@ function Assessment({ trainingId }: { trainingId: string }) {
               </Button>
             )}
           </>
+        ) : data.done ? (
+          <p className="text-body text-text" data-testid="assessment-done">
+            {t('done')}
+          </p>
         ) : open ? (
           <form
             className="flex flex-col gap-6"

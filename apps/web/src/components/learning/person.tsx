@@ -7,10 +7,15 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
 import { LoadError } from '../load-error';
-import { dayFirst, useErrorText } from './hooks';
+import { dayFirst, useErrorText, useRefresh, type CertificationRecord } from './hooks';
 import { CertificationList, SkillList } from './my-learning';
 import { Note, Section, StateBadge } from './parts';
-import { CertificateUploadSheet, CertificationSheet, SkillSheet } from './record-sheets';
+import {
+  CertificateUploadSheet,
+  CertificationSheet,
+  CorrectionSheet,
+  SkillSheet,
+} from './record-sheets';
 
 /** One person's learning record, for them, their manager and HR. */
 export function PersonLearningPage({ personId }: { personId: string }) {
@@ -26,6 +31,16 @@ export function PersonLearningPage({ personId }: { personId: string }) {
     onSuccess: () => toast({ tone: 'positive', title: t('granted') }),
     onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
   });
+  const canCredit = can('learning.session.manage');
+  const refresh = useRefresh();
+  const credit = trpc.learning.assignments.creditAttendance.useMutation({
+    onSuccess: () => {
+      void refresh();
+      toast({ tone: 'positive', title: t('counted') });
+    },
+    onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
+  });
+  const [correcting, setCorrecting] = useState<CertificationRecord | null>(null);
   const [certOpen, setCertOpen] = useState(false);
   const [skillOpen, setSkillOpen] = useState(false);
   const [attachTo, setAttachTo] = useState<string | null>(null);
@@ -79,9 +94,25 @@ export function PersonLearningPage({ personId }: { personId: string }) {
                           ? t('doneOn', { date: dayFirst(row.completedOn) })
                           : t('dueOn', { date: dayFirst(row.dueOn) })}
                       </Note>
+                      {row.uncounted && (
+                        <Note>{t('uncounted', { date: dayFirst(row.uncounted.heldOn) })}</Note>
+                      )}
                     </span>
                     <span className="flex flex-wrap items-center gap-2">
                       <StateBadge state={row.state} />
+                      {canCredit && row.uncounted && !data.own && (
+                        <Button
+                          onClick={() =>
+                            credit.mutate({
+                              assignmentId: row.id,
+                              sessionId: row.uncounted!.sessionId,
+                            })
+                          }
+                          data-testid="attendance-credit"
+                        >
+                          {t('countIt')}
+                        </Button>
+                      )}
                       {canGrant && row.assessed && row.state !== 'done' && !data.own && (
                         <Button onClick={() => grant.mutate({ assignmentId: row.id })}>
                           {t('grantAttempt')}
@@ -98,7 +129,11 @@ export function PersonLearningPage({ personId }: { personId: string }) {
           {data.certifications.length === 0 ? (
             <Note>{t('noCertificates')}</Note>
           ) : (
-            <CertificationList rows={data.certifications} onAttach={setAttachTo} />
+            <CertificationList
+              rows={data.certifications}
+              onAttach={setAttachTo}
+              onCorrect={setCorrecting}
+            />
           )}
         </Section>
         <Section title={t('skills')}>
@@ -134,6 +169,7 @@ export function PersonLearningPage({ personId }: { personId: string }) {
         onOpenChange={setCertOpen}
         onSaved={setAttachTo}
       />
+      <CorrectionSheet record={correcting} onClose={() => setCorrecting(null)} />
       <SkillSheet own={data.own} personId={personId} open={skillOpen} onOpenChange={setSkillOpen} />
       <CertificateUploadSheet certificationId={attachTo} onClose={() => setAttachTo(null)} />
     </Page>

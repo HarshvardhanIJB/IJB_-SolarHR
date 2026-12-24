@@ -5,18 +5,29 @@ import {
   learningAssignments,
   learningAttempts,
   learningCourseItems,
+  learningNominations,
+  learningSessions,
   learningTrainings,
   type COMPLETION_KINDS,
 } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  businessDate,
+  type ScopedSession,
+} from '@solarhr/core';
 import { AUDIT, PATHS } from './constants';
 import {
   audit,
   lineOfActor,
+  orgTimezone,
   orgToday,
   ownPersonOrNull,
   peopleInScope,
   requireInScope,
+  requireOrgWide,
   requireOwnOrInScope,
   requirePermission,
   seatedPeople,
@@ -44,10 +55,121 @@ export interface AssignmentView {
   /** The training has content or questions to do on screen. */
   onScreen: boolean;
   assessed: boolean;
+  /** A session they attended before this was assigned: it has not counted. */
+  uncounted: Uncounted | null;
+}
+
+export interface Uncounted {
+  sessionId: string;
+  heldOn: string;
 }
 
 export async function dueSoonDays(s: ScopedSession): Promise<number> {
   return (await readSettings(s))?.dueSoonDays ?? 0;
+}
+
+/**
+ * Attendance that counted for nothing, by open assignment: the person came to a session held before
+ * the assignment was made. Not for a training with an assessment (the pass completes it), nor a
+ * session that already counted or came before the last time the training was completed.
+ */
+export async function uncountedAttendance(
+  s: ScopedSession,
+  personIds: readonly string[],
+): Promise<Map<string, Uncounted>> {
+  const found = new Map<string, Uncounted>();
+  if (personIds.length === 0) return found;
+  const attended = await s.tx
+    .select({
+      personId: learningNominations.personId,
+      sessionId: learningSessions.id,
+      trainingId: learningSessions.trainingId,
+      startsAt: learningSessions.startsAt,
+    })
+    .from(learningNominations)
+    .innerJoin(learningSessions, eq(learningSessions.id, learningNominations.sessionId))
+    .where(
+      and(
+        eq(learningNominations.orgId, s.actor.orgId),
+        inArray(learningNominations.personId, [...personIds]),
+        eq(learningNominations.attendance, 'attended'),
+        eq(learningNominations.status, 'nominated'),
+      ),
+    )
+    .orderBy(asc(learningSessions.startsAt));
+  if (attended.length === 0) return found;
+  const rows = await s.tx
+    .select()
+    .from(learningAssignments)
+    .where(
+      and(
+        eq(learningAssignments.orgId, s.actor.orgId),
+        inArray(learningAssignments.personId, [...new Set(attended.map((a) => a.personId))]),
+      ),
+    );
+  const tests = await s.tx
+    .select({ trainingId: learningAssessments.trainingId })
+    .from(learningAssessments)
+    .where(and(eq(learningAssessments.orgId, s.actor.orgId), eq(learningAssessments.active, true)));
+  const assessed = new Set(tests.map((t) => t.trainingId));
+  const timezone = await orgTimezone(s);
+  for (const open of rows) {
+    if (open.completedOn || open.cancelledOn || assessed.has(open.trainingId)) continue;
+    const same = rows.filter(
+      (r) => r.personId === open.personId && r.trainingId === open.trainingId,
+    );
+    const counted = new Set(same.map((r) => r.completionRef));
+    const lastDone = same.reduce(
+      (last, r) => ((r.completedOn ?? '') > last ? r.completedOn! : last),
+      '',
+    );
+    for (const a of attended) {
+      if (a.personId !== open.personId || a.trainingId !== open.trainingId) continue;
+      const heldOn = businessDate(timezone, a.startsAt);
+      // In order of date, so the latest one that qualifies is kept.
+      if (heldOn < open.assignedOn && heldOn > lastDone && !counted.has(a.sessionId)) {
+        found.set(open.id, { sessionId: a.sessionId, heldOn });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The training administrator counts a session attended before the assignment was made: done on the
+ * day of the session. Never for themself.
+ */
+export async function creditAttendance(
+  s: ScopedSession,
+  input: { assignmentId: string; sessionId: string },
+): Promise<void> {
+  requireOrgWide(s, p['learning.session.manage']);
+  await lockAssignments(s, [input.assignmentId]);
+  const [row] = await s.tx
+    .select()
+    .from(learningAssignments)
+    .where(
+      and(
+        eq(learningAssignments.orgId, s.actor.orgId),
+        eq(learningAssignments.id, input.assignmentId),
+      ),
+    );
+  if (!row) throw new NotFoundError();
+  const own = await ownPersonOrNull(s);
+  if (own?.personId === row.personId) throw new AccessDeniedError('errors.learning.ownAttendance');
+  const credit = (await uncountedAttendance(s, [row.personId])).get(row.id);
+  if (credit?.sessionId !== input.sessionId) {
+    throw new ConflictError('errors.learning.nothingToCredit');
+  }
+  await s.tx
+    .update(learningAssignments)
+    .set({ completedOn: credit.heldOn, completionKind: 'session', completionRef: input.sessionId })
+    .where(eq(learningAssignments.id, row.id));
+  await audit(s, 'credit_attendance', AUDIT.assignment, row.id, {
+    personId: row.personId,
+    sessionId: input.sessionId,
+    on: credit.heldOn,
+  });
 }
 
 /** Assignments of the given people (cancelled ones left out), newest due first within a state. */
@@ -80,6 +202,7 @@ export async function assignmentsOf(
   const assessed = new Set(tests.map((t) => t.trainingId));
   const today = await orgToday(s);
   const soon = await dueSoonDays(s);
+  const uncounted = await uncountedAttendance(s, personIds);
   return rows.map(({ row, training }) => ({
     id: row.id,
     personId: row.personId,
@@ -94,6 +217,7 @@ export async function assignmentsOf(
     source: row.source as AssignmentView['source'],
     onScreen: withItems.has(row.trainingId) || assessed.has(row.trainingId),
     assessed: assessed.has(row.trainingId),
+    uncounted: uncounted.get(row.id) ?? null,
   }));
 }
 
@@ -227,38 +351,21 @@ export async function assignTraining(
       skipped += 1;
       continue;
     }
-    let id: string;
-    if (latest?.cancelledOn) {
-      await s.tx
-        .update(learningAssignments)
-        .set({
-          cancelledOn: null,
-          cancelledWhy: null,
-          source: 'manual',
-          // Assigned afresh by hand: what was done before this day does not count for it.
-          assignedOn: today,
-          ruleId: null,
-          dueOn: input.dueOn,
-          assignedBy: s.actor.userId,
-        })
-        .where(eq(learningAssignments.id, latest.id));
-      id = latest.id;
-    } else {
-      const [row] = await s.tx
-        .insert(learningAssignments)
-        .values({
-          orgId: s.actor.orgId,
-          personId,
-          trainingId: input.trainingId,
-          source: 'manual',
-          cycle: (latest?.cycle ?? 0) + 1,
-          assignedOn: today,
-          dueOn: input.dueOn,
-          assignedBy: s.actor.userId,
-        })
-        .returning({ id: learningAssignments.id });
-      id = row!.id;
-    }
+    // Always a new row, also after one that was closed: its own dates, attempts and progress.
+    const [made] = await s.tx
+      .insert(learningAssignments)
+      .values({
+        orgId: s.actor.orgId,
+        personId,
+        trainingId: input.trainingId,
+        source: 'manual',
+        cycle: (latest?.cycle ?? 0) + 1,
+        assignedOn: today,
+        dueOn: input.dueOn,
+        assignedBy: s.actor.userId,
+      })
+      .returning({ id: learningAssignments.id });
+    const id = made!.id;
     assigned += 1;
     await audit(s, 'assign', AUDIT.assignment, id, {
       personId,
@@ -298,6 +405,23 @@ export async function cancelAssignment(s: ScopedSession, id: string): Promise<vo
   if (done.length === 0) throw new ConflictError('errors.learning.cannotCancel');
   await closeAttempts(s, id);
   await audit(s, 'cancel', AUDIT.assignment, id, { personId: row.personId });
+}
+
+/**
+ * Locks assignments before anything that hangs on them. One order everywhere: an assessment, then
+ * assignments (by id), then attempts; so a submit, a cancel, the job and a question edit never
+ * wait for each other in a circle.
+ */
+export async function lockAssignments(s: ScopedSession, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await s.tx
+    .select({ id: learningAssignments.id })
+    .from(learningAssignments)
+    .where(
+      and(eq(learningAssignments.orgId, s.actor.orgId), inArray(learningAssignments.id, [...ids])),
+    )
+    .orderBy(asc(learningAssignments.id))
+    .for('update');
 }
 
 /**

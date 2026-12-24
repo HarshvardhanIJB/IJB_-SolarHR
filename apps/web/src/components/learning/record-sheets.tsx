@@ -16,7 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { DocumentUpload, type DocumentTypeInfo, type DocumentUploadAdapter } from '../documents';
 import { useOrgToday } from '../org-today';
-import { useErrorText, useRefresh } from './hooks';
+import { useErrorText, useRefresh, type CertificationRecord } from './hooks';
 import { ErrorBanner, Note } from './parts';
 
 const CERTIFICATE_TYPE: DocumentTypeInfo = {
@@ -220,6 +220,113 @@ export function CertificationSheet({
             />
           </Field>
           <Note>{own ? t('confirmHint') : t('recordHint')}</Note>
+          {save.isError && <ErrorBanner text={errorText(save.error)} testId="record-error" />}
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Puts a confirmed certificate right: same file, the details as the paper has them, and why. */
+export function CorrectionSheet({
+  record,
+  onClose,
+}: {
+  record: CertificationRecord | null;
+  onClose: () => void;
+}) {
+  const t = useTranslations('learning.record');
+  const errorText = useErrorText();
+  const refresh = useRefresh();
+  const today = useOrgToday();
+  const [issuer, setIssuer] = useState('');
+  const [number, setNumber] = useState('');
+  const [issuedOn, setIssuedOn] = useState<string | null>(null);
+  const [expiresOn, setExpiresOn] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const save = trpc.learning.record.correct.useMutation({
+    onSuccess: () => {
+      void refresh();
+      toast({ tone: 'positive', title: t('correctSaved') });
+      onClose();
+    },
+  });
+  const { reset } = save;
+  useEffect(() => {
+    if (!record) return;
+    setIssuer(record.issuer);
+    setNumber(record.certificateNumber);
+    setIssuedOn(record.issuedOn);
+    setExpiresOn(record.expiresOn);
+    setReason('');
+    reset();
+  }, [record, reset]);
+  const valid = issuer.trim() !== '' && issuedOn !== null && reason.trim() !== '';
+  return (
+    <Sheet open={record !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        title={t('correctTitle', { name: record?.name ?? '' })}
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form="correction-form"
+              loading={save.isPending}
+              disabled={!valid}
+              data-testid="correction-save"
+            >
+              {t('correctSave')}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="correction-form"
+          data-testid="correction-sheet"
+          className="flex flex-col gap-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (valid && record)
+              save.mutate({
+                id: record.id,
+                issuer: issuer.trim(),
+                certificateNumber: number.trim(),
+                issuedOn: issuedOn!,
+                expiresOn,
+                reason: reason.trim(),
+              });
+          }}
+        >
+          <Note>{t('correctHint')}</Note>
+          <Field label={t('issuer')} required>
+            <Input value={issuer} maxLength={200} onChange={(e) => setIssuer(e.target.value)} />
+          </Field>
+          <Field label={t('number')}>
+            <Input value={number} maxLength={100} onChange={(e) => setNumber(e.target.value)} />
+          </Field>
+          <Field label={t('issuedOn')} required>
+            <DatePicker
+              aria-label={t('issuedOn')}
+              value={issuedOn}
+              onValueChange={setIssuedOn}
+              max={today}
+              today={today}
+            />
+          </Field>
+          <Field label={t('expiresOn')}>
+            <DatePicker
+              aria-label={t('expiresOn')}
+              value={expiresOn}
+              onValueChange={setExpiresOn}
+              {...(issuedOn ? { min: issuedOn } : {})}
+              today={today}
+            />
+          </Field>
+          <Field label={t('correctReason')} required>
+            <Textarea value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </Field>
           {save.isError && <ErrorBanner text={errorText(save.error)} testId="record-error" />}
         </form>
       </SheetContent>

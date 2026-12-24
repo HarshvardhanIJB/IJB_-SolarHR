@@ -102,6 +102,18 @@ const calls: Record<string, [Who, Call]> = {
   ],
   'learning.record.download': ['own', (c) => c.learning.record.download({ certificationId: ID })],
   'learning.record.withdraw': ['own', (c) => c.learning.record.withdraw({ kind: 'skill', id: ID })],
+  'learning.record.correct': [
+    'confirmer',
+    (c) =>
+      c.learning.record.correct({
+        id: ID,
+        issuer: 'Demo Safety Institute',
+        certificateNumber: '',
+        issuedOn: DAY,
+        expiresOn: null,
+        reason: 'A typing mistake',
+      }),
+  ],
   'learning.record.proposals': ['confirmer', (c) => c.learning.record.proposals()],
   'learning.record.decide': [
     'confirmer',
@@ -129,6 +141,10 @@ const calls: Record<string, [Who, Call]> = {
   'learning.assignments.grantAttempt': [
     'setUp',
     (c) => c.learning.assignments.grantAttempt({ assignmentId: ID }),
+  ],
+  'learning.assignments.creditAttendance': [
+    'sessionDesk',
+    (c) => c.learning.assignments.creditAttendance({ assignmentId: ID, sessionId: ID }),
   ],
   'learning.assignments.cancel': ['assigner', (c) => c.learning.assignments.cancel({ id: ID })],
   'learning.sessions.list': ['own', (c) => c.learning.sessions.list({ from: DAY, to: DAY })],

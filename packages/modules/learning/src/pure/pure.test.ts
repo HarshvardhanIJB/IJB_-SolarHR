@@ -43,7 +43,6 @@ const existing = (over: Partial<Existing> = {}): Existing => ({
   dueOn: '2026-10-01',
   completedOn: null,
   cancelledOn: null,
-  cancelledWhy: null,
   ...over,
 });
 const plan = (input: Partial<Parameters<typeof planAssignments>[0]> = {}) =>
@@ -137,7 +136,7 @@ describe('the assignment plan', () => {
   });
   it('asks for nothing when run again on its own result', () => {
     const again = plan({ existing: [existing()] });
-    expect(again).toEqual({ create: [], cancel: [], restore: [], repoint: [] });
+    expect(again).toEqual({ create: [], cancel: [], repoint: [] });
   });
   it('repeats a done training only when the next date comes within the lead', () => {
     const done = existing({ completedOn: '2026-09-10' });
@@ -158,31 +157,41 @@ describe('the assignment plan', () => {
   it('leaves someone between two positions alone, and closes only for someone who left', () => {
     const rows = [existing(), existing({ id: 'a2', trainingId: 't2', source: 'manual' })];
     const between = plan({ members: [], existing: rows });
-    expect(between).toEqual({ create: [], cancel: [], restore: [], repoint: [] });
+    expect(between).toEqual({ create: [], cancel: [], repoint: [] });
     expect(plan({ members: [], employed: new Set(), existing: rows }).cancel).toEqual([
       { id: 'a1', why: 'left' },
       { id: 'a2', why: 'left' },
     ]);
   });
-  it('brings a row back with the date it had, hand-made ones after a return', () => {
-    const back = plan({
-      existing: [
-        existing({ cancelledOn: '2026-09-01', cancelledWhy: 'rule' }),
-        existing({
-          id: 'a2',
-          trainingId: 't2',
-          source: 'manual',
-          cancelledOn: '2026-09-01',
-          cancelledWhy: 'left',
-        }),
-      ],
+  it('leaves a closed row closed, and gives a new need a row and dates of its own', () => {
+    const closed = existing({ cancelledOn: '2026-09-01', dueOn: '2026-09-30' });
+    const fresh = { ruleId: 'r1', cycle: 2, assignedOn: '2027-09-01', dueOn: '2027-10-01' };
+    const again = plan({ existing: [closed], today: '2027-09-01' });
+    expect(again.create).toEqual([{ personId: 'p1', trainingId: 't1', ...fresh }]);
+    // Nothing asks: a hand-made row that was closed stays closed.
+    expect(plan({ rules: [], existing: [closed] }).create).toEqual([]);
+    // Joined again since it was closed: the joiner's days, from the new joining day.
+    const rejoined = plan({
+      members: [member({ serviceStart: '2027-09-01' })],
+      existing: [closed],
+      today: '2027-09-01',
     });
-    // No new due date is given: an overdue row is still overdue.
-    expect(back.restore).toEqual([
-      { id: 'a1', ruleId: 'r1' },
-      { id: 'a2', ruleId: null },
-    ]);
-    expect(back.create).toEqual([]);
+    expect(rejoined.create[0]).toMatchObject({ cycle: 2, dueOn: '2027-09-08' });
+  });
+  it('does not ask for a renewal as already late when nobody was asked in time', () => {
+    const rows = [
+      existing({ completedOn: '2026-09-10' }),
+      existing({ id: 'a2', cycle: 2, cancelledOn: '2027-08-20', dueOn: '2027-09-10' }),
+    ];
+    const late = plan({ rules: [rule({ repeatMonths: 12 })], existing: rows, today: '2028-03-01' });
+    expect(late.create[0]).toMatchObject({ cycle: 3, dueOn: '2028-03-31' });
+  });
+  it('does not ask again for what was done once, though a later round was taken back', () => {
+    const rows = [
+      existing({ completedOn: '2026-09-10' }),
+      existing({ id: 'a2', cycle: 2, source: 'manual', cancelledOn: '2027-01-01' }),
+    ];
+    expect(plan({ existing: rows, today: '2027-02-01' }).create).toEqual([]);
   });
 });
 

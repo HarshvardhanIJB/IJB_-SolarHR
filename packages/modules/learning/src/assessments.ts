@@ -7,6 +7,7 @@ import {
   learningAttempts,
   learningQuestionKeys,
   learningQuestions,
+  people,
   type Database,
 } from '@solarhr/db';
 import {
@@ -21,7 +22,7 @@ import {
 } from '@solarhr/core';
 import { generateDocument, getPublishedVersion, type PdfRenderer } from '@solarhr/core/templates';
 import { type DocumentDeps } from '@solarhr/core/documents';
-import { AUDIT, ATTEMPT_OWNER, PASS_DOCUMENT_TYPE, PASS_TEMPLATE_KEY } from './constants';
+import { AUDIT, ATTEMPT_OWNER, PASS_DOCUMENT_TYPE, PASS_TEMPLATE_KEY, PATHS } from './constants';
 import {
   audit,
   orgTimezone,
@@ -33,12 +34,14 @@ import {
   requireOwnOrInScope,
   requirePermission,
   seatedPeople,
+  send,
   trustedSession,
   type SeatedPerson,
   requireOrgWide,
 } from './context';
 import { findTraining } from './catalogue';
-import { completeAssignment } from './assignments';
+import { completeAssignment, lockAssignments } from './assignments';
+import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
 import { now as clockNow } from './clock';
 import { markAttempt } from './pure';
@@ -59,8 +62,12 @@ export interface TakerQuestion {
   options: QuestionOption[];
 }
 
-async function findAssessment(s: ScopedSession, trainingId: string): Promise<AssessmentRow | null> {
-  const [row] = await s.tx
+async function findAssessment(
+  s: ScopedSession,
+  trainingId: string,
+  lock?: 'update',
+): Promise<AssessmentRow | null> {
+  const query = s.tx
     .select()
     .from(learningAssessments)
     .where(
@@ -69,6 +76,7 @@ async function findAssessment(s: ScopedSession, trainingId: string): Promise<Ass
         eq(learningAssessments.trainingId, trainingId),
       ),
     );
+  const [row] = lock ? await query.for(lock) : await query;
   return row ?? null;
 }
 
@@ -168,11 +176,18 @@ export async function saveQuestion(
   input: QuestionInput,
 ): Promise<{ id: string }> {
   requireOrgWide(s, p['learning.catalogue.manage']);
-  const assessment = await findAssessment(s, input.trainingId);
+  // Held while the question changes: no attempt is started or marked half way through.
+  const assessment = await findAssessment(s, input.trainingId, 'update');
   if (!assessment) throw new NotFoundError();
   const text = input.text.trim();
-  // Ids that say nothing about a choice's place, so an id tells the taker nothing.
-  const options = input.options.map((o) => ({ id: randomUUID().slice(0, 8), text: o.trim() }));
+  const before = input.id ? await questionWithKey(s, assessment.id, input.id) : null;
+  // A choice that stays keeps its id, so a form already open still means what it showed. New ids
+  // say nothing about a choice's place, so an id tells the taker nothing.
+  const unused = [...(before?.question.options ?? [])];
+  const options = input.options.map((o) => {
+    const at = unused.findIndex((old) => old.text === o.trim());
+    return at >= 0 ? unused.splice(at, 1)[0]! : { id: randomUUID().slice(0, 8), text: o.trim() };
+  });
   const correct = [...new Set(input.correct)];
   if (
     !text ||
@@ -228,12 +243,108 @@ export async function saveQuestion(
   await audit(s, input.id ? 'update' : 'create', AUDIT.assessment, assessment.id, {
     questionId: id,
   });
+  const changed =
+    before !== null &&
+    (before.question.text !== text ||
+      unused.length > 0 ||
+      options.length !== before.question.options.length ||
+      before.correct.length !== keys.length ||
+      keys.some((k) => !before.correct.includes(k)) ||
+      (before.question.active && !input.active));
+  if (changed) await closeForChange(s, assessment, id);
   return { id };
 }
 
-/** The assignment an attempt counts against: the open one, or else the latest. */
-async function currentAssignment(s: ScopedSession, personId: string, trainingId: string) {
+async function questionWithKey(s: ScopedSession, assessmentId: string, id: string) {
   const [row] = await s.tx
+    .select({ question: learningQuestions, correct: learningQuestionKeys.correct })
+    .from(learningQuestions)
+    .innerJoin(learningQuestionKeys, eq(learningQuestionKeys.questionId, learningQuestions.id))
+    .where(
+      and(
+        eq(learningQuestions.orgId, s.actor.orgId),
+        eq(learningQuestions.id, id),
+        eq(learningQuestions.assessmentId, assessmentId),
+      ),
+    );
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/**
+ * Closes, without counting, the open attempts that show a question which has really changed, and
+ * tells the people: an edit never costs anyone an attempt.
+ */
+async function closeForChange(
+  s: ScopedSession,
+  assessment: AssessmentRow,
+  questionId: string,
+): Promise<void> {
+  const open = await s.tx
+    .select()
+    .from(learningAttempts)
+    .where(
+      and(
+        eq(learningAttempts.orgId, s.actor.orgId),
+        eq(learningAttempts.assessmentId, assessment.id),
+        isNull(learningAttempts.submittedAt),
+      ),
+    );
+  const hit = open.filter((a) => a.questionIds.includes(questionId));
+  if (hit.length === 0) return;
+  await lockAssignments(
+    s,
+    hit.flatMap((a) => (a.assignmentId ? [a.assignmentId] : [])),
+  );
+  const closed = await s.tx
+    .update(learningAttempts)
+    .set({ submittedAt: clockNow(), passed: false })
+    .where(
+      and(
+        inArray(
+          learningAttempts.id,
+          hit.map((a) => a.id),
+        ),
+        isNull(learningAttempts.submittedAt),
+      ),
+    )
+    .returning({ id: learningAttempts.id, personId: learningAttempts.personId });
+  if (closed.length === 0) return;
+  const training = await findTraining(s, assessment.trainingId);
+  const users = await s.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(
+      and(
+        eq(people.orgId, s.actor.orgId),
+        inArray(
+          people.id,
+          closed.map((c) => c.personId),
+        ),
+      ),
+    );
+  for (const attempt of closed) {
+    await audit(s, 'close', AUDIT.attempt, attempt.id, { why: 'question changed' });
+  }
+  const recipients = users.flatMap((u) => (u.userId ? [u.userId] : []));
+  if (recipients.length > 0) {
+    await send(s, {
+      event: learningEvents.attemptClosed,
+      recipients,
+      vars: { training: training.name },
+      link: { path: PATHS.mine },
+    });
+  }
+}
+
+/** The assignment an attempt counts against: the open one, or else the latest. */
+async function currentAssignment(
+  s: ScopedSession,
+  personId: string,
+  trainingId: string,
+  lock?: 'update',
+) {
+  const query = s.tx
     .select()
     .from(learningAssignments)
     .where(
@@ -246,6 +357,7 @@ async function currentAssignment(s: ScopedSession, personId: string, trainingId:
     )
     .orderBy(desc(learningAssignments.cycle))
     .limit(1);
+  const [row] = lock ? await query.for(lock) : await query;
   return row ?? null;
 }
 
@@ -283,6 +395,8 @@ export interface MyAssessment {
   passed: boolean;
   /** An attempt needs an assignment to count for. */
   assigned: boolean;
+  /** The round in hand is complete (a session or the course counted): nothing to start. */
+  done: boolean;
   lastScorePercent: number | null;
   /** The passed attempt, whose certificate can be downloaded. */
   passedAttemptId: string | null;
@@ -343,6 +457,7 @@ export async function myAssessment(
     attemptsAllowed: assessment.attemptsAllowed + (assignment?.extraAttempts ?? 0),
     attemptsUsed: attempts.length,
     assigned: assignment !== null,
+    done: Boolean(assignment?.completedOn),
     questionCount: bank.length,
     passed: Boolean(passed),
     lastScorePercent: submitted.at(-1)?.scorePercent ?? null,
@@ -370,7 +485,7 @@ export async function startAttempt(
     .where(eq(learningAssessments.id, assessment.id))
     .for('update');
   if (!locked) throw new NotFoundError();
-  const assignment = await currentAssignment(s, own.personId, trainingId);
+  const assignment = await currentAssignment(s, own.personId, trainingId, 'update');
   if (!assignment) throw new ConflictError('errors.learning.notAssigned');
   const attempts = await attemptsNow(s, assessment.id, own.personId, assignment.id);
   if (assignment.completedOn) throw new ConflictError('errors.learning.alreadyPassed');
@@ -431,12 +546,22 @@ export async function submitAttempt(
 ): Promise<AttemptResult> {
   requirePermission(s, p['learning.self.use']);
   const own = await ownPerson(s);
+  const seen = await findAttempt(s, input.attemptId);
+  if (seen.personId !== own.personId) throw new NotFoundError();
+  // The one lock order (see lockAssignments): the assessment, the assignment, then the attempt.
+  const [assessment] = await s.tx
+    .select()
+    .from(learningAssessments)
+    .where(eq(learningAssessments.id, seen.assessmentId))
+    .for('share');
+  if (!assessment) throw new NotFoundError();
+  await lockAssignments(s, seen.assignmentId ? [seen.assignmentId] : []);
   const [attempt] = await s.tx
     .select()
     .from(learningAttempts)
     .where(and(eq(learningAttempts.orgId, s.actor.orgId), eq(learningAttempts.id, input.attemptId)))
     .for('update');
-  if (!attempt || attempt.personId !== own.personId) throw new NotFoundError();
+  if (!attempt) throw new NotFoundError();
   if (attempt.submittedAt) {
     // Closed unsent (no answers), or already marked.
     throw new ConflictError(
@@ -445,11 +570,6 @@ export async function submitAttempt(
         : 'errors.learning.alreadySubmitted',
     );
   }
-  const [assessment] = await s.tx
-    .select()
-    .from(learningAssessments)
-    .where(eq(learningAssessments.id, attempt.assessmentId));
-  if (!assessment) throw new NotFoundError();
   // Only the attempt of the round in hand, of a training still offered, can be sent.
   const training = await findTraining(s, assessment.trainingId);
   const assignment = await currentAssignment(s, own.personId, assessment.trainingId);

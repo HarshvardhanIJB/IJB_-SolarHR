@@ -11,6 +11,8 @@ import {
   catalogue,
   certificateDownload,
   completeCertificateUpload,
+  correctCertification,
+  creditAttendance,
   completeMaterialUpload,
   completeVideoUpload,
   courseView,
@@ -169,6 +171,18 @@ export const learningRouter = router({
     withdraw: self
       .input(z.object({ kind: recordKind, id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => withdrawRecord(s, input.kind, input.id))),
+    correct: confirmer
+      .input(
+        z.object({
+          id,
+          issuer: text(200),
+          certificateNumber: text(100),
+          issuedOn: date,
+          expiresOn: date.nullable(),
+          reason: text(500),
+        }),
+      )
+      .mutation(({ ctx, input }) => ctx.scope((s) => correctCertification(s, input))),
     proposals: confirmer.query(({ ctx }) => ctx.scope(listProposals)),
     decide: confirmer
       .input(
@@ -201,6 +215,9 @@ export const learningRouter = router({
     grantAttempt: admin
       .input(z.object({ assignmentId: id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => grantAttempt(s, input.assignmentId))),
+    creditAttendance: sessionDesk
+      .input(z.object({ assignmentId: id, sessionId: id }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => creditAttendance(s, input))),
     cancel: assigner
       .input(z.object({ id }))
       .mutation(({ ctx, input }) => ctx.scope((s) => cancelAssignment(s, input.id))),
@@ -224,7 +241,9 @@ export const learningRouter = router({
         z.object({
           sessionId: id,
           marks: z
-            .array(z.object({ personId: id, attendance: z.enum(['attended', 'absent']) }))
+            .array(
+              z.object({ personId: id, attendance: z.enum(['attended', 'absent']).nullable() }),
+            )
             .min(1)
             .max(200),
         }),

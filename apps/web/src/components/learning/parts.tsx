@@ -48,6 +48,7 @@ const RECORD_TONE = {
   rejected: 'negative',
   superseded: 'neutral',
   withdrawn: 'neutral',
+  corrected: 'neutral',
 } as const;
 
 export function RecordBadge({ status }: { status: keyof typeof RECORD_TONE }) {

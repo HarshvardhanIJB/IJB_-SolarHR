@@ -323,6 +323,10 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
     onSuccess: after(t('cancelled')),
     onError: fail,
   });
+  const credit = trpc.learning.assignments.creditAttendance.useMutation({
+    onSuccess: after(t('counted')),
+    onError: fail,
+  });
   const feedback = trpc.learning.sessions.feedback.useMutation({
     onSuccess: after(t('thanks')),
     onError: fail,
@@ -416,7 +420,10 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
               {data.roster.map((row) => (
                 <li key={row.personId} data-testid="roster-row" data-name={row.personName}>
                   <Card className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-body text-text">{row.personName}</span>
+                    <span className="flex flex-col">
+                      <span className="text-body text-text">{row.personName}</span>
+                      {row.notCounted && <Note>{t('notCounted')}</Note>}
+                    </span>
                     <span className="flex flex-wrap items-center gap-2">
                       {row.attendance && (
                         <Badge tone={row.attendance === 'attended' ? 'positive' : 'negative'}>
@@ -446,7 +453,33 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                           >
                             {t('markAbsent')}
                           </Button>
+                          {row.attendance && (
+                            <Button
+                              onClick={() =>
+                                mark.mutate({
+                                  sessionId: s.id,
+                                  marks: [{ personId: row.personId, attendance: null }],
+                                })
+                              }
+                              data-testid="mark-clear"
+                            >
+                              {t('markClear')}
+                            </Button>
+                          )}
                         </>
+                      )}
+                      {row.notCounted?.canCredit && (
+                        <Button
+                          onClick={() =>
+                            credit.mutate({
+                              assignmentId: row.notCounted!.assignmentId,
+                              sessionId: s.id,
+                            })
+                          }
+                          data-testid="attendance-credit"
+                        >
+                          {t('countIt')}
+                        </Button>
                       )}
                       {row.canWithdraw && (
                         <Button
