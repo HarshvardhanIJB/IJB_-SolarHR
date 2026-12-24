@@ -57,6 +57,7 @@ import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
+import { logWeeks } from './timesheets';
 
 /*
  * Time: punches for every person on every working day of the story's months up to yesterday (with
@@ -1374,6 +1375,8 @@ export const timeChapter: Chapter = {
             ),
           );
         }
+        // Hours are logged while the period's days are still open (WP-23).
+        await tally.timed('timesheets', () => logWeeks(ctx, tally, { from, to }));
         for (const entity of line.entities) {
           await tally.timed('closing', () =>
             closePeriod(ctx, tally, entity, month, line, plan.closeOn!),

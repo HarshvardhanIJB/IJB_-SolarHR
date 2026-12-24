@@ -49,7 +49,11 @@ describe('navigation from permissions', () => {
   });
 
   it('honours wildcards: the administrator sees every entry that needs no people or reports', () => {
-    const admin = access({ grants: [{ permission: '*', scopeType: 'all' }], hasReports: true });
+    const admin = access({
+      grants: [{ permission: '*', scopeType: 'all' }],
+      hasReports: true,
+      fillsTimesheet: true,
+    });
     expect(visibleEntryIds(admin).length).toBe(NAV_ENTRIES.length);
   });
 
@@ -58,6 +62,12 @@ describe('navigation from permissions', () => {
     expect(groups.map((g) => g.id)).toEqual(['my_space', 'organisation', 'settings']);
     const order = groups.map((g) => NAV_GROUPS.indexOf(g.id));
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('shows the timesheet only to someone the setting asks', () => {
+    const grants = [{ permission: 'timesheets.week.submit', scopeType: 'self' }];
+    expect(visibleEntryIds(access({ grants }))).not.toContain('my-timesheet');
+    expect(visibleEntryIds(access({ grants, fillsTimesheet: true }))).toContain('my-timesheet');
   });
 
   it('hides "my record" for a login with no person', () => {

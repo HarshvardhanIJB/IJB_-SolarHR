@@ -1,8 +1,8 @@
-import { loadActor } from '@solarhr/core';
+import { businessDate, loadActor } from '@solarhr/core';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, like } from '@solarhr/db/orm';
 import {
   applicationPipeline,
   applications,
@@ -26,11 +26,13 @@ import {
   createRequisition,
   enterApplication,
   getRequisition,
+  listCosts,
   listJdTemplates,
   listRejectionReasons,
   moveApplication,
   proposeDecision,
   publishOpening,
+  recordCost,
   recordReferenceOutcome,
   RESUME_OWNER_TYPE,
   scheduleInterview,
@@ -659,10 +661,49 @@ async function onboardingPartWay(ctx: StoryContext, tally: Tally) {
   tally.add('onboarding steps waiting for HR');
 }
 
+/** What the story's hiring cost (WP-19), recorded once on each of these requisitions. */
+async function hiringCosts(ctx: StoryContext, tally: Tally) {
+  const raised = await ctx.db
+    .select({ id: requisitions.id, decidedAt: requisitions.decidedAt })
+    .from(requisitions)
+    .where(
+      and(eq(requisitions.orgId, ctx.orgId), like(requisitions.justification, '%(demo story%')),
+    )
+    .orderBy(requisitions.number);
+  const zone = 'Asia/Kolkata';
+  const spent = [
+    { kind: 'job_board' as const, amountPaise: '800000', note: 'Job board listing' },
+    { kind: 'agency_fee' as const, amountPaise: '4500000', note: 'Placement agency' },
+    { kind: 'referral_bonus' as const, amountPaise: '500000', note: 'Employee referral' },
+  ];
+  for (const [i, requisition] of raised.entries()) {
+    if (!requisition.decidedAt) continue;
+    const already = await ctx.as(HR, (s) => listCosts(s, { requisitionId: requisition.id }));
+    if (already.length > 0) continue;
+    const day = businessDate(zone, requisition.decidedAt);
+    // A job board for every seat; some also paid an agency or a referral.
+    for (const cost of [spent[0]!, ...(i % 3 === 1 ? [spent[1]!] : i % 3 === 2 ? [spent[2]!] : [])])
+      await ctx.as(HR, (s) =>
+        recordCost(s, {
+          requisitionId: requisition.id,
+          incurredOn: day < ctx.today ? day : ctx.today,
+          ...cost,
+        }),
+      );
+    tally.add('hiring costs recorded');
+  }
+}
+
 export const hiringChapter: Chapter = {
   key: 'hiring',
   dependsOn: ['people'],
-  order: ['candidates added', 'candidates kept', 'offers proposed', 'offers accepted'],
+  order: [
+    'candidates added',
+    'candidates kept',
+    'offers proposed',
+    'offers accepted',
+    'hiring costs recorded',
+  ],
   async run(ctx, tally) {
     const quality = await openingBySlug(ctx, QUALITY_SLUG);
     if (!quality || quality.status !== 'published') {
@@ -719,5 +760,6 @@ export const hiringChapter: Chapter = {
         team: PUNE,
       });
     });
+    await part(tally, 'what hiring cost', () => hiringCosts(ctx, tally));
   },
 };
