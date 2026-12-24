@@ -11,6 +11,15 @@ export const timesheetEvents = {
       body: 'Your timesheet for the week of {{weekLabel}} has not been submitted.',
     },
   }),
+  closed: defineNotificationEvent({
+    key: 'timesheets.week.closed',
+    variables: ['weekLabel'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'A timesheet was not sent in time',
+      body: 'Attendance for the week of {{weekLabel}} is closed. What you had not sent will not count.',
+    },
+  }),
   waiting: defineNotificationEvent({
     key: 'timesheets.week.waiting',
     variables: ['weekLabel'],

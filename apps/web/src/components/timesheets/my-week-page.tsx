@@ -125,6 +125,17 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
         </div>
       </div>
 
+      {week.status === 'not_submitted' ? (
+        <Banner tone="warning" title={t('closedTitle')}>
+          <span data-testid="closed-week">{t('closedText')}</span>
+        </Banner>
+      ) : null}
+      {week.correctionLapsed ? <Banner tone="info" title={t('lapsedText')} /> : null}
+      {week.refusedReason ? (
+        <Banner tone="negative" title={t('refusedTitle')}>
+          {week.refusedReason}
+        </Banner>
+      ) : null}
       {week.status === 'sent_back' ? (
         <Banner tone="warning" title={t('sentBackTitle')}>
           <span data-testid="sent-back-reason">{week.decisionComment}</span>

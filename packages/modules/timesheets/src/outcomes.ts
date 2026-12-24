@@ -3,8 +3,8 @@ import { timesheetVersions, timesheetWeeks } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
 import { isPeriodLocked } from '@solarhr/module-attendance';
 import { AUDIT, WEEK_ENTITY } from './constants';
-import { datesIn, sameDay } from './pure';
-import { linesOf } from './weeks';
+import { datesIn, isClosedWeek, sameDay } from './pure';
+import { linesOf, lockedDates } from './weeks';
 
 /*
  * What an approval decision does to a week. Approving makes the submitted version the one that
@@ -36,6 +36,13 @@ async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promis
     .where(eq(timesheetWeeks.id, version.weekId))
     .for('update');
   if (!week) throw new ConflictError('errors.timesheets.notWaiting');
+  // Sent back after the close it could never be sent again: approve or reject only.
+  if (outcome === 'sent_back') {
+    const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
+    if (isClosedWeek(dates, await lockedDates(trusted, week.personId, dates))) {
+      throw new ConflictError('errors.timesheets.closedNoSendBack');
+    }
+  }
   let status: string = outcome;
   let currentVersion = week.currentVersion;
   let approvedVersion = week.approvedVersion;
@@ -94,6 +101,8 @@ export function registerTimesheetApproval(): void {
     entityType: WEEK_ENTITY,
     subject: 'person',
     readPermission: 'timesheets.week.read',
+    // A sent-back week whose attendance closed is closed by the reminder job.
+    systemWithdrawable: true,
     onApproved: (context) => settle(context, 'approved'),
     onSentBack: (context) => settle(context, 'sent_back'),
     onRejected: (context) => settle(context, 'rejected'),

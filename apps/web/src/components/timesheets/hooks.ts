@@ -22,6 +22,7 @@ export const STATUS_TONE: Record<string, Tone> = {
   rejected: 'negative',
   approved: 'positive',
   superseded: 'neutral',
+  not_submitted: 'warning',
 };
 
 /** Turns an API error into words: server messages are translation keys. */

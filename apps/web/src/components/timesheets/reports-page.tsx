@@ -139,6 +139,18 @@ function Figures({ data }: { data: Productivity }) {
           />
         </>
       )}
+      {data.notSubmitted.length > 0 ? (
+        <Table
+          title={t('notSubmitted')}
+          testId="not-submitted"
+          head={[t('person'), t('week'), t('typed')]}
+          rows={data.notSubmitted.map((r) => [
+            r.name,
+            day.date(r.weekFrom),
+            formatHours(r.typedMinutes),
+          ])}
+        />
+      ) : null}
       {data.trends.length > 0 ? (
         <Table
           title={t('trends')}

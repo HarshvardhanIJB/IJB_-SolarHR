@@ -4,7 +4,8 @@ import { hasPermission, type ScopedSession } from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { asksFor, fillerRules, loadDays, orgSettings, today as orgToday } from './context';
 import { timesheetPermissions as p } from './permissions';
-import { addDays, availableMinutes, weekRange } from './pure';
+import { addDays, availableMinutes, datesIn, isClosedWeek, weekRange } from './pure';
+import { lockedDates } from './weeks';
 
 /*
  * What the home and the navigation need to know about the signed-in person's own timesheet, with as
@@ -95,5 +96,7 @@ export async function ownTimesheet(
   }
   const days = (await loadDays(s, [person.id], last)).get(person.id) ?? [];
   const due = days.some((d) => d.asked && availableMinutes(d) > 0);
-  return { asked: true, dueWeek: due ? last.from : null };
+  const dates = datesIn(last);
+  const closed = isClosedWeek(dates, await lockedDates(s, person.id, dates));
+  return { asked: true, dueWeek: due && !closed ? last.from : null };
 }

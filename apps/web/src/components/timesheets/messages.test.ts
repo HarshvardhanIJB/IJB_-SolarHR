@@ -73,7 +73,16 @@ describe('timesheet messages', () => {
   });
 
   it('has words for every status, kind of day, access choice and weekday', () => {
-    for (const s of ['not_started', 'draft', 'submitted', 'sent_back', 'rejected', 'approved']) {
+    for (const s of [
+      'not_started',
+      'draft',
+      'submitted',
+      'sent_back',
+      'rejected',
+      'approved',
+      'superseded',
+      'not_submitted',
+    ]) {
       expect(lookup(['timesheets', 'status', s]), s).toBeTruthy();
     }
     for (const k of [

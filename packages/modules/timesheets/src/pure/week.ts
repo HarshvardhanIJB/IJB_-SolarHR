@@ -147,3 +147,17 @@ export function weekChanges(
   }
   return changes;
 }
+
+/**
+ * A week whose every day sits in a closed attendance period can no longer be changed. One that was
+ * never approved and is not waiting for a decision then counts as not submitted.
+ */
+export const isClosedWeek = (dates: readonly string[], locked: ReadonlySet<string>): boolean =>
+  dates.length > 0 && dates.every((date) => locked.has(date));
+
+export const isNotSubmitted = (
+  status: string,
+  approvedVersion: number | null,
+  closed: boolean,
+): boolean =>
+  closed && approvedVersion === null && ['not_started', 'draft', 'sent_back'].includes(status);

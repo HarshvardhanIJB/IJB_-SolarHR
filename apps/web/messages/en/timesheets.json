@@ -29,7 +29,8 @@
     "teamsNeeded": "Choose at least one team.",
     "hours": "Write hours like 7.5 or 7:30.",
     "makerChecker": "You cannot decide your own timesheet.",
-    "subjectChecker": "You cannot decide your own timesheet."
+    "subjectChecker": "You cannot decide your own timesheet.",
+    "closedNoSendBack": "Attendance for this week is closed, so it cannot be sent back. Approve or reject it."
   },
   "status": {
     "not_started": "Not started",
@@ -38,7 +39,8 @@
     "sent_back": "Sent back",
     "rejected": "Rejected",
     "approved": "Approved",
-    "superseded": "Replaced"
+    "superseded": "Replaced",
+    "not_submitted": "Not submitted"
   },
   "kind": {
     "working": "Working day",
@@ -106,7 +108,11 @@
     "day": "Day",
     "notAskedTitle": "No timesheet for you",
     "notAskedText": "Your company does not ask you to log project hours.",
-    "thisWeek": "Show this week"
+    "thisWeek": "Show this week",
+    "closedTitle": "Attendance is closed for this week",
+    "closedText": "It was not sent in time, so it counts as not submitted. What you typed is kept here.",
+    "lapsedText": "Your correction was not sent before attendance closed. The approved hours stand.",
+    "refusedTitle": "Your correction was rejected"
   },
   "team": {
     "title": "Team timesheets",
@@ -137,7 +143,15 @@
     "changesTitle": "What the correction changes",
     "changeLine": "{day}, {what}: {before} approved, {after} now",
     "correctionReason": "Reason for the correction: {reason}",
-    "notes": "Notes"
+    "notes": "Notes",
+    "reject": "Reject",
+    "rejectTitle": "Reject the week",
+    "rejectDescription": "Say why. The person sees your words.",
+    "reason": "Reason",
+    "rejected": "Week rejected",
+    "closedTitle": "Attendance is closed",
+    "closedText": "This week can be approved or rejected. It cannot be sent back, because it can no longer be changed.",
+    "blockedText": "This correction changes a day that has since closed, so it can only be rejected. The approved hours stand."
   },
   "reports": {
     "title": "Where the hours went",
@@ -166,7 +180,9 @@
     "late": "Late",
     "average": "Average day",
     "emptyTitle": "No approved hours yet",
-    "emptyText": "Hours appear here once weeks in this range are approved."
+    "emptyText": "Hours appear here once weeks in this range are approved.",
+    "notSubmitted": "Not submitted before attendance closed",
+    "typed": "Hours typed, not counted"
   },
   "projects": {
     "title": "Projects for timesheets",

@@ -32,7 +32,9 @@ import {
   compareWithAttendance,
   datesIn,
   dayKind,
+  isClosedWeek,
   isDate,
+  isNotSubmitted,
   sameDay,
   validateWeek,
   weekRange,
@@ -53,7 +55,14 @@ import {
 export type WeekRow = typeof timesheetWeeks.$inferSelect;
 export type VersionRow = typeof timesheetVersions.$inferSelect;
 export type WeekStatus =
-  'not_started' | 'draft' | 'submitted' | 'sent_back' | 'rejected' | 'approved';
+  | 'not_started'
+  | 'draft'
+  | 'submitted'
+  | 'sent_back'
+  | 'rejected'
+  | 'approved'
+  /** Attendance closed before it was sent. */
+  | 'not_submitted';
 
 const EDITABLE = new Set(['draft', 'sent_back']);
 const REASON_MIN = 5;
@@ -119,6 +128,14 @@ export interface WeekView {
   canEdit: boolean;
   canSubmit: boolean;
   canCorrect: boolean;
+  /** Every day is in a closed attendance period: nothing can be changed any more. */
+  closed: boolean;
+  /** A waiting correction changes a closed day: it can only be rejected. */
+  approvalBlocked: boolean;
+  /** A correction was not sent before attendance closed: the approved hours stand. */
+  correctionLapsed: boolean;
+  /** Why the latest correction was refused, while the approved week stands. */
+  refusedReason: string | null;
 }
 
 const lockPerson = (s: ScopedSession, personId: string) =>
@@ -192,7 +209,7 @@ export async function linesOf(
   };
 }
 
-async function lockedDates(s: ScopedSession, personId: string, dates: readonly string[]) {
+export async function lockedDates(s: ScopedSession, personId: string, dates: readonly string[]) {
   const locked = new Set<string>();
   for (const date of dates) {
     if (await isPeriodLocked(s, { personId, date })) locked.add(date);
@@ -250,20 +267,27 @@ async function buildView(
   const dates = datesIn(range);
   const days = (await loadDays(s, [personId], range)).get(personId)!;
   const versions = week ? await versionsOf(s, week.id) : [];
-  const current = versions.find((v) => v.version === week?.currentVersion) ?? null;
-  const lines = current ? await linesOf(s, current.id) : { entries: [], breaks: [] };
-  const approvedRow =
-    week?.approvedVersion && week.approvedVersion !== week.currentVersion
-      ? (versions.find((v) => v.version === week.approvedVersion) ?? null)
-      : null;
-  const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
   const locked = await lockedDates(s, personId, dates);
+  const closed = isClosedWeek(dates, locked);
+  const latest = versions.find((v) => v.version === week?.currentVersion) ?? null;
+  const counted = versions.find((v) => v.version === week?.approvedVersion) ?? null;
+  // A correction that closed unsent no longer stands in front of the approved week.
+  const correctionLapsed =
+    closed && counted !== null && latest !== counted && EDITABLE.has(latest?.status ?? '');
+  const current = correctionLapsed ? counted : latest;
+  const lines = current ? await linesOf(s, current.id) : { entries: [], breaks: [] };
+  const approvedRow = counted && counted !== current ? counted : null;
+  const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
   const worked = await workedByDate(s, personId, range, today);
   const [person] = await s.tx
     .select({ name: people.fullName })
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, personId)));
-  const status: WeekStatus = current ? (current.status as WeekStatus) : 'not_started';
+  const stored: WeekStatus = current ? (current.status as WeekStatus) : 'not_started';
+  const lapsed =
+    (week !== null || days.some((d) => d.asked)) &&
+    isNotSubmitted(stored, week?.approvedVersion ?? null, closed);
+  const status: WeekStatus = lapsed ? 'not_submitted' : stored;
   const open = status === 'not_started' || EDITABLE.has(status) || status === 'rejected';
   const view: WeekDayView[] = days.map((day) => {
     const logged = lines.entries
@@ -317,7 +341,7 @@ async function buildView(
     projects: weekProjects(await allProjects(s), dates, await lineOn(s, days), used),
     history: versions.map((v) => ({
       version: v.version,
-      status: v.status,
+      status: closed && EDITABLE.has(v.status) ? 'not_submitted' : v.status,
       submittedOn: v.submittedOn,
       totalMinutes: v.totalMinutes,
       correctionReason: v.correctionReason,
@@ -333,6 +357,16 @@ async function buildView(
     canEdit,
     canSubmit: own && canEdit && current !== null && EDITABLE.has(current.status),
     canCorrect: own && status === 'approved' && view.some((d) => !d.locked),
+    closed,
+    approvalBlocked:
+      status === 'submitted' &&
+      approved !== null &&
+      [...locked].some((date) => !sameDay(date, approved, lines)),
+    correctionLapsed,
+    refusedReason:
+      status === 'approved' && versions[0]?.status === 'rejected'
+        ? versions[0].decisionComment
+        : null,
   };
 }
 
@@ -403,6 +437,7 @@ export async function saveWeek(
   };
 
   const locked = await lockedDates(s, personId, dates);
+  if (isClosedWeek(dates, locked)) throw new ConflictError('errors.timesheets.periodClosed');
   // In a correction, a day whose period closed after it was changed goes back to what was approved.
   const approvedRow =
     found?.approvedVersion && current?.version !== found.approvedVersion
@@ -557,9 +592,7 @@ export async function submitWeek(
   if (!EDITABLE.has(current.status)) throw new ConflictError('errors.timesheets.notEditable');
   const dates = datesIn(range);
   const locked = await lockedDates(s, personId, dates);
-  if (dates.every((d) => locked.has(d))) {
-    throw new ConflictError('errors.timesheets.periodClosed');
-  }
+  if (isClosedWeek(dates, locked)) throw new ConflictError('errors.timesheets.periodClosed');
   const lines = await linesOf(s, current.id);
   const days = (await loadDays(s, [personId], range)).get(personId)!;
   const available = days.reduce((sum, d) => sum + availableMinutes(d), 0);
@@ -655,7 +688,7 @@ export async function startCorrection(
   if (current.status !== 'approved') throw new ConflictError('errors.timesheets.notApproved');
   const range = { from: week.weekStart, to: week.weekEnd };
   const locked = await lockedDates(s, personId, datesIn(range));
-  if (datesIn(range).every((d) => locked.has(d))) {
+  if (isClosedWeek(datesIn(range), locked)) {
     throw new ConflictError('errors.timesheets.periodClosed');
   }
   const lines = await linesOf(s, current.id);
@@ -896,15 +929,8 @@ export async function teamWeeks(
   const days = await loadDays(s, ids, range);
   const weeks = ids.length
     ? await s.tx
-        .select({ week: timesheetWeeks, total: timesheetVersions.totalMinutes })
+        .select()
         .from(timesheetWeeks)
-        .innerJoin(
-          timesheetVersions,
-          and(
-            eq(timesheetVersions.weekId, timesheetWeeks.id),
-            eq(timesheetVersions.version, timesheetWeeks.currentVersion),
-          ),
-        )
         .where(
           and(
             eq(timesheetWeeks.orgId, s.actor.orgId),
@@ -914,21 +940,44 @@ export async function teamWeeks(
           ),
         )
     : [];
-  const weekOf = new Map(weeks.map((w) => [w.week.personId, w]));
-  const rows = visible.flatMap((v): TeamWeekRow[] => {
+  const versions = weeks.length
+    ? await s.tx
+        .select()
+        .from(timesheetVersions)
+        .where(
+          and(
+            eq(timesheetVersions.orgId, s.actor.orgId),
+            inArray(
+              timesheetVersions.weekId,
+              weeks.map((w) => w.id),
+            ),
+          ),
+        )
+    : [];
+  const weekOf = new Map(weeks.map((w) => [w.personId, w]));
+  const dates = datesIn(range);
+  const rows: TeamWeekRow[] = [];
+  for (const v of visible) {
     const own = days.get(v.id) ?? [];
-    const found = weekOf.get(v.id);
-    if (!found && !own.some((d) => d.asked)) return [];
-    return [
-      {
-        personId: v.id,
-        personName: v.name,
-        weekId: found?.week.id ?? null,
-        status: (found?.week.status as WeekStatus | undefined) ?? 'not_started',
-        loggedMinutes: found?.total ?? 0,
-        availableMinutes: own.reduce((sum, d) => sum + availableMinutes(d), 0),
-      },
-    ];
-  });
+    const found = weekOf.get(v.id) ?? null;
+    if (!found && !own.some((d) => d.asked)) continue;
+    const closed = isClosedWeek(dates, await lockedDates(s, v.id, dates));
+    let number = found?.currentVersion;
+    let status: WeekStatus = (found?.status as WeekStatus | undefined) ?? 'not_started';
+    if (isNotSubmitted(status, found?.approvedVersion ?? null, closed)) status = 'not_submitted';
+    else if (closed && found?.approvedVersion && EDITABLE.has(status)) {
+      status = 'approved';
+      number = found.approvedVersion;
+    }
+    rows.push({
+      personId: v.id,
+      personName: v.name,
+      weekId: found?.id ?? null,
+      status,
+      loggedMinutes:
+        versions.find((x) => x.weekId === found?.id && x.version === number)?.totalMinutes ?? 0,
+      availableMinutes: own.reduce((sum, d) => sum + availableMinutes(d), 0),
+    });
+  }
   return { from: range.from, to: range.to, today, rows };
 }

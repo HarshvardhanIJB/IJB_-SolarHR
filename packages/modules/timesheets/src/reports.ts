@@ -19,6 +19,7 @@ import { MAX_REPORT_DAYS } from './constants';
 import { loadDays, orgSettings, today as orgToday, type PersonDay } from './context';
 import { timesheetPermissions as p, type TimesheetPermission } from './permissions';
 import { allProjects } from './projects';
+import { lockedDates } from './weeks';
 import {
   addDays,
   attendanceTrends,
@@ -26,6 +27,7 @@ import {
   datesIn,
   decimalHours,
   hoursByProject,
+  isClosedWeek,
   isDate,
   totalUtilisation,
   utilisationBy,
@@ -56,6 +58,8 @@ export interface Productivity {
   people: number;
   total: { loggedMinutes: number; availableMinutes: number; utilisation: number | null };
   waitingMinutes: number;
+  /** Finished weeks that attendance closed before they were sent (or whose hours were refused). */
+  notSubmitted: { personId: string; name: string; weekFrom: string; typedMinutes: number }[];
   projects: Bucket[];
   teams: UtilisationRow[];
   persons: UtilisationRow[];
@@ -151,6 +155,68 @@ async function approvedWeekKeys(
     .map((w) => ({ personId: w.personId, from: w.weekStart, to: w.weekEnd }));
 }
 
+async function closedUnsent(
+  s: ScopedSession,
+  members: readonly PersonSummary[],
+  range: DateRange,
+  today: string,
+  weekStartDay: number,
+): Promise<Productivity['notSubmitted']> {
+  const weeks: DateRange[] = [];
+  for (
+    let week = weekRange(range.from, weekStartDay);
+    week.from <= range.to && week.to < today;
+    week = weekRange(addDays(week.to, 1), weekStartDay)
+  ) {
+    weeks.push(week);
+  }
+  if (weeks.length === 0 || members.length === 0) return [];
+  const ids = members.map((m) => m.personId);
+  const rows = await s.tx
+    .select({ week: timesheetWeeks, typed: timesheetVersions.totalMinutes })
+    .from(timesheetWeeks)
+    .innerJoin(
+      timesheetVersions,
+      and(
+        eq(timesheetVersions.weekId, timesheetWeeks.id),
+        eq(timesheetVersions.version, timesheetWeeks.currentVersion),
+      ),
+    )
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        inArray(timesheetWeeks.personId, ids),
+        lte(timesheetWeeks.weekStart, weeks[weeks.length - 1]!.from),
+        gte(timesheetWeeks.weekStart, weeks[0]!.from),
+      ),
+    );
+  const stored = new Map(rows.map((r) => [`${r.week.personId}|${r.week.weekStart}`, r]));
+  const days = await loadDays(s, ids, {
+    from: weeks[0]!.from,
+    to: weeks[weeks.length - 1]!.to,
+  });
+  const out: Productivity['notSubmitted'] = [];
+  for (const member of members) {
+    for (const week of weeks) {
+      const row = stored.get(`${member.personId}|${week.from}`);
+      if (row && (row.week.approvedVersion !== null || row.week.status === 'submitted')) continue;
+      const dates = datesIn(week);
+      const asked = (days.get(member.personId) ?? []).some(
+        (d) => dates.includes(d.date) && d.asked && availableMinutes(d) > 0,
+      );
+      if (!row && !asked) continue;
+      if (!isClosedWeek(dates, await lockedDates(s, member.personId, dates))) continue;
+      out.push({
+        personId: member.personId,
+        name: member.fullName,
+        weekFrom: week.from,
+        typedMinutes: row?.typed ?? 0,
+      });
+    }
+  }
+  return out;
+}
+
 async function gather(
   s: ScopedSession,
   permission: TimesheetPermission,
@@ -229,6 +295,7 @@ export async function productivity(
     people: members.length,
     total: totalUtilisation(byPerson),
     waitingMinutes: waiting.reduce((sum, e) => sum + e.minutes, 0),
+    notSubmitted: await closedUnsent(s, members, range, today, weekStartDay),
     projects: hoursByProject(approved, names),
     teams: utilisationBy(persons, approved, available, 'team'),
     persons: byPerson,

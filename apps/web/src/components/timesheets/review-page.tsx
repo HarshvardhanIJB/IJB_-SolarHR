@@ -61,6 +61,7 @@ function Review({ week }: { week: WeekView }) {
   const day = useDayLabel();
   const utils = trpc.useUtils();
   const [sending, setSending] = useState(false);
+  const [refusing, setRefusing] = useState(false);
   const [comment, setComment] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const request = trpc.approvals.request.get.useQuery(
@@ -70,6 +71,7 @@ function Review({ week }: { week: WeekView }) {
   const done = async (title: string) => {
     toast({ title, tone: 'positive' });
     setSending(false);
+    setRefusing(false);
     await Promise.all([
       utils.timesheets.team.invalidate(),
       utils.approvals.invalidate(),
@@ -86,6 +88,13 @@ function Review({ week }: { week: WeekView }) {
     onError: failed,
   });
 
+  const reject = trpc.approvals.request.reject.useMutation({
+    onSuccess: () => done(t('rejected')),
+    onError: failed,
+  });
+
+  // After the close nothing can be changed, so the decision is to approve or reject.
+  const onlyDecide = week.closed || week.approvalBlocked;
   const draft = toDraft(week);
   const changed = week.approved
     ? weekChanges(
@@ -150,19 +159,59 @@ function Review({ week }: { week: WeekView }) {
           ))}
         </Card>
       ) : null}
+      {canDecide && onlyDecide ? (
+        <Banner tone="warning" title={t('closedTitle')}>
+          {week.approvalBlocked ? t('blockedText') : t('closedText')}
+        </Banner>
+      ) : null}
       {problem ? <Banner tone="negative" title={problem} /> : null}
       {canDecide ? (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={() => setSending(true)}>{t('sendBack')}</Button>
-          <Button
-            variant="primary"
-            loading={approve.isPending}
-            onClick={() => approve.mutate({ id: week.approvalRequestId! })}
-          >
-            {t('approve')}
-          </Button>
+          {onlyDecide ? (
+            <Button onClick={() => setRefusing(true)}>{t('reject')}</Button>
+          ) : (
+            <Button onClick={() => setSending(true)}>{t('sendBack')}</Button>
+          )}
+          {week.approvalBlocked ? null : (
+            <Button
+              variant="primary"
+              loading={approve.isPending}
+              onClick={() => approve.mutate({ id: week.approvalRequestId! })}
+            >
+              {t('approve')}
+            </Button>
+          )}
         </div>
       ) : null}
+      <Dialog open={refusing} onOpenChange={setRefusing}>
+        <DialogContent
+          title={t('rejectTitle')}
+          description={t('rejectDescription')}
+          footer={
+            <>
+              <Button onClick={() => setRefusing(false)}>{w('cancel')}</Button>
+              <Button
+                variant="primary"
+                disabled={comment.trim().length === 0}
+                loading={reject.isPending}
+                onClick={() =>
+                  reject.mutate({ id: week.approvalRequestId!, comment: comment.trim() })
+                }
+              >
+                {t('reject')}
+              </Button>
+            </>
+          }
+        >
+          <Field label={t('reason')}>
+            <Textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              maxLength={500}
+            />
+          </Field>
+        </DialogContent>
+      </Dialog>
       <Dialog open={sending} onOpenChange={setSending}>
         <DialogContent
           title={t('sendBackTitle')}

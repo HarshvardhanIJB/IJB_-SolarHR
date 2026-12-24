@@ -18,6 +18,7 @@ import {
   NotFoundError,
   ValidationError,
   approveRequest,
+  rejectRequest,
   sendBackRequest,
   withScope,
   withdrawRequest,
@@ -364,6 +365,23 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
   });
 
   it('never changes a day of a closed attendance period', async () => {
+    // Before the close: two weeks waiting, one sent back, and a correction waiting.
+    const waitsThenApproved = await save(login.asha, '2026-09-28', [line('2026-09-29', 120)]);
+    await submit(login.asha, '2026-09-28');
+    const waitsThenRejected = await save(login.asha, '2026-10-05', [line('2026-10-06', 120)]);
+    await submit(login.asha, '2026-10-05');
+    const sentBack = await save(login.asha, '2026-10-12', [line('2026-10-13', 90)]);
+    await submit(login.asha, '2026-10-12');
+    const returned = await requestOf(sentBack.weekId!);
+    await as(login.lead, (s) => sendBackRequest(s, returned.id, { comment: 'Which site?' }, at));
+    const counted = await week(login.asha, '2026-10-19');
+    const correctionId = counted.weekId!;
+    await as(login.asha, (s) =>
+      startCorrection(s, { weekId: correctionId, reason: 'One more hour' }, at),
+    );
+    await save(login.asha, '2026-10-19', [...counted.entries, line('2026-10-23', 60)]);
+    await submit(login.asha, '2026-10-19');
+
     const [settings] = await db()
       .select()
       .from(periodCloseSettings)
@@ -409,19 +427,75 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       lopMilli: 0,
     });
 
-    const closed = await week(login.asha, '2026-10-05');
-    expect(closed.canEdit).toBe(false);
-    expect(dayOf(closed, '2026-10-05').locked).toBe(true);
+    // Waiting at the close: it can be approved or rejected, never sent back.
+    const waiting = await as(login.lead, (s) => openWeek(s, { id: waitsThenApproved.weekId! }, at));
+    expect(waiting).toMatchObject({ status: 'submitted', closed: true, approvalBlocked: false });
+    const first = await requestOf(waitsThenApproved.weekId!);
+    await expect(
+      as(login.lead, (s) => sendBackRequest(s, first.id, { comment: 'No' }, at)),
+    ).rejects.toThrow(ConflictError);
+    await approve(login.lead, waitsThenApproved.weekId!);
+    expect((await week(login.asha, '2026-09-28')).status).toBe('approved');
+
+    const second = await requestOf(waitsThenRejected.weekId!);
+    await as(login.lead, (s) => rejectRequest(s, second.id, { comment: 'Wrong site' }, at));
+    const refused = await week(login.asha, '2026-10-05');
+    expect(refused).toMatchObject({
+      status: 'rejected',
+      decisionComment: 'Wrong site',
+      canEdit: false,
+      closed: true,
+    });
     await expect(save(login.asha, '2026-10-05', [line('2026-10-05', 60)])).rejects.toThrow(
       ConflictError,
     );
-    const approved = await week(login.asha, '2026-10-19');
-    expect(approved.canCorrect).toBe(false);
+
+    // Sent back before the close: it is not submitted now, and says so.
+    const lapsed = await week(login.asha, '2026-10-12');
+    expect(lapsed).toMatchObject({ status: 'not_submitted', canEdit: false, canSubmit: false });
+    expect(lapsed.entries).toHaveLength(1);
+    await expect(submit(login.asha, '2026-10-12')).rejects.toThrow(ConflictError);
+    const tidy = await runTimesheetReminders(db(), { now: NOW });
+    expect(tidy).toMatchObject({ closed: 1, errors: 0 });
+    await expect(
+      db()
+        .select({ status: approvalRequests.status })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, returned.id)),
+    ).resolves.toEqual([{ status: 'withdrawn' }]);
+    expect((await week(login.asha, '2026-10-12')).status).toBe('not_submitted');
+
+    // A correction waiting at the close would change a closed day: it can only be rejected.
+    const blocked = await as(login.lead, (s) => openWeek(s, { id: correctionId }, at));
+    expect(blocked).toMatchObject({ status: 'submitted', approvalBlocked: true });
+    const third = await requestOf(correctionId);
+    await expect(approve(login.lead, correctionId)).rejects.toThrow(ConflictError);
+    await as(login.lead, (s) => rejectRequest(s, third.id, { comment: 'Too late' }, at));
+    const stands = await week(login.asha, '2026-10-19');
+    expect(stands).toMatchObject({
+      status: 'approved',
+      refusedReason: 'Too late',
+      canCorrect: false,
+    });
+    expect(stands.totals.loggedMinutes).toBe(counted.totals.loggedMinutes);
     await expect(
       as(login.asha, (s) =>
-        startCorrection(s, { weekId: approved.weekId!, reason: 'Too late now' }, at),
+        startCorrection(s, { weekId: correctionId, reason: 'Too late now' }, at),
       ),
     ).rejects.toThrow(ConflictError);
+
+    // Reports count the unsent weeks as such, with what was typed.
+    const report = await as(login.lead, (s) =>
+      productivity(s, { from: '2026-09-28', to: '2026-10-25' }, at),
+    );
+    expect(
+      report.notSubmitted
+        .filter((r) => r.personId === fx.persons.asha)
+        .map((r) => [r.weekFrom, r.typedMinutes]),
+    ).toEqual([
+      ['2026-10-05', 120],
+      ['2026-10-12', 90],
+    ]);
 
     // A week across the start of the period: its open days only.
     const across = await save(login.asha, '2026-09-21', [line('2026-09-25', 60)]);
@@ -443,7 +517,7 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     expect(first.notSubmitted).toBeGreaterThan(0);
     expect(first.waiting).toBeGreaterThan(0);
     const again = await runTimesheetReminders(db(), { now: later });
-    expect(again).toMatchObject({ notSubmitted: 0, waiting: 0, errors: 0 });
+    expect(again).toMatchObject({ notSubmitted: 0, closed: 0, waiting: 0, errors: 0 });
     const inbox = (userId: string, eventKey: string) =>
       db()
         .select()

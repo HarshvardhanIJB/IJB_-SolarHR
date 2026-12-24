@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, lte, or } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   orgs,
@@ -8,11 +8,18 @@ import {
   timesheetWeeks,
   type Database,
 } from '@solarhr/db';
-import { notify, systemActor, withScope, type ScopedSession } from '@solarhr/core';
+import {
+  notify,
+  systemActor,
+  withScope,
+  withdrawRequestAsSystem,
+  type ScopedSession,
+} from '@solarhr/core';
 import { AUDIT } from './constants';
 import { loadDays, orgSettings, today as orgToday } from './context';
 import { timesheetEvents } from './events';
-import { addDays, availableMinutes, weekRange } from './pure';
+import { addDays, availableMinutes, datesIn, isClosedWeek, weekRange } from './pure';
+import { lockedDates } from './weeks';
 
 /*
  * The reminder job. Once a week has been over for the set number of days, those who were asked and
@@ -23,13 +30,15 @@ import { addDays, availableMinutes, weekRange } from './pure';
 export interface ReminderResult {
   orgs: number;
   notSubmitted: number;
+  /** Unsent weeks that attendance has since closed. */
+  closed: number;
   waiting: number;
   errors: number;
 }
 
 async function say(
   s: ScopedSession,
-  kind: 'not_submitted' | 'waiting',
+  kind: 'not_submitted' | 'waiting' | 'closed',
   personId: string,
   weekStart: string,
   userId: string,
@@ -41,7 +50,11 @@ async function say(
     .returning({ id: timesheetReminders.id });
   if (!inserted[0]) return false;
   await notify(s, {
-    event: kind === 'waiting' ? timesheetEvents.waiting : timesheetEvents.missing,
+    event: {
+      not_submitted: timesheetEvents.missing,
+      waiting: timesheetEvents.waiting,
+      closed: timesheetEvents.closed,
+    }[kind],
     recipients: [userId],
     vars: { weekLabel: weekStart },
     link: { path: kind === 'waiting' ? '/staff/timesheets/approvals' : '/staff/timesheets' },
@@ -90,6 +103,9 @@ async function missing(s: ScopedSession, at: Date): Promise<number> {
     // Nobody is chased for a week of leave or holidays.
     const due = (days.get(person.id) ?? []).some((d) => d.asked && availableMinutes(d) > 0);
     if (!due || done.has(person.id)) continue;
+    // A closed week can no longer be sent: the other notice speaks of it.
+    const dates = datesIn(week);
+    if (isClosedWeek(dates, await lockedDates(s, person.id, dates))) continue;
     if (await say(s, 'not_submitted', person.id, week.from, person.userId!)) count += 1;
   }
   return count;
@@ -129,16 +145,54 @@ async function waiting(s: ScopedSession, at: Date): Promise<number> {
   return count;
 }
 
+/*
+ * A draft or sent-back week whose attendance has closed: its person is told once that it will not
+ * count, and a request still open on it is closed, so nothing waits for what cannot happen.
+ */
+async function closeOut(s: ScopedSession): Promise<number> {
+  const rows = await s.tx
+    .select({ week: timesheetWeeks, version: timesheetVersions, userId: people.userId })
+    .from(timesheetWeeks)
+    .innerJoin(
+      timesheetVersions,
+      and(
+        eq(timesheetVersions.weekId, timesheetWeeks.id),
+        eq(timesheetVersions.version, timesheetWeeks.currentVersion),
+      ),
+    )
+    .innerJoin(people, eq(people.id, timesheetWeeks.personId))
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        inArray(timesheetWeeks.status, ['draft', 'sent_back']),
+      ),
+    );
+  let count = 0;
+  for (const { week, version, userId } of rows) {
+    const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
+    if (!isClosedWeek(dates, await lockedDates(s, week.personId, dates))) continue;
+    if (version.status === 'sent_back' && version.approvalRequestId) {
+      await withdrawRequestAsSystem(s, version.approvalRequestId, {
+        comment: 'Attendance for this week is closed.',
+        causedBy: { entityType: AUDIT.week, entityId: week.id },
+      });
+    }
+    if (userId && (await say(s, 'closed', week.personId, week.weekStart, userId))) count += 1;
+  }
+  return count;
+}
+
 /** Sends the reminders due now, one organisation at a time. Reports counts, never names. */
 export async function runTimesheetReminders(
   db: Database,
   options: { now: Date },
 ): Promise<ReminderResult> {
-  const result: ReminderResult = { orgs: 0, notSubmitted: 0, waiting: 0, errors: 0 };
+  const result: ReminderResult = { orgs: 0, notSubmitted: 0, closed: 0, waiting: 0, errors: 0 };
   for (const org of await db.select({ id: orgs.id }).from(orgs)) {
     result.orgs += 1;
     try {
       await withScope(db, systemActor(org.id), async (s) => {
+        result.closed += await closeOut(s);
         result.notSubmitted += await missing(s, options.now);
         result.waiting += await waiting(s, options.now);
       });
