@@ -804,6 +804,13 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'c',
     why: 'Only the employee and the manager have claimed on their insurance in the story.',
   },
+  {
+    screen: '/staff/me/benefits',
+    text: 'No card yet',
+    who: ['employee'],
+    sort: 'b',
+    why: 'The baby added after a birth last week has no card from the insurer yet.',
+  },
   // Product faults (own branch): none left; an entry carries `fault` and `branch` while one is open.
 ];
 

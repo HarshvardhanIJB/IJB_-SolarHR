@@ -47,6 +47,9 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await shows(page, 'Who should be covered?');
       await expect(page.getByTestId('monthly-share')).toHaveText('₹200');
+      // The address without a policy opens the same window.
+      await page.goto('/staff/me/benefits/enrol');
+      await expect(page.getByTestId('monthly-share')).toHaveText('₹200');
     },
   },
   {

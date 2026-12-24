@@ -42,7 +42,10 @@ export function EnrolWizard({ policyId }: { policyId: string }) {
     );
   }
   if (!overview.data) return <Skeleton className="m-6 h-96" rounded="card" />;
-  const policy = overview.data.policies.find((p) => p.id === policyId);
+  // The bare address (no policy named) opens the window that is waiting for the person.
+  const policy = overview.data.policies.find((p) =>
+    policyId ? p.id === policyId : p.window && p.enrolment?.status !== 'pending',
+  );
   if (!policy || !policy.window) {
     return (
       <div className="p-6">
