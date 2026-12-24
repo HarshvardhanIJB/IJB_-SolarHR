@@ -50,6 +50,14 @@ export function RuleFields({
 }) {
   const t = useTranslations('leave.ruleFields');
   const set = (patch: Partial<RuleValues>) => onChange({ ...values, ...patch });
+  const asked =
+    asks.maternityCases ||
+    asks.eventDate ||
+    asks.toldManager ||
+    asks.relations.length > 0 ||
+    asks.certificates.length > 0;
+  // Nothing asked: nothing in the form, not even the space it would take.
+  if (!asked) return null;
   return (
     <div className="flex flex-col gap-4">
       {asks.maternityCases && (
