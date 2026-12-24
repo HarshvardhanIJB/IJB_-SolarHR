@@ -26,8 +26,8 @@ export {
   requestReplenishment,
   unclaimed,
   type ReplenishmentRow,
-  type SpentLine,
 } from './replenish';
+export { type SpentLine } from './limits';
 export {
   cancelHandover,
   proposeCallOff,
