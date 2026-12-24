@@ -351,6 +351,13 @@
       "when": 1798109195564,
       "tag": "0049_petty_cash",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798109330889,
+      "tag": "0050_benefits",
+      "breakpoints": true
     }
   ]
 }
