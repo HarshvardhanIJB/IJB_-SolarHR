@@ -26,11 +26,13 @@ import {
   createRun,
   getPersonSheet,
   getVariance,
+  listAdjustmentTypes,
   lockRun,
   markReviewed,
   queueCompute,
   registerFormerPaymentCheck,
   registerTaxDeclarationSource,
+  requestAdjustment,
   requestHold,
   runChecks,
   runComputeSweep,
@@ -265,7 +267,9 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
       holidays: ['2026-08-15'],
       now: clock,
     });
-    // The director was rehired into another entity after August; the lead transfers there in March.
+    // September too, for the after-exit payment: a manager has nobody to confirm once people moved.
+    await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
+    // The director was rehired into another entity after September; the lead transfers there in March.
     await moveElsewhere(team.fx.persons.director, '2026-09-30', '2026-10-01');
     await moveElsewhere(team.fx.persons.lead, '2027-02-28', '2027-03-01');
   }, 600_000);
@@ -403,7 +407,6 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
          where person_id = ${leaver}::uuid and end_date is null`);
     });
     registerFormerPaymentCheck('tax-test', async () => new Map());
-    await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
     const regular = async (month: string) => {
       runId = (
         await as(preparer, (s) =>
@@ -442,6 +445,7 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
             mode: payrollRunPeople.mode,
             afterExit: payrollRunPeople.afterExit,
             status: payrollRunPeople.resultStatus,
+            codes: payrollRunPeople.issueCodes,
           })
           .from(payrollRunPeople)
           .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, leaver)))
@@ -449,8 +453,37 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
     // The row is there, and not a release, before anything is computed.
     expect(await row()).toMatchObject({ mode: 'one_off', afterExit: true });
     expect(await payRows(ofEntity, leaver)).toEqual(['allowed', 'version']);
+    // Something to pay: an award earned before they left.
+    const award = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'spot_award',
+    )!.id;
+    const asked = await as(preparer, (s) =>
+      requestAdjustment(s, {
+        runId,
+        personId: leaver,
+        typeId: award,
+        amount: '5000000',
+        reason: 'An invented award for the test.',
+      }),
+    );
+    const [approval] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, 'payroll.adjustment'),
+          eq(approvalRequests.entityId, asked.id),
+        ),
+      );
+    await as(team.reviewer, (s) =>
+      approveRequest(s, approval!.id, { comment: null }, { now: clock }),
+    );
     expect(await computeAs(ofEntity)).toEqual([]);
-    expect((await row())!.status).toBe('ok');
+    const computed = (await row())!;
+    expect(computed.status, JSON.stringify(computed.codes)).toBe('ok');
+    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: leaver }));
+    const old = sheet.tax!.regimes.find((r) => r.regime === 'old')!;
+    expect(old.lines.find((l) => l.key === 'deduction.investments')?.amount).toBe('15000000');
     expect(await computeAs(ofAnotherEntity)).toContain(leaver);
     expect((await row())!.status).toBe('blocked');
   });
