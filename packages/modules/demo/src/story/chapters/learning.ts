@@ -54,11 +54,19 @@ import { HR, HR_CHECKER, part, personBySeat, type Chapter, type PersonRef } from
 const TRAINER = 'hrexec';
 const PDF = Buffer.from('%PDF-1.4\n% invented certificate for the demo\n');
 
-const RULES = [
+const RULES: readonly {
+  name: string;
+  training: string;
+  /** Department codes; none means everyone. */
+  departments: readonly string[];
+  dueDays: number;
+  joinerDueDays: number | null;
+  repeatMonths: number | null;
+}[] = [
   {
     name: 'POSH awareness for everyone, every year',
     training: 'Prevention of sexual harassment awareness',
-    departments: [] as string[],
+    departments: [],
     dueDays: 45,
     joinerDueDays: 30,
     repeatMonths: 12,
