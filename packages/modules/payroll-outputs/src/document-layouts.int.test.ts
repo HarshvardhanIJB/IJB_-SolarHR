@@ -47,15 +47,17 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
-const flat = (text: string) => text.replace(/\s+/g, ' ');
+// The PDF reader splits small type into single letters, so text is compared without its spaces:
+// a word is found however it was drawn, and a number is not missed for being drawn in pieces.
+const squash = (text: string) => text.replace(/\s+/g, '');
 
 /** Each of the words, in this order, somewhere on the page. */
 function inOrder(text: string, words: string[]) {
   let at = 0;
   for (const word of words) {
-    const found = text.indexOf(word, at);
+    const found = text.indexOf(squash(word), at);
     expect(found, `"${word}" after position ${at}`).toBeGreaterThanOrEqual(0);
-    at = found + word.length;
+    at = found + squash(word).length;
   }
 }
 
@@ -83,7 +85,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const bytes = await as(st, st.employees.asha, (s) =>
       readPayslipFile(s, { slipId: row.id }, { store: store.store }),
     );
-    return flat((await pdfText(bytes)).join(' '));
+    return squash((await pdfText(bytes)).join(''));
   };
   const fullPan = () => {
     const salt = [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -186,9 +188,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       'Leave carried out',
     ]);
     expect(text).not.toContain(fullPan());
-    expect(text).not.toContain('Net pay');
+    expect(text).not.toContain(squash('Net pay'));
     // The row that takes whatever no other row names is there, so nothing can be lost.
-    expect(text).toContain('Everything else earned');
+    expect(text).toContain(squash('Everything else earned'));
     const [entity] = await db()
       .select({ logo: legalEntities.logoFileKey })
       .from(legalEntities)
@@ -201,12 +203,12 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const pdf = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
     );
-    const text = flat(
-      (await pdfText(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()))).join(' '),
+    const text = squash(
+      (await pdfText(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()))).join(''),
     );
-    expect(text).toContain('Pay sheet for August 2026');
-    expect(text).toContain('All staff');
-    expect(text).toContain('People paid');
+    expect(text).toContain(squash('Pay sheet for August 2026'));
+    expect(text).toContain(squash('All staff'));
+    expect(text).toContain(squash('People paid'));
     expect(text).not.toContain(fullPan());
     const excel = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'xlsx' }, { store: store.store }),
@@ -216,7 +218,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
 
   it('reprints the slip as issued after attendance is corrected', async () => {
     const before = await slipText();
-    expect(before).toMatch(/Days attended \d/);
+    expect(before).toMatch(/Daysattended\d/);
     const changed = await db()
       .update(attendanceDailyRecords)
       .set({ status: 'absent' })
@@ -267,7 +269,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const stored = await as(st, admin, (s) =>
       readPayslipFile(s, { slipId: row.id }, { store: store.store }),
     );
-    expect(flat((await pdfText(stored)).join(' '))).not.toContain(fullPan());
+    expect(squash((await pdfText(stored)).join(''))).not.toContain(fullPan());
     const refused = await as(st, admin, (s) =>
       fullPayslip(s, { slipId: row.id }, { store: store.store }),
     ).then(

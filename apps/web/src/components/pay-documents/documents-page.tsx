@@ -322,8 +322,9 @@ function Draft({
       });
     },
   });
-  if (current.isError) return <LoadError query={current} title={t('loadFailed')} />;
-  if (!current.data) return <Skeleton className="h-48" rounded="card" />;
+  // A refresh that failed keeps what is on the screen, with the error above it.
+  const failed = current.isError && <LoadError query={current} title={t('loadFailed')} />;
+  if (!current.data) return failed || <Skeleton className="h-48" rounded="card" />;
 
   const layout = edited ?? current.data.layout;
   const may = legalEntityId
@@ -334,6 +335,7 @@ function Draft({
 
   return (
     <div className="flex flex-col gap-6">
+      {failed}
       <Card>
         <CardHeader
           title={t('designTitle')}
@@ -397,7 +399,6 @@ function Draft({
                   onValueChange={(d) => setFrom(d ?? setup.today)}
                   today={setup.today}
                   clearable={false}
-                  aria-label={t('effectiveFrom')}
                 />
               </Field>
               <Field label={t('note')}>
