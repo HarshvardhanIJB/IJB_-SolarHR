@@ -37,13 +37,24 @@ const ALL = [
   'recruitment.application.contact.read',
 ];
 
+/** WP-19: HR sees every requisition in scope and records costs; a hiring manager sees their own. */
+const ANALYTICS_HR = [
+  'recruitment.analytics.read',
+  'recruitment.analytics.read_all',
+  'recruitment.cost.manage',
+];
+
 const rolePermissionAdditions: Record<string, string[]> = {
   admin: ['recruitment.*'],
-  hr_admin: ALL,
-  hr_executive: ALL.filter(
-    (p) => !['recruitment.requisition.manage', 'recruitment.source.manage'].includes(p),
-  ),
+  hr_admin: [...ALL, ...ANALYTICS_HR],
+  hr_executive: [
+    ...ALL.filter(
+      (p) => !['recruitment.requisition.manage', 'recruitment.source.manage'].includes(p),
+    ),
+    ...ANALYTICS_HR,
+  ],
   hiring_manager: [
+    'recruitment.analytics.read',
     'recruitment.requisition.read',
     'recruitment.requisition.create',
     'recruitment.opening.read',

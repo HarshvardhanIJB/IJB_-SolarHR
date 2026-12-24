@@ -177,7 +177,8 @@ export async function requestAcknowledgement(
   s: ScopedSession,
   raw: RequestAcknowledgementsInput,
 ): Promise<{ asked: number; alreadyAsked: number }> {
-  requireStaff(s);
+  // A job asking a published policy's audience (WP-51) has no login; it holds every permission.
+  if (s.actor.kind !== 'system') requireStaff(s);
   requirePermission(s, p['joining.policy.manage']);
   const parsed = requestAcknowledgementsInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.joining.invalidRequest');
