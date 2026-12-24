@@ -34,7 +34,8 @@ export interface HomeRecognition {
 export async function homeRecognition(s: ScopedSession): Promise<HomeRecognition | null> {
   if (!hasPermission(s.actor, 'engagement.kudos.read')) return null;
   return {
-    items: await recognitionFeed(s, { limit: 4 }),
+    // A hidden note is moderation's business, not the home page's, even for a moderator.
+    items: (await recognitionFeed(s, { limit: 12 })).filter((i) => !i.hiddenReason).slice(0, 4),
     canGive: hasPermission(s.actor, 'engagement.kudos.give'),
   };
 }
