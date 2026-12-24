@@ -26,6 +26,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   approveRun,
   createRun,
@@ -130,6 +131,9 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     t = await createSeededTestDatabase();
     store = await createTestObjectStore();
     await seedSettlementsForTest(t);
+    // The colleague read every staff role holds: an approval is moved to a colleague only, and the
+    // verifier it is moved to below is a login with a role and no employment.
+    await seedPeopleRequests(t.client.db, t.orgId);
     st = await startStory(t, { prefix: 'FNF' });
     await lockAugust(st);
     chetanId = st.team.fx.persons.chetan;

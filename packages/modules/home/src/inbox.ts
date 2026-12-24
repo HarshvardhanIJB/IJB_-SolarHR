@@ -7,7 +7,12 @@ import {
   type DelegationRow,
   type ScopedSession,
 } from '@solarhr/core';
-import { isColleague, listDirectory } from '@solarhr/module-people';
+import {
+  colleaguesAmong,
+  isColleague,
+  listDirectory,
+  today as businessToday,
+} from '@solarhr/module-people';
 import { closedByHr } from './closed-by-hr';
 import { dateIn, daysBetween, orgDay } from './context';
 import { rowSummaries, type RowSummary } from './facts';
@@ -210,9 +215,10 @@ export interface DelegateCandidate {
 
 /**
  * Colleagues the person may hand approvals to: staff with a login, found by name (people the
- * directory shows the viewer come with their role title), never themselves. Names only, no other
- * detail, so a manager can pick a colleague in another team; the engine checks again that the
- * delegate is an active staff member.
+ * directory shows the viewer come with their role title), never themselves, and only colleagues
+ * (`colleaguesAmong`: not an external committee member, not a login with no role and no
+ * employment). Names only, no other detail, so a manager can pick a colleague in another team; the
+ * engine asks the same question again when the delegation is made and each time it is used.
  */
 export async function delegateCandidates(
   s: ScopedSession,
@@ -220,7 +226,8 @@ export async function delegateCandidates(
 ): Promise<DelegateCandidate[]> {
   // Only a colleague hands approvals to colleagues: a login that is neither employed nor holds the
   // colleague read (an external committee member) is told nobody, so it cannot list the staff.
-  if (!(await isColleague(s))) return [];
+  const day = await businessToday(s.tx, s.actor.orgId);
+  if (!(await isColleague(s, day))) return [];
   const term = q.trim();
   const escaped = term.replace(/[\\%_]/g, (c) => `\\${c}`);
   const rows = await listDirectory(s, { q: term, limit: 20 });
@@ -256,5 +263,10 @@ export async function delegateCandidates(
     if (u.id !== s.actor.userId && !out.has(u.id))
       out.set(u.id, { userId: u.id, name: u.name, title: null });
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 20);
+  // Nobody is offered whom the engine would refuse as a delegate.
+  const colleagues = await colleaguesAmong(s, [...out.keys()], day);
+  return [...out.values()]
+    .filter((candidate) => colleagues.has(candidate.userId))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, 20);
 }
