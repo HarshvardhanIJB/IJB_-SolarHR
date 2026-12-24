@@ -544,7 +544,13 @@ export async function submitSurvey(
         orgId: s.actor.orgId,
         surveyId: survey.id,
         personId: own.personId,
-        payloadEnc: await seal(s.actor.orgId, survey.id, answer, answerSize(survey.questions)),
+        payloadEnc: await seal(
+          s.actor.orgId,
+          survey.id,
+          answer,
+          answerSize(survey.questions),
+          'named',
+        ),
         answeredOn: today,
       });
     }
@@ -590,7 +596,7 @@ async function answersOf(s: ScopedSession, survey: SurveyRow) {
   const named: { name: string; answers: ResultAnswer['answers'] }[] = [];
   const answers: ResultAnswer[] = [];
   for (const row of rows) {
-    const answer = await unseal(s.actor.orgId, survey.id, row.payloadEnc);
+    const answer = await unseal(s.actor.orgId, survey.id, row.payloadEnc, 'named');
     answers.push(answer);
     named.push({ name: names.get(row.personId) ?? '', answers: answer.answers });
   }
