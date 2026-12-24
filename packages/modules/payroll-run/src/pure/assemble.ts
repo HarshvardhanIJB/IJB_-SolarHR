@@ -14,6 +14,7 @@ import {
   type TaxMonthRecord,
 } from '@solarhr/payroll';
 import type { Scope } from '@solarhr/rules';
+import type { DeclaredTax } from '../declarations';
 import { halfYearStart, monthOf, monthsBetween } from './calendar';
 import { milliToText, textToMilli } from './days';
 import type { RunKind } from './states';
@@ -28,7 +29,8 @@ import type { RunKind } from './states';
  *   time                         period close (payable days of the attendance period the pay group reads)
  *   year to date, history,       this module's own earlier locked runs
  *   carry-forwards, tax months
- *   tax regime and declarations  onboarding's joining declaration, else the tax pack's default regime
+ *   tax regime and declarations  the registered yearly declaration, else onboarding's joining one,
+ *                                else the tax pack's default regime with nothing declared
  *   one-offs                     approved adjustments and registered input sources
  *   policy                       the payroll policy pack
  */
@@ -75,6 +77,8 @@ export interface TaxFacts {
     professionalTax: bigint;
     tds: bigint;
   }[];
+  /** What only a yearly declaration carries (absent for the joining declaration or none). */
+  declared?: Omit<DeclaredTax, 'regime' | 'previousEmployers'>;
 }
 
 export interface AssembleArgs {
@@ -346,16 +350,37 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     esi: { ...args.statutory.esi, coveredEarlierInPeriod: coveredEarlier },
   };
 
+  const declared = args.tax.declared;
   const details = {
     ...(args.tax.taxYear ? { taxYear: args.tax.taxYear } : {}),
-    ...(months.length > 0 ? { regimeSoFar: months.at(-1)!.regime, months } : {}),
+    ...(months.length > 0
+      ? {
+          // A regime payroll reopened is not held to the one applied so far: the engine would
+          // refuse the approved change.
+          ...(declared?.regimeReopened ? {} : { regimeSoFar: months.at(-1)!.regime }),
+          months,
+        }
+      : {}),
     ...(Object.keys(args.tax.claims).length > 0
       ? {
           claims: Object.fromEntries(
-            Object.entries(args.tax.claims).map(([head, declared]) => [head, { declared }]),
+            Object.entries(args.tax.claims).map(([head, amount]) => [
+              head,
+              declared?.claims[head] ?? { declared: amount },
+            ]),
           ),
         }
       : {}),
+    ...(declared && declared.rent.length > 0 ? { rent: declared.rent } : {}),
+    ...(declared?.selfOccupiedInterest
+      ? {
+          houseProperty: {
+            selfOccupiedInterest: declared.selfOccupiedInterest,
+            letOutIncome: 0n,
+          },
+        }
+      : {}),
+    ...(declared?.parentsSenior ? { parentsSenior: true } : {}),
     ...(args.tax.previousEmployers.length > 0
       ? { previousEmployers: args.tax.previousEmployers }
       : {}),
@@ -395,7 +420,15 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       ...(Object.keys(details).length > 0 ? { details } : {}),
     },
     ytd: { professionalTax: ytdPt, ptBasisGrossBefore: ptBasis },
-    policy: args.policy,
+    policy: declared?.proofsFromMonth
+      ? {
+          ...args.policy,
+          tax: {
+            oneOffMethod: args.policy.tax?.oneOffMethod ?? 'tax_in_month',
+            proofsRequiredFromMonth: declared.proofsFromMonth,
+          },
+        }
+      : args.policy,
     history,
     ...(afterExit ? { afterExit: { panOnRecord: afterExit.panOnRecord } } : {}),
   };

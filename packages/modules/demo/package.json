@@ -45,6 +45,7 @@
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "@solarhr/module-tax-declarations": "workspace:*",
     "@solarhr/module-travel": "workspace:*",
     "pg": "8.23.1",
     "zod": "4.6.7"

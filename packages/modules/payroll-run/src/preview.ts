@@ -28,6 +28,7 @@ import {
   taxFactsOf,
   textToMilli,
   timeFactsOf,
+  type DeclarationReader,
   type Member,
   type OneOffs,
   type RowExtras,
@@ -82,7 +83,14 @@ class PreviewRollback extends Error {}
  */
 export async function previewPersonPay(
   s: ScopedSession,
-  input: { payGroupId: string; month: string; personId: string; skipSources?: string[] },
+  input: {
+    payGroupId: string;
+    month: string;
+    personId: string;
+    skipSources?: string[];
+    /** Replaces the registered declaration source (the tax of a draft declaration). */
+    declaredBy?: DeclarationReader;
+  },
 ): Promise<PersonPayPreview> {
   require_(s, p['payroll.result.read']);
   const [group] = await s.tx
@@ -163,7 +171,7 @@ export async function previewPersonPay(
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
   const tf = await timeFactsOf(env, run, member.personId);
-  const tax = await taxFactsOf(s, env, member, run);
+  const tax = await taxFactsOf(s, env, member, run, input.declaredBy);
 
   // The registered sources, asked inside a savepoint that is always rolled back.
   const skip = new Set(input.skipSources ?? []);

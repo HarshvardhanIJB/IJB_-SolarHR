@@ -30,6 +30,7 @@ import {
 } from '@solarhr/payroll';
 import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
 import { approvedAdjustments } from './adjustments';
+import { taxDeclarationSource, type DeclaredTax } from './declarations';
 import { COUNTRY, SEAL } from './constants';
 import { delegated, unseal } from './context';
 import { ageBandOf, policyBook, readPolicy, type PolicySettings } from './policy';
@@ -410,30 +411,56 @@ export async function timeFactsOf(
 }
 
 /**
- * Tax regime and declared amounts: the joining declaration in the tax year the person joined in,
- * else the pack's default regime with nothing declared. The declaration (an earlier employer's pay
- * and tax, the declared heads, the regime) is for the joining date's tax year only: in a later year
- * it would count the earlier employer again and assume the deductions for ever. There is no yearly
- * declaration yet; the run's checks name the people whose declaration is from an earlier year.
+ * Tax regime and declared amounts for the run's tax year. The yearly declaration comes from the
+ * registered source; where there is none, the joining declaration counts in the tax year the person
+ * joined in, else the pack's default regime with nothing declared. The joining declaration (an
+ * earlier employer's pay and tax, the declared heads, the regime) is for the joining date's tax year
+ * only: in a later year it would count the earlier employer again and assume the deductions for
+ * ever. The run's checks name the people whose only declaration is from an earlier year.
+ *
+ * `declaredBy` replaces the registered source (a preview of a draft declaration).
  */
 export async function taxFactsOf(
   s: ScopedSession,
   env: RunEnv,
   member: Member,
-  run: Pick<RunRow, 'periodTo'>,
+  run: Pick<RunRow, 'periodTo' | 'payDate'>,
+  declaredBy?: DeclarationReader,
 ): Promise<TaxFacts> {
+  const person = {
+    ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
+    resident: env.policy.resident,
+    taxYear: env.taxYear.label,
+  };
+  const declarationFor = declaredBy ?? taxDeclarationSource()?.declarationFor;
+  const policyMonth = env.policy.policy.tax?.proofsRequiredFromMonth;
+  const yearly =
+    declarationFor && env.taxYear.label !== null
+      ? await declarationFor(s, {
+          personId: member.personId,
+          taxYear: { start: env.taxYear.start, end: env.taxYear.end, label: env.taxYear.label },
+          payDate: run.payDate,
+          ...(policyMonth !== undefined ? { policyProofsFromMonth: policyMonth } : {}),
+        })
+      : null;
+  if (yearly)
+    return {
+      ...person,
+      regime: yearly.regime ?? env.defaultRegime,
+      claims: Object.fromEntries(Object.entries(yearly.claims).map(([k, v]) => [k, v.declared])),
+      previousEmployers: yearly.previousEmployers,
+      declared: yearly,
+    };
   const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
   });
   const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {
+    ...person,
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
         ? declaration.regime
         : env.defaultRegime,
-    ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
-    resident: env.policy.resident,
-    taxYear: env.taxYear.label,
     claims: declaration ? { ...declaration.heads } : {},
     previousEmployers: declaration?.previousEmployer
       ? [
@@ -447,6 +474,12 @@ export async function taxFactsOf(
       : [],
   };
 }
+
+/** How a declaration is read for one person and payment (the registered source's own method). */
+export type DeclarationReader = (
+  s: ScopedSession,
+  query: Parameters<NonNullable<ReturnType<typeof taxDeclarationSource>>['declarationFor']>[1],
+) => Promise<DeclaredTax | null>;
 
 /** Whether a declaration of this tax year applies to a run of that one (both known, the same year). */
 export function declaredForYear(

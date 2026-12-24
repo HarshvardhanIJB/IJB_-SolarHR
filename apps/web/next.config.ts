@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-backup',
     '@solarhr/module-incentives',
     '@solarhr/module-loans',
+    '@solarhr/module-tax-declarations',
     '@solarhr/module-go-live',
     '@solarhr/module-movements',
     '@solarhr/module-offboarding',

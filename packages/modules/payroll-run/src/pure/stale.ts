@@ -21,6 +21,8 @@ export interface Fingerprint {
   /** Members of the pay group when it was computed. */
   members: string[];
   policy: string[];
+  /** Person → marker of the tax declaration read (absent in runs with none). */
+  declarations?: Record<string, string>;
 }
 
 export interface StaleFinding {
@@ -54,6 +56,8 @@ export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleF
   if (pay.length > 0) out.push({ reason: 'pay_changed', personIds: pay });
   const src = differing(stored.sources, current.sources);
   if (src.length > 0) out.push({ reason: 'source_changed', personIds: src });
+  const declared = differing(stored.declarations ?? {}, current.declarations ?? {});
+  if (declared.length > 0) out.push({ reason: 'declaration_changed', personIds: declared });
   if (!same(stored.policy, current.policy)) out.push({ reason: 'policy_changed', personIds: [] });
   return out;
 }

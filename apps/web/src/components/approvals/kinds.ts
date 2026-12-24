@@ -143,6 +143,17 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/incentives/cycles/${id}`,
   },
+  // Both move the tax a pay run deducts: decided on their own screens, never inline or in bulk.
+  'tax.declaration_window': {
+    key: 'tax_declaration_window',
+    module: 'payroll',
+    screen: to('/staff/tax/settings'),
+  },
+  'tax.regime_reopen': {
+    key: 'tax_regime_reopen',
+    module: 'payroll',
+    screen: to('/staff/tax/verify'),
+  },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',

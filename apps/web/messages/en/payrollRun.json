@@ -90,6 +90,7 @@
         "hold_changed": "A hold was approved or lifted.",
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
+        "declaration_changed": "The tax declaration changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }

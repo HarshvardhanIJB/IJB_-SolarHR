@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import type { DeclarationData } from './data';
+import { declaredTaxOf, itemsOf } from './items';
+import { itemStatusOf, monthOfTaxYear, proofsOnlyOn, regimeLocked, rentItemKey } from './pure';
+
+const data: DeclarationData = {
+  claims: { investments: '15000000', health_self: '2500000', donations: '0' },
+  rent: [{ from: '2026-04-01', to: '2027-03-31', city: 'mumbai', monthlyRent: '3000000' }],
+  homeLoanInterest: '20000000',
+  previousEmployer: {
+    name: 'Demo Earlier Employer',
+    income: '40000000',
+    taxDeducted: '2000000',
+    exemptions: '100000',
+    professionalTax: '20000',
+  },
+  parentsSenior: false,
+};
+const RENT = rentItemKey(data.rent[0]!);
+
+describe('the proof month', () => {
+  it('counts verified amounts from the cut-off month of the tax year, across the new year', () => {
+    expect(proofsOnlyOn('2026-04-01', '2026-12-31', 1)).toBe(false);
+    expect(proofsOnlyOn('2026-04-01', '2027-01-01', 1)).toBe(true);
+    expect(proofsOnlyOn('2026-04-01', '2027-03-31', 1)).toBe(true);
+    expect(proofsOnlyOn('2026-04-01', '2026-09-30', 9)).toBe(true);
+    expect(proofsOnlyOn('2026-04-01', '2026-08-31', 9)).toBe(false);
+    expect(proofsOnlyOn('2026-04-01', '2027-03-31', undefined)).toBe(false);
+  });
+  it('numbers the months of the year from its first', () => {
+    expect(monthOfTaxYear('2026-04-01', '2026-03-31')).toBe(0);
+    expect(monthOfTaxYear('2026-04-01', '2026-04-01')).toBe(1);
+    expect(monthOfTaxYear('2026-04-01', '2027-03-01')).toBe(12);
+  });
+});
+
+describe('the regime lock', () => {
+  const locked = (over: Partial<Parameters<typeof regimeLocked>[0]>) =>
+    regimeLocked({
+      monthOfYear: 3,
+      changeUntilMonth: 0,
+      hasChoice: true,
+      taxDeducted: false,
+      reopened: false,
+      ...over,
+    });
+  it('holds a choice once the pack’s month has passed', () => {
+    expect(locked({})).toBe(true);
+    expect(locked({ monthOfYear: 0 })).toBe(false);
+    expect(locked({ changeUntilMonth: 3 })).toBe(false);
+    expect(locked({ changeUntilMonth: 2 })).toBe(true);
+  });
+  it('lets a first choice be made until tax has been computed, and payroll can reopen', () => {
+    expect(locked({ hasChoice: false })).toBe(false);
+    expect(locked({ hasChoice: false, taxDeducted: true })).toBe(true);
+    expect(locked({ reopened: true, taxDeducted: true })).toBe(false);
+  });
+});
+
+describe('what the engine is given', () => {
+  const nothing = new Map();
+  const decisions = new Map([
+    ['investments', { outcome: 'accepted' as const, amount: 20_000_000n }],
+    ['health_self', { outcome: 'rejected' as const, amount: null }],
+    [RENT, { outcome: 'accepted' as const, amount: 2_000_000n }],
+  ]);
+  const given = (proofsOnly: boolean, map: typeof decisions | typeof nothing) =>
+    declaredTaxOf({ regime: 'old', data, decisions: map, proofsOnly, regimeReopened: false });
+
+  it('before the cut-off keeps the declared figures and records what was accepted', () => {
+    const d = given(false, decisions);
+    expect(d.claims).toEqual({
+      // Accepted never exceeds what is declared now.
+      investments: { declared: 15_000_000n, verified: 15_000_000n },
+      health_self: { declared: 2_500_000n, verified: 0n },
+    });
+    expect(d.rent[0]).toMatchObject({ monthlyRent: 3_000_000n, verified: true });
+    expect(d.previousEmployers[0]).toEqual({
+      grossSalary: 40_000_000n,
+      exemptions: 100_000n,
+      professionalTax: 20_000n,
+      tds: 2_000_000n,
+    });
+    expect(d.selfOccupiedInterest).toEqual({ declared: 20_000_000n });
+  });
+
+  it('from the cut-off counts only what was accepted, and keeps the earlier salary', () => {
+    const d = given(true, decisions);
+    expect(d.rent[0]).toMatchObject({ monthlyRent: 2_000_000n, verified: true });
+    expect(d.previousEmployers[0]).toEqual({
+      grossSalary: 40_000_000n,
+      exemptions: 0n,
+      professionalTax: 0n,
+      tds: 0n,
+    });
+    expect(given(true, nothing).rent[0]).toMatchObject({ verified: false });
+    expect(given(true, nothing).claims['investments']).toEqual({ declared: 15_000_000n });
+  });
+
+  it('asks proof for each amount declared, rent by the line', () => {
+    expect(itemsOf(data).map((i) => [i.key, i.declared])).toEqual([
+      ['health_self', 2_500_000n],
+      ['investments', 15_000_000n],
+      ['self_occupied_interest', 20_000_000n],
+      [RENT, 3_000_000n],
+      ['previous_employer', 2_000_000n],
+    ]);
+  });
+
+  it('a proof the last decision did not see waits to be looked at', () => {
+    expect(itemStatusOf([], null)).toBe('no_proof');
+    expect(itemStatusOf(['a'], null)).toBe('pending');
+    expect(itemStatusOf(['a'], { outcome: 'rejected', proofIds: ['a'] })).toBe('rejected');
+    expect(itemStatusOf(['a', 'b'], { outcome: 'rejected', proofIds: ['a'] })).toBe('pending');
+    expect(itemStatusOf(['a'], { outcome: 'accepted', proofIds: ['a'] })).toBe('accepted');
+  });
+});

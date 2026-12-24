@@ -705,6 +705,14 @@
         "name": "Loan or salary advance",
         "needs": "{count, plural, one {# loan request} other {# loan requests}} to decide"
       },
+      "tax_declaration_window": {
+        "name": "Tax declaration dates",
+        "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "tax_regime_reopen": {
+        "name": "Tax regime reopening",
+        "needs": "{count, plural, one {# regime reopening} other {# regime reopenings}} to decide"
+      },
       "loans_change": {
         "name": "Loan change",
         "needs": "{count, plural, one {# loan change} other {# loan changes}} to decide"

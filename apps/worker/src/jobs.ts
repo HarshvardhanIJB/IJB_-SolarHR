@@ -29,6 +29,7 @@ import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
+import '@solarhr/module-tax-declarations';
 import { registerIncentivesJobs } from './incentives-jobs';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';

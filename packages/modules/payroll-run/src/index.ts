@@ -107,6 +107,23 @@ export {
 } from './results';
 export { ensurePayrollRunPacks } from './seed-packs';
 export { today as payrollRunToday } from './context';
+export {
+  hasTaxDeducted,
+  payGroupOfPerson,
+  projectTaxYear,
+  type ProjectedMonth,
+  type TaxProjection,
+} from './projection';
+export type { DeclarationReader } from './gather';
+export {
+  registerTaxDeclarationSource,
+  resetTaxDeclarationSource,
+  taxDeclarationSource,
+  type DeclarationQuery,
+  type DeclaredClaim,
+  type DeclaredTax,
+  type TaxDeclarationSource,
+} from './declarations';
 export { registerPayrollRunModule };
 
 registerPayrollRunModule();
