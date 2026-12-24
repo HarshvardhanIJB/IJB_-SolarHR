@@ -11,7 +11,7 @@ import {
   removeRulesType,
   typeName,
 } from './rules-support';
-import { restoreClocks, setLeaveClock } from './support';
+import { setLeaveClock } from './support';
 
 /*
  * The company's rules on screen, at the project's width (1440 and 360): a request a rule refuses says
@@ -47,9 +47,9 @@ test.beforeAll(async () => {
   await creditDays(typeId, ids.employeeId, 5000);
 });
 
+// The clock stays pinned: the story that follows reads it, and the group's teardown puts it back.
 test.afterAll(async () => {
   await removeRulesType(tag);
-  restoreClocks();
   await closeRulesDb();
 });
 
