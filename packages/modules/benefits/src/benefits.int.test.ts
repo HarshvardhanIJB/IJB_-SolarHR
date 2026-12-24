@@ -469,7 +469,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       const text = JSON.stringify([audits, notices, titles], (_, v) =>
         typeof v === 'bigint' ? String(v) : v,
       );
-      for (const secret of [SPOUSE, SPOUSE_BORN, HOSPITAL, '1400000', '1500000'])
+      // '2026-08-11' is the claim's admission date.
+      for (const secret of [SPOUSE, SPOUSE_BORN, HOSPITAL, '1400000', '1500000', '2026-08-11'])
         expect(text).not.toContain(secret);
       expect(audits.length).toBeGreaterThan(5);
     });

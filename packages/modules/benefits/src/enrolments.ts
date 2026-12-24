@@ -247,11 +247,12 @@ export async function declareLifeEvent(
       createdBy: s.actor.userId,
     })
     .returning({ id: benefitWindows.id });
+  // No event, date or closing day here: for a birth they give away a date of birth.
   await s.audit({
     action: 'benefits.window.event',
     entityType: AUDIT.window,
     entityId: row!.id,
-    metadata: { personId, closesOn },
+    metadata: { personId },
   });
   return { id: row!.id, closesOn };
 }
@@ -290,7 +291,8 @@ export async function openWindow(s: ScopedSession, raw: HrWindowInput): Promise<
     action: 'benefits.window.open',
     entityType: AUDIT.window,
     entityId: row!.id,
-    metadata: { personId: input.personId, closesOn: input.closesOn, reason: input.note },
+    // The reason is kept on the window, not here: free text can say anything about a family.
+    metadata: { personId: input.personId, closesOn: input.closesOn },
   });
   return row!;
 }
@@ -517,7 +519,6 @@ export async function submitEnrolment(
     after: {
       personId,
       policyId: policy.id,
-      effectiveFrom: preview.effectiveFrom,
       annualEmployeePaise: preview.annualEmployeePaise.toString(),
     },
   });
@@ -851,7 +852,6 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     after: {
       personId: row.personId,
       annualEmployeePaise: row.annualEmployeePaise.toString(),
-      deductionFrom: fromDate,
     },
   });
   await actDone(trusted);
