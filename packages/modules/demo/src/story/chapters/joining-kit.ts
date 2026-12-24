@@ -24,9 +24,16 @@ export const joiningKitChapter: Chapter = {
       return;
     }
     // None stands for a statutory declaration here: the story's joiners sign the product's own, and a
-    // later run of it must still be able to.
+    // later run of it must still be able to. None prints a number in full either: each such mark is
+    // an approval request, and the story keeps every approver's queue to a handful.
     const file = demoKitFile();
-    for (const form of file.forms) delete form.standsFor;
+    for (const form of file.forms) {
+      delete form.standsFor;
+      for (const block of form.blocks) {
+        if (block.kind === 'fields') for (const field of block.fields) delete field.full;
+        if (block.kind === 'table') for (const column of block.columns) delete column.full;
+      }
+    }
     const { forms } = await ctx.as(HR_CHECKER, (s) => importKit(s, file));
     tally.add('joining forms added', forms);
   },
