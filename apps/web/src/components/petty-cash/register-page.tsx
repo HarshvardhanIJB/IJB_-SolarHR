@@ -82,7 +82,6 @@ export function RegisterPage() {
         </Field>
         <Field label={t('from')}>
           <DatePicker
-            aria-label={t('from')}
             value={range.from}
             onValueChange={setFrom}
             clearable={false}
@@ -91,7 +90,6 @@ export function RegisterPage() {
         </Field>
         <Field label={t('to')}>
           <DatePicker
-            aria-label={t('to')}
             value={range.to}
             onValueChange={setTo}
             clearable={false}

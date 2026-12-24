@@ -139,7 +139,7 @@ test('a day closed short keeps the difference and goes to accounts', async ({ br
   const accounts = await browser.newContext({ storageState: ACCOUNTS_STATE, viewport });
   const page = await as(accounts, url);
   await page.getByTestId('approval').getByRole('button', { name: 'Approve' }).click();
-  await expect(page.locator('main#main').getByText('Accepted')).toBeVisible();
+  await expect(page.locator('main#main').getByText('Accepted').first()).toBeVisible();
   await expect(page.getByTestId('difference')).toHaveText('−₹500.00');
   await accounts.close();
 

@@ -232,7 +232,6 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
             {select(t('category'), category, setCategory, data.categories, false)}
             <Field label={t('date')} hint={t('dateHint')} required>
               <DatePicker
-                aria-label={t('date')}
                 value={txnDate}
                 onValueChange={setDate}
                 max={data.today}
