@@ -65,6 +65,7 @@ const STEP = { claimId: ID, status: 'submitted' as const, onDate: DAY };
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
 const calls: Record<string, (c: Caller) => Promise<unknown>> = {
+  'benefits.mine.home': (c) => c.benefits.mine.home(),
   'benefits.mine.overview': (c) => c.benefits.mine.overview(),
   'benefits.mine.claims': (c) => c.benefits.mine.claims(),
   'benefits.mine.enrolment': (c) => c.benefits.mine.enrolment({ enrolmentId: ID }),

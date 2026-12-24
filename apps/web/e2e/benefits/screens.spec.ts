@@ -49,6 +49,16 @@ const screens: Screen[] = [
     },
   },
   {
+    name: 'home',
+    state: ASHA_STATE,
+    path: () => '/staff',
+    prepare: async (page) => {
+      const card = page.getByTestId('home-benefits');
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(`Enrol in ${POLICY.name} by`);
+    },
+  },
+  {
     name: 'policies',
     state: HR_STATE,
     path: () => '/staff/benefits',

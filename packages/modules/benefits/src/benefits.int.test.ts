@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, like, sql } from '@solarhr/db/orm';
 import {
@@ -6,6 +7,7 @@ import {
   benefitDeductions,
   benefitDependants,
   benefitEnrolmentMembers,
+  benefitEsiCover,
   benefitMembers,
   benefitPremiumRecoveries,
   employmentDetails,
@@ -67,6 +69,7 @@ import {
   listMembers,
   myBenefits,
   myClaims,
+  openEnrolmentWindows,
   openWindow,
   previewEndorsement,
   previewEnrolment,
@@ -110,6 +113,22 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
+
+/** Counts the statements sent to the database while `work` runs. */
+async function countQueries(work: () => Promise<unknown>): Promise<number> {
+  const original = pg.Client.prototype.query;
+  let count = 0;
+  pg.Client.prototype.query = function counted(this: pg.Client, ...args: unknown[]) {
+    count += 1;
+    return (original as (...a: unknown[]) => unknown).apply(this, args);
+  } as typeof original;
+  try {
+    await work();
+  } finally {
+    pg.Client.prototype.query = original;
+  }
+  return count;
+}
 
 describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
   let t: SeededTestDatabase;
@@ -648,6 +667,19 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         AccessDeniedError,
       );
 
+      // HR's Home asks for this list: more people waiting cost no more statements.
+      const read = () => as(team.hr, (s) => listEsiReviews(s));
+      const one = await countQueries(read);
+      const flagBala = (changedOn: string | null) =>
+        db()
+          .update(benefitEsiCover)
+          .set({ changedOn })
+          .where(eq(benefitEsiCover.personId, person('bala')));
+      await flagBala('2026-09-30');
+      expect(await read()).toHaveLength(2);
+      expect(await countQueries(read)).toBe(one);
+      await flagBala(null);
+
       await as(team.hr, (s) => keepCover(s, chetan));
       expect(await as(team.hr, (s) => listEsiReviews(s))).toEqual([]);
 
@@ -658,6 +690,66 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       expect((await mine()).map((m) => m.coverTo)).toEqual([null, null]);
       await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
       expect((await mine()).map((m) => m.coverTo)).toEqual(['2026-09-30', '2026-09-30']);
+    });
+  });
+
+  describe('what Home asks of this module', () => {
+    it('takes the same number of statements however many policies and windows there are', async () => {
+      await as(team.hr, (s) =>
+        openWindow(s, {
+          personId: person('asha'),
+          policyId: null,
+          closesOn: '2026-10-15',
+          note: 'Checking what Home reads.',
+        }),
+      );
+      const read = () => as(unrelated, (s) => openEnrolmentWindows(s));
+      expect(await read()).toHaveLength(1);
+      expect(await countQueries(read)).toBeGreaterThan(5);
+      const before = await countQueries(read);
+
+      for (const [kind, policyNumber] of [
+        ['accident', 'DM-PA-2627'],
+        ['term', 'DM-TL-2627'],
+        ['accident', 'DM-PA-2628'],
+      ] as const) {
+        const { id } = await as(team.hr, (s) =>
+          createPolicy(s, {
+            kind,
+            name: `Cover ${policyNumber}`,
+            insurer: 'Demo Mutual Insurance',
+            policyNumber,
+            periodFrom: '2026-04-01',
+            periodTo: '2027-03-31',
+            legalEntityIds: null,
+            employmentTypes: null,
+            excludesEsi: false,
+          }),
+        );
+        await as(team.hr, (s) =>
+          saveTerms(s, id, {
+            effectiveFrom: '2026-04-01',
+            covers: [{ memberClass: 'self', minAge: null, maxAge: null, maxCount: null }],
+            deductionStart: 'cover_month',
+            partMonth: 'full_month',
+            unpaidLeave: 'deduct',
+            exitCover: 'month_end',
+            leaverShortfall: 'settlement',
+            rates: [
+              {
+                gradeId: null,
+                memberClass: 'self',
+                sumInsured: '100',
+                premium: '100',
+                employee: '100',
+              },
+            ],
+          }),
+        );
+        await as(team.hr, (s) => setPolicyStatus(s, id, 'active'));
+      }
+      expect(await read()).toHaveLength(4);
+      expect(await countQueries(read)).toBe(before);
     });
   });
 });

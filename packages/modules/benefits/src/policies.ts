@@ -176,6 +176,51 @@ export async function termsOn(
   return { version, covers: version.covers, rates: await ratesOf(s, version.id) };
 }
 
+/** `termsOn` for many policies, in two queries however many there are. */
+export async function termsForAll(
+  s: ScopedSession,
+  policyIds: readonly string[],
+  date: string,
+): Promise<Map<string, PolicyTerms>> {
+  const out = new Map<string, PolicyTerms>();
+  if (policyIds.length === 0) return out;
+  const versions = await s.tx
+    .select()
+    .from(benefitPolicyVersions)
+    .where(
+      and(
+        eq(benefitPolicyVersions.orgId, s.actor.orgId),
+        inArray(benefitPolicyVersions.policyId, [...policyIds]),
+      ),
+    )
+    .orderBy(asc(benefitPolicyVersions.effectiveFrom));
+  const chosen = new Map<string, VersionRow>();
+  for (const version of versions) {
+    const held = chosen.get(version.policyId);
+    if (!held || version.effectiveFrom <= date) chosen.set(version.policyId, version);
+  }
+  if (chosen.size === 0) return out;
+  const rates = await s.tx
+    .select()
+    .from(benefitPolicyRates)
+    .where(
+      and(
+        eq(benefitPolicyRates.orgId, s.actor.orgId),
+        inArray(
+          benefitPolicyRates.versionId,
+          [...chosen.values()].map((v) => v.id),
+        ),
+      ),
+    );
+  for (const [policyId, version] of chosen)
+    out.set(policyId, {
+      version,
+      covers: version.covers,
+      rates: rates.filter((r) => r.versionId === version.id),
+    });
+  return out;
+}
+
 export async function lockPolicy(s: ScopedSession, policyId: string): Promise<PolicyRow> {
   const [row] = await s.tx
     .select()

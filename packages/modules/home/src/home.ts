@@ -6,7 +6,6 @@ import { punchStatus } from '@solarhr/module-attendance';
 import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
-import { listEsiReviews, openEnrolmentWindows } from '@solarhr/module-benefits';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
 import { performanceWork } from '@solarhr/module-performance';
 import {
@@ -45,8 +44,6 @@ import {
   filingRows,
   payrollRows,
   performanceRows,
-  benefitReviewRows,
-  benefitRows,
   helpdeskRows,
   probationRows,
   taskRows,
@@ -295,14 +292,6 @@ async function helpdeskNeeds(s: ScopedSession): Promise<NeedRow[]> {
   });
 }
 
-async function benefitNeeds(s: ScopedSession): Promise<NeedRow[]> {
-  // Only those who decide are asked about changed ESI cover (no query for anyone else).
-  const reviews = hasPermission(s.actor, 'benefits.enrolment.manage')
-    ? await listEsiReviews(s)
-    : [];
-  return [...benefitRows(await openEnrolmentWindows(s)), ...benefitReviewRows(reviews)];
-}
-
 async function payrollNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const me = s.actor.userId;
   if (!me) return [];
@@ -507,7 +496,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
-  const benefits = await settle(() => benefitNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -533,7 +521,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
-    ...(benefits ?? []),
   ];
   return {
     today: day.today,

@@ -292,9 +292,7 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit",
-    "benefits_esi": "{count, plural, one {# member’s ESI status changed: decide their insurance} other {# members’ ESI status changed: decide their insurance}}",
-    "benefits_enrol": "{count, plural, one {Your insurance enrolment is open} other {# insurance enrolments are open to you}}"
+    "confidential_late": "A matter you may read is past a time limit"
   },
   "team": {
     "title": "Team",

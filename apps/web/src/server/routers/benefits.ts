@@ -29,6 +29,7 @@ import {
   listPolicies,
   myBenefits,
   myClaims,
+  openEnrolmentWindows,
   openWindow,
   policyFormOptions,
   policyInput,
@@ -88,6 +89,8 @@ const upload = z.object({
 
 const own = () => permissionProcedure(p['benefits.self.manage']);
 const mineRouter = router({
+  /** The home page's own request, so Home's own load is not made heavier. */
+  home: own().query(({ ctx }) => ctx.scope((s) => openEnrolmentWindows(s))),
   overview: own().query(({ ctx }) => ctx.scope(async (s) => plain(await myBenefits(s)))),
   claims: own().query(({ ctx }) => ctx.scope(async (s) => plain(await myClaims(s)))),
   enrolment: own()

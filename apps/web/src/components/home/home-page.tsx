@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
+import { BenefitsHomeCard } from '../benefits/home-card';
 import { LoadError } from '../load-error';
 import { NeedsList } from './needs-list';
 import { PunchCard } from './punch-card';
@@ -77,6 +78,9 @@ export function HomePage() {
           )}
           <div className="order-3 lg:order-none">
             <NeedsList needs={data.needs} />
+          </div>
+          <div className="order-3 empty:hidden lg:order-none">
+            <BenefitsHomeCard />
           </div>
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />

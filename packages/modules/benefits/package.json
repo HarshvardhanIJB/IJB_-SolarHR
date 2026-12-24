@@ -30,6 +30,8 @@
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
     "tsx": "4.23.15"
   }
 }

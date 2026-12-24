@@ -66,6 +66,7 @@ export function useBenefitAccess() {
       );
     return {
       ready: me.isSuccess,
+      own: has('benefits.self.manage'),
       policyRead: has('benefits.policy.read'),
       policyManage: has('benefits.policy.manage'),
       enrolmentRead: has('benefits.enrolment.read'),

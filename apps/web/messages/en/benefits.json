@@ -488,5 +488,10 @@
     "from": "First day without cover",
     "send": "Send for approval",
     "sent": "Sent for approval"
+  },
+  "home": {
+    "title": "Insurance",
+    "enrol": "Enrol in {policy} by {date}",
+    "esi": "{count, plural, one {# member’s ESI status changed: decide their insurance} other {# members’ ESI status changed: decide their insurance}}"
   }
 }

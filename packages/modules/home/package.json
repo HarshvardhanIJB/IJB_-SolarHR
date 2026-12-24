@@ -17,7 +17,6 @@
     "@solarhr/db": "workspace:*",
     "@solarhr/module-assets": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",
-    "@solarhr/module-benefits": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",

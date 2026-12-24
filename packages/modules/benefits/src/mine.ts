@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, desc, eq, gte, inArray, isNull, sql } from '@solarhr/db/orm';
 import {
   benefitDeductions,
   benefitEnrolments,
@@ -14,7 +14,7 @@ import { determineEsi, recordedEsi } from './esi';
 import { familySuggestions, listDependants, type DependantRow } from './enrolments';
 import type { FamilySuggestion } from './enrolments';
 import { membersAsOf, type MemberView } from './members';
-import { periodOf, readWindowDays, termsOn, type PolicyRow } from './policies';
+import { periodOf, readWindowDays, termsForAll, termsOn, type PolicyRow } from './policies';
 import { benefitPermissions as p } from './permissions';
 import { monthlyShare, sortByClass } from './pure';
 
@@ -50,11 +50,7 @@ export interface MyBenefits {
   nominees: { fullName: string; relation: string; shareBp: number }[];
 }
 
-export async function myBenefits(
-  s: ScopedSession,
-  /** Home asks only for what is on record: working ESI out reads pay. */
-  options: { esi?: 'determine' | 'recorded' } = {},
-): Promise<MyBenefits> {
+export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
   requirePermission(s, p['benefits.self.manage']);
   const today = await orgToday(s.tx, s.actor.orgId);
   const personId = await findOwnPerson(s);
@@ -119,10 +115,7 @@ export async function myBenefits(
 
   let esi: EsiAnswer = 'unknown';
   if (facts && all.some((x) => x.excludesEsi)) {
-    esi =
-      options.esi === 'recorded'
-        ? await recordedEsi(s, personId)
-        : await determineEsi(s, facts, today);
+    esi = await determineEsi(s, facts, today);
   }
 
   const policies: MyPolicy[] = [];
@@ -191,7 +184,9 @@ export async function myBenefits(
 
 /**
  * What Home shows the person: each enrolment window open to them that they have not used. Nothing for
- * someone without a person record or without `benefits.self.manage`.
+ * someone without a person record or without `benefits.self.manage`. A request of its own (Home's
+ * query budget is not ours to spend), with a fixed number of queries however many policies, windows or
+ * members there are; ESI is read from the record only, never worked out here.
  */
 export async function openEnrolmentWindows(
   s: ScopedSession,
@@ -199,20 +194,50 @@ export async function openEnrolmentWindows(
   if (!hasPermission(s.actor, p['benefits.self.manage'])) return [];
   const personId = await findOwnPerson(s);
   if (!personId) return [];
-  const [any] = await s.tx
-    .select({ id: benefitPolicies.id })
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const policies = await s.tx
+    .select()
     .from(benefitPolicies)
-    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.status, 'active')))
-    .limit(1);
-  if (!any) return [];
-  const mine = await myBenefits(s, { esi: 'recorded' });
-  return mine.policies.flatMap((policy) => {
-    const window = policy.window;
+    .where(
+      and(
+        eq(benefitPolicies.orgId, s.actor.orgId),
+        eq(benefitPolicies.status, 'active'),
+        gte(benefitPolicies.periodTo, today),
+      ),
+    )
+    .orderBy(benefitPolicies.kind, benefitPolicies.name);
+  if (policies.length === 0) return [];
+  const facts = await personFacts(s, personId, today);
+  if (!facts) return [];
+  const days = await readWindowDays(s);
+  const terms = await termsForAll(
+    s,
+    policies.map((x) => x.id),
+    today,
+  );
+  const esi = await recordedEsi(s, personId);
+  const stored = await storedWindows(s, personId, today);
+  const members = await membersAsOf(s, { personId }, today);
+  const waiting = await s.tx
+    .select({ policyId: benefitEnrolments.policyId })
+    .from(benefitEnrolments)
+    .where(
+      and(
+        eq(benefitEnrolments.orgId, s.actor.orgId),
+        eq(benefitEnrolments.personId, personId),
+        eq(benefitEnrolments.status, 'pending'),
+      ),
+    );
+  return policies.flatMap((policy) => {
+    if (waiting.some((w) => w.policyId === policy.id)) return [];
+    if (eligibility(policy, facts, terms.get(policy.id) ?? null, esi, today)) return [];
+    const window = windowsFor(facts, policy, days, today, stored)[0];
     if (!window) return [];
-    if (policy.enrolment?.status === 'pending') return [];
     // Joining and renewal are not asked for again once enrolled; an event's window is its own.
-    const once = window.reason === 'joining' || window.reason === 'renewal';
-    if (once && policy.covered.length > 0) return [];
+    const enrolled = members.some(
+      (m) => m.policyId === policy.id && (m.state === 'covered' || m.state === 'ending'),
+    );
+    if (enrolled && (window.reason === 'joining' || window.reason === 'renewal')) return [];
     return [{ policyId: policy.id, policyName: policy.name, closesOn: window.to }];
   });
 }

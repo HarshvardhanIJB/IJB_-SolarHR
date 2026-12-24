@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import { benefitEnrolments, benefitWindows } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import type { EsiAnswer, LifeEvent, WindowReason } from './constants';
@@ -43,14 +43,53 @@ export interface OpenWindow {
 
 const ORDER: Record<WindowReason, number> = { life_event: 0, hr: 1, joining: 2, renewal: 3 };
 
-/** The windows open today for a person and a policy, the most specific first. */
-export async function openWindows(
+type StoredWindow = typeof benefitWindows.$inferSelect;
+
+/**
+ * The person's life-event and HR windows that are open today, and which of them an enrolment has
+ * already used (per policy: `windowId:policyId`). Two queries at most, however many policies there are.
+ */
+export async function storedWindows(
   s: ScopedSession,
+  personId: string,
+  today: string,
+): Promise<{ rows: StoredWindow[]; used: Set<string> }> {
+  const rows = await s.tx
+    .select()
+    .from(benefitWindows)
+    .where(
+      and(
+        eq(benefitWindows.orgId, s.actor.orgId),
+        eq(benefitWindows.personId, personId),
+        lte(benefitWindows.opensOn, today),
+        gte(benefitWindows.closesOn, today),
+      ),
+    );
+  if (rows.length === 0) return { rows, used: new Set() };
+  const used = await s.tx
+    .select({ windowId: benefitEnrolments.windowId, policyId: benefitEnrolments.policyId })
+    .from(benefitEnrolments)
+    .where(
+      and(
+        eq(benefitEnrolments.orgId, s.actor.orgId),
+        inArray(
+          benefitEnrolments.windowId,
+          rows.map((w) => w.id),
+        ),
+        inArray(benefitEnrolments.status, ['pending', 'approved']),
+      ),
+    );
+  return { rows, used: new Set(used.map((u) => `${u.windowId}:${u.policyId}`)) };
+}
+
+/** The windows open today for a person and a policy, the most specific first. */
+export function windowsFor(
   facts: PersonFacts,
   policy: PolicyRow,
   days: WindowDays,
   today: string,
-): Promise<OpenWindow[]> {
+  stored: { rows: readonly StoredWindow[]; used: ReadonlySet<string> },
+): OpenWindow[] {
   const period = periodOf(policy);
   const out: OpenWindow[] = [];
   const computed = (reason: 'joining' | 'renewal', range: { from: string; to: string } | null) => {
@@ -60,46 +99,28 @@ export async function openWindows(
   computed('joining', joiningWindow(facts.joinedOn, period, days.joinWindowDays));
   if (facts.joinedOn < period.from)
     computed('renewal', renewalWindow(period, days.renewalWindowDays));
-
-  const stored = await s.tx
-    .select()
-    .from(benefitWindows)
-    .where(
-      and(
-        eq(benefitWindows.orgId, s.actor.orgId),
-        eq(benefitWindows.personId, facts.personId),
-        or(isNull(benefitWindows.policyId), eq(benefitWindows.policyId, policy.id)),
-        lte(benefitWindows.opensOn, today),
-        gte(benefitWindows.closesOn, today),
-      ),
-    );
-  if (stored.length > 0) {
-    // A window of its own (a life event, or HR's) is used once per policy.
-    const used = await s.tx
-      .select({ windowId: benefitEnrolments.windowId })
-      .from(benefitEnrolments)
-      .where(
-        and(
-          eq(benefitEnrolments.orgId, s.actor.orgId),
-          eq(benefitEnrolments.policyId, policy.id),
-          inArray(
-            benefitEnrolments.windowId,
-            stored.map((w) => w.id),
-          ),
-          inArray(benefitEnrolments.status, ['pending', 'approved']),
-        ),
-      );
-    const taken = new Set(used.map((u) => u.windowId));
-    for (const w of stored)
-      if (!taken.has(w.id))
-        out.push({
-          reason: w.reason as WindowReason,
-          windowId: w.id,
-          from: w.opensOn,
-          to: w.closesOn,
-          event: w.event as LifeEvent | null,
-          eventDate: w.eventDate,
-        });
+  // A window of its own (a life event, or HR's) is used once per policy.
+  for (const w of stored.rows) {
+    if (w.policyId !== null && w.policyId !== policy.id) continue;
+    if (stored.used.has(`${w.id}:${policy.id}`)) continue;
+    out.push({
+      reason: w.reason as WindowReason,
+      windowId: w.id,
+      from: w.opensOn,
+      to: w.closesOn,
+      event: w.event as LifeEvent | null,
+      eventDate: w.eventDate,
+    });
   }
   return out.sort((a, b) => ORDER[a.reason] - ORDER[b.reason]);
+}
+
+export async function openWindows(
+  s: ScopedSession,
+  facts: PersonFacts,
+  policy: PolicyRow,
+  days: WindowDays,
+  today: string,
+): Promise<OpenWindow[]> {
+  return windowsFor(facts, policy, days, today, await storedWindows(s, facts.personId, today));
 }
