@@ -34,8 +34,9 @@ export async function determineEsi(
   const month = monthStart(later(today, facts.joinedOn));
   let answer: EsiAnswer = 'unknown';
   try {
-    // A savepoint that is always rolled back: building a pay preview may write as it goes (periods,
-    // attendance days), and asking a question must leave nothing behind.
+    // A savepoint that is always rolled back, because asking a question must leave nothing behind and a
+    // pay preview writes as it goes: attendance periods not yet there (with their audit entries), and
+    // the audit entry of reading a joining tax declaration. (Its own temporary run it undoes itself.)
     await s.tx.transaction(async (inner) => {
       // The system reads the pay; only the yes or no comes out.
       const system = new ScopedSession(inner, systemActor(s.actor.orgId), getFieldCipher());

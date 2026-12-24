@@ -10,6 +10,8 @@ import {
   benefitEsiCover,
   benefitMembers,
   benefitPremiumRecoveries,
+  periodClosePeriods,
+  people,
   employmentDetails,
   payrollPayGroups,
   employments,
@@ -20,6 +22,7 @@ import {
   AccessDeniedError,
   NotFoundError,
   approveRequest,
+  systemActor,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -41,6 +44,8 @@ import {
   getPersonSheet,
   getVariance,
   listPayrollInputSources,
+  previewPersonPay,
+  registerPayrollInputSource,
   lockRun,
   markReviewed,
   queueCompute,
@@ -61,6 +66,7 @@ import {
   addDependant,
   createEndorsement,
   createPolicy,
+  determineEsi,
   getEnrolment,
   keepCover,
   listEsiReviews,
@@ -81,6 +87,7 @@ import {
   submitEnrolment,
   withdrawEnrolment,
 } from './index';
+import { personFacts } from './context';
 import { addEmployeeLogin, seedBenefitsForTest } from './testing';
 
 /*
@@ -747,6 +754,110 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       }
       expect(await read()).toHaveLength(4);
       expect(await countQueries(read)).toBe(before);
+    });
+  });
+
+  // Last in the file: it adds a person without pay and a source that can fail.
+  describe('asking whether ESI covers a person', () => {
+    /** Every table of the database: how many rows, and a hash of all of them. */
+    async function everyRow(): Promise<Record<string, string>> {
+      const tables = await db().execute<{ name: string }>(
+        sql`select tablename as name from pg_tables where schemaname = 'public' order by tablename`,
+      );
+      const out: Record<string, string> = {};
+      for (const { name } of tables.rows) {
+        const found = await db().execute<{ mark: string }>(
+          sql`select count(*)::text || ':' ||
+                coalesce(md5(string_agg(md5(x::text), '' order by md5(x::text))), '') as mark
+              from ${sql.identifier(name)} x`,
+        );
+        out[name] = found.rows[0]!.mark;
+      }
+      return out;
+    }
+    const changed = (a: Record<string, string>, b: Record<string, string>) =>
+      Object.keys({ ...a, ...b }).filter((name) => a[name] !== b[name]);
+
+    const TODAY = '2026-10-05';
+    const ask = (personId: string) =>
+      as(team.hr, async (s) => {
+        const facts = await personFacts(s, personId, TODAY);
+        const answer = await determineEsi(s, facts!, TODAY);
+        // The caller's own transaction goes on working afterwards.
+        expect(await s.tx.select({ id: people.id }).from(people).limit(1)).toHaveLength(1);
+        return answer;
+      });
+
+    beforeAll(async () => {
+      // October's attendance periods are not there yet, so a pay preview has something to write.
+      await db()
+        .delete(periodClosePeriods)
+        .where(
+          and(
+            eq(periodClosePeriods.legalEntityId, team.fx.entityId),
+            sql`${periodClosePeriods.fromDate} >= '2026-09-26'`,
+          ),
+        );
+    });
+
+    it('leaves every table as it was for a person with pay set up', async () => {
+      const before = await everyRow();
+      expect(Object.keys(before).length).toBeGreaterThan(100);
+      expect(await ask(person('chetan'))).toBe('covered');
+      expect(changed(before, await everyRow())).toEqual([]);
+    });
+
+    it('leaves every table as it was for a person with no pay, who is not known', async () => {
+      const [someone] = await db()
+        .insert(people)
+        .values({ orgId: t.orgId, fullName: 'Nopay Demo-Cover' })
+        .returning({ id: people.id });
+      await db().insert(employments).values({
+        orgId: t.orgId,
+        personId: someone!.id,
+        positionId: team.fx.seats.vacant,
+        startDate: '2026-10-01',
+      });
+      const before = await everyRow();
+      expect(await ask(someone!.id)).toBe('unknown');
+      expect(changed(before, await everyRow())).toEqual([]);
+    });
+
+    it('leaves every table as it was when the check fails half-way, after writing', async () => {
+      let reached = 0;
+      registerPayrollInputSource({
+        key: 'zz_halfway',
+        label: 'Fails part of the way (test)',
+        async load(s) {
+          reached += 1;
+          await s.audit({
+            action: 'test.halfway',
+            entityType: 'test.halfway',
+            entityId: person('chetan'),
+          });
+          throw new Error('half way');
+        },
+      });
+      const before = await everyRow();
+      expect(await ask(person('chetan'))).toBe('unknown');
+      expect(reached).toBe(1);
+      expect(changed(before, await everyRow())).toEqual([]);
+    });
+
+    it('would see a write: the same preview without the rollback leaves period rows', async () => {
+      // The failing source is still registered: skip it here.
+      const before = await everyRow();
+      await withScope(db(), systemActor(t.orgId), (s) =>
+        previewPersonPay(s, {
+          payGroupId: team.payGroupId,
+          month: '2026-10',
+          personId: person('chetan'),
+          skipSources: ['zz_halfway'],
+        }),
+      );
+      expect(changed(before, await everyRow())).toEqual(
+        expect.arrayContaining(['audit_log', 'period_close_periods']),
+      );
     });
   });
 });
