@@ -26,6 +26,7 @@ import { saveLink, useDayLabel, useErrorText, useStatutoryAccess } from './hooks
 import { MusterSheet, type MusterView } from './muster-table';
 import { ComplianceNav } from './section-nav';
 import { useMusterChoice } from './muster-choice';
+import { useFocusReturn } from '../attendance/hooks';
 
 /** The company's monthly muster for an attendance cycle: preview, free values and files. */
 export function MusterPage() {
@@ -178,6 +179,11 @@ function NoteSheet({
   const t = useTranslations('statutory.muster');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
+  const returnFocus = useFocusReturn();
+  const close = () => {
+    onClose();
+    returnFocus();
+  };
   const save = trpc.muster.saveNote.useMutation({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
@@ -196,13 +202,13 @@ function NoteSheet({
   const nameAt = columns.findIndex((c) => c.source === 'name');
   const title = nameAt >= 0 ? String(view.document.rows[index]?.[nameAt] ?? '') : t('valuesTitle');
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open onOpenChange={(open) => !open && close()}>
       <SheetContent
         title={title}
         description={t('valuesText')}
         footer={
           <>
-            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button onClick={close}>{t('cancel')}</Button>
             <Button
               variant="primary"
               loading={save.isPending}
@@ -218,7 +224,7 @@ function NoteSheet({
                   });
                 toast({ title: t('valuesSaved'), tone: 'positive' });
                 await utils.muster.preview.invalidate();
-                onClose();
+                close();
               }}
               data-testid="save-values"
             >

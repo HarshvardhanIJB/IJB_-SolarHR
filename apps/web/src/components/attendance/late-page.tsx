@@ -25,7 +25,15 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { formatClock, formatDay, useAccess, useClock, useErrorText, monthOf } from './hooks';
+import {
+  formatClock,
+  formatDay,
+  useAccess,
+  useClock,
+  useErrorText,
+  useFocusReturn,
+  monthOf,
+} from './hooks';
 import type { RouterOutputs } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -167,12 +175,10 @@ function PersonCard({
   const utils = trpc.useUtils();
   const [dismissing, setDismissing] = useState<number | null>(null);
   const [reversing, setReversing] = useState<number | null>(null);
-  const [reason, setReason] = useState('');
   const done = (title: string) => () => {
     toast({ title, tone: 'positive' });
     setDismissing(null);
     setReversing(null);
-    setReason('');
     void utils.lateArrivals.review.invalidate();
   };
   const failed = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
@@ -324,82 +330,107 @@ function PersonCard({
       )}
       {person.ruleChanged && <p className="mt-2 text-caption text-text-2">{t('ruleChanged')}</p>}
       {reversing !== null && (
-        <Sheet open onOpenChange={(open) => !open && setReversing(null)}>
-          <SheetContent
-            title={t('reverseTitle')}
-            description={person.personName}
-            footer={
-              <>
-                <Button onClick={() => setReversing(null)}>{t('cancel')}</Button>
-                <Button
-                  variant="primary"
-                  loading={reverse.isPending}
-                  disabled={reason.trim().length < 5}
-                  onClick={() =>
-                    reverse.mutate({
-                      personId: person.personId,
-                      month,
-                      ordinal: reversing,
-                      reason: reason.trim(),
-                    })
-                  }
-                  data-testid="reverse-confirm"
-                >
-                  {t('reverse')}
-                </Button>
-              </>
-            }
-          >
-            <p className="mb-3 text-callout text-text-2">{t('reverseText')}</p>
-            <Field label={t('reverseReason')}>
-              <Textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={3}
-                maxLength={500}
-              />
-            </Field>
-          </SheetContent>
-        </Sheet>
+        <ReasonSheet
+          title={t('reverseTitle')}
+          description={person.personName}
+          intro={t('reverseText')}
+          label={t('reverseReason')}
+          action={t('reverse')}
+          testId="reverse-confirm"
+          pending={reverse.isPending}
+          onClose={() => setReversing(null)}
+          onSubmit={(reason) =>
+            reverse.mutate({
+              personId: person.personId,
+              month,
+              ordinal: reversing,
+              reason,
+            })
+          }
+        />
       )}
       {dismissing !== null && (
-        <Sheet open onOpenChange={(open) => !open && setDismissing(null)}>
-          <SheetContent
-            title={t('dismissTitle')}
-            description={person.personName}
-            footer={
-              <>
-                <Button onClick={() => setDismissing(null)}>{t('cancel')}</Button>
-                <Button
-                  variant="primary"
-                  loading={dismiss.isPending}
-                  disabled={reason.trim().length < 5}
-                  onClick={() =>
-                    dismiss.mutate({
-                      personId: person.personId,
-                      month,
-                      ordinal: dismissing,
-                      reason: reason.trim(),
-                    })
-                  }
-                  data-testid="dismiss-confirm"
-                >
-                  {t('dismiss')}
-                </Button>
-              </>
-            }
-          >
-            <Field label={t('dismissReason')}>
-              <Textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={3}
-                maxLength={500}
-              />
-            </Field>
-          </SheetContent>
-        </Sheet>
+        <ReasonSheet
+          title={t('dismissTitle')}
+          description={person.personName}
+          label={t('dismissReason')}
+          action={t('dismiss')}
+          testId="dismiss-confirm"
+          pending={dismiss.isPending}
+          onClose={() => setDismissing(null)}
+          onSubmit={(reason) =>
+            dismiss.mutate({
+              personId: person.personId,
+              month,
+              ordinal: dismissing,
+              reason,
+            })
+          }
+        />
       )}
     </Card>
+  );
+}
+
+/** Asks why before a deduction is set aside or given back; focus goes back to what opened it. */
+function ReasonSheet({
+  title,
+  description,
+  intro,
+  label,
+  action,
+  testId,
+  pending,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  description: string;
+  intro?: string;
+  label: string;
+  action: string;
+  testId: string;
+  pending: boolean;
+  onSubmit: (reason: string) => void;
+  onClose: () => void;
+}) {
+  const t = useTranslations('attendance.lateReview');
+  const returnFocus = useFocusReturn();
+  const [reason, setReason] = useState('');
+  const close = () => {
+    onClose();
+    returnFocus();
+  };
+  return (
+    <Sheet open onOpenChange={(open) => !open && close()}>
+      <SheetContent
+        title={title}
+        description={description}
+        footer={
+          <>
+            <Button onClick={close}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              loading={pending}
+              disabled={reason.trim().length < 5}
+              onClick={() => onSubmit(reason.trim())}
+              data-testid={testId}
+            >
+              {action}
+            </Button>
+          </>
+        }
+      >
+        {intro && <p className="mb-3 text-callout text-text-2">{intro}</p>}
+        <Field label={label}>
+          <Textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={3}
+            maxLength={500}
+          />
+        </Field>
+      </SheetContent>
+    </Sheet>
   );
 }
