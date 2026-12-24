@@ -8,6 +8,6 @@ Seeded `REQ/DEMO/0001` still says joining 15 Jan 2027: nothing refuses it (appro
 **`payrollCanLock`** (`rules-admin/src/signoff.ts:314`) is dead, not a missing gate: unverified rules block a run at send (`payroll-run/src/stages.ts:229`, `checks.ts:459`); `lockRun` (`stages.ts:568`) takes approved runs only. Unchanged, waiting for a decision.
 Seen: `lockRun` does not look at verification again, so a field reopened after send still locks.
 **Sweep timeout (`holiday-work`, phone).** `page.goto` 60 s, 21.7 minutes in; the page is cheap by its queries; cause not proven. Search that job's full log for "approaching the used memory threshold" (dev server restart).
-Next time the sweep should record time per screen, requests still in flight and how long `/api/health` takes when a load fails.
+A screen that fails to open is now reported with the minute, this load's and the slowest earlier screens' times, API calls still waiting, how `/api/health` answers and the Next processes' memory.
 **Dependency cycle** (not changed). Only test dependencies; production dependencies are acyclic. `compensation` → `joining` (`revisions.int.test.ts:18`, `simplePdf`) and → `payroll-run` (`revisions`, `increments`, `review` int tests);
 back: `joining` → `offers`, `compensation` (`conversion.ts:33,35`); `offers` → `compensation` (`compute.ts:14`). Cut: use `pdf-lib` for the fake letter and move those three test files into `payroll-run`.
