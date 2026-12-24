@@ -46,7 +46,8 @@ export function totalsOnlyLines<L extends SheetViewLine>(lines: readonly L[]): L
     total('exempt.total', 'Total exemptions', 'exempt', sum(exempt));
   };
   for (const line of lines) {
-    if (line.key === 'salary.net') exemptTotal();
+    // Where the exemption lines stood.
+    if (line.key.startsWith('exempt.')) exemptTotal();
     if (line.key === 'income.taxable')
       total('deduction.total', 'Total deductions claimed', 'total', claimed);
     if (keptInYear(line.key)) out.push(line);

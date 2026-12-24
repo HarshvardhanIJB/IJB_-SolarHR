@@ -570,9 +570,10 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
 
   it('a joiner has a window of their own, from the joining date', async () => {
     clock = at('2026-08-20');
-    const joiner = team.fx.persons.dev;
+    // The fixture's joiner (10 August 2026).
+    const joiner = team.fx.persons.chetan;
     const dev = await addEmployeeLogin(t, {
-      name: team.fx.names.dev,
+      name: team.fx.names.chetan,
       personId: joiner,
       roleKey: 'employee',
     });
