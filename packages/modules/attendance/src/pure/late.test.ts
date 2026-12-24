@@ -36,7 +36,9 @@ describe('late arrivals', () => {
         ordinal: 1,
         date: '2026-09-06',
         arrivalDates: ['2026-09-04', '2026-09-05', '2026-09-06'],
+        allowanceDates: ['2026-09-01', '2026-09-02', '2026-09-03'],
         milliDays: 500,
+        leaveTypeCode: 'CL',
       },
     ]);
     expect(evaluateLateness(lates(9), rule).due.map((d) => d.date)).toEqual([
@@ -55,7 +57,10 @@ describe('late arrivals', () => {
         ordinal: 1,
         date: '2026-09-04',
         arrivalDates: ['2026-09-01', '2026-09-02', '2026-09-03'],
+        // All four counted once the allowance was passed; none stayed inside it.
+        allowanceDates: [],
         milliDays: 500,
+        leaveTypeCode: 'CL',
       },
     ]);
     expect(evaluateLateness(lates(6), all).due.map((d) => d.date)).toEqual([
@@ -87,6 +92,25 @@ describe('late arrivals', () => {
     ];
     expect(evaluateLateness(days, rule).due).toEqual([]);
     expect(evaluateLateness(days, { ...rule, includeEarlyExit: true }).due).toHaveLength(1);
+  });
+
+  it('judges each arrival by the rule in force on its date', () => {
+    // From the 5th a group is four arrivals and costs a day of earned leave.
+    const changed = { ...rule, every: 4, deductionMilli: 1000, leaveTypeCode: 'EL' };
+    const ruleOn = (date: string) => (date < '2026-09-05' ? rule : changed);
+    const result = evaluateLateness(lates(7), ruleOn);
+    expect(result.due).toEqual([
+      expect.objectContaining({
+        date: '2026-09-07',
+        arrivalDates: ['2026-09-04', '2026-09-05', '2026-09-06', '2026-09-07'],
+        milliDays: 1000,
+        leaveTypeCode: 'EL',
+      }),
+    ]);
+    // Switched off from the 5th: nothing after it counts.
+    const off = evaluateLateness(lates(7), (date) => (date < '2026-09-05' ? rule : null));
+    expect(off.due).toEqual([]);
+    expect(off.arrivals.slice(4).map((a) => a.reason)).toEqual(['no_rule', 'no_rule', 'no_rule']);
   });
 
   it('is off with no group size', () => {

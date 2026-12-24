@@ -7,10 +7,14 @@ import {
   attendancePunches,
   employments,
   leaveAdjustments,
+  roleAssignments,
+  roles,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  NotFoundError,
   approveRequest,
+  loadActor,
   systemActor,
   withScope,
   type Actor,
@@ -27,9 +31,11 @@ import {
   dismissLateDeduction,
   lateReview,
   myMonth,
+  openLateDeductions,
   recomputeForPeople,
   registerLateLedger,
   requestRegularisation,
+  reverseLateDeduction,
   saveCodeSet,
   setClockOverride,
   teamGrid,
@@ -69,6 +75,9 @@ import {
 import { ruleRepository } from '@solarhr/module-rules';
 import {
   MUSTER_FORMAT,
+  downloadMuster,
+  listMusterFiles,
+  musterEntities,
   musterWorkbook,
   previewMuster,
   registerAttendanceBridge,
@@ -250,6 +259,48 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
           idempotencyKey: `muster:${key}:${date}:${direction}`,
         })),
       );
+  /** Gives a login one more role: the actor that then has it, and how to take it away. */
+  const alsoAs = async (actor: Actor, roleKey: string, scopeType: 'all' | 'team') => {
+    const [role] = await db().select().from(roles).where(eq(roles.key, roleKey));
+    const [held] = await db()
+      .insert(roleAssignments)
+      .values({
+        orgId: t.orgId,
+        userId: actor.userId!,
+        roleId: role!.id,
+        scopeType,
+        effectiveFrom: '2020-01-01',
+      })
+      .returning({ id: roleAssignments.id });
+    return {
+      actor: await loadActor(db(), { orgId: t.orgId, userId: actor.userId! }),
+      end: () => db().delete(roleAssignments).where(eq(roleAssignments.id, held!.id)),
+    };
+  };
+  /** Ends the rule version in force and adds a changed one from a date, as the rules studio would. */
+  const changePolicy = (packKey: string, from: string, values: Record<string, unknown>) =>
+    as(systemActor(t.orgId), async (s) => {
+      const repo = ruleRepository(s);
+      const current = (await repo.listVersions({ statuses: ['approved'] }))
+        .filter((v) => v.packKey === packKey)
+        .at(-1)!;
+      const before = new Date(`${from}T00:00:00Z`);
+      before.setUTCDate(before.getUTCDate() - 1);
+      await repo.saveVersion({ ...current, effectiveTo: before.toISOString().slice(0, 10) });
+      await repo.saveVersion({
+        ...current,
+        id: `${packKey}:test:${from.replaceAll('-', '')}`,
+        effectiveFrom: from,
+        values: { ...current.values, ...values },
+      } as typeof current);
+    });
+  const lookup = (dimensions: string[], result: string, value: string) => ({
+    kind: 'lookup',
+    dimensions,
+    result,
+    rows: [],
+    default: value,
+  });
   const typeId = async (code: string) =>
     (await as(hr, (s) => listLeaveTypes(s, { asOf: TODAY }))).find((x) => x.code === code)!.id;
 
@@ -592,6 +643,50 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       ).rejects.toBeInstanceOf(AccessDeniedError);
     });
 
+    it('holds only the people a scoped HR executive may see, and tells nothing of the rest', async () => {
+      const deps = { store: store.store };
+      const everyone = await as(hr, (s) => listMusterFiles(s, { legalEntityId: fx.entityId }));
+      // The lead is also made an HR executive for their own team.
+      const scoped = await alsoAs(login.lead, 'hr_executive', 'team');
+      try {
+        const entities = await as(scoped.actor, (s) => musterEntities(s));
+        expect(entities.map((e) => e.id)).toEqual([fx.entityId]);
+        const view = await as(scoped.actor, (s) =>
+          previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }),
+        );
+        const codes = view.document.rows.map((r) => r[1]);
+        expect(codes).toEqual(expect.arrayContaining(['MUS004', 'MUS005', 'MUS006']));
+        for (const other of ['MUS001', 'MUS002', 'MUS007']) expect(codes).not.toContain(other);
+        const sheet = await render(view);
+        expect(sheet.rows.flat()).not.toContain(fx.names.dev);
+        // The file made of everyone is neither listed nor opened.
+        expect(await as(scoped.actor, (s) => listMusterFiles(s, request()))).toEqual([]);
+        await expect(
+          as(scoped.actor, (s) => downloadMuster(s, { fileId: everyone.at(-1)!.id }, deps)),
+        ).rejects.toBeInstanceOf(NotFoundError);
+        const own = await as(scoped.actor, (s) =>
+          requestMuster(s, { ...request(), layoutKey: 'company', format: 'xlsx' }, deps, {
+            now: NOW,
+          }),
+        );
+        expect(own.rows).toBe(codes.length);
+        const listed = await as(scoped.actor, (s) => listMusterFiles(s, request()));
+        expect(listed.map((f) => f.id)).toEqual([own.id]);
+        await expect(
+          as(scoped.actor, (s) =>
+            saveMusterNote(s, {
+              ...request(),
+              personId: fx.persons.dev,
+              field: 'remarks',
+              value: 'Not theirs',
+            }),
+          ),
+        ).rejects.toBeInstanceOf(NotFoundError);
+      } finally {
+        await scoped.end();
+      }
+    });
+
     it('shows the company’s codes on the attendance screens', async () => {
       const mine = await as(login.asha, (s) => myMonth(s, { month: '2026-10' }, { now: NOW }));
       expect(mine.codes?.byDate[CL_DAY]).toEqual({ code: 'CL', name: 'Casual Leave' });
@@ -754,6 +849,9 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         debitLeave: async () => {
           throw new Error('nothing to take');
         },
+        creditLeave: async () => {
+          throw new Error('nothing to give back');
+        },
         debitStatuses: async () => new Map(),
         recordLossOfPay: async (_s, entry) => {
           recorded.push(entry);
@@ -770,6 +868,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
           personId: fx.persons.head,
           date: '2026-09-04',
           milliDays: 500,
+          ref: `attendance.late:${fx.persons.head}:2026-09-01:1:0`,
         }),
       ]);
     });
@@ -802,6 +901,126 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         ),
       ).rejects.toThrow('errors.attendance.periodClosed');
     });
+
+    it('never lets a person decide their own, and keeps it open until it is taken', async () => {
+      await lateOn('lead', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06');
+      const input = { personId: fx.persons.lead, month: '2026-08', ordinal: 1 };
+      const openOnes = () =>
+        as(systemActor(t.orgId), (s) =>
+          openLateDeductions(
+            s,
+            { from: '2026-08-01', to: '2026-08-31', personIds: [fx.persons.lead] },
+            { now: NOW },
+          ),
+        );
+      expect(await openOnes()).toEqual([
+        { personId: fx.persons.lead, date: '2026-08-06', ordinal: 1, kind: 'undecided' },
+      ]);
+      // Even as an HR administrator the lead cannot decide about themselves.
+      const own = await alsoAs(login.lead, 'hr_admin', 'all');
+      try {
+        expect((await review('lead', '2026-08', own.actor))!.deductions[0]!.blocked).toBe('own');
+        await expect(
+          as(own.actor, (s) => confirmLateDeduction(s, input, { now: NOW })),
+        ).rejects.toThrow('errors.attendance.lateOwn');
+        await expect(
+          as(own.actor, (s) =>
+            dismissLateDeduction(s, { ...input, reason: 'My own case.' }, { now: NOW }),
+          ),
+        ).rejects.toThrow('errors.attendance.lateOwn');
+      } finally {
+        await own.end();
+      }
+      await as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }));
+      expect((await openOnes()).map((x) => x.kind)).toEqual(['awaiting_approval']);
+    });
+
+    it('marks a decision for review when a day is corrected later, and HR gives it back', async () => {
+      const input = { personId: fx.persons.lead, month: '2026-08', ordinal: 1 };
+      const giveBack = (actor: Actor) =>
+        as(actor, (s) =>
+          reverseLateDeduction(s, { ...input, reason: 'The day was corrected.' }, { now: NOW }),
+        );
+      await expect(giveBack(hr)).rejects.toThrow('errors.attendance.lateDebitPending');
+      const made = async () =>
+        (
+          await db()
+            .select()
+            .from(attendanceLateDecisions)
+            .where(eq(attendanceLateDecisions.personId, fx.persons.lead))
+        )[0]!;
+      // The decision carries its evidence.
+      expect(await made()).toMatchObject({
+        arrivalDates: ['2026-08-05', '2026-08-06'],
+        allowanceDates: ['2026-08-03', '2026-08-04'],
+        versionIds: ['attendance_late_policy:demo:1'],
+      });
+      const before = await clBalance('lead');
+      await approve(admin, (await made()).leaveAdjustmentId!);
+      expect(await clBalance('lead')).toBe(before - 500);
+
+      const then = ist('2026-08-10', '10:00');
+      const correction = await as(login.lead, (s) =>
+        requestRegularisation(
+          s,
+          {
+            workDate: '2026-08-06',
+            kind: 'wrong_time',
+            requestedIn: ist('2026-08-06', '09:00').toISOString(),
+            reason: 'The gate reader was down at nine.',
+          },
+          { now: then },
+        ),
+      );
+      await approve(login.head, correction.id, then);
+      const stands = (await review('lead', '2026-08'))!.deductions[0]!;
+      expect(stands).toMatchObject({ status: 'confirmed', date: '2026-08-06', leaveMilli: 500 });
+      expect(stands.needsReview.map((c) => c.kind)).toEqual(['day_corrected', 'no_longer_due']);
+      // A manager may confirm, but only HR gives back.
+      await expect(giveBack(login.head)).rejects.toBeInstanceOf(AccessDeniedError);
+      await giveBack(hr);
+      const waiting = (await review('lead', '2026-08'))!.deductions[0]!;
+      expect(waiting).toMatchObject({ status: 'reversed', giveBackStatus: 'pending' });
+      await approve(admin, (await made()).reversalAdjustmentId!);
+      expect(await clBalance('lead')).toBe(before);
+    });
+
+    // Last of the late tests: it changes the rule from July on.
+    it('judges each day by the rule in force on it when the rule changes in a month', async () => {
+      await lateOn('bala', '2026-07-01', '2026-07-02', '2026-07-03', '2026-07-06');
+      const input = { personId: fx.persons.bala, month: '2026-07', ordinal: 1 };
+      await as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }));
+      const made = async () =>
+        (
+          await db()
+            .select()
+            .from(attendanceLateDecisions)
+            .where(eq(attendanceLateDecisions.personId, fx.persons.bala))
+        ).find((d) => d.monthFrom === '2026-07-01')!;
+      await approve(admin, (await made()).leaveAdjustmentId!);
+      // From the 6th a group is three arrivals.
+      await changePolicy('attendance_late_policy', '2026-07-06', {
+        late_arrivals_per_deduction: lookup(['grade', 'location'], 'count', '3'),
+      });
+      const marked = (await review('bala', '2026-07'))!;
+      expect(marked.ruleChanged).toBe(true);
+      expect(marked.deductions[0]!.needsReview.map((c) => c.kind)).toEqual([
+        'no_longer_due',
+        'policy_changed',
+      ]);
+      await as(hr, (s) =>
+        reverseLateDeduction(s, { ...input, reason: 'The rule changed.' }, { now: NOW }),
+      );
+      await approve(admin, (await made()).reversalAdjustmentId!);
+      // The third counted arrival under the new rule makes a new group, proposed beside the old one.
+      await lateOn('bala', '2026-07-13');
+      const again = (await review('bala', '2026-07'))!.deductions;
+      expect(again.map((d) => d.status)).toEqual(['reversed', 'proposed']);
+      expect(again[1]).toMatchObject({
+        date: '2026-07-13',
+        arrivalDates: ['2026-07-03', '2026-07-06', '2026-07-13'],
+      });
+    });
   });
 
   describe('the correction window', () => {
@@ -818,33 +1037,12 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
     });
 
     it('can count working days and stop at the period’s cut-off, and says the last day', async () => {
-      await as(systemActor(t.orgId), async (s) => {
-        const repo = ruleRepository(s);
-        const versions = await repo.listVersions({ statuses: ['approved'] });
-        const copy = async (packKey: string, values: Record<string, unknown>) => {
-          const demo = versions.find((v) => v.packKey === packKey)!;
-          await repo.saveVersion({
-            ...demo,
-            id: `${packKey}:test:2`,
-            effectiveFrom: '2026-10-01',
-            values: { ...demo.values, ...values },
-          } as typeof demo);
-        };
-        const lookup = (dimensions: string[], result: string, value: string) => ({
-          kind: 'lookup',
-          dimensions,
-          result,
-          rows: [],
-          default: value,
-        });
-        const scoped = ['grade', 'location'];
-        await copy('attendance_policy', {
-          regularisation_window_days: lookup(['grade'], 'count', '10'),
-        });
-        await copy('attendance_late_policy', {
-          correction_window_unit: lookup(scoped, 'text', 'working'),
-          correction_until_cutoff: lookup(scoped, 'boolean', 'true'),
-        });
+      await changePolicy('attendance_policy', '2026-10-01', {
+        regularisation_window_days: lookup(['grade'], 'count', '10'),
+      });
+      await changePolicy('attendance_late_policy', '2026-10-01', {
+        correction_window_unit: lookup(['grade', 'location'], 'text', 'working'),
+        correction_until_cutoff: lookup(['grade', 'location'], 'boolean', 'true'),
       });
       // Ten working days after 22 October would reach November; the cycle’s cut-off is 30 October.
       expect(await ask('2026-10-22', NOW)).toMatchObject({

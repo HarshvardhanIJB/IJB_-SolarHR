@@ -3,7 +3,6 @@
 import {
   Avatar,
   Badge,
-  Banner,
   Button,
   Card,
   EmptyState,
@@ -92,6 +91,7 @@ export function LatePage() {
               person={person}
               month={review.data.month}
               canDecide={review.data.canDecide}
+              canReverse={review.data.canReverse}
             />
           ))}
         </ul>
@@ -104,10 +104,12 @@ function PersonCard({
   person,
   month,
   canDecide,
+  canReverse,
 }: {
   person: PersonMonth;
   month: string;
   canDecide: boolean;
+  canReverse: boolean;
 }) {
   const t = useTranslations('attendance.lateReview');
   const locale = useLocale();
@@ -115,10 +117,12 @@ function PersonCard({
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [dismissing, setDismissing] = useState<number | null>(null);
+  const [reversing, setReversing] = useState<number | null>(null);
   const [reason, setReason] = useState('');
   const done = (title: string) => () => {
     toast({ title, tone: 'positive' });
     setDismissing(null);
+    setReversing(null);
     setReason('');
     void utils.lateArrivals.review.invalidate();
   };
@@ -131,6 +135,11 @@ function PersonCard({
     onSuccess: done(t('dismissed')),
     onError: failed,
   });
+  const reverse = trpc.lateArrivals.reverse.useMutation({
+    onSuccess: done(t('reversed')),
+    onError: failed,
+  });
+  const listed = (dates: readonly string[]) => dates.map((x) => formatDay(x, locale)).join(', ');
   const counted = person.arrivals.filter((a) => a.state !== 'not_counted').length;
   const split = (d: Deduction) =>
     [
@@ -143,7 +152,7 @@ function PersonCard({
       .join(' · ');
   const deduction = (d: Deduction) => (
     <li
-      key={d.ordinal}
+      key={`${d.ordinal}-${d.status}`}
       className="flex flex-col gap-2 rounded-card border border-border p-3"
       data-testid="late-deduction"
       data-status={d.status}
@@ -154,26 +163,40 @@ function PersonCard({
             {t('deduction', { days: days(d.milliDays), date: formatDay(d.date, locale) })}
           </span>
           <span className="block text-text-2">
-            {t('because', {
-              dates: d.arrivalDates.map((x) => formatDay(x, locale)).join(', '),
-            })}
+            {t('because', { dates: listed(d.arrivalDates) })}
           </span>
           <span className="block text-text-2">{split(d)}</span>
           {d.reason && <span className="block text-text-2">{d.reason}</span>}
         </p>
         <Badge
           tone={
-            d.status === 'confirmed'
-              ? 'positive'
-              : d.status === 'dismissed'
-                ? 'neutral'
-                : 'warning'
+            d.status === 'confirmed' ? 'positive' : d.status === 'proposed' ? 'warning' : 'neutral'
           }
         >
           {t(`status.${d.status}`)}
         </Badge>
-        {d.leaveStatus === 'pending' && <Badge tone="warning">{t('leaveWaiting')}</Badge>}
+        {d.status === 'confirmed' && d.leaveStatus === 'pending' && (
+          <Badge tone="warning">{t('leaveWaiting')}</Badge>
+        )}
+        {d.status === 'reversed' && d.giveBackStatus === 'pending' && (
+          <Badge tone="warning">{t('giveBackWaiting')}</Badge>
+        )}
+        {d.needsReview.length > 0 && <Badge tone="negative">{t('needsReview')}</Badge>}
       </div>
+      {d.needsReview.length > 0 && (
+        <ul className="text-callout text-warning-ink" data-testid="deduction-changes">
+          {d.needsReview.map((change) => (
+            <li key={change.kind}>{t(`change.${change.kind}`, { dates: listed(change.dates) })}</li>
+          ))}
+        </ul>
+      )}
+      {d.status === 'confirmed' && canReverse && d.leaveStatus !== 'pending' && (
+        <div>
+          <Button size="sm" onClick={() => setReversing(d.ordinal)} data-testid="reverse-deduction">
+            {t('reverse')}
+          </Button>
+        </div>
+      )}
       {d.status === 'proposed' && d.blocked && (
         <p className="text-callout text-warning-ink">{t(`blocked.${d.blocked}`)}</p>
       )}
@@ -184,14 +207,16 @@ function PersonCard({
             size="sm"
             disabled={d.blocked !== null}
             loading={confirm.isPending && confirm.variables?.ordinal === d.ordinal}
-            onClick={() =>
-              confirm.mutate({ personId: person.personId, month, ordinal: d.ordinal })
-            }
+            onClick={() => confirm.mutate({ personId: person.personId, month, ordinal: d.ordinal })}
             data-testid="confirm-deduction"
           >
             {t('confirm')}
           </Button>
-          <Button size="sm" onClick={() => setDismissing(d.ordinal)} data-testid="dismiss-deduction">
+          <Button
+            size="sm"
+            onClick={() => setDismissing(d.ordinal)}
+            data-testid="dismiss-deduction"
+          >
             {t('dismiss')}
           </Button>
         </div>
@@ -238,7 +263,9 @@ function PersonCard({
                   })}
             </span>
             <Badge tone={STATE_TONE[a.state]}>{t(`state.${a.state}`)}</Badge>
-            {a.reason && <span className="text-caption text-text-2">{t(`reason.${a.reason}`)}</span>}
+            {a.reason && (
+              <span className="text-caption text-text-2">{t(`reason.${a.reason}`)}</span>
+            )}
             {a.correctionPending && <Badge tone="warning">{t('correctionPending')}</Badge>}
           </li>
         ))}
@@ -246,13 +273,45 @@ function PersonCard({
       {person.deductions.length > 0 && (
         <ul className="mt-3 flex flex-col gap-2">{person.deductions.map(deduction)}</ul>
       )}
-      {person.unsupported.length > 0 && (
-        <div className="mt-3">
-          <Banner tone="warning" title={t('unsupportedTitle')}>
-            {t('unsupportedText')}
-          </Banner>
-          <ul className="mt-2 flex flex-col gap-2">{person.unsupported.map(deduction)}</ul>
-        </div>
+      {person.ruleChanged && <p className="mt-2 text-caption text-text-2">{t('ruleChanged')}</p>}
+      {reversing !== null && (
+        <Sheet open onOpenChange={(open) => !open && setReversing(null)}>
+          <SheetContent
+            title={t('reverseTitle')}
+            description={person.personName}
+            footer={
+              <>
+                <Button onClick={() => setReversing(null)}>{t('cancel')}</Button>
+                <Button
+                  variant="primary"
+                  loading={reverse.isPending}
+                  disabled={reason.trim().length < 5}
+                  onClick={() =>
+                    reverse.mutate({
+                      personId: person.personId,
+                      month,
+                      ordinal: reversing,
+                      reason: reason.trim(),
+                    })
+                  }
+                  data-testid="reverse-confirm"
+                >
+                  {t('reverse')}
+                </Button>
+              </>
+            }
+          >
+            <p className="mb-3 text-callout text-text-2">{t('reverseText')}</p>
+            <Field label={t('reverseReason')}>
+              <Textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={3}
+                maxLength={500}
+              />
+            </Field>
+          </SheetContent>
+        </Sheet>
       )}
       {dismissing !== null && (
         <Sheet open onOpenChange={(open) => !open && setDismissing(null)}>

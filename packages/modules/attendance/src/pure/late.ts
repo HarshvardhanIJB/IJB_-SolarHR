@@ -36,7 +36,8 @@ export interface LateDay {
   earlyMinutes: number;
 }
 
-export type NotCountedReason = 'regularised' | 'half_day_leave' | 'half_day';
+export type NotCountedReason =
+  'regularised' | 'half_day_leave' | 'half_day' | 'no_rule' | 'already_deducted';
 export type ArrivalState = 'within_allowance' | 'counted' | 'triggered' | 'not_counted';
 
 export interface LateArrival {
@@ -56,7 +57,11 @@ export interface LateDeductionDue {
   date: string;
   /** The arrivals that make up this group. */
   arrivalDates: string[];
+  /** The arrivals that were inside the allowance when it fell due. */
+  allowanceDates: string[];
   milliDays: number;
+  /** The leave type the rule in force on `date` names. */
+  leaveTypeCode: string | null;
 }
 
 export interface LateResult {
@@ -64,61 +69,76 @@ export interface LateResult {
   due: LateDeductionDue[];
 }
 
-export function evaluateLateness(days: readonly LateDay[], rule: LateRule): LateResult {
+/**
+ * Each arrival is judged by the rule in force on its own date: whether it counts, whether it is
+ * inside the allowance, and, for the arrival that completes a group, how many make a group and what
+ * the group costs. So a rule changed inside a month applies from the day it takes effect.
+ */
+export function evaluateLateness(
+  days: readonly LateDay[],
+  rule: LateRule | ((date: string) => LateRule | null),
+): LateResult {
+  const ruleOn = typeof rule === 'function' ? rule : () => rule;
   const arrivals: LateArrival[] = [];
+  const due: LateDeductionDue[] = [];
+  /** Inside the allowance so far, and counted but not yet part of a group. */
+  const held: LateArrival[] = [];
+  const counted: LateArrival[] = [];
+  let running = 0;
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const current = ruleOn(day.date);
     const events: { kind: LateArrival['kind']; minutes: number; halfDay: string }[] = [];
     if (day.flags.includes('late'))
       events.push({ kind: 'late', minutes: day.lateMinutes, halfDay: 'half_day_late' });
-    if (rule.includeEarlyExit && day.flags.includes('early_leaving'))
+    if (current?.includeEarlyExit && day.flags.includes('early_leaving'))
       events.push({ kind: 'early', minutes: day.earlyMinutes, halfDay: 'half_day_early' });
     for (const event of events) {
       // A corrected day does not count; a day on half-day leave, or already a half day for this
       // very lateness, is not charged twice.
-      const reason: NotCountedReason | null = day.flags.includes('regularised')
-        ? 'regularised'
-        : day.flags.includes('half_day_leave')
-          ? 'half_day_leave'
-          : day.flags.includes(event.halfDay)
-            ? 'half_day'
-            : null;
-      arrivals.push({
+      const reason: NotCountedReason | null = day.flags.includes('already_deducted')
+        ? 'already_deducted'
+        : day.flags.includes('regularised')
+          ? 'regularised'
+          : day.flags.includes('half_day_leave')
+            ? 'half_day_leave'
+            : day.flags.includes(event.halfDay)
+              ? 'half_day'
+              : !current || current.every <= 0
+                ? 'no_rule'
+                : null;
+      const arrival: LateArrival = {
         date: day.date,
         kind: event.kind,
         minutes: event.minutes,
         state: reason ? 'not_counted' : 'within_allowance',
         reason,
         deduction: null,
-      });
+      };
+      arrivals.push(arrival);
+      if (reason || !current) continue;
+      running += 1;
+      if (running <= current.allowance) {
+        held.push(arrival);
+        continue;
+      }
+      // Counting from the first arrival, those held so far join once the allowance is passed.
+      if (current.counting === 'all_once_exceeded') counted.push(...held.splice(0));
+      counted.push(arrival);
+      for (const c of counted) if (c.state !== 'triggered') c.state = 'counted';
+      while (counted.length >= current.every) {
+        const group = counted.splice(0, current.every);
+        arrival.state = 'triggered';
+        arrival.deduction = due.length + 1;
+        due.push({
+          ordinal: due.length + 1,
+          date: arrival.date,
+          arrivalDates: group.map((a) => a.date),
+          allowanceDates: held.map((a) => a.date),
+          milliDays: current.deductionMilli,
+          leaveTypeCode: current.leaveTypeCode,
+        });
+      }
     }
-  }
-  const due: LateDeductionDue[] = [];
-  if (rule.every <= 0) return { arrivals, due };
-  const countable = arrivals.filter((a) => a.state !== 'not_counted');
-  const exceeded = countable.length > rule.allowance;
-  const counted =
-    rule.counting === 'after_allowance'
-      ? countable.slice(rule.allowance)
-      : exceeded
-        ? countable
-        : [];
-  for (const a of counted) a.state = 'counted';
-  for (let end = rule.every; end <= counted.length; end += rule.every) {
-    const group = counted.slice(end - rule.every, end);
-    // Counting from the first arrival, a group only becomes due once the allowance is passed.
-    const trigger =
-      rule.counting === 'all_once_exceeded'
-        ? countable[Math.max(end - 1, rule.allowance)]!
-        : group[group.length - 1]!;
-    const ordinal = end / rule.every;
-    trigger.state = 'triggered';
-    trigger.deduction = ordinal;
-    due.push({
-      ordinal,
-      date: trigger.date,
-      arrivalDates: group.map((a) => a.date),
-      milliDays: rule.deductionMilli,
-    });
   }
   return { arrivals, due };
 }

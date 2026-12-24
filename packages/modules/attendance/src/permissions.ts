@@ -22,6 +22,7 @@ export const attendancePermissions = definePermissions({
   'attendance.code.manage': 'Set the codes and names that attendance days are shown with',
   'attendance.late.read': 'See late arrivals and the deductions they would cost, in scope',
   'attendance.late.decide': 'Confirm or set aside a deduction for late arrivals, in scope',
+  'attendance.late.reverse': 'Give back a confirmed deduction for late arrivals',
 });
 export type AttendancePermission = keyof typeof attendancePermissions;
 const p = attendancePermissions;

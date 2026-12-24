@@ -1,5 +1,5 @@
 {
-  "id": "a00ba570-3204-4a10-bc1b-83cd92974eff",
+  "id": "ad050768-fc5b-4cc6-8c62-5b62baec9523",
   "prevId": "9fee666a-69af-416c-8c6d-ca9d9a0aa74e",
   "version": "7",
   "dialect": "postgresql",
@@ -22750,6 +22750,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "allowance_dates": {
+          "name": "allowance_dates",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
         "milli_days": {
           "name": "milli_days",
           "type": "integer",
@@ -22807,6 +22814,36 @@
           "notNull": true,
           "default": "'{}'::text[]"
         },
+        "reversal_reason": {
+          "name": "reversal_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_by": {
+          "name": "reversed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversed_at": {
+          "name": "reversed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversal_adjustment_id": {
+          "name": "reversal_adjustment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reversal_loss_of_pay_id": {
+          "name": "reversal_loss_of_pay_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "legal_entity_id": {
           "name": "legal_entity_id",
           "type": "uuid",
@@ -22846,7 +22883,69 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "attendance_late_decisions_open_uq": {
+          "name": "attendance_late_decisions_open_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "month_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ordinal",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"attendance_late_decisions\".\"decision\" in ('confirmed', 'dismissed')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_late_decisions_person_idx": {
+          "name": "attendance_late_decisions_person_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "month_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "attendance_late_decisions_org_id_orgs_id_fk": {
           "name": "attendance_late_decisions_org_id_orgs_id_fk",
@@ -22876,18 +22975,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "attendance_late_decisions_uq": {
-          "name": "attendance_late_decisions_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "person_id",
-            "month_from",
-            "ordinal"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {
         "org_isolation": {
           "name": "org_isolation",
@@ -22903,7 +22991,7 @@
       "checkConstraints": {
         "attendance_late_decisions_decision_ck": {
           "name": "attendance_late_decisions_decision_ck",
-          "value": "\"attendance_late_decisions\".\"decision\" in ('confirmed', 'dismissed')"
+          "value": "\"attendance_late_decisions\".\"decision\" in ('confirmed', 'dismissed', 'reversed', 'void')"
         },
         "attendance_late_decisions_days_ck": {
           "name": "attendance_late_decisions_days_ck",
@@ -40704,6 +40792,12 @@
         "row_count": {
           "name": "row_count",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_ids": {
+          "name": "person_ids",
+          "type": "uuid[]",
           "primaryKey": false,
           "notNull": true
         },

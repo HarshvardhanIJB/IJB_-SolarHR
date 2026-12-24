@@ -471,6 +471,8 @@ export const statutoryMusterFiles = pgTable(
     documentId: uuid('document_id'),
     fileSha256: text('file_sha256'),
     rowCount: integer('row_count').notNull(),
+    /** Whose rows are in the file: only someone who may see all of them may open it. */
+    personIds: uuid('person_ids').array().notNull(),
     madeBy: uuid('made_by').notNull(),
     madeAt: timestamp('made_at', { withTimezone: true }).notNull().defaultNow(),
     readyAt: timestamp('ready_at', { withTimezone: true }),

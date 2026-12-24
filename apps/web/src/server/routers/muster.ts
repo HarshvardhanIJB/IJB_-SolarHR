@@ -5,6 +5,7 @@ import {
   lateReview,
   listCodeSets,
   now,
+  reverseLateDeduction,
   saveCodeSet,
 } from '@solarhr/module-attendance';
 // Importing the statutory module also plugs leave and period close into attendance.
@@ -58,6 +59,11 @@ export const lateArrivalsRouter = router({
     .input(decision)
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => confirmLateDeduction(s, input, { now: serverNow() })),
+    ),
+  reverse: permissionProcedure('attendance.late.reverse')
+    .input(decision.extend({ reason: z.string().max(500) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => reverseLateDeduction(s, input, { now: serverNow() })),
     ),
   dismiss: permissionProcedure('attendance.late.decide')
     .input(decision.extend({ reason: z.string().max(500) }))

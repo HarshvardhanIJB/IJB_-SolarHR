@@ -74,12 +74,27 @@ export interface LateLedger {
     s: ScopedSession,
     input: { personId: string; leaveTypeCode: string; milliDays: number; reason: string },
   ): Promise<{ id: string }>;
-  /** Where each raised deduction stands. */
-  debitStatuses(s: ScopedSession, ids: readonly string[]): Promise<Map<string, string>>;
-  /** Loss of pay for a day attended; absent until the leave module offers it. */
+  /** Raises the give-back of a deduction, decided the same way. */
+  creditLeave(
+    s: ScopedSession,
+    input: { personId: string; leaveTypeCode: string; milliDays: number; reason: string },
+  ): Promise<{ id: string }>;
+  /** Where each raised adjustment stands. */
+  debitStatuses(
+    s: ScopedSession,
+    raised: readonly { id: string; personId: string }[],
+  ): Promise<Map<string, string>>;
+  /**
+   * Loss of pay for a day attended; absent until the leave module offers it. A repeat with the same
+   * `ref` adds nothing.
+   */
   recordLossOfPay?(
     s: ScopedSession,
-    input: { personId: string; date: string; milliDays: number; reason: string },
+    input: { personId: string; date: string; milliDays: number; reason: string; ref: string },
+  ): Promise<{ id: string }>;
+  reverseLossOfPay?(
+    s: ScopedSession,
+    input: { id: string; reason: string },
   ): Promise<{ id: string }>;
 }
 

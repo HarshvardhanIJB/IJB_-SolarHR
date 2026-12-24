@@ -1,19 +1,39 @@
 import {
+  addDays,
   loadDirectory,
   registerCycleProvider,
   registerLateLedger,
   registerLeaveDetailProvider,
 } from '@solarhr/module-attendance';
-import { ValidationError } from '@solarhr/core';
+import { ValidationError, type ScopedSession } from '@solarhr/core';
 import {
   balancesFor,
   leaveTaken,
   listAdjustments,
   listLeaveTypes,
   requestAdjustment,
+  reverseLossOfPay,
 } from '@solarhr/module-leave';
 import { periodCloseToday, periodOn, trustedSession } from '@solarhr/module-period-close';
 import { delegated } from './context';
+
+/** Raises a balance adjustment: the person confirming is its maker, and the leave module's own approval decides it. */
+async function adjust(
+  s: ScopedSession,
+  input: { personId: string; leaveTypeCode: string; milliDays: number; reason: string },
+): Promise<{ id: string }> {
+  const t = trustedSession(s);
+  const asOf = await periodCloseToday(t);
+  const type = (await listLeaveTypes(t, { asOf })).find((x) => x.code === input.leaveTypeCode);
+  if (!type) throw new ValidationError('errors.attendance.lateNoLeaveType');
+  const row = await requestAdjustment(delegated(s, ['leave.adjustment.request']), {
+    personId: input.personId,
+    leaveTypeId: type.id,
+    milliDays: input.milliDays,
+    reason: input.reason.slice(0, 500),
+  });
+  return { id: row.id };
+}
 
 /*
  * Attendance cannot import the leave or period-close modules (both are built on it), so what it needs
@@ -21,8 +41,10 @@ import { delegated } from './context';
  * day codes), the attendance cycle and its cut-off, and the ways a late-arrival deduction is taken.
  * The callers have already checked the user's right and scope; reads are made as the system.
  *
- * Loss of pay for a day the person attended has no way in yet, so `recordLossOfPay` is not offered:
- * a deduction that needs it cannot be confirmed until the leave module exports one.
+ * Loss of pay for a day the person attended has no way in yet, so `recordLossOfPay` is not offered: a
+ * deduction that needs it cannot be confirmed until the leave module exports
+ * `recordPenaltyLossOfPay(s, { personId, date, milliDays, reason, ref })`; add it here, called with
+ * `delegated(s, ['leave.lop.manage'])`.
  */
 export function registerAttendanceBridge(): void {
   registerLeaveDetailProvider(async (s, query) => {
@@ -46,7 +68,14 @@ export function registerAttendanceBridge(): void {
 
   registerCycleProvider(async (s, { personId, date }) => {
     const t = trustedSession(s);
-    const seat = (await loadDirectory(t, [personId], date, date)).seatOf(personId, date);
+    // Someone who joined or left around the date has no job on it: the company's cycle still applies,
+    // so the nearest job day within two months says which company's.
+    const directory = await loadDirectory(t, [personId], addDays(date, -62), addDays(date, 62));
+    let seat = directory.seatOf(personId, date);
+    for (let n = 1; !seat && n <= 62; n += 1)
+      seat =
+        directory.seatOf(personId, addDays(date, n)) ??
+        directory.seatOf(personId, addDays(date, -n));
     if (!seat?.legalEntityId) return null;
     const period = await periodOn(t, seat.legalEntityId, date);
     return period
@@ -67,25 +96,23 @@ export function registerAttendanceBridge(): void {
         .reduce((sum, a) => sum - a.milliDays, 0);
       return balance.availableMilli - balance.pendingMilli - waiting;
     },
-    async debitLeave(s, input) {
-      const t = trustedSession(s);
-      const asOf = await periodCloseToday(t);
-      const type = (await listLeaveTypes(t, { asOf })).find((x) => x.code === input.leaveTypeCode);
-      if (!type) throw new ValidationError('errors.attendance.lateNoLeaveType');
-      // The decider is the maker; the leave module's own approval decides the balance change.
-      const row = await requestAdjustment(delegated(s, ['leave.adjustment.request']), {
-        personId: input.personId,
-        leaveTypeId: type.id,
-        milliDays: -input.milliDays,
-        reason: input.reason.slice(0, 500),
+    debitLeave: (s, input) => adjust(s, { ...input, milliDays: -input.milliDays }),
+    creditLeave: (s, input) => adjust(s, input),
+    async reverseLossOfPay(s, { id, reason }) {
+      const row = await reverseLossOfPay(delegated(s, ['leave.lop.manage', 'leave.lop.read']), {
+        entryId: id,
+        reason: reason.slice(0, 500),
       });
       return { id: row.id };
     },
-    async debitStatuses(s, ids) {
-      const wanted = new Set(ids);
-      return new Map(
-        (await listAdjustments(s)).filter((a) => wanted.has(a.id)).map((a) => [a.id, a.status]),
-      );
+    async debitStatuses(s, raised) {
+      // Read person by person: the organisation-wide list is only its newest entries.
+      const wanted = new Set(raised.map((r) => r.id));
+      const out = new Map<string, string>();
+      for (const personId of new Set(raised.map((r) => r.personId)))
+        for (const a of await listAdjustments(s, { personId }))
+          if (wanted.has(a.id)) out.set(a.id, a.status);
+      return out;
     },
   });
 }

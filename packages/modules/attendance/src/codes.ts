@@ -96,23 +96,26 @@ export interface DayCodes {
 }
 
 /**
- * The company's codes for the days of some people, or null while the company has saved none. Takes
+ * The company's codes for the days of some people, or null while the company has saved none. Each
+ * day is shown with the version in force on it; the legend is that of the last day asked for. Takes
  * people the caller has already been allowed to see: leave types are read as the system.
  */
 export async function dayCodesFor(
   s: ScopedSession,
   query: { personIds: readonly string[]; from: string; to: string },
 ): Promise<DayCodes | null> {
-  const set = await codeSetOn(s, query.to);
-  if (!set) return null;
+  const sets = await allSets(s);
+  if (sets.length === 0) return null;
+  const on = (date: string) => [...sets].reverse().find((v) => v.effectiveFrom <= date) ?? sets[0]!;
   const leave = new Map<string, LeaveDayDetail[]>();
   for (const l of await leaveDetailFor(trustedSession(s), query)) {
     const key = `${l.personId}|${l.date}`;
     leave.set(key, [...(leave.get(key) ?? []), l]);
   }
   return {
-    codes: set.codes,
-    legend: legendOf(set.codes),
-    of: (personId, date, day) => codeForDay(set.codes, day, leave.get(`${personId}|${date}`) ?? []),
+    codes: on(query.to).codes,
+    legend: legendOf(on(query.to).codes),
+    of: (personId, date, day) =>
+      codeForDay(on(date).codes, day, leave.get(`${personId}|${date}`) ?? []),
   };
 }

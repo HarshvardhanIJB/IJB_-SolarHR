@@ -17,7 +17,7 @@ import {
   loadDirectory,
   type LeaveDayDetail,
 } from '@solarhr/module-attendance';
-import { leaveTaken, ledgerFor, listLeaveTypes } from '@solarhr/module-leave';
+import { leaveTaken, listLeaveTypes } from '@solarhr/module-leave';
 import {
   getPeriod,
   loadPeriodState,
@@ -27,16 +27,18 @@ import {
   previewPayableDays,
   trustedSession,
 } from '@solarhr/module-period-close';
+import { periodBalances } from './leave-balances';
 import type { MusterData, MusterLayout, MusterPerson, MusterStatus } from './pure';
 
 export type { Database };
 
 /*
- * The rows of a company muster, read from what the other modules store: everyone employed in the
- * attendance cycle (whether or not a pay run exists), their daily records shown in the company's
+ * The rows of a company muster, read from what the other modules store: everyone the caller may see
+ * who was employed in the attendance cycle (whether or not a pay run exists), their daily records shown in the company's
  * codes, their leave balances from the ledger, and the payable days and loss of pay exactly as
  * period close has them (worked out now while the period is open, its stored snapshot once closed).
- * The caller has been checked for the muster permission on the legal entity; reads are the system's.
+ * The caller says whom they may see; only those people are read into the muster, so nothing in it
+ * (no row, no count) comes from anyone else. The reads themselves are the system's.
  */
 
 const NOT_PRESENT = 0;
@@ -58,7 +60,13 @@ export interface MusterPeriod {
 
 export async function musterData(
   s: ScopedSession,
-  input: { legalEntityId: string; entityName: string; periodId: string; layout: MusterLayout },
+  input: {
+    legalEntityId: string;
+    entityName: string;
+    periodId: string;
+    layout: MusterLayout;
+    visible: ReadonlySet<string>;
+  },
   options: { now?: Date } = {},
 ): Promise<{ data: MusterData; period: MusterPeriod; codes: string[] }> {
   const t = trustedSession(s);
@@ -71,11 +79,12 @@ export async function musterData(
   const closed = period.status === 'closed';
 
   const state = await loadPeriodState(t, period, at);
-  const ids = state.people.map((x) => x.personId);
+  const seen = state.people.filter((x) => input.visible.has(x.personId));
+  const ids = seen.map((x) => x.personId);
   const figures = ids.length
     ? closed
-      ? (await payableDays(t, { periodId: period.id })).people
-      : (await previewPayableDays(t, { periodId: period.id }, { now: at })).people
+      ? (await payableDays(t, { periodId: period.id, personIds: ids })).people
+      : (await previewPayableDays(t, { periodId: period.id, personIds: ids }, { now: at })).people
     : [];
   const figuresOf = new Map(figures.map((x) => [x.personId, x]));
 
@@ -141,6 +150,7 @@ export async function musterData(
     ? await t.tx
         .select({
           personId: exitCases.personId,
+          employmentId: exitCases.employmentId,
           reason: exitCases.reason,
           stage: exitCases.stage,
           raisedOn: exitCases.raisedOn,
@@ -157,15 +167,15 @@ export async function musterData(
         )
         .orderBy(asc(exitCases.createdAt))
     : [];
-  const exitOf = new Map(exits.map((x) => [x.personId, x]));
+  // The current stretch of employment: a move within it is neither a joining nor a new start.
   const joinDates = new Map<string, string>();
+  const stretch = new Map<string, Set<string>>();
   if (ids.length) {
-    // The first day of the current stretch of employment (a move within it is not a joining).
     const rows = await t.tx
       .select({
+        id: employments.id,
         personId: employments.personId,
         start: employments.startDate,
-        end: employments.endDate,
         continued: employments.continuedByEmploymentId,
       })
       .from(employments)
@@ -174,10 +184,19 @@ export async function musterData(
     const open = new Map<string, boolean>();
     for (const r of rows) {
       if (r.start > to) continue;
-      if (!open.get(r.personId)) joinDates.set(r.personId, r.start);
+      if (!open.get(r.personId)) {
+        joinDates.set(r.personId, r.start);
+        stretch.set(r.personId, new Set());
+      }
+      stretch.get(r.personId)!.add(r.id);
       open.set(r.personId, r.continued !== null);
     }
   }
+
+  // A rehired person's earlier exit is not this employment's.
+  const exitOf = new Map(
+    exits.filter((x) => stretch.get(x.personId)?.has(x.employmentId)).map((x) => [x.personId, x]),
+  );
 
   // Free values: this cycle's, and the latest earlier one of a column that carries over.
   const noteRows = ids.length
@@ -202,14 +221,20 @@ export async function musterData(
     return group?.managerPersonId ? (state.names.get(group.managerPersonId) ?? '') : '';
   };
 
+  const balances = await periodBalances(t, {
+    personIds: balanceTypes.length ? ids : [],
+    types: balanceTypes,
+    from,
+    to,
+  });
   const people: MusterPerson[] = [];
-  for (const person of state.people) {
+  for (const person of seen) {
     const id = person.personId;
     const figure = figuresOf.get(id);
     const records = new Map((state.records.get(id) ?? []).map((r) => [r.workDate, r]));
     const last = person.employedTo;
-    const employedOn = (date: string) =>
-      date >= person.employedFrom && (last === null || date <= last);
+    const joined = joinDates.get(id) ?? person.employedFrom;
+    const employedOn = (date: string) => date >= joined && (last === null || date <= last);
     let present = 0;
     let absentBlank = 0;
     const days = dates.map((date) => {
@@ -222,8 +247,9 @@ export async function musterData(
       }
       present += presentOf(record.status, record.flags);
       if (record.status === 'absent') absentBlank += 1;
-      else if (record.status === 'half_day' && !record.flags.includes('half_day_leave'))
-        absentBlank += 0.5;
+      // A half day is half worked at most: the other half, unless it is leave, was not; with half a
+      // day of leave and nothing worked, the second half was not either.
+      else if (record.status === 'half_day') absentBlank += 0.5;
       return codeForDay(codes, record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
     });
 
@@ -234,7 +260,6 @@ export async function musterData(
       : last !== null && last <= to
         ? last
         : null;
-    const joined = joinDates.get(id) ?? person.employedFrom;
     let status: MusterStatus = 'live';
     if (joined > today) status = 'not_joined';
     else if (exit?.reason === 'resignation') status = 'resigned';
@@ -243,20 +268,9 @@ export async function musterData(
 
     const seatDate = last !== null && last < to ? last : to;
     const seat =
-      directory.seatOf(id, seatDate) ??
-      directory.seatOf(id, person.employedFrom > from ? person.employedFrom : from);
+      directory.seatOf(id, seatDate) ?? directory.seatOf(id, joined > from ? joined : from);
     const place = seat?.locationId ? places.get(seat.locationId) : undefined;
 
-    const opening: Record<string, number> = {};
-    const closing: Record<string, number> = {};
-    for (const type of balanceTypes) {
-      const lines = await ledgerFor(t, { personId: id, leaveTypeId: type.id });
-      for (const line of lines) {
-        if (line.effectiveOn < from)
-          opening[type.code] = (opening[type.code] ?? 0) + line.milliDays;
-        if (line.effectiveOn <= to) closing[type.code] = (closing[type.code] ?? 0) + line.milliDays;
-      }
-    }
     const takenBy: Record<string, number> = {};
     let unpaid = 0;
     for (const d of taken?.days ?? []) {
@@ -291,9 +305,9 @@ export async function musterData(
       payrollDays: figure ? figure.milli.daysEmployed / 1000 : 0,
       lopDays: figure ? figure.milli.lop / 1000 : 0,
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
-      opening,
+      opening: balances.get(id)?.opening ?? {},
       taken: takenBy,
-      closing,
+      closing: balances.get(id)?.closing ?? {},
       notes,
     });
   }

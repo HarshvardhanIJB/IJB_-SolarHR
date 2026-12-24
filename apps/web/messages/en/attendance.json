@@ -61,7 +61,9 @@
     "lateOwn": "Someone else has to decide a deduction about you.",
     "lateCorrectionPending": "A correction is waiting on one of these days. Decide it first.",
     "lateLopWayMissing": "Loss of pay for a day attended cannot be recorded yet, so this deduction cannot be confirmed.",
-    "lateNoLeaveType": "The leave type named in the rule does not exist."
+    "lateNoLeaveType": "The leave type named in the rule does not exist.",
+    "lateNotConfirmed": "There is no confirmed deduction to give back. The list has been refreshed.",
+    "lateDebitPending": "The leave change for this deduction still awaits approval. Turn it down there instead."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -589,7 +591,9 @@
     "reason": {
       "regularised": "The day was corrected",
       "half_day_leave": "On half-day leave",
-      "half_day": "Already a half day"
+      "half_day": "Already a half day",
+      "no_rule": "No rule on this day",
+      "already_deducted": "Already counted in another month"
     },
     "correctionPending": "Correction waiting",
     "deduction": "{days} day for {date}",
@@ -599,7 +603,8 @@
     "status": {
       "proposed": "To confirm",
       "confirmed": "Confirmed",
-      "dismissed": "Set aside"
+      "dismissed": "Set aside",
+      "reversed": "Given back"
     },
     "leaveWaiting": "Leave change awaits approval",
     "blocked": {
@@ -615,7 +620,21 @@
     "dismissTitle": "Set this deduction aside",
     "dismissReason": "Why it should not be taken",
     "cancel": "Cancel",
-    "unsupportedTitle": "Confirmed, but no longer due",
-    "unsupportedText": "A day was corrected after this was confirmed. Give the leave or pay back from the leave screens."
+    "reverse": "Give back",
+    "reversed": "Deduction given back",
+    "reverseTitle": "Give this deduction back",
+    "reverseText": "The leave is added back once a second person approves it, and any loss of pay is reversed.",
+    "reverseReason": "Why it should be given back",
+    "giveBackWaiting": "Give-back awaits approval",
+    "needsReview": "Needs review",
+    "ruleChanged": "The rule changed during this month: each arrival is judged by the rule of its day.",
+    "change": {
+      "no_longer_due": "The arrivals no longer make this deduction due.",
+      "arrivals_changed": "The arrivals in this group are now {dates}.",
+      "amount_changed": "The rule now takes a different amount.",
+      "policy_changed": "The late-arrival rule for these days has changed since.",
+      "day_corrected": "Corrected afterwards: {dates}.",
+      "give_back_refused": "The give-back was turned down, so the deduction still stands."
+    }
   }
 }

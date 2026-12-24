@@ -73,16 +73,3 @@ export const registerFilesResource = defineResource({
   },
   scope: { entity: statutoryRegisterFiles.legalEntityId },
 });
-
-/** The legal entities the caller may make a muster for (their scope). */
-export const musterEntitiesResource = defineResource({
-  type: 'core.legal_entity',
-  table: legalEntities,
-  permissions: {
-    read: 'statutory.muster.read',
-    create: 'statutory.muster_layout.manage',
-    update: 'statutory.muster_layout.manage',
-    delete: 'statutory.muster_layout.manage',
-  },
-  scope: { entity: legalEntities.id },
-});

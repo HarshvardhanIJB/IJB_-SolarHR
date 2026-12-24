@@ -1,5 +1,7 @@
 import { and, asc, desc, eq } from '@solarhr/db/orm';
 import {
+  legalEntities,
+  people as peopleTable,
   statutoryMusterFiles,
   statutoryMusterLayouts,
   statutoryMusterNotes,
@@ -8,6 +10,7 @@ import {
 } from '@solarhr/db';
 import {
   ConflictError,
+  grantsFor,
   legalEntitiesResource,
   NotFoundError,
   systemActor,
@@ -18,8 +21,8 @@ import {
 import { readDocument, requestDownload, storeDocument } from '@solarhr/core/documents';
 import { buildDocumentHtml, type LetterEntity } from '@solarhr/core/templates';
 import { DEFAULT_DAY_CODES, codeSetOn } from '@solarhr/module-attendance';
+import { loadSummaries, personCondition } from '@solarhr/module-people';
 import {
-  loadPeriodPeople,
   periodCloseToday,
   periodsFor,
   getPeriod,
@@ -39,13 +42,13 @@ import {
   type MusterDocument,
   type MusterLayout,
 } from './pure';
-import { musterEntitiesResource } from './resources';
 
 /*
  * The company's monthly muster: a grid for one legal entity and one attendance cycle, from a layout
  * the company edits (data, versioned). It is made for everyone employed in the cycle, before or
- * after the period closes; until it closes it says it is provisional. A file holds what was asked
- * for at that moment. Files are restricted documents opened only through this module.
+ * after the period closes; until it closes it says it is provisional. It holds only the people the
+ * caller may see. A file holds what was asked for at that moment; it is a restricted document of the
+ * system's, opened only through this module and only by someone who may see everyone in it.
  */
 
 const OOXML = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -146,13 +149,51 @@ async function currentLayout(s: ScopedSession, key: string) {
   return { row, definition: musterLayoutSchema.parse(row.definition) };
 }
 
+/** The people whose muster rows the caller may see. */
+async function visiblePeople(s: ScopedSession): Promise<Set<string>> {
+  const rows = await s.tx
+    .select({ id: peopleTable.id })
+    .from(peopleTable)
+    .where(await personCondition(s, 'statutory.muster.read'));
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * The legal entities the caller may make a muster for: every one for an organisation-wide grant,
+ * otherwise those the people they may see work in. Needs `statutory.muster.read`.
+ */
+export async function musterEntities(s: ScopedSession): Promise<{ id: string; name: string }[]> {
+  require_(s, 'statutory.muster.read');
+  const rows = await s.tx
+    .select({ id: legalEntities.id, name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.active, true)))
+    .orderBy(asc(legalEntities.legalName));
+  if (grantsFor(s.actor, 'statutory.muster.read').some((g) => g.scopeType === 'all')) return rows;
+  const theirs = new Set(
+    (await loadSummaries(s, await personCondition(s, 'statutory.muster.read'))).map(
+      (x) => x.legalEntityId,
+    ),
+  );
+  return rows.filter((r) => theirs.has(r.id));
+}
+
+async function requireEntity(
+  s: ScopedSession,
+  legalEntityId: string,
+): Promise<{ id: string; name: string }> {
+  const found = (await musterEntities(s)).find((e) => e.id === legalEntityId);
+  if (!found) throw new NotFoundError();
+  return found;
+}
+
 /** The attendance cycles of an entity up to today, newest first. Needs `statutory.muster.read`. */
 export async function listMusterPeriods(
   s: ScopedSession,
   input: { legalEntityId: string },
 ): Promise<MusterPeriod[]> {
   require_(s, 'statutory.muster.read');
-  await s.get(musterEntitiesResource, input.legalEntityId);
+  await requireEntity(s, input.legalEntityId);
   const today = await periodCloseToday(s);
   const rows = await periodsFor(delegated(s, ['period.period.read']), {
     legalEntityId: input.legalEntityId,
@@ -162,16 +203,6 @@ export async function listMusterPeriods(
   return rows
     .map((p) => ({ id: p.id, from: p.fromDate, to: p.toDate, status: p.status }))
     .sort((a, b) => b.from.localeCompare(a.from));
-}
-
-/** The legal entities the caller may make a muster for. */
-export async function musterEntities(s: ScopedSession): Promise<{ id: string; name: string }[]> {
-  require_(s, 'statutory.muster.read');
-  const rows = await s.list(musterEntitiesResource);
-  return rows
-    .filter((e) => e.active)
-    .map((e) => ({ id: e.id, name: e.legalName }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface MusterView {
@@ -193,8 +224,12 @@ async function build(
   input: Request & { layout: MusterLayout },
   options: { now?: Date },
 ): Promise<MusterView> {
-  const entity = await s.get(musterEntitiesResource, input.legalEntityId);
-  const found = await musterData(s, { ...input, entityName: entity.legalName }, options);
+  const entity = await requireEntity(s, input.legalEntityId);
+  const found = await musterData(
+    s,
+    { ...input, entityName: entity.name, visible: await visiblePeople(s) },
+    options,
+  );
   return {
     document: buildMuster(input.layout, found.data),
     period: found.period,
@@ -292,8 +327,9 @@ async function store(
   },
   deps: FileDeps,
 ) {
+  // The file is the system's, not a document of whoever asked for it.
   return storeDocument(
-    delegated(s, [FILE_ACCESS.register, 'documents.document.upload', 'documents.sensitive.read']),
+    trustedSession(s),
     {
       typeKey: DOC_TYPES.register,
       ownerEntityType: AUDIT.muster,
@@ -330,6 +366,7 @@ export async function requestMuster(
     format: input.format,
     document: built.document as unknown as Record<string, unknown>,
     rowCount: built.document.rows.length,
+    personIds: built.personIds,
     madeBy: s.actor.userId!,
   };
   const metadata = {
@@ -480,7 +517,8 @@ export async function listMusterFiles(
   input: { legalEntityId: string },
 ): Promise<MusterFileView[]> {
   require_(s, 'statutory.muster.read');
-  await s.get(musterEntitiesResource, input.legalEntityId);
+  await requireEntity(s, input.legalEntityId);
+  const visible = await visiblePeople(s);
   const rows = await s.tx
     .select()
     .from(statutoryMusterFiles)
@@ -491,8 +529,9 @@ export async function listMusterFiles(
       ),
     )
     .orderBy(desc(statutoryMusterFiles.madeAt))
-    .limit(40);
-  return viewsOf(s, rows);
+    .limit(200);
+  // A file with anyone the caller may not see is not listed: not even its row count.
+  return viewsOf(s, rows.filter((r) => r.personIds.every((id) => visible.has(id))).slice(0, 40));
 }
 
 /** A short-lived link to a ready muster. Needs `statutory.muster.read`; audited. */
@@ -509,7 +548,8 @@ export async function downloadMuster(
       and(eq(statutoryMusterFiles.orgId, s.actor.orgId), eq(statutoryMusterFiles.id, input.fileId)),
     );
   if (!row) throw new NotFoundError();
-  await s.get(musterEntitiesResource, row.legalEntityId);
+  const visible = await visiblePeople(s);
+  if (!row.personIds.every((id) => visible.has(id))) throw new NotFoundError();
   if (row.status !== 'ready' || !row.documentId)
     throw new ConflictError('errors.statutory.notReady');
   const access = delegated(s, [
@@ -535,14 +575,12 @@ export async function saveMusterNote(
   input: Request & { personId: string; field: string; value: string },
 ): Promise<void> {
   require_(s, 'statutory.muster_note.write');
-  await s.get(musterEntitiesResource, input.legalEntityId);
   if (!/^[a-z0-9_]{1,30}$/.test(input.field) || input.value.length > 200)
     throw new ValidationError('errors.statutory.musterNote');
   const t = trustedSession(s);
   const period = await getPeriod(t, input.periodId);
   if (period.legalEntityId !== input.legalEntityId) throw new NotFoundError();
-  const { people } = await loadPeriodPeople(t, period, await periodCloseToday(t));
-  if (!people.some((p) => p.personId === input.personId)) throw new NotFoundError();
+  if (!(await visiblePeople(s)).has(input.personId)) throw new NotFoundError();
   const value = input.value.trim();
   const [row] = await s.tx
     .insert(statutoryMusterNotes)
