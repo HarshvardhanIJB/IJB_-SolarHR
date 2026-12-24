@@ -233,6 +233,9 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(states.has(team.persons.dev)).toBe(false);
       const company = await as(hr, (s) => tracking(s, { view: 'company' }));
       expect(company.rows.map((r) => r.personId)).toContain(team.persons.dev);
+      // The switch to "my team" is offered only to someone who has one.
+      expect(mine.hasTeam).toBe(true);
+      expect((await as(hrExec, (s) => tracking(s, { view: 'company' }))).hasTeam).toBe(false);
       expect(await refusal(as(asha, (s) => tracking(s, { view: 'team' })))).toBe(
         'errors.core.accessDenied',
       );

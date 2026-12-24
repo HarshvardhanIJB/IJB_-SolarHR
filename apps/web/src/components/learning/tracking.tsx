@@ -241,7 +241,7 @@ export function TrackingPage() {
           }
         />
         <div className="mb-4 flex flex-wrap items-end gap-3">
-          {data.companyView && (
+          {data.companyView && data.hasTeam && (
             <SegmentedControl
               aria-label={t('view')}
               value={asked}

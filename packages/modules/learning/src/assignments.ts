@@ -123,6 +123,8 @@ export interface Tracking {
   counts: Record<'assigned' | 'due' | 'done' | 'overdue', number>;
   /** The viewer's reach goes beyond their own reporting line. */
   companyView: boolean;
+  /** Somebody in their reach reports to them: only then is there a team to look at. */
+  hasTeam: boolean;
 }
 
 export interface TrackingInput {
@@ -141,6 +143,7 @@ export async function tracking(s: ScopedSession, input: TrackingInput): Promise<
   if (own) reach.delete(own.personId);
   const line = await lineOfActor(s);
   const companyView = [...reach.keys()].some((id) => !line.has(id));
+  const hasTeam = [...reach.keys()].some((id) => line.has(id));
   const ids = [...reach.keys()].filter((id) => input.view === 'company' || line.has(id));
   const all = await assignmentsOf(s, ids);
   const latest = new Map<string, AssignmentView>();
@@ -179,7 +182,7 @@ export async function tracking(s: ScopedSession, input: TrackingInput): Promise<
     );
   const counts = { assigned: 0, due: 0, done: 0, overdue: 0 };
   for (const row of rows) if (row.state !== 'cancelled') counts[row.state] += 1;
-  return { rows, counts, companyView };
+  return { rows, counts, companyView, hasTeam };
 }
 
 export interface AssignInput {
