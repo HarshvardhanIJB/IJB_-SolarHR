@@ -400,3 +400,37 @@ export const applicationReferrals = pgTable(
     orgIsolation(t.orgId),
   ],
 );
+
+/**
+ * REC-14 What hiring a seat cost: an agency fee, a job board, a referral bonus. A record for the
+ * figures, not a payment. Entries are never edited or deleted; a wrong one is voided with a reason.
+ */
+export const requisitionCosts = pgTable(
+  'requisition_costs',
+  {
+    id: id(),
+    orgId: orgRef(),
+    requisitionId: uuid('requisition_id')
+      .notNull()
+      .references(() => requisitions.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    amountPaise: bigint('amount_paise', { mode: 'bigint' }).notNull(),
+    incurredOn: date('incurred_on').notNull(),
+    note: text('note'),
+    voidedAt: timestamp('voided_at', { withTimezone: true }),
+    voidedBy: uuid('voided_by'),
+    voidReason: text('void_reason'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('requisition_costs_requisition_idx').on(t.orgId, t.requisitionId),
+    check(
+      'requisition_costs_kind_ck',
+      sql`${t.kind} in ('agency_fee','job_board','referral_bonus')`,
+    ),
+    check('requisition_costs_amount_ck', sql`${t.amountPaise} > 0`),
+    check('requisition_costs_void_ck', sql`(${t.voidedAt} is null) = (${t.voidReason} is null)`),
+    orgIsolation(t.orgId),
+  ],
+);

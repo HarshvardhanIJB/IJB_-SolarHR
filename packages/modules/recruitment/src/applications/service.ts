@@ -195,6 +195,8 @@ async function insertApplication(s: ScopedSession, input: NewApplication): Promi
       consentVersion: APPLICATION_CONSENT.version,
       consentMethod: input.consentMethod,
       consentedAt: new Date(),
+      // The application's clock, not the database's, so the demo story's dates reach the history.
+      submittedAt: new Date(),
       status: 'new',
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,

@@ -388,6 +388,8 @@ export async function moveApplication(
     note,
     via,
     actorUserId: s.actor.userId,
+    // The application's clock, not the database's, so the demo story's dates reach the history.
+    createdAt: new Date(),
   });
   // The audit entry names stages and the reason, never the applicant's details.
   await s.audit({

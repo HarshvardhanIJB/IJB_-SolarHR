@@ -19,6 +19,7 @@ import { expenses } from './expenses';
 import { travel } from './travel';
 import { health } from './health';
 import { hiring } from './hiring';
+import { hiringAnalytics } from './hiring-analytics';
 import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
@@ -68,6 +69,7 @@ export const appRouter = router({
   imports,
   rules,
   hiring,
+  hiringAnalytics,
   careers,
   compensation,
   pipeline,

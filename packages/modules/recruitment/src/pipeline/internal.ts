@@ -157,6 +157,7 @@ export async function placeApplication(
     toName: first.name,
     via: 'system',
     actorUserId: application.enteredByUserId,
+    createdAt: new Date(),
   });
 }
 

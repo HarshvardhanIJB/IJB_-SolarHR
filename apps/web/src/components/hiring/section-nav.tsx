@@ -19,6 +19,7 @@ const items = [
   { id: 'jd', href: SECTION_PATHS.jd },
   { id: 'offers', href: '/staff/hiring/offers' },
   { id: 'onboarding', href: '/staff/hiring/onboarding' },
+  { id: 'analytics', href: '/staff/hiring/analytics' },
   { id: 'sources', href: SECTION_PATHS.sources },
   { id: 'settings', href: PIPELINE_PATHS.settings },
   { id: 'interviewSettings', href: INTERVIEW_PATHS.settings },

@@ -2,6 +2,7 @@
  * English messages, one file per namespace. Feature modules add their own file and a line here.
  */
 import access from './access.json';
+import analytics from './analytics.json';
 import app from './app.json';
 import assets from './assets.json';
 import attendance from './attendance.json';
@@ -43,6 +44,7 @@ import settlements from './settlements.json';
 
 const en = {
   access,
+  analytics,
   app,
   assets,
   attendance,

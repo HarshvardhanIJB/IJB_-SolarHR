@@ -266,6 +266,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/hiring/onboarding',
     anyOf: ['onboarding.case.read'],
   },
+  {
+    id: 'hiring-analytics',
+    group: 'hiring',
+    href: '/staff/hiring/analytics',
+    anyOf: ['recruitment.analytics.read'],
+  },
   // People
   {
     id: 'directory',
@@ -522,6 +528,12 @@ export const HIRING_LINKS: readonly HiringLinkDef[] = [
     id: 'onboarding',
     href: '/staff/hiring/onboarding',
     anyOf: ['onboarding.case.read'],
+    tab: true,
+  },
+  {
+    id: 'analytics',
+    href: '/staff/hiring/analytics',
+    anyOf: ['recruitment.analytics.read'],
     tab: true,
   },
   {
