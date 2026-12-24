@@ -61,12 +61,12 @@ test('HR reads the five measures for every requisition', async ({ browser, viewp
   await page.context().close();
 });
 
-test('a measure opens its breakdown and the rows behind each number', async ({
+// One test a screen: each is checked in both themes, which takes most of its time.
+
+test('time to fill opens from the overview, with the rows behind each number', async ({
   browser,
   viewport,
 }) => {
-  // Five screens, each checked in both themes: more than the usual minute on a busy machine.
-  test.setTimeout(180_000);
   const page = await open(browser, ANALYTICS_HR_STATE, overview(), { viewport });
   await tile(page, /Time to fill/).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Time to fill' })).toBeVisible();
@@ -79,34 +79,42 @@ test('a measure opens its breakdown and the rows behind each number', async ({
   await expect(listed(page)).not.toContainText('REQ/E2E-AN/0002');
   await fits(page);
   await axeBothThemes(page, 'analytics time to fill');
+  await page.context().close();
+});
 
-  await page.goto(detail('sources'));
-  await ready(page);
+test('source quality lists the applications behind a number', async ({ browser, viewport }) => {
+  const page = await open(browser, ANALYTICS_HR_STATE, detail('sources'), { viewport });
   await page.getByRole('link', { name: 'Applications from Job board: 3' }).click();
   await expect(listed(page)).toContainText('Bala Demo-Rejected');
   await expect(listed(page)).toContainText('Chitra Demo-Accepted');
   await expect(listed(page)).not.toContainText('Asha Demo-Hired');
   await fits(page);
   await axeBothThemes(page, 'analytics sources');
+  await page.context().close();
+});
 
-  await page.goto(detail('conversion'));
-  await ready(page);
+test('stage conversion lists those who moved on', async ({ browser, viewport }) => {
+  const page = await open(browser, ANALYTICS_HR_STATE, detail('conversion'), { viewport });
   await page.getByRole('link', { name: 'Moved on at New: 2' }).click();
   await expect(listed(page)).toContainText('Asha Demo-Hired');
   await expect(listed(page)).toContainText('Chitra Demo-Accepted');
   await expect(listed(page)).not.toContainText('Dinesh Demo-Declined');
   await fits(page);
   await axeBothThemes(page, 'analytics conversion');
+  await page.context().close();
+});
 
-  await page.goto(detail('acceptance'));
-  await ready(page);
+test('offer acceptance lists the declined offers', async ({ browser, viewport }) => {
+  const page = await open(browser, ANALYTICS_HR_STATE, detail('acceptance'), { viewport });
   await tile(page, /Declined/).click();
   await expect(listed(page)).toContainText('Dinesh Demo-Declined');
   await expect(listed(page)).not.toContainText('Chitra Demo-Accepted');
   await axeBothThemes(page, 'analytics acceptance');
+  await page.context().close();
+});
 
-  await page.goto(detail('cost'));
-  await ready(page);
+test('cost per hire shows the total and the recorded costs', async ({ browser, viewport }) => {
+  const page = await open(browser, ANALYTICS_HR_STATE, detail('cost'), { viewport });
   await expect(tile(page, /Total cost/)).toContainText('₹10,000');
   await expect(page.getByTestId('recorded-costs')).toContainText('₹8,000');
   await fits(page);
