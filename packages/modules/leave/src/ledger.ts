@@ -3,7 +3,6 @@ import {
   approvalRequests,
   leaveAdjustments,
   leaveLedgerEntries,
-  leaveRequests,
   leaveTypes,
   people,
   rulePacks,
@@ -25,7 +24,6 @@ import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { adjustmentsResource, ledgerResource } from './resources';
-import { yearStartsOnce } from './settings';
 import {
   availableMilli,
   creditRemainders,
@@ -34,6 +32,7 @@ import {
   type CreditRemainder,
   type ExplanationStep,
   type LedgerLine,
+  type YearStart,
 } from './pure';
 
 /*
@@ -172,21 +171,24 @@ export async function balancesFor(
   const seat = directory.seatOf(input.personId, input.asOf);
   const book = await policyBook(t);
   const all = await ledgerLines(t, input.personId);
-  const pending = await t.tx
-    .select({
-      typeId: leaveRequests.leaveTypeId,
-      milli: sql<number>`sum(${leaveRequests.milliDays})::int`,
-    })
-    .from(leaveRequests)
-    .where(
-      and(
-        eq(leaveRequests.orgId, s.actor.orgId),
-        eq(leaveRequests.personId, input.personId),
-        eq(leaveRequests.status, 'pending'),
-      ),
-    )
-    .groupBy(leaveRequests.leaveTypeId);
-  const year = leaveYearOf(input.asOf, await yearStartsOnce(t));
+  // What waits for approval and the leave year's changes in one statement: the busiest screens ask
+  // for balances, and their number of queries is budgeted.
+  const read = await t.tx.execute<{
+    pending: { typeId: string; milli: number }[];
+    starts: YearStart[];
+  }>(sql`
+    select
+      coalesce((select json_agg(json_build_object('typeId', p.leave_type_id, 'milli', p.milli))
+        from (select leave_type_id, sum(milli_days)::int as milli from leave_requests
+               where org_id = ${s.actor.orgId}::uuid and person_id = ${input.personId}::uuid
+                 and status = 'pending'
+               group by leave_type_id) p), '[]'::json) as pending,
+      coalesce((select json_agg(json_build_object('from', y.effective_from, 'month', y.start_month)
+                  order by y.effective_from)
+        from leave_year_starts y
+       where y.org_id = ${s.actor.orgId}::uuid and y.status = 'approved'), '[]'::json) as starts`);
+  const pending = read.rows[0]?.pending ?? [];
+  const year = leaveYearOf(input.asOf, read.rows[0]?.starts ?? []);
   const out: BalanceView[] = [];
   for (const type of types) {
     const version = type.version;

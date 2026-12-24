@@ -28,26 +28,6 @@ export interface LeaveSettings {
   yearStarts: YearStart[];
 }
 
-const startsOfTransaction = new WeakMap<object, Promise<YearStart[]>>();
-
-/**
- * The approved leave-year changes, read once a transaction: balances are asked for one person after
- * another on the busiest screens, and the answer is the same for all of them.
- */
-export function yearStartsOnce(s: ScopedSession): Promise<YearStart[]> {
-  let found = startsOfTransaction.get(s.tx);
-  if (!found) {
-    found = s.tx
-      .select({ from: leaveYearStarts.effectiveFrom, month: leaveYearStarts.startMonth })
-      .from(leaveYearStarts)
-      .where(and(eq(leaveYearStarts.orgId, s.actor.orgId), eq(leaveYearStarts.status, 'approved')))
-      .orderBy(asc(leaveYearStarts.effectiveFrom))
-      .then((rows) => rows);
-    startsOfTransaction.set(s.tx, found);
-  }
-  return found;
-}
-
 /** The settings in force; a company that never set any keeps the calendar year and no alerts. */
 export async function readLeaveSettings(s: ScopedSession): Promise<LeaveSettings> {
   const [row] = await s.tx

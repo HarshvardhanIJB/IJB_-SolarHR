@@ -56,7 +56,10 @@ export async function removeRulesType(tag: string): Promise<void> {
   }
 }
 
-/** A type with the given rules, in force from 2029. */
+/**
+ * A type with the given rules, in force from early 2026: a change made on screen is dated with the
+ * organisation's own today, which has to fall after this.
+ */
 export async function createRulesType(tag: string, rules: TypeRules): Promise<string> {
   const org = await orgId();
   const made = await withScope(database().db, systemActor(org), (s) =>
@@ -64,7 +67,7 @@ export async function createRulesType(tag: string, rules: TypeRules): Promise<st
       code: typeCode(tag),
       name: typeName(tag),
       category: 'custom',
-      effectiveFrom: '2029-01-01',
+      effectiveFrom: '2026-01-01',
       paid: true,
       halfDaysAllowed: false,
       documentAfterDays: null,
