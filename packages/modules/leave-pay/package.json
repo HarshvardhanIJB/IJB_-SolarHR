@@ -19,5 +19,10 @@
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/payroll": "workspace:*",
     "@solarhr/rules": "workspace:*"
+  },
+  "devDependencies": {
+    "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/module-settlements": "workspace:*"
   }
 }

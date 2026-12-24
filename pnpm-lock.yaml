@@ -957,6 +957,16 @@ importers:
       '@solarhr/rules':
         specifier: workspace:*
         version: link:../../rules
+    devDependencies:
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
+      '@solarhr/module-settlements':
+        specifier: workspace:*
+        version: link:../settlements
 
   packages/modules/loans:
     dependencies:
