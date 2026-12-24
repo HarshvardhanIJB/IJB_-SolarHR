@@ -16,6 +16,7 @@ import {
   listInbox,
   resubmitRequest,
   submitForApproval,
+  withdrawRequest,
   type ScopedSession,
 } from '@solarhr/core';
 import { dailyRecords, isPeriodLocked, ownPerson } from '@solarhr/module-attendance';
@@ -402,12 +403,29 @@ export async function saveWeek(
   };
 
   const locked = await lockedDates(s, personId, dates);
+  // In a correction, a day whose period closed after it was changed goes back to what was approved.
+  const approvedRow =
+    found?.approvedVersion && current?.version !== found.approvedVersion
+      ? versions.find((v) => v.version === found.approvedVersion)
+      : undefined;
+  const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
   for (const date of locked) {
-    if (!sameDay(date, stored, next)) throw new ConflictError('errors.timesheets.periodClosed');
+    const asApproved = approved !== null && sameDay(date, approved, next);
+    if (!sameDay(date, stored, next) && !asApproved) {
+      throw new ConflictError('errors.timesheets.periodClosed');
+    }
+    if (approved) {
+      const others = <T extends { date: string }>(lines: T[], from: T[]) => [
+        ...lines.filter((l) => l.date !== date),
+        ...from.filter((l) => l.date === date),
+      ];
+      next.entries = others(next.entries, approved.entries);
+      next.breaks = others(next.breaks, approved.breaks);
+    }
   }
   // Only lines that are new or changed are checked: a saved line outlives a project that closed.
   const key = (e: EntryInput) => `${e.date}|${e.projectCode}|${e.taskId ?? ''}|${e.minutes}`;
-  const kept = new Set(stored.entries.map(key));
+  const kept = new Set([...stored.entries, ...(approved?.entries ?? [])].map(key));
   const problems = validateWeek({
     entries: next.entries,
     breaks: next.breaks,
@@ -465,6 +483,15 @@ export async function saveWeek(
       })
       .returning();
     version = row!;
+    if (current) {
+      await s.audit({
+        action: 'timesheets.week.reopen',
+        entityType: AUDIT.week,
+        entityId: week.id,
+        before: { status: 'rejected', version: current.version },
+        after: { status: 'draft', version: number },
+      });
+    }
   }
   await s.tx.delete(timesheetEntries).where(eq(timesheetEntries.versionId, version.id));
   await s.tx.delete(timesheetBreaks).where(eq(timesheetBreaks.versionId, version.id));
@@ -691,7 +718,7 @@ export async function startCorrection(
   });
 }
 
-/** Drops a correction that was never sent: the approved version stands again. */
+/** Drops a correction that is not waiting: the approved version stands again. */
 export async function discardCorrection(
   s: ScopedSession,
   input: { weekId: string },
@@ -702,8 +729,16 @@ export async function discardCorrection(
   const week = await ownWeekRow(s, input.weekId, personId);
   const versions = await versionsOf(s, week.id);
   const current = versions.find((v) => v.version === week.currentVersion)!;
-  if (!week.approvedVersion || current.status !== 'draft' || current.approvalRequestId) {
+  if (
+    !week.approvedVersion ||
+    current.version === week.approvedVersion ||
+    !EDITABLE.has(current.status)
+  ) {
     throw new ConflictError('errors.timesheets.notEditable');
+  }
+  // A sent-back request is still open: it is withdrawn with the correction.
+  if (current.status === 'sent_back' && current.approvalRequestId) {
+    await withdrawRequest(s, current.approvalRequestId, {}, { now: options.now ?? clockNow() });
   }
   await s.tx
     .update(timesheetVersions)

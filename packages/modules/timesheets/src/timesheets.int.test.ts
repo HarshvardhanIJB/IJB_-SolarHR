@@ -20,6 +20,7 @@ import {
   approveRequest,
   sendBackRequest,
   withScope,
+  withdrawRequest,
   type Actor,
 } from '@solarhr/core';
 import {
@@ -293,6 +294,37 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       .from(auditLog)
       .where(eq(auditLog.entityId, weekId));
     expect(audits.map((a) => a.action)).toContain('timesheets.week.approved');
+  });
+
+  it('lets a correction be dropped after it is sent back or taken back', async () => {
+    const weekId = (await week(login.asha, '2026-10-19')).weekId!;
+    const correct = () =>
+      as(login.asha, (s) => startCorrection(s, { weekId, reason: 'One more hour' }, at));
+    const change = async () => {
+      const draft = await week(login.asha, '2026-10-19');
+      await save(login.asha, '2026-10-19', [...draft.entries, line('2026-10-23', 60)]);
+      await submit(login.asha, '2026-10-19');
+    };
+    const drop = () => as(login.asha, (s) => discardCorrection(s, { weekId }, at));
+
+    await correct();
+    await change();
+    await expect(drop()).rejects.toThrow(ConflictError);
+    const sentBack = await requestOf(weekId);
+    await as(login.lead, (s) => sendBackRequest(s, sentBack.id, { comment: 'Why?' }, at));
+    expect((await drop()).status).toBe('approved');
+
+    await correct();
+    await change();
+    const taken = await requestOf(weekId);
+    await as(login.asha, (s) => withdrawRequest(s, taken.id, {}, at));
+    expect((await drop()).status).toBe('approved');
+    await expect(
+      db()
+        .select({ status: approvalRequests.status })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.id, sentBack.id)),
+    ).resolves.toEqual([{ status: 'withdrawn' }]);
   });
 
   it('gives each reader the totals of their own scope', async () => {

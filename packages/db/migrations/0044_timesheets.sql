@@ -207,12 +207,20 @@ CREATE TRIGGER timesheet_versions_guard_ck BEFORE UPDATE ON timesheet_versions F
 CREATE FUNCTION timesheet_lines_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
-  version_status text;
+  touched uuid[];
 BEGIN
   IF current_user = 'solarhr_app' THEN
-    SELECT status INTO version_status FROM timesheet_versions
-      WHERE id = CASE WHEN TG_OP = 'DELETE' THEN OLD.version_id ELSE NEW.version_id END;
-    IF version_status IS NULL OR version_status NOT IN ('draft', 'sent_back') THEN
+    -- An update is judged on both ends, so a line cannot be moved out of a decided version.
+    touched := CASE TG_OP
+      WHEN 'INSERT' THEN ARRAY[NEW.version_id]
+      WHEN 'DELETE' THEN ARRAY[OLD.version_id]
+      ELSE ARRAY[OLD.version_id, NEW.version_id]
+    END;
+    IF EXISTS (
+      SELECT 1 FROM unnest(touched) AS t(version_id)
+      LEFT JOIN timesheet_versions v ON v.id = t.version_id
+      WHERE v.status IS NULL OR v.status NOT IN ('draft', 'sent_back')
+    ) THEN
       RAISE EXCEPTION 'a submitted timesheet cannot be edited' USING ERRCODE = 'check_violation';
     END IF;
   END IF;

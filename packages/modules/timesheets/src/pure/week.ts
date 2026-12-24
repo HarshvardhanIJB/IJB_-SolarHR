@@ -102,3 +102,48 @@ export function sameDay(
     ]);
   return shape(a) === shape(b);
 }
+
+export interface LineChange {
+  date: string;
+  /** Null for the break. */
+  line: { projectCode: string; taskId: string | null } | null;
+  before: number;
+  after: number;
+}
+
+/** Every project, task, note and break that differs, day by day (hours moved between projects too). */
+export function weekChanges(
+  dates: readonly string[],
+  before: { entries: readonly EntryInput[]; breaks: readonly BreakInput[] },
+  after: { entries: readonly EntryInput[]; breaks: readonly BreakInput[] },
+): LineChange[] {
+  const changes: LineChange[] = [];
+  for (const date of dates) {
+    const keyed = (entries: readonly EntryInput[]) =>
+      new Map(
+        entries
+          .filter((e) => e.date === date)
+          .map((e) => [`${e.projectCode}|${e.taskId ?? ''}`, e]),
+      );
+    const old = keyed(before.entries);
+    const now = keyed(after.entries);
+    for (const key of [...new Set([...old.keys(), ...now.keys()])].sort()) {
+      const was = old.get(key);
+      const is = now.get(key);
+      if (was?.minutes === is?.minutes && (was?.note ?? '') === (is?.note ?? '')) continue;
+      const of = (is ?? was)!;
+      changes.push({
+        date,
+        line: { projectCode: of.projectCode, taskId: of.taskId },
+        before: was?.minutes ?? 0,
+        after: is?.minutes ?? 0,
+      });
+    }
+    const rest = (breaks: readonly BreakInput[]) =>
+      breaks.find((b) => b.date === date)?.minutes ?? 0;
+    if (rest(before.breaks) !== rest(after.breaks)) {
+      changes.push({ date, line: null, before: rest(before.breaks), after: rest(after.breaks) });
+    }
+  }
+  return changes;
+}

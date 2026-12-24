@@ -10,7 +10,7 @@ import {
   utilisationPercent,
   type PersonInfo,
 } from './report';
-import { compareWithAttendance, sameDay, validateWeek, type EntryInput } from './week';
+import { compareWithAttendance, sameDay, validateWeek, weekChanges, type EntryInput } from './week';
 
 const ZONE = 'Asia/Kolkata';
 // Monday 7 to Sunday 13 December 2026.
@@ -182,6 +182,30 @@ describe('checking a week', () => {
     expect(compareWithAttendance(481, 450, 30)).toBe('more');
     expect(compareWithAttendance(400, 450, 30)).toBe('less');
     expect(compareWithAttendance(400, null, 30)).toBe('none');
+  });
+
+  it('shows hours moved between projects, though the day total is the same', () => {
+    const before = { entries: [entry('2026-12-07', 480)], breaks: [] };
+    const after = {
+      entries: [entry('2026-12-07', 480, { projectCode: 'SITE-BETA' })],
+      breaks: [{ date: '2026-12-07', minutes: 30 }],
+    };
+    expect(weekChanges(WEEK, before, after)).toEqual([
+      {
+        date: '2026-12-07',
+        line: { projectCode: 'SITE-ALPHA', taskId: null },
+        before: 480,
+        after: 0,
+      },
+      {
+        date: '2026-12-07',
+        line: { projectCode: 'SITE-BETA', taskId: null },
+        before: 0,
+        after: 480,
+      },
+      { date: '2026-12-07', line: null, before: 0, after: 30 },
+    ]);
+    expect(weekChanges(WEEK, before, before)).toEqual([]);
   });
 
   it('knows whether a day changed', () => {

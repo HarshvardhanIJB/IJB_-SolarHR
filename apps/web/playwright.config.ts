@@ -1978,6 +1978,41 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Timesheets (WP-23). `sheets-setup` makes its own legal entity (WTS) with two technicians and
+    // their lead; the story of one week is told at 1440 px (`sheets`) and then at 360 px
+    // (`sheets-phone`); `sheets-cleanup` (teardown) removes the team and its weeks. The story uses the
+    // server's own date (last week). E2E_SHEETS_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'sheets-setup',
+      testMatch: /timesheets\/setup\.spec\.ts/,
+      teardown: 'sheets-cleanup',
+      dependencies: process.env.E2E_SHEETS_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'sheets-cleanup', testMatch: /timesheets\/cleanup\.spec\.ts/ },
+    {
+      name: 'sheets',
+      testMatch: /timesheets\/flow\.spec\.ts/,
+      dependencies: ['sheets-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'sheets-phone',
+      testMatch: /timesheets\/flow\.spec\.ts/,
+      dependencies: ['sheets'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -1985,7 +2020,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['sheets-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },

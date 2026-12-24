@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets'
         type: string
         default: all
       pin_now:
@@ -130,7 +130,7 @@ jobs:
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
             ['home', 'off', 'shell', 'demo'],
             ['goals', 'real'],
-            ['help'],
+            ['help', 'sheets'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -190,6 +190,7 @@ jobs:
             performanceCycles: ['goals'],
             performanceFeedback: ['goals'],
             helpdesk: ['help'],
+            timesheets: ['sheets'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -202,7 +203,8 @@ jobs:
             people: ['people', 'ast', 'joining', 'off'],
             me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv'],
             company: ['home', 'ast'],
-            settings: ['org', 'rules', 'help'],
+            settings: ['org', 'rules', 'help', 'sheets'],
+            timesheets: ['sheets'],
             help: ['help'],
             confidential: ['help'],
             account: ['basics'],
@@ -494,6 +496,7 @@ jobs:
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               help) projects='help*' only=E2E_HELP_ONLY ;;
+              sheets) projects='sheets*' only=E2E_SHEETS_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;

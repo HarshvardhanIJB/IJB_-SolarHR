@@ -40,7 +40,11 @@ export async function ownTimesheet(
   if (!person) return NOTHING;
   const today = await orgToday(s, options.now ?? clockNow());
   const recent = await s.tx
-    .select({ from: timesheetWeeks.weekStart, status: timesheetWeeks.status })
+    .select({
+      from: timesheetWeeks.weekStart,
+      status: timesheetWeeks.status,
+      approvedVersion: timesheetWeeks.approvedVersion,
+    })
     .from(timesheetWeeks)
     .where(
       and(
@@ -74,14 +78,15 @@ export async function ownTimesheet(
         or(isNull(employments.endDate), gte(employments.endDate, today)),
       ),
     );
-  const askedNow = seat !== undefined && asksFor(seat as never, rules);
+  const askedNow = seat !== undefined && asksFor(seat, rules);
   if (!askedNow) return { asked: recent.length > 0, dueWeek: null };
 
   const settings = await orgSettings(s);
   const current = weekRange(today, settings.weekStartDay);
   const last = weekRange(addDays(current.from, -1), settings.weekStartDay);
+  // An approved week has been sent, whatever a correction of it is doing.
   const sent = recent.some(
-    (w) => w.from === last.from && (w.status === 'submitted' || w.status === 'approved'),
+    (w) => w.from === last.from && (w.status === 'submitted' || w.approvedVersion !== null),
   );
   // A sent-back week is already a row of its own (the approval inbox's "sent back to you").
   const returned = recent.some((w) => w.from === last.from && w.status === 'sent_back');

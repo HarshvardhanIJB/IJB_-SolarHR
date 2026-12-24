@@ -135,7 +135,7 @@
     "approved": "Week approved",
     "sentBack": "Week sent back",
     "changesTitle": "What the correction changes",
-    "changeLine": "{day}: {before} approved, {after} now",
+    "changeLine": "{day}, {what}: {before} approved, {after} now",
     "correctionReason": "Reason for the correction: {reason}",
     "notes": "Notes"
   },

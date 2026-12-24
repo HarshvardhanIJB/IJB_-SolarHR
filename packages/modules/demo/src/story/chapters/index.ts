@@ -12,6 +12,7 @@ import { recordsChapter } from './records';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
 import { timeChapter } from './time';
+import { timesheetsChapter } from './timesheets';
 
 export type { Chapter } from './shared';
 
@@ -29,6 +30,8 @@ export const CHAPTERS: Chapter[] = [
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
   timeChapter,
+  // After time: hours are logged beside attendance, leave and holidays.
+  timesheetsChapter,
   expensesChapter,
   payChapter,
   exitsLateChapter,

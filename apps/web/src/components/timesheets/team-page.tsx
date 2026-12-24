@@ -10,6 +10,7 @@ import {
   PageHeader,
   Skeleton,
   createDataTableColumns,
+  type DataTableColumn,
 } from '@solarhr/ui';
 import { formatHours } from '@solarhr/module-timesheets/pure';
 import { useTranslations } from 'next-intl';
@@ -35,34 +36,35 @@ export function TeamTimesheetsPage() {
   const weeks = trpc.timesheets.team.weeks.useQuery(weekOf ? { weekOf } : {}, { retry: false });
 
   const columns = useMemo(
-    () => [
-      col.accessor('personName', {
-        id: 'person',
-        header: t('person'),
-        meta: { label: t('person'), primary: true },
-        cell: (info) => <span data-testid="team-row">{info.getValue()}</span>,
-      }),
-      col.accessor('status', {
-        id: 'status',
-        header: t('status'),
-        meta: { label: t('status') },
-        cell: (info) => (
-          <Badge tone={STATUS_TONE[info.getValue()]!}>{status(info.getValue())}</Badge>
-        ),
-      }),
-      col.accessor('loggedMinutes', {
-        id: 'logged',
-        header: t('logged'),
-        meta: { label: t('logged') },
-        cell: (info) => formatHours(info.getValue()),
-      }),
-      col.accessor('availableMinutes', {
-        id: 'available',
-        header: t('available'),
-        meta: { label: t('available') },
-        cell: (info) => formatHours(info.getValue()),
-      }),
-    ],
+    () =>
+      [
+        col.accessor('personName', {
+          id: 'person',
+          header: t('person'),
+          meta: { label: t('person'), primary: true },
+          cell: (info) => <span data-testid="team-row">{info.getValue()}</span>,
+        }),
+        col.accessor('status', {
+          id: 'status',
+          header: t('status'),
+          meta: { label: t('status') },
+          cell: (info) => (
+            <Badge tone={STATUS_TONE[info.getValue()]!}>{status(info.getValue())}</Badge>
+          ),
+        }),
+        col.accessor('loggedMinutes', {
+          id: 'logged',
+          header: t('logged'),
+          meta: { label: t('logged') },
+          cell: (info) => formatHours(info.getValue()),
+        }),
+        col.accessor('availableMinutes', {
+          id: 'available',
+          header: t('available'),
+          meta: { label: t('available') },
+          cell: (info) => formatHours(info.getValue()),
+        }),
+      ] as DataTableColumn<TeamWeeks['rows'][number]>[],
     [t, status],
   );
 

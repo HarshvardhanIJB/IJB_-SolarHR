@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte } from '@solarhr/db/orm';
+import { and, eq, isNotNull, lte, or } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   orgs,
@@ -80,7 +80,8 @@ async function missing(s: ScopedSession, at: Date): Promise<number> {
       and(
         eq(timesheetWeeks.orgId, s.actor.orgId),
         eq(timesheetWeeks.weekStart, week.from),
-        inArray(timesheetWeeks.status, ['submitted', 'approved']),
+        // Sent and waiting, or approved once (a correction under way changes nothing here).
+        or(eq(timesheetWeeks.status, 'submitted'), isNotNull(timesheetWeeks.approvedVersion)),
       ),
     );
   const done = new Set(sent.map((x) => x.personId));

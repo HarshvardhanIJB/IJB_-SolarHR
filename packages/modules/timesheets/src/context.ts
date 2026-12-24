@@ -56,7 +56,10 @@ export async function fillerRules(s: ScopedSession): Promise<Filler[]> {
 
 type Seat = NonNullable<ReturnType<Directory['seatOf']>>;
 
-export const asksFor = (seat: Seat, rules: readonly Filler[]): boolean =>
+export const asksFor = (
+  seat: Pick<Seat, 'departmentId' | 'gradeId' | 'positionId'>,
+  rules: readonly Filler[],
+): boolean =>
   rules.some(
     (r) =>
       (r.kind === 'department' && r.targetId === seat.departmentId) ||

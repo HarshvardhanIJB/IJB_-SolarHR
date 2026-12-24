@@ -160,7 +160,7 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
           tone="info"
           title={t('correctionTitle')}
           action={
-            week.status === 'draft' && week.weekId ? (
+            (week.status === 'draft' || week.status === 'sent_back') && week.weekId ? (
               <Button
                 size="sm"
                 disabled={busy}

@@ -750,6 +750,13 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
+  {
+    screen: '/staff/timesheets/reports',
+    text: 'No approved hours yet',
+    stale: true,
+    sort: 'd',
+    why: 'The report opens on the last four weeks, and the story logs the weeks up to the release: people log the later ones.',
+  },
   // ------------------------------------- new package, not in the story yet (one group, by route)
   ...NEW_PACKAGE_SCREENS.map((screen): Allowed => ({
     screen,

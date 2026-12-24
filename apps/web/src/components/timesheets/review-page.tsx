@@ -14,12 +14,12 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
-import { formatHours } from '@solarhr/module-timesheets/pure';
+import { formatHours, weekChanges } from '@solarhr/module-timesheets/pure';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { dayTotal, toDraft } from './draft';
+import { toDraft } from './draft';
 import { STATUS_TONE, useDayLabel, useErrorText, type WeekView } from './hooks';
 import { WeekGrid } from './week-grid';
 
@@ -87,12 +87,20 @@ function Review({ week }: { week: WeekView }) {
   });
 
   const draft = toDraft(week);
-  const before = week.approved
-    ? toDraft({ ...week, entries: week.approved.entries, breaks: week.approved.breaks })
-    : null;
-  const changed = before
-    ? week.days.filter((d) => dayTotal(before, d.date) !== dayTotal(draft, d.date))
+  const changed = week.approved
+    ? weekChanges(
+        week.days.map((d) => d.date),
+        week.approved,
+        week,
+      )
     : [];
+  const lineName = (line: { projectCode: string; taskId: string | null } | null) => {
+    if (!line) return w('break');
+    const project = week.projects.find((p) => p.code === line.projectCode);
+    const task = project?.tasks.find((x) => x.id === line.taskId);
+    const name = project?.name ?? line.projectCode;
+    return task ? `${name}: ${task.name}` : name;
+  };
   const notes = week.entries.filter((e) => e.note);
   const canDecide = week.status === 'submitted' && request.data?.can.decide === true;
 
@@ -112,15 +120,20 @@ function Review({ week }: { week: WeekView }) {
         <Banner tone="info" title={t('correctionReason', { reason: week.correctionReason })} />
       ) : null}
       <WeekGrid week={week} draft={draft} />
-      {before && week.status !== 'approved' ? (
+      {changed.length > 0 && week.status !== 'approved' ? (
         <Card padding="md" className="flex flex-col gap-1">
           <h2 className="text-headline">{t('changesTitle')}</h2>
-          {changed.map((d) => (
-            <p key={d.date} className="text-callout" data-testid="change">
+          {changed.map((c) => (
+            <p
+              key={`${c.date}|${c.line?.projectCode}|${c.line?.taskId}`}
+              className="text-callout"
+              data-testid="change"
+            >
               {t('changeLine', {
-                day: day.long(d.date),
-                before: formatHours(dayTotal(before, d.date)),
-                after: formatHours(dayTotal(draft, d.date)),
+                day: day.long(c.date),
+                what: lineName(c.line),
+                before: c.line ? formatHours(c.before) : String(c.before),
+                after: c.line ? formatHours(c.after) : String(c.after),
               })}
             </p>
           ))}
