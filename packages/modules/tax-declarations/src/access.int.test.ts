@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  approvalWorkflows,
   onboardingTaxHeads,
+  rolePermissions,
+  roles,
   taxDeclarations,
   taxProofDecisions,
   taxProofs,
@@ -14,6 +17,7 @@ import {
   AccessDeniedError,
   approveRequest,
   getFieldCipher,
+  getRequestDetail,
   systemActor,
   withScope,
   type Actor,
@@ -268,6 +272,80 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     }
   });
 
+  it('reads only the settings withScope makes, and its functions are not public', async () => {
+    const bodies = await db().execute<{ body: string }>(sql`
+      select coalesce(qual, '') || ' ' || coalesce(with_check, '') as body
+        from pg_policies where tablename like 'tax%'
+      union all
+      select pg_get_functiondef(p.oid) from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public' and p.proname like 'tax%'`);
+    const read = bodies.rows.flatMap((r) =>
+      [...r.body.matchAll(/current_setting\('([^']+)'/g)].map((found) => found[1]),
+    );
+    expect([...new Set(read)].sort()).toEqual(['app.org_id', 'app.user_id']);
+    const functions = await db().execute<{
+      name: string;
+      open: boolean;
+      definer: boolean;
+      config: string[] | null;
+    }>(sql`
+      select p.proname as name, p.prosecdef as definer, p.proconfig as config,
+             (p.proacl is null or exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0))
+               as open
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where n.nspname = 'public'
+         and p.proname in ('tax_pay_rows', 'tax_run_markers', 'tax_user_holds', 'tax_row_own')`);
+    expect(functions.rows).toHaveLength(4);
+    for (const fn of functions.rows) {
+      expect([fn.name, fn.open, fn.definer]).toEqual([fn.name, false, true]);
+      expect(fn.config, fn.name).toContain('search_path=public, pg_temp');
+    }
+  });
+
+  it('the pay functions answer by the caller’s own rights, and only for their organisation', async () => {
+    const [role] = await db()
+      .insert(roles)
+      .values({ orgId: t.orgId, key: 'results_only', name: 'Results only' })
+      .returning({ id: roles.id });
+    await db()
+      .insert(rolePermissions)
+      .values({ orgId: t.orgId, roleId: role!.id, permission: 'payroll.result.read' });
+    const reader = await (
+      await createCompStaff(t, { name: 'Rhea Results Demo-Who', roleKey: 'results_only' })
+    ).actor();
+    const rows = (actor: Actor, org = t.orgId) =>
+      as(actor, async (s) =>
+        (
+          await s.tx.execute<{ kind: string }>(
+            sql`select kind from tax_pay_rows(${org}::uuid, ${ashaId()}::uuid, '2026-27')`,
+          )
+        ).rows.map((r) => r.kind),
+      );
+    const markers = (actor: Actor) =>
+      as(actor, async (s) =>
+        (
+          await s.tx.execute<{ kind: string }>(
+            sql`select kind from tax_run_markers(${t.orgId}::uuid, '2026-27', array[${ashaId()}::uuid])`,
+          )
+        ).rows.map((r) => r.kind),
+      );
+    // Seeing results is not enough for either.
+    expect(await rows(reader)).toEqual([]);
+    expect(await markers(reader)).toEqual([]);
+    // Who prepares runs gets the rows; the person their own; a verifier theirs to verify.
+    for (const actor of [preparer, asha, verifier])
+      expect((await rows(actor)).slice(0, 2)).toEqual(['allowed', 'version']);
+    // A director reads runs: identifiers for staleness, no rows.
+    expect(await rows(team.managers.director)).toEqual([]);
+    expect(await markers(preparer)).toEqual(['version']);
+    for (const actor of [team.managers.lead, bala]) {
+      expect(await rows(actor)).toEqual([]);
+      expect(await markers(actor)).toEqual([]);
+    }
+    expect(await rows(preparer, randomUUID())).toEqual([]);
+  });
+
   it('a submitted version is never edited, by any path', async () => {
     const [row] = await db()
       .select()
@@ -431,6 +509,22 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     expect(await errorOf(as(preparer, (s) => approveRequest(s, request.id)))).not.toBe(
       'NOT REFUSED',
     );
+    // Where no second payroll user can act it falls to the administrator, who sees the request
+    // and its reason, and no amount.
+    const [workflow] = await db()
+      .select()
+      .from(approvalWorkflows)
+      .where(eq(approvalWorkflows.entityType, 'tax.regime_reopen'));
+    expect(workflow!.fallbackRoleKey).toBe('admin');
+    const shown = JSON.stringify(
+      [
+        await as(admin, (s) => getRequestDetail(s, request.id)),
+        (await as(admin, (s) => verificationQueue(s))).reopens,
+      ],
+      (_key, value: unknown) => (typeof value === 'bigint' ? String(value) : value),
+    );
+    expect(shown).toContain('Chosen by mistake, per the written request.');
+    for (const amount of ['13000000', '500000', '1500000']) expect(shown).not.toContain(amount);
     await approve(verifier, 'tax.regime_reopen', reopen.id);
     expect((await mine())!.regime).toMatchObject({ locked: false, reopen: 'approved' });
     await change();
@@ -576,14 +670,15 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
       { key: 'rent', amount: '24000000' },
       { key: 'club_fees', amount: '100000' },
     ]);
-    const given = await withScope(db(), systemActor(t.orgId), (s) =>
+    const given = await as(preparer, (s) =>
       declarationSource.declarationFor(s, {
         personId: team.fx.persons.head,
         taxYear: { start: '2026-04-01', end: '2027-03-31', label: '2026-27' },
         payDate: '2026-05-31',
       }),
     );
-    expect(Object.keys(given!.claims).sort()).toEqual([
+    if (!given || given === 'withheld') throw new Error(`no declaration: ${String(given)}`);
+    expect(Object.keys(given.claims).sort()).toEqual([
       'club_fees',
       'education_loan_interest',
       'health_self',

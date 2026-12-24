@@ -31,6 +31,11 @@ import { activeWindow, readSettings, yearsAround, type TaxWindow } from './windo
 
 export type Regime = 'new' | 'old';
 export type VersionRow = typeof taxDeclarations.$inferSelect;
+/** What of a version the declaration in force is read from (the pay engine gets no more). */
+export type VersionFacts = Pick<
+  VersionRow,
+  'id' | 'versionNo' | 'status' | 'regime' | 'dataEnc' | 'reopenId' | 'submittedAt'
+>;
 
 /** The declaration in force for a person and a tax year. */
 export interface InForce {
@@ -133,7 +138,7 @@ export async function inForceOf(
   s: ScopedSession,
   personId: string,
   rules: Pick<TaxYearRules, 'label' | 'start' | 'end' | 'heads'>,
-  versions?: readonly VersionRow[],
+  versions?: readonly VersionFacts[],
 ): Promise<InForce | null> {
   const rows = versions ?? (await versionsOf(s, [personId], rules.label)).get(personId) ?? [];
   const submitted = rows.filter((r) => r.status === 'submitted');

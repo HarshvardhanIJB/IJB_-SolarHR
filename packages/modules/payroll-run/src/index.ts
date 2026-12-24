@@ -119,6 +119,7 @@ export {
   registerTaxDeclarationSource,
   resetTaxDeclarationSource,
   taxDeclarationSource,
+  type DeclarationAnswer,
   type DeclarationQuery,
   type DeclaredClaim,
   type DeclaredTax,

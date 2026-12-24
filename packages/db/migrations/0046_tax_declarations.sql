@@ -133,24 +133,13 @@ CREATE POLICY "org_isolation" ON "tax_regime_reopens" AS PERMISSIVE FOR ALL TO "
 CREATE POLICY "org_isolation" ON "tax_windows" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("tax_windows"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("tax_windows"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- Tax declaration guards (hand-written; one block after the generated statements, keep it on a renumber).
 -- A declaration shows rent, loans, insurance, medical spending and donations. On top of org isolation, its rows are
--- shown only to the person, to a payroll verifier (`tax.declaration.verify`), or while the module's own code reads for
--- the pay engine or an approval (`solarhr.tax_engine`, set for that read only). A submitted version and a verification
--- decision are never changed, by any connection.
-CREATE FUNCTION tax_engine_on() RETURNS boolean
-LANGUAGE sql STABLE AS $$ SELECT coalesce(current_setting('solarhr.tax_engine', true), '') = 'on' $$;
---> statement-breakpoint
-CREATE FUNCTION tax_row_own(p_org uuid, p_person uuid) RETURNS boolean
+-- shown only to the person or to a payroll verifier (`tax.declaration.verify`). A pay run reads through two functions
+-- below that check the signed-in user themselves (helpdesk's way): no setting switches anything on. They read only
+-- `app.user_id` and the organisation, which withScope sets. A submitted version and a verification decision are never
+-- changed, by any connection.
+CREATE FUNCTION tax_user_holds(p_org uuid, p_permission text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.people p
-    WHERE p.org_id = p_org AND p.id = p_person
-      AND p.user_id = nullif(current_setting('app.user_id', true), '')::uuid
-  )
-$$;
---> statement-breakpoint
-CREATE FUNCTION tax_user_verifies(p_org uuid) RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT EXISTS (
+  SELECT p_org = nullif(current_setting('app.org_id', true), '')::uuid AND EXISTS (
     SELECT 1 FROM public.role_assignments a
     JOIN public.role_permissions rp ON rp.role_id = a.role_id AND rp.org_id = a.org_id
     JOIN public.orgs o ON o.id = a.org_id
@@ -158,22 +147,73 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       AND a.user_id = nullif(current_setting('app.user_id', true), '')::uuid
       AND a.effective_from <= (now() AT TIME ZONE o.timezone)::date
       AND (a.effective_to IS NULL OR a.effective_to >= (now() AT TIME ZONE o.timezone)::date)
-      AND rp.permission IN ('*', 'tax.*', 'tax.declaration.*', 'tax.declaration.verify')
+      AND (rp.permission = p_permission OR rp.permission = '*'
+        OR (right(rp.permission, 2) = '.*' AND starts_with(p_permission, left(rp.permission, -1))))
   )
 $$;
 --> statement-breakpoint
+CREATE FUNCTION tax_row_own(p_org uuid, p_person uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT p_org = nullif(current_setting('app.org_id', true), '')::uuid AND EXISTS (
+    SELECT 1 FROM public.people p
+    WHERE p.org_id = p_org AND p.id = p_person
+      AND p.user_id = nullif(current_setting('app.user_id', true), '')::uuid
+  )
+$$;
+--> statement-breakpoint
+-- What a run compares to tell it is stale: identifiers only, no amounts. For a holder of `payroll.run.read`.
+CREATE FUNCTION tax_run_markers(p_org uuid, p_year text, p_people uuid[])
+RETURNS TABLE (person_id uuid, kind text, id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT v.person_id, 'version'::text, v.id FROM (
+    SELECT DISTINCT ON (d.person_id) d.person_id, d.id FROM public.tax_declarations d
+    WHERE d.org_id = p_org AND d.tax_year = p_year AND d.status = 'submitted' AND d.person_id = ANY (p_people)
+    ORDER BY d.person_id, d.version_no DESC
+  ) v
+  WHERE public.tax_user_holds(p_org, 'payroll.run.read')
+  UNION ALL
+  SELECT c.person_id, 'decision'::text, c.id FROM public.tax_proof_decisions c
+  WHERE c.org_id = p_org AND c.tax_year = p_year AND c.person_id = ANY (p_people)
+    AND public.tax_user_holds(p_org, 'payroll.run.read')
+$$;
+--> statement-breakpoint
+-- The sealed rows a pay calculation needs for one person and year. For who may compute a run
+-- (`payroll.run.prepare`), the person themselves, or a verifier. A first row 'allowed' says the caller may read;
+-- no row at all is a refusal, which is not the same as nothing declared.
+CREATE FUNCTION tax_pay_rows(p_org uuid, p_person uuid, p_year text)
+RETURNS TABLE (kind text, id uuid, seq integer, item_key text, label text, sealed text, reopen_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH may AS (
+    SELECT 1 WHERE public.tax_user_holds(p_org, 'payroll.run.prepare')
+      OR public.tax_row_own(p_org, p_person)
+      OR public.tax_user_holds(p_org, 'tax.declaration.verify')
+  )
+  SELECT 'allowed'::text, NULL::uuid, 0, NULL::text, NULL::text, NULL::text, NULL::uuid FROM may
+  UNION ALL
+  SELECT 'version'::text, d.id, d.version_no, NULL::text, d.regime, d.data_enc, d.reopen_id
+  FROM may, public.tax_declarations d
+  WHERE d.org_id = p_org AND d.person_id = p_person AND d.tax_year = p_year AND d.status = 'submitted'
+  UNION ALL
+  SELECT 'decision'::text, c.id, c.decision_no, c.item_key, c.outcome, c.amount_enc, NULL::uuid
+  FROM may, public.tax_proof_decisions c
+  WHERE c.org_id = p_org AND c.person_id = p_person AND c.tax_year = p_year
+$$;
+--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION tax_user_holds(uuid, text), tax_row_own(uuid, uuid), tax_run_markers(uuid, text, uuid[]), tax_pay_rows(uuid, uuid, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION tax_user_holds(uuid, text), tax_row_own(uuid, uuid), tax_run_markers(uuid, text, uuid[]), tax_pay_rows(uuid, uuid, text) TO solarhr_app;
+--> statement-breakpoint
 CREATE POLICY "tax_declarations_read" ON "tax_declarations" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id) OR tax_user_verifies(org_id));
+  USING (tax_row_own(org_id, person_id) OR tax_user_holds(org_id, 'tax.declaration.verify'));
 --> statement-breakpoint
 CREATE POLICY "tax_declarations_add" ON "tax_declarations" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_engine_on() OR tax_row_own(org_id, person_id));
+  WITH CHECK (tax_row_own(org_id, person_id));
 --> statement-breakpoint
 CREATE POLICY "tax_declarations_change" ON "tax_declarations" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id))
-  WITH CHECK (tax_engine_on() OR tax_row_own(org_id, person_id));
+  USING (tax_row_own(org_id, person_id)) WITH CHECK (tax_row_own(org_id, person_id));
 --> statement-breakpoint
 CREATE POLICY "tax_proofs_read" ON "tax_proofs" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id) OR tax_user_verifies(org_id));
+  USING (tax_row_own(org_id, person_id) OR tax_user_holds(org_id, 'tax.declaration.verify'));
 --> statement-breakpoint
 CREATE POLICY "tax_proofs_add" ON "tax_proofs" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
   WITH CHECK (tax_row_own(org_id, person_id));
@@ -182,20 +222,23 @@ CREATE POLICY "tax_proofs_change" ON "tax_proofs" AS RESTRICTIVE FOR UPDATE TO "
   USING (tax_row_own(org_id, person_id)) WITH CHECK (tax_row_own(org_id, person_id));
 --> statement-breakpoint
 CREATE POLICY "tax_proof_decisions_read" ON "tax_proof_decisions" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id) OR tax_user_verifies(org_id));
+  USING (tax_row_own(org_id, person_id) OR tax_user_holds(org_id, 'tax.declaration.verify'));
 --> statement-breakpoint
 CREATE POLICY "tax_proof_decisions_add" ON "tax_proof_decisions" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_user_verifies(org_id) AND NOT tax_row_own(org_id, person_id));
+  WITH CHECK (tax_user_holds(org_id, 'tax.declaration.verify') AND NOT tax_row_own(org_id, person_id));
 --> statement-breakpoint
 CREATE POLICY "tax_regime_reopens_read" ON "tax_regime_reopens" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id) OR tax_user_verifies(org_id));
+  USING (tax_row_own(org_id, person_id) OR tax_user_holds(org_id, 'tax.declaration.verify'));
 --> statement-breakpoint
 CREATE POLICY "tax_regime_reopens_add" ON "tax_regime_reopens" AS RESTRICTIVE FOR INSERT TO "solarhr_app"
-  WITH CHECK (tax_user_verifies(org_id) AND NOT tax_row_own(org_id, person_id));
+  WITH CHECK (tax_user_holds(org_id, 'tax.declaration.verify') AND NOT tax_row_own(org_id, person_id));
 --> statement-breakpoint
+-- Payroll or the administrator decides one; the person only marks an approved one as used.
 CREATE POLICY "tax_regime_reopens_change" ON "tax_regime_reopens" AS RESTRICTIVE FOR UPDATE TO "solarhr_app"
-  USING (tax_engine_on() OR tax_row_own(org_id, person_id))
-  WITH CHECK (tax_engine_on() OR tax_row_own(org_id, person_id));
+  USING ((tax_user_holds(org_id, 'tax.declaration.verify') AND NOT tax_row_own(org_id, person_id))
+    OR (tax_row_own(org_id, person_id) AND status = 'approved'))
+  WITH CHECK ((tax_user_holds(org_id, 'tax.declaration.verify') AND NOT tax_row_own(org_id, person_id))
+    OR (tax_row_own(org_id, person_id) AND status = 'used'));
 --> statement-breakpoint
 CREATE FUNCTION tax_declarations_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$

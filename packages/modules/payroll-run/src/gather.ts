@@ -6,7 +6,7 @@ import {
   payrollRuns,
   type Database,
 } from '@solarhr/db';
-import { NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { ConflictError, NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import {
   employmentFactsList,
   payrollInputFor,
@@ -30,7 +30,7 @@ import {
 } from '@solarhr/payroll';
 import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
 import { approvedAdjustments } from './adjustments';
-import { taxDeclarationSource, type DeclaredTax } from './declarations';
+import { taxDeclarationSource, type DeclarationAnswer } from './declarations';
 import { COUNTRY, SEAL } from './constants';
 import { delegated, unseal } from './context';
 import { ageBandOf, policyBook, readPolicy, type PolicySettings } from './policy';
@@ -418,21 +418,27 @@ export async function timeFactsOf(
  * only: in a later year it would count the earlier employer again and assume the deductions for
  * ever. The run's checks name the people whose only declaration is from an earlier year.
  *
- * `declaredBy` replaces the registered source (a preview of a draft declaration).
+ * Where the source may not show the signed-in user the declaration, this fails: a run computed
+ * without it would deduct the wrong tax. A preview that asks for it instead (`ifWithheld:
+ * 'default'`) is worked on the default with nothing declared, and marked.
  */
 export async function taxFactsOf(
   s: ScopedSession,
   env: RunEnv,
   member: Member,
   run: Pick<RunRow, 'periodTo' | 'payDate'>,
-  declaredBy?: DeclarationReader,
-): Promise<TaxFacts> {
+  options: {
+    /** Replaces the registered source (a preview of a draft declaration). */
+    declaredBy?: DeclarationReader | undefined;
+    ifWithheld?: 'fail' | 'default';
+  } = {},
+): Promise<TaxFacts & { withheld?: true }> {
   const person = {
     ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
     resident: env.policy.resident,
     taxYear: env.taxYear.label,
   };
-  const declarationFor = declaredBy ?? taxDeclarationSource()?.declarationFor;
+  const declarationFor = options.declaredBy ?? taxDeclarationSource()?.declarationFor;
   const policyMonth = env.policy.policy.tax?.proofsRequiredFromMonth;
   const yearly =
     declarationFor && env.taxYear.label !== null
@@ -443,6 +449,17 @@ export async function taxFactsOf(
           ...(policyMonth !== undefined ? { policyProofsFromMonth: policyMonth } : {}),
         })
       : null;
+  if (yearly === 'withheld') {
+    if (options.ifWithheld !== 'default')
+      throw new ConflictError('errors.payrollRun.declarationWithheld');
+    return {
+      ...person,
+      regime: env.defaultRegime,
+      claims: {},
+      previousEmployers: [],
+      withheld: true,
+    };
+  }
   if (yearly)
     return {
       ...person,
@@ -479,7 +496,7 @@ export async function taxFactsOf(
 export type DeclarationReader = (
   s: ScopedSession,
   query: Parameters<NonNullable<ReturnType<typeof taxDeclarationSource>>['declarationFor']>[1],
-) => Promise<DeclaredTax | null>;
+) => Promise<DeclarationAnswer>;
 
 /** Whether a declaration of this tax year applies to a run of that one (both known, the same year). */
 export function declaredForYear(

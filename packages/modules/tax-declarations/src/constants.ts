@@ -47,6 +47,3 @@ export const ONBOARDING_HEADS: Readonly<Record<string, string>> = {
   pension_contribution: 'nps_employee',
   rent: ONBOARDING_AFRESH,
 };
-
-/** The database flag under which this module reads for the pay engine or an approval. */
-export const ENGINE_FLAG = 'solarhr.tax_engine';

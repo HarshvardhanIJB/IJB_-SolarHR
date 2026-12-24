@@ -21,6 +21,7 @@ import {
   getRun,
   lockRun,
   previewPersonPay,
+  registerTaxDeclarationSource,
   resetTaxDeclarationSource,
   sendBackRun,
   queueCompute,
@@ -48,6 +49,7 @@ import {
   submitDeclaration,
 } from './index';
 import { seedTaxDeclarations } from './seed';
+import { declarationSource } from './source';
 import { uploadProofForTest } from './testing';
 import type { DeclarationDataInput } from './data';
 
@@ -492,5 +494,48 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       },
     ]);
     expect((await compute(sepRun)).stale).toEqual([]);
+  });
+
+  it('never turns a declaration it may not read into a quiet, wrong tax', async () => {
+    // A run being computed: a refusal fails it, loudly.
+    registerTaxDeclarationSource({ ...declarationSource, declarationFor: async () => 'withheld' });
+    await as(preparer, (s) => queueCompute(s, { runId: sepRun }, { now: clock }));
+    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(1);
+    expect((await as(preparer, (s) => getRun(s, { runId: sepRun }))).compute.state).toBe('failed');
+    registerTaxDeclarationsModule();
+    await compute(sepRun);
+    // A preview by someone who may not compute runs (the benefits package previews pay from an
+    // employee's or an HR user's session, adding the one right to read pay).
+    const previewing = (actor: Actor): Actor => ({
+      ...actor,
+      grants: [
+        ...actor.grants,
+        {
+          permission: 'payroll.result.read',
+          scopeType: 'all',
+          scopeRef: null,
+          departmentIds: [],
+          roleKey: 'preview',
+        },
+      ],
+    });
+    const preview = (actor: Actor) =>
+      as(previewing(actor), (s) =>
+        previewPersonPay(s, {
+          payGroupId: team.payGroupId,
+          month: '2026-09',
+          personId: team.fx.persons.director,
+        }),
+      );
+    const own = await preview(director);
+    expect(own.declarationWithheld).toBeUndefined();
+    expect(own.input!.tax.regime).toBe('old');
+    expect(own.input!.tax.details!.claims).toHaveProperty('investments');
+    for (const actor of [head, team.hr]) {
+      const other = await preview(actor);
+      expect(other.declarationWithheld).toBe(true);
+      expect(other.input!.tax.regime).toBe('new');
+      expect(other.input!.tax.details?.claims).toBeUndefined();
+    }
   });
 });

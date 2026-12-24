@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import { employmentDetails, employments, orgs, people } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -12,7 +12,6 @@ import {
 } from '@solarhr/core';
 import { payrollRunToday } from '@solarhr/module-payroll-run';
 import { personCondition } from '@solarhr/module-people';
-import { ENGINE_FLAG } from './constants';
 
 /** The organisation's date (never the browser's, never UTC); the payroll clock, so tests can set it. */
 export const today = (s: ScopedSession): Promise<string> => payrollRunToday(s);
@@ -48,30 +47,6 @@ export function delegated(s: ScopedSession, permissions: readonly string[]): Sco
     { ...s.actor, grants: [...s.actor.grants, ...permissions.map(grant)] },
     getFieldCipher(),
   );
-}
-
-const depth = new WeakMap<object, number>();
-
-/**
- * Lets the database show declaration rows to the pay engine or an approval, which act for someone
- * who may not read them directly, for this one piece of work. Callers have been checked first.
- */
-export async function asEngine<T>(s: ScopedSession, work: () => Promise<T>): Promise<T> {
-  const level = depth.get(s.tx) ?? 0;
-  if (level === 0) await s.tx.execute(sql`select set_config(${ENGINE_FLAG}, 'on', true)`);
-  depth.set(s.tx, level + 1);
-  try {
-    return await work();
-  } finally {
-    depth.set(s.tx, level);
-    if (level === 0) {
-      try {
-        await s.tx.execute(sql`select set_config(${ENGINE_FLAG}, '', true)`);
-      } catch {
-        // The transaction has already failed and will roll back, the setting with it.
-      }
-    }
-  }
 }
 
 export interface OwnPerson {

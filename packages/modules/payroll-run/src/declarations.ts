@@ -49,9 +49,15 @@ export interface DeclarationQuery {
   policyProofsFromMonth?: number;
 }
 
+/**
+ * `withheld`: the source may not show the signed-in user this person's declaration. It is not
+ * "nothing declared": a run being computed fails on it, a preview says so.
+ */
+export type DeclarationAnswer = DeclaredTax | 'withheld' | null;
+
 export interface TaxDeclarationSource {
   /** Null: the source has nothing for the person this year. */
-  declarationFor(s: ScopedSession, query: DeclarationQuery): Promise<DeclaredTax | null>;
+  declarationFor(s: ScopedSession, query: DeclarationQuery): Promise<DeclarationAnswer>;
   /** Of these people, those with a declaration for the tax year (no amounts are read). */
   coveredPeople(
     s: ScopedSession,

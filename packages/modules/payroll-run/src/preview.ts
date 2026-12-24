@@ -73,6 +73,11 @@ export interface PersonPayPreview {
   /** Keyed hash of everything the input was built from (no amounts): equal hash, equal input. */
   signature: string;
   policyVersionIds: string[];
+  /**
+   * The caller may not read this person's tax declaration: the pay is worked on the default regime
+   * with nothing declared, so its tax may differ from the run's.
+   */
+  declarationWithheld?: true;
 }
 
 class PreviewRollback extends Error {}
@@ -171,7 +176,10 @@ export async function previewPersonPay(
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
   const tf = await timeFactsOf(env, run, member.personId);
-  const tax = await taxFactsOf(s, env, member, run, input.declaredBy);
+  const { withheld, ...tax } = await taxFactsOf(s, env, member, run, {
+    declaredBy: input.declaredBy,
+    ifWithheld: 'default',
+  });
 
   // The registered sources, asked inside a savepoint that is always rolled back.
   const skip = new Set(input.skipSources ?? []);
@@ -281,6 +289,7 @@ export async function previewPersonPay(
     sources: oneOffs.sources,
     signature,
     policyVersionIds: [...env.policy.versionIds],
+    ...(withheld ? { declarationWithheld: true as const } : {}),
   };
 }
 

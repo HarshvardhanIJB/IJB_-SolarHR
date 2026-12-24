@@ -691,6 +691,7 @@
     }
   },
   "errors": {
+    "declarationWithheld": "A tax declaration could not be read by whoever calculates this run. Someone who may prepare payroll runs has to calculate it.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",
     "notFound": "That could not be found.",

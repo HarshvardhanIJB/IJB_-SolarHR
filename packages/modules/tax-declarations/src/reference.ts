@@ -22,7 +22,7 @@ import { registerTaxDeclarationsModule } from './register';
 /*
  * The module's reference data, applied once per organisation: grants on the starter roles, the
  * restricted proof document type, the two approval routes (the HR administrator approves new
- * dates; a second payroll user approves a reopening) and the settings row. The dates of a tax year
+ * dates; a second payroll user, else the administrator, approves a reopening) and the settings row. The dates of a tax year
  * are the company's own and are entered on the screen.
  */
 
@@ -62,14 +62,15 @@ export async function applyTaxDeclarationsReference(ctx: ReferenceContext): Prom
     entityType: REOPEN_ENTITY,
     name: 'Reopening a tax regime (a second payroll person)',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-    fallbackRoleKey: 'hr_admin',
+    // The administrator, never HR: the rows are a payroll verifier's to change.
+    fallbackRoleKey: 'admin',
     steps: [
       {
         name: 'Approve the reopening',
         approver: { kind: 'role' as const, ref: 'payroll' },
         slaHours: 24,
         escalateAfterHours: 24,
-        escalateTo: { kind: 'role' as const, ref: 'hr_admin' },
+        escalateTo: { kind: 'role' as const, ref: 'admin' },
       },
     ],
   });

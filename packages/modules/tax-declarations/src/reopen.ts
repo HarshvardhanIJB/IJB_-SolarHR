@@ -12,7 +12,7 @@ import {
 } from '@solarhr/core';
 import { z } from 'zod';
 import { AUDIT, EVENTS, REOPEN_ENTITY } from './constants';
-import { asEngine, requireOther, today } from './context';
+import { requireOther, today } from './context';
 import { inForceOf, openReopen, regimeStateOf } from './declarations';
 import { yearByLabel } from './windows';
 
@@ -72,40 +72,40 @@ async function decide(
   { session, trusted, request }: ApprovalOutcomeContext,
   status: 'approved' | 'rejected' | 'withdrawn',
 ): Promise<void> {
-  await asEngine(trusted, async () => {
-    const [row] = await trusted.tx
-      .select()
-      .from(taxRegimeReopens)
-      .where(
-        and(
-          eq(taxRegimeReopens.orgId, trusted.actor.orgId),
-          eq(taxRegimeReopens.id, request.entityId),
-        ),
-      )
-      .for('update');
-    if (!row) throw new NotFoundError();
-    if (row.status !== 'pending') throw new ConflictError('errors.tax.alreadyDecided');
-    await trusted.tx
-      .update(taxRegimeReopens)
-      .set({
-        status,
-        decidedBy: status === 'withdrawn' ? null : session.actor.userId,
-        decidedAt: new Date(),
-      })
-      .where(eq(taxRegimeReopens.id, row.id));
-    if (status !== 'approved') return;
-    const [person] = await trusted.tx
-      .select({ userId: people.userId })
-      .from(people)
-      .where(and(eq(people.orgId, trusted.actor.orgId), eq(people.id, row.personId)));
-    if (person?.userId)
-      await notify(session, {
-        event: EVENTS.regimeReopened,
-        recipients: [person.userId],
-        vars: {},
-        link: `/staff/me/tax?year=${row.taxYear}`,
-      });
-  });
+  // The row policies let a verifier or the administrator decide: the approver's own user id is still
+  // the signed-in one on this transaction.
+  const [row] = await trusted.tx
+    .select()
+    .from(taxRegimeReopens)
+    .where(
+      and(
+        eq(taxRegimeReopens.orgId, trusted.actor.orgId),
+        eq(taxRegimeReopens.id, request.entityId),
+      ),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  if (row.status !== 'pending') throw new ConflictError('errors.tax.alreadyDecided');
+  await trusted.tx
+    .update(taxRegimeReopens)
+    .set({
+      status,
+      decidedBy: status === 'withdrawn' ? null : session.actor.userId,
+      decidedAt: new Date(),
+    })
+    .where(eq(taxRegimeReopens.id, row.id));
+  if (status !== 'approved') return;
+  const [person] = await trusted.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, trusted.actor.orgId), eq(people.id, row.personId)));
+  if (person?.userId)
+    await notify(session, {
+      event: EVENTS.regimeReopened,
+      recipients: [person.userId],
+      vars: {},
+      link: `/staff/me/tax?year=${row.taxYear}`,
+    });
 }
 
 export const onReopenApproved: ApprovalOutcomeHandler = (context) => decide(context, 'approved');

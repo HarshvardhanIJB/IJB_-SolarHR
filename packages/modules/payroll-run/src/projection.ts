@@ -220,7 +220,7 @@ export async function projectTaxYear(
   let firstSheet: TaxSheet | null = null;
   for (const { slot, member } of todo) {
     const env: RunEnv = { ...base, policy: readPolicy(base.book, slot.payDate) };
-    const tax = await taxFactsOf(s, env, member, slot.run, input.declaredBy);
+    const tax = await taxFactsOf(s, env, member, slot.run, { declaredBy: input.declaredBy });
     const { run } = slot;
     const assembled = assembleInput({
       mode: 'full',

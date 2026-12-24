@@ -66,6 +66,18 @@ export interface Decision {
   decidedAt: Date;
 }
 
+/** Opens the sealed amount of a decision: the digits, and for an earlier employer the figures. */
+export async function openAmount(
+  s: ScopedSession,
+  sealed: string | null,
+): Promise<{ amount: bigint | null; basis?: string }> {
+  if (!sealed) return { amount: null };
+  const [amount, basis] = (
+    await getFieldCipher().decrypt(sealed, { orgId: s.actor.orgId, purpose: SEAL.amount })
+  ).split('|');
+  return { amount: BigInt(amount!), ...(basis ? { basis } : {}) };
+}
+
 /** The latest decision on each item of each person for a tax year. */
 export async function latestDecisions(
   s: ScopedSession,
@@ -85,22 +97,14 @@ export async function latestDecisions(
       ),
     )
     .orderBy(asc(taxProofDecisions.decisionNo));
-  const cipher = getFieldCipher();
   for (const row of rows) {
     const mine = out.get(row.personId) ?? new Map<string, Decision>();
-    // The sealed amount is the digits, followed for an earlier employer by the figures it was of.
-    const [amount, basis] = row.amountEnc
-      ? (await cipher.decrypt(row.amountEnc, { orgId: s.actor.orgId, purpose: SEAL.amount })).split(
-          '|',
-        )
-      : [];
     mine.set(row.itemKey, {
-      ...(basis ? { basis } : {}),
+      ...(await openAmount(s, row.amountEnc)),
       id: row.id,
       itemKey: row.itemKey,
       decisionNo: row.decisionNo,
       outcome: row.outcome as Decision['outcome'],
-      amount: amount ? BigInt(amount) : null,
       reason: row.reason,
       proofIds: row.proofIds,
       decidedBy: row.decidedBy,
