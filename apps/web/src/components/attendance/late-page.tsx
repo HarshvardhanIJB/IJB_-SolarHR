@@ -63,12 +63,19 @@ export function LatePage() {
           size="sm"
           label={t('previous')}
           icon={<ChevronLeft />}
+          disabled={month === null}
           onClick={() => step(-1)}
         />
         <h2 className="text-title-3" aria-live="polite">
           {month ? monthLabel(`${month}-01`, locale) : ''}
         </h2>
-        <IconButton size="sm" label={t('next')} icon={<ChevronRight />} onClick={() => step(1)} />
+        <IconButton
+          size="sm"
+          label={t('next')}
+          icon={<ChevronRight />}
+          disabled={month === null}
+          onClick={() => step(1)}
+        />
         {access.rules && (
           <Link
             href="/staff/settings/rules/attendance_late_policy"

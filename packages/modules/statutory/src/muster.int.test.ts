@@ -613,7 +613,10 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       // Unpaid leave is not payable.
       expect((await expected(false)).get(fx.persons.bala)!.paidDays).toBe('29');
 
-      await as(hr, (s) => convertRemainingAbsences(s, { periodId }, { now: NOW }));
+      const converted = await as(hr, (s) =>
+        convertRemainingAbsences(s, { periodId, reason: 'Absent without leave.' }, { now: NOW }),
+      );
+      expect(converted).toEqual({ converted: 1, failed: 0 });
       await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
       for (const who of ['lead', 'head', 'director'] as const)
         await as(login[who], (s) => signOff(s, { periodId }, { now: NOW }));
