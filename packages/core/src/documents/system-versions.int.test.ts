@@ -1,0 +1,311 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq } from '@solarhr/db/orm';
+import { documents, documentUploadIntents, documentVersions, type Database } from '@solarhr/db';
+import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
+import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
+import { sha256Hex } from '../storage';
+import { systemActor } from '../access/actor';
+import { withScope } from '../access/scope';
+import { ConflictError } from '../errors';
+import {
+  completeUpload,
+  readDocument,
+  requestDownload,
+  requestOwnedUpload,
+  requestUpload,
+  storeDocument,
+  upsertDocumentType,
+  type DocumentDeps,
+} from './index';
+import { samplePdf } from './test-files';
+
+/*
+ * A document the system made (a payslip, a letter, a signed copy) must never take a version from a
+ * user, and whoever serves it serves the version the system made. A proof a person uploaded
+ * (a certificate, a licence with a new expiry) still takes new versions from them.
+ *
+ * The consumer here is the system actor reading by document id, which is what the modules do
+ * (`requestDownload(session, documentId)` / `readDocument(session, documentId)`).
+ */
+
+const gate = await databaseTestGate();
+
+const errorOf = (promise: Promise<unknown>) =>
+  promise.then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+
+describe.skipIf(!gate.available)('documents made by the system take no versions from users', () => {
+  let t: SeededTestDatabase;
+  let db: Database;
+  let storage: TestObjectStore;
+  let deps: DocumentDeps;
+  const clock = new Date('2026-11-19T06:00:00Z');
+
+  const as = async <R>(key: string, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db, await t.actor(key), work);
+  /** What a module does to serve a file it made: read by document id as itself. */
+  const serve = async (documentId: string) =>
+    withScope(
+      db,
+      systemActor(t.orgId),
+      async (s) => (await readDocument(s, documentId, {}, deps)).bytes,
+    );
+
+  /** A document of a type nobody but the system reads (like a payslip), about the employee. */
+  const makeBy = async (
+    source: 'generated' | 'signed' | 'upload',
+    text: string,
+    documentId?: string,
+    typeKey = 'test_system_file',
+    expiresOn?: string,
+  ) => {
+    const bytes = await samplePdf(text);
+    const stored = await withScope(db, systemActor(t.orgId), (s) =>
+      storeDocument(
+        s,
+        {
+          typeKey,
+          documentId,
+          expiresOn,
+          ownerEntityType: 'test.system',
+          ownerEntityId: ownerId,
+          subjectUserId: t.userId('employee'),
+          legalEntityId: t.id('entity:DHE'),
+          title: 'System file',
+          fileName: 'system.pdf',
+          mediaType: 'application/pdf',
+          bytes,
+          source,
+        },
+        deps,
+      ),
+    );
+    return { ...stored, bytes };
+  };
+  const ownerId = randomUUID();
+
+  /** The whole upload an employee can drive through `documents.upload.request` and `.complete`. */
+  const upload = (
+    key: string,
+    documentId: string,
+    typeKey: string,
+    bytes: Buffer,
+    expiresOn?: string,
+  ) =>
+    as(key, async (s) => {
+      const ticket = await requestOwnedUpload(
+        s,
+        {
+          typeKey,
+          documentId,
+          ownerEntityType: 'test.system',
+          ownerEntityId: ownerId,
+          title: 'Mine',
+          fileName: 'mine.pdf',
+          mediaType: 'application/pdf',
+          sizeBytes: bytes.length,
+          expiresOn,
+        },
+        deps,
+      );
+      const [intent] = await db
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, bytes, { contentType: 'application/pdf' });
+      return completeUpload(s, ticket.intentId, deps);
+    });
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    db = t.client.db;
+    storage = await createTestObjectStore();
+    deps = { store: storage.store, now: () => clock };
+    await withScope(db, systemActor(t.orgId), (s) =>
+      upsertDocumentType(s, {
+        key: 'test_system_file',
+        name: 'System file',
+        allowedMediaTypes: ['application/pdf'],
+        maxSizeBytes: 5_000_000,
+        sensitive: true,
+        // Held by nobody: only a module that adds it to its own session reads these files.
+        readPermission: 'test.system.file_access',
+      }),
+    );
+  });
+  afterAll(async () => {
+    await storage?.cleanup();
+    await t?.drop();
+  });
+
+  it('keeps a generated file as the system made it when the person it is about uploads over it', async () => {
+    const made = await makeBy('generated', 'the real payslip');
+    const forged = await samplePdf('forged by the employee');
+
+    const attempt = await errorOf(upload('employee', made.document.id, 'test_system_file', forged));
+
+    // What the consumers serve, which is what matters first: never the employee's file.
+    const served = await serve(made.document.id);
+    expect(sha256Hex(served), 'the consumer serves the employee’s own file').not.toBe(
+      sha256Hex(forged),
+    );
+    expect(sha256Hex(served)).toBe(sha256Hex(made.bytes));
+    // The attempt itself is refused, with a reason a screen can show.
+    expect(attempt).toBeInstanceOf(ConflictError);
+  });
+
+  it('refuses the request itself, before any upload URL is issued', async () => {
+    const made = await makeBy('generated', 'a letter');
+    const error = await errorOf(
+      as('employee', async (s) =>
+        requestOwnedUpload(
+          s,
+          {
+            typeKey: 'test_system_file',
+            documentId: made.document.id,
+            ownerEntityType: 'test.system',
+            ownerEntityId: ownerId,
+            title: 'Mine',
+            fileName: 'mine.pdf',
+            mediaType: 'application/pdf',
+            sizeBytes: 1000,
+          },
+          deps,
+        ),
+      ),
+    );
+    expect(error).toBeInstanceOf(ConflictError);
+    expect((error as ConflictError).code).toBe('errors.documents.systemMade');
+    // The trusted request path used by modules refuses too: it is the document that is closed.
+    const trusted = await errorOf(
+      as('hradmin', async (s) =>
+        requestUpload(
+          s,
+          {
+            typeKey: 'test_system_file',
+            documentId: made.document.id,
+            ownerEntityType: 'test.system',
+            ownerEntityId: ownerId,
+            title: 'Mine',
+            fileName: 'mine.pdf',
+            mediaType: 'application/pdf',
+            sizeBytes: 1000,
+          },
+          deps,
+        ),
+      ),
+    );
+    expect((trusted as ConflictError).code).toBe('errors.documents.systemMade');
+  });
+
+  it('refuses at completion too, when the system added its version after the upload URL was issued', async () => {
+    // A person's own proof; they ask for an upload URL; then the system signs it.
+    const proof = await makeBy('upload', 'proof v1');
+    const forged = await samplePdf('forged after the request');
+    const ticket = await as('employee', async (s) =>
+      requestOwnedUpload(
+        s,
+        {
+          typeKey: 'test_system_file',
+          documentId: proof.document.id,
+          ownerEntityType: 'test.system',
+          ownerEntityId: ownerId,
+          title: 'Mine',
+          fileName: 'mine.pdf',
+          mediaType: 'application/pdf',
+          sizeBytes: forged.length,
+        },
+        deps,
+      ),
+    );
+    const signed = await makeBy('signed', 'proof v1, signed', proof.document.id);
+    const [intent] = await db
+      .select()
+      .from(documentUploadIntents)
+      .where(eq(documentUploadIntents.id, ticket.intentId));
+    await storage.store.put(intent!.storageKey, forged, { contentType: 'application/pdf' });
+    const result = await as('employee', async (s) => completeUpload(s, ticket.intentId, deps));
+
+    expect(result).toMatchObject({ status: 'rejected', code: 'errors.documents.systemMade' });
+    expect(sha256Hex(await serve(proof.document.id))).toBe(sha256Hex(signed.bytes));
+    // The forged object does not stay in storage.
+    expect(await storage.store.get(intent!.storageKey)).toBeNull();
+  });
+
+  it('serves the system’s version even if a user’s version already sits above it (data from before)', async () => {
+    const made = await makeBy('generated', 'the real register');
+    const forged = await samplePdf('an old forged version');
+    // What the old code allowed: a later version from a user, made current.
+    const versionId = randomUUID();
+    await db.insert(documentVersions).values({
+      id: versionId,
+      orgId: t.orgId,
+      documentId: made.document.id,
+      versionNo: 2,
+      storageKey: `orgs/${t.orgId}/documents/${made.document.id}/${versionId}`,
+      fileName: 'forged.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: forged.length,
+      sha256: sha256Hex(forged),
+      source: 'upload',
+      createdBy: t.userId('employee'),
+    });
+    const [stored] = await db
+      .select()
+      .from(documentVersions)
+      .where(eq(documentVersions.id, versionId));
+    await storage.store.put(stored!.storageKey, forged, { contentType: 'application/pdf' });
+    await db
+      .update(documents)
+      .set({ currentVersionId: versionId })
+      .where(eq(documents.id, made.document.id));
+
+    expect(sha256Hex(await serve(made.document.id))).toBe(sha256Hex(made.bytes));
+    const link = await withScope(db, systemActor(t.orgId), (s) =>
+      requestDownload(s, made.document.id, {}, deps),
+    );
+    expect(link.version.versionNo).toBe(1);
+  });
+
+  it('keeps a person’s own proof open to new versions, served as the latest', async () => {
+    const proof = await makeBy('upload', 'licence v1');
+    const renewed = await samplePdf('licence v2, renewed');
+    const done = await upload('employee', proof.document.id, 'test_system_file', renewed);
+    expect(done).toMatchObject({ status: 'completed' });
+    expect(sha256Hex(await serve(proof.document.id))).toBe(sha256Hex(renewed));
+    const versions = await db
+      .select({ no: documentVersions.versionNo, source: documentVersions.source })
+      .from(documentVersions)
+      .where(and(eq(documentVersions.documentId, proof.document.id)))
+      .orderBy(desc(documentVersions.versionNo));
+    expect(versions).toEqual([
+      { no: 2, source: 'upload' },
+      { no: 1, source: 'upload' },
+    ]);
+  });
+
+  it('keeps a certificate with an expiry open to a renewal with a new expiry', async () => {
+    const licence = await makeBy(
+      'upload',
+      'licence v1',
+      undefined,
+      'professional_licence',
+      '2026-12-01',
+    );
+    const renewed = await samplePdf('licence v2, renewed to 2028');
+    const done = await upload(
+      'employee',
+      licence.document.id,
+      'professional_licence',
+      renewed,
+      '2028-12-01',
+    );
+    expect(done).toMatchObject({ status: 'completed' });
+    const [row] = await db.select().from(documents).where(eq(documents.id, licence.document.id));
+    expect(row!.expiresOn).toBe('2028-12-01');
+    expect(sha256Hex(await serve(licence.document.id))).toBe(sha256Hex(renewed));
+  });
+});
