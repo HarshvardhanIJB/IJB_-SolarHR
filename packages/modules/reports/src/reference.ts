@@ -29,7 +29,8 @@ export async function applyReportsReference(ctx: ReferenceContext): Promise<numb
         maxSizeBytes: 50 * 1024 * 1024,
         sensitive: true,
         readPermission: FILE_ACCESS,
-        retentionDays: 30,
+        // The worker removes the stored file after a few days; nobody is asked to purge it later.
+        retentionDays: null,
       });
     }),
   );

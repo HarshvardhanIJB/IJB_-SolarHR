@@ -26,6 +26,13 @@ function grid(s: ScopedSession, filters: Readonly<Record<string, string>>): Prom
   return pending;
 }
 
+/** The day records are read up to this many; past it the days of some are missing. */
+const RECORD_LIMIT = 100_000;
+const cut = (data: TeamGrid) =>
+  data.people.length * data.days.length >= RECORD_LIMIT
+    ? 'Too many days to read at once: some are missing. Choose fewer days or one department.'
+    : null;
+
 const departmentFilter: Filter = {
   key: 'department',
   label: 'Department',
@@ -70,7 +77,7 @@ registerReport({
   ],
   rows: async ({ s, filters }) => {
     const data = await grid(s, filters);
-    return data.people
+    const rows = data.people
       .filter((x) => !filters.department || x.departmentId === filters.department)
       .map((person): Row => {
         const cells = Object.values(person.cells);
@@ -92,6 +99,7 @@ registerReport({
           hours: Math.round((cells.reduce((sum, c) => sum + c.workedMinutes, 0) / 60) * 100) / 100,
         };
       });
+    return { rows, notice: cut(data) };
   },
 });
 
@@ -137,10 +145,11 @@ registerReport({
         });
       }
     }
-    return rows.sort(
+    rows.sort(
       (a, b) =>
         String(b.date).localeCompare(String(a.date)) ||
         String(a.name).localeCompare(String(b.name)),
     );
+    return { rows, notice: cut(data) };
   },
 });

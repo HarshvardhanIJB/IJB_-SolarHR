@@ -3,16 +3,19 @@ import {
   attrition,
   comparisonPeriods,
   inService,
+  pageByDates,
   rateOf,
   retention,
   samplePoints,
   services,
   tenureBand,
   upTo,
+  type Sight,
   type Stint,
 } from './attrition';
 
-const seat = (from: string, departmentId = 'eng', entityId = 'a') => ({
+const seat = (from: string, departmentId = 'eng', entityId = 'a', see: Sight = 'full') => ({
+  see,
   from,
   departmentId,
   gradeId: 'g1',
@@ -115,6 +118,53 @@ describe('attrition', () => {
     expect(tenureBand('2026-01-15', '2026-07-14').key).toBe('under_6m');
     expect(tenureBand('2026-01-15', '2026-07-15').key).toBe('6m_1y');
     expect(tenureBand('2020-01-01', '2026-01-01').key).toBe('5y_more');
+  });
+});
+
+describe('what a viewer may see', () => {
+  it('counts only the seats they see, so a move shows on neither side as a leaving', () => {
+    // Asha sat in company b until June 2026 and in company a since; this viewer sees b only.
+    const all = services([
+      stint('asha', '2024-03-01', '2026-06-30', {
+        seats: [seat('2024-03-01', 'eng', 'b', 'full')],
+      }),
+      stint('asha', '2026-07-01', null, { seats: [seat('2026-07-01', 'eng', 'a', null)] }),
+    ]);
+    const { groups, total } = attrition(all, year, 'entity');
+    expect(groups.map((g) => [g.key, g.opening, g.closing, g.leavers])).toEqual([['b', 1, 0, 0]]);
+    expect([total.opening, total.closing, total.leavers]).toEqual([1, 0, 0]);
+    expect(retention(all, '2026-12-24', { from: '2024-01-01', to: '2024-12-31' })).toEqual([
+      { month: '2024-03', joined: 1, retained: [1, 1, 1] },
+    ]);
+  });
+
+  it('leaves a leaving out when the seat it happened in is hidden', () => {
+    const all = services([
+      stint('b', '2025-01-01', '2026-03-31', {
+        closedByExit: true,
+        exit: 'resigned',
+        seats: [seat('2025-01-01', 'eng', 'a', null)],
+      }),
+    ]);
+    expect(attrition(all, year, 'department').total).toMatchObject({ leavers: 0, average: 0 });
+  });
+});
+
+describe('a capped list', () => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({
+    id: String(i),
+    on: `2026-01-${String((i % 20) + 1).padStart(2, '0')}`,
+  }));
+  const read = (limit: number) => async (from: string, to: string) =>
+    rows.filter((r) => r.on >= from && r.on <= to).slice(0, limit);
+
+  it('is read whole by halving the dates', async () => {
+    const all = await pageByDates(read(5), { from: '1900-01-01', to: '2999-12-31' }, 5);
+    expect(all).toHaveLength(25);
+  });
+
+  it('says so when one day alone fills it', async () => {
+    expect(await pageByDates(read(2), { from: '2026-01-01', to: '2026-01-31' }, 2)).toBeNull();
   });
 });
 

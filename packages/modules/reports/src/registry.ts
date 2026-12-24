@@ -19,8 +19,9 @@ export interface Column {
   header: string;
   type: ColumnType;
   /**
-   * Shown only to a holder of one of these permissions. For anyone else the column is absent from
-   * the screen, the Excel file and the PDF alike (pay columns use this).
+   * Shown only to a holder of one of these permissions, at a scope wider than their own record. For
+   * anyone else the column is absent from the screen, the Excel file and the PDF alike (pay, dates
+   * of joining and leaving, identifiers).
    */
   anyOf?: readonly string[];
 }
@@ -40,8 +41,10 @@ export interface Filter {
   key: string;
   label: string;
   type: 'date' | 'month' | 'select';
-  /** The value used when none is given; without it the filter is off. */
-  initial?: (today: string) => string;
+  /** Offered only to a holder of one of these permissions, as for a column. */
+  anyOf?: readonly string[];
+  /** The value used when none is given; without one (or with '') the filter is off. */
+  initial?: (today: string, ctx: { s: ScopedSession; options: readonly Option[] }) => string;
   /** The choices of a `select`, as the viewer may see them. A value not among them is refused. */
   options?: (ctx: FilterContext) => Promise<Option[]> | Option[];
 }
@@ -60,6 +63,9 @@ export const REPORT_GROUPS = [
 ] as const;
 export type ReportGroup = (typeof REPORT_GROUPS)[number];
 
+/** A report whose source stops somewhere says so in `notice`: on the screen and in every file. */
+export type ReportRows = Row[] | { rows: Row[]; notice: string | null };
+
 export interface ReportDefinition {
   /** `module.name`, e.g. `people.headcount`. */
   id: string;
@@ -75,7 +81,12 @@ export interface ReportDefinition {
   wide?: boolean;
   filters: readonly Filter[];
   columns: readonly Column[];
-  rows: (ctx: RunContext) => Promise<Row[]>;
+  rows: (ctx: RunContext) => Promise<ReportRows>;
+  /**
+   * What else, beyond the viewer's grants and team, decides which rows they see (delegations, say).
+   * A stored file is handed out only while this and their rights are as they were when it was made.
+   */
+  rights?: (s: ScopedSession) => Promise<string>;
 }
 
 const registry = new Map<string, ReportDefinition>();
@@ -89,7 +100,11 @@ export function registerReport(definition: ReportDefinition): void {
   if (new Set(keys).size !== keys.length || new Set(headers).size !== headers.length) {
     throw new Error(`Report ${definition.id} has duplicate columns`);
   }
-  // A module may be imported twice by a bundler: the same report registered again replaces itself.
+  // Two modules must not share an id: one would silently answer for the other.
+  const existing = registry.get(definition.id);
+  if (existing && existing !== definition) {
+    throw new Error(`Report id "${definition.id}" is already registered`);
+  }
   registry.set(definition.id, definition);
 }
 
@@ -121,6 +136,13 @@ export function mayOpen(actor: Actor, definition: ReportDefinition): boolean {
   );
 }
 
+const shown = (actor: Actor, part: { anyOf?: readonly string[] }): boolean =>
+  !part.anyOf || part.anyOf.some((p) => holds(actor, p, true));
+
 export function visibleColumns(actor: Actor, definition: ReportDefinition): Column[] {
-  return definition.columns.filter((c) => !c.anyOf || c.anyOf.some((p) => hasPermission(actor, p)));
+  return definition.columns.filter((c) => shown(actor, c));
+}
+
+export function visibleFilters(actor: Actor, definition: ReportDefinition): Filter[] {
+  return definition.filters.filter((f) => shown(actor, f));
 }

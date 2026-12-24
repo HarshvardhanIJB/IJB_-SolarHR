@@ -104,6 +104,7 @@ function NumberTile({ tile }: { tile: Tile }) {
               ? `${Number(n).toFixed(1)}%`
               : Math.round(Number(n)).toLocaleString('en-IN')
       }
+      {...(tile.notice ? { hint: tile.notice } : {})}
       href={reportHref(tile.report, tile.filters)}
       linkComponent={Link}
       className="h-full"

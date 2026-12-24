@@ -19,6 +19,9 @@ import { addDays, addMonths, daysBetween, monthEnd } from './dates';
  *                of contract, death, disablement, or an end with no exit case or settlement) is "dismissed or
  *                ended".
  *                An exit whose case the viewer may not read counts as a leaver and as neither.
+ *   visibility   each seat carries what the viewer may see of it. A day, a joining or a leaving is
+ *                counted only where the seat it is about is visible, so a viewer limited to one
+ *                company sees that company's own history: who sat there, also if they have moved on.
  *   retention    of the people who joined in a month, those still in service on the day that
  *                completes 3, 6 or 12 months. Shown only once everyone in the month has reached it.
  */
@@ -26,8 +29,15 @@ import { addDays, addMonths, daysBetween, monthEnd } from './dates';
 /** `unknown`: an exit closed it, but the viewer may not read which kind. */
 export type ExitKind = 'resigned' | 'ended' | 'unknown';
 
+/**
+ * What the viewer may see of a seat: `full` the facts of the record (dates included), `basic` that
+ * someone sat there, null nothing.
+ */
+export type Sight = 'full' | 'basic' | null;
+
 /** Where someone sat over a stretch of their service. */
 export interface SeatSpan {
+  see: Sight;
   from: string;
   departmentId: string | null;
   gradeId: string | null;
@@ -108,6 +118,9 @@ export function seatOn(s: Service, on: string): SeatSpan | null {
   for (const seat of s.seats) if (seat.from <= on) found = seat;
   return found;
 }
+
+/** What the viewer may see of the seat held (or, on a joining day, about to be held) that day. */
+export const seenOn = (s: Service, on: string): Sight => seatOn(s, on)?.see ?? null;
 
 export const TENURE_BANDS = [
   { key: 'under_6m', label: 'Under 6 months', months: 0 },
@@ -218,14 +231,19 @@ export function attrition(
   };
   for (const service of all) {
     points.forEach((point, i) => {
-      if (!inService(service, point)) return;
+      if (!inService(service, point) || !seenOn(service, point)) return;
       for (const g of [at(groupOf(service, by, point)), total]) {
         g.sum += 1;
         if (i === 0) g.opening += 1;
         if (i === points.length - 1) g.closing += 1;
       }
     });
-    if (service.end !== null && service.end >= period.from && service.end <= period.to) {
+    if (
+      service.end !== null &&
+      service.end >= period.from &&
+      service.end <= period.to &&
+      seenOn(service, service.end)
+    ) {
       for (const g of [at(groupOf(service, by, service.end)), total]) {
         g.leavers += 1;
         if (service.exit === 'resigned') g.resigned += 1;
@@ -242,6 +260,27 @@ export function attrition(
 
 export const RETENTION_MONTHS = [3, 6, 12] as const;
 
+/**
+ * A list its source caps at `limit`, read whole: a window of dates that comes back full is halved and
+ * read again. Null when a single day alone fills the list, so the caller can say so.
+ */
+export async function pageByDates<T extends { id: string }>(
+  read: (from: string, to: string) => Promise<T[]>,
+  window: Period,
+  limit: number,
+): Promise<T[] | null> {
+  const found = await read(window.from, window.to);
+  if (found.length < limit) return found;
+  if (window.from >= window.to) return null;
+  const middle = addDays(window.from, Math.floor(daysBetween(window.from, window.to) / 2));
+  const early = await pageByDates(read, { from: window.from, to: middle }, limit);
+  if (!early) return null;
+  const late = await pageByDates(read, { from: addDays(middle, 1), to: window.to }, limit);
+  if (!late) return null;
+  // A request that spans the middle is in both halves.
+  return [...new Map([...early, ...late].map((row) => [row.id, row])).values()];
+}
+
 export interface Cohort {
   /** YYYY-MM of joining. */
   month: string;
@@ -254,6 +293,7 @@ export function retention(all: readonly Service[], today: string, months: Period
   const cohorts = new Map<string, Service[]>();
   for (const service of all) {
     if (service.start < months.from || service.start > months.to || service.start > today) continue;
+    if (!seenOn(service, service.start)) continue;
     const key = service.start.slice(0, 7);
     cohorts.set(key, [...(cohorts.get(key) ?? []), service]);
   }

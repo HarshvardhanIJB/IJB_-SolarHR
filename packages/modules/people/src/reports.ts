@@ -1,6 +1,12 @@
 import { and, eq, inArray, or, sql, type SQL } from '@solarhr/db/orm';
 import { people, personIdentifiers, personBankAccounts } from '@solarhr/db';
-import { grantsFor, maskSensitive, type ScopedSession } from '@solarhr/core';
+import {
+  getSubjectResolver,
+  grantsFor,
+  maskSensitive,
+  type Grant,
+  type ScopedSession,
+} from '@solarhr/core';
 import { listDocuments } from '@solarhr/core/documents';
 import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import {
@@ -8,9 +14,11 @@ import {
   daysBetween,
   inService,
   seatOn,
+  seenOn,
   services,
   type SeatSpan,
   type Service,
+  type Sight,
   type Stint,
 } from '@solarhr/module-reports/pure';
 import { computeCompleteness, type CompletenessKey } from './completeness';
@@ -21,14 +29,29 @@ import { personCondition } from './scope';
 /*
  * The people module's reports (WP-60): headcount, record completeness and expiring documents, and
  * the service history the movement and attrition reports are worked out from. Everything is read
- * under the viewer's scope, in a fixed number of queries however many people there are.
+ * in a fixed number of queries however many people there are.
+ *
+ * A report never shows more than the screens show the same reader:
+ *
+ *   named        a person the directory lists for the viewer (either level). Their job facts are the
+ *                directory's (the seat they hold now, or held on their last day), with the joining
+ *                date, the last day and whether they have left, as the record shows at basic too.
+ *   past seats   the career timeline is the full record's, so a date in the past, and a row about a
+ *                seat someone has since left, need `people.profile.read` covering that seat (its own
+ *                company and department, not where the person sits today).
+ *   counts       a seat covered at either level is counted, on the days it was held.
  */
+
+/** The most documents one read of the list takes. */
+const DOCUMENT_LIMIT = 100_000;
 
 /** What `employments.end_reason` says when an exit case closed the employment (offboarding's). */
 export const EXIT_END_MARKER = 'Exit';
 
 export interface PeopleHistory {
   stints: Stint[];
+  /** The people the directory lists for the viewer. */
+  listed: Set<string>;
   people: Map<string, { name: string; code: string | null }>;
   departments: Map<string, string>;
   grades: Map<string, string>;
@@ -36,13 +59,43 @@ export interface PeopleHistory {
   locations: Map<string, string>;
 }
 
-/** Everybody the viewer may see at either level, as the directory does. */
-async function visibleCondition(s: ScopedSession): Promise<SQL> {
-  const parts: SQL[] = [];
-  for (const permission of [p['people.profile.read'], p['people.profile.basic.read']]) {
-    if (grantsFor(s.actor, permission).length > 0) parts.push(await personCondition(s, permission));
+const FULL = p['people.profile.read'];
+/** Offboarding's right to read exit cases; named here because this module cannot import it. */
+const EXITS = 'offboarding.case.read';
+const BASIC = p['people.profile.basic.read'];
+
+type SeatPlace = { entityId: string | null; departmentId: string | null };
+
+/** How much of a seat the viewer's grants open, for one person. */
+async function sightOf(s: ScopedSession): Promise<(personId: string, seat: SeatPlace) => Sight> {
+  const full = grantsFor(s.actor, FULL);
+  const basic = grantsFor(s.actor, BASIC);
+  const subjects = { self: new Set<string>(), team: new Set<string>() };
+  const grants = [...full, ...basic];
+  if (grants.some((g) => g.scopeType === 'self' || g.scopeType === 'team')) {
+    const resolver = getSubjectResolver();
+    // One after another: both read on the session's one connection.
+    for (const id of await resolver.self({ db: s.tx, actor: s.actor })) {
+      subjects.self.add(id);
+      subjects.team.add(id);
+    }
+    if (grants.some((g) => g.scopeType === 'team'))
+      for (const id of await resolver.team({ db: s.tx, actor: s.actor })) subjects.team.add(id);
   }
-  return parts.length > 0 ? or(...parts)! : sql`false`;
+  const covers = (grant: Grant, personId: string, seat: SeatPlace) =>
+    grant.scopeType === 'all' ||
+    (grant.scopeType === 'entity' && grant.scopeRef !== null && seat.entityId === grant.scopeRef) ||
+    (grant.scopeType === 'department' &&
+      seat.departmentId !== null &&
+      grant.departmentIds.includes(seat.departmentId)) ||
+    ((grant.scopeType === 'self' || grant.scopeType === 'team') &&
+      subjects[grant.scopeType].has(personId));
+  return (personId, seat) =>
+    full.some((g) => covers(g, personId, seat))
+      ? 'full'
+      : basic.some((g) => covers(g, personId, seat))
+        ? 'basic'
+        : null;
 }
 
 interface EmploymentRow extends Record<string, unknown> {
@@ -76,12 +129,18 @@ const list = (ids: readonly string[]) =>
   );
 
 /** The seats held over one segment of an employment, oldest first. */
-function spans(versions: VersionRow[], from: string, to: string | null): SeatSpan[] {
+function spans(
+  versions: VersionRow[],
+  from: string,
+  to: string | null,
+  see: (seat: SeatPlace) => Sight,
+): SeatSpan[] {
   const overlapping = versions.filter(
     (v) => v.from_date <= (to ?? '9999-12-31') && (v.to_date ?? '9999-12-31') >= from,
   );
   const use = overlapping.length > 0 ? overlapping : versions.slice(0, 1);
   return use.map((v) => ({
+    see: see({ entityId: v.legal_entity_id, departmentId: v.department_id }),
     from: v.from_date > from ? v.from_date : from,
     departmentId: v.department_id,
     gradeId: v.grade_id,
@@ -102,7 +161,22 @@ export function peopleHistory(s: ScopedSession): Promise<PeopleHistory> {
 
 async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
   const orgId = s.actor.orgId;
-  const condition = await visibleCondition(s);
+  const sight = await sightOf(s);
+  // Who the directory lists: the same condition it uses, on where each person sits now.
+  const parts: SQL[] = [];
+  for (const permission of [FULL, BASIC]) {
+    if (grantsFor(s.actor, permission).length > 0) parts.push(await personCondition(s, permission));
+  }
+  const listed = new Set<string>();
+  if (parts.length > 0) {
+    const found = await s.tx.execute<{ id: string }>(
+      sql`select people.id as id from people where ${or(...parts)!}`,
+    );
+    for (const row of found.rows) listed.add(row.id);
+  }
+  // Every employment of the organisation (row-level security confines it); what the viewer does not
+  // see is dropped below.
+  const none = parts.length === 0;
   const { rows } = await s.tx.execute<EmploymentRow>(sql`
     select people.id as person_id, people.full_name, e.id, e.position_id,
            e.start_date::text as start_date, e.end_date::text as end_date, e.end_reason,
@@ -111,7 +185,7 @@ async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
       from people
       join employments e on e.person_id = people.id and e.org_id = people.org_id
       left join employment_details ed on ed.employment_id = e.id
-     where ${condition}
+     where people.org_id = ${orgId}::uuid and ${none ? sql`false` : sql`true`}
      order by people.id, e.start_date`);
   const positionIds = [...new Set(rows.map((r) => r.position_id))];
   const versions = new Map<string, VersionRow[]>();
@@ -166,7 +240,9 @@ async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
       // Which kind it was is offboarding's to say, under its own permission.
       exit: closedByExit ? 'unknown' : null,
       seats: parts.flatMap((r) =>
-        spans(versions.get(r.position_id) ?? [], r.start_date, r.end_date),
+        spans(versions.get(r.position_id) ?? [], r.start_date, r.end_date, (seat) =>
+          sight(live.person_id, seat),
+        ),
       ),
     });
   }
@@ -180,9 +256,15 @@ async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
     const joined = joinedOn.get(personId);
     if (joined && joined < stint.start) stint.start = joined;
   }
+  const known = new Set(
+    stints
+      .filter((st) => listed.has(st.personId) || st.seats.some((seat) => seat.see))
+      .map((st) => st.personId),
+  );
   return {
-    stints,
-    people: persons,
+    listed,
+    stints: stints.filter((st) => known.has(st.personId)),
+    people: new Map([...persons].filter(([id]) => known.has(id))),
     departments: of('d'),
     grades: of('g'),
     entities: of('e'),
@@ -204,7 +286,10 @@ export async function unitOptions(
       locations: 'locationId',
     } as const
   )[unit];
-  const used = new Set(history.stints.flatMap((st) => st.seats.map((seat) => seat[key])));
+  // Choices come from the seats the viewer sees, so a filter offers nothing they cannot open.
+  const used = new Set(
+    history.stints.flatMap((st) => st.seats.filter((seat) => seat.see).map((seat) => seat[key])),
+  );
   return [...history[unit]]
     .filter(([id]) => used.has(id))
     .map(([value, label]) => ({ value, label }))
@@ -248,6 +333,25 @@ export function inUnits(seat: SeatSpan | null, filters: Readonly<Record<string, 
   );
 }
 
+/**
+ * The day whose seat a row about `on` shows, or null when the row is not this viewer's: the seat
+ * held that day must be one they cover. A full-record reader of it gets that seat; anyone else the
+ * directory's seat, and only for someone the directory lists (past seats are the full record's).
+ */
+export function namedAsOf(
+  history: PeopleHistory,
+  service: Service,
+  on: string,
+  today: string,
+): string | null {
+  const see = seenOn(service, on);
+  if (!see) return null;
+  if (see === 'full') return on;
+  if (!history.listed.has(service.personId)) return null;
+  if (service.start > today) return service.start;
+  return service.end !== null && service.end < today ? service.end : today;
+}
+
 /** The person's details as of a day, for a row of a people list. */
 export function personCells(history: PeopleHistory, service: Service, on: string): Row {
   const person = history.people.get(service.personId);
@@ -284,16 +388,19 @@ const readPeople = [p['people.profile.read'], p['people.profile.basic.read']] as
 registerReport({
   id: 'people.headcount',
   title: 'Headcount',
-  note: 'Everyone in service on the date, the last day included. A transfer keeps one service. "On notice" means a last day is recorded and has not passed.',
+  note: 'Everyone in service on the date, the last day included. A transfer keeps one service. Another day than today needs the right to read the full record; "On notice" is told to those who may read exits.',
   group: 'people',
   anyOf: readPeople,
   wide: true,
   filters: [
-    { key: 'asOf', label: 'As on', type: 'date', initial: (today) => today },
+    // Past seats are the career timeline's: the full record.
+    { key: 'asOf', label: 'As on', type: 'date', anyOf: [FULL], initial: (today) => today },
     {
       key: 'status',
       label: 'Status',
       type: 'select',
+      // No screen says who is on notice to anyone who may not read exits.
+      anyOf: [EXITS],
       options: () => [
         { value: 'in_service', label: 'No last day set' },
         { value: 'on_notice', label: 'On notice' },
@@ -309,23 +416,30 @@ registerReport({
   ],
   rows: async ({ s, today, filters }) => {
     const history = await peopleHistory(s);
-    const asOf = filters.asOf!;
-    return services(history.stints)
-      .filter((svc) => inService(svc, asOf) && inUnits(seatOn(svc, asOf), filters))
-      .filter(
-        (svc) =>
-          !filters.status ||
-          (filters.status === 'on_notice'
-            ? svc.end !== null && svc.end >= today
-            : svc.end === null),
-      )
-      .map((svc) => ({
-        ...personCells(history, svc, asOf),
-        joined: svc.start,
-        status: svc.end === null ? 'In service' : svc.end >= today ? 'On notice' : 'Left since',
-        lastDay: svc.end,
-      }))
-      .sort(byName);
+    const asOf = filters.asOf ?? today;
+    const saysNotice = grantsFor(s.actor, EXITS).some((g) => g.scopeType !== 'self');
+    const rows: Row[] = [];
+    for (const svc of services(history.stints)) {
+      if (!inService(svc, asOf)) continue;
+      // Today's row names whom the directory lists; another day's, only a full-record reader's seats.
+      const shown = namedAsOf(history, svc, asOf, today);
+      if (shown === null || (asOf !== today && shown !== asOf)) continue;
+      if (!inUnits(seatOn(svc, shown), filters)) continue;
+      const listed = history.listed.has(svc.personId);
+      const endSeen = svc.end !== null && (listed || seenOn(svc, svc.end) === 'full');
+      const leaving = endSeen && svc.end! >= today;
+      const status =
+        endSeen && svc.end! < today ? 'Exited' : leaving && saysNotice ? 'On notice' : 'In service';
+      if (filters.status === 'on_notice' && status !== 'On notice') continue;
+      if (filters.status === 'in_service' && svc.end !== null) continue;
+      rows.push({
+        ...personCells(history, svc, shown),
+        joined: listed || seenOn(svc, svc.start) === 'full' ? svc.start : null,
+        status,
+        lastDay: endSeen ? svc.end : null,
+      });
+    }
+    return rows.sort(byName);
   },
 });
 
@@ -495,7 +609,10 @@ registerReport({
       sql`select people.id as id from people where ${await personCondition(s, p['people.profile.read'])}`,
     );
     const fullIds = new Set(full.rows.map((r) => r.id));
-    const found = await listDocuments(s, { ownerEntityType: PERSON_OWNER, limit: 100_000 });
+    const found = await listDocuments(s, {
+      ownerEntityType: PERSON_OWNER,
+      limit: DOCUMENT_LIMIT,
+    });
     const due = found.filter(
       (d) =>
         d.document.expiresOn &&
@@ -503,7 +620,7 @@ registerReport({
         fullIds.has(d.document.ownerEntityId),
     );
     const history = await peopleHistory(s);
-    return due
+    const rows = due
       .map(({ document, typeName }) => ({
         document: document.title,
         kind: typeName,
@@ -514,5 +631,12 @@ registerReport({
       .sort(
         (a, b) => a.expiresOn.localeCompare(b.expiresOn) || a.document.localeCompare(b.document),
       );
+    return {
+      rows,
+      notice:
+        found.length >= DOCUMENT_LIMIT
+          ? 'Only the newest 100,000 documents were looked at; some may be missing.'
+          : null,
+    };
   },
 });

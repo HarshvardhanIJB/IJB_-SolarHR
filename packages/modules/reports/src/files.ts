@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import type { ScopedSession } from '@solarhr/core';
 import { exportToBuffer, type ColumnDef, type ImportSpec } from '@solarhr/core/excel';
 import { formatCell, formatDay, isNumeric } from './pure/format';
@@ -41,7 +42,13 @@ export async function workbookOf(s: ScopedSession, report: ReportResult): Promis
     commit: async () => undefined,
     exportRows: async () => rows,
   };
-  return (await exportToBuffer(spec, { s, now: new Date() }, { reveal: true })).bytes;
+  const { bytes } = await exportToBuffer(spec, { s, now: new Date() }, { reveal: true });
+  if (!report.notice) return bytes;
+  // What was left out travels with the file, on a sheet of its own: the data sheet stays data.
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(bytes as never);
+  book.addWorksheet('About this file').addRow([report.notice]);
+  return Buffer.from(await book.xlsx.writeBuffer());
 }
 
 const escape = (text: string) =>
@@ -89,7 +96,7 @@ tr{break-inside:avoid}
 .n{text-align:right;font-variant-numeric:tabular-nums}
 </style></head><body>
 <h1>${escape(report.title)}</h1>
-<p>${escape(report.note)}</p>
+<p>${escape(report.note)}</p>${report.notice ? `\n<p><strong>${escape(report.notice)}</strong></p>` : ''}
 <p>${escape([filters, `Made on ${formatDay(report.today)}`, `${report.rows.length} rows`].filter(Boolean).join(' · '))}</p>
 <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
 </body></html>`;

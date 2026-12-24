@@ -17,7 +17,8 @@ import {
   type Grant,
 } from '@solarhr/core';
 import {
-  deleteDocument,
+  listDocuments,
+  removeGeneratedDocument,
   requestDownload,
   storeDocument,
   type DocumentDeps,
@@ -35,8 +36,8 @@ import {
   XLSX_TYPE,
 } from './constants';
 import { fileNameOf, pdfHtml, workbookOf } from './files';
-import { findReport, mayOpen } from './registry';
-import { runReport, type ReportResult, type RunOptions } from './run';
+import { findReport, mayOpen, type ReportDefinition } from './registry';
+import { openDefinition, runReport, type ReportResult, type RunOptions } from './run';
 
 /*
  * Taking a report away. A small Excel file is made in the request and sent back; a large one, and
@@ -62,6 +63,8 @@ export interface ExportOptions extends RunOptions {
   directLimit?: number;
 }
 
+const rowLimit = (format: ExportFormat) => (format === 'pdf' ? PDF_MAX_ROWS : EXCEL_MAX_ROWS);
+
 const need = (s: ScopedSession, permission: string) => {
   if (!hasPermission(s.actor, permission)) throw new AccessDeniedError();
 };
@@ -71,18 +74,20 @@ const userOf = (s: ScopedSession): string => {
 };
 
 /**
- * What the person may see, as one value: their grants and, for a grant limited to their team, who
- * is in it. A file made under one value is not handed out under another.
+ * What the person may see, as one value: their grants, for a grant limited to their team who is in
+ * it, and whatever else the report names (delegations). A file made under one value is not handed
+ * out under another.
  */
-async function rightsOf(s: ScopedSession): Promise<string> {
+async function rightsOf(s: ScopedSession, definition: ReportDefinition): Promise<string> {
   const grants = s.actor.grants.map((g) =>
     [g.permission, g.scopeType, g.scopeRef ?? '', [...g.departmentIds].sort().join(',')].join('|'),
   );
   const team = s.actor.grants.some((g) => g.scopeType === 'team')
     ? await getSubjectResolver().team({ db: s.tx, actor: s.actor })
     : [];
+  const other = (await definition.rights?.(s)) ?? '';
   return createHash('sha256')
-    .update(JSON.stringify([[...new Set(grants)].sort(), [...team].sort()]))
+    .update(JSON.stringify([[...new Set(grants)].sort(), [...team].sort(), other]))
     .digest('hex');
 }
 
@@ -110,8 +115,7 @@ export async function requestExport(
   need(s, 'reports.report.export');
   const report = await runReport(s, input, options);
   const rows = report.rows.length;
-  if (rows > (input.format === 'pdf' ? PDF_MAX_ROWS : EXCEL_MAX_ROWS))
-    throw new ValidationError('errors.reports.tooLarge');
+  if (rows > rowLimit(input.format)) throw new ValidationError('errors.reports.tooLarge');
   const record = { reportId: report.id, format: input.format, filters: report.filters, rows };
   if (input.format === 'xlsx' && rows <= (options.directLimit ?? DIRECT_EXPORT_MAX_ROWS)) {
     const bytes = await workbookOf(s, report);
@@ -216,7 +220,8 @@ export async function downloadExport(
   if (row.status === 'expired' || (row.expiresAt && row.expiresAt <= (options.now ?? new Date())))
     throw new ConflictError('errors.reports.expired');
   if (row.status !== 'ready' || !row.documentId) throw new ConflictError('errors.reports.notReady');
-  if (row.rights !== (await rightsOf(s))) throw new ConflictError('errors.reports.rightsChanged');
+  if (row.rights !== (await rightsOf(s, definition)))
+    throw new ConflictError('errors.reports.rightsChanged');
   const access = delegated(s, [FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']);
   const link = await requestDownload(access, row.documentId, {}, options.deps ?? {});
   await s.audit({
@@ -246,6 +251,21 @@ export interface SweepResult {
 
 const STALE_CLAIM_MS = 15 * 60_000;
 
+/** The rights this module uses on its own files: read them back, and remove them. */
+const OWN_FILES = [
+  FILE_ACCESS,
+  'documents.document.read',
+  'documents.sensitive.read',
+  'documents.document.delete',
+] as const;
+
+const removeFile = (s: ScopedSession, documentId: string, deps: DocumentDeps) =>
+  removeGeneratedDocument(
+    delegated(s, OWN_FILES),
+    { documentId, ownerEntityType: OWNER_TYPE, reason: 'Report file expired' },
+    deps,
+  );
+
 /** The worker's pass: removes expired files, then makes what is waiting. Safe to repeat. */
 export async function runExportSweep(
   db: Database,
@@ -263,22 +283,21 @@ export async function runExportSweep(
   for (const row of old) {
     try {
       await withScope(db, systemActor(row.orgId), async (s) => {
-        if (row.documentId) {
-          try {
-            await deleteDocument(s, row.documentId, 'Report file expired');
-          } catch (error) {
-            // Removed already (by an administrator, say): the request is still closed.
-            if (!(error instanceof DomainError)) throw error;
-          }
-        }
+        if (row.documentId) await removeFile(s, row.documentId, deps);
         await s.tx
           .update(reportExports)
           .set({ status: 'expired' })
           .where(eq(reportExports.id, row.id));
+        await s.audit({
+          action: 'reports.export.removed',
+          entityType: AUDIT_EXPORT,
+          entityId: row.id,
+          metadata: { reportId: row.reportId, format: row.format },
+        });
       });
       result.expired += 1;
     } catch {
-      // One row that cannot be closed must not hold up everybody's files.
+      // Left as it was and tried again next pass; one file must not hold up everybody's.
       result.failed += 1;
     }
   }
@@ -346,9 +365,11 @@ async function makeFile(
       { id: row.reportId, filters: row.filters },
       { now },
     );
-    return { report: made, rights: await rightsOf(s) };
+    return { report: made, rights: await rightsOf(s, openDefinition(s, row.reportId)) };
   });
   const format = row.format as ExportFormat;
+  // The list may have grown since it was asked for.
+  if (report.rows.length > rowLimit(format)) throw new ValidationError('errors.reports.tooLarge');
   let bytes: Buffer;
   if (format === 'pdf') {
     const renderer = deps.renderer!;
@@ -358,7 +379,12 @@ async function makeFile(
   } else {
     bytes = await withScope(db, actor, (s) => workbookOf(s, report));
   }
-  await withScope(db, actor, async (s) => {
+  // A pass that stopped between storing and recording left a file behind: it goes first.
+  await withScope(db, systemActor(row.orgId), async (s) => {
+    const left = await listDocuments(s, { ownerEntityType: OWNER_TYPE, ownerEntityId: row.id });
+    for (const { document } of left) await removeFile(s, document.id, deps);
+  });
+  const documentId = await withScope(db, actor, async (s) => {
     const stored = await storeDocument(
       delegated(s, [FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
       {
@@ -373,28 +399,37 @@ async function makeFile(
       },
       deps,
     );
-    await s.tx
-      .update(reportExports)
-      .set({
-        status: 'ready',
-        rowCount: report.rows.length,
-        rights,
-        documentId: stored.document.id,
-        readyAt: now,
-        expiresAt: new Date(now.getTime() + EXPORT_KEEP_DAYS * 86_400_000),
-      })
-      .where(eq(reportExports.id, row.id));
-    await s.audit({
-      action: 'reports.export',
-      entityType: AUDIT_EXPORT,
-      entityId: row.id,
-      metadata: {
-        reportId: row.reportId,
-        format,
-        filters: row.filters,
-        rows: report.rows.length,
-        delivery: 'worker',
-      },
-    });
+    return stored.document.id;
   });
+  try {
+    await withScope(db, actor, async (s) => {
+      await s.tx
+        .update(reportExports)
+        .set({
+          status: 'ready',
+          rowCount: report.rows.length,
+          rights,
+          documentId,
+          readyAt: now,
+          expiresAt: new Date(now.getTime() + EXPORT_KEEP_DAYS * 86_400_000),
+        })
+        .where(eq(reportExports.id, row.id));
+      await s.audit({
+        action: 'reports.export',
+        entityType: AUDIT_EXPORT,
+        entityId: row.id,
+        metadata: {
+          reportId: row.reportId,
+          format,
+          filters: row.filters,
+          rows: report.rows.length,
+          delivery: 'worker',
+        },
+      });
+    });
+  } catch (error) {
+    // Nothing points at the file: it does not stay.
+    await withScope(db, systemActor(row.orgId), (s) => removeFile(s, documentId, deps));
+    throw error;
+  }
 }

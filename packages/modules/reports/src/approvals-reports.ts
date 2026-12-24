@@ -1,4 +1,11 @@
-import { businessDate, listInbox, searchRequests, type ScopedSession } from '@solarhr/core';
+import {
+  activeDelegationsTo,
+  businessDate,
+  listInbox,
+  orgBusinessDate,
+  searchRequests,
+  type ScopedSession,
+} from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
 import { orgs } from '@solarhr/db';
 import { daysBetween } from './pure/dates';
@@ -23,25 +30,45 @@ async function zoneOf(s: ScopedSession): Promise<string> {
   return org?.timezone ?? 'Asia/Kolkata';
 }
 
-const columns: Column[] = [
-  { key: 'request', header: 'Request', type: 'text' },
+const age: Column[] = [
   { key: 'kind', header: 'Kind', type: 'text' },
   { key: 'sent', header: 'Sent on', type: 'date' },
   { key: 'days', header: 'Days waiting', type: 'integer' },
 ];
+const titled: Column[] = [{ key: 'request', header: 'Request', type: 'text' }, ...age];
+
+/** Every page of a list that comes in pages: nothing is left off the end of it. */
+async function everyPage<T>(read: (offset: number, limit: number) => Promise<T[]>): Promise<T[]> {
+  const size = 1000;
+  const all: T[] = [];
+  for (let offset = 0; ; offset += size) {
+    const page = await read(offset, size);
+    all.push(...page);
+    if (page.length < size) return all;
+  }
+}
+
+/** The delegations in force to the viewer: a file of their inbox is only theirs while these hold. */
+async function delegationsKey(s: ScopedSession): Promise<string> {
+  const me = s.actor.userId;
+  if (!me) return '';
+  const rows = await activeDelegationsTo(s, me, await orgBusinessDate(s, new Date()));
+  return JSON.stringify(rows.map((d) => [d.delegatorId, d.entityTypes ?? null]).sort());
+}
 
 export function registerApprovalReports(): void {
   registerReport({
     id: 'approvals.waiting',
     title: 'Approvals waiting for you',
-    note: 'Requests you can decide now, your delegations included. Days are calendar days since each was sent.',
+    note: 'Requests you can decide now, your delegations included, oldest first. Days are calendar days since each was sent.',
     group: 'approvals',
     anyOf: ['reports.report.read'],
     filters: [],
-    columns,
+    columns: titled,
+    rights: delegationsKey,
     rows: async ({ s, today }) => {
       const zone = await zoneOf(s);
-      const items = await listInbox(s, { limit: 2000 });
+      const items = await everyPage((offset, limit) => listInbox(s, { offset, limit }));
       return items.map((item): Row => {
         const sent = businessDate(zone, item.submittedAt);
         return {
@@ -57,21 +84,24 @@ export function registerApprovalReports(): void {
   registerReport({
     id: 'approvals.pending',
     title: 'All pending approvals',
-    note: 'Every request still waiting for a decision that your role may read, oldest first.',
+    note: 'How long each request still waiting for a decision has waited, oldest first. What a request says is shown to the people asked to decide it.',
     group: 'approvals',
     anyOf: ['approvals.request.read'],
     wide: true,
     filters: [],
-    columns,
+    // No title: no screen lists these to a reader of all requests, and a title can name a pay hold,
+    // a loan or a probation outcome.
+    columns: age,
     rows: async ({ s, today }) => {
       const zone = await zoneOf(s);
-      const requests = await searchRequests(s, { status: 'pending', limit: 5000 });
+      const requests = await everyPage((offset, limit) =>
+        searchRequests(s, { status: 'pending', offset, limit }),
+      );
       return requests
         .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime())
         .map((request): Row => {
           const sent = businessDate(zone, request.submittedAt);
           return {
-            request: request.title,
             kind: kindWords(request.entityType),
             sent,
             days: daysBetween(sent, today),

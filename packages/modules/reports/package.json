@@ -19,10 +19,10 @@
   "dependencies": {
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
+    "exceljs": "4.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "exceljs": "4.4.0",
     "tsx": "4.23.15"
   }
 }

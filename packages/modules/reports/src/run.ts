@@ -13,6 +13,7 @@ import {
   mayOpen,
   registeredReports,
   visibleColumns,
+  visibleFilters,
   type Column,
   type Option,
   type ReportDefinition,
@@ -77,6 +78,8 @@ export interface ReportResult extends ReportSummary {
   filterViews: FilterView[];
   columns: Column[];
   rows: Row[];
+  /** What the report's source left out, in words; null when the list is whole. */
+  notice: string | null;
 }
 
 /**
@@ -90,21 +93,22 @@ export async function runReport(
 ): Promise<ReportResult> {
   const definition = openDefinition(s, input.id);
   const today = await orgToday(s, options.now);
+  const offered = visibleFilters(s.actor, definition);
   const given = input.filters ?? {};
   for (const key of Object.keys(given)) {
-    if (!definition.filters.some((f) => f.key === key))
-      throw new ValidationError('errors.reports.filter');
+    if (!offered.some((f) => f.key === key)) throw new ValidationError('errors.reports.filter');
   }
   const filters: Record<string, string> = {};
   const filterViews: FilterView[] = [];
-  for (const filter of definition.filters) {
+  for (const filter of offered) {
     const choices = filter.options ? await filter.options({ s, today }) : null;
-    const value = given[filter.key] || filter.initial?.(today) || '';
+    const initial = filter.initial?.(today, { s, options: choices ?? [] }) ?? '';
+    const value = given[filter.key] || initial;
     filterViews.push({
       key: filter.key,
       label: filter.label,
       type: filter.type,
-      required: filter.initial !== undefined,
+      required: initial !== '',
       options: choices,
     });
     if (!value) continue;
@@ -118,9 +122,10 @@ export async function runReport(
     filters[filter.key] = value;
   }
   const columns = visibleColumns(s.actor, definition);
-  const raw = await definition.rows({ s, today, filters });
+  const made = await definition.rows({ s, today, filters });
+  const { rows: raw, notice } = Array.isArray(made) ? { rows: made, notice: null } : made;
   const rows = raw.map((row) =>
     Object.fromEntries(columns.map((c) => [c.key, row[c.key] ?? null])),
   );
-  return { ...summary(definition), today, filters, filterViews, columns, rows };
+  return { ...summary(definition), today, filters, filterViews, columns, rows, notice };
 }

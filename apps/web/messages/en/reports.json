@@ -43,7 +43,7 @@
     "expired": "This file has been removed. Download the report again.",
     "notReady": "This file is not ready yet.",
     "rightsChanged": "Your access has changed since this file was made. Download the report again.",
-    "tooMany": "There are more than 1,000 requests here. Choose a shorter range of dates or one status."
+    "tooMany": "One day alone has more requests than can be listed. Choose other dates or one status."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -74,8 +74,8 @@
       "dueSoon": "Statutory dues in 30 days",
       "overdue": "Statutory dues overdue",
       "leaveAsked": "Leave waiting for a decision",
-      "teamJoiners": "Joined or joining",
-      "teamLeavers": "Left or leaving",
+      "teamJoiners": "Joined, last 3 months",
+      "teamLeavers": "Left, last 3 months",
       "runsOpen": "Pay runs not locked",
       "peoplePaid": "People paid, latest month",
       "netPay": "Net pay, latest month",

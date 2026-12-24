@@ -2,6 +2,7 @@
 
 import { formatCell, isNumeric } from '@solarhr/module-reports/client';
 import {
+  Banner,
   Button,
   Card,
   createDataTableColumns,
@@ -165,6 +166,7 @@ export function ReportPage({ id }: { id: string }) {
         )}
         {report.isLoading && <Skeleton className="h-64" rounded="card" />}
         {report.isError && <LoadError query={report} title={errorText(report.error)} />}
+        {data?.notice && <Banner tone="info" title={data.notice} />}
         {data && (
           <>
             <p className="text-callout text-text-2" data-testid="report-count">

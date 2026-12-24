@@ -1,27 +1,51 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
 import ExcelJS from 'exceljs';
 import pg from 'pg';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
+  documents,
+  documentTypes,
+  documentVersions,
   employmentDetails,
   employments,
+  leaveRequests,
+  leaveTypeVersions,
   legalEntities,
+  legalEntityRegistrations,
   orgs,
   people,
+  personIdentifiers,
   positions,
   positionVersions,
   roleAssignments,
+  rolePermissions,
+  roles,
+  statutoryObligations,
+  users,
 } from '@solarhr/db';
-import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  createDelegation,
+  getFieldCipher,
+  loadActor,
+  revokeDelegation,
+  sealSensitive,
+  withdrawRequest,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import { requestDownload } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import {
   createSeededTestDatabase,
   databaseTestGate,
+  nextTestPhone,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { createClaimsTable, createClaimWorkflow, runner } from '@solarhr/core/testing/approvals';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addEmployeeLogin,
@@ -32,6 +56,12 @@ import {
   seedHomeForTest,
   type TeamFixture,
 } from '@solarhr/module-home/testing';
+import { EXIT_END_REASON } from '@solarhr/module-offboarding';
+import { runOutputsSweep } from '@solarhr/module-payroll-outputs';
+import { addDebitAccount, lockAugust, startStory } from '@solarhr/module-payroll-outputs/testing';
+import { runSummary } from '@solarhr/module-payroll-run';
+import { PERSON_OWNER } from '@solarhr/module-people';
+import { EXIT_END_MARKER } from '@solarhr/module-people/reports';
 import {
   downloadExport,
   listMyExports,
@@ -39,21 +69,19 @@ import {
   PDF_MAX_ROWS,
   registerReport,
   requestExport,
-  unregisterReport,
   runExportSweep,
   runReport,
+  unregisterReport,
   type ReportResult,
 } from '@solarhr/module-reports';
 import { seedReports } from '@solarhr/module-reports/seed';
-import { EXIT_END_REASON } from '@solarhr/module-offboarding';
-import { EXIT_END_MARKER } from '@solarhr/module-people/reports';
 import '../report-catalogue';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
 const createCaller = createCallerFactory(appRouter);
 const gate = await databaseTestGate();
-const DAY = '2026-12-01';
+const DAY = '2026-12-15';
 const NOW = ist(DAY, '10:00');
 const ID = '00000000-0000-4000-8000-000000000001';
 /** Full numbers the seeds invent; none may appear in anything a report returns or writes. */
@@ -61,22 +89,188 @@ const FULL_NUMBERS = /ZZZP[A-Z]\d{4}[A-Z]|9999 ?0000 ?\d{4}|1000000000\d\d|00055
 
 describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
   let t: SeededTestDatabase;
+  /** Company A (RPT) and company B (OTH): a team of seven each, by the period-close fixture. */
   let fx: TeamFixture;
+  let other: TeamFixture;
+  /** Worked in company B until the end of 2025 and in company A since. */
+  let movedId: string;
   let lead: Actor;
   let hr: Actor;
   let hrexec: Actor;
   let director: Actor;
   let payroll: Actor;
   let admin: Actor;
+  /** An HR administrator of company A only, one of company B only, and a director of company A. */
+  let hrA: Actor;
+  let hrB: Actor;
+  let directorA: Actor;
   let objects: TestObjectStore;
+
+  /** A new login holding one role in one legal entity. */
+  async function inEntity(name: string, roleKey: string, entityId: string): Promise<Actor> {
+    const db = t.client.db;
+    const id = randomUUID();
+    await db.insert(users).values({
+      id,
+      orgId: t.orgId,
+      name,
+      email: `${id}@demo.solarhr.test`,
+      emailVerified: true,
+      phoneNumber: await nextTestPhone(t.client.pool),
+      phoneNumberVerified: true,
+      userType: 'staff',
+    });
+    await db.insert(roleAssignments).values({
+      orgId: t.orgId,
+      userId: id,
+      roleId: t.id(`role:${roleKey}`),
+      scopeType: 'entity',
+      scopeRef: entityId,
+      effectiveFrom: '2024-04-01',
+    });
+    return loadActor(db, { orgId: t.orgId, userId: id });
+  }
+
+  const employ = async (
+    personId: string,
+    positionId: string,
+    start: string,
+    end: string | null,
+    code: string,
+    joined = start,
+  ) => {
+    const db = t.client.db;
+    const [employment] = await db
+      .insert(employments)
+      .values({ orgId: t.orgId, personId, positionId, startDate: start, endDate: end })
+      .returning({ id: employments.id });
+    await db.insert(employmentDetails).values({
+      orgId: t.orgId,
+      employmentId: employment!.id,
+      employeeCode: code,
+      dateOfJoining: joined,
+      employmentType: 'permanent',
+    });
+  };
+
+  const setSeat = (personId: string, values: { startDate?: string; endDate?: string }) =>
+    t.client.db
+      .update(employments)
+      .set(values)
+      .where(and(eq(employments.orgId, t.orgId), eq(employments.personId, personId)));
+
+  /** The facts every figure below is stated from. */
+  async function seedFigures() {
+    const db = t.client.db;
+    // In A: Chetan joined this month, Bala is on notice, Dev left this month.
+    await setSeat(fx.persons.chetan, { startDate: '2026-12-02' });
+    await db.execute(
+      sql`update employment_details set date_of_joining = '2026-12-02' where employment_id in
+            (select id from employments where person_id = ${fx.persons.chetan}::uuid)`,
+    );
+    // A last day far ahead: the reporting line is read on the real date, whatever DAY is.
+    await setSeat(fx.persons.bala, { endDate: '2099-12-31' });
+    await setSeat(fx.persons.dev, { endDate: '2026-12-05' });
+    // Tara sat in B's empty seat, then moved to A's.
+    const [tara] = await db
+      .insert(people)
+      .values({ orgId: t.orgId, fullName: 'Tara Moved Demo-Close' })
+      .returning({ id: people.id });
+    movedId = tara!.id;
+    await employ(movedId, other.seats.vacant, '2024-01-01', '2025-12-31', 'MOV001');
+    await employ(movedId, fx.seats.vacant, '2026-01-01', null, 'MOV002', '2024-01-01');
+
+    // The seeds give nobody an ESIC number: Asha of A has an invented one.
+    const sealed = await sealSensitive(getFieldCipher(), {
+      orgId: t.orgId,
+      kind: 'esic',
+      purpose: 'person_identifiers.value',
+      value: '3100004217',
+    });
+    await db.insert(personIdentifiers).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      kind: 'esic',
+      valueEnc: sealed.enc,
+      valueBidx: sealed.bidx,
+      valueLast4: sealed.last4,
+      status: 'active',
+      effectiveFrom: '2020-01-01',
+    });
+
+    // One licence running out in each company.
+    const [licence] = await db
+      .select({ id: documentTypes.id })
+      .from(documentTypes)
+      .where(and(eq(documentTypes.orgId, t.orgId), eq(documentTypes.key, 'professional_licence')));
+    for (const team of [fx, other]) {
+      await db.insert(documents).values({
+        orgId: t.orgId,
+        documentTypeId: licence!.id,
+        ownerEntityType: PERSON_OWNER,
+        ownerEntityId: team.persons.asha,
+        subjectUserId: team.persons.asha,
+        legalEntityId: team.entityId,
+        departmentId: team.departmentId,
+        title: `${team.prefix} wireman permit`,
+        status: 'active',
+        expiresOn: '2027-01-10',
+      });
+    }
+
+    // Leave: Asha is away today in both companies; Bala of A has asked for a later day.
+    const [version] = await db
+      .select({ id: leaveTypeVersions.id, typeId: leaveTypeVersions.leaveTypeId })
+      .from(leaveTypeVersions)
+      .where(eq(leaveTypeVersions.orgId, t.orgId))
+      .limit(1);
+    const leave = (team: TeamFixture, key: 'asha' | 'bala', date: string, status: string) =>
+      db.insert(leaveRequests).values({
+        orgId: t.orgId,
+        personId: team.persons[key],
+        leaveTypeId: version!.typeId,
+        leaveTypeVersionId: version!.id,
+        fromDate: date,
+        toDate: date,
+        milliDays: 1000,
+        reason: 'Invented for the report tests.',
+        status,
+        legalEntityId: team.entityId,
+        departmentId: team.departmentId,
+      });
+    await leave(fx, 'asha', DAY, 'approved');
+    await leave(fx, 'bala', '2026-12-21', 'pending');
+    await leave(other, 'asha', DAY, 'approved');
+
+    // A provident fund registration each, and in A one filing record from early 2025.
+    for (const team of [fx, other]) {
+      await db.insert(legalEntityRegistrations).values({
+        orgId: t.orgId,
+        legalEntityId: team.entityId,
+        kind: 'pf',
+        registrationNumber: `DEMO${team.prefix}PF0001`,
+        effectiveFrom: '2024-01-01',
+      });
+    }
+    await db.insert(statutoryObligations).values({
+      orgId: t.orgId,
+      legalEntityId: fx.entityId,
+      kind: 'pf',
+      periodFrom: '2025-01-01',
+    });
+  }
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await t.client.db.update(orgs).set({ requireStaffMfa: false });
     await seedHomeForTest(t);
     await seedReports(t.client.db, t.orgId);
+    await createClaimsTable(t.client.db);
+    await createClaimWorkflow(t);
     pinClocks(() => NOW);
     fx = await createTeamFixture(t.client.db, t.orgId, { prefix: 'RPT' });
+    other = await createTeamFixture(t.client.db, t.orgId, { prefix: 'OTH' });
+    await seedFigures();
     lead = await addEmployeeLogin(t, {
       name: fx.names.lead,
       personId: fx.persons.lead,
@@ -87,6 +281,9 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
     director = await t.actor('director');
     payroll = await t.actor('payroll');
     admin = await t.actor('admin');
+    hrA = await inEntity('Hema Company-A', 'hr_admin', fx.entityId);
+    hrB = await inEntity('Bina Company-B', 'hr_admin', other.entityId);
+    directorA = await inEntity('Dilip Company-A', 'director', fx.entityId);
     objects = await createTestObjectStore();
   }, 300_000);
   afterAll(async () => {
@@ -117,40 +314,39 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       .from(auditLog)
       .where(and(eq(auditLog.orgId, t.orgId), eq(auditLog.action, action)));
 
+  const column = (r: ReportResult, key: string) => r.rows.map((row) => row[key]);
+  const options = (r: ReportResult, key: string) =>
+    r.filterViews.find((f) => f.key === key)?.options?.map((o) => o.value) ?? [];
+  const total = (r: ReportResult) => r.rows.find((row) => row.group === 'All')!;
+  const moved = 'Tara Moved Demo-Close';
+
   describe('scope', () => {
     it('gives two viewers different rows and totals', async () => {
       const all = await run(hr, 'people.headcount');
       const mine = await run(lead, 'people.headcount');
       expect(names(mine)).toEqual(teamNamesOf('lead', 'asha', 'bala', 'chetan'));
       expect(all.rows.length).toBeGreaterThan(mine.rows.length);
-      expect(names(all)).toEqual(expect.arrayContaining(teamNamesOf('director', 'head', 'dev')));
-
-      const total = (r: ReportResult) => r.rows.find((row) => row.group === 'All')!;
       expect(total(await run(hr, 'attrition.rates')).closing).toBe(all.rows.length);
       expect(total(await run(lead, 'attrition.rates')).closing).toBe(4);
 
       const hrDays = await run(hr, 'attendance.summary');
       const leadDays = await run(lead, 'attendance.summary');
+      // The attendance read lists people in service with no last day passed.
       expect(names(leadDays)).toEqual(teamNamesOf('asha', 'bala', 'chetan'));
       expect(hrDays.rows.length).toBeGreaterThan(leadDays.rows.length);
     });
 
     it('cannot be widened by a filter or an id', async () => {
-      const [other] = await t.client.db
+      const [base] = await t.client.db
         .select({ id: legalEntities.id })
         .from(legalEntities)
         .where(eq(legalEntities.code, 'DHE'));
-      await expect(run(lead, 'people.headcount', { entity: other!.id })).rejects.toMatchObject({
+      await expect(run(hrA, 'people.headcount', { entity: base!.id })).rejects.toMatchObject({
         code: 'errors.reports.filter',
       });
-      // HR may use it: the entity is one of theirs.
-      expect(
-        (await run(hr, 'people.headcount', { entity: other!.id })).rows.length,
-      ).toBeGreaterThan(0);
       await expect(
         run(lead, 'people.headcount', { personId: fx.persons.dev }),
       ).rejects.toMatchObject({ code: 'errors.reports.filter' });
-      // A document right that reaches a whole department does not open the documents list.
       for (const id of [
         'people.records',
         'people.documents_expiring',
@@ -163,6 +359,113 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
         code: 'errors.core.accessDenied',
       });
     });
+
+    it('limits leave, vacancies, dues and expiring documents to the viewer’s company', async () => {
+      expect(column(await run(hrA, 'leave.requests'), 'name').sort()).toEqual(
+        teamNamesOf('asha', 'bala'),
+      );
+      expect(column(await run(hrB, 'leave.requests'), 'name')).toEqual([other.names.asha]);
+
+      expect(column(await run(hrA, 'org.vacancies'), 'seat')).toEqual(['RPT-0008']);
+      // B’s seat that Tara left is the one nobody holds.
+      expect(column(await run(hrB, 'org.vacancies'), 'seat')).toEqual(['OTH-0004']);
+
+      expect(column(await run(hrA, 'people.documents_expiring'), 'document')).toEqual([
+        'RPT wireman permit',
+      ]);
+      expect(column(await run(hrB, 'people.documents_expiring'), 'document')).toEqual([
+        'OTH wireman permit',
+      ]);
+
+      const dues = await run(hrA, 'statutory.dues');
+      expect([...new Set(column(dues, 'entity'))]).toEqual(['RPT Demo Close Private Limited']);
+      expect([...new Set(column(await run(hrB, 'statutory.dues'), 'entity'))]).toEqual([
+        'OTH Demo Close Private Limited',
+      ]);
+      // Overdue however old: the list starts at A’s first filing record, not six months back.
+      const overdue = await run(hrA, 'statutory.dues', { window: 'overdue' });
+      expect(column(overdue, 'periodFrom')).toContain('2025-04-01');
+      // The months the rule packs cannot date are said to be missing, not dropped in silence.
+      expect(overdue.notice).toContain('no due date');
+    });
+
+    it('shows each company its own history of someone who moved between them', async () => {
+      const joiners = (actor: Actor) =>
+        run(actor, 'attrition.movement', { from: '2024-01-01', to: DAY, event: 'joined' });
+      expect(column(await joiners(hrB), 'name')).toContain(moved);
+      expect(column(await joiners(hrA), 'name')).not.toContain(moved);
+      expect(JSON.stringify((await joiners(hrA)).rows)).not.toContain('OTH');
+
+      const then = (actor: Actor) => run(actor, 'people.headcount', { asOf: '2025-06-01' });
+      expect(column(await then(hrB), 'name')).toContain(moved);
+      expect(column(await then(hrA), 'name')).not.toContain(moved);
+      // And today only A has them.
+      expect(column(await run(hrA, 'people.headcount'), 'name')).toContain(moved);
+      expect(column(await run(hrB, 'people.headcount'), 'name')).not.toContain(moved);
+
+      expect(options(await run(hrA, 'people.headcount'), 'entity')).toEqual([fx.entityId]);
+      expect(options(await run(hrB, 'people.headcount'), 'entity')).toEqual([other.entityId]);
+
+      const year = (actor: Actor) =>
+        run(actor, 'attrition.rates', { from: '2025-01-01', to: '2025-12-31', by: 'entity' });
+      // Director, head, lead, Asha, Bala and Dev each; B had Tara as well.
+      expect(total(await year(hrA))).toMatchObject({ closing: 6, leavers: 0 });
+      expect(total(await year(hrB))).toMatchObject({ closing: 7, leavers: 0 });
+    });
+  });
+
+  describe('what a basic reader is told', () => {
+    const row = (r: ReportResult, name: string) => r.rows.find((x) => x.name === name);
+
+    it('shows the dates their screens show, and nobody as on notice', async () => {
+      const list = await run(lead, 'people.headcount');
+      expect(list.columns.map((c) => c.key)).toEqual([
+        'code',
+        'name',
+        'title',
+        'department',
+        'grade',
+        'entity',
+        'location',
+        'joined',
+        'status',
+        'lastDay',
+      ]);
+      // The joining date and the last day are on the job tab at basic; "on notice" is on no screen.
+      expect(row(list, fx.names.chetan)).toMatchObject({ joined: '2026-12-02' });
+      expect(row(list, fx.names.bala)).toMatchObject({
+        status: 'In service',
+        lastDay: '2099-12-31',
+      });
+      expect(row(await run(hrA, 'people.headcount'), fx.names.bala)?.status).toBe('On notice');
+      // Payroll reads the full record but not exits, so it is told no more than the screens say.
+      expect(row(await run(payroll, 'people.headcount'), fx.names.bala)?.status).toBe('In service');
+      expect(list.filterViews.map((f) => f.key)).not.toContain('asOf');
+      expect(list.filterViews.map((f) => f.key)).not.toContain('status');
+      for (const filters of [{ status: 'on_notice' }, { asOf: '2025-06-01' }])
+        await expect(run(lead, 'people.headcount', filters)).rejects.toMatchObject({
+          code: 'errors.reports.filter',
+        });
+    });
+
+    it('names leavers as the directory does, and says how they left only to a reader of exits', async () => {
+      const mine = await run(lead, 'attrition.movement');
+      expect(mine.columns.map((c) => c.key)).not.toContain('how');
+      expect(mine.rows).toEqual([
+        expect.objectContaining({ event: 'Joined', name: fx.names.chetan, date: '2026-12-02' }),
+      ]);
+      const left = await run(directorA, 'attrition.movement', { event: 'left' });
+      expect(left.rows).toEqual([
+        expect.objectContaining({
+          name: fx.names.dev,
+          date: '2026-12-05',
+          how: 'Dismissed or ended',
+        }),
+      ]);
+      // Gone from today's list, and the only one gone from it.
+      expect(column(await run(directorA, 'people.headcount'), 'name')).not.toContain(fx.names.dev);
+      expect((await run(directorA, 'people.headcount')).rows).toHaveLength(7);
+    });
   });
 
   it('reads the same end reason offboarding writes, so a rehire is not taken for a transfer', () => {
@@ -170,20 +473,69 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
   });
 
   describe('masking and columns', () => {
-    it('keeps identifiers masked on screen, in Excel and in the PDF', async () => {
+    const masks = {
+      pan: /^X{6}\w{4}$/,
+      aadhaar: /^XXXX XXXX \d{4}$/,
+      uan: /^X{8}\d{4}$/,
+      esic: /^X{8}\d{4}$/,
+      bank: /^X{6}\d{4}$/,
+    };
+
+    it('keeps every identifier masked on screen and in Excel', async () => {
       const report = await run(hr, 'people.records');
-      const pans = report.rows.flatMap((r) => (r.pan ? [String(r.pan)] : []));
-      expect(pans.length).toBeGreaterThan(0);
-      for (const pan of pans) expect(pan).toMatch(/^X{6}\w{4}$/);
+      const shown: string[] = [];
+      for (const [key, form] of Object.entries(masks)) {
+        const values = report.rows.flatMap((r) => (r[key] ? [String(r[key])] : []));
+        expect([key, values.length > 0]).toEqual([key, true]);
+        for (const value of values) expect(value).toMatch(form);
+        shown.push(values[0]!);
+      }
       expect(JSON.stringify(report.rows)).not.toMatch(FULL_NUMBERS);
+      expect(JSON.stringify(report.rows)).not.toContain('3100004217');
 
       const out = await as(hr, (s) =>
         requestExport(s, { id: 'people.records', format: 'xlsx' }, { now: NOW }),
       );
       if (out.kind !== 'file') throw new Error('expected a direct file');
       const cells = (await sheetRows(out.base64)).flat().join('\n');
-      expect(cells).toContain(pans[0]!);
+      for (const value of shown) expect(cells).toContain(value);
       expect(cells).not.toMatch(FULL_NUMBERS);
+    });
+
+    it('leaves the identifier columns out for a viewer without the right to them', async () => {
+      const db = t.client.db;
+      const [role] = await db
+        .insert(roles)
+        .values({ orgId: t.orgId, key: 'records_reader_rpt', name: 'Records reader (test)' })
+        .returning({ id: roles.id });
+      await db.insert(rolePermissions).values(
+        ['people.profile.read', 'reports.report.read', 'reports.report.export'].map(
+          (permission) => ({
+            orgId: t.orgId,
+            roleId: role!.id,
+            permission,
+          }),
+        ),
+      );
+      const reader = await inEntity('Rani Records-Only', 'employee', fx.entityId);
+      await db.insert(roleAssignments).values({
+        orgId: t.orgId,
+        userId: reader.userId!,
+        roleId: role!.id,
+        scopeType: 'all',
+        effectiveFrom: '2024-04-01',
+      });
+      const actor = await loadActor(db, { orgId: t.orgId, userId: reader.userId! });
+      const report = await run(actor, 'people.records');
+      expect(report.columns.map((c) => c.key)).toEqual([
+        'code',
+        'name',
+        'department',
+        'missing',
+        'blocks',
+      ]);
+      expect(report.rows.length).toBeGreaterThan(0);
+      expect(Object.keys(report.rows[0]!)).not.toContain('pan');
     });
 
     it('leaves pay columns out for a viewer who may not see pay, on screen and in the file', async () => {
@@ -306,9 +658,20 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       );
 
       const later = new Date(NOW.getTime() + 8 * 86_400_000);
+      const key = async () =>
+        (
+          await t.client.db
+            .select({ key: documentVersions.storageKey, purged: documentVersions.purgedAt })
+            .from(documentVersions)
+            .where(eq(documentVersions.documentId, stored[0]!.document_id))
+        )[0]!;
+      expect(await objects.store.head((await key()).key)).not.toBeNull();
       expect(
         await runExportSweep(t.client.db, { deps: { store: objects.store }, now: later }),
-      ).toMatchObject({ expired: 1 });
+      ).toMatchObject({ expired: 1, failed: 0 });
+      // The file itself is gone, not only the link to it.
+      expect(await objects.store.head((await key()).key)).toBeNull();
+      expect((await key()).purged).not.toBeNull();
       await expect(
         as(hr, (s) =>
           downloadExport(s, { id: asked.exportId }, { now: later, deps: { store: objects.store } }),
@@ -355,6 +718,83 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
           );
       }
       await expect(take()).resolves.toBeDefined();
+    });
+
+    it('does not hand out an inbox file once the delegation behind it has ended', async () => {
+      const manager = await t.actor('manager');
+      const { request } = await runner(t).submitClaim(
+        'employee',
+        {},
+        { title: 'Delegated travel claim' },
+      );
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+        new Date(),
+      );
+      const delegation = await as(manager, (s) =>
+        createDelegation(s, { delegateId: director.userId!, startsOn: today, endsOn: today }),
+      );
+      const waiting = await run(director, 'approvals.waiting');
+      expect(column(waiting, 'request')).toContain('Delegated travel claim');
+      // Every pending request is listed to a reader of all of them, but not what it says.
+      const all = await run(director, 'approvals.pending');
+      expect(all.columns.map((c) => c.key)).toEqual(['kind', 'sent', 'days']);
+      expect(JSON.stringify(all.rows)).not.toContain('Delegated travel claim');
+
+      const asked = await as(director, (s) =>
+        requestExport(s, { id: 'approvals.waiting', format: 'xlsx' }, { now: NOW, directLimit: 0 }),
+      );
+      if (asked.kind !== 'queued') throw new Error('expected a queued file');
+      await runExportSweep(t.client.db, { deps: { store: objects.store }, now: NOW });
+      const take = () =>
+        as(director, (s) =>
+          downloadExport(s, { id: asked.exportId }, { now: NOW, deps: { store: objects.store } }),
+        );
+      await expect(take()).resolves.toBeDefined();
+      await as(manager, (s) => revokeDelegation(s, delegation.id));
+      await expect(take()).rejects.toMatchObject({ code: 'errors.reports.rightsChanged' });
+      // Taken back, so it waits in nobody's inbox for the figures below.
+      await as(await t.actor('employee'), (s) => withdrawRequest(s, request.id));
+    });
+
+    it('keeps one person’s requests from another in the database itself', async () => {
+      const seen = async (actor: Actor) =>
+        (
+          await as(actor, (s) =>
+            s.tx.execute<{ requested_by: string }>(sql`select requested_by from report_exports`),
+          )
+        ).rows.map((r) => r.requested_by);
+      expect((await seen(hr)).length).toBeGreaterThan(0);
+      expect(new Set(await seen(hr))).toEqual(new Set([hr.userId]));
+      expect(await seen(admin)).toEqual([]);
+    });
+
+    it('checks the row limit again when the worker makes the file', async () => {
+      let size = 3;
+      registerReport({
+        id: 'test.growing',
+        title: 'Growing list',
+        note: 'Invented rows.',
+        group: 'people',
+        anyOf: ['reports.report.read'],
+        filters: [],
+        columns: [{ key: 'c', header: 'Column', type: 'text' }],
+        rows: async () => Array.from({ length: size }, () => ({ c: 'x' })),
+      });
+      try {
+        const asked = await as(hr, (s) =>
+          requestExport(s, { id: 'test.growing', format: 'pdf' }, { now: NOW }),
+        );
+        if (asked.kind !== 'queued') throw new Error('expected a queued file');
+        size = PDF_MAX_ROWS + 1;
+        const renderer = { fontCss: '', render: async () => Buffer.from('%PDF-1.7\n') };
+        expect(
+          await runExportSweep(t.client.db, { deps: { store: objects.store, renderer }, now: NOW }),
+        ).toMatchObject({ made: 0, failed: 1 });
+        const [mine] = await as(hr, (s) => listMyExports(s, { now: NOW }));
+        expect(mine).toMatchObject({ status: 'failed', errorCode: 'errors.reports.tooLarge' });
+      } finally {
+        unregisterReport('test.growing');
+      }
     });
 
     it('makes nothing for someone who has lost the role since asking', async () => {
@@ -438,26 +878,52 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
   }, 240_000);
 
   describe('dashboards', () => {
-    it('shows numbers that are each the size or sum of the list they open', async () => {
-      for (const [actor, key] of [
-        [hr, 'hr'],
-        [director, 'director'],
-        [lead, 'manager'],
-        [payroll, 'payroll'],
-      ] as const) {
-        const view = await as(actor, (s) => loadDashboard(s, { key }, { now: NOW }));
-        expect(view.tiles.length).toBeGreaterThan(2);
-        for (const tile of view.tiles) {
-          const report = await run(actor, tile.report, tile.filters);
-          if (tile.type === 'integer' && tile.id !== 'leaversYear' && tile.id !== 'peoplePaid')
-            expect([tile.id, tile.value]).toEqual([tile.id, report.rows.length]);
-        }
-      }
+    const figures = async (actor: Actor, key: 'hr' | 'director' | 'manager' | 'payroll') => {
+      const view = await as(actor, (s) => loadDashboard(s, { key }, { now: NOW }));
+      return Object.fromEntries(view.tiles.map((tile) => [tile.id, tile.value]));
+    };
+
+    it('shows company A’s HR the figures of company A', async () => {
+      expect(await figures(hrA, 'hr')).toEqual({
+        headcount: 7,
+        joiners: 1,
+        leavers: 1,
+        onNotice: 1,
+        vacancies: 1,
+        exceptions: expect.any(Number),
+        onLeave: 1,
+        pending: expect.any(Number),
+        waiting: 0,
+        expiring: 1,
+        blocking: 7,
+      });
+    });
+
+    it('shows company A’s director headcount, attrition and leavers, and no names behind them', async () => {
+      // 90 seats counted over 13 days: director, head, lead, Asha and Bala all 13; Tara and Dev 12;
+      // Chetan 1. One leaver over an average of 6.9 is 14.4 %.
+      expect(await figures(directorA, 'director')).toEqual({
+        headcount: 7,
+        payrollCost: null,
+        attritionRate: 14.4,
+        leaversYear: 1,
+        vacancies: 1,
+        dueSoon: expect.any(Number),
+        overdue: expect.any(Number),
+        waiting: 0,
+      });
     });
 
     it('counts a manager’s own team only, and refuses another role’s dashboard', async () => {
-      const view = await as(lead, (s) => loadDashboard(s, { key: 'manager' }, { now: NOW }));
-      expect(view.tiles.find((x) => x.id === 'teamSize')?.value).toBe(4);
+      expect(await figures(lead, 'manager')).toEqual({
+        teamSize: 4,
+        onLeave: 1,
+        leaveAsked: 1,
+        exceptions: expect.any(Number),
+        waiting: 0,
+        teamJoiners: 1,
+        teamLeavers: 0,
+      });
       await expect(as(lead, (s) => loadDashboard(s, { key: 'hr' }))).rejects.toMatchObject({
         code: 'errors.core.accessDenied',
       });
@@ -527,6 +993,53 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       expect((await c.reports.run({ id: 'people.headcount' })).total).toBeGreaterThan(0);
       expect(await c.reports.dashboards()).toEqual(['hr']);
       expect(await code(c.reports.download({ id: ID }))).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('pay figures', () => {
+    let net: bigint;
+    let cost: bigint;
+    let runEntity: string;
+
+    beforeAll(async () => {
+      const story = await startStory(t, { prefix: 'RPA' });
+      await addDebitAccount(story);
+      const runId = await lockAugust(story);
+      await runOutputsSweep(t.client.db, { deps: { store: objects.store } });
+      pinClocks(() => NOW);
+      const summary = await as(story.preparer, (s) => runSummary(s, { runId }));
+      net = BigInt(summary.totals.net);
+      cost = BigInt(summary.totals.employerCost);
+      runEntity = story.team.fx.entityId;
+    }, 300_000);
+
+    it('are the locked run’s own figures on the payroll and director dashboards', async () => {
+      const tile = async (actor: Actor, key: 'payroll' | 'director', id: string) =>
+        (await as(actor, (s) => loadDashboard(s, { key }, { now: NOW }))).tiles.find(
+          (x) => x.id === id,
+        )?.value;
+      expect(await tile(payroll, 'payroll', 'netPay')).toBe(net.toString());
+      expect(await tile(director, 'director', 'payrollCost')).toBe(cost.toString());
+    });
+
+    it('are limited to the companies a cost grant names, on the default view too', async () => {
+      const theirs = await inEntity('Kiran Cost-Run', 'director', runEntity);
+      const report = await run(theirs, 'payroll.cost');
+      expect(report.rows.find((r) => r.group === 'Total')?.cost).toBe(cost.toString());
+      expect((await run(directorA, 'payroll.cost')).rows).toEqual([]);
+      // Two companies: one is chosen for them and the page opens.
+      await t.client.db.insert(roleAssignments).values({
+        orgId: t.orgId,
+        userId: theirs.userId!,
+        roleId: t.id('role:director'),
+        scopeType: 'entity',
+        scopeRef: fx.entityId,
+        effectiveFrom: '2024-04-01',
+      });
+      const both = await loadActor(t.client.db, { orgId: t.orgId, userId: theirs.userId! });
+      const view = await run(both, 'payroll.cost');
+      expect(view.filters.entity).toBeDefined();
+      expect(options(view, 'entity').sort()).toEqual([fx.entityId, runEntity].sort());
     });
   });
 

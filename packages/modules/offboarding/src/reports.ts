@@ -24,6 +24,7 @@ import {
 import {
   byName,
   inUnits,
+  namedAsOf,
   peopleHistory,
   personCells,
   personColumns,
@@ -113,7 +114,7 @@ const HOW: Record<ExitKind, string | null> = {
 registerReport({
   id: 'attrition.movement',
   title: 'Joiners and leavers',
-  note: 'Who started or ended a service between the two dates. A transfer is neither. A last day still to come counts as a leaving when the dates reach it.',
+  note: 'Who started or ended a service between the two dates, among the people your directory lists and the seats whose full record you may read. A transfer is neither. A last day still to come counts as a leaving when the dates reach it.',
   group: 'attrition',
   anyOf: readPeople,
   wide: true,
@@ -137,17 +138,19 @@ registerReport({
     ...personColumns,
     { key: 'how', header: 'How they left', type: 'text', anyOf: [p['offboarding.case.read']] },
   ],
-  rows: async ({ s, filters }) => {
+  rows: async ({ s, today, filters }) => {
     const { from, to } = periodOf(filters.from!, filters.to!);
     const { history, all } = await readServices(s);
     const rows: Row[] = [];
     const add = (event: 'Joined' | 'Left', service: Service, date: string) => {
       if (filters.event && filters.event !== (event === 'Joined' ? 'joined' : 'left')) return;
-      if (date < from || date > to || !inUnits(seatOn(service, date), filters)) return;
+      if (date < from || date > to) return;
+      const shown = namedAsOf(history, service, date, today);
+      if (shown === null || !inUnits(seatOn(service, shown), filters)) return;
       rows.push({
         event,
         date,
-        ...personCells(history, service, date),
+        ...personCells(history, service, shown),
         how: event === 'Left' && service.exit ? HOW[service.exit] : null,
       });
     };

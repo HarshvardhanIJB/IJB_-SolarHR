@@ -53,7 +53,6 @@ export interface DashboardDef {
   slots: readonly { id: string; report: string }[];
 }
 
-const thisMonth: Filters = (today) => ({ from: monthStart(today), to: today });
 const lastWeek: Filters = (today) => ({ from: addDays(today, -6), to: today });
 const onDay: Filters = (today) => ({ from: today, to: today, status: 'approved' });
 const lastYear: Filters = (today) => ({
@@ -62,9 +61,14 @@ const lastYear: Filters = (today) => ({
   by: 'department',
 });
 const sixMonths: Filters = (today) => ({ from: addMonths(monthStart(today), -5), to: today });
-const around =
-  (back: number, ahead: number, event: string): Filters =>
-  (today) => ({ from: addDays(today, -back), to: addDays(today, ahead), event });
+
+/** Joiners or leavers since the first day of the month `back` months ago. */
+const moved = (id: string, event: 'joined' | 'left', back: number): TileDef => ({
+  id,
+  report: 'attrition.movement',
+  filters: (today) => ({ from: addMonths(monthStart(today), -back), to: today, event }),
+  measure: { kind: 'count' },
+});
 
 const headcount: TileDef = {
   id: 'headcount',
@@ -122,18 +126,8 @@ export const DASHBOARD_DEFS: Record<DashboardKey, DashboardDef> = {
   hr: {
     tiles: [
       headcount,
-      {
-        id: 'joiners',
-        report: 'attrition.movement',
-        filters: (today) => ({ ...thisMonth(today), event: 'joined' }),
-        measure: { kind: 'count' },
-      },
-      {
-        id: 'leavers',
-        report: 'attrition.movement',
-        filters: (today) => ({ ...thisMonth(today), event: 'left' }),
-        measure: { kind: 'count' },
-      },
+      moved('joiners', 'joined', 0),
+      moved('leavers', 'left', 0),
       {
         id: 'onNotice',
         report: 'people.headcount',
@@ -217,18 +211,8 @@ export const DASHBOARD_DEFS: Record<DashboardKey, DashboardDef> = {
       },
       exceptions,
       waiting,
-      {
-        id: 'teamJoiners',
-        report: 'attrition.movement',
-        filters: around(90, 60, 'joined'),
-        measure: { kind: 'count' },
-      },
-      {
-        id: 'teamLeavers',
-        report: 'attrition.movement',
-        filters: around(90, 90, 'left'),
-        measure: { kind: 'count' },
-      },
+      moved('teamJoiners', 'joined', 2),
+      moved('teamLeavers', 'left', 2),
     ],
     charts: [],
     slots: [],
@@ -285,6 +269,8 @@ export interface TileView {
   type: ColumnType;
   /** Money as paise digits; null when the report has nothing to measure (no rate, no locked month). */
   value: string | number | null;
+  /** What the report behind it left out; null when it is whole. */
+  notice: string | null;
 }
 
 export interface ChartView {
@@ -312,7 +298,7 @@ export const listDashboards = (s: ScopedSession): DashboardKey[] =>
 function measureOf(
   report: ReportResult,
   measure: Measure,
-): Omit<TileView, 'id' | 'report' | 'filters'> | null {
+): Pick<TileView, 'type' | 'value'> | null {
   if (measure.kind === 'count') return { type: 'integer', value: report.rows.length };
   const column = report.columns.find((c) => c.key === measure.column);
   if (!column) return null;
@@ -395,7 +381,8 @@ export async function loadDashboard(
     const report = await run(tile.report, filters);
     if (!report) continue;
     const measured = measureOf(report, tile.measure);
-    if (measured) tiles.push({ id: tile.id, report: tile.report, filters, ...measured });
+    if (measured)
+      tiles.push({ id: tile.id, report: tile.report, filters, notice: report.notice, ...measured });
   }
   const charts: ChartView[] = [];
   for (const chart of def.charts) {

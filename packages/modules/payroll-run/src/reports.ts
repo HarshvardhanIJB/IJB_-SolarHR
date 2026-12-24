@@ -1,5 +1,8 @@
+import { payrollRuns } from '@solarhr/db';
+import { type ScopedSession } from '@solarhr/core';
 import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import { payrollRunPermissions as p } from './permissions';
+import { runsResource } from './resources';
 import { listRuns, type RunView } from './runs';
 
 /*
@@ -20,6 +23,28 @@ const word = (value: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** What `listRuns` returns at most. */
+const RUN_LIMIT = 200;
+
+/** The runs the viewer may see, one pay group at a time, so the cap is per group and not overall. */
+async function allRuns(s: ScopedSession): Promise<{ runs: RunView[]; capped: boolean }> {
+  const groups = await s.tx
+    .selectDistinct({ id: payrollRuns.payGroupId })
+    .from(payrollRuns)
+    .where(await s.where(runsResource, p['payroll.run.read']));
+  const runs: RunView[] = [];
+  let capped = false;
+  for (const group of groups) {
+    const found = await listRuns(s, { payGroupId: group.id });
+    capped ||= found.length >= RUN_LIMIT;
+    runs.push(...found);
+  }
+  runs.sort(
+    (a, b) => b.periodFrom.localeCompare(a.periodFrom) || a.groupName.localeCompare(b.groupName),
+  );
+  return { runs, capped };
+}
+
 /** Net pay against the same pay group's earlier locked regular month, in paise. */
 function changeFrom(run: RunView, runs: readonly RunView[]): string | null {
   if (run.kind !== 'regular' || !run.totals) return null;
@@ -35,7 +60,7 @@ function changeFrom(run: RunView, runs: readonly RunView[]): string | null {
 registerReport({
   id: 'payroll.runs',
   title: 'Payroll runs',
-  note: 'Each pay run with its status and totals. The change compares net pay with the same pay group’s earlier regular month that is locked. "Latest month" is the newest month with a locked regular run.',
+  note: 'Each pay run with its status and totals. The change compares net pay with the same pay group’s earlier regular month that is locked. "Latest month" is each pay group’s own newest month with a locked regular run.',
   group: 'pay',
   anyOf: [p['payroll.run.read']],
   wide: true,
@@ -64,18 +89,21 @@ registerReport({
     { key: 'netChange', header: 'Change in net pay', type: 'money', anyOf: money },
   ],
   rows: async ({ s, filters }) => {
-    const runs = await listRuns(s);
-    const latest = runs
-      .filter((r) => r.kind === 'regular' && frozen(r))
-      .reduce((max, r) => (r.periodFrom > max ? r.periodFrom : max), '');
-    return runs
+    const { runs, capped } = await allRuns(s);
+    // Each pay group has its own latest month: one that is behind is not left out.
+    const latest = new Map<string, string>();
+    for (const r of runs) {
+      if (r.kind === 'regular' && frozen(r) && r.periodFrom > (latest.get(r.payGroupId) ?? ''))
+        latest.set(r.payGroupId, r.periodFrom);
+    }
+    const rows = runs
       .filter((r) =>
         filters.show === 'open'
           ? !frozen(r)
           : filters.show === 'locked'
             ? frozen(r)
             : filters.show === 'latest'
-              ? r.kind === 'regular' && frozen(r) && r.periodFrom === latest
+              ? r.kind === 'regular' && frozen(r) && r.periodFrom === latest.get(r.payGroupId)
               : true,
       )
       .map((r): Row => ({
@@ -90,5 +118,9 @@ registerReport({
         net: r.totals?.net ?? null,
         netChange: changeFrom(r, runs),
       }));
+    return {
+      rows,
+      notice: capped ? `Only the newest ${RUN_LIMIT} runs of each pay group are listed.` : null,
+    };
   },
 });

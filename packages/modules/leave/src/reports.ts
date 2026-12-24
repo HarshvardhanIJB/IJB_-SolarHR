@@ -1,5 +1,5 @@
 import { ValidationError, type ScopedSession } from '@solarhr/core';
-import { addMonths } from '@solarhr/module-reports/pure';
+import { pageByDates } from '@solarhr/module-reports/pure';
 import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import { balancesOverview, type BalanceOverview } from './ledger';
 import { leavePermissions as p } from './permissions';
@@ -70,17 +70,12 @@ const STATUS_WORDS: Record<string, string> = {
 registerReport({
   id: 'leave.requests',
   title: 'Leave taken and asked for',
-  note: 'Leave requests that touch the dates chosen, from the last twelve months unless you say otherwise. Leave cut short ends on the day it was cut to.',
+  note: 'Leave requests that touch the dates chosen, or all of them without dates, newest first. Leave cut short ends on the day it was cut to.',
   group: 'time',
   anyOf: [p['leave.request.read']],
   wide: true,
   filters: [
-    {
-      key: 'from',
-      label: 'From',
-      type: 'date',
-      initial: (today) => addMonths(`${today.slice(0, 7)}-01`, -11),
-    },
+    { key: 'from', label: 'From', type: 'date' },
     { key: 'to', label: 'To', type: 'date' },
     {
       key: 'status',
@@ -98,15 +93,23 @@ registerReport({
     { key: 'status', header: 'Status', type: 'text' },
   ],
   rows: async ({ s, filters }) => {
-    const found = await listLeaveRequests(s, {
-      ...(filters.status ? { status: [filters.status as never] } : {}),
-      ...(filters.from ? { from: filters.from } : {}),
-      ...(filters.to ? { to: filters.to } : {}),
-    });
-    // The module's list stops at this many: a file that left some out would not say so.
-    if (found.length >= LIST_LIMIT) throw new ValidationError('errors.reports.tooMany');
+    // The module's list stops at a cap, so it is read a window of dates at a time until whole.
+    const found = await pageByDates(
+      (from, to) =>
+        listLeaveRequests(s, {
+          ...(filters.status ? { status: [filters.status as never] } : {}),
+          from,
+          to,
+        }),
+      { from: filters.from ?? '1900-01-01', to: filters.to ?? '2999-12-31' },
+      LIST_LIMIT,
+    );
+    if (!found) throw new ValidationError('errors.reports.tooMany');
     return found
       .filter((r) => !filters.from || (r.effectiveTo ?? r.toDate) >= filters.from)
+      .sort(
+        (a, b) => b.fromDate.localeCompare(a.fromDate) || a.personName.localeCompare(b.personName),
+      )
       .map((r): Row => ({
         name: r.personName,
         type: r.typeName,

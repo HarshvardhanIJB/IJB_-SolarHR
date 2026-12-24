@@ -65,7 +65,7 @@ test.describe('a manager', () => {
     // The figure is written twice: the counting one and the one screen readers get.
     await expect(headcount.getByText('4', { exact: true }).first()).toBeVisible();
     const joined = page.getByTestId('tile-teamJoiners');
-    await expect(joined.getByText('Joined or joining', { exact: true })).toBeVisible();
+    await expect(joined.getByText('Joined, last 3 months', { exact: true })).toBeVisible();
     await expect(joined.getByText('1', { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId('tile-waiting').getByText('Waiting for you')).toBeVisible();
     // The manager has no HR or payroll numbers.

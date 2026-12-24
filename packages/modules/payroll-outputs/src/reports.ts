@@ -77,7 +77,14 @@ registerReport({
       initial: () => 'department',
       options: () => DIMENSIONS.map((value) => ({ value, label: LABELS[value] })),
     },
-    { key: 'entity', label: 'Legal entity', type: 'select', options: ({ s }) => entityOptions(s) },
+    {
+      key: 'entity',
+      label: 'Legal entity',
+      type: 'select',
+      options: ({ s }) => entityOptions(s),
+      // Someone limited to companies sees one at a time: the first is chosen, so the page opens.
+      initial: (_today, { s, options }) => (allowedEntities(s) ? (options[0]?.value ?? '') : ''),
+    },
   ],
   columns: [
     { key: 'group', header: 'Group', type: 'text' },
