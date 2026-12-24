@@ -13,7 +13,8 @@ import { actorById, closeOnboardingDb, database_, makeForms, query, readEnv } fr
 /*
  * The company's own joining forms: HR imports the invented demo kit and changes a form on the
  * designer (1440 px), a joiner answers and signs on a phone (360 px), and HR's view of that kit
- * signs its part and marks the form checked. The kit is removed again at the end.
+ * signs its part and marks the form checked. The kit, and everything answered or signed on it, is
+ * removed before the first step and after the last, so an attempt never meets an earlier one's work.
  */
 
 const JOINER = 'other';
@@ -24,6 +25,16 @@ const own = () => {
   const [a, b, c] = randomBytes(3);
   return { 'x-forwarded-for': `10.${a}.${b}.${(c! % 250) + 1}` };
 };
+
+/**
+ * Answers and signing states are held by case and form code, not by the kit's rows, so removing the
+ * forms alone would leave a retried joiner with their answers saved and their forms signed.
+ */
+async function removeKit() {
+  for (const table of ['renders', 'states', 'answers', 'reveals', 'forms'])
+    await query(`delete from onboarding_kit_${table}`);
+  await query(`delete from onboarding_kits`);
+}
 
 async function session(
   browser: Browser,
@@ -97,6 +108,7 @@ test.describe("a company's own joining forms", () => {
   test.setTimeout(600_000);
 
   test.beforeAll(async () => {
+    await removeKit();
     const db = (await database_()).db;
     const actor = await joinerActor();
     await saveMySection(db, actor, 'address', {
@@ -107,8 +119,7 @@ test.describe("a company's own joining forms", () => {
   });
 
   test.afterAll(async () => {
-    await query(`delete from onboarding_kit_forms`);
-    await query(`delete from onboarding_kits`);
+    await removeKit();
     await closeOnboardingDb();
   });
 
