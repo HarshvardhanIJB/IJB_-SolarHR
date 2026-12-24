@@ -87,6 +87,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   calibration: (c) => c.performance.calibration.view({ cycleId: ID }),
   'review-cycles': (c) => c.performance.cycles.list(),
   expenses: (c) => c.expenses.settings.overview(),
+  'petty-cash': (c) => c.pettyCash.floats.list(),
   'my-loans': (c) => c.loans.mine(),
   'my-incentives': (c) => c.incentives.mine.list(),
   'team-incentives': (c) => c.incentives.team.list(),
@@ -134,6 +135,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Petty cash: a person with no float gets an empty list (nothing to show, so no entry).
+  'petty-cash',
   // Own trips: a login with no person record is told so (nothing to show, so no entry).
   'my-trips',
   // Trips of the team: the read is shared with the person's own screens (it returns only their own rows).

@@ -30,6 +30,8 @@ import { registerSettlementsJobs } from './settlements-jobs';
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
 import { registerIncentivesJobs } from './incentives-jobs';
+// Petty cash declares its approval entities when imported; the SLA sweep reads them.
+import '@solarhr/module-petty-cash';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerHelpdeskJobs } from './helpdesk-jobs';

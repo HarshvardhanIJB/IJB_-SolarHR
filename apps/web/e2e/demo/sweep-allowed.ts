@@ -793,6 +793,16 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'The report opens on the last four weeks, and the story logs the weeks up to the release: people log the later ones.',
   },
+  // Petty cash (WP-43): a value about one record, not an empty list. Cash from accounts has no bill by
+  // nature, and a small payment (a cab fare, tea) may have none.
+  ...['/staff/petty-cash/vouchers/[id]', '/staff/petty-cash/payments/[id]'].map(
+    (screen): Allowed => ({
+      screen,
+      text: 'No bill attached',
+      sort: 'b',
+      why: 'A value about the voucher, not an empty list: not every cash voucher has a bill.',
+    }),
+  ),
   // ------------------------------------- new package, not in the story yet (one group, by route)
   ...NEW_PACKAGE_SCREENS.map((screen): Allowed => ({
     screen,

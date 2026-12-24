@@ -23,6 +23,7 @@ import { LoadError } from '../load-error';
 import { NeedsList } from './needs-list';
 import { useNeedsWithTimesheet } from '../timesheets/home-need';
 import { PunchCard } from './punch-card';
+import { PettyCashWaiting } from '../petty-cash/home-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
 import { RequestStatus } from '../approvals/status';
 import { kindKey } from '../approvals/kinds';
@@ -79,6 +80,9 @@ export function HomePage() {
           )}
           <div className="order-3 lg:order-none">
             <NeedsList needs={withTimesheet(data.needs)} />
+          </div>
+          <div className="order-3 empty:hidden lg:order-none">
+            <PettyCashWaiting />
           </div>
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />

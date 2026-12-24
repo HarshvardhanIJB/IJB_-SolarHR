@@ -2013,6 +2013,69 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Petty cash (WP-43). `petty-setup` signs in a custodian, an accounts person and a director and opens a
+    // float with one voucher. The screens run first (`petty` at 1440 px, `petty-phone` at 360 px, light and dark,
+    // words and amounts, no pictures), then the day told once at each width on a float of its own
+    // (`petty-flow`, `petty-flow-phone`): a voucher with a bill, a replenishment approved and received, and a day
+    // closed short with the difference reviewed. `petty-cleanup` (teardown) removes everything made.
+    // E2E_PETTY_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'petty-setup',
+      testMatch: /petty-cash\/setup\.spec\.ts/,
+      teardown: 'petty-cleanup',
+      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'petty-cleanup', testMatch: /petty-cash\/cleanup\.spec\.ts/ },
+    {
+      name: 'petty',
+      testMatch: /petty-cash\/screens\.spec\.ts/,
+      dependencies: ['petty-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-phone',
+      testMatch: /petty-cash\/screens\.spec\.ts/,
+      dependencies: ['petty-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-flow',
+      testMatch: /petty-cash\/flow\.spec\.ts/,
+      dependencies: ['petty', 'petty-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-flow-phone',
+      testMatch: /petty-cash\/flow\.spec\.ts/,
+      dependencies: ['petty-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the

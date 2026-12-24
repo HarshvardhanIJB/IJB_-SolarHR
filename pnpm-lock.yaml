@@ -122,6 +122,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../../packages/modules/period-close
+      '@solarhr/module-petty-cash':
+        specifier: workspace:*
+        version: link:../../packages/modules/petty-cash
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -282,6 +285,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../../packages/modules/period-close
+      '@solarhr/module-petty-cash':
+        specifier: workspace:*
+        version: link:../../packages/modules/petty-cash
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../../packages/modules/recruitment
@@ -574,6 +580,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
+      '@solarhr/module-petty-cash':
+        specifier: workspace:*
+        version: link:../petty-cash
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment
@@ -1342,6 +1351,46 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/petty-cash:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-expenses':
+        specifier: workspace:*
+        version: link:../expenses
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       tsx:
         specifier: 4.23.15
         version: 4.23.15

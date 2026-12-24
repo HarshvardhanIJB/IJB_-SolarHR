@@ -8,6 +8,7 @@ import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
+import { pettyCashChapter } from './petty-cash';
 import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
 import type { Chapter } from './shared';
@@ -46,6 +47,8 @@ export const CHAPTERS: Chapter[] = [
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,
   hiringChapter,
+  // Cash at two site offices, held by demo logins the people chapter has made.
+  pettyCashChapter,
   // Independent of the others: help requests and a grievance, asked and answered by the demo logins.
   helpdeskChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).

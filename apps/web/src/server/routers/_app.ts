@@ -16,6 +16,7 @@ import { demo } from './demo';
 import { company } from './company';
 import { documents } from './documents';
 import { expenses } from './expenses';
+import { pettyCash } from './petty-cash';
 import { travel } from './travel';
 import { timesheets } from './timesheets';
 import { health } from './health';
@@ -86,6 +87,7 @@ export const appRouter = router({
   payrollOutputs,
   statutory,
   expenses,
+  pettyCash,
   travel,
   backup: backupRouter,
   incentives: incentivesRouter,

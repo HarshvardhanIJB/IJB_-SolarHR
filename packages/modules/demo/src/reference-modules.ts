@@ -20,6 +20,7 @@ import { reference as payrollRun } from '@solarhr/module-payroll-run/reference';
 import { reference as people } from '@solarhr/module-people/reference';
 import { reference as performance } from '@solarhr/module-performance/reference';
 import { reference as periodClose } from '@solarhr/module-period-close/reference';
+import { reference as pettyCash } from '@solarhr/module-petty-cash/reference';
 import { reference as recruitment } from '@solarhr/module-recruitment/reference';
 import { reference as rules } from '@solarhr/module-rules/reference';
 import { reference as settlements } from '@solarhr/module-settlements/reference';
@@ -60,6 +61,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-backup', reference: backup },
   { package: '@solarhr/module-go-live', reference: goLive },
   { package: '@solarhr/module-timesheets', reference: timesheets },
+  { package: '@solarhr/module-petty-cash', reference: pettyCash },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);
