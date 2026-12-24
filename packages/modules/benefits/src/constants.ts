@@ -38,6 +38,14 @@ export type UnpaidLeaveRule = (typeof UNPAID_LEAVE_RULES)[number];
 export const EXIT_COVER_RULES = ['exit_date', 'month_end'] as const;
 export type ExitCoverRule = (typeof EXIT_COVER_RULES)[number];
 
+export const LEAVER_RULES = ['settlement', 'write_off'] as const;
+export type LeaverRule = (typeof LEAVER_RULES)[number];
+
+export const HOLD_REASONS = ['esi_unknown'] as const;
+export type HoldReason = (typeof HOLD_REASONS)[number];
+
+export type EsiAnswer = 'covered' | 'not_covered' | 'unknown';
+
 export const WINDOW_REASONS = ['joining', 'renewal', 'life_event', 'hr'] as const;
 export type WindowReason = (typeof WINDOW_REASONS)[number];
 export const LIFE_EVENTS = ['marriage', 'birth', 'death', 'divorce'] as const;

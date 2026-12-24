@@ -7,15 +7,10 @@ import {
   nominees as personNominees,
 } from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
-import type { BenefitKind, EnrolmentStatus } from './constants';
+import type { BenefitKind, EnrolmentStatus, EsiAnswer } from './constants';
 import { findOwnPerson, orgToday, personFacts, requirePermission } from './context';
-import {
-  eligibility,
-  esiCovered,
-  openWindows,
-  type EligibilityProblem,
-  type OpenWindow,
-} from './eligibility';
+import { eligibility, openWindows, type EligibilityProblem, type OpenWindow } from './eligibility';
+import { determineEsi, recordedEsi } from './esi';
 import { familySuggestions, listDependants, type DependantRow } from './enrolments';
 import type { FamilySuggestion } from './enrolments';
 import { membersAsOf, type MemberView } from './members';
@@ -34,6 +29,8 @@ export interface MyPolicy {
   periodFrom: string;
   periodTo: string;
   problem: EligibilityProblem | null;
+  /** A waiting enrolment HR holds because ESI cover is not known. */
+  held: boolean;
   window: OpenWindow | null;
   covered: MemberView[];
   annualEmployeePaise: bigint | null;
@@ -53,7 +50,11 @@ export interface MyBenefits {
   nominees: { fullName: string; relation: string; shareBp: number }[];
 }
 
-export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
+export async function myBenefits(
+  s: ScopedSession,
+  /** Home asks only for what is on record: working ESI out reads pay. */
+  options: { esi?: 'determine' | 'recorded' } = {},
+): Promise<MyBenefits> {
   requirePermission(s, p['benefits.own']);
   const today = await orgToday(s.tx, s.actor.orgId);
   const personId = await findOwnPerson(s);
@@ -68,7 +69,6 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
   if (!personId) return empty;
   const facts = await personFacts(s, personId, today);
   const members = sortByClass(await membersAsOf(s, { personId }, today));
-  const esi = await esiCovered(s, personId);
   const days = await readWindowDays(s);
   const all = await s.tx
     .select()
@@ -86,6 +86,7 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
       id: benefitEnrolments.id,
       policyId: benefitEnrolments.policyId,
       status: benefitEnrolments.status,
+      holdReason: benefitEnrolments.holdReason,
     })
     .from(benefitEnrolments)
     .where(
@@ -116,6 +117,14 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
     )
     .groupBy(benefitPremiumRecoveries.policyId);
 
+  let esi: EsiAnswer = 'unknown';
+  if (facts && all.some((x) => x.excludesEsi)) {
+    esi =
+      options.esi === 'recorded'
+        ? await recordedEsi(s, personId)
+        : await determineEsi(s, facts, today);
+  }
+
   const policies: MyPolicy[] = [];
   for (const policy of all) {
     const covered = members.filter(
@@ -140,6 +149,7 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
       periodFrom: policy.periodFrom,
       periodTo: policy.periodTo,
       problem: covered.length > 0 && problem === 'esi' ? null : problem,
+      held: enrolment?.holdReason === 'esi_unknown' && enrolment.status === 'pending',
       window,
       covered,
       annualEmployeePaise: deduction?.annualEmployeePaise ?? null,
@@ -195,7 +205,7 @@ export async function openEnrolmentWindows(
     .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.status, 'active')))
     .limit(1);
   if (!any) return [];
-  const mine = await myBenefits(s);
+  const mine = await myBenefits(s, { esi: 'recorded' });
   return mine.policies.flatMap((policy) => {
     const window = policy.window;
     if (!window) return [];

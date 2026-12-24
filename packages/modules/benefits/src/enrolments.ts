@@ -5,6 +5,7 @@ import {
   benefitDependants,
   benefitEnrolmentMembers,
   benefitEnrolments,
+  benefitEsiCover,
   benefitMembers,
   benefitPolicies,
   benefitPolicyVersions,
@@ -33,6 +34,8 @@ import {
   LIFE_EVENTS,
   PROOF_OWNER,
   type EnrolmentStatus,
+  type EsiAnswer,
+  type HoldReason,
   type MemberClass,
   type WindowReason,
 } from './constants';
@@ -49,7 +52,8 @@ import {
   findOwnPerson,
   type PersonFacts,
 } from './context';
-import { eligibility, esiCovered, openWindows, type OpenWindow } from './eligibility';
+import { eligibility, openWindows, type OpenWindow } from './eligibility';
+import { determineEsi } from './esi';
 import {
   periodOf,
   policyRow,
@@ -329,6 +333,8 @@ export interface EnrolmentPreview {
   /** The share of the first month the deduction would be taken for. */
   monthlyEmployeePaise: bigint;
   previousEmployeePaise: bigint;
+  /** Set where the policy is not offered under ESI: what payroll says (not known holds it for HR). */
+  esi: EsiAnswer | null;
 }
 
 interface Worked {
@@ -379,7 +385,8 @@ async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
   const facts = await personFacts(s, personId, today);
   if (!facts) throw new ConflictError('errors.benefits.noEmployment');
   const terms = await termsOn(s, policy.id, today);
-  const why = eligibility(policy, facts, terms, await esiCovered(s, personId), today);
+  const esi = policy.excludesEsi ? await determineEsi(s, facts, today) : null;
+  const why = eligibility(policy, facts, terms, esi ?? 'not_covered', today);
   if (why || !terms) throw new ConflictError(`errors.benefits.eligibility.${why ?? 'not_active'}`);
   const windows = await openWindows(s, facts, policy, await readWindowDays(s), today);
   const window = windows[0] ?? null;
@@ -448,6 +455,7 @@ async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
       annualEmployeePaise: priced.employeePaise,
       monthlyEmployeePaise: monthlyShare(priced.employeePaise, periodOf(policy), effectiveFrom),
       previousEmployeePaise: open?.annualEmployeePaise ?? 0n,
+      esi,
     },
   };
 }
@@ -501,6 +509,7 @@ export async function submitEnrolment(
       versionId: terms.version.id,
       windowReason: preview.window.reason,
       windowId: preview.window.windowId,
+      holdReason: preview.esi === 'unknown' ? 'esi_unknown' : null,
       effectiveFrom: preview.effectiveFrom,
       annualPremiumPaise: preview.annualPremiumPaise,
       annualEmployeePaise: preview.annualEmployeePaise,
@@ -572,6 +581,87 @@ export async function withdrawEnrolment(s: ScopedSession, enrolmentId: string): 
   await withdrawRequest(s, request.id, { comment: null });
 }
 
+// ------------------------------------------------------------------------------------ ending cover
+
+export const endCoverInput = z.object({
+  personId: id,
+  policyId: id,
+  /** The first day without cover. */
+  from: isoDate,
+});
+export type EndCoverInput = z.input<typeof endCoverInput>;
+
+/**
+ * HR proposes to end a person's cover on a policy (for example when ESI now covers them). It changes
+ * what payroll takes, so a second person approves it; nothing ends before that.
+ */
+export async function proposeEndOfCover(
+  s: ScopedSession,
+  raw: EndCoverInput,
+): Promise<{ id: string; approvalRequestId: string }> {
+  requirePermission(s, p['benefits.enrolment.manage']);
+  const input = parse(endCoverInput, raw);
+  if (!(await visiblePeople(s, [input.personId], p['benefits.enrolment.manage'])).size)
+    throw new NotFoundError();
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const facts = await personFacts(s, input.personId, today);
+  if (!facts) throw new ConflictError('errors.benefits.noEmployment');
+  const policy = await policyRow(s, input.policyId);
+  const open = await openDeduction(s, input.personId, policy.id);
+  if (!open) throw new ConflictError('errors.benefits.notCovered');
+  if (input.from < policy.periodFrom || input.from > policy.periodTo)
+    throw new ValidationError('errors.benefits.endDate');
+  const terms = await termsOn(s, policy.id, today);
+  const [waiting] = await s.tx
+    .select({ id: benefitEnrolments.id })
+    .from(benefitEnrolments)
+    .where(
+      and(
+        eq(benefitEnrolments.orgId, s.actor.orgId),
+        eq(benefitEnrolments.personId, input.personId),
+        eq(benefitEnrolments.policyId, policy.id),
+        inArray(benefitEnrolments.status, ['pending', 'sent_back']),
+      ),
+    );
+  if (waiting) throw new ConflictError('errors.benefits.alreadyWaiting');
+  const [row] = await s.tx
+    .insert(benefitEnrolments)
+    .values({
+      orgId: s.actor.orgId,
+      personId: input.personId,
+      employmentId: facts.employmentId,
+      legalEntityId: facts.legalEntityId,
+      departmentId: facts.departmentId,
+      policyId: policy.id,
+      versionId: terms!.version.id,
+      windowReason: 'hr',
+      effectiveFrom: input.from,
+      annualPremiumPaise: 0n,
+      annualEmployeePaise: 0n,
+      previousEmployeePaise: open.annualEmployeePaise,
+      createdBy: s.actor.userId,
+    })
+    .returning({ id: benefitEnrolments.id });
+  await s.audit({
+    action: 'benefits.enrolment.end_cover',
+    entityType: AUDIT.enrolment,
+    entityId: row!.id,
+    after: { personId: input.personId, policyId: policy.id },
+  });
+  const request = await submitForApproval(s, {
+    entityType: ENROLMENT_ENTITY,
+    entityId: row!.id,
+    makerId: s.actor.userId!,
+    title: `Insurance cover to end: ${facts.fullName}`.slice(0, 200),
+    facts: {
+      subjectId: input.personId,
+      ...(facts.legalEntityId ? { legalEntityId: facts.legalEntityId } : {}),
+      ...(facts.departmentId ? { departmentId: facts.departmentId } : {}),
+    },
+  });
+  return { id: row!.id, approvalRequestId: request.id };
+}
+
 // ------------------------------------------------------------------------------------------- reads
 
 export interface EnrolmentRow {
@@ -587,6 +677,7 @@ export interface EnrolmentRow {
   annualEmployeePaise: bigint;
   previousEmployeePaise: bigint;
   members: number;
+  holdReason: HoldReason | null;
 }
 
 async function listRows(s: ScopedSession, where: ReturnType<typeof and>): Promise<EnrolmentRow[]> {
@@ -619,6 +710,7 @@ async function listRows(s: ScopedSession, where: ReturnType<typeof and>): Promis
     annualEmployeePaise: e.annualEmployeePaise,
     previousEmployeePaise: e.previousEmployeePaise,
     members,
+    holdReason: e.holdReason as HoldReason | null,
   }));
 }
 
@@ -752,6 +844,19 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     .where(eq(benefitEnrolments.id, row.id));
 
   const policy = await policyRow(trusted, row.policyId);
+  // Known to be under ESI now: the policy is not for them. Not known: HR has decided.
+  if (policy.excludesEsi && row.annualPremiumPaise > 0n) {
+    const esi = await determineEsi(trusted, facts, today);
+    if (esi === 'covered') throw new ConflictError('errors.benefits.eligibility.esi');
+    if (esi === 'not_covered')
+      await trusted.tx
+        .insert(benefitEsiCover)
+        .values({ orgId: request.orgId, personId: row.personId, covered: false, asOf: today })
+        .onConflictDoUpdate({
+          target: benefitEsiCover.personId,
+          set: { covered: false, asOf: today, changedOn: null, updatedAt: new Date() },
+        });
+  }
   const [version] = await trusted.tx
     .select()
     .from(benefitPolicyVersions)
@@ -860,24 +965,34 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
       .set({ toDate: last > floor ? last : floor, updatedBy: userId })
       .where(eq(benefitDeductions.id, old.id));
   }
-  await trusted.tx.insert(benefitDeductions).values({
-    orgId: request.orgId,
-    personId: row.personId,
-    employmentId: row.employmentId,
-    policyId: row.policyId,
-    enrolmentId: row.id,
-    kind: policy.kind,
-    annualEmployeePaise: row.annualEmployeePaise,
-    periodFrom: policy.periodFrom,
-    periodTo: policy.periodTo,
-    fromDate,
-    approvedOn: today,
-    deductionStart: version!.deductionStart,
-    partMonth: version!.partMonth,
-    unpaidLeave: version!.unpaidLeave,
-    exitCover: version!.exitCover,
-    createdBy: userId,
-  });
+  // Ending cover altogether only closes rows: a new one at nothing would waive the month it ends in.
+  if (wanted.length === 0) {
+    await trusted.tx
+      .update(benefitEsiCover)
+      .set({ changedOn: null, decidedBy: userId, decidedAt: new Date() })
+      .where(
+        and(eq(benefitEsiCover.orgId, request.orgId), eq(benefitEsiCover.personId, row.personId)),
+      );
+  } else
+    await trusted.tx.insert(benefitDeductions).values({
+      orgId: request.orgId,
+      personId: row.personId,
+      employmentId: row.employmentId,
+      policyId: row.policyId,
+      enrolmentId: row.id,
+      kind: policy.kind,
+      annualEmployeePaise: row.annualEmployeePaise,
+      periodFrom: policy.periodFrom,
+      periodTo: policy.periodTo,
+      fromDate,
+      approvedOn: today,
+      deductionStart: version!.deductionStart,
+      partMonth: version!.partMonth,
+      unpaidLeave: version!.unpaidLeave,
+      exitCover: version!.exitCover,
+      leaverShortfall: version!.leaverShortfall,
+      createdBy: userId,
+    });
   await session.audit({
     action: 'benefits.enrolment.approve',
     entityType: AUDIT.enrolment,

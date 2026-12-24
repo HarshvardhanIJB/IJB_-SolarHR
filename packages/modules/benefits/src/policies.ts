@@ -17,6 +17,7 @@ import {
   DEFAULT_WINDOW_DAYS,
   EMPLOYMENT_TYPES,
   EXIT_COVER_RULES,
+  LEAVER_RULES,
   MEMBER_CLASSES,
   PART_MONTHS,
   UNPAID_LEAVE_RULES,
@@ -67,6 +68,7 @@ export const termsInput = z.object({
   partMonth: z.enum(PART_MONTHS),
   unpaidLeave: z.enum(UNPAID_LEAVE_RULES),
   exitCover: z.enum(EXIT_COVER_RULES),
+  leaverShortfall: z.enum(LEAVER_RULES),
   rates: z.array(rateInput).min(1).max(400),
 });
 export type TermsInput = z.input<typeof termsInput>;
@@ -352,6 +354,7 @@ export interface PolicyVersionView {
   partMonth: string;
   unpaidLeave: string;
   exitCover: string;
+  leaverShortfall: string;
   rates: (Rate & { gradeCode: string | null })[];
 }
 
@@ -386,6 +389,7 @@ export async function getPolicy(s: ScopedSession, policyId: string): Promise<Pol
       partMonth: v.partMonth,
       unpaidLeave: v.unpaidLeave,
       exitCover: v.exitCover,
+      leaverShortfall: v.leaverShortfall,
       rates: rates
         .filter((r) => r.rate.versionId === v.id)
         .map((r) => ({

@@ -143,7 +143,7 @@ function PolicyCard({
 
       {waiting && (
         <Banner tone="info" title={t('waitingTitle')}>
-          {t('waitingText')}{' '}
+          {policy.held ? t('heldText') : t('waitingText')}{' '}
           <Button
             size="sm"
             loading={withdraw.isPending}

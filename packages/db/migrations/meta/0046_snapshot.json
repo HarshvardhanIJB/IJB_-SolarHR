@@ -1,5 +1,5 @@
 {
-  "id": "f6f41250-317b-4ea4-8caa-7938096f71e8",
+  "id": "c5f945bc-835b-4963-95eb-f4eab2d0bba3",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61552,6 +61552,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "leaver_shortfall": {
+          "name": "leaver_shortfall",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -62429,6 +62435,12 @@
           "notNull": true,
           "default": "'pending'"
         },
+        "hold_reason": {
+          "name": "hold_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "effective_from": {
           "name": "effective_from",
           "type": "date",
@@ -62693,6 +62705,24 @@
           "type": "date",
           "primaryKey": false,
           "notNull": true
+        },
+        "changed_on": {
+          "name": "changed_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -63428,6 +63458,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "leaver_shortfall": {
+          "name": "leaver_shortfall",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -63523,7 +63559,7 @@
       "checkConstraints": {
         "benefit_policy_versions_rules_ck": {
           "name": "benefit_policy_versions_rules_ck",
-          "value": "\"benefit_policy_versions\".\"deduction_start\" in ('cover_month', 'approval_month')\n        and \"benefit_policy_versions\".\"part_month\" in ('full_month', 'daily', 'first_day')\n        and \"benefit_policy_versions\".\"unpaid_leave\" in ('deduct', 'pro_rata', 'waive_if_unpaid')\n        and \"benefit_policy_versions\".\"exit_cover\" in ('exit_date', 'month_end')"
+          "value": "\"benefit_policy_versions\".\"deduction_start\" in ('cover_month', 'approval_month')\n        and \"benefit_policy_versions\".\"part_month\" in ('full_month', 'daily', 'first_day')\n        and \"benefit_policy_versions\".\"unpaid_leave\" in ('deduct', 'pro_rata', 'waive_if_unpaid')\n        and \"benefit_policy_versions\".\"exit_cover\" in ('exit_date', 'month_end')\n        and \"benefit_policy_versions\".\"leaver_shortfall\" in ('settlement', 'write_off')"
         }
       },
       "isRLSEnabled": false

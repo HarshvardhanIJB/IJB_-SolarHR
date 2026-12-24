@@ -189,6 +189,7 @@ function Steps({
     >
       <div className="flex flex-col gap-4">
         {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
+        {p?.esi === 'unknown' && <Banner tone="warning" title={t('esiUnknown')} />}
         {step === 0 && (
           <>
             <h2 className="text-headline">{t('whoTitle')}</h2>

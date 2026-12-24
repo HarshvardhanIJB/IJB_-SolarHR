@@ -21,6 +21,7 @@ import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
 import { dayText, useBenefitAccess, useBenefitError, useMoney, type MemberRow } from './hooks';
+import { EsiReviews } from './esi-reviews';
 import { BenefitsNav } from './section-nav';
 import { MemberBadge } from './status';
 
@@ -60,6 +61,7 @@ export function MembersPage() {
         above={
           <>
             <BenefitsNav />
+            <EsiReviews />
             <div className="max-w-sm">
               <Select
                 value={policy}

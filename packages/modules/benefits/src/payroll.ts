@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, isNull } from '@solarhr/db/orm';
 import {
   benefitDeductions,
   benefitEsiCover,
@@ -12,6 +12,7 @@ import {
   registerRunLockedHook,
   runPeopleLocked,
   type PayrollInputItem,
+  type LockedPerson,
   type PayrollSourcePerson,
   type RunMoveEvent,
 } from '@solarhr/module-payroll-run';
@@ -157,6 +158,13 @@ async function dueFor(
     const { personId, policyId, kind } = group[0]!;
     const terms = group.map(termsOf);
     const end = chains.get(group.at(-1)!.employmentId)?.endsOn ?? null;
+    // The leaving month (or later) under a policy that writes off what was not taken: earlier
+    // months are asked no more.
+    const writeOff =
+      end !== null &&
+      monthStart(end) <= monthStart(run.periodTo) &&
+      group.at(-1)!.leaverShortfall === 'write_off';
+    const dropped = (month: string) => writeOff && month < monthStart(run.periodTo);
     const timeOf = async (month: string): Promise<MonthTime | null> => {
       if (terms.every((x) => x.unpaidLeave === 'deduct')) return null;
       let found = times.get(month);
@@ -188,7 +196,7 @@ async function dueFor(
         const now = monthCharge(terms, month, end, await timeOf(month));
         if (now > was.billed) more = now - was.billed;
       }
-      if (was.owed + more <= 0n) continue;
+      if (was.owed + more <= 0n || dropped(month)) continue;
       out.push({
         personId,
         policyId,
@@ -201,6 +209,7 @@ async function dueFor(
     }
 
     for (const month of dueMonths(terms, run.periodTo, new Set(past.keys()))) {
+      if (dropped(month)) continue;
       const amount = monthCharge(terms, month, end, await timeOf(month));
       out.push({
         personId,
@@ -235,6 +244,63 @@ function byKind(due: readonly Due[]) {
 
 const total = (entries: readonly Due[]) => entries.reduce((sum, e) => sum + e.owed, 0n);
 
+/**
+ * What the run said about ESI, kept only while a policy asks (one not offered to staff it covers): a
+ * company with no such policy keeps nothing about it. A member of such a policy whose answer changed
+ * is put to HR; cover is never ended here.
+ */
+async function recordEsi(
+  s: ScopedSession,
+  t: ScopedSession,
+  event: RunMoveEvent,
+  people: readonly LockedPerson[],
+): Promise<void> {
+  const asked = await t.tx
+    .select({ id: benefitPolicies.id })
+    .from(benefitPolicies)
+    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)));
+  if (asked.length === 0) return;
+  for (const person of people.filter((x) => x.mode === 'full' && !x.afterExit)) {
+    const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
+    const [known] = await t.tx
+      .select({ covered: benefitEsiCover.covered })
+      .from(benefitEsiCover)
+      .where(
+        and(
+          eq(benefitEsiCover.orgId, s.actor.orgId),
+          eq(benefitEsiCover.personId, person.personId),
+        ),
+      );
+    // Membership is read from the deduction rows: payroll may not read the members.
+    const [member] = await t.tx
+      .select({ id: benefitDeductions.id })
+      .from(benefitDeductions)
+      .where(
+        and(
+          eq(benefitDeductions.orgId, s.actor.orgId),
+          eq(benefitDeductions.personId, person.personId),
+          isNull(benefitDeductions.toDate),
+          inArray(
+            benefitDeductions.policyId,
+            asked.map((x) => x.id),
+          ),
+        ),
+      )
+      .limit(1);
+    const changed = member !== undefined && (known ? known.covered !== covered : covered);
+    const set = {
+      covered,
+      asOf: event.periodTo,
+      updatedAt: new Date(),
+      ...(changed ? { changedOn: event.periodTo, decidedBy: null, decidedAt: null } : {}),
+    };
+    await t.tx
+      .insert(benefitEsiCover)
+      .values({ orgId: s.actor.orgId, personId: person.personId, ...set })
+      .onConflictDoUpdate({ target: benefitEsiCover.personId, set });
+  }
+}
+
 async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
   if (event.kind === 'off_cycle') return;
   const t = trustedSession(s);
@@ -242,24 +308,7 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
     runId: event.runId,
   });
 
-  // Whether each person had ESI contributions, recorded only while a policy asks (one not offered to
-  // staff it covers): a company with no such policy keeps nothing about it.
-  const [asks] = await t.tx
-    .select({ id: benefitPolicies.id })
-    .from(benefitPolicies)
-    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)))
-    .limit(1);
-  const esiFrom = people.filter((x) => x.mode === 'full' && !x.afterExit);
-  for (const person of asks && event.kind === 'regular' ? esiFrom : []) {
-    const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
-    await t.tx
-      .insert(benefitEsiCover)
-      .values({ orgId: s.actor.orgId, personId: person.personId, covered, asOf: event.periodTo })
-      .onConflictDoUpdate({
-        target: benefitEsiCover.personId,
-        set: { covered, asOf: event.periodTo, updatedAt: new Date() },
-      });
-  }
+  if (event.kind === 'regular') await recordEsi(s, t, event, people);
 
   // Everyone the run computed, one-off rows included: the source is asked for them all.
   const computedPeople = people.filter((x) => x.mode !== 'release' && !x.afterExit);

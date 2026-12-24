@@ -1,6 +1,15 @@
 'use client';
 
-import { Button, Card, DescriptionList, Page, PageHeader, PageSkeleton, toast } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  DescriptionList,
+  Page,
+  PageHeader,
+  PageSkeleton,
+  toast,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
@@ -40,6 +49,9 @@ export function EnrolmentRecord({ enrolmentId }: { enrolmentId: string }) {
         meta={<EnrolmentBadge status={e.status} />}
       />
       <div className="flex flex-col gap-4">
+        {e.holdReason === 'esi_unknown' && e.status === 'pending' && (
+          <Banner tone="warning" title={t('held')} />
+        )}
         <DescriptionList
           items={[
             { label: t('window'), value: t(`reason.${e.windowReason}` as never) },
@@ -64,6 +76,7 @@ export function EnrolmentRecord({ enrolmentId }: { enrolmentId: string }) {
             </Button>
           </div>
         )}
+        {e.lines.length === 0 && <Banner tone="info" title={t('endsCover')} />}
         <ul className="flex flex-col gap-2" aria-label={t('members')}>
           {e.lines.map((line) => (
             <li key={line.dependantId ?? 'self'}>

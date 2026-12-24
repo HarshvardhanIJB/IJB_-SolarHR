@@ -165,6 +165,7 @@ async function makePolicies(ctx: StoryContext, from: string): Promise<Policies> 
         partMonth: 'full_month',
         unpaidLeave: 'deduct',
         exitCover: 'month_end',
+        leaverShortfall: 'settlement',
         rates,
       }),
     );
@@ -233,7 +234,14 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
   tally.add('insurance policies made', 3);
 
   const enrol = async (login: string, policyId: string, dependantIds: string[]) => {
-    const sent = await ctx.as(login, (s) => submitEnrolment(s, { policyId, dependantIds }));
+    let sent;
+    try {
+      sent = await ctx.as(login, (s) => submitEnrolment(s, { policyId, dependantIds }));
+    } catch (error) {
+      // Someone on ESI wages is not offered group health: nothing to do, and nothing wrong.
+      if ((error as { code?: string }).code === 'errors.benefits.eligibility.esi') return;
+      throw error;
+    }
     await ctx.approveAll(ENROLMENT_ENTITY, sent.id, [HR, HR_CHECKER, 'admin'], start);
     tally.add('enrolments approved');
   };

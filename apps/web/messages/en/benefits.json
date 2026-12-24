@@ -1,5 +1,10 @@
 {
-  "common": { "cancel": "Cancel", "save": "Save", "saved": "Saved", "done": "Done" },
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save",
+    "saved": "Saved",
+    "done": "Done"
+  },
   "errors": {
     "generic": "That did not work. Try again.",
     "accessDenied": "You don't have access to this.",
@@ -54,7 +59,9 @@
       "count": "This policy covers no more people of that relation.",
       "no_birth_date": "A date of birth is needed.",
       "unrated": "There is no premium for this person on this policy."
-    }
+    },
+    "notCovered": "This person has no cover on that policy.",
+    "endDate": "The date must be within the policy period."
   },
   "status": {
     "enrolment": {
@@ -79,10 +86,23 @@
       "ended": "Ended",
       "never": "Not covered"
     },
-    "policy": { "draft": "Draft", "active": "Active", "closed": "Closed" }
+    "policy": {
+      "draft": "Draft",
+      "active": "Active",
+      "closed": "Closed"
+    }
   },
-  "kind": { "health": "Group health", "accident": "Accident", "term": "Term life" },
-  "memberClass": { "self": "Employee", "spouse": "Spouse", "child": "Child", "parent": "Parent" },
+  "kind": {
+    "health": "Group health",
+    "accident": "Accident",
+    "term": "Term life"
+  },
+  "memberClass": {
+    "self": "Employee",
+    "spouse": "Spouse",
+    "child": "Child",
+    "parent": "Parent"
+  },
   "employmentType": {
     "permanent": "Permanent",
     "fixed_term": "Fixed term",
@@ -126,7 +146,10 @@
     "patient": "Who was treated",
     "pickPatient": "Choose a covered person",
     "mode": "How it is paid",
-    "modes": { "cashless": "Cashless", "reimbursement": "Reimbursement" },
+    "modes": {
+      "cashless": "Cashless",
+      "reimbursement": "Reimbursement"
+    },
     "hospital": "Hospital",
     "admitted": "Admitted on",
     "discharged": "Discharged on",
@@ -142,7 +165,11 @@
     "moved": "Claim updated",
     "stay": "{from} to {to}",
     "since": "Admitted {from}",
-    "amount": { "claimed": "Claimed", "approved": "Approved", "settled": "Settled" },
+    "amount": {
+      "claimed": "Claimed",
+      "approved": "Approved",
+      "settled": "Settled"
+    },
     "addStep": "Add a step"
   },
   "lifeEvent": {
@@ -189,7 +216,8 @@
     "share": "You pay {month} a month ({year} a year), taken from your pay.",
     "deducted": "Taken so far: {amount}.",
     "nominees": "Nominees: {names}",
-    "noNominees": "No insurance nominee is on your record. Ask HR to add one."
+    "noNominees": "No insurance nominee is on your record. Ask HR to add one.",
+    "heldText": "HR is checking whether ESI covers you before cover starts."
   },
   "wizard": {
     "title": "Enrol in insurance",
@@ -198,7 +226,11 @@
     "closedText": "Enrolment for this policy is not open for you now.",
     "back": "My benefits",
     "steps": "Enrolment steps",
-    "step": { "who": "Who", "share": "Your share", "confirm": "Confirm" },
+    "step": {
+      "who": "Who",
+      "share": "Your share",
+      "confirm": "Confirm"
+    },
     "previous": "Back",
     "next": "Continue",
     "submit": "Send for approval",
@@ -216,7 +248,8 @@
     "shareTitle": "What each person costs you",
     "confirmTitle": "Check and send",
     "insured": "insured for {amount}",
-    "confirmNote": "{month} a month is taken from your pay from {date}, once HR approves."
+    "confirmNote": "{month} a month is taken from your pay from {date}, once HR approves.",
+    "esiUnknown": "Whether ESI covers you is not known yet. HR will check before approving."
   },
   "dependant": {
     "fromFamily": "From your family list",
@@ -306,6 +339,11 @@
       "label": "Cover after leaving",
       "exit_date": "Cover ends on the last working day",
       "month_end": "Cover ends at the end of the month of leaving"
+    },
+    "leaverShortfall": {
+      "label": "A share not taken when someone leaves",
+      "settlement": "A share not taken goes to the final settlement",
+      "write_off": "A share not taken is written off on leaving"
     }
   },
   "policy": {
@@ -386,7 +424,9 @@
     "eventProof": "Open the proof of the event",
     "members": "Who is to be covered",
     "born": "born {date}",
-    "openProof": "Open proof"
+    "openProof": "Open proof",
+    "held": "Held: whether ESI covers this person is not known yet. Approve only once you have checked.",
+    "endsCover": "Approving ends this person’s cover on this policy from the date shown."
   },
   "members": {
     "title": "Members",
@@ -433,5 +473,20 @@
     "record": "Record a claim",
     "emptyTitle": "No claims yet",
     "emptyText": "Claims recorded by employees or HR appear here."
+  },
+  "reviews": {
+    "title": "ESI status changed",
+    "nowCovered": "Now under ESI",
+    "nowNot": "No longer under ESI",
+    "since": "since {date}",
+    "keep": "Keep cover",
+    "end": "End cover",
+    "kept": "Cover kept",
+    "endTitle": "End cover",
+    "endBody": "A second person approves before the cover ends and the deduction stops.",
+    "policy": "Policy",
+    "from": "First day without cover",
+    "send": "Send for approval",
+    "sent": "Sent for approval"
   }
 }

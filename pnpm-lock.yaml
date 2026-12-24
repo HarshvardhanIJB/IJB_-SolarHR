@@ -477,6 +477,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../payroll
       zod:
         specifier: 4.6.7
         version: 4.6.7

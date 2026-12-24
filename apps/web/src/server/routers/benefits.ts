@@ -14,14 +14,17 @@ import {
   declareLifeEvent,
   dependantInput,
   endorsementFile,
+  endCoverInput,
   enrolmentInput,
   getEnrolment,
   getPolicy,
+  keepCover,
   hrWindowInput,
   lifeEventInput,
   listClaims,
   listEndorsements,
   listEnrolments,
+  listEsiReviews,
   listMembers,
   listPolicies,
   myBenefits,
@@ -31,6 +34,7 @@ import {
   policyInput,
   previewEndorsement,
   previewEnrolment,
+  proposeEndOfCover,
   proofDownload,
   readWindowDays,
   recordClaim,
@@ -152,6 +156,17 @@ const enrolmentsRouter = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => proofDownload(s, input.documentId))),
 });
 
+/** Members whose ESI answer changed: HR keeps the cover or proposes ending it. */
+const reviewsRouter = router({
+  list: read().query(({ ctx }) => ctx.scope((s) => listEsiReviews(s))),
+  keep: manage()
+    .input(z.object({ personId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => keepCover(s, input.personId))),
+  endCover: manage()
+    .input(endCoverInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => proposeEndOfCover(s, input))),
+});
+
 const membersRouter = router({
   list: read()
     .input(z.object({ policyId: id.optional() }).optional())
@@ -248,6 +263,7 @@ export const benefits = router({
   staff: staffRouter,
   enrolments: enrolmentsRouter,
   members: membersRouter,
+  reviews: reviewsRouter,
   policies: policiesRouter,
   exports: exportsRouter,
   claims: claimsRouter,

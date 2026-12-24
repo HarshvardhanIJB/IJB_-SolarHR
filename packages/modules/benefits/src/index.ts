@@ -23,11 +23,13 @@ export {
   type TermsInput,
   type WindowDays,
 } from './policies';
-export { esiCovered, type EligibilityProblem, type OpenWindow } from './eligibility';
+export type { EligibilityProblem, OpenWindow } from './eligibility';
+export { determineEsi, keepCover, listEsiReviews, type EsiReview } from './esi';
 export {
   addDependant,
   declareLifeEvent,
   dependantInput,
+  endCoverInput,
   enrolmentInput,
   getEnrolment,
   hrWindowInput,
@@ -35,6 +37,7 @@ export {
   listEnrolments,
   openWindow,
   previewEnrolment,
+  proposeEndOfCover,
   submitEnrolment,
   withdrawEnrolment,
   type DependantInput,

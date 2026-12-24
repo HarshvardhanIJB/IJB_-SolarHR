@@ -573,3 +573,17 @@ export function benefitRows(
     },
   ];
 }
+
+/** Members whose ESI cover changed and who wait for HR to keep or end their insurance. */
+export function benefitReviewRows(reviews: readonly { changedOn: string }[]): NeedRow[] {
+  if (reviews.length === 0) return [];
+  return [
+    {
+      id: 'benefits_esi:hr',
+      kind: 'benefits_esi',
+      count: reviews.length,
+      href: '/staff/benefits/members',
+      dueOn: reviews.map((r) => r.changedOn).sort()[0]!,
+    },
+  ];
+}

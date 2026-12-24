@@ -71,6 +71,7 @@ CREATE TABLE "benefit_deductions" (
 	"part_month" text NOT NULL,
 	"unpaid_leave" text NOT NULL,
 	"exit_cover" text NOT NULL,
+	"leaver_shortfall" text NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -157,6 +158,7 @@ CREATE TABLE "benefit_enrolments" (
 	"window_reason" text NOT NULL,
 	"window_id" uuid,
 	"status" "benefit_enrolment_status" DEFAULT 'pending' NOT NULL,
+	"hold_reason" text,
 	"effective_from" date NOT NULL,
 	"annual_premium_paise" bigint NOT NULL,
 	"annual_employee_paise" bigint NOT NULL,
@@ -178,6 +180,9 @@ CREATE TABLE "benefit_esi_cover" (
 	"person_id" uuid NOT NULL,
 	"covered" boolean NOT NULL,
 	"as_of" date NOT NULL,
+	"changed_on" date,
+	"decided_by" uuid,
+	"decided_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -255,6 +260,7 @@ CREATE TABLE "benefit_policy_versions" (
 	"part_month" text NOT NULL,
 	"unpaid_leave" text NOT NULL,
 	"exit_cover" text NOT NULL,
+	"leaver_shortfall" text NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -262,7 +268,8 @@ CREATE TABLE "benefit_policy_versions" (
 	CONSTRAINT "benefit_policy_versions_rules_ck" CHECK ("benefit_policy_versions"."deduction_start" in ('cover_month', 'approval_month')
         and "benefit_policy_versions"."part_month" in ('full_month', 'daily', 'first_day')
         and "benefit_policy_versions"."unpaid_leave" in ('deduct', 'pro_rata', 'waive_if_unpaid')
-        and "benefit_policy_versions"."exit_cover" in ('exit_date', 'month_end'))
+        and "benefit_policy_versions"."exit_cover" in ('exit_date', 'month_end')
+        and "benefit_policy_versions"."leaver_shortfall" in ('settlement', 'write_off'))
 );
 --> statement-breakpoint
 ALTER TABLE "benefit_policy_versions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -535,10 +542,11 @@ CREATE POLICY ben_read ON benefit_esi_cover AS RESTRICTIVE FOR SELECT TO solarhr
   USING (ben_sees(person_id) OR ben_reads_pay());
 --> statement-breakpoint
 CREATE POLICY ben_add ON benefit_esi_cover AS RESTRICTIVE FOR INSERT TO solarhr_app
-  WITH CHECK (ben_reads_pay());
+  WITH CHECK (ben_reads_pay() OR ben_manages(person_id));
 --> statement-breakpoint
 CREATE POLICY ben_change ON benefit_esi_cover AS RESTRICTIVE FOR UPDATE TO solarhr_app
-  USING (ben_reads_pay()) WITH CHECK (ben_reads_pay());
+  USING (ben_reads_pay() OR ben_manages(person_id))
+  WITH CHECK (ben_reads_pay() OR ben_manages(person_id));
 --> statement-breakpoint
 -- One open cover per person covered, and one open deduction per person and policy.
 CREATE UNIQUE INDEX benefit_members_open_uq ON benefit_members (policy_id, person_id, (coalesce(dependant_id, person_id)))

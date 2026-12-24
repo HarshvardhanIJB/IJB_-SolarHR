@@ -48,6 +48,7 @@ export const NEED_KINDS = [
   'help_unassigned',
   'confidential_late',
   'benefits_enrol',
+  'benefits_esi',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

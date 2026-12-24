@@ -144,6 +144,8 @@ export const benefitPolicyVersions = pgTable(
     unpaidLeave: text('unpaid_leave').notNull(),
     /** exit_date | month_end */
     exitCover: text('exit_cover').notNull(),
+    /** A share not yet taken when someone leaves: settlement | write_off */
+    leaverShortfall: text('leaver_shortfall').notNull(),
     ...makers(),
     ...timestamps(),
   },
@@ -154,7 +156,8 @@ export const benefitPolicyVersions = pgTable(
       sql`${t.deductionStart} in ('cover_month', 'approval_month')
         and ${t.partMonth} in ('full_month', 'daily', 'first_day')
         and ${t.unpaidLeave} in ('deduct', 'pro_rata', 'waive_if_unpaid')
-        and ${t.exitCover} in ('exit_date', 'month_end')`,
+        and ${t.exitCover} in ('exit_date', 'month_end')
+        and ${t.leaverShortfall} in ('settlement', 'write_off')`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -266,6 +269,8 @@ export const benefitEnrolments = pgTable(
     windowReason: text('window_reason').notNull(),
     windowId: uuid('window_id').references(() => benefitWindows.id),
     status: benefitEnrolmentStatus('status').notNull().default('pending'),
+    /** Why HR must look before approving: esi_unknown (whether ESI covers the person is not known). */
+    holdReason: text('hold_reason'),
     /** The date the cover (or the change) takes effect. */
     effectiveFrom: date('effective_from').notNull(),
     annualPremiumPaise: paise('annual_premium_paise').notNull(),
@@ -452,6 +457,7 @@ export const benefitDeductions = pgTable(
     partMonth: text('part_month').notNull(),
     unpaidLeave: text('unpaid_leave').notNull(),
     exitCover: text('exit_cover').notNull(),
+    leaverShortfall: text('leaver_shortfall').notNull(),
     ...makers(),
     ...timestamps(),
   },
@@ -498,7 +504,11 @@ export const benefitPremiumRecoveries = pgTable(
   ],
 );
 
-/** Whether the person's last locked run had ESI contributions (written by the run-locked hook). */
+/**
+ * The last answer to whether ESI covers a person: from a locked run, or worked out when their
+ * enrolment was approved. `changedOn` is set when the answer changed for a member of a policy not
+ * offered to staff under ESI, until HR decides; cover is never ended on its own.
+ */
 export const benefitEsiCover = pgTable(
   'benefit_esi_cover',
   {
@@ -507,6 +517,9 @@ export const benefitEsiCover = pgTable(
     personId: personRef(),
     covered: boolean('covered').notNull(),
     asOf: date('as_of').notNull(),
+    changedOn: date('changed_on'),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [uniqueIndex('benefit_esi_cover_person_uq').on(t.personId), orgIsolation(t.orgId)],

@@ -199,6 +199,7 @@ function Terms({ version }: { version: PolicyDetail['versions'][number] }) {
           rule(`partMonth.${version.partMonth}` as never),
           rule(`unpaidLeave.${version.unpaidLeave}` as never),
           rule(`exitCover.${version.exitCover}` as never),
+          rule(`leaverShortfall.${version.leaverShortfall}` as never),
         ].join(' · ')}
       </p>
     </Card>

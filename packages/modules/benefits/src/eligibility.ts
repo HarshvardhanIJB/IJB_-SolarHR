@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
-import { benefitEnrolments, benefitEsiCover, benefitWindows } from '@solarhr/db';
+import { benefitEnrolments, benefitWindows } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import type { LifeEvent, WindowReason } from './constants';
+import type { EsiAnswer, LifeEvent, WindowReason } from './constants';
 import type { PersonFacts } from './context';
 import { periodOf, type PolicyRow, type PolicyTerms, type WindowDays } from './policies';
 import { inRange, joiningWindow, rateFor, renewalWindow } from './pure';
@@ -10,20 +10,11 @@ import { inRange, joiningWindow, rateFor, renewalWindow } from './pure';
 
 export type EligibilityProblem = 'not_active' | 'ended' | 'entity' | 'type' | 'grade' | 'esi';
 
-/** Covered by ESI: what the person's last locked payroll run said (none yet counts as not covered). */
-export async function esiCovered(s: ScopedSession, personId: string): Promise<boolean> {
-  const [row] = await s.tx
-    .select({ covered: benefitEsiCover.covered })
-    .from(benefitEsiCover)
-    .where(and(eq(benefitEsiCover.orgId, s.actor.orgId), eq(benefitEsiCover.personId, personId)));
-  return row?.covered ?? false;
-}
-
 export function eligibility(
   policy: PolicyRow,
   facts: PersonFacts,
   terms: PolicyTerms | null,
-  esi: boolean,
+  esi: EsiAnswer,
   today: string,
 ): EligibilityProblem | null {
   if (policy.status !== 'active' || !terms) return 'not_active';
@@ -36,7 +27,8 @@ export function eligibility(
   if (policy.employmentTypes && !policy.employmentTypes.includes(facts.employmentType))
     return 'type';
   if (!rateFor(terms.rates, facts.gradeId, 'self')) return 'grade';
-  if (policy.excludesEsi && esi) return 'esi';
+  // Not known is not a refusal: the enrolment is held for HR (see enrolments).
+  if (policy.excludesEsi && esi === 'covered') return 'esi';
   return null;
 }
 

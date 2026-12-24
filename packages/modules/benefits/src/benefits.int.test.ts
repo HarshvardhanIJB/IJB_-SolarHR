@@ -8,6 +8,8 @@ import {
   benefitEnrolmentMembers,
   benefitMembers,
   benefitPremiumRecoveries,
+  employmentDetails,
+  payrollPayGroups,
   employments,
   notifications,
   approvalRequests,
@@ -29,6 +31,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { proposePayAssignment } from '@solarhr/module-compensation';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import {
   approveRun,
@@ -57,6 +60,8 @@ import {
   createEndorsement,
   createPolicy,
   getEnrolment,
+  keepCover,
+  listEsiReviews,
   listClaims,
   listEnrolments,
   listMembers,
@@ -65,6 +70,7 @@ import {
   openWindow,
   previewEndorsement,
   previewEnrolment,
+  proposeEndOfCover,
   recordClaim,
   saveTerms,
   setBenefitsClockOverride,
@@ -115,6 +121,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
   let joiner: Actor;
   let unrelated: Actor;
   let late: Actor;
+  let lowPaid: Actor;
   let policyId: string;
   let enrolmentId: string;
   let requestId: string;
@@ -131,6 +138,28 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       return error as { code?: string; message: string; cause?: { message?: string } };
     }
   };
+
+  const employmentOf = async (key: keyof PayrollTeam['fx']['persons']) =>
+    (
+      await db()
+        .select({ id: employments.id })
+        .from(employments)
+        .where(eq(employments.personId, person(key)))
+    )[0]!.id;
+
+  /** Pay of ₹20,000 a month (under the ESI wage limit) from a date, approved by a second person. */
+  async function onEsiWages(key: 'chetan' | 'dev', from: string): Promise<void> {
+    const employmentId = await employmentOf(key);
+    const sent = await as(team.hr, (s) =>
+      proposePayAssignment(s, employmentId, {
+        annualPay: '24000000',
+        effectiveFrom: from,
+        reason: 'revision',
+        note: 'Benefits test.',
+      }),
+    );
+    await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId));
+  }
 
   async function runMonth(month: string): Promise<string> {
     const run = await as(preparer, (s) =>
@@ -211,6 +240,17 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     joiner = await addEmployeeLogin(t, { name: 'Chetan Demo-Cover', personId: person('chetan') });
     unrelated = await addEmployeeLogin(t, { name: 'Asha Demo-Cover', personId: person('asha') });
     late = await addEmployeeLogin(t, { name: 'Bala Demo-Cover', personId: person('bala') });
+    lowPaid = await addEmployeeLogin(t, { name: 'Dev Demo-Cover', personId: person('dev') });
+    // Dev joins on 1 August on wages under the ESI limit; chetan joins on the 10th above it.
+    await db()
+      .update(employments)
+      .set({ startDate: '2026-08-01' })
+      .where(eq(employments.personId, person('dev')));
+    await db()
+      .update(employmentDetails)
+      .set({ dateOfJoining: '2026-08-01' })
+      .where(eq(employmentDetails.employmentId, await employmentOf('dev')));
+    await onEsiWages('dev', '2026-08-01');
 
     const created = await as(team.hr, (s) =>
       createPolicy(s, {
@@ -245,6 +285,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         partMonth: 'full_month',
         unpaidLeave: 'deduct',
         exitCover: 'month_end',
+        leaverShortfall: 'settlement',
         rates: [
           rate('self', '1200000', '240000'),
           rate('spouse', '1500000', '360000'),
@@ -347,6 +388,44 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       const sent = await as(late, (s) => submitEnrolment(s, own));
       await as(team.hr, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
       expect((await as(team.hr, (s) => listMembers(s, { policyId }))).length).toBe(3);
+    });
+  });
+
+  describe('ESI, before any payroll run', () => {
+    it('does not offer the policy to a joiner on ESI wages', async () => {
+      const mine = await as(lowPaid, (s) => myBenefits(s));
+      expect(mine.policies.find((p) => p.id === policyId)?.problem).toBe('esi');
+      const sent = as(lowPaid, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+      expect((await rejection(sent))?.code).toBe('errors.benefits.eligibility.esi');
+    });
+
+    it('offers it to a joiner above the limit', async () => {
+      const preview = await as(joiner, (s) => previewEnrolment(s, { policyId, dependantIds: [] }));
+      expect(preview.esi).toBe('not_covered');
+    });
+
+    it('holds an enrolment for HR where the answer is not known, assuming neither', async () => {
+      const lead = team.managers.lead;
+      await as(team.hr, (s) =>
+        openWindow(s, {
+          personId: person('lead'),
+          policyId,
+          closesOn: '2026-08-31',
+          note: 'Asked to join late.',
+        }),
+      );
+      const groupActive = (active: boolean) =>
+        db()
+          .update(payrollPayGroups)
+          .set({ active })
+          .where(eq(payrollPayGroups.id, team.payGroupId));
+      // Without a pay group there is no pay to work the answer out from.
+      await groupActive(false);
+      const sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+      const held = await as(team.hr, (s) => getEnrolment(s, sent.id));
+      expect(held).toMatchObject({ status: 'pending', holdReason: 'esi_unknown' });
+      await groupActive(true);
+      await as(lead, (s) => withdrawEnrolment(s, sent.id));
     });
   });
 
@@ -523,6 +602,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         ['delete', team.fx.names.bala, '2026-09-30'],
       ]);
 
+      // Chetan's pay falls under the ESI limit from September.
+      await onEsiWages('chetan', '2026-09-01');
       september = await runMonth('2026-09');
       expect((await insuranceLines(september, 'chetan')).map((l) => String(l.amount))).toEqual([
         '50000',
@@ -553,5 +634,30 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       );
       expect(october.get(person('bala'))).toBeUndefined();
     }, 900_000);
+
+    it('tells HR when a member comes under ESI, and ends nothing until HR decides', async () => {
+      const chetan = person('chetan');
+      const reviews = await as(team.hr, (s) => listEsiReviews(s));
+      expect(reviews.map((r) => [r.personId, r.covered])).toEqual([[chetan, true]]);
+      const mine = async () =>
+        (await as(team.hr, (s) => listMembers(s, { policyId }))).filter(
+          (m) => m.personId === chetan,
+        );
+      expect((await mine()).map((m) => m.coverTo)).toEqual([null, null]);
+      expect(await rejection(as(preparer, (s) => listEsiReviews(s)))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+
+      await as(team.hr, (s) => keepCover(s, chetan));
+      expect(await as(team.hr, (s) => listEsiReviews(s))).toEqual([]);
+
+      // Or HR proposes ending it, and a second person approves.
+      const sent = await as(team.hr, (s) =>
+        proposeEndOfCover(s, { personId: chetan, policyId, from: '2026-10-01' }),
+      );
+      expect((await mine()).map((m) => m.coverTo)).toEqual([null, null]);
+      await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+      expect((await mine()).map((m) => m.coverTo)).toEqual(['2026-09-30', '2026-09-30']);
+    });
   });
 });
