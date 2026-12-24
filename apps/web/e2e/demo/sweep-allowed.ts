@@ -780,6 +780,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The bonus year ends on 31 March; the product refuses an open year and a made-up wage history would be dishonest. It fills itself from April 2027.',
   },
   {
+    screen: '/staff/timesheets/approvals',
+    text: 'Nothing is waiting for your decision.',
+    who: ['admin', 'hradmin', 'hrexec', 'manager'],
+    sort: 'c',
+    why: 'Only the reporting manager decides a week: the director’s queue holds the head of engineering’s newest one. The manager’s inbox is full at the four requests the story test allows.',
+  },
+  {
     screen: '/staff/timesheets/reports',
     text: 'No approved hours yet',
     stale: true,

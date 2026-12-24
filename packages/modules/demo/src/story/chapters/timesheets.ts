@@ -5,7 +5,6 @@ import {
   myWeek,
   orgSettings,
   saveWeek,
-  startCorrection,
   submitWeek,
   weekRange,
   type EntryInput,
@@ -17,10 +16,11 @@ import { part, type Chapter } from './shared';
 
 /*
  * Timesheets: the weeks of the demo sign-ins who are asked to fill one (engineering), so their own
- * screen, the manager's team page and the hours report show how they look in use. Everything goes
- * through the module's services as the person named. The last five finished weeks are logged against
- * the two demo sites; the newest of the employee's and the manager's wait for a decision, and the
- * employee has one correction waiting where the week's days are still open.
+ * screen, the team page and the hours report show how they look in use. Everything goes through the
+ * module's services as the person named. The last five finished weeks are logged against the two
+ * demo sites and approved, except the newest of the head of engineering, which waits for the
+ * director: the one request this chapter adds to a role's inbox (the inboxes have bounds the story
+ * test holds, and the manager's is full).
  *
  * Closing an attendance period locks its days, so the time chapter calls `logWeeks` before it closes
  * one, and this chapter fills the weeks that are still open afterwards. A week that exists is left
@@ -29,7 +29,7 @@ import { part, type Chapter } from './shared';
 
 /** Who fills a timesheet among the sign-ins, and who decides it. */
 const WEEKS: readonly { who: string; approver: string; newestWaits: boolean }[] = [
-  { who: 'employee', approver: 'manager', newestWaits: true },
+  { who: 'employee', approver: 'manager', newestWaits: false },
   { who: 'interviewer', approver: 'manager', newestWaits: false },
   { who: 'manager', approver: 'director', newestWaits: true },
 ];
@@ -135,7 +135,7 @@ export async function logWeeks(
           tally.add('weeks kept');
           if (have.status !== 'submitted' || waits) return;
           const view = await ctx.as(who, (s) => myWeek(s, { weekOf: week.from }, { now: at }));
-          // A correction stays waiting: it is there to be read.
+          // A visitor's correction stays waiting: theirs to decide.
           if (view.version === 1 && view.approvalRequestId) {
             await ctx.approve(view.approvalRequestId, approver, ctx.clock.now);
           }
@@ -157,63 +157,12 @@ export async function logWeeks(
   }
 }
 
-/** One correction by the employee, waiting for the manager, on a week whose days are still open. */
-async function correction(ctx: StoryContext, tally: Tally): Promise<void> {
-  if (!(await ctx.hasUser('employee'))) return;
-  const personId = await personOf(ctx, 'employee');
-  if (!personId) return;
-  const rows = await ctx.db
-    .select({ version: timesheetWeeks.currentVersion })
-    .from(timesheetWeeks)
-    .where(and(eq(timesheetWeeks.orgId, ctx.orgId), eq(timesheetWeeks.personId, personId)));
-  if (rows.some((r) => r.version > 1)) return;
-  const at = ctx.clock.now;
-  for (const week of await finishedWeeks(ctx)) {
-    const view = await ctx.as('employee', (s) => myWeek(s, { weekOf: week.from }, { now: at }));
-    if (view.status !== 'approved' || !view.weekId || !view.canCorrect) continue;
-    // An open day with enough on the first site to move two hours to the second.
-    const line = view.entries.find(
-      (e) =>
-        e.projectCode === 'SITE-ALPHA' &&
-        e.minutes > 120 &&
-        view.days.some((d) => d.date === e.date && !d.locked),
-    );
-    if (!line) continue;
-    const already = view.entries.find((e) => e.date === line.date && e.projectCode === 'SITE-BETA');
-    const entries = [
-      ...view.entries.filter((e) => e !== line && e !== already),
-      { ...line, minutes: line.minutes - 120 },
-      {
-        date: line.date,
-        projectCode: 'SITE-BETA',
-        taskId: already?.taskId ?? null,
-        minutes: (already?.minutes ?? 0) + 120,
-        note: already?.note ?? null,
-      },
-    ];
-    await ctx.as('employee', (s) =>
-      startCorrection(
-        s,
-        { weekId: view.weekId!, reason: 'Two hours of one day were for the other site.' },
-        { now: at },
-      ),
-    );
-    await ctx.as('employee', (s) =>
-      saveWeek(s, { weekOf: week.from, entries, breaks: view.breaks }, { now: at }),
-    );
-    await ctx.as('employee', (s) => submitWeek(s, { weekOf: week.from }, { now: at }));
-    tally.add('corrections waiting');
-    return;
-  }
-}
-
 export const timesheetsChapter: Chapter = {
   key: 'timesheets',
   dependsOn: ['people', 'time'],
-  order: ['weeks added', 'weeks kept', 'corrections waiting'],
+  order: ['weeks added', 'weeks kept'],
   async run(ctx, tally) {
     const weeks = await finishedWeeks(ctx);
     await logWeeks(ctx, tally, { from: weeks[weeks.length - 1]!.from, to: weeks[0]!.to });
-    await part(tally, 'the correction of an approved week', () => correction(ctx, tally));
   },
 };
