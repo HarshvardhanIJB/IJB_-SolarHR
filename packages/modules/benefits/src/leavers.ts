@@ -1,11 +1,21 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   benefitDeductions,
   benefitEnrolments,
   benefitPolicies,
   benefitPremiumRecoveries,
+  payrollRunPeople,
+  payrollRuns,
 } from '@solarhr/db';
-import { ConflictError, NotFoundError, submitForApproval, type ScopedSession } from '@solarhr/core';
+import {
+  ConflictError,
+  NotFoundError,
+  ScopedSession,
+  getFieldCipher,
+  submitForApproval,
+  systemActor,
+} from '@solarhr/core';
+import { payGroupsOfPeople } from '@solarhr/module-payroll-run';
 import { z } from 'zod';
 import { AUDIT, ENROLMENT_ENTITY } from './constants';
 import {
@@ -18,7 +28,7 @@ import {
 } from './context';
 import { dueFor, lockPremiums, type Due } from './payroll';
 import { benefitPermissions as p } from './permissions';
-import { monthEnd } from './pure';
+import { monthEnd, monthStart } from './pure';
 
 /*
  * A share of premium that someone who has left never paid. Payroll asks for all of it in the leaving
@@ -36,21 +46,68 @@ export interface OutstandingPremium {
   amountPaise: bigint;
   /** A write-off (or another change) on this policy is waiting for approval. */
   waiting: boolean;
-  /** The leaving month is over, so its pay has had its chance. */
+  /** The leaving month's pay run is locked (or none will ever include it). */
   canWriteOff: boolean;
 }
 
 interface Owed {
   personId: string;
   policyId: string;
+  /** The latest deduction row of the employment that ended, and the employment it ended in. */
   employmentId: string;
   enrolmentId: string;
   leftOn: string;
   due: Due[];
   amountPaise: bigint;
+  /** The pay of every leaving month involved has had its chance. */
+  settled: boolean;
 }
 
-/** What each leaver still owes, by person and policy (those who owe nothing are left out). */
+/**
+ * Whether the pay of a leaving month has had its chance: a locked run of that month took the person
+ * in, or they are in no pay group for it, so none ever will.
+ */
+async function leavingMonthSettled(
+  s: ScopedSession,
+  personId: string,
+  legalEntityId: string | null,
+  leftOn: string,
+): Promise<boolean> {
+  const from = monthStart(leftOn);
+  const to = monthEnd(leftOn);
+  const [taken] = await s.tx
+    .select({ id: payrollRunPeople.id })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRunPeople.personId, personId),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        inArray(payrollRuns.kind, ['regular', 'supplementary']),
+        gte(payrollRuns.periodTo, from),
+        lte(payrollRuns.periodFrom, to),
+        ne(payrollRunPeople.state, 'excluded'),
+        ne(payrollRunPeople.mode, 'release'),
+      ),
+    )
+    .limit(1);
+  if (taken) return true;
+  if (!legalEntityId) return true;
+  const system = new ScopedSession(s.tx, systemActor(s.actor.orgId), getFieldCipher());
+  const groups = await payGroupsOfPeople(system, {
+    legalEntityId,
+    periodFrom: from,
+    periodTo: to,
+    personIds: [personId],
+  });
+  return !groups.get(personId)?.length;
+}
+
+/**
+ * What each leaver still owes, one entry per person and policy (those who owe nothing are left out).
+ * A transfer is one employment, followed to where it ended.
+ */
 async function owedByLeavers(s: ScopedSession, personId?: string): Promise<Owed[]> {
   const rows = await s.tx
     .select({
@@ -71,40 +128,47 @@ async function owedByLeavers(s: ScopedSession, personId?: string): Promise<Owed[
     s,
     rows.map((r) => r.d.personId),
   );
-  const done = new Set<string>();
-  const out: Owed[] = [];
-  for (const { d, legalEntityId } of rows) {
-    const chain = chains.get(d.employmentId);
-    const leftOn = chain?.endsOn;
-    if (!leftOn || leftOn >= today) continue;
-    // Once for each employment that has ended, whichever of its rows is met first.
-    const key = `${d.personId}:${[...chain.ids].sort().join()}`;
-    if (done.has(key)) continue;
-    done.add(key);
+  // The latest row of each employment that has ended for good.
+  const ended = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const chain = chains.get(row.d.employmentId);
+    if (chain?.endsOn && chain.endsOn < today) ended.set(`${row.d.personId}:${chain.lastId}`, row);
+  }
+  const out = new Map<string, Owed>();
+  for (const { d, legalEntityId } of ended.values()) {
+    const chain = chains.get(d.employmentId)!;
+    const leftOn = chain.endsOn!;
     const due = await dueFor(
       s,
       { legalEntityId: legalEntityId ?? '', periodTo: monthEnd(leftOn) },
-      [{ personId: d.personId, employmentId: d.employmentId }],
+      [{ personId: d.personId, employmentId: chain.lastId }],
     );
     for (const policyId of new Set(due.map((x) => x.policyId))) {
       const mine = due.filter((x) => x.policyId === policyId);
       const amountPaise = mine.reduce((sum, x) => sum + x.owed, 0n);
       if (amountPaise <= 0n) continue;
+      // The latest row on this policy of this employment: its terms go on the write-off record.
       const row = [...rows]
         .reverse()
-        .find((r) => r.d.personId === d.personId && r.d.policyId === policyId)!.d;
-      out.push({
+        .find(
+          (r) => r.d.policyId === policyId && chains.get(r.d.employmentId)?.lastId === chain.lastId,
+        )!.d;
+      const settled = await leavingMonthSettled(s, d.personId, legalEntityId, leftOn);
+      const key = `${d.personId}:${policyId}`;
+      const had = out.get(key);
+      out.set(key, {
         personId: d.personId,
         policyId,
         employmentId: row.employmentId,
         enrolmentId: row.enrolmentId,
-        leftOn,
-        due: mine,
-        amountPaise,
+        leftOn: had && had.leftOn > leftOn ? had.leftOn : leftOn,
+        due: [...(had?.due ?? []), ...mine],
+        amountPaise: (had?.amountPaise ?? 0n) + amountPaise,
+        settled: (had?.settled ?? true) && settled,
       });
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 export async function listOutstanding(s: ScopedSession): Promise<OutstandingPremium[]> {
@@ -114,7 +178,6 @@ export async function listOutstanding(s: ScopedSession): Promise<OutstandingPrem
   const ids = owed.map((x) => x.personId);
   const visible = await visiblePeople(s, ids, p['benefits.enrolment.read']);
   const names = await personNames(s, ids);
-  const today = await orgToday(s.tx, s.actor.orgId);
   const policies = await s.tx
     .select({ id: benefitPolicies.id, name: benefitPolicies.name })
     .from(benefitPolicies)
@@ -140,7 +203,7 @@ export async function listOutstanding(s: ScopedSession): Promise<OutstandingPrem
       leftOn: x.leftOn,
       amountPaise: x.amountPaise,
       waiting: waiting.some((w) => w.personId === x.personId && w.policyId === x.policyId),
-      canWriteOff: monthEnd(x.leftOn) < today,
+      canWriteOff: x.settled,
     }))
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 }
@@ -160,8 +223,8 @@ export async function proposeWriteOff(
   await lockPremiums(s, input.personId);
   const owed = (await owedByLeavers(s, input.personId)).find((x) => x.policyId === input.policyId);
   if (!owed) throw new ConflictError('errors.benefits.nothingOutstanding');
+  if (!owed.settled) throw new ConflictError('errors.benefits.writeOffTooEarly');
   const today = await orgToday(s.tx, s.actor.orgId);
-  if (monthEnd(owed.leftOn) >= today) throw new ConflictError('errors.benefits.writeOffTooEarly');
   const [waiting] = await s.tx
     .select({ id: benefitEnrolments.id })
     .from(benefitEnrolments)

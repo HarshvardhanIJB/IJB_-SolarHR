@@ -6,6 +6,7 @@ import {
   ScopedSession,
   getFieldCipher,
   systemActor,
+  withScope,
 } from '@solarhr/core';
 import { payGroupsOfPeople, policyBook, previewPersonPay } from '@solarhr/module-payroll-run';
 import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
@@ -26,16 +27,23 @@ import { later, monthEnd, monthStart } from './pure';
  * pay is built as their next regular run would build it (pay set up, contribution settings, what
  * locked runs already did) and the engine's own coverage test is read. Where that cannot be done yet
  * (no pay, no settings, no pay group) the answer is "not known", and nothing is assumed. Where asking
- * itself fails (any error), that is not an answer at all: `failed`.
+ * itself fails (a database error, anything unexpected), that is not an answer at all: `failed`.
  */
 
 /** Thrown to undo the savepoint once the answer is in hand. */
 class Discard extends Error {}
 
+/** Payroll saying it has nothing to work from is "not known"; anything else is a failed check. */
+export const checkOutcome = (error: unknown): EsiCheck =>
+  error instanceof ConflictError && error.code === 'errors.payrollRun.noSettings'
+    ? 'unknown'
+    : 'failed';
+
 export async function determineEsi(
   s: ScopedSession,
   facts: PersonFacts,
   today: string,
+  asker: ScopedSession = s,
 ): Promise<EsiCheck> {
   const { legalEntityId, personId } = facts;
   if (!legalEntityId) return 'unknown';
@@ -52,17 +60,20 @@ export async function determineEsi(
       throw new Discard();
     });
   } catch (error) {
-    if (!(error instanceof Discard)) answer = 'failed';
+    if (!(error instanceof Discard)) answer = checkOutcome(error);
   }
   // The rollback took the preview's own entries with it, so this one says the check was run: who
-  // asked, about whom, and nothing of what was seen. (It lasts as long as the asker's transaction:
-  // an action that is then refused leaves nothing, this included.)
-  await s.audit({
-    action: 'benefits.esi.check',
-    entityType: AUDIT.member,
-    entityId: personId,
-    metadata: { why: 'pay previewed to learn ESI status' },
-  });
+  // asked, about whom, and nothing of what was seen. It is written in a transaction of its own, as
+  // a refused approval is, so an action that is then refused cannot take it back.
+  const entry = (on: ScopedSession) =>
+    on.audit({
+      action: 'benefits.esi.check',
+      entityType: AUDIT.member,
+      entityId: personId,
+      metadata: { why: 'pay previewed to learn ESI status' },
+    });
+  if (asker.db) await withScope(asker.db, asker.actor, entry);
+  else await entry(asker);
   return answer;
 }
 
@@ -175,13 +186,13 @@ export async function checkEsi(
   s: ScopedSession,
   facts: PersonFacts,
   today: string,
-  options: { reuseToday?: boolean } = {},
+  options: { reuseToday?: boolean; asker?: ScopedSession } = {},
 ): Promise<EsiCheck> {
   if (options.reuseToday) {
     const known = await recordedEsi(s, facts.personId);
     if (known.checkedOn === today) return known.answer;
   }
-  const answer = await determineEsi(s, facts, today);
+  const answer = await determineEsi(s, facts, today, options.asker);
   if (answer === 'covered' || answer === 'not_covered')
     await noteEsi(s, {
       personId: facts.personId,

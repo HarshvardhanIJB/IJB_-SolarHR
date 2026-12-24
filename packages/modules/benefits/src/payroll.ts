@@ -175,10 +175,16 @@ export async function dueFor(
     const rowFor = (month: string) =>
       [...group].reverse().find((r) => r.fromDate <= monthEnd(month)) ?? group[0]!;
 
-    // What each billed month was billed, still owes and was last written.
+    // What each billed month was billed, still owes and was last written, for this employment only:
+    // what an earlier one (before a rehire) never paid stays with it. A month any of them was billed
+    // is not billed again.
+    const own = new Set(group.map((r) => r.id));
+    const billedMonths = new Set<string>();
     const past = new Map<string, { billed: bigint; owed: bigint; deductionId: string; at: Date }>();
     for (const row of ledger) {
       if (row.personId !== personId || row.policyId !== policyId) continue;
+      billedMonths.add(row.month);
+      if (!own.has(row.deductionId) || row.month > run.periodTo) continue;
       const before = past.get(row.month);
       past.set(row.month, {
         billed: (before?.billed ?? 0n) + row.billedPaise,
@@ -206,7 +212,7 @@ export async function dueFor(
       });
     }
 
-    for (const month of dueMonths(terms, run.periodTo, new Set(past.keys()))) {
+    for (const month of dueMonths(terms, run.periodTo, billedMonths)) {
       const amount = monthCharge(terms, month, end, await timeOf(month));
       out.push({
         personId,

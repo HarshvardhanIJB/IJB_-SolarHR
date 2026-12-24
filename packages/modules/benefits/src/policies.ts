@@ -302,6 +302,16 @@ export async function saveTerms(
       input.effectiveFrom > policy.periodTo
     )
       throw new ValidationError('errors.benefits.termsDate');
+    // New terms may change the amount, never how a part month counts once anyone is paying.
+    const [set] = await s.tx
+      .select({ partMonth: benefitDeductions.partMonth })
+      .from(benefitDeductions)
+      .where(
+        and(eq(benefitDeductions.orgId, s.actor.orgId), eq(benefitDeductions.policyId, policyId)),
+      )
+      .limit(1);
+    if (set && input.partMonth !== set.partMonth)
+      throw new ValidationError('errors.benefits.partMonthFixed');
   }
   const { rates, ...terms } = input;
   const [version] = await s.tx

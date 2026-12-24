@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, notInArray, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   benefitDeductions,
@@ -13,6 +13,8 @@ import {
   documentTypes,
   documents,
   familyMembers,
+  benefitClaims,
+  benefitPremiumRecoveries,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -57,6 +59,7 @@ import {
 import { eligibility, openWindows, type OpenWindow } from './eligibility';
 import { checkEsi } from './esi';
 import { applyWriteOff } from './leavers';
+import { lockPremiums } from './payroll';
 import {
   periodOf,
   policyRow,
@@ -70,6 +73,7 @@ import {
   classOfRelation,
   coverProblems,
   later,
+  monthEnd,
   monthStart,
   usualShare,
   quote,
@@ -268,7 +272,10 @@ export async function declareLifeEvent(
       proofDocumentId: input.proofDocumentId,
       createdBy: s.actor.userId,
     })
+    // The same proof sent twice at once: the second finds the first one's row.
+    .onConflictDoNothing()
     .returning({ id: benefitWindows.id });
+  if (!row) throw new ConflictError('errors.benefits.proofUsed');
   // No event, date or closing day here: for a birth they give away a date of birth.
   await s.audit({
     action: 'benefits.window.event',
@@ -628,6 +635,46 @@ export const endCoverInput = z.object({
 export type EndCoverInput = z.input<typeof endCoverInput>;
 
 /**
+ * Cover is never ended inside a month already charged for (nothing refunds a deduction), or before
+ * the admission of a claim that still stands.
+ */
+async function refuseEndTooEarly(
+  s: ScopedSession,
+  personId: string,
+  policyId: string,
+  from: string,
+): Promise<void> {
+  const [billed] = await s.tx
+    .select({ month: benefitPremiumRecoveries.month })
+    .from(benefitPremiumRecoveries)
+    .where(
+      and(
+        eq(benefitPremiumRecoveries.orgId, s.actor.orgId),
+        eq(benefitPremiumRecoveries.personId, personId),
+        eq(benefitPremiumRecoveries.policyId, policyId),
+      ),
+    )
+    .orderBy(desc(benefitPremiumRecoveries.month))
+    .limit(1);
+  if (billed && from <= monthEnd(billed.month))
+    throw new ValidationError('errors.benefits.endDateBilled');
+  const [claim] = await s.tx
+    .select({ id: benefitClaims.id })
+    .from(benefitClaims)
+    .where(
+      and(
+        eq(benefitClaims.orgId, s.actor.orgId),
+        eq(benefitClaims.personId, personId),
+        eq(benefitClaims.policyId, policyId),
+        gte(benefitClaims.admittedOn, from),
+        notInArray(benefitClaims.status, ['withdrawn', 'rejected']),
+      ),
+    )
+    .limit(1);
+  if (claim) throw new ValidationError('errors.benefits.endDateClaim');
+}
+
+/**
  * HR proposes to end a person's cover on a policy (for example when ESI now covers them). It changes
  * what payroll takes, so a second person approves it; nothing ends before that.
  */
@@ -648,6 +695,7 @@ export async function proposeEndOfCover(
   if (policy.excludesEsi) await checkEsi(s, facts, today);
   if (input.from < policy.periodFrom || input.from > policy.periodTo)
     throw new ValidationError('errors.benefits.endDate');
+  await refuseEndTooEarly(s, input.personId, policy.id, input.from);
   const terms = await termsOn(s, policy.id, today);
   const [waiting] = await s.tx
     .select({ id: benefitEnrolments.id })
@@ -910,7 +958,7 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
   // Known to be under ESI now: the policy is not for them. Not known: HR has decided. A check that
   // could not be made is neither, and nothing is approved on it.
   if (policy.excludesEsi && row.annualPremiumPaise > 0n) {
-    const esi = await checkEsi(trusted, facts, today);
+    const esi = await checkEsi(trusted, facts, today, { asker: session });
     if (esi === 'covered') throw new ConflictError('errors.benefits.eligibility.esi');
     if (esi === 'failed') throw new ConflictError('errors.benefits.esiCheckFailed');
   }
@@ -922,6 +970,11 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     .select()
     .from(benefitEnrolmentMembers)
     .where(eq(benefitEnrolmentMembers.enrolmentId, row.id));
+  // A run may have billed another month since this was asked.
+  if (wanted.length === 0) {
+    await lockPremiums(trusted, row.personId);
+    await refuseEndTooEarly(trusted, row.personId, row.policyId, row.effectiveFrom);
+  }
   const found = await trusted.tx
     .select({ m: benefitMembers, employmentId: benefitEnrolments.employmentId })
     .from(benefitMembers)
@@ -1022,14 +1075,39 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
       .set({ toDate: last > floor ? last : floor, updatedBy: userId })
       .where(eq(benefitDeductions.id, old.id));
   }
+  // The part-month rule is the policy's from its first deduction: under two rules the months of
+  // the period would no longer add up to the share.
+  const [first] = await trusted.tx
+    .select({ partMonth: benefitDeductions.partMonth })
+    .from(benefitDeductions)
+    .where(
+      and(eq(benefitDeductions.orgId, request.orgId), eq(benefitDeductions.policyId, row.policyId)),
+    )
+    .orderBy(asc(benefitDeductions.createdAt))
+    .limit(1);
   // Ending cover altogether only closes rows: a new one at nothing would waive the month it ends in.
   if (wanted.length === 0) {
-    await trusted.tx
-      .update(benefitEsiCover)
-      .set({ changedOn: null, decidedBy: userId, decidedAt: new Date() })
+    // A review of ESI cover is decided only by ending the last cover it is about.
+    const [left] = await trusted.tx
+      .select({ id: benefitDeductions.id })
+      .from(benefitDeductions)
+      .innerJoin(benefitPolicies, eq(benefitPolicies.id, benefitDeductions.policyId))
       .where(
-        and(eq(benefitEsiCover.orgId, request.orgId), eq(benefitEsiCover.personId, row.personId)),
-      );
+        and(
+          eq(benefitDeductions.orgId, request.orgId),
+          eq(benefitDeductions.personId, row.personId),
+          isNull(benefitDeductions.toDate),
+          eq(benefitPolicies.excludesEsi, true),
+        ),
+      )
+      .limit(1);
+    if (!left)
+      await trusted.tx
+        .update(benefitEsiCover)
+        .set({ changedOn: null, decidedBy: userId, decidedAt: new Date() })
+        .where(
+          and(eq(benefitEsiCover.orgId, request.orgId), eq(benefitEsiCover.personId, row.personId)),
+        );
   } else
     await trusted.tx.insert(benefitDeductions).values({
       orgId: request.orgId,
@@ -1044,7 +1122,7 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
       fromDate,
       approvedOn: today,
       deductionStart: version!.deductionStart,
-      partMonth: version!.partMonth,
+      partMonth: first?.partMonth ?? version!.partMonth,
       unpaidLeave: version!.unpaidLeave,
       exitCover: version!.exitCover,
       createdBy: userId,

@@ -234,6 +234,8 @@ export interface EmploymentChain {
   ids: Set<string>;
   /** The last working day of the chain, or null while it goes on. */
   endsOn: string | null;
+  /** The employment the chain ends in: the same for every employment a transfer led there from. */
+  lastId: string;
 }
 
 /**
@@ -263,7 +265,7 @@ export async function employmentChains(
       last = byId.get(last.next)!;
       ids.add(last.id);
     }
-    out.set(row.id, { ids, endsOn: last.endDate });
+    out.set(row.id, { ids, endsOn: last.endDate, lastId: last.id });
   }
   return out;
 }
