@@ -402,9 +402,12 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
-  // The HR administrator's bound is five. IT support and office administration are not here: the
-  // clearance items waiting for them (Hetal's) are in their exit-clearance queue, not approvals.
-  it('every demo role that approves has two to four requests it can act on (HR five)', async () => {
+  // At most six, and seven for the HR administrator (four and five before): the owner's decision of
+  // 24 December 2026, because six more modules are landing (timesheets, petty cash, benefits,
+  // recognition, learning, hiring analytics) and each may leave one waiting example. IT support and
+  // office administration are not here: the clearance items waiting for them (Hetal's) are in their
+  // exit-clearance queue, not approvals.
+  it('every demo role that approves has two to six requests it can act on (HR seven)', async () => {
     for (const key of ['hradmin', 'manager', 'director', 'payroll', 'payrollexec']) {
       const me = await actor(key);
       const items = await withScope(t.client.db, me, (s) => listInbox(s, { at: new Date() }));
@@ -413,7 +416,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         `${key}: ${items.map((i) => i.title).join('; ')}`,
       ).toBeGreaterThanOrEqual(2);
       expect(items.length, `${key}: ${items.map((i) => i.title).join('; ')}`).toBeLessThanOrEqual(
-        key === 'hradmin' ? 5 : 4,
+        key === 'hradmin' ? 7 : 6,
       );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
     }
