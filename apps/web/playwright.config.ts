@@ -1978,6 +1978,252 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Timesheets (WP-23). `sheets-setup` makes its own legal entity (WTS) with two technicians and
+    // their lead; the story of one week is told at 1440 px (`sheets`) and then at 360 px
+    // (`sheets-phone`); `sheets-cleanup` (teardown) removes the team and its weeks. The story uses the
+    // server's own date (last week). E2E_SHEETS_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'sheets-setup',
+      testMatch: /timesheets\/setup\.spec\.ts/,
+      teardown: 'sheets-cleanup',
+      dependencies: process.env.E2E_SHEETS_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'sheets-cleanup', testMatch: /timesheets\/cleanup\.spec\.ts/ },
+    {
+      name: 'sheets',
+      testMatch: /timesheets\/flow\.spec\.ts/,
+      dependencies: ['sheets-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'sheets-phone',
+      testMatch: /timesheets\/flow\.spec\.ts/,
+      dependencies: ['sheets'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Petty cash (WP-43). `petty-setup` signs in a custodian, an accounts person and a director and opens a
+    // float with one voucher. The screens run first (`petty` at 1440 px, `petty-phone` at 360 px, light and dark,
+    // words and amounts, no pictures), then the day told once at each width on a float of its own
+    // (`petty-flow`, `petty-flow-phone`): a voucher with a bill, a replenishment approved and received, and a day
+    // closed short with the difference reviewed. `petty-cleanup` (teardown) removes everything made.
+    // E2E_PETTY_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'petty-setup',
+      testMatch: /petty-cash\/setup\.spec\.ts/,
+      teardown: 'petty-cleanup',
+      dependencies: process.env.E2E_PETTY_ONLY ? [] : ['analytics-flow'],
+    },
+    { name: 'petty-cleanup', testMatch: /petty-cash\/cleanup\.spec\.ts/ },
+    {
+      name: 'petty',
+      testMatch: /petty-cash\/screens\.spec\.ts/,
+      dependencies: ['petty-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-phone',
+      testMatch: /petty-cash\/screens\.spec\.ts/,
+      dependencies: ['petty-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-flow',
+      testMatch: /petty-cash\/flow\.spec\.ts/,
+      dependencies: ['petty', 'petty-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'petty-flow-phone',
+      testMatch: /petty-cash\/flow\.spec\.ts/,
+      dependencies: ['petty-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Benefits and insurance (WP-45). `benefits-setup` makes a team in a legal entity of its own, a health
+    // policy offered to that entity alone and one approved enrolment. The screens run first (`benefits` at 1440 px,
+    // `benefits-phone` at 360 px, light and dark, words and structure, no pictures), then the story once at each
+    // width (`benefits-flow`, `benefits-flow-phone`): an employee enrols with a dependant, HR approves, the
+    // insurer's list is downloaded and a claim recorded. `benefits-cleanup` (teardown) removes everything made.
+    // E2E_BENEFITS_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'benefits-setup',
+      testMatch: /benefits\/setup\.spec\.ts/,
+      teardown: 'benefits-cleanup',
+      dependencies: process.env.E2E_BENEFITS_ONLY ? [] : ['petty-flow-phone'],
+    },
+    { name: 'benefits-cleanup', testMatch: /benefits\/cleanup\.spec\.ts/ },
+    {
+      name: 'benefits',
+      testMatch: /benefits\/screens\.spec\.ts/,
+      dependencies: ['benefits-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-phone',
+      testMatch: /benefits\/screens\.spec\.ts/,
+      dependencies: ['benefits-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-flow',
+      testMatch: /benefits\/flow\.spec\.ts/,
+      dependencies: ['benefits', 'benefits-phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-flow-phone',
+      testMatch: /benefits\/flow\.spec\.ts/,
+      dependencies: ['benefits-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Recognition, surveys and announcements (WP-51). `engage-setup` makes a department of invented people for
+    // each width and an anonymous survey five of them have answered; `engage` (1440 px) and `engage-phone` (360 px)
+    // then thank, answer, read the results and publish and acknowledge an announcement. `engage-cleanup`
+    // (teardown) removes everything made. E2E_ENGAGE_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'engage-setup',
+      testMatch: /engagement\/setup\.spec\.ts/,
+      teardown: 'engage-cleanup',
+      dependencies: process.env.E2E_ENGAGE_ONLY ? [] : ['benefits-flow-phone'],
+    },
+    { name: 'engage-cleanup', testMatch: /engagement\/cleanup\.spec\.ts/ },
+    {
+      name: 'engage',
+      testMatch: /engagement\/flow\.spec\.ts/,
+      dependencies: ['engage-setup'],
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
+    {
+      name: 'engage-phone',
+      testMatch: /engagement\/flow\.spec\.ts/,
+      dependencies: ['engage-setup'],
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
+    // ── Learning and skills (WP-52). `learn-setup` signs in a team lead, two technicians and an HR administrator
+    // and makes a team of its own with a rule, two sessions today and an assessment. The screens run first (`learn`
+    // at 1440 px, `learn-phone` at 360 px, light and dark, words and structure, no pictures), then the story once on
+    // a desktop and once on a phone (`learn-flow`, `learn-flow-phone`): a certificate added and confirmed, an
+    // assignment done through a session, the tracking list exported, an assessment passed. `learn-cleanup`
+    // (teardown) removes everything made. E2E_LEARN_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'learn-setup',
+      testMatch: /learning\/setup\.spec\.ts/,
+      teardown: 'learn-cleanup',
+      dependencies: process.env.E2E_LEARN_ONLY ? [] : ['engage-phone'],
+    },
+    { name: 'learn-cleanup', testMatch: /learning\/cleanup\.spec\.ts/ },
+    {
+      name: 'learn',
+      testMatch: /learning\/screens\.spec\.ts/,
+      dependencies: ['learn-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'learn-phone',
+      testMatch: /learning\/screens\.spec\.ts/,
+      dependencies: ['learn-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes the data, so it runs after the screens, one width after the other.
+    {
+      name: 'learn-flow',
+      testMatch: /learning\/flow\.spec\.ts/,
+      dependencies: ['learn', 'learn-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'learn-flow-phone',
+      testMatch: /learning\/flow\.spec\.ts/,
+      dependencies: ['learn-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -2020,7 +2266,7 @@ export default defineConfig({
     {
       name: 'shell',
       testMatch: /shell\/shell\.spec\.ts/,
-      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['help-hidden'],
+      dependencies: process.env.E2E_SHELL_ONLY ? [] : ['learn-flow-phone'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -2216,6 +2462,52 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Hiring analytics (WP-19). Writes its own requisitions with fixed days, reads the figures at
+    // 1440 and 360 px, then the flow that records a cost; the teardown removes the rows again.
+    // E2E_ANALYTICS_ONLY=true runs these without the hiring projects before them.
+    {
+      name: 'analytics-setup',
+      testMatch: /analytics\/setup\.spec\.ts/,
+      dependencies: process.env.E2E_ANALYTICS_ONLY ? [] : ['interviews-safety', 'sheets-phone'],
+      teardown: 'analytics-cleanup',
+    },
+    { name: 'analytics-cleanup', testMatch: /analytics\/cleanup\.spec\.ts/ },
+    {
+      name: 'analytics',
+      testMatch: /analytics\/screens\.spec\.ts/,
+      dependencies: ['analytics-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'analytics-phone',
+      testMatch: /analytics\/screens\.spec\.ts/,
+      dependencies: ['analytics-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'analytics-flow',
+      testMatch: /analytics\/flow\.spec\.ts/,
+      dependencies: ['analytics', 'analytics-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         actionTimeout: 20_000,

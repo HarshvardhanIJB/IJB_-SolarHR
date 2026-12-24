@@ -1,55 +1,41 @@
 import { and, desc, eq, inArray } from '@solarhr/db/orm';
 import { legalEntities, payrollRuns } from '@solarhr/db';
-import { AccessDeniedError, grantsFor, ValidationError, type ScopedSession } from '@solarhr/core';
+import type { ScopedSession } from '@solarhr/core';
+import { runsResource } from '@solarhr/module-payroll-run';
 import { registerReport, type Option, type Row } from '@solarhr/module-reports/registry';
 import { costReport, DIMENSIONS, type Dimension } from './cost';
 
 /*
  * The payroll outputs module's report (WP-60): its cost report, as it is, with its own suppression
- * of small groups. A grant limited to legal entities reports on one of those at a time.
+ * of small groups and its own limit to the runs the viewer's grants cover.
  */
 
-/*
- * TEMPORARY. `costReport` does not limit a range of months to the legal entities of the viewer's
- * grant (`lockedRunsIn` in cost.ts has no scope check), so this registration narrows it here: to one
- * allowed entity at a time. Drop `allowedEntities` and its two uses once the service is fixed on
- * main.
- */
-
-/** Null: every entity. Otherwise the ones the viewer's cost grants name. */
-function allowedEntities(s: ScopedSession): string[] | null {
-  const grants = grantsFor(s.actor, 'payroll.cost.read');
-  if (grants.some((g) => g.scopeType === 'all')) return null;
-  return grants.flatMap((g) => (g.scopeType === 'entity' && g.scopeRef ? [g.scopeRef] : []));
+/** The locked and paid runs whose cost the viewer may see, newest month first. */
+async function costRuns(s: ScopedSession) {
+  return s.list(runsResource, {
+    where: and(
+      await s.where(runsResource, 'payroll.cost.read'),
+      inArray(payrollRuns.status, ['locked', 'paid']),
+    ),
+    orderBy: [desc(payrollRuns.periodFrom)],
+  });
 }
 
+/** Only the companies with a run the viewer may see, so the filter offers nothing empty. */
 async function entityOptions(s: ScopedSession): Promise<Option[]> {
-  const allowed = allowedEntities(s);
+  const used = new Set((await costRuns(s)).map((run) => run.legalEntityId));
   const rows = await s.tx
     .select({ id: legalEntities.id, code: legalEntities.code })
     .from(legalEntities)
     .where(eq(legalEntities.orgId, s.actor.orgId))
     .orderBy(legalEntities.code);
-  return rows
-    .filter((r) => !allowed || allowed.includes(r.id))
-    .map((r) => ({ value: r.id, label: r.code }));
+  return rows.filter((r) => used.has(r.id)).map((r) => ({ value: r.id, label: r.code }));
 }
 
-/** The newest month with a locked run, as YYYY-MM. */
+/** The newest month with such a run, as YYYY-MM. */
 async function latestMonth(s: ScopedSession, entity: string | undefined): Promise<string | null> {
-  const [row] = await s.tx
-    .select({ from: payrollRuns.periodFrom })
-    .from(payrollRuns)
-    .where(
-      and(
-        eq(payrollRuns.orgId, s.actor.orgId),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        ...(entity ? [eq(payrollRuns.legalEntityId, entity)] : []),
-      ),
-    )
-    .orderBy(desc(payrollRuns.periodFrom))
-    .limit(1);
-  return row ? row.from.slice(0, 7) : null;
+  const newest = (await costRuns(s)).find((run) => !entity || run.legalEntityId === entity);
+  return newest ? newest.periodFrom.slice(0, 7) : null;
 }
 
 const LABELS: Record<Dimension, string> = {
@@ -82,8 +68,6 @@ registerReport({
       label: 'Legal entity',
       type: 'select',
       options: ({ s }) => entityOptions(s),
-      // Someone limited to companies sees one at a time: the first is chosen, so the page opens.
-      initial: (_today, { s, options }) => (allowedEntities(s) ? (options[0]?.value ?? '') : ''),
     },
   ],
   columns: [
@@ -95,13 +79,7 @@ registerReport({
     { key: 'change', header: 'Change in cost', type: 'money' },
   ],
   rows: async ({ s, filters }) => {
-    const allowed = allowedEntities(s);
-    let entity = filters.entity;
-    if (allowed) {
-      if (allowed.length === 0) throw new AccessDeniedError();
-      entity ??= allowed.length === 1 ? allowed[0] : undefined;
-      if (!entity) throw new ValidationError('errors.reports.pickEntity');
-    }
+    const entity = filters.entity;
     const fallback = filters.from || filters.to ? null : await latestMonth(s, entity);
     const from = filters.from ?? filters.to ?? fallback;
     const to = filters.to ?? filters.from ?? fallback;

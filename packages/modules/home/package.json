@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@solarhr/core": "workspace:*",
+    "@solarhr/module-engagement": "workspace:*",
     "@solarhr/db": "workspace:*",
     "@solarhr/module-assets": "workspace:*",
     "@solarhr/module-attendance": "workspace:*",
@@ -21,6 +22,7 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
+    "@solarhr/module-learning": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-movements": "workspace:*",
     "@solarhr/module-offboarding": "workspace:*",
@@ -35,6 +37,7 @@
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "@solarhr/module-timesheets": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {

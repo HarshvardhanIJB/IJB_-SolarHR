@@ -161,6 +161,9 @@ interface NewApplication {
 
 async function insertApplication(s: ScopedSession, input: NewApplication): Promise<Row> {
   const orgId = s.actor.orgId;
+  // One time for the operation: the application, its first placement and the placement's history
+  // share it. It is the application's clock, not the database's, so the demo story's dates reach them.
+  const at = new Date();
   const today = await sessionToday(s);
   await ensureSequenceFormat(s.tx, orgId, 'application', 'APP/{FY_SHORT}/{SEQ:5}');
   const { formatted } = await nextNumber(s.tx, {
@@ -194,7 +197,10 @@ async function insertApplication(s: ScopedSession, input: NewApplication): Promi
       consentText: APPLICATION_CONSENT.text,
       consentVersion: APPLICATION_CONSENT.version,
       consentMethod: input.consentMethod,
-      consentedAt: new Date(),
+      consentedAt: at,
+      submittedAt: at,
+      createdAt: at,
+      updatedAt: at,
       status: 'new',
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,

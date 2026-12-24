@@ -147,7 +147,8 @@ export async function sendOffer(
     OFFER_MESSAGE_KEYS.sentEmail,
     extra,
   );
-  // A candidate with an e-mail address also gets the short text when the organisation has one.
+  // A candidate with an e-mail address also gets the short text when the organisation has one. With
+  // no address given here, the helper takes the `_sms` template of the same key.
   const sms = row?.phone
     ? await messageCandidateWithReason(
         s,

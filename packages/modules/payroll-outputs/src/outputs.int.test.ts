@@ -1,18 +1,22 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
+  legalEntities,
   notifications,
   payrollBankFiles,
   payrollOutputs,
+  payrollPayGroups,
   payrollPayslips,
   payrollRegisterRows,
   payrollRunPeople,
+  payrollRuns,
   personBankAccounts,
 } from '@solarhr/db';
-import { AccessDeniedError, getFieldCipher, NotFoundError } from '@solarhr/core';
+import { AccessDeniedError, getFieldCipher, NotFoundError, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -21,6 +25,7 @@ import {
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { fromJson, toJson, type EmployeeResult } from '@solarhr/payroll';
+import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { getRun, runPeopleLocked, runSummary } from '@solarhr/module-payroll-run';
 import { proposeBankAccount } from '@solarhr/module-people';
 import { approveRequest } from '@solarhr/core';
@@ -62,7 +67,7 @@ import {
   settlement,
 } from './payments';
 import { exportJournal, getJournal, mappingNeeds, saveMapping } from './ledger';
-import { costReport, costReportWorkbook, saveOutputSettings } from './cost';
+import { costReport, costReportWorkbook, saveOutputSettings, type CostReportInput } from './cost';
 import { pdfText } from './pdf-text';
 import { amountInWords } from './pure';
 
@@ -1120,5 +1125,123 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(T(view.totals.net)).toBe(original.totals.net);
       void runPeopleLocked;
     }, 300_000);
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Last: it adds a second legal entity, with a locked run of its own in August and in September.
+  describe('cost reports across legal entities', () => {
+    let own: string;
+    let other: string;
+    let theirRun: string;
+    let scoped: Actor;
+    const report = (who: Actor, input: Partial<CostReportInput> = {}) =>
+      as(st, who, (s) =>
+        costReport(s, {
+          dimension: 'entity',
+          from: '2026-09-01',
+          to: '2026-09-30',
+          ...input,
+        }),
+      );
+
+    beforeAll(async () => {
+      own = st.team.fx.entityId;
+      const [mine] = await db().select().from(legalEntities).where(eq(legalEntities.id, own));
+      const [entity] = await db()
+        .insert(legalEntities)
+        .values({
+          orgId: t.orgId,
+          code: 'WPOB',
+          legalName: 'Second Demo Entity',
+          addressLine1: 'Invented Road',
+          city: 'Pune',
+          stateCode: 'MH',
+          pincode: '411001',
+        })
+        .returning();
+      other = entity!.id;
+      const [group] = await db()
+        .insert(payrollPayGroups)
+        .values({ orgId: t.orgId, legalEntityId: other, code: 'WPOB-MONTHLY', name: 'Second' })
+        .returning();
+      // One person paid in each month: a copy of one of the story's own rows.
+      const [row] = await db()
+        .select()
+        .from(payrollRegisterRows)
+        .where(eq(payrollRegisterRows.runId, runId()))
+        .limit(1);
+      for (const [periodFrom, periodTo] of [
+        ['2026-08-01', '2026-08-31'],
+        ['2026-09-01', '2026-09-30'],
+      ] as const) {
+        const [run] = await db()
+          .insert(payrollRuns)
+          .values({
+            orgId: t.orgId,
+            payGroupId: group!.id,
+            legalEntityId: other,
+            periodFrom,
+            periodTo,
+            payDate: periodTo,
+            status: 'locked',
+          })
+          .returning();
+        theirRun = run!.id;
+        await db()
+          .insert(payrollRegisterRows)
+          .values({ ...row!, id: randomUUID(), runId: theirRun, legalEntityId: other });
+      }
+      const admin = await createCompStaff(t, {
+        name: 'Esha Entity-Admin',
+        roleKey: 'hr_admin',
+        scope: { entity: mine!.code },
+      });
+      scoped = await admin.actor();
+    });
+
+    it('gives a viewer of one entity that entity alone, this period and the one before', async () => {
+      const everything = await report(st.approver);
+      expect(everything.groups.map((g) => g.key).sort()).toEqual([own, other].sort());
+      // Groups carry the change from the months before, so this covers the comparison too.
+      const narrowed = await report(st.approver, { legalEntityId: own });
+      const theirs = await report(scoped);
+      expect(theirs.groups).toEqual(narrowed.groups);
+      expect(theirs.totals).toEqual(narrowed.totals);
+      expect(theirs.previous).toEqual({ from: '2026-08-01', to: '2026-08-01' });
+    });
+
+    it('gives nothing of an entity outside that scope, however it is asked for', async () => {
+      const asked = await report(scoped, { legalEntityId: other });
+      expect(asked.groups).toEqual([]);
+      expect(asked.totals).toMatchObject({ headcount: 0, cost: '0' });
+      expect(asked.previous).toBeNull();
+      expect(
+        await refusal(
+          as(st, scoped, (s) => costReport(s, { dimension: 'entity', runId: theirRun })),
+        ),
+      ).toBeInstanceOf(NotFoundError);
+    });
+
+    it('holds to the scope of the cost permission where runs are read more widely', async () => {
+      const wider: Actor = {
+        ...scoped,
+        grants: [
+          ...scoped.grants,
+          {
+            permission: 'payroll.run.read',
+            scopeType: 'all',
+            scopeRef: null,
+            departmentIds: [],
+            roleKey: 'test',
+          },
+        ],
+      };
+      expect((await report(wider)).groups.map((g) => g.key)).toEqual([own]);
+      expect(
+        await refusal(
+          as(st, wider, (s) => costReport(s, { dimension: 'entity', runId: theirRun })),
+        ),
+      ).toBeInstanceOf(NotFoundError);
+    });
   });
 });

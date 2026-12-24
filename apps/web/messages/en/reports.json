@@ -39,7 +39,6 @@
     "filter": "One of the filters is not a choice you have.",
     "period": "Choose a shorter range of dates, with the first before the last.",
     "tooLarge": "There are too many rows for this format. Narrow the filters, or take Excel.",
-    "pickEntity": "Choose a legal entity.",
     "expired": "This file has been removed. Download the report again.",
     "notReady": "This file is not ready yet.",
     "rightsChanged": "Your access has changed since this file was made. Download the report again.",

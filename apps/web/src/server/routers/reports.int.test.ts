@@ -469,14 +469,12 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const months = async () => column(await run(hrB, 'statutory.dues'), 'periodFrom') as string[];
       expect(await months()).toContain('2026-11-01');
       // Last: an obligation once recorded is never deleted.
-      await t.client.db
-        .insert(statutoryObligations)
-        .values({
-          orgId: t.orgId,
-          legalEntityId: other.entityId,
-          kind: 'pf',
-          periodFrom: '2026-12-01',
-        });
+      await t.client.db.insert(statutoryObligations).values({
+        orgId: t.orgId,
+        legalEntityId: other.entityId,
+        kind: 'pf',
+        periodFrom: '2026-12-01',
+      });
       expect(await months()).toContain('2026-11-01');
     });
 
@@ -1261,7 +1259,10 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const report = await run(theirs, 'payroll.cost');
       expect(report.rows.find((r) => r.group === 'Total')?.cost).toBe(cost.toString());
       expect((await run(directorA, 'payroll.cost')).rows).toEqual([]);
-      // Two companies: one is chosen for them and the page opens.
+      // Nor by asking for the month or the company outright.
+      for (const asked of [{ from: '2026-08', to: '2026-08' }, { entity: runEntity }])
+        expect((await run(directorA, 'payroll.cost', asked)).rows).toEqual([]);
+      // Two companies: the page opens on both, and offers those with a run to show.
       await t.client.db.insert(roleAssignments).values({
         orgId: t.orgId,
         userId: theirs.userId!,
@@ -1272,8 +1273,9 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       });
       const both = await loadActor(t.client.db, { orgId: t.orgId, userId: theirs.userId! });
       const view = await run(both, 'payroll.cost');
-      expect(view.filters.entity).toBeDefined();
-      expect(options(view, 'entity').sort()).toEqual([fx.entityId, runEntity].sort());
+      expect(view.filters.entity).toBeUndefined();
+      expect(view.rows.find((r) => r.group === 'Total')?.cost).toBe(cost.toString());
+      expect(options(view, 'entity')).toEqual([runEntity]);
     });
   });
 
