@@ -7,7 +7,7 @@ import {
   nominees as personNominees,
 } from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
-import type { BenefitKind, EnrolmentStatus } from './constants';
+import type { BenefitKind, EnrolmentStatus, PartMonth } from './constants';
 import { findOwnPerson, orgToday, personFacts, requirePermission } from './context';
 import {
   eligibility,
@@ -22,7 +22,7 @@ import type { FamilySuggestion } from './enrolments';
 import { membersAsOf, type MemberView } from './members';
 import { periodOf, readWindowDays, termsForAll, type PolicyRow } from './policies';
 import { benefitPermissions as p } from './permissions';
-import { monthlyShare, sortByClass } from './pure';
+import { sortByClass, usualShare } from './pure';
 
 /* The employee's own page: what they have, who is covered, what they pay, and what is open to them. */
 
@@ -94,7 +94,11 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
     })
     .from(benefitEnrolments)
     .where(
-      and(eq(benefitEnrolments.orgId, s.actor.orgId), eq(benefitEnrolments.personId, personId)),
+      and(
+        eq(benefitEnrolments.orgId, s.actor.orgId),
+        eq(benefitEnrolments.personId, personId),
+        isNull(benefitEnrolments.writeOffPaise),
+      ),
     )
     .orderBy(benefitEnrolments.createdAt);
   const deductions = await s.tx
@@ -157,16 +161,17 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
       periodFrom: policy.periodFrom,
       periodTo: policy.periodTo,
       problem: covered.length > 0 && problem === 'esi' ? null : problem,
-      held: enrolment?.holdReason === 'esi_unknown' && enrolment.status === 'pending',
+      held: Boolean(enrolment?.holdReason) && enrolment?.status === 'pending',
       esi: policy.excludesEsi ? esi : null,
       window,
       covered,
       annualEmployeePaise: deduction?.annualEmployeePaise ?? null,
       monthlyEmployeePaise: deduction
-        ? monthlyShare(
+        ? usualShare(
             deduction.annualEmployeePaise,
             periodOf(policy as PolicyRow),
-            today < policy.periodFrom ? policy.periodFrom : today,
+            today,
+            deduction.partMonth as PartMonth,
           )
         : null,
       deductedPaise: BigInt(taken.find((t) => t.policyId === policy.id)?.total ?? '0'),

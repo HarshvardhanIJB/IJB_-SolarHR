@@ -250,7 +250,6 @@ export async function createBenefitsStory(logins: StoryLogins): Promise<StoryIds
       partMonth: 'full_month',
       unpaidLeave: 'deduct',
       exitCover: 'month_end',
-      leaverShortfall: 'settlement',
       rates: [rate('self', '900000', '240000'), rate('spouse', '900000', '360000')],
     }),
   );

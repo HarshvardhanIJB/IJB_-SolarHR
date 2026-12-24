@@ -61,6 +61,12 @@ export {
 } from './enrolments';
 export { listMembers, setMemberNumber, type MemberView } from './members';
 export {
+  listOutstanding,
+  proposeWriteOff,
+  writeOffInput,
+  type OutstandingPremium,
+} from './leavers';
+export {
   createEndorsement,
   endorsementFile,
   listEndorsements,

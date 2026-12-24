@@ -19,7 +19,6 @@ import { useState } from 'react';
 import {
   DEDUCTION_STARTS,
   EXIT_COVER_RULES,
-  LEAVER_RULES,
   MEMBER_CLASSES,
   PART_MONTHS,
   UNPAID_LEAVE_RULES,
@@ -118,7 +117,6 @@ export function TermsSheet({
     partMonth: latest?.partMonth ?? 'full_month',
     unpaidLeave: latest?.unpaidLeave ?? 'deduct',
     exitCover: latest?.exitCover ?? 'month_end',
-    leaverShortfall: latest?.leaverShortfall ?? 'settlement',
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -157,7 +155,6 @@ export function TermsSheet({
         partMonth: rules.partMonth as (typeof PART_MONTHS)[number],
         unpaidLeave: rules.unpaidLeave as (typeof UNPAID_LEAVE_RULES)[number],
         exitCover: rules.exitCover as (typeof EXIT_COVER_RULES)[number],
-        leaverShortfall: rules.leaverShortfall as (typeof LEAVER_RULES)[number],
         rates: rates.map((r) => ({
           gradeId: r.gradeId === EVERY_GRADE ? null : r.gradeId,
           memberClass: r.memberClass,
@@ -332,7 +329,6 @@ export function TermsSheet({
             {ruleSelect('partMonth', PART_MONTHS)}
             {ruleSelect('unpaidLeave', UNPAID_LEAVE_RULES)}
             {ruleSelect('exitCover', EXIT_COVER_RULES)}
-            {ruleSelect('leaverShortfall', LEAVER_RULES)}
           </fieldset>
           {error && <Banner tone="negative" title={error} />}
         </div>

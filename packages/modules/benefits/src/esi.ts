@@ -1,9 +1,15 @@
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, sql } from '@solarhr/db/orm';
 import { benefitDeductions, benefitEsiCover, benefitPolicies } from '@solarhr/db';
-import { NotFoundError, ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
+import {
+  ConflictError,
+  NotFoundError,
+  ScopedSession,
+  getFieldCipher,
+  systemActor,
+} from '@solarhr/core';
 import { payGroupsOfPeople, policyBook, previewPersonPay } from '@solarhr/module-payroll-run';
 import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
-import { AUDIT, PAYROLL_SOURCE_KEY, type EsiAnswer } from './constants';
+import { AUDIT, PAYROLL_SOURCE_KEY, type EsiAnswer, type EsiCheck } from './constants';
 import {
   orgToday,
   personFacts,
@@ -19,7 +25,8 @@ import { later, monthEnd, monthStart } from './pure';
  * Whether ESI covers a person is the payroll run's answer, never a rule of this module: the person's
  * pay is built as their next regular run would build it (pay set up, contribution settings, what
  * locked runs already did) and the engine's own coverage test is read. Where that cannot be done yet
- * (no pay, no settings, no pay group) the answer is "not known", and nothing is assumed.
+ * (no pay, no settings, no pay group) the answer is "not known", and nothing is assumed. Where asking
+ * itself fails (any error), that is not an answer at all: `failed`.
  */
 
 /** Thrown to undo the savepoint once the answer is in hand. */
@@ -29,11 +36,11 @@ export async function determineEsi(
   s: ScopedSession,
   facts: PersonFacts,
   today: string,
-): Promise<EsiAnswer> {
+): Promise<EsiCheck> {
   const { legalEntityId, personId } = facts;
   if (!legalEntityId) return 'unknown';
   const month = monthStart(later(today, facts.joinedOn));
-  let answer: EsiAnswer = 'unknown';
+  let answer: EsiCheck = 'unknown';
   try {
     // A savepoint that is always rolled back, because asking a question must leave nothing behind and a
     // pay preview writes as it goes: attendance periods not yet there (with their audit entries), and
@@ -44,9 +51,18 @@ export async function determineEsi(
       answer = await askPayroll(system, { legalEntityId, personId, month });
       throw new Discard();
     });
-  } catch {
-    // The discard, or pay that cannot be worked out yet: then the answer stays unknown.
+  } catch (error) {
+    if (!(error instanceof Discard)) answer = 'failed';
   }
+  // The rollback took the preview's own entries with it, so this one says the check was run: who
+  // asked, about whom, and nothing of what was seen. (It lasts as long as the asker's transaction:
+  // an action that is then refused leaves nothing, this included.)
+  await s.audit({
+    action: 'benefits.esi.check',
+    entityType: AUDIT.member,
+    entityId: personId,
+    metadata: { why: 'pay previewed to learn ESI status' },
+  });
   return answer;
 }
 
@@ -160,13 +176,13 @@ export async function checkEsi(
   facts: PersonFacts,
   today: string,
   options: { reuseToday?: boolean } = {},
-): Promise<EsiAnswer> {
+): Promise<EsiCheck> {
   if (options.reuseToday) {
     const known = await recordedEsi(s, facts.personId);
     if (known.checkedOn === today) return known.answer;
   }
   const answer = await determineEsi(s, facts, today);
-  if (answer !== 'unknown')
+  if (answer === 'covered' || answer === 'not_covered')
     await noteEsi(s, {
       personId: facts.personId,
       covered: answer === 'covered',
@@ -190,6 +206,7 @@ export interface EsiReview {
 /** Members whose ESI answer changed and who wait for HR's decision. */
 export async function listEsiReviews(s: ScopedSession): Promise<EsiReview[]> {
   requirePermission(s, p['benefits.enrolment.read']);
+  const today = await orgToday(s.tx, s.actor.orgId);
   const rows = await s.tx
     .select({
       personId: benefitEsiCover.personId,
@@ -212,6 +229,7 @@ export async function listEsiReviews(s: ScopedSession): Promise<EsiReview[]> {
         eq(benefitEsiCover.orgId, s.actor.orgId),
         isNotNull(benefitEsiCover.changedOn),
         eq(benefitPolicies.excludesEsi, true),
+        gte(benefitPolicies.periodTo, today),
       ),
     )
     .orderBy(asc(benefitEsiCover.changedOn), asc(benefitPolicies.name));
@@ -243,7 +261,8 @@ export async function keepCover(s: ScopedSession, personId: string): Promise<voi
   const today = await orgToday(s.tx, s.actor.orgId);
   // HR decides on what payroll says now.
   const facts = await personFacts(s, personId, today);
-  if (facts) await checkEsi(s, facts, today);
+  if (facts && (await checkEsi(s, facts, today)) === 'failed')
+    throw new ConflictError('errors.benefits.esiCheckFailed');
   const updated = await s.tx
     .update(benefitEsiCover)
     .set({ changedOn: null, decidedBy: s.actor.userId, decidedAt: new Date() })

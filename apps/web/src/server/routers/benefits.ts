@@ -26,6 +26,7 @@ import {
   listEnrolments,
   listEsiReviews,
   listMembers,
+  listOutstanding,
   listPolicies,
   myBenefits,
   myClaims,
@@ -36,6 +37,8 @@ import {
   previewEndorsement,
   previewEnrolment,
   proposeEndOfCover,
+  proposeWriteOff,
+  writeOffInput,
   proofDownload,
   readWindowDays,
   recordClaim,
@@ -170,6 +173,14 @@ const reviewsRouter = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => proposeEndOfCover(s, input))),
 });
 
+/** Premium a leaver never paid: HR reads it and asks to write it off, a second person approves. */
+const leaversRouter = router({
+  list: read().query(({ ctx }) => ctx.scope(async (s) => plain(await listOutstanding(s)))),
+  writeOff: manage()
+    .input(writeOffInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => proposeWriteOff(s, input))),
+});
+
 const membersRouter = router({
   list: read()
     .input(z.object({ policyId: id.optional() }).optional())
@@ -267,6 +278,7 @@ export const benefits = router({
   enrolments: enrolmentsRouter,
   members: membersRouter,
   reviews: reviewsRouter,
+  leavers: leaversRouter,
   policies: policiesRouter,
   exports: exportsRouter,
   claims: claimsRouter,

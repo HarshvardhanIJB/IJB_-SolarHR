@@ -67,14 +67,12 @@ export async function recordClaim(s: ScopedSession, raw: ClaimInput): Promise<{ 
   if (input.admittedOn > today) throw new ValidationError('errors.benefits.dateInFuture');
   if (input.dischargedOn && input.dischargedOn < input.admittedOn)
     throw new ValidationError('errors.benefits.badDischarge');
-  // The cover as it stands: an exit ends it though nothing is stored on the member.
+  // The cover as it stands: an exit or the end of the policy period ends it though nothing is
+  // stored on the member.
   const cover = (await membersAsOf(s, { personId: member.personId }, today)).find(
     (m) => m.id === member.id,
   )!;
-  if (
-    input.admittedOn < cover.coverFrom ||
-    (cover.coverTo !== null && input.admittedOn > cover.coverTo)
-  )
+  if (input.admittedOn < cover.coverFrom || input.admittedOn > cover.lastDay)
     throw new ValidationError('errors.benefits.notCoveredThen');
   const [row] = await s.tx
     .insert(benefitClaims)

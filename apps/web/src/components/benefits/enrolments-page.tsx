@@ -91,11 +91,15 @@ export function EnrolmentsPage() {
                       <EnrolmentBadge status={e.status} />
                     </div>
                     <p className="text-caption text-text-2">
-                      {e.policyName} · {t('covers', { count: e.members })} ·{' '}
-                      {t('from', { date: dayText(e.effectiveFrom) })}
+                      {e.policyName}
+                      {e.writeOffPaise === null
+                        ? ` · ${t('covers', { count: e.members })} · ${t('from', { date: dayText(e.effectiveFrom) })}`
+                        : ''}
                     </p>
                     <p className="num text-callout">
-                      {t('share', { amount: money(e.annualEmployeePaise) })}
+                      {e.writeOffPaise === null
+                        ? t('share', { amount: money(e.annualEmployeePaise) })
+                        : t('writeOff', { amount: money(e.writeOffPaise) })}
                     </p>
                   </Card>
                 </li>

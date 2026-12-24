@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import { benefitDeductions, benefitPremiumRecoveries } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
@@ -26,6 +26,7 @@ import { noteEsi, policiesAsking } from './esi';
 import {
   allocate,
   dueMonths,
+  esiFromRun,
   monthCharge,
   monthEnd,
   monthStart,
@@ -44,6 +45,9 @@ import {
  * What net pay or the deduction cap cannot take is carried by this module, not by the engine: the line
  * code is the same every month (one ledger per kind), and the engine refuses two carried lines of one
  * code, so the run is told its own carry-forward of these codes is not owed.
+ *
+ * Nothing owed is ever dropped. A leaver's final month and settlement ask for all of it; what they
+ * cannot bear stays on record until HR writes it off with a second approver (`leavers.ts`).
  */
 
 const KIND_WORDS: Record<BenefitKind, string> = {
@@ -64,7 +68,7 @@ const termsOf = (row: DeductionRow): DeductionTerms => ({
   exitCover: row.exitCover as ExitCoverRule,
 });
 
-interface Due {
+export interface Due {
   personId: string;
   policyId: string;
   deductionId: string;
@@ -88,6 +92,7 @@ async function monthTimes(
   month: string,
   personIds: string[],
 ): Promise<Map<string, MonthTime>> {
+  if (!legalEntityId) return new Map();
   const reader = delegated(s, ['period.period.read', 'period.snapshot.read']);
   const rows = await periodsFor(reader, {
     legalEntityId,
@@ -106,11 +111,15 @@ async function monthTimes(
   );
 }
 
+/** Held until the transaction ends, by whoever settles what a person owes (a lock or a write-off). */
+export const lockPremiums = (s: ScopedSession, personId: string) =>
+  s.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`benefits:${personId}`}, 0))`);
+
 /** Every month each of the run's people still owes or has to be billed, a month at nothing included. */
-async function dueFor(
+export async function dueFor(
   s: ScopedSession,
   run: RunDates,
-  people: readonly PayrollSourcePerson[],
+  people: readonly Pick<PayrollSourcePerson, 'personId' | 'employmentId'>[],
 ): Promise<Due[]> {
   if (people.length === 0) return [];
   const t = trustedSession(s);
@@ -154,13 +163,6 @@ async function dueFor(
     const { personId, policyId, kind } = group[0]!;
     const terms = group.map(termsOf);
     const end = chains.get(group.at(-1)!.employmentId)?.endsOn ?? null;
-    // The leaving month (or later) under a policy that writes off what was not taken: earlier
-    // months are asked no more.
-    const writeOff =
-      end !== null &&
-      monthStart(end) <= monthStart(run.periodTo) &&
-      group.at(-1)!.leaverShortfall === 'write_off';
-    const dropped = (month: string) => writeOff && month < monthStart(run.periodTo);
     const timeOf = async (month: string): Promise<MonthTime | null> => {
       if (terms.every((x) => x.unpaidLeave === 'deduct')) return null;
       let found = times.get(month);
@@ -180,7 +182,7 @@ async function dueFor(
       const before = past.get(row.month);
       past.set(row.month, {
         billed: (before?.billed ?? 0n) + row.billedPaise,
-        owed: (before?.owed ?? 0n) + row.billedPaise - row.amountPaise,
+        owed: (before?.owed ?? 0n) + row.billedPaise - row.amountPaise - row.writtenOffPaise,
         deductionId: row.deductionId,
         at: before && before.at > row.createdAt ? before.at : row.createdAt,
       });
@@ -192,7 +194,7 @@ async function dueFor(
         const now = monthCharge(terms, month, end, await timeOf(month));
         if (now > was.billed) more = now - was.billed;
       }
-      if (was.owed + more <= 0n || dropped(month)) continue;
+      if (was.owed + more <= 0n) continue;
       out.push({
         personId,
         policyId,
@@ -205,7 +207,6 @@ async function dueFor(
     }
 
     for (const month of dueMonths(terms, run.periodTo, new Set(past.keys()))) {
-      if (dropped(month)) continue;
       const amount = monthCharge(terms, month, end, await timeOf(month));
       out.push({
         personId,
@@ -253,7 +254,8 @@ async function recordEsi(
   const asking = await policiesAsking(t);
   if (asking.length === 0) return;
   for (const person of people.filter((x) => x.mode === 'full' && !x.afterExit)) {
-    const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
+    const covered = esiFromRun(person.lines, person.totals.gross);
+    if (covered === null) continue;
     await noteEsi(t, { personId: person.personId, covered, asOf: event.periodTo, asking });
   }
 }
@@ -269,6 +271,8 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
 
   // Everyone the run computed, one-off rows included: the source is asked for them all.
   const computedPeople = people.filter((x) => x.mode !== 'release' && !x.afterExit);
+  for (const person of [...computedPeople].sort((a, b) => a.personId.localeCompare(b.personId)))
+    await lockPremiums(t, person.personId);
   const groups = byKind(await dueFor(s, event, computedPeople));
   const byPerson = new Map(computedPeople.map((x) => [x.personId, x]));
   // A deduction the run holds that is no longer owed (taken by another run since): compute again.

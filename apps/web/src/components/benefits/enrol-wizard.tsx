@@ -194,6 +194,7 @@ function Steps({
       <div className="flex flex-col gap-4">
         {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
         {p?.esi === 'unknown' && <Banner tone="warning" title={t('esiUnknown')} />}
+        {p?.esi === 'failed' && <Banner tone="warning" title={t('esiFailed')} />}
         {p?.esi === 'covered' && <Banner tone="negative" title={t('esiCovered')} />}
         {step === 0 && (
           <>

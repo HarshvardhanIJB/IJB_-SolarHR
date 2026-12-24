@@ -106,6 +106,7 @@ const screens: Screen[] = [
     prepare: async (page) => {
       await expect(page.getByTestId('member-row').first()).toBeVisible();
       await shows(page, FAMILY.chetan.fullName);
+      await expect(page.getByTestId('end-cover').first()).toBeVisible();
     },
   },
   {

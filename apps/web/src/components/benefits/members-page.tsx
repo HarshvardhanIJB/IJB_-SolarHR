@@ -21,7 +21,8 @@ import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
 import { dayText, useBenefitAccess, useBenefitError, useMoney, type MemberRow } from './hooks';
-import { EsiReviews } from './esi-reviews';
+import { EndCover, EsiReviews, type Review } from './esi-reviews';
+import { Outstanding } from './outstanding';
 import { BenefitsNav } from './section-nav';
 import { MemberBadge } from './status';
 
@@ -37,6 +38,7 @@ export function MembersPage() {
   const [policy, setPolicy] = useState(EVERY);
   const [numbering, setNumbering] = useState<MemberRow | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [ending, setEnding] = useState<Review | null>(null);
   const policies = trpc.benefits.policies.list.useQuery(undefined, { retry: false });
   const list = trpc.benefits.members.list.useQuery(policy === EVERY ? {} : { policyId: policy }, {
     retry: false,
@@ -62,6 +64,7 @@ export function MembersPage() {
           <>
             <BenefitsNav />
             <EsiReviews />
+            <Outstanding />
             <div className="max-w-sm">
               <Select
                 value={policy}
@@ -109,7 +112,9 @@ export function MembersPage() {
                         sum: money(m.sumInsuredPaise),
                         from: dayText(m.coverFrom),
                       })}
-                      {m.coverTo ? ` · ${t('until', { to: dayText(m.coverTo) })}` : ''}
+                      {m.coverTo || m.state === 'ended'
+                        ? ` · ${t('until', { to: dayText(m.lastDay) })}`
+                        : ''}
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {access.manage && (
@@ -122,6 +127,22 @@ export function MembersPage() {
                           {t('openCard')}
                         </Button>
                       )}
+                      {/* The whole family's cover on the policy, so it is offered on the employee. */}
+                      {access.manage && m.memberClass === 'self' && m.state === 'covered' && (
+                        <Button
+                          size="sm"
+                          data-testid="end-cover"
+                          onClick={() =>
+                            setEnding({
+                              personId: m.personId,
+                              fullName: m.personName,
+                              policies: [{ policyId: m.policyId, name: m.policyName }],
+                            })
+                          }
+                        >
+                          {t('endCover')}
+                        </Button>
+                      )}
                     </div>
                   </Card>
                 </li>
@@ -130,6 +151,7 @@ export function MembersPage() {
           )
         }
       />
+      {ending && <EndCover review={ending} onClose={() => setEnding(null)} />}
       {numbering && <NumberSheet member={numbering} onClose={() => setNumbering(null)} />}
       {uploading && (
         <CardUpload

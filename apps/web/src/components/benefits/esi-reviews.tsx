@@ -18,7 +18,7 @@ import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { dayText, useBenefitAccess, useBenefitError } from './hooks';
 
-type Review = {
+export type Review = {
   personId: string;
   fullName: string;
   policies: { policyId: string; name: string }[];
@@ -78,7 +78,7 @@ export function EsiReviews() {
   );
 }
 
-function EndCover({ review, onClose }: { review: Review; onClose: () => void }) {
+export function EndCover({ review, onClose }: { review: Review; onClose: () => void }) {
   const t = useTranslations('benefits.reviews');
   const tc = useTranslations('benefits.common');
   const errorText = useBenefitError();

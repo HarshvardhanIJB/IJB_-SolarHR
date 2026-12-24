@@ -42,7 +42,6 @@ const TERMS = {
   partMonth: 'full_month' as const,
   unpaidLeave: 'deduct' as const,
   exitCover: 'month_end' as const,
-  leaverShortfall: 'settlement' as const,
   rates: [
     { gradeId: null, memberClass: 'self' as const, sumInsured: '1', premium: '1', employee: '1' },
   ],
@@ -95,6 +94,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'benefits.reviews.keep': (c) => c.benefits.reviews.keep({ personId: ID }),
   'benefits.reviews.endCover': (c) =>
     c.benefits.reviews.endCover({ personId: ID, policyId: ID, from: DAY }),
+  'benefits.leavers.list': (c) => c.benefits.leavers.list(),
+  'benefits.leavers.writeOff': (c) => c.benefits.leavers.writeOff({ personId: ID, policyId: ID }),
   'benefits.members.list': (c) => c.benefits.members.list(),
   'benefits.members.setNumber': (c) =>
     c.benefits.members.setNumber({ memberId: ID, memberNumber: 'M-1' }),

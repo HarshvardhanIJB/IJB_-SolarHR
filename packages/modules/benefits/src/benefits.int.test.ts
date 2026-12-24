@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, like, sql } from '@solarhr/db/orm';
 import {
   auditLog,
+  benefitCards,
   benefitClaims,
   benefitDeductions,
   benefitDependants,
@@ -10,6 +11,7 @@ import {
   benefitEsiCover,
   benefitMembers,
   benefitPremiumRecoveries,
+  benefitWindows,
   periodClosePeriods,
   people,
   employmentDetails,
@@ -66,6 +68,7 @@ import {
   addDependant,
   createEndorsement,
   createPolicy,
+  declareLifeEvent,
   determineEsi,
   getEnrolment,
   keepCover,
@@ -73,6 +76,7 @@ import {
   listClaims,
   listEnrolments,
   listMembers,
+  listOutstanding,
   myBenefits,
   myClaims,
   openEnrolmentWindows,
@@ -80,6 +84,7 @@ import {
   previewEndorsement,
   previewEnrolment,
   proposeEndOfCover,
+  proposeWriteOff,
   recordClaim,
   saveTerms,
   setBenefitsClockOverride,
@@ -308,7 +313,6 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         partMonth: 'full_month',
         unpaidLeave: 'deduct',
         exitCover: 'month_end',
-        leaverShortfall: 'settlement',
         rates: [
           rate('self', '1200000', '240000'),
           rate('spouse', '1500000', '360000'),
@@ -495,6 +499,28 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       expect(mine!.steps.map((x) => x.status)).toEqual(['intimated', 'submitted', 'approved']);
       expect((await as(team.hr, (s) => listClaims(s))).map((c) => c.id)).toEqual([claimId]);
       expect((await as(team.hr, (s) => getEnrolment(s, enrolmentId))).lines.length).toBe(2);
+    });
+
+    it('ends cover with the policy period, claims included', async () => {
+      const today = clock;
+      clock = at('2027-04-05');
+      const members = await as(team.hr, (s) => listMembers(s, { policyId }));
+      expect(members.map((m) => [m.state, m.coverTo, m.lastDay])).toEqual(
+        members.map(() => ['ended', null, '2027-03-31']),
+      );
+      const mine = await as(joiner, (s) => myBenefits(s));
+      expect(mine.policies.find((p) => p.id === policyId)).toBeUndefined();
+      const after = as(joiner, (s) =>
+        recordClaim(s, {
+          memberId: members.find((m) => m.fullName === SPOUSE)!.id,
+          mode: 'cashless',
+          hospital: HOSPITAL,
+          admittedOn: '2027-04-02',
+          claimed: '100',
+        }),
+      );
+      expect((await rejection(after))?.code).toBe('errors.benefits.notCoveredThen');
+      clock = today;
     });
 
     it('refuses everyone else in the services', async () => {
@@ -705,6 +731,10 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       await as(team.hr, (s) => keepCover(s, chetan));
       expect(await as(team.hr, (s) => listEsiReviews(s))).toEqual([]);
 
+      // A policy that people are paying for is not closed.
+      const close = () => as(team.hr, (s) => setPolicyStatus(s, policyId, 'closed'));
+      expect((await rejection(close()))?.code).toBe('errors.benefits.policyHasCover');
+
       // Or HR proposes ending it, and a second person approves.
       const sent = await as(team.hr, (s) =>
         proposeEndOfCover(s, { personId: chetan, policyId, from: '2026-10-01' }),
@@ -712,6 +742,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       expect((await mine()).map((m) => m.coverTo)).toEqual([null, null]);
       await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
       expect((await mine()).map((m) => m.coverTo)).toEqual(['2026-09-30', '2026-09-30']);
+      // The cover runs to the 30th: until then it is still in use.
+      expect((await rejection(close()))?.code).toBe('errors.benefits.policyHasCover');
     });
   });
 
@@ -758,7 +790,6 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
             partMonth: 'full_month',
             unpaidLeave: 'deduct',
             exitCover: 'month_end',
-            leaverShortfall: 'settlement',
             rates: [
               {
                 gradeId: null,
@@ -813,6 +844,217 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     });
   });
 
+  describe('after the exit', () => {
+    const outstanding = () => as(team.hr, (s) => listOutstanding(s));
+
+    it('keeps a leaver’s unpaid share on record until a second person writes it off', async () => {
+      clock = at('2026-10-05');
+      const bala = person('bala');
+      expect(await outstanding()).toEqual([]);
+      // As a locked run leaves it when the final pay bears only part of the month it billed.
+      await db()
+        .update(benefitPremiumRecoveries)
+        .set({ amountPaise: 5_000n })
+        .where(
+          and(
+            eq(benefitPremiumRecoveries.personId, bala),
+            eq(benefitPremiumRecoveries.month, '2026-09-01'),
+          ),
+        );
+      const owed = {
+        personId: bala,
+        policyId,
+        amountPaise: 15_000n,
+        leftOn: '2026-09-27',
+        waiting: false,
+        canWriteOff: true,
+      };
+      expect(await outstanding()).toMatchObject([owed]);
+      expect(await rejection(as(preparer, (s) => listOutstanding(s)))).toBeInstanceOf(
+        AccessDeniedError,
+      );
+
+      const ask = () => as(team.hr, (s) => proposeWriteOff(s, { personId: bala, policyId }));
+      // Not while the month of leaving still runs.
+      clock = at('2026-09-28');
+      expect((await rejection(ask()))?.code).toBe('errors.benefits.writeOffTooEarly');
+      clock = at('2026-10-05');
+      const sent = await ask();
+      expect((await rejection(ask()))?.code).toBe('errors.benefits.alreadyWaiting');
+      expect(await outstanding()).toMatchObject([{ ...owed, waiting: true }]);
+      expect((await as(team.hr, (s) => getEnrolment(s, sent.id))).writeOffPaise).toBe(15_000n);
+      const own = as(team.hr, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+      expect(await rejection(own)).not.toBeNull();
+      await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+
+      expect(await outstanding()).toEqual([]);
+      const written = await db()
+        .select()
+        .from(benefitPremiumRecoveries)
+        .where(eq(benefitPremiumRecoveries.enrolmentId, sent.id));
+      expect(written.map((r) => [r.month, r.amountPaise, r.writtenOffPaise, r.runId])).toEqual([
+        ['2026-09-01', 0n, 15_000n, null],
+      ]);
+    });
+
+    it('shows the approver the life event, and lets a proof serve one event only', async () => {
+      const lead = team.managers.lead;
+      const proofDocumentId = await proofFor(lead, person('lead'));
+      const declare = (eventDate: string) =>
+        as(lead, (s) => declareLifeEvent(s, { event: 'marriage', eventDate, proofDocumentId }));
+      // The window is 30 days from the event, so an older date opens nothing.
+      expect((await rejection(declare('2026-09-01')))?.code).toBe('errors.benefits.eventTooOld');
+      await declare('2026-10-01');
+      expect((await rejection(declare('2026-10-02')))?.code).toBe('errors.benefits.proofUsed');
+
+      const sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+      expect(await as(team.hr, (s) => getEnrolment(s, sent.id))).toMatchObject({
+        windowReason: 'life_event',
+        effectiveFrom: '2026-10-01',
+        lifeEvent: { event: 'marriage', date: '2026-10-01' },
+      });
+      // Nor is a policy closed with a request waiting on it.
+      const close = as(team.hr, (s) => setPolicyStatus(s, policyId, 'closed'));
+      expect((await rejection(close))?.code).toBe('errors.benefits.policyHasRequests');
+      await as(lead, (s) => withdrawEnrolment(s, sent.id));
+    });
+
+    it('takes a check that failed for no answer: held on sending, stopped at approval', async () => {
+      const lead = team.managers.lead;
+      let failing = true;
+      registerPayrollInputSource({
+        key: 'zz_fail',
+        label: 'Fails when told to (test)',
+        async load() {
+          if (failing) throw new Error('no connection');
+          return new Map();
+        },
+      });
+      const sent = await as(lead, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
+      const read = () => as(team.hr, (s) => getEnrolment(s, sent.id));
+      expect((await read()).holdReason).toBe('esi_check_failed');
+      const approve = as(team.hr, (s) =>
+        approveRequest(s, sent.approvalRequestId, {}, { now: clock }),
+      );
+      expect((await rejection(approve))?.code).toBe('errors.benefits.esiCheckFailed');
+      expect((await read()).status).toBe('pending');
+      failing = false;
+      await as(lead, (s) => withdrawEnrolment(s, sent.id));
+    });
+  });
+
+  describe('every benefit table, in the database', () => {
+    type Sees = 'all' | 'none';
+    /* In order: the person, HR, payroll, a director, the person's manager, a colleague. */
+    const PRIVATE: Sees[] = ['all', 'all', 'none', 'none', 'none', 'none'];
+    const PAY: Sees[] = ['all', 'all', 'all', 'all', 'none', 'none'];
+    const HR_ONLY: Sees[] = ['none', 'all', 'none', 'none', 'none', 'none'];
+    const COMPANY: Sees[] = ['all', 'all', 'all', 'all', 'all', 'all'];
+    const EXPECTED: Record<string, Sees[]> = {
+      benefit_settings: COMPANY,
+      benefit_policies: COMPANY,
+      benefit_policy_versions: COMPANY,
+      benefit_policy_rates: COMPANY,
+      benefit_endorsements: HR_ONLY,
+      benefit_endorsement_lines: HR_ONLY,
+      benefit_dependants: PRIVATE,
+      benefit_windows: PRIVATE,
+      benefit_enrolments: PRIVATE,
+      benefit_enrolment_members: PRIVATE,
+      benefit_members: PRIVATE,
+      benefit_cards: PRIVATE,
+      benefit_claims: PRIVATE,
+      benefit_claim_events: PRIVATE,
+      benefit_deductions: PAY,
+      benefit_premium_recoveries: PAY,
+      benefit_esi_cover: PAY,
+    };
+
+    it('shows each role what it may read and no more, whatever table is added', async () => {
+      const chetan = person('chetan');
+      // The two kinds of row the story has not made for this person.
+      await db().insert(benefitWindows).values({
+        orgId: t.orgId,
+        personId: chetan,
+        reason: 'life_event',
+        event: 'birth',
+        eventDate: '2026-10-01',
+        opensOn: '2026-10-05',
+        closesOn: '2026-10-05',
+        proofDocumentId: crypto.randomUUID(),
+      });
+      const [member] = await db()
+        .select({ id: benefitMembers.id })
+        .from(benefitMembers)
+        .where(eq(benefitMembers.personId, chetan))
+        .limit(1);
+      await db().insert(benefitCards).values({
+        orgId: t.orgId,
+        memberId: member!.id,
+        personId: chetan,
+        documentId: crypto.randomUUID(),
+      });
+
+      const tables = await db().execute<{ name: string; personal: boolean }>(
+        sql`select t.tablename as name, exists (
+              select 1 from information_schema.columns c
+              where c.table_name = t.tablename and c.column_name = 'person_id') as personal
+            from pg_tables t
+            where t.schemaname = 'public' and starts_with(t.tablename, 'benefit_')`,
+      );
+      expect(tables.rows.map((x) => x.name).sort()).toEqual(Object.keys(EXPECTED).sort());
+
+      const actors = [joiner, team.hr, preparer, director, team.managers.lead, unrelated];
+      const seen: Record<string, string[]> = {};
+      for (const { name, personal } of tables.rows) {
+        const rows = sql`select count(*)::int as n from ${sql.identifier(name)}
+          ${personal ? sql`where person_id = ${chetan}` : sql``}`;
+        const total = (await db().execute<{ n: number }>(rows)).rows[0]!.n;
+        expect([name, total > 0]).toEqual([name, true]);
+        seen[name] = [];
+        for (const actor of actors) {
+          const n = (await as(actor, (s) => s.tx.execute<{ n: number }>(rows))).rows[0]!.n;
+          seen[name].push(n === total ? 'all' : n === 0 ? 'none' : `${n} of ${total}`);
+        }
+      }
+      expect(seen).toEqual(EXPECTED);
+    });
+
+    it('lets nobody repoint a card, or write anything off without the approval', async () => {
+      const chetan = person('chetan');
+      const repoint = as(joiner, (s) =>
+        s.tx
+          .update(benefitCards)
+          .set({ documentId: crypto.randomUUID() })
+          .where(eq(benefitCards.personId, chetan)),
+      );
+      expect((await rejection(repoint))?.cause?.message ?? '').toMatch(/permission denied/);
+      const [row] = await db()
+        .select()
+        .from(benefitPremiumRecoveries)
+        .where(sql`${benefitPremiumRecoveries.enrolmentId} is not null`)
+        .limit(1);
+      const forged = as(team.hr, (s) =>
+        s.tx.insert(benefitPremiumRecoveries).values({
+          orgId: t.orgId,
+          deductionId: row!.deductionId,
+          personId: row!.personId,
+          policyId,
+          month: '2026-08-01',
+          enrolmentId: row!.enrolmentId,
+          billedPaise: 0n,
+          amountPaise: 0n,
+          writtenOffPaise: 1n,
+        }),
+      );
+      expect((await rejection(forged))?.cause?.message ?? '').toMatch(/row-level security/);
+    });
+
+    it('closes a policy once nothing hangs on it', async () => {
+      await as(team.hr, (s) => setPolicyStatus(s, policyId, 'closed'));
+    });
+  });
+
   // Last in the file: it adds a person without pay and a source that can fail.
   describe('asking whether ESI covers a person', () => {
     /** Every table of the database: how many rows, and a hash of all of them. */
@@ -833,6 +1075,26 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     }
     const changed = (a: Record<string, string>, b: Record<string, string>) =>
       Object.keys({ ...a, ...b }).filter((name) => a[name] !== b[name]);
+    const entries = () => db().select().from(auditLog);
+
+    /** Asks, and expects the database to differ by one entry saying who asked about whom. */
+    async function askLeavingOneEntry(personId: string, answer: string) {
+      const before = await everyRow();
+      const had = new Set((await entries()).map((x) => x.id));
+      expect(await ask(personId)).toBe(answer);
+      expect(changed(before, await everyRow())).toEqual(['audit_log']);
+      const added = (await entries()).filter((x) => !had.has(x.id));
+      expect(added).toMatchObject([
+        {
+          action: 'benefits.esi.check',
+          entityId: personId,
+          actorUserId: team.hr.userId,
+          before: null,
+          after: null,
+          metadata: { why: 'pay previewed to learn ESI status' },
+        },
+      ]);
+    }
 
     const TODAY = '2026-10-05';
     const ask = (personId: string) =>
@@ -856,14 +1118,12 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         );
     });
 
-    it('leaves every table as it was for a person with pay set up', async () => {
-      const before = await everyRow();
-      expect(Object.keys(before).length).toBeGreaterThan(100);
-      expect(await ask(person('chetan'))).toBe('covered');
-      expect(changed(before, await everyRow())).toEqual([]);
+    it('leaves only that entry for a person with pay set up', async () => {
+      expect(Object.keys(await everyRow()).length).toBeGreaterThan(100);
+      await askLeavingOneEntry(person('chetan'), 'covered');
     });
 
-    it('leaves every table as it was for a person with no pay, who is not known', async () => {
+    it('leaves only that entry for a person with no pay, who is not known', async () => {
       const [someone] = await db()
         .insert(people)
         .values({ orgId: t.orgId, fullName: 'Nopay Demo-Cover' })
@@ -874,12 +1134,10 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         positionId: team.fx.seats.vacant,
         startDate: '2026-10-01',
       });
-      const before = await everyRow();
-      expect(await ask(someone!.id)).toBe('unknown');
-      expect(changed(before, await everyRow())).toEqual([]);
+      await askLeavingOneEntry(someone!.id, 'unknown');
     });
 
-    it('leaves every table as it was when the check fails half-way, after writing', async () => {
+    it('leaves only that entry when the check fails half-way, after writing', async () => {
       let reached = 0;
       registerPayrollInputSource({
         key: 'zz_halfway',
@@ -894,10 +1152,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
           throw new Error('half way');
         },
       });
-      const before = await everyRow();
-      expect(await ask(person('chetan'))).toBe('unknown');
+      await askLeavingOneEntry(person('chetan'), 'failed');
       expect(reached).toBe(1);
-      expect(changed(before, await everyRow())).toEqual([]);
     });
 
     it('would see a write: the same preview without the rollback leaves period rows', async () => {

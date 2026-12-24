@@ -166,7 +166,6 @@ async function makePolicies(ctx: StoryContext, from: string): Promise<Policies> 
         partMonth: 'full_month',
         unpaidLeave: 'deduct',
         exitCover: 'month_end',
-        leaverShortfall: 'settlement',
         rates,
       }),
     );

@@ -1,5 +1,5 @@
 {
-  "id": "c5f945bc-835b-4963-95eb-f4eab2d0bba3",
+  "id": "e1abb89c-c7a5-4c39-83d8-f3feefb6b76d",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61552,12 +61552,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "leaver_shortfall": {
-          "name": "leaver_shortfall",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -62464,6 +62458,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "write_off_paise": {
+          "name": "write_off_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "decided_at": {
           "name": "decided_at",
@@ -63458,12 +63458,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "leaver_shortfall": {
-          "name": "leaver_shortfall",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -63559,7 +63553,7 @@
       "checkConstraints": {
         "benefit_policy_versions_rules_ck": {
           "name": "benefit_policy_versions_rules_ck",
-          "value": "\"benefit_policy_versions\".\"deduction_start\" in ('cover_month', 'approval_month')\n        and \"benefit_policy_versions\".\"part_month\" in ('full_month', 'daily', 'first_day')\n        and \"benefit_policy_versions\".\"unpaid_leave\" in ('deduct', 'pro_rata', 'waive_if_unpaid')\n        and \"benefit_policy_versions\".\"exit_cover\" in ('exit_date', 'month_end')\n        and \"benefit_policy_versions\".\"leaver_shortfall\" in ('settlement', 'write_off')"
+          "value": "\"benefit_policy_versions\".\"deduction_start\" in ('cover_month', 'approval_month')\n        and \"benefit_policy_versions\".\"part_month\" in ('full_month', 'daily', 'first_day')\n        and \"benefit_policy_versions\".\"unpaid_leave\" in ('deduct', 'pro_rata', 'waive_if_unpaid')\n        and \"benefit_policy_versions\".\"exit_cover\" in ('exit_date', 'month_end')"
         }
       },
       "isRLSEnabled": false
@@ -63609,7 +63603,13 @@
           "name": "run_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "enrolment_id": {
+          "name": "enrolment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "billed_paise": {
           "name": "billed_paise",
@@ -63622,6 +63622,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "written_off_paise": {
+          "name": "written_off_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
         },
         "created_at": {
           "name": "created_at",
@@ -63731,6 +63738,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "benefit_premium_recoveries_enrolment_id_benefit_enrolments_id_fk": {
+          "name": "benefit_premium_recoveries_enrolment_id_benefit_enrolments_id_fk",
+          "tableFrom": "benefit_premium_recoveries",
+          "tableTo": "benefit_enrolments",
+          "columnsFrom": [
+            "enrolment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -63750,7 +63770,11 @@
       "checkConstraints": {
         "benefit_premium_recoveries_money_ck": {
           "name": "benefit_premium_recoveries_money_ck",
-          "value": "\"benefit_premium_recoveries\".\"billed_paise\" >= 0 and \"benefit_premium_recoveries\".\"amount_paise\" >= 0"
+          "value": "\"benefit_premium_recoveries\".\"billed_paise\" >= 0 and \"benefit_premium_recoveries\".\"amount_paise\" >= 0 and \"benefit_premium_recoveries\".\"written_off_paise\" >= 0"
+        },
+        "benefit_premium_recoveries_source_ck": {
+          "name": "benefit_premium_recoveries_source_ck",
+          "value": "(\"benefit_premium_recoveries\".\"run_id\" is not null and \"benefit_premium_recoveries\".\"enrolment_id\" is null and \"benefit_premium_recoveries\".\"written_off_paise\" = 0)\n        or (\"benefit_premium_recoveries\".\"run_id\" is null and \"benefit_premium_recoveries\".\"enrolment_id\" is not null and \"benefit_premium_recoveries\".\"amount_paise\" = 0)"
         }
       },
       "isRLSEnabled": false
@@ -63987,6 +64011,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "benefit_windows_proof_uq": {
+          "name": "benefit_windows_proof_uq",
+          "columns": [
+            {
+              "expression": "proof_document_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"benefit_windows\".\"reason\" = 'life_event'",
           "concurrently": false,
           "method": "btree",
           "with": {}

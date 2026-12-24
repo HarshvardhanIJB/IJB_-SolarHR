@@ -217,16 +217,76 @@ export const renewalWindow = (period: DateRange, days: number): DateRange => ({
 
 // ------------------------------------------------------------------------------- the monthly share
 
+/** Every month length (28 to 31 days) divides this, so a part of a month is a whole number. */
+const MONTH_UNITS = 377_580n;
+
+/** The days of a calendar month that fall inside the period (none when the month is outside it). */
+function daysInPeriod(period: DateRange, month: string): number {
+  const from = later(monthStart(month), period.from);
+  const to = earlier(monthEnd(month), period.to);
+  return from <= to ? daysFrom(from, to) + 1 : 0;
+}
+
 /**
- * The share of one month of a policy period: the yearly amount spread over the period's calendar
- * months so that the months add up to it exactly (month `i` of `n` takes
- * floor(total·(i+1)/n) − floor(total·i/n)).
+ * How much of the yearly share each calendar month of a period carries, by the part-month rule, in
+ * MONTH_UNITS: `full_month`, a whole month for every month the period touches; `first_day`, a whole
+ * month for every month whose 1st is in the period (the first month, if there is none); `daily`,
+ * the part of the month the period covers.
  */
-export function monthlyShare(totalPaise: bigint, period: DateRange, month: string): bigint {
-  const n = BigInt(monthsApart(period.from, period.to) + 1);
-  const i = BigInt(monthsApart(period.from, month));
-  if (i < 0n || i >= n) return 0n;
-  return (totalPaise * (i + 1n)) / n - (totalPaise * i) / n;
+function monthWeights(period: DateRange, partMonth: PartMonth): [string, bigint][] {
+  const months: string[] = [];
+  const last = monthStart(period.to);
+  for (let m = monthStart(period.from); m <= last; m = addMonths(m, 1)) months.push(m);
+  if (partMonth === 'daily')
+    return months.map((m) => [
+      m,
+      BigInt(daysInPeriod(period, m)) * (MONTH_UNITS / BigInt(daysInMonth(m))),
+    ]);
+  const counted = partMonth === 'first_day' ? months.filter((m) => m >= period.from) : [...months];
+  const carry = new Set(counted.length > 0 ? counted : months.slice(0, 1));
+  return months.map((m) => [m, carry.has(m) ? MONTH_UNITS : 0n]);
+}
+
+/**
+ * The share of one month of a policy period: the yearly amount spread over the period's months by
+ * the part-month rule, rounded so that the months add up to it to the paisa (month `i` takes
+ * floor(total·upTo(i)/all) − floor(total·before(i)/all)).
+ */
+export function monthlyShare(
+  totalPaise: bigint,
+  period: DateRange,
+  month: string,
+  partMonth: PartMonth,
+): bigint {
+  const weights = monthWeights(period, partMonth);
+  const all = weights.reduce((sum, [, w]) => sum + w, 0n);
+  let before = 0n;
+  for (const [m, w] of weights) {
+    if (m === monthStart(month))
+      return (totalPaise * (before + w)) / all - (totalPaise * before) / all;
+    before += w;
+  }
+  return 0n;
+}
+
+/**
+ * What a month costs as a rule, for showing "a month": the share of the first month from `from` that
+ * the period covers from its 1st to its last day (the month of `from` when there is none).
+ */
+export function usualShare(
+  totalPaise: bigint,
+  period: DateRange,
+  from: string,
+  partMonth: PartMonth,
+): bigint {
+  const first = later(from, period.from);
+  let month = monthStart(first);
+  while (month <= period.to) {
+    if (daysInPeriod(period, month) === daysInMonth(month))
+      return monthlyShare(totalPaise, period, month, partMonth);
+    month = addMonths(month, 1);
+  }
+  return monthlyShare(totalPaise, period, first, partMonth);
 }
 
 /** The last day of cover an exit leaves, under the policy's rule. */
@@ -280,18 +340,25 @@ export function monthCharge(
     .sort((a, b) => (a.range.to < b.range.to ? -1 : a.range.to > b.range.to ? 1 : 0));
   if (live.length === 0) return 0n;
   const last = live[live.length - 1]!;
-  const share = (row: DeductionTerms) => monthlyShare(row.annualEmployeePaise, row.period, month);
+  const share = (row: DeductionTerms) =>
+    monthlyShare(row.annualEmployeePaise, row.period, month, row.partMonth);
 
   let amount = 0n;
   if (last.row.partMonth === 'full_month') amount = share(last.row);
   else if (last.row.partMonth === 'first_day') {
-    const first = live.find((x) => x.range.from === monthStart(month));
+    // The row in force on the 1st; a period with no 1st in it is charged to whoever it covers.
+    const period = last.row.period;
+    const noFirst = period.from > monthStart(month) && addMonths(month, 1) > period.to;
+    const first = live.find((x) => x.range.from === monthStart(month) || noFirst);
     amount = first ? share(first.row) : 0n;
   } else {
-    const days = BigInt(daysInMonth(month));
+    // Day by day within the days of the month the period covers, each row up to its last day less
+    // up to the day before its first, so the parts of a month add up to the month.
+    const opens = later(monthStart(month), last.row.period.from);
+    const days = BigInt(daysInPeriod(last.row.period, month));
     for (const { row, range } of live) {
-      const n = BigInt(daysFrom(range.from, range.to) + 1);
-      amount += (share(row) * n * 2n + days) / (days * 2n);
+      const upTo = (n: number) => (share(row) * BigInt(n) * 2n + days) / (days * 2n);
+      amount += upTo(daysFrom(opens, range.to) + 1) - upTo(daysFrom(opens, range.from));
     }
   }
 
@@ -335,6 +402,19 @@ const CODE_RE = /^deduction\.src\.benefits\.(health|accident|term)$/;
  */
 export function parsePremiumLine(code: string): BenefitKind | null {
   return (CODE_RE.exec(code)?.[1] as BenefitKind | undefined) ?? null;
+}
+
+/**
+ * What a locked run's line-up for a person says about ESI: covered when it holds an ESI amount;
+ * nothing at all (null) when the person had no wages in it, because no amount is written then
+ * whether or not ESI covers them.
+ */
+export function esiFromRun(
+  lines: readonly { code: string; amount: string }[],
+  grossPaise: string,
+): boolean | null {
+  if (lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n)) return true;
+  return BigInt(grossPaise) > 0n ? false : null;
 }
 
 /** Spreads what a run took over the months it asked for, the earliest first. */

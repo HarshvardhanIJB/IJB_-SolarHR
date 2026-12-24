@@ -34,9 +34,11 @@ import {
   LIFE_EVENTS,
   PROOF_OWNER,
   type EnrolmentStatus,
-  type EsiAnswer,
+  type EsiCheck,
   type HoldReason,
+  type LifeEvent,
   type MemberClass,
+  type PartMonth,
   type WindowReason,
 } from './constants';
 import {
@@ -54,6 +56,7 @@ import {
 } from './context';
 import { eligibility, openWindows, type OpenWindow } from './eligibility';
 import { checkEsi } from './esi';
+import { applyWriteOff } from './leavers';
 import {
   periodOf,
   policyRow,
@@ -68,7 +71,7 @@ import {
   coverProblems,
   later,
   monthStart,
-  monthlyShare,
+  usualShare,
   quote,
   sortByClass,
   type CoverProblem,
@@ -240,6 +243,18 @@ export async function declareLifeEvent(
   const closesOn = addDays(input.eventDate, days.eventWindowDays - 1);
   if (closesOn < today) throw new ValidationError('errors.benefits.eventTooOld');
   await requireProof(s, personId, input.proofDocumentId);
+  const [used] = await s.tx
+    .select({ id: benefitWindows.id })
+    .from(benefitWindows)
+    .where(
+      and(
+        eq(benefitWindows.orgId, s.actor.orgId),
+        eq(benefitWindows.proofDocumentId, input.proofDocumentId),
+        eq(benefitWindows.reason, 'life_event'),
+      ),
+    )
+    .limit(1);
+  if (used) throw new ConflictError('errors.benefits.proofUsed');
   const [row] = await s.tx
     .insert(benefitWindows)
     .values({
@@ -333,8 +348,11 @@ export interface EnrolmentPreview {
   /** The share of the first month the deduction would be taken for. */
   monthlyEmployeePaise: bigint;
   previousEmployeePaise: bigint;
-  /** Set where the policy is not offered under ESI: what payroll says (not known holds it for HR). */
-  esi: EsiAnswer | null;
+  /**
+   * Set where the policy is not offered under ESI: what payroll says (not known, or a check that
+   * failed, holds the enrolment for HR).
+   */
+  esi: EsiCheck | null;
 }
 
 interface Worked {
@@ -460,7 +478,12 @@ async function work(
       problems,
       annualPremiumPaise: priced.premiumPaise,
       annualEmployeePaise: priced.employeePaise,
-      monthlyEmployeePaise: monthlyShare(priced.employeePaise, periodOf(policy), effectiveFrom),
+      monthlyEmployeePaise: usualShare(
+        priced.employeePaise,
+        periodOf(policy),
+        effectiveFrom,
+        terms.version.partMonth as PartMonth,
+      ),
       previousEmployeePaise: open?.annualEmployeePaise ?? 0n,
       esi,
     },
@@ -517,7 +540,12 @@ export async function submitEnrolment(
       versionId: terms.version.id,
       windowReason: preview.window.reason,
       windowId: preview.window.windowId,
-      holdReason: preview.esi === 'unknown' ? 'esi_unknown' : null,
+      holdReason:
+        preview.esi === 'unknown'
+          ? 'esi_unknown'
+          : preview.esi === 'failed'
+            ? 'esi_check_failed'
+            : null,
       effectiveFrom: preview.effectiveFrom,
       annualPremiumPaise: preview.annualPremiumPaise,
       annualEmployeePaise: preview.annualEmployeePaise,
@@ -687,6 +715,8 @@ export interface EnrolmentRow {
   previousEmployeePaise: bigint;
   members: number;
   holdReason: HoldReason | null;
+  /** Set where the record asks to write off a leaver's unpaid share. */
+  writeOffPaise: bigint | null;
 }
 
 async function listRows(s: ScopedSession, where: ReturnType<typeof and>): Promise<EnrolmentRow[]> {
@@ -720,6 +750,7 @@ async function listRows(s: ScopedSession, where: ReturnType<typeof and>): Promis
     previousEmployeePaise: e.previousEmployeePaise,
     members,
     holdReason: e.holdReason as HoldReason | null,
+    writeOffPaise: e.writeOffPaise,
   }));
 }
 
@@ -747,6 +778,8 @@ export interface EnrolmentDetail extends EnrolmentRow {
   lines: (EnrolmentLine & { proofDocumentId: string | null })[];
   annualPremiumPaise: bigint;
   eventProofDocumentId: string | null;
+  /** The life event behind the window and the day it happened (what the proof has to show). */
+  lifeEvent: { event: LifeEvent; date: string } | null;
   windowNote: string | null;
   approvalRequestId: string | null;
   own: boolean;
@@ -804,6 +837,10 @@ export async function getEnrolment(
       })),
     ),
     eventProofDocumentId: window?.proofDocumentId ?? null,
+    lifeEvent:
+      window?.event && window.eventDate
+        ? { event: window.event as LifeEvent, date: window.eventDate }
+        : null,
     windowNote: window?.note ?? null,
     approvalRequestId: request?.id ?? null,
     own,
@@ -842,6 +879,21 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
   await actFor(trusted, String(request.subjectId));
   const row = await lockEnrolment(context);
   if (row.status !== 'pending') throw new ConflictError('errors.benefits.notWaiting');
+  if (row.writeOffPaise !== null) {
+    await trusted.tx
+      .update(benefitEnrolments)
+      .set({ status: 'approved', decidedAt: new Date(), decidedBy: userId, updatedBy: userId })
+      .where(eq(benefitEnrolments.id, row.id));
+    await applyWriteOff(trusted, { ...row, writeOffPaise: row.writeOffPaise });
+    await session.audit({
+      action: 'benefits.premium.write_off',
+      entityType: AUDIT.enrolment,
+      entityId: row.id,
+      after: { personId: row.personId, amountPaise: row.writeOffPaise.toString() },
+    });
+    await actDone(trusted);
+    return;
+  }
   const today = await orgToday(trusted.tx, request.orgId);
   const facts = await personFacts(trusted, row.personId, today);
   if (!facts || facts.employmentId !== row.employmentId)
@@ -853,10 +905,14 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     .where(eq(benefitEnrolments.id, row.id));
 
   const policy = await policyRow(trusted, row.policyId);
-  // Known to be under ESI now: the policy is not for them. Not known: HR has decided.
+  if (policy.status !== 'active' && row.annualPremiumPaise > 0n)
+    throw new ConflictError('errors.benefits.policyNotActive');
+  // Known to be under ESI now: the policy is not for them. Not known: HR has decided. A check that
+  // could not be made is neither, and nothing is approved on it.
   if (policy.excludesEsi && row.annualPremiumPaise > 0n) {
-    if ((await checkEsi(trusted, facts, today)) === 'covered')
-      throw new ConflictError('errors.benefits.eligibility.esi');
+    const esi = await checkEsi(trusted, facts, today);
+    if (esi === 'covered') throw new ConflictError('errors.benefits.eligibility.esi');
+    if (esi === 'failed') throw new ConflictError('errors.benefits.esiCheckFailed');
   }
   const [version] = await trusted.tx
     .select()
@@ -991,7 +1047,6 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
       partMonth: version!.partMonth,
       unpaidLeave: version!.unpaidLeave,
       exitCover: version!.exitCover,
-      leaverShortfall: version!.leaverShortfall,
       createdBy: userId,
     });
   await session.audit({

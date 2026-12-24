@@ -21,6 +21,7 @@ import { EnrolmentBadge } from './status';
 export function EnrolmentRecord({ enrolmentId }: { enrolmentId: string }) {
   const t = useTranslations('benefits.enrolment');
   const relation = useTranslations('benefits.memberClass');
+  const lifeEvent = useTranslations('benefits.lifeEvent.events');
   const money = useMoney();
   const errorText = useBenefitError();
   const utils = trpc.useUtils();
@@ -49,26 +50,62 @@ export function EnrolmentRecord({ enrolmentId }: { enrolmentId: string }) {
         meta={<EnrolmentBadge status={e.status} />}
       />
       <div className="flex flex-col gap-4">
-        {e.holdReason === 'esi_unknown' && e.status === 'pending' && (
-          <Banner tone="warning" title={t('held')} />
+        {e.holdReason && e.status === 'pending' && (
+          <Banner
+            tone="warning"
+            title={t(e.holdReason === 'esi_check_failed' ? 'checkFailed' : 'held')}
+          />
         )}
-        <DescriptionList
-          items={[
-            { label: t('window'), value: t(`reason.${e.windowReason}` as never) },
-            ...(e.windowNote ? [{ label: t('note'), value: e.windowNote }] : []),
-            { label: t('effective'), value: dayText(e.effectiveFrom) },
-            {
-              label: t('share'),
-              value: (
-                <span className="num" data-testid="enrolment-share">
-                  {t('aYear', { amount: money(e.annualEmployeePaise) })}
-                </span>
-              ),
-            },
-            { label: t('before'), value: money(e.previousEmployeePaise) },
-            { label: t('premium'), value: money(e.annualPremiumPaise) },
-          ]}
-        />
+        {e.writeOffPaise !== null ? (
+          <>
+            <Banner tone="info" title={t('writesOff')} />
+            <DescriptionList
+              items={[
+                {
+                  label: t('writeOff'),
+                  value: (
+                    <span className="num" data-testid="write-off-amount">
+                      {money(e.writeOffPaise)}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </>
+        ) : (
+          <DescriptionList
+            items={[
+              { label: t('window'), value: t(`reason.${e.windowReason}` as never) },
+              ...(e.windowNote ? [{ label: t('note'), value: e.windowNote }] : []),
+              ...(e.lifeEvent
+                ? [
+                    {
+                      label: t('event'),
+                      value: (
+                        <span data-testid="life-event-of">
+                          {t('eventOn', {
+                            event: lifeEvent(e.lifeEvent.event),
+                            date: dayText(e.lifeEvent.date),
+                          })}
+                        </span>
+                      ),
+                    },
+                  ]
+                : []),
+              { label: t('effective'), value: dayText(e.effectiveFrom) },
+              {
+                label: t('share'),
+                value: (
+                  <span className="num" data-testid="enrolment-share">
+                    {t('aYear', { amount: money(e.annualEmployeePaise) })}
+                  </span>
+                ),
+              },
+              { label: t('before'), value: money(e.previousEmployeePaise) },
+              { label: t('premium'), value: money(e.annualPremiumPaise) },
+            ]}
+          />
+        )}
         {e.eventProofDocumentId && (
           <div>
             <Button onClick={() => proof.mutate({ documentId: e.eventProofDocumentId! })}>
@@ -76,7 +113,9 @@ export function EnrolmentRecord({ enrolmentId }: { enrolmentId: string }) {
             </Button>
           </div>
         )}
-        {e.lines.length === 0 && <Banner tone="info" title={t('endsCover')} />}
+        {e.lines.length === 0 && e.writeOffPaise === null && (
+          <Banner tone="info" title={t('endsCover')} />
+        )}
         <ul className="flex flex-col gap-2" aria-label={t('members')}>
           {e.lines.map((line) => (
             <li key={line.dependantId ?? 'self'}>

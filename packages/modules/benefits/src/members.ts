@@ -33,16 +33,19 @@ export interface MemberView {
   dateOfBirth: string | null;
   sumInsuredPaise: bigint;
   coverFrom: string;
-  /** The last day of cover once an exit or a change has set one. */
+  /** The last day of cover once an exit or a change has set one (never past the policy period). */
   coverTo: string | null;
+  /** The last day of cover as things stand: `coverTo`, else the day the policy period ends. */
+  lastDay: string;
   /** covered | ending | ended | never */
   state: 'covered' | 'ending' | 'ended' | 'never';
   cardId: string | null;
 }
 
 /**
- * Members with their cover as it stands: the stored end, or the end an exit gives under the policy's
- * rule, whichever is earlier. The caller has already decided who may see them.
+ * Members with their cover as it stands: the stored end, the end an exit gives under the policy's
+ * rule, or the end of the policy period, whichever is earliest. The caller has already decided who
+ * may see them.
  */
 export async function membersAsOf(
   s: ScopedSession,
@@ -86,20 +89,21 @@ export async function membersAsOf(
     : [];
   const card = new Map(cards.map((c) => [c.memberId, c.id]));
   return rows.map(({ m, policyName, periodTo, exitCover, employmentId }) => {
-    let coverTo = m.coverTo;
+    let coverTo = m.coverTo === null ? null : earlier(m.coverTo, periodTo);
     const left = chains.get(employmentId)?.endsOn ?? null;
     if (left) {
       const end = exitCoverEnd(left, exitCover as ExitCoverRule);
       if (end <= periodTo) coverTo = coverTo === null ? end : earlier(coverTo, end);
     }
+    const lastDay = coverTo ?? periodTo;
     const state =
-      coverTo !== null && coverTo < m.coverFrom
+      lastDay < m.coverFrom
         ? ('never' as const)
-        : coverTo === null
-          ? ('covered' as const)
-          : coverTo >= today
-            ? ('ending' as const)
-            : ('ended' as const);
+        : lastDay < today
+          ? ('ended' as const)
+          : coverTo === null
+            ? ('covered' as const)
+            : ('ending' as const);
     return {
       id: m.id,
       policyId: m.policyId,
@@ -114,6 +118,7 @@ export async function membersAsOf(
       sumInsuredPaise: m.sumInsuredPaise,
       coverFrom: m.coverFrom,
       coverTo,
+      lastDay,
       state,
       cardId: card.get(m.id) ?? null,
     };

@@ -1,5 +1,7 @@
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, or } from '@solarhr/db/orm';
 import {
+  benefitDeductions,
+  benefitEnrolments,
   benefitPolicies,
   benefitPolicyRates,
   benefitPolicyVersions,
@@ -17,14 +19,14 @@ import {
   DEFAULT_WINDOW_DAYS,
   EMPLOYMENT_TYPES,
   EXIT_COVER_RULES,
-  LEAVER_RULES,
   MEMBER_CLASSES,
   PART_MONTHS,
   UNPAID_LEAVE_RULES,
+  type ExitCoverRule,
 } from './constants';
-import { orgToday, parse, requirePermission } from './context';
+import { employmentChains, orgToday, parse, requirePermission } from './context';
 import { benefitPermissions as p } from './permissions';
-import type { CoverRule, DateRange, Rate } from './pure';
+import { exitCoverEnd, type CoverRule, type DateRange, type Rate } from './pure';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const amount = z.string().regex(/^\d{1,15}$/, 'errors.benefits.badAmount');
@@ -68,7 +70,6 @@ export const termsInput = z.object({
   partMonth: z.enum(PART_MONTHS),
   unpaidLeave: z.enum(UNPAID_LEAVE_RULES),
   exitCover: z.enum(EXIT_COVER_RULES),
-  leaverShortfall: z.enum(LEAVER_RULES),
   rates: z.array(rateInput).min(1).max(400),
 });
 export type TermsInput = z.input<typeof termsInput>;
@@ -357,6 +358,52 @@ export async function updatePolicy(
   });
 }
 
+/**
+ * A policy is closed only when nothing hangs on it: no cover still being paid for (HR ends it person
+ * by person from the Members screen, each with a second approver) and no request waiting.
+ */
+async function refuseWhileInUse(s: ScopedSession, policyId: string): Promise<void> {
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const running = await s.tx
+    .select({
+      personId: benefitDeductions.personId,
+      employmentId: benefitDeductions.employmentId,
+      exitCover: benefitDeductions.exitCover,
+    })
+    .from(benefitDeductions)
+    .where(
+      and(
+        eq(benefitDeductions.orgId, s.actor.orgId),
+        eq(benefitDeductions.policyId, policyId),
+        gte(benefitDeductions.periodTo, today),
+        or(isNull(benefitDeductions.toDate), gte(benefitDeductions.toDate, today)),
+      ),
+    );
+  // A leaver's cover ended with the exit, though their row stays: what they still owe is collected or
+  // written off whatever the policy's status.
+  const chains = await employmentChains(
+    s,
+    running.map((x) => x.personId),
+  );
+  const paying = running.some((x) => {
+    const left = chains.get(x.employmentId)?.endsOn;
+    return !left || exitCoverEnd(left, x.exitCover as ExitCoverRule) >= today;
+  });
+  if (paying) throw new ConflictError('errors.benefits.policyHasCover');
+  const [waiting] = await s.tx
+    .select({ id: benefitEnrolments.id })
+    .from(benefitEnrolments)
+    .where(
+      and(
+        eq(benefitEnrolments.orgId, s.actor.orgId),
+        eq(benefitEnrolments.policyId, policyId),
+        inArray(benefitEnrolments.status, ['pending', 'sent_back']),
+      ),
+    )
+    .limit(1);
+  if (waiting) throw new ConflictError('errors.benefits.policyHasRequests');
+}
+
 export async function setPolicyStatus(
   s: ScopedSession,
   policyId: string,
@@ -368,7 +415,10 @@ export async function setPolicyStatus(
     if (policy.status !== 'draft') throw new ConflictError('errors.benefits.notDraft');
     if ((await versionsOf(s, policyId)).length === 0)
       throw new ConflictError('errors.benefits.noTerms');
-  } else if (policy.status !== 'active') throw new ConflictError('errors.benefits.policyNotActive');
+  } else {
+    if (policy.status !== 'active') throw new ConflictError('errors.benefits.policyNotActive');
+    await refuseWhileInUse(s, policyId);
+  }
   await s.tx
     .update(benefitPolicies)
     .set({ status, updatedBy: s.actor.userId })
@@ -399,7 +449,6 @@ export interface PolicyVersionView {
   partMonth: string;
   unpaidLeave: string;
   exitCover: string;
-  leaverShortfall: string;
   rates: (Rate & { gradeCode: string | null })[];
 }
 
@@ -434,7 +483,6 @@ export async function getPolicy(s: ScopedSession, policyId: string): Promise<Pol
       partMonth: v.partMonth,
       unpaidLeave: v.unpaidLeave,
       exitCover: v.exitCover,
-      leaverShortfall: v.leaverShortfall,
       rates: rates
         .filter((r) => r.rate.versionId === v.id)
         .map((r) => ({

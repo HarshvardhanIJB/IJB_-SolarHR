@@ -6,12 +6,14 @@ import {
   coverProblems,
   dueMonths,
   endorsementChanges,
+  esiFromRun,
   joiningWindow,
   monthCharge,
   monthlyShare,
   parsePremiumLine,
   quote,
   renewalWindow,
+  usualShare,
   type CoverRule,
   type DeductionTerms,
   type Rate,
@@ -35,12 +37,62 @@ describe('the monthly share', () => {
     for (const total of [600_000n, 100_001n, 7n]) {
       let sum = 0n;
       for (let i = 0; i < 12; i += 1)
-        sum += monthlyShare(total, YEAR, addDays('2026-04-15', i * 30));
+        sum += monthlyShare(total, YEAR, addDays('2026-04-15', i * 30), 'full_month');
       expect(sum).toBe(total);
     }
-    expect(monthlyShare(600_000n, YEAR, '2026-08-01')).toBe(50_000n);
-    expect(monthlyShare(600_000n, YEAR, '2026-03-01')).toBe(0n);
-    expect(monthlyShare(600_000n, YEAR, '2027-04-01')).toBe(0n);
+    expect(monthlyShare(600_000n, YEAR, '2026-08-01', 'full_month')).toBe(50_000n);
+    expect(monthlyShare(600_000n, YEAR, '2026-03-01', 'full_month')).toBe(0n);
+    expect(monthlyShare(600_000n, YEAR, '2027-04-01', 'full_month')).toBe(0n);
+  });
+
+  it('takes the yearly share, to the paisa, over a whole policy under every part-month rule', () => {
+    const rules = ['full_month', 'daily', 'first_day'] as const;
+    const lengths = [1, 14, 28, 30, 31, 45, 181, 364, 365, 366, 500, 730];
+    const totals = [1n, 1_300_000n, 99_999_997n];
+    const wrong: string[] = [];
+    // Every start day of a year and more (a leap February included).
+    for (let start = 0; start < 430; start += 1) {
+      const from = addDays('2027-01-01', start);
+      for (const length of lengths) {
+        const period = { from, to: addDays(from, length - 1) };
+        const total = totals[(start + length) % totals.length]!;
+        for (const partMonth of rules) {
+          const row = terms({ annualEmployeePaise: total, period, fromDate: from, partMonth });
+          let sum = 0n;
+          for (const month of dueMonths([row], period.to, new Set()))
+            sum += monthCharge([row], month, null, null);
+          if (sum !== total) wrong.push(`${from}+${length} ${partMonth}: ${sum} of ${total}`);
+        }
+      }
+    }
+    expect(wrong.slice(0, 5)).toEqual([]);
+  }, 60_000);
+
+  it('splits a policy from the middle of April by the rule, and shows a whole month', () => {
+    const period = { from: '2027-04-15', to: '2028-04-14' };
+    const months = (partMonth: 'full_month' | 'daily' | 'first_day') =>
+      ['2027-04-01', '2027-05-01', '2028-04-01'].map((m) =>
+        monthlyShare(1_300_000n, period, m, partMonth),
+      );
+    // 13 calendar months, each in full.
+    expect(months('full_month')).toEqual([100_000n, 100_000n, 100_000n]);
+    // Twelve months have their 1st in the period; the first April does not.
+    expect(months('first_day')).toEqual([0n, 108_333n, 108_334n]);
+    // 16 of 30 days, a whole month, 14 of 30 days: twelve months in all.
+    expect(months('daily')).toEqual([57_777n, 108_334n, 50_556n]);
+    expect(usualShare(1_300_000n, period, '2027-04-15', 'daily')).toBe(108_334n);
+    expect(usualShare(1_300_000n, period, '2027-04-15', 'first_day')).toBe(108_333n);
+  });
+});
+
+describe('what a locked run says about ESI', () => {
+  const line = (code: string, amount: string) => ({ code, amount });
+
+  it('reads nothing from a month without wages, when no amount is written either way', () => {
+    expect(esiFromRun([line('esi.employee', '15800')], '2100000')).toBe(true);
+    expect(esiFromRun([line('earning.basic', '3000000')], '3000000')).toBe(false);
+    // A whole month of leave without pay: not a sign that ESI no longer covers them.
+    expect(esiFromRun([], '0')).toBeNull();
   });
 });
 

@@ -71,7 +71,6 @@ CREATE TABLE "benefit_deductions" (
 	"part_month" text NOT NULL,
 	"unpaid_leave" text NOT NULL,
 	"exit_cover" text NOT NULL,
-	"leaver_shortfall" text NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -163,6 +162,7 @@ CREATE TABLE "benefit_enrolments" (
 	"annual_premium_paise" bigint NOT NULL,
 	"annual_employee_paise" bigint NOT NULL,
 	"previous_employee_paise" bigint NOT NULL,
+	"write_off_paise" bigint,
 	"decided_at" timestamp with time zone,
 	"decided_by" uuid,
 	"created_by" uuid,
@@ -260,7 +260,6 @@ CREATE TABLE "benefit_policy_versions" (
 	"part_month" text NOT NULL,
 	"unpaid_leave" text NOT NULL,
 	"exit_cover" text NOT NULL,
-	"leaver_shortfall" text NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -268,8 +267,7 @@ CREATE TABLE "benefit_policy_versions" (
 	CONSTRAINT "benefit_policy_versions_rules_ck" CHECK ("benefit_policy_versions"."deduction_start" in ('cover_month', 'approval_month')
         and "benefit_policy_versions"."part_month" in ('full_month', 'daily', 'first_day')
         and "benefit_policy_versions"."unpaid_leave" in ('deduct', 'pro_rata', 'waive_if_unpaid')
-        and "benefit_policy_versions"."exit_cover" in ('exit_date', 'month_end')
-        and "benefit_policy_versions"."leaver_shortfall" in ('settlement', 'write_off'))
+        and "benefit_policy_versions"."exit_cover" in ('exit_date', 'month_end'))
 );
 --> statement-breakpoint
 ALTER TABLE "benefit_policy_versions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -280,11 +278,15 @@ CREATE TABLE "benefit_premium_recoveries" (
 	"person_id" uuid NOT NULL,
 	"policy_id" uuid NOT NULL,
 	"month" date NOT NULL,
-	"run_id" uuid NOT NULL,
+	"run_id" uuid,
+	"enrolment_id" uuid,
 	"billed_paise" bigint NOT NULL,
 	"amount_paise" bigint NOT NULL,
+	"written_off_paise" bigint DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "benefit_premium_recoveries_money_ck" CHECK ("benefit_premium_recoveries"."billed_paise" >= 0 and "benefit_premium_recoveries"."amount_paise" >= 0)
+	CONSTRAINT "benefit_premium_recoveries_money_ck" CHECK ("benefit_premium_recoveries"."billed_paise" >= 0 and "benefit_premium_recoveries"."amount_paise" >= 0 and "benefit_premium_recoveries"."written_off_paise" >= 0),
+	CONSTRAINT "benefit_premium_recoveries_source_ck" CHECK (("benefit_premium_recoveries"."run_id" is not null and "benefit_premium_recoveries"."enrolment_id" is null and "benefit_premium_recoveries"."written_off_paise" = 0)
+        or ("benefit_premium_recoveries"."run_id" is null and "benefit_premium_recoveries"."enrolment_id" is not null and "benefit_premium_recoveries"."amount_paise" = 0))
 );
 --> statement-breakpoint
 ALTER TABLE "benefit_premium_recoveries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -381,6 +383,7 @@ ALTER TABLE "benefit_premium_recoveries" ADD CONSTRAINT "benefit_premium_recover
 ALTER TABLE "benefit_premium_recoveries" ADD CONSTRAINT "benefit_premium_recoveries_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "benefit_premium_recoveries" ADD CONSTRAINT "benefit_premium_recoveries_policy_id_benefit_policies_id_fk" FOREIGN KEY ("policy_id") REFERENCES "public"."benefit_policies"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "benefit_premium_recoveries" ADD CONSTRAINT "benefit_premium_recoveries_run_id_payroll_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."payroll_runs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "benefit_premium_recoveries" ADD CONSTRAINT "benefit_premium_recoveries_enrolment_id_benefit_enrolments_id_fk" FOREIGN KEY ("enrolment_id") REFERENCES "public"."benefit_enrolments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "benefit_settings" ADD CONSTRAINT "benefit_settings_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "benefit_windows" ADD CONSTRAINT "benefit_windows_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "benefit_windows" ADD CONSTRAINT "benefit_windows_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -405,6 +408,7 @@ CREATE UNIQUE INDEX "benefit_policy_versions_uq" ON "benefit_policy_versions" US
 CREATE UNIQUE INDEX "benefit_premium_recoveries_month_uq" ON "benefit_premium_recoveries" USING btree ("person_id","policy_id","month","run_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "benefit_settings_org_uq" ON "benefit_settings" USING btree ("org_id");--> statement-breakpoint
 CREATE INDEX "benefit_windows_person_idx" ON "benefit_windows" USING btree ("person_id","closes_on");--> statement-breakpoint
+CREATE UNIQUE INDEX "benefit_windows_proof_uq" ON "benefit_windows" USING btree ("proof_document_id") WHERE "benefit_windows"."reason" = 'life_event';--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_cards" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_cards"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_cards"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_claim_events" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_claim_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_claim_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_claims" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_claims"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_claims"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
@@ -422,7 +426,6 @@ CREATE POLICY "org_isolation" ON "benefit_policy_versions" AS PERMISSIVE FOR ALL
 CREATE POLICY "org_isolation" ON "benefit_premium_recoveries" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_premium_recoveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_premium_recoveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_windows" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_windows"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_windows"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
--- ============================================================================================
 -- BEGIN hand-written block (WP-45). If this migration is renumbered, regenerate and re-append.
 -- Who reads what in benefits, enforced in the database whatever a service forgets. The functions
 -- read the signed-in user from `app.user_id` (set by withScope); unset, they answer no.
@@ -535,8 +538,12 @@ CREATE POLICY ben_change ON benefit_deductions AS RESTRICTIVE FOR UPDATE TO sola
 CREATE POLICY ben_read ON benefit_premium_recoveries AS RESTRICTIVE FOR SELECT TO solarhr_app
   USING (ben_sees(person_id) OR ben_reads_pay());
 --> statement-breakpoint
+-- A run writes what it took; a write-off is written only while its approval is being carried out.
 CREATE POLICY ben_add ON benefit_premium_recoveries AS RESTRICTIVE FOR INSERT TO solarhr_app
-  WITH CHECK (ben_reads_pay());
+  WITH CHECK (
+    (ben_reads_pay() AND run_id IS NOT NULL)
+    OR coalesce(current_setting('solarhr.benefits_apply', true), '') = person_id::text
+  );
 --> statement-breakpoint
 CREATE POLICY ben_read ON benefit_esi_cover AS RESTRICTIVE FOR SELECT TO solarhr_app
   USING (ben_sees(person_id) OR ben_reads_pay());
@@ -596,6 +603,6 @@ REVOKE DELETE, TRUNCATE ON benefit_settings, benefit_policies, benefit_dependant
   benefit_enrolments, benefit_enrolment_members, benefit_members, benefit_cards, benefit_claims,
   benefit_deductions, benefit_esi_cover FROM solarhr_app;
 --> statement-breakpoint
-REVOKE UPDATE, DELETE, TRUNCATE ON benefit_enrolment_members, benefit_claim_events,
+REVOKE UPDATE, DELETE, TRUNCATE ON benefit_enrolment_members, benefit_cards, benefit_claim_events,
   benefit_premium_recoveries, benefit_endorsements, benefit_endorsement_lines FROM solarhr_app;
 -- END hand-written block (WP-45)

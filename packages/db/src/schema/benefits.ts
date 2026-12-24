@@ -144,8 +144,6 @@ export const benefitPolicyVersions = pgTable(
     unpaidLeave: text('unpaid_leave').notNull(),
     /** exit_date | month_end */
     exitCover: text('exit_cover').notNull(),
-    /** A share not yet taken when someone leaves: settlement | write_off */
-    leaverShortfall: text('leaver_shortfall').notNull(),
     ...makers(),
     ...timestamps(),
   },
@@ -156,8 +154,7 @@ export const benefitPolicyVersions = pgTable(
       sql`${t.deductionStart} in ('cover_month', 'approval_month')
         and ${t.partMonth} in ('full_month', 'daily', 'first_day')
         and ${t.unpaidLeave} in ('deduct', 'pro_rata', 'waive_if_unpaid')
-        and ${t.exitCover} in ('exit_date', 'month_end')
-        and ${t.leaverShortfall} in ('settlement', 'write_off')`,
+        and ${t.exitCover} in ('exit_date', 'month_end')`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -237,6 +234,9 @@ export const benefitWindows = pgTable(
   },
   (t) => [
     index('benefit_windows_person_idx').on(t.personId, t.closesOn),
+    uniqueIndex('benefit_windows_proof_uq')
+      .on(t.proofDocumentId)
+      .where(sql`${t.reason} = 'life_event'`),
     check('benefit_windows_dates_ck', sql`${t.closesOn} >= ${t.opensOn}`),
     check(
       'benefit_windows_reason_ck',
@@ -269,7 +269,10 @@ export const benefitEnrolments = pgTable(
     windowReason: text('window_reason').notNull(),
     windowId: uuid('window_id').references(() => benefitWindows.id),
     status: benefitEnrolmentStatus('status').notNull().default('pending'),
-    /** Why HR must look before approving: esi_unknown (whether ESI covers the person is not known). */
+    /**
+     * Why HR must look before approving: esi_unknown (whether ESI covers the person is not known) or
+     * esi_check_failed (payroll could not be asked).
+     */
     holdReason: text('hold_reason'),
     /** The date the cover (or the change) takes effect. */
     effectiveFrom: date('effective_from').notNull(),
@@ -277,6 +280,8 @@ export const benefitEnrolments = pgTable(
     annualEmployeePaise: paise('annual_employee_paise').notNull(),
     /** The share being paid before this enrolment (0 for a first one). */
     previousEmployeePaise: paise('previous_employee_paise').notNull(),
+    /** Set where this record asks to write off a leaver's unpaid share (nothing else changes). */
+    writeOffPaise: paise('write_off_paise'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decidedBy: uuid('decided_by'),
     ...makers(),
@@ -457,7 +462,6 @@ export const benefitDeductions = pgTable(
     partMonth: text('part_month').notNull(),
     unpaidLeave: text('unpaid_leave').notNull(),
     exitCover: text('exit_cover').notNull(),
-    leaverShortfall: text('leaver_shortfall').notNull(),
     ...makers(),
     ...timestamps(),
   },
@@ -469,9 +473,10 @@ export const benefitDeductions = pgTable(
 );
 
 /**
- * What locked runs billed and took, per cover month. Appended only. The first row of a month carries
- * what it was billed; a part not taken is taken by a later run in a further row (billed nothing). A
- * month is owed while its billed total is more than what was taken.
+ * What locked runs billed and took, per cover month, and what was written off. Appended only. The
+ * first row of a month carries what it was billed; a part not taken is taken by a later run in a
+ * further row (billed nothing). A month is owed while its billed total is more than what was taken
+ * and written off. A row is a run's, or an approved write-off's.
  */
 export const benefitPremiumRecoveries = pgTable(
   'benefit_premium_recoveries',
@@ -487,18 +492,25 @@ export const benefitPremiumRecoveries = pgTable(
       .references(() => benefitPolicies.id),
     /** First day of the month of cover paid for. */
     month: date('month').notNull(),
-    runId: uuid('run_id')
-      .notNull()
-      .references(() => payrollRuns.id),
+    runId: uuid('run_id').references(() => payrollRuns.id),
+    enrolmentId: uuid('enrolment_id').references(() => benefitEnrolments.id),
     billedPaise: paise('billed_paise').notNull(),
     amountPaise: paise('amount_paise').notNull(),
+    writtenOffPaise: paise('written_off_paise')
+      .notNull()
+      .default(sql`0`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('benefit_premium_recoveries_month_uq').on(t.personId, t.policyId, t.month, t.runId),
     check(
       'benefit_premium_recoveries_money_ck',
-      sql`${t.billedPaise} >= 0 and ${t.amountPaise} >= 0`,
+      sql`${t.billedPaise} >= 0 and ${t.amountPaise} >= 0 and ${t.writtenOffPaise} >= 0`,
+    ),
+    check(
+      'benefit_premium_recoveries_source_ck',
+      sql`(${t.runId} is not null and ${t.enrolmentId} is null and ${t.writtenOffPaise} = 0)
+        or (${t.runId} is null and ${t.enrolmentId} is not null and ${t.amountPaise} = 0)`,
     ),
     orgIsolation(t.orgId),
   ],

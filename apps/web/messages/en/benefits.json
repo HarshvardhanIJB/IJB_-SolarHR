@@ -61,7 +61,14 @@
       "unrated": "There is no premium for this person on this policy."
     },
     "notCovered": "This person has no cover on that policy.",
-    "endDate": "The date must be within the policy period."
+    "endDate": "The date must be within the policy period.",
+    "policyHasCover": "Cover is still being paid for on this policy. End it person by person under Members, then close.",
+    "policyHasRequests": "A request on this policy is waiting. Decide it, then close.",
+    "nothingOutstanding": "Nothing is owed on this policy.",
+    "writeOffTooEarly": "Wait until the month of leaving is over.",
+    "writeOffChanged": "The amount owed has changed since this was asked. Send it back and ask again.",
+    "proofUsed": "This proof has already been used for a life event. Add the proof of this one.",
+    "esiCheckFailed": "Whether ESI covers this person could not be checked. Nothing was changed. Try again."
   },
   "status": {
     "enrolment": {
@@ -252,7 +259,8 @@
     "insured": "insured for {amount}",
     "confirmNote": "{month} a month is taken from your pay from {date}, once HR approves.",
     "esiUnknown": "Whether ESI covers you is not known yet. HR will check before approving.",
-    "esiCovered": "This policy is not offered to staff covered by ESI."
+    "esiCovered": "This policy is not offered to staff covered by ESI.",
+    "esiFailed": "Whether ESI covers you could not be checked just now. HR will check before approving."
   },
   "dependant": {
     "fromFamily": "From your family list",
@@ -342,11 +350,6 @@
       "label": "Cover after leaving",
       "exit_date": "Cover ends on the last working day",
       "month_end": "Cover ends at the end of the month of leaving"
-    },
-    "leaverShortfall": {
-      "label": "A share not taken when someone leaves",
-      "settlement": "A share not taken goes to the final settlement",
-      "write_off": "A share not taken is written off on leaving"
     }
   },
   "policy": {
@@ -391,7 +394,8 @@
     "emptyText": "Enrolments employees send appear here.",
     "covers": "{count, plural, one {# person} other {# people}}",
     "from": "from {date}",
-    "share": "Employee pays {amount} a year"
+    "share": "Employee pays {amount} a year",
+    "writeOff": "Write off {amount}"
   },
   "openWindow": {
     "title": "Open an enrolment window",
@@ -429,7 +433,12 @@
     "born": "born {date}",
     "openProof": "Open proof",
     "held": "Held: whether ESI covers this person is not known yet. Approve only once you have checked.",
-    "endsCover": "Approving ends this person’s cover on this policy from the date shown."
+    "endsCover": "Approving ends this person’s cover on this policy from the date shown.",
+    "checkFailed": "Held: payroll could not be asked whether ESI covers this person. Approving asks again and stops if it still cannot.",
+    "event": "Life event",
+    "eventOn": "{event}, {date}",
+    "writeOff": "Premium to write off",
+    "writesOff": "Approving writes this off: it will never be taken from pay."
   },
   "members": {
     "title": "Members",
@@ -443,7 +452,8 @@
     "until": "until {to}",
     "setNumber": "Member number",
     "openCard": "Open card",
-    "number": "Insurer's member number"
+    "number": "Insurer's member number",
+    "endCover": "End cover"
   },
   "cards": {
     "title": "Upload insurance cards",
@@ -496,5 +506,16 @@
     "title": "Insurance",
     "enrol": "Enrol in {policy} by {date}",
     "esi": "{count, plural, one {# member’s ESI status changed: decide their insurance} other {# members’ ESI status changed: decide their insurance}}"
+  },
+  "leavers": {
+    "title": "Premium not taken from leavers",
+    "line": "{policy} · left on {date}",
+    "owed": "{amount} not taken",
+    "writeOff": "Write off",
+    "waiting": "Waiting for approval",
+    "later": "Can be written off once the month of leaving is over.",
+    "confirmTitle": "Write off",
+    "confirmBody": "A second person approves. After that this amount is never taken from pay.",
+    "sent": "Sent for approval"
   }
 }
