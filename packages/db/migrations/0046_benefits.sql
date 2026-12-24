@@ -454,7 +454,7 @@ CREATE FUNCTION ben_is_admin() RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT public.ben_holds(ARRAY['*', 'benefits.*',
     'benefits.enrolment.*', 'benefits.enrolment.read', 'benefits.enrolment.manage',
-    'benefits.claim.*', 'benefits.claim.read', 'benefits.claim.manage', 'benefits.export'])
+    'benefits.claim.*', 'benefits.claim.read', 'benefits.claim.manage', 'benefits.insurer.export'])
 $$;
 --> statement-breakpoint
 CREATE FUNCTION ben_reads_pay() RETURNS boolean

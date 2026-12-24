@@ -57,7 +57,7 @@ async function pending(s: ScopedSession, policyId: string, today: string) {
   const visible = await visiblePeople(
     s,
     all.map((m) => m.personId),
-    p['benefits.export'],
+    p['benefits.insurer.export'],
   );
   const members = all.filter((m) => visible.has(m.personId));
   const changes = endorsementChanges(
@@ -92,7 +92,7 @@ export async function previewEndorsement(
   s: ScopedSession,
   policyId: string,
 ): Promise<EndorsementLineView[]> {
-  requirePermission(s, p['benefits.export']);
+  requirePermission(s, p['benefits.insurer.export']);
   await policyRow(s, policyId);
   const today = await orgToday(s.tx, s.actor.orgId);
   return (await pending(s, policyId, today))
@@ -104,7 +104,7 @@ export async function createEndorsement(
   s: ScopedSession,
   policyId: string,
 ): Promise<{ id: string; number: number; additions: number; deletions: number }> {
-  requirePermission(s, p['benefits.export']);
+  requirePermission(s, p['benefits.insurer.export']);
   await lockPolicy(s, policyId);
   const today = await orgToday(s.tx, s.actor.orgId);
   const found = await pending(s, policyId, today);
@@ -162,7 +162,7 @@ export async function listEndorsements(
   s: ScopedSession,
   filter: { policyId?: string } = {},
 ): Promise<EndorsementView[]> {
-  requirePermission(s, p['benefits.export']);
+  requirePermission(s, p['benefits.insurer.export']);
   const rows = await s.tx
     .select({ e: benefitEndorsements, policyName: benefitPolicies.name })
     .from(benefitEndorsements)
@@ -197,7 +197,7 @@ export async function endorsementFile(
   s: ScopedSession,
   endorsementId: string,
 ): Promise<{ fileName: string; bytes: Buffer }> {
-  requirePermission(s, p['benefits.export']);
+  requirePermission(s, p['benefits.insurer.export']);
   const [row] = await s.tx
     .select({ e: benefitEndorsements, policyNumber: benefitPolicies.policyNumber })
     .from(benefitEndorsements)
@@ -213,7 +213,7 @@ export async function endorsementFile(
   const visible = await visiblePeople(
     s,
     stored.map((line) => line.personId),
-    p['benefits.export'],
+    p['benefits.insurer.export'],
   );
   const lines = stored.filter((line) => visible.has(line.personId));
   const spec: ImportSpec = {
@@ -221,7 +221,7 @@ export async function endorsementFile(
     version: 1,
     title: 'Insurance additions and deletions',
     sheetName: 'Endorsement',
-    permissions: { import: p['benefits.export'], export: p['benefits.export'] },
+    permissions: { import: p['benefits.insurer.export'], export: p['benefits.insurer.export'] },
     columns: [
       { key: 'action', header: 'Action', type: 'text', example: 'Add' },
       { key: 'effective', header: 'Effective date', type: 'date', example: '2026-04-01' },

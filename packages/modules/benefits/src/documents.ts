@@ -49,7 +49,7 @@ export interface UploadInput {
  * nothing about anyone else; the types' `benefits.document.read` still applies.
  */
 function ownPapers(s: ScopedSession): ScopedSession {
-  if (!hasPermission(s.actor, p['benefits.own'])) return s;
+  if (!hasPermission(s.actor, p['benefits.self.manage'])) return s;
   const grants = ['documents.document.read', 'documents.document.upload'].map(
     (permission): Grant => ({
       permission,
@@ -79,7 +79,7 @@ async function scopeOf(s: ScopedSession, personId: string) {
 export function registerBenefitDocumentOwners(): void {
   registerDocumentOwner(PROOF_OWNER, async (s, personId) => {
     const mine = await findOwnPerson(s);
-    const own = mine === personId && hasPermission(s.actor, p['benefits.own']);
+    const own = mine === personId && hasPermission(s.actor, p['benefits.self.manage']);
     if (!own && !(await visiblePeople(s, [personId], p['benefits.enrolment.manage'])).has(personId))
       return null;
     return scopeOf(s, personId);

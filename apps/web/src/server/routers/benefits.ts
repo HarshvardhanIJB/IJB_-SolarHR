@@ -53,7 +53,7 @@ import {
 import { permissionProcedure, router } from '../trpc';
 
 /*
- * Benefits and insurance (WP-45). `mine.*` serves only the signed-in person (`benefits.own`, self
+ * Benefits and insurance (WP-45). `mine.*` serves only the signed-in person (`benefits.self.manage`, self
  * scope): no input there names a person. Everything else needs the benefits administrator's
  * permissions; the services check permission and scope again. Amounts travel as text paise.
  */
@@ -86,7 +86,7 @@ const upload = z.object({
   sizeBytes: z.number().int().positive(),
 });
 
-const own = () => permissionProcedure(p['benefits.own']);
+const own = () => permissionProcedure(p['benefits.self.manage']);
 const mineRouter = router({
   overview: own().query(({ ctx }) => ctx.scope(async (s) => plain(await myBenefits(s)))),
   claims: own().query(({ ctx }) => ctx.scope(async (s) => plain(await myClaims(s)))),
@@ -223,7 +223,7 @@ const policiesRouter = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => saveWindowDays(s, input))),
 });
 
-const exports_ = permissionProcedure(p['benefits.export']);
+const exports_ = permissionProcedure(p['benefits.insurer.export']);
 const exportsRouter = router({
   list: exports_
     .input(z.object({ policyId: id.optional() }).optional())

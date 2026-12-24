@@ -72,7 +72,7 @@ export function useBenefitAccess() {
       manage: has('benefits.enrolment.manage'),
       claimRead: has('benefits.claim.read'),
       claimManage: has('benefits.claim.manage'),
-      exports: has('benefits.export'),
+      exports: has('benefits.insurer.export'),
     };
   }, [me.data, me.isSuccess]);
 }

@@ -55,7 +55,7 @@ export async function myBenefits(
   /** Home asks only for what is on record: working ESI out reads pay. */
   options: { esi?: 'determine' | 'recorded' } = {},
 ): Promise<MyBenefits> {
-  requirePermission(s, p['benefits.own']);
+  requirePermission(s, p['benefits.self.manage']);
   const today = await orgToday(s.tx, s.actor.orgId);
   const personId = await findOwnPerson(s);
   const empty: MyBenefits = {
@@ -191,12 +191,12 @@ export async function myBenefits(
 
 /**
  * What Home shows the person: each enrolment window open to them that they have not used. Nothing for
- * someone without a person record or without `benefits.own`.
+ * someone without a person record or without `benefits.self.manage`.
  */
 export async function openEnrolmentWindows(
   s: ScopedSession,
 ): Promise<{ policyId: string; policyName: string; closesOn: string }[]> {
-  if (!hasPermission(s.actor, p['benefits.own'])) return [];
+  if (!hasPermission(s.actor, p['benefits.self.manage'])) return [];
   const personId = await findOwnPerson(s);
   if (!personId) return [];
   const [any] = await s.tx

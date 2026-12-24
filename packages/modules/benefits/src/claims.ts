@@ -227,7 +227,7 @@ export async function listClaims(s: ScopedSession): Promise<ClaimView[]> {
 }
 
 export async function myClaims(s: ScopedSession): Promise<ClaimView[]> {
-  requirePermission(s, p['benefits.own']);
+  requirePermission(s, p['benefits.self.manage']);
   const mine = await findOwnPerson(s);
   return mine ? claimViews(s, mine) : [];
 }

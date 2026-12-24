@@ -378,7 +378,7 @@ function effectiveDate(
 async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
   const input = parse(enrolmentInput, raw);
   // Only the person enrols themselves: HR opens windows, it does not choose for anyone.
-  requirePermission(s, p['benefits.own']);
+  requirePermission(s, p['benefits.self.manage']);
   const personId = await ownPersonId(s);
   const today = await orgToday(s.tx, s.actor.orgId);
   const policy = await policyRow(s, input.policyId);
@@ -560,7 +560,7 @@ async function enrolmentRow(s: ScopedSession, enrolmentId: string) {
 
 export async function withdrawEnrolment(s: ScopedSession, enrolmentId: string): Promise<void> {
   const row = await enrolmentRow(s, enrolmentId);
-  requirePermission(s, p['benefits.own']);
+  requirePermission(s, p['benefits.self.manage']);
   if (row.personId !== (await findOwnPerson(s))) throw new AccessDeniedError();
   if (row.status !== 'pending' && row.status !== 'sent_back')
     throw new ConflictError('errors.benefits.notWaiting');
@@ -750,7 +750,7 @@ export async function getEnrolment(
   const found = await enrolmentRow(s, enrolmentId);
   const mine = await findOwnPerson(s);
   const own = mine === found.personId;
-  if (!own || !hasPermission(s.actor, p['benefits.own'])) {
+  if (!own || !hasPermission(s.actor, p['benefits.self.manage'])) {
     requirePermission(s, p['benefits.enrolment.read']);
     if (!(await visiblePeople(s, [found.personId], p['benefits.enrolment.read'])).size)
       throw new NotFoundError();

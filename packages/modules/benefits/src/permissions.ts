@@ -8,7 +8,8 @@ import { definePermissions } from '@solarhr/core';
  * approvers from the workflow (data) and never the person who made the enrolment.
  */
 export const benefitPermissions = definePermissions({
-  'benefits.own': 'See your own insurance, enrol yourself and your family and record your claims',
+  'benefits.self.manage':
+    'See your own insurance, enrol yourself and your family and record your claims',
   'benefits.policy.read': 'See insurance policies, their terms and premiums',
   'benefits.policy.manage': 'Create and change insurance policies and enrolment windows settings',
   'benefits.enrolment.read': 'See enrolments, members, dependants and insurance cards',
@@ -16,7 +17,7 @@ export const benefitPermissions = definePermissions({
     'Open enrolment windows, enrol someone, set member numbers and upload cards',
   'benefits.claim.read': 'See insurance claims',
   'benefits.claim.manage': 'Record insurance claims and their status',
-  'benefits.export': 'Send the insurer lists of additions and deletions',
+  'benefits.insurer.export': 'Send the insurer lists of additions and deletions',
   'benefits.document.read': 'Open proofs of dependants and insurance cards',
 });
 export type BenefitPermission = keyof typeof benefitPermissions;
@@ -24,18 +25,18 @@ export type BenefitPermission = keyof typeof benefitPermissions;
 type Grant = BenefitPermission | [BenefitPermission, 'self'];
 
 const OWN: Grant[] = [
-  ['benefits.own', 'self'],
+  ['benefits.self.manage', 'self'],
   ['benefits.document.read', 'self'],
 ];
 
 const ADMINISTRATOR: Grant[] = [
-  'benefits.own',
+  'benefits.self.manage',
   'benefits.policy.read',
   'benefits.enrolment.read',
   'benefits.enrolment.manage',
   'benefits.claim.read',
   'benefits.claim.manage',
-  'benefits.export',
+  'benefits.insurer.export',
   'benefits.document.read',
 ];
 

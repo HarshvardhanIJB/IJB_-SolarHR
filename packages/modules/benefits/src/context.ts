@@ -93,7 +93,7 @@ export async function visiblePeople(
 }
 
 /**
- * The person an action is about: the caller themself (`benefits.own`), or someone the caller may act
+ * The person an action is about: the caller themself (`benefits.self.manage`), or someone the caller may act
  * on under `permission`. Anyone else is "not found" for a holder of the permission and refused
  * otherwise.
  */
@@ -104,7 +104,7 @@ export async function subjectPerson(
 ): Promise<string> {
   const mine = await findOwnPerson(s);
   if (!personId || personId === mine) {
-    requirePermission(s, p['benefits.own']);
+    requirePermission(s, p['benefits.self.manage']);
     if (!mine) throw new NotFoundError('errors.benefits.noPerson');
     return mine;
   }

@@ -131,7 +131,7 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     id: 'my-benefits',
     group: 'my_space',
     href: '/staff/me/benefits',
-    anyOf: ['benefits.own'],
+    anyOf: ['benefits.self.manage'],
     needsPerson: true,
     matchPrefix: true,
   },
