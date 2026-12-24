@@ -22,14 +22,16 @@ export function BenefitsHomeCard() {
     enabled: access.manage,
     retry: false,
   });
-  if (windows.isError) return <LoadError query={windows} />;
-  if (reviews.isError) return <LoadError query={reviews} />;
+  const failed = [windows, reviews].filter((query) => query.isError);
   const open = windows.data ?? [];
   const changed = reviews.data?.length ?? 0;
-  if (open.length === 0 && changed === 0) return null;
+  if (open.length === 0 && changed === 0 && failed.length === 0) return null;
   return (
     <Card as="section" data-testid="home-benefits">
       <CardHeader title={t('title')} />
+      {failed.map((query, i) => (
+        <LoadError key={i} query={query} />
+      ))}
       <ul className="flex flex-col gap-2">
         {open.map((w) => (
           <li key={w.policyId}>

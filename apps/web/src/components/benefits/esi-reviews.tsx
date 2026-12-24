@@ -40,11 +40,12 @@ export function EsiReviews() {
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
   });
 
-  if (list.isError) return <LoadError query={list} />;
-  if (!list.data?.length) return null;
+  // A failed refresh keeps what was loaded, with the error above it.
+  if (!list.data?.length) return list.isError ? <LoadError query={list} /> : null;
   return (
     <section className="flex flex-col gap-2" aria-label={t('title')} data-testid="esi-reviews">
       <h2 className="text-headline">{t('title')}</h2>
+      {list.isError && <LoadError query={list} />}
       {list.data.map((r) => (
         <Card key={r.personId} className="flex flex-col gap-2" data-testid="esi-review">
           <p className="text-callout">

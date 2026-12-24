@@ -260,11 +260,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     unrelated = await addEmployeeLogin(t, { name: 'Asha Demo-Cover', personId: person('asha') });
     late = await addEmployeeLogin(t, { name: 'Bala Demo-Cover', personId: person('bala') });
     lowPaid = await addEmployeeLogin(t, { name: 'Dev Demo-Cover', personId: person('dev') });
-    // Dev joins on 1 August on wages under the ESI limit; chetan joins on the 10th above it.
-    await db()
-      .update(employments)
-      .set({ startDate: '2026-08-01' })
-      .where(eq(employments.personId, person('dev')));
+    // Dev joins on 1 August on wages under the ESI limit; chetan joins on the 10th above it. Only the
+    // joining date moves: the windows read it, and the attendance the team closes is unchanged.
     await db()
       .update(employmentDetails)
       .set({ dateOfJoining: '2026-08-01' })

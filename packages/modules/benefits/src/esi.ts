@@ -21,6 +21,9 @@ import { later, monthEnd, monthStart } from './pure';
  * (no pay, no settings, no pay group) the answer is "not known", and nothing is assumed.
  */
 
+/** Thrown to undo the savepoint once the answer is in hand. */
+class Discard extends Error {}
+
 export async function determineEsi(
   s: ScopedSession,
   facts: PersonFacts,
@@ -29,36 +32,48 @@ export async function determineEsi(
   const { legalEntityId, personId } = facts;
   if (!legalEntityId) return 'unknown';
   const month = monthStart(later(today, facts.joinedOn));
+  let answer: EsiAnswer = 'unknown';
   try {
-    // A savepoint: a preview that cannot be built leaves the caller's transaction usable.
-    return await s.tx.transaction(async (inner): Promise<EsiAnswer> => {
+    // A savepoint that is always rolled back: building a pay preview may write as it goes (periods,
+    // attendance days), and asking a question must leave nothing behind.
+    await s.tx.transaction(async (inner) => {
       // The system reads the pay; only the yes or no comes out.
       const system = new ScopedSession(inner, systemActor(s.actor.orgId), getFieldCipher());
-      const groups = await payGroupsOfPeople(system, {
-        legalEntityId,
-        periodFrom: month,
-        periodTo: monthEnd(month),
-        personIds: [personId],
-      });
-      const payGroupId = groups.get(personId)?.[0];
-      if (!payGroupId) return 'unknown';
-      const preview = await previewPersonPay(system, {
-        payGroupId,
-        month: month.slice(0, 7),
-        personId,
-        skipSources: [PAYROLL_SOURCE_KEY],
-      });
-      if (!preview.input) return 'unknown';
-      const result = computeEmployee(await policyBook(system), preview.input, {
-        taxCalculator: salaryTaxCalculator,
-      });
-      const covered = result.facts.esi?.covered;
-      if (covered === undefined) return 'unknown';
-      return covered ? 'covered' : 'not_covered';
+      answer = await askPayroll(system, { legalEntityId, personId, month });
+      throw new Discard();
     });
   } catch {
-    return 'unknown';
+    // The discard, or pay that cannot be worked out yet: then the answer stays unknown.
   }
+  return answer;
+}
+
+async function askPayroll(
+  system: ScopedSession,
+  input: { legalEntityId: string; personId: string; month: string },
+): Promise<EsiAnswer> {
+  const { legalEntityId, personId, month } = input;
+  const groups = await payGroupsOfPeople(system, {
+    legalEntityId,
+    periodFrom: month,
+    periodTo: monthEnd(month),
+    personIds: [personId],
+  });
+  const payGroupId = groups.get(personId)?.[0];
+  if (!payGroupId) return 'unknown';
+  const preview = await previewPersonPay(system, {
+    payGroupId,
+    month: month.slice(0, 7),
+    personId,
+    skipSources: [PAYROLL_SOURCE_KEY],
+  });
+  if (!preview.input) return 'unknown';
+  const result = computeEmployee(await policyBook(system), preview.input, {
+    taxCalculator: salaryTaxCalculator,
+  });
+  const covered = result.facts.esi?.covered;
+  if (covered === undefined) return 'unknown';
+  return covered ? 'covered' : 'not_covered';
 }
 
 /** The answer on record, without working anything out. */
