@@ -9,7 +9,8 @@ import { approvalPermissions } from './registry';
  * Delegation: a user hands their pending approvals to another user for a date range (inclusive,
  * org business dates), optionally only for some entity types. Exactly one hop: a delegate acts
  * for the delegator, never for someone who delegated to the delegator. Maker-checker still
- * applies to the person acting (see engine.ts).
+ * applies to the person acting (see engine.ts). Only between colleagues, on the day it is made and
+ * on every day it is used (see `DelegationPartyCheck`).
  */
 
 export type DelegationRow = typeof approvalDelegations.$inferSelect;
@@ -23,13 +24,48 @@ export async function orgBusinessDate(s: ScopedSession, at: Date): Promise<strin
   return businessDate(org?.timezone ?? 'UTC', at);
 }
 
-/** Delegations to `delegateId` in force on `onDate`. */
+/**
+ * Who may hand approvals over and who may receive them. Core knows logins, not who works for the
+ * company, so the rule is passed in: given some logins and a business date, it returns those that
+ * are colleagues on that date. The people module registers it at start (a current employment, or
+ * the colleague read every staff role holds), as the organisation module registers who is in whose
+ * team (`registerSubjectResolver`).
+ *
+ * It is asked twice. When a delegation is made, both people must pass. And every time a delegation
+ * is used (`activeDelegationsTo`, the one place the inbox, the decision and the right to see a
+ * request read delegations from), so a delegation stops counting on the day either person stops
+ * being a colleague, and counts again if they return within its dates. Nothing is moved when it
+ * stops: an assignment always stays with its approver, so it is simply theirs alone again.
+ *
+ * With none registered (core on its own, as in core's tests) core's rule stands: both are active
+ * staff logins when the delegation is made.
+ */
+export type DelegationPartyCheck = (
+  s: ScopedSession,
+  userIds: readonly string[],
+  onDate: string,
+) => Promise<ReadonlySet<string>>;
+
+let partyCheck: DelegationPartyCheck | null = null;
+
+export function registerDelegationPartyCheck(check: DelegationPartyCheck): void {
+  partyCheck = check;
+}
+
+export function resetDelegationPartyCheck(): void {
+  partyCheck = null;
+}
+
+/**
+ * Delegations to `delegateId` in force on `onDate`: within their dates, not revoked, and between
+ * two people who are both colleagues on that date (see `DelegationPartyCheck`).
+ */
 export async function activeDelegationsTo(
   s: ScopedSession,
   delegateId: string,
   onDate: string,
 ): Promise<DelegationRow[]> {
-  return s.tx
+  const rows = await s.tx
     .select()
     .from(approvalDelegations)
     .where(
@@ -41,6 +77,11 @@ export async function activeDelegationsTo(
         gte(approvalDelegations.endsOn, onDate),
       ),
     );
+  const check = partyCheck;
+  if (!check || rows.length === 0) return rows;
+  const colleagues = await check(s, [delegateId, ...rows.map((row) => row.delegatorId)], onDate);
+  if (!colleagues.has(delegateId)) return [];
+  return rows.filter((row) => colleagues.has(row.delegatorId));
 }
 
 /** True when the delegation covers requests of `entityType`. */
@@ -73,6 +114,13 @@ export async function createDelegation(
   ) {
     throw new AccessDeniedError();
   }
+  // Somebody who is not a colleague has no approvals to hand over. Refused before anything they
+  // sent is looked at, so the answer says nothing about the login they named.
+  const check = partyCheck;
+  const today = check ? await orgBusinessDate(s, new Date()) : null;
+  if (check && today && delegatorId === me && !(await check(s, [me], today)).has(me)) {
+    throw new AccessDeniedError();
+  }
   if (delegatorId === input.delegateId)
     throw new ValidationError('errors.approvals.selfDelegation');
   if (!DATE.test(input.startsOn) || !DATE.test(input.endsOn) || input.endsOn < input.startsOn) {
@@ -90,6 +138,14 @@ export async function createDelegation(
       ),
     );
   if (people.length !== 2) throw new ValidationError('errors.approvals.delegateNotStaff');
+  // The same answer as for a login that does not exist: a colleague who names someone from outside
+  // (an external committee member, a login with no role left) learns nothing about that login.
+  if (check && today) {
+    const colleagues = await check(s, [delegatorId, input.delegateId], today);
+    if (!colleagues.has(delegatorId) || !colleagues.has(input.delegateId)) {
+      throw new ValidationError('errors.approvals.delegateNotStaff');
+    }
+  }
 
   const [row] = await s.tx
     .insert(approvalDelegations)

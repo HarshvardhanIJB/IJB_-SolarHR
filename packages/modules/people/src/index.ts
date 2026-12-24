@@ -1,4 +1,6 @@
+import { registerDelegationPartyCheck } from '@solarhr/core';
 import { registerProfileChangeApproval } from './change-requests';
+import { colleaguesAmong } from './joiners';
 import { registerSealedApprovals } from './sealed';
 
 export * from './permissions';
@@ -21,7 +23,7 @@ export * from './employment';
 export * from './timeline';
 export * from './completeness';
 export * from './directory';
-export { isColleague, listNewJoiners, type NewJoiner } from './joiners';
+export { colleaguesAmong, isColleague, listNewJoiners, type NewJoiner } from './joiners';
 export * from './documents';
 export * from './joiner';
 export * from './activity';
@@ -34,10 +36,14 @@ export { employeeImportSpec, statutoryImportSpec } from './imports';
 export type { EmployeeImportSummary, StatutoryImportSummary } from './imports';
 export * from './validation';
 
-/** Declares the approval entities of this module with the engine (idempotent). */
+/**
+ * Declares the approval entities of this module with the engine, and tells it who is a colleague,
+ * so that approvals are handed over (delegated) between colleagues only (idempotent).
+ */
 export function registerPeopleModule(): void {
   registerSealedApprovals();
   registerProfileChangeApproval();
+  registerDelegationPartyCheck(colleaguesAmong);
 }
 
 registerPeopleModule();

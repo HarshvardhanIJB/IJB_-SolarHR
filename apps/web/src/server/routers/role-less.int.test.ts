@@ -169,9 +169,24 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
     const c = as(colleague);
     const organisation = await c.home.organisation();
     expect(organisation.joiners.map((j) => j.name)).toContain(joinerName);
-    // A colleague still picks a delegate by name.
-    const delegates = await c.home.delegations.candidates({ q: 'Outside' });
-    expect(delegates.map((d) => d.userId)).toContain(external);
+    // A colleague picks a delegate by name among colleagues: never somebody from outside, who could
+    // then decide the colleague's approvals.
+    const outsiders = await c.home.delegations.candidates({ q: 'Outside' });
+    expect(outsiders.map((d) => d.userId)).not.toContain(external);
+    const noRoles = await c.home.delegations.candidates({ q: 'Yamini' });
+    expect(noRoles.map((d) => d.userId)).not.toContain(roleless);
+    // The control: another colleague (a seeded login with a current employment) is still found.
+    const { rows } = await t.client.pool.query<{ id: string; name: string }>(
+      `select u.id, u.name from users u
+         join people p on p.user_id = u.id and p.org_id = u.org_id
+         join employments e on e.person_id = p.id and e.end_date is null
+        where u.org_id = $1 and u.id <> $2 and u.status = 'active' and u.user_type = 'staff'
+        order by u.name limit 1`,
+      [t.orgId, colleague],
+    );
+    const other = rows[0]!;
+    const delegates = await c.home.delegations.candidates({ q: other.name.split(' ')[0]! });
+    expect(delegates.map((d) => d.userId)).toContain(other.id);
     expect((await c.home.nav()).entries).toContain('company');
   });
 
@@ -586,24 +601,16 @@ const EXISTENCE_BY_ANSWER = new Set([
   'offboarding.interview.record',
   'hiring.applications.enter',
   'hiring.requisitions.create',
-  'approvals.delegations.create',
   'access.account.recoveryLink',
   'access.changes.get',
 ]);
 
 /**
- * Open procedures whose answer may carry identifiers and names because the record is the caller's own
- * making. One today: a delegation of the caller's own approvals, which names the login they chose.
- */
-const OWN_MAKING = new Set(['approvals.delegations.create']);
-
-/**
- * Tables a login with no role may change by calling everything: the delegation of its own approvals
- * (checked below to be its own), the note to the delegate, its own notification preferences, and the
- * audit of these.
+ * Tables a login with no role may change by calling everything: its own notifications and
+ * notification preferences, and the audit of these. Not a delegation: approvals are handed over
+ * between colleagues only, so `approvals.delegations.create` refuses these two logins.
  */
 const MAY_CHANGE = new Set([
-  'approval_delegations',
   'audit_log',
   'notifications',
   'notification_deliveries',
@@ -850,7 +857,6 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         answered.set(label, (answered.get(label) ?? new Set<string>()).add(procedure.path));
         if (procedure.mutation && procedure.kind !== 'own')
           findings.push(`${where} changed something (only "own" procedures may succeed)`);
-        if (OWN_MAKING.has(procedure.path)) return;
         const body = asText(outcome.value);
         // An identifier the call itself sent says nothing by coming back (a list of what was refused).
         const sent = new Set((asText(input).match(UUIDS) ?? []).map((id) => id.toLowerCase()));
@@ -909,8 +915,8 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
       }
     };
 
-    // Reads first, for both logins, so that what a mutation of their own leaves behind (a delegation)
-    // is not what a later read is judged on.
+    // Reads first, for both logins, so that what a mutation of their own leaves behind (a notification
+    // preference) is not what a later read is judged on.
     await sweep(noRole, 'no role', false);
     await sweep(outside, 'external member', false);
     await sweep(noRole, 'no role', true);
@@ -925,12 +931,12 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
     const changed = [...after.keys()].filter((table) => after.get(table) !== before.get(table));
     for (const table of changed)
       if (!MAY_CHANGE.has(table)) findings.push(`table ${table} changed`);
-    const foreign = await query<{ n: number }>(
+    const handed = await query<{ n: number }>(
       `select count(*)::int as n from approval_delegations
-        where created_by = any($1::uuid[]) and delegator_id <> created_by`,
+        where delegator_id = any($1::uuid[]) or delegate_id = any($1::uuid[])`,
       [[noRole.userId, outside.userId]],
     );
-    if (foreign[0]!.n > 0) findings.push('a delegation was made of somebody else’s approvals');
+    if (handed[0]!.n > 0) findings.push('a delegation names a login that is not a colleague');
 
     note('notice', 'Role-less sweep', [
       `${procedures().length} procedures, ${calls} calls, ${records.length} kinds of real record: ${records.map((r) => r.table).join(' ')}`,

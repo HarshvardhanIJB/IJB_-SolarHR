@@ -29,7 +29,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'access.phone.sendCode': 'own',
   'access.phone.verify': 'own',
   'approvals.bulkApprove': 'own',
-  'approvals.delegations.create': 'own',
+  'approvals.delegations.create': 'checked',
   'approvals.delegations.list': 'own',
   'approvals.delegations.revoke': 'own',
   'approvals.inbox.counts': 'own',

@@ -5,11 +5,11 @@ Branch `claude/lucid-cray-0370b2`, on `main` at `be8d4050` (batch A: access admi
 ## 1. Status
 
 - **The list.** 971 procedures in 41 router files. 494 ask for a permission before they read their input. 443 ask for none and are open to any signed-in staff login (the 438 of the first count plus 5 in `access`); each is classed below. 28 are for candidates only and 6 need no sign-in.
-- **The classes, after the fixes:** 371 (a), 71 (b), 1 (d), **0 (c)**.
+- **The classes, after the fixes:** 372 (a), 70 (b), 1 (d), **0 (c)**. (371 and 71 at the audit; `approvals.delegations.create` moved from (b) to (a) when the colleague rule of section 14 was built.)
 - **What was (c):** seven. Two returned names and were fixed on batch A (`home.organisation`, `home.delegations.candidates`). Five returned a yes or no about another person's record and are fixed here (`people.job.update`, `people.job.issueCode`, `offboarding.decide`, `offboarding.withdraw`, `offboarding.mine.withdraw`). Section 4 says what each returned.
 - **The test** (`apps/web/src/server/routers/role-less.int.test.ts`, second block) calls every procedure as a login with no role and as an external committee member, with an identifier nobody has and with identifiers of real records, and fails on anything of anyone else's in an answer. Section 10.
 - **The rule.** A procedure records the permissions it asks for (`ProcedureMeta` in `apps/web/src/server/trpc.ts`). One that asks for none must have a line in `apps/web/src/server/routers/open-procedures.ts` saying what guards it, or the same test fails. Section 10.
-- **Two decisions for the owner**, as recommendations with their cost, not built: the 43 "existence by answer" procedures, and who may be handed approvals. Section 11.
+- **Two decisions**, put as recommendations with their cost (section 11). Decided since: who may be handed approvals is **built** (colleagues only, section 14); the "existence by answer" procedures (43 at the audit, 42 now) are **not started**, and stay written up as a package of their own for the owner.
 - **Nothing was run on the laptop** but Prettier and ESLint on the changed files. Everything else is GitHub's "Check" on this branch.
 
 The two logins:
@@ -45,7 +45,7 @@ I changed 9 classes from what the passes returned: seven assets procedures from 
 | Router (tRPC root) | File | Unguarded procedures | (a) | (b) | (c) | (d) | Existence by answer |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `access` | `access.ts` | 5 | 1 | 4 | 0 | 0 | 2 |
-| `approvals` | `approvals.ts` | 14 | 2 | 12 | 0 | 0 | 1 |
+| `approvals` | `approvals.ts` | 14 | 3 | 11 | 0 | 0 | 0 |
 | `assets` | `assets.ts` | 45 | 40 | 5 | 0 | 0 | 7 |
 | `compensation` | `compensation.ts` | 3 | 0 | 3 | 0 | 0 | 0 |
 | `demo` | `demo.ts` | 1 | 0 | 1 | 0 | 0 | 0 |
@@ -68,17 +68,17 @@ I changed 9 classes from what the passes returned: seven assets procedures from 
 | `records` | `records.ts` | 12 | 6 | 6 | 0 | 0 | 0 |
 | `signing` | `signing.ts` | 8 | 5 | 3 | 0 | 0 | 0 |
 | `templates` | `templates.ts` | 9 | 8 | 1 | 0 | 0 | 0 |
-| **Total** | | **443** | **371** | **71** | **0** | **1** | **43** |
+| **Total** | | **443** | **372** | **70** | **0** | **1** | **42** |
 
 ## 4. Every (c) that was found: what it returned, and its fix
 
 ### 4.1 Returned names (fixed on batch A)
 
 **`home.organisation`** (query). `loadOrganisation` (`packages/modules/home/src/organisation.ts`) called `listNewJoiners`, whose only test was "staff and active". To Login A and Login B it returned `joiners`: **full name, job title, department and joining date** of every active person whose joining took effect between the 1st of the month and today.
-Fix (batch A): joiners are answered only to a colleague, someone with a current employment or holding `people.celebrations.read` (`isColleague`, `packages/modules/people/src/joiners.ts:25-37`). Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists.
+Fix (batch A): joiners are answered only to a colleague, someone with a current employment or holding `people.celebrations.read` (`isColleague`, `packages/modules/people/src/joiners.ts:28-40`). Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists.
 
 **`home.delegations.candidates`** (query). `delegateCandidates` (`packages/modules/home/src/inbox.ts`) ran a raw query on `users` with no check and returned the **user id and name** of up to 20 active staff logins whose name contained any typed text of 2 or more letters; repeating it listed every staff login.
-Fix (batch A): nobody is returned unless the caller is a colleague (`inbox.ts:223`).
+Fix (batch A): nobody is returned unless the caller is a colleague (`inbox.ts:230`).
 
 ### 4.2 Returned a yes or no (fixed here)
 
@@ -95,7 +95,7 @@ What changes for people who do hold rights: an HR user calling `people.job.updat
 
 ## 5. Weak, but not (c)
 
-### 5.1 Existence by answer (43 procedures, marked **E** in the list)
+### 5.1 Existence by answer (42 procedures, marked **E** in the list; 43 at the audit)
 
 These read a row by its id before the check and answer not-found when the id does not exist and access-denied (or a conflict) when it does. A login with no grants learns that a record id exists and nothing else: no field of the record comes back and nothing is changed. I class them (a) because the check does stand between the caller and the data. The recommendation is in section 11.
 
@@ -105,21 +105,21 @@ These read a row by its id before the check and answer not-found when the id doe
 - **joining (1):** `probation.letterLink` (read by me).
 - **offboarding (12):** everything that loads the case or letter and then calls `requireInScope`: `resume`, `restoreAccess`, `settlement.open`, `rehire`, `letters.signatories`, `letters.prepare`, `letters.link`, `mine.letter`, `change.request`, `change.caseOf`, `mine.answer`, `interview.record`. This one is deliberate: `requireInScope` says "without the right at all: said as that; out of the right's scope: the case is not there" (`packages/modules/offboarding/src/cases.ts`), and an existing test expects it (`apps/web/src/server/routers/offboarding.int.test.ts`, "refuses a person with no rights every procedure, on records that exist").
 - **hiring (2):** `applications.enter` tells whether an opening id exists and is open for applications; `requisitions.create` tells whether a user id belongs to the organisation. Read by me.
-- **approvals (1):** `delegations.create` tells whether a user id is an active staff login. Read by me.
+- **approvals (was 1, now 0):** `delegations.create` told any signed-in login whether a user id is an active staff login. Closed by section 14: a login that is not a colleague is refused before the id is looked at, and a colleague gets one answer for a login that does not exist and for one that is not a colleague.
 - **access (2):** `account.recoveryLink` tells whether an access-change id is a recovery (not-found against access-denied, `packages/core/src/auth/admin/invitations.ts:369-370`); `changes.get` answers not-found in both cases but with two different messages (`packages/core/src/auth/admin/reads.ts:596-598`). Read by me.
 
 The test holds this list (`EXISTENCE_BY_ANSWER`) and fails when a procedure outside it starts to answer differently for a real and a made-up id. The list is "at least": it holds what the passes reported, what I saw, and whatever the test finds with the demo company's records.
 
 ### 5.2 Other things seen on the way
 
-1. **Who may be handed approvals** (`approvals.delegations.create`). Section 11, decision 2.
+1. **Who may be handed approvals** (`approvals.delegations.create`). Section 11, decision 2; built, section 14.
 2. **Rows locked before the check.** Several of the "existence" procedures read the row `for update` before checking. A login with no grants can hold a row lock on another person's record for the length of one request. No data moves.
 3. **Tasks owned by a role.** A joining task with no assignee belongs to anyone holding the role key named on it (`packages/modules/joining/src/tasks.ts:217-219`, `287-290`), with no permission involved. If a task template ever names `external_member`, Login B would see those tasks with the joiner's name, joining date and position. That is configuration, not code.
 4. **`/api/interviews/[id]/invite.ics`** does not apply the two-step-verification enrolment rule that `authedProcedure` applies. It is not a role-less matter: the file is still behind the interview gate, and the existing test asks for it as both logins.
 5. **`interviews.mine.list`** (b) filters on the panel seat only, without `recruitment.interview.participate`, while the other panel procedures ask for both. As reported.
 6. **Import and export.** Only one spec is registered (`core.departments`). The export gate is the spec's own permission only (`packages/core/src/excel/run.ts:50`); a future spec that exports people must scope its rows itself. As reported.
 7. **`movements.resubmit`** (b) lets the creator of a move resubmit it after losing `movements.move.propose`. As reported.
-8. **Relationship rows return other people's details by design.** `approvals.request.get`, `home.inbox.detail`, `movements.get` and `access.changes.get` return the subject's name and the request's facts to its maker, submitter, assigned approver or delegate, with no permission. Logins A and B hold no such relationship unless somebody assigns them a step or hands them a delegation (decision 2).
+8. **Relationship rows return other people's details by design.** `approvals.request.get`, `home.inbox.detail`, `movements.get` and `access.changes.get` return the subject's name and the request's facts to its maker, submitter, assigned approver or delegate, with no permission. Logins A and B hold no such relationship unless somebody assigns them a step; a delegation no longer reaches them (section 14).
 9. **The confidential area.** All 39 helpdesk procedures ask for a permission at the procedure, so Login A is refused all of them. Login B's one permission opens the 15 `helpdesk.confidential.matters.*` procedures that ask for `confidential.case.read`; which matters it may then read is decided in the database (a party or a current committee member, `conf_is_reader` and the policies of migration 0042), not by a permission. That is covered by the helpdesk module's own `restricted.int.test.ts` and by `helpdesk.int.test.ts`; the test here calls all of them as an external member who sits on no committee and is party to nothing.
 
 ## 6. The one (d)
@@ -158,7 +158,7 @@ Router file: `apps/web/src/server/routers/access.ts`.
 | `access.phone.verify` | M | (b) | `verifyOwnPhone` `packages/core/src/auth/admin/own-phone.ts:105` | `packages/core/src/auth/admin/own-phone.ts:43` | Own login only (myLogin): checks the code sent to the caller's own number and marks that number verified |
 | `access.mine` | Q | (b) | `myAccess` `packages/core/src/auth/admin/reads.ts:499` | `packages/core/src/auth/admin/reads.ts:510` | Own login only: the caller's name, e-mail, masked phone, roles and the access changes about them (reads.ts:243-251, 532), with the name of whoever proposed each |
 
-### `approvals`: 14 procedures, 2 (a), 12 (b)
+### `approvals`: 14 procedures, 3 (a), 11 (b)
 
 Router file: `apps/web/src/server/routers/approvals.ts`.
 
@@ -175,9 +175,9 @@ Router file: `apps/web/src/server/routers/approvals.ts`.
 | `approvals.request.search` | Q | (a) | `searchRequests` `packages/core/src/approvals/queries.ts:339` | `packages/core/src/access/scope.ts:135` | Permission approvals.request.read via s.list (queries.ts:349, scope.ts:207); no grant gives AccessDenied. With a grant: org requests in that grant's scope, minus subject-hidden types (queries.ts:351), full rows incl. facts. |
 | `approvals.bulkApprove` | M | (b) | `approveRequest` `packages/core/src/approvals/engine.ts:1002` | `packages/core/src/approvals/engine.ts:905` | Router body (approvals.ts:130-143) has no check of its own; each id goes through approveRequest, so only requests the caller could approve singly change. Per-item results. |
 | `approvals.mine.list` | Q | (b) | `listMyRequests` `packages/core/src/approvals/queries.ts:314` | `packages/core/src/approvals/queries.ts:329` | Own: requests where the caller is maker or submitter; full rows incl. facts. |
-| `approvals.delegations.list` | Q | (b) | `listMyDelegations` `packages/core/src/approvals/delegations.ts:147` | `packages/core/src/approvals/delegations.ts:156` | Own: delegations the caller gave or received; returns both user ids, dates, entity types and reason. |
-| `approvals.delegations.create` | M | (b) **E** | `createDelegation` `packages/core/src/approvals/delegations.ts:63` | `packages/core/src/approvals/delegations.ts:69` | The router never passes delegatorId (approvals.ts:165-175), so the delegator is always the caller: no grant needed to delegate own approvals to any active staff user id. The approvals.delegation.manage branch (delegations.ts:70-75) is unreachable here. Other ids get delegateNotStaff (delegations.ts:92), an existence probe. Inserts a row and an audit entry (delegations.ts:94-113). |
-| `approvals.delegations.revoke` | M | (b) | `revokeDelegation` `packages/core/src/approvals/delegations.ts:118` | `packages/core/src/approvals/delegations.ts:126` | Only the delegator or delegate of that row (no manage grant). Others get NotFound. The row is read FOR UPDATE first (delegations.ts:120-124) but not returned. |
+| `approvals.delegations.list` | Q | (b) | `listMyDelegations` `packages/core/src/approvals/delegations.ts:203` | `packages/core/src/approvals/delegations.ts:212` | Own: delegations the caller gave or received; returns both user ids, dates, entity types and reason. |
+| `approvals.delegations.create` | M | (a) | `createDelegation` `packages/core/src/approvals/delegations.ts:104` | `packages/core/src/approvals/delegations.ts:121` | Was (b) **E** at the audit. The router never passes delegatorId, so the delegator is always the caller. Since section 14 the caller must be a colleague, asked before the input is looked at (delegations.ts:117-123), and so must the delegate: a login that is not a colleague gets the answer of a login that does not exist (delegateNotStaff, delegations.ts:140-148). Inserts a row and an audit entry. |
+| `approvals.delegations.revoke` | M | (b) | `revokeDelegation` `packages/core/src/approvals/delegations.ts:174` | `packages/core/src/approvals/delegations.ts:182` | Only the delegator or delegate of that row (no manage grant). Others get NotFound. The row is read FOR UPDATE first (delegations.ts:176-180) but not returned. |
 
 ### `assets`: 45 procedures, 40 (a), 5 (b)
 
@@ -325,14 +325,14 @@ Router file: `apps/web/src/server/routers/home.ts`.
 | --- | --- | --- | --- | --- | --- |
 | `home.get` | Q | (a) | `loadHome` `packages/modules/home/src/home.ts:454` | `packages/modules/home/src/context.ts:28` | A composite: loadHome (home.ts:454) gathers about twenty parts, each inside settle(), which turns a refusal into null. Own-only parts: punch state, approvals assigned to the caller, the caller's own requests and sent-back requests, own tasks, own welcome and acknowledgements, own handovers and move letters, letters the caller must sign, first name. Every part about other people is behind a permission in its own module and comes back null or empty without one: onboarding cases (onboarding cases.ts:464), payroll runs, statutory filings (statutory calendar.ts:670), expenses (expenses work.ts:20, 27), settlements (settlements work.ts:39), exits (offboarding read.ts:1018-1073), performance (flags from hasPermission, performance work.ts:49-53), celebrations (people scope.ts:42), headcount and who is out (org chart service.ts:340), probation (joining probation.ts:164), verification (period-close verification.ts:81-87). I read each gatherer in home.ts and the head of each service named here |
 | `home.team` | Q | (b) | `loadTeam` `packages/modules/home/src/team.ts:125` | `packages/modules/home/src/team.ts:141` | Relationship: teamIds are the caller's reporting line (org/src/resolvers.ts:136-137, personPosition of the caller's seats; empty with no seat). membersOf (team.ts:107), calendar entries (team.ts:146) and waiting items (team.ts:208) also filter on teamIds. Gated parts (teamGrid attendance/src/records.ts:333, probation, periods, leave calendar) return null or empty. Login A gets an empty team. |
-| `home.organisation` | Q | (a) | `loadOrganisation` `packages/modules/home/src/organisation.ts:64` | `packages/modules/people/src/joiners.ts:61` | FIXED ON BATCH A (was (c)). Joiners are answered only to a colleague: someone with a current employment, or holding people.celebrations.read (isColleague, people joiners.ts:25-37). Before the fix it returned the full name, job title, department and joining date of everyone who joined this month to any active staff login. Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists; the existing test checks they are only those. Holidays, policies and headcount are null for such a login |
+| `home.organisation` | Q | (a) | `loadOrganisation` `packages/modules/home/src/organisation.ts:64` | `packages/modules/people/src/joiners.ts:104` | FIXED ON BATCH A (was (c)). Joiners are answered only to a colleague: someone with a current employment, or holding people.celebrations.read (isColleague, people joiners.ts:28-40). Before the fix it returned the full name, job title, department and joining date of everyone who joined this month to any active staff login. Still returned to a login with no role: up to 8 published vacancies (slug, title, department, location), the same openings the public careers page lists; the existing test checks they are only those. Holidays, policies and headcount are null for such a login |
 | `home.nav` | Q | (b) | `navigationFor` `packages/modules/home/src/access.ts:45` | `packages/core/src/approvals/queries.ts:54` | Own: approval count from inboxCounts (queries.ts:116), the caller's own person lookup (access.ts:26) and the reporting-line flag. Returns entry ids and link ids only, no permission keys. |
-| `home.inbox.list` | Q | (b) | `inboxView` `packages/modules/home/src/inbox.ts:56` | `packages/core/src/approvals/queries.ts:54` | Own inbox via listInbox (inbox.ts:61). makerName and delegatedBy are names of users on the caller's own items (inbox.ts:74-77, 94-95); summaries of those requests (inbox.ts:78). |
+| `home.inbox.list` | Q | (b) | `inboxView` `packages/modules/home/src/inbox.ts:61` | `packages/core/src/approvals/queries.ts:54` | Own inbox via listInbox (inbox.ts:66). makerName and delegatedBy are names of users on the caller's own items (inbox.ts:79-82, 94-95); summaries of those requests (inbox.ts:83). |
 | `home.inbox.bulkApprove` | M | (b) | `bulkApprove` `packages/modules/home/src/bulk.ts:19` | `packages/modules/home/src/bulk.ts:32` | Only ids in the caller's own inbox (bulk.ts:25-28) and of bulk-safe kinds; each is approved through approveRequest (engine.ts:1002), relationship test at engine.ts:905. |
 | `home.inbox.detail` | Q | (b) | `requestDetailView` `packages/modules/home/src/detail.ts:45` | `packages/core/src/approvals/engine.ts:656` | Same relationship-only visibility as approvals.request.get. Returns steps, approver and actor names, trail and can-flags. Facts (home/src/facts.ts:86-94) come back unavailable or empty for Login A because the module's reads are scoped. |
-| `home.inbox.mine` | Q | (b) | `mineView` `packages/modules/home/src/inbox.ts:118` | `packages/core/src/approvals/queries.ts:329` | Own requests only (listMyRequests). closedByHr (home/src/closed-by-hr.ts:10-28) returns ids only. |
-| `home.delegations.list` | Q | (b) | `delegationsView` `packages/modules/home/src/inbox.ts:176` | `packages/core/src/approvals/delegations.ts:156` | Own delegations (listMyDelegations); counterpart names (inbox.ts:182-185) only for those rows. |
-| `home.delegations.candidates` | Q | (a) | `delegateCandidates` `packages/modules/home/src/inbox.ts:217` | `packages/modules/home/src/inbox.ts:223` | FIXED ON BATCH A (was (c)). Answers nobody unless the caller is a colleague (isColleague, people joiners.ts:25-37). Before the fix it returned the user id and name of up to 20 active staff logins matching any typed text of 2 or more letters to any signed-in staff login |
+| `home.inbox.mine` | Q | (b) | `mineView` `packages/modules/home/src/inbox.ts:123` | `packages/core/src/approvals/queries.ts:329` | Own requests only (listMyRequests). closedByHr (home/src/closed-by-hr.ts:10-28) returns ids only. |
+| `home.delegations.list` | Q | (b) | `delegationsView` `packages/modules/home/src/inbox.ts:181` | `packages/core/src/approvals/delegations.ts:212` | Own delegations (listMyDelegations); counterpart names (inbox.ts:187-190) only for those rows. |
+| `home.delegations.candidates` | Q | (a) | `delegateCandidates` `packages/modules/home/src/inbox.ts:223` | `packages/modules/home/src/inbox.ts:230` | FIXED ON BATCH A (was (c)). Answers nobody unless the caller is a colleague (isColleague, people joiners.ts:28-40). Before the fix it returned the user id and name of up to 20 active staff logins matching any typed text of 2 or more letters to any signed-in staff login. Since section 14 it also offers colleagues only (`colleaguesAmong`, inbox.ts:266-271) |
 
 ### `imports`: 5 procedures, 4 (a), 1 (d)
 
@@ -792,8 +792,8 @@ It fails when:
 - any answer holds the identifier of a record that is neither the caller's own nor one the call itself sent, the name, e-mail address or phone number of any person, login or candidate, or a count above zero;
 - a mutation succeeds that is not classed `own`;
 - a procedure fails with an internal error where it should refuse;
-- a procedure outside the known 43 answers differently for a real and a made-up identifier;
-- any table of the database changed, other than the delegation of the caller's own approvals, the note to the delegate, the caller's own notification preferences and the audit of these;
+- a procedure outside the known 42 answers differently for a real and a made-up identifier;
+- any table of the database changed, other than the caller's own notifications and notification preferences and the audit of these (a delegation was allowed here at the audit; since section 14 these two logins can make none, and a delegation naming either fails the test);
 
 Two further tests: the five fixed procedures must answer not-found, with the same message, for an identifier nobody has, for a real person with and without an employment, and for a real exit case both while it awaits approval and once set aside; and HR still gets past the check on `people.job.update` while an employee is still refused.
 
@@ -812,6 +812,8 @@ The first run, on `e14ebfcb`, failed on three things, none of them a leak: nine 
 ## 11. Two decisions, as recommendations
 
 ### Decision 1: should the 43 "existence by answer" procedures answer the same for a made-up id and a real one the caller may not see?
+
+**Decided: not now.** It stays written up here as a package of its own, to be put to the owner with the security hardening package. Nothing of it is started. One of the 43 (`approvals.delegations.create`) was closed by decision 2, so 42 remain.
 
 **Recommendation: yes, as its own small package, and in the cheaper direction.** There are two ways to make the answers agree, and they cost differently:
 
@@ -837,7 +839,9 @@ What it buys is modest: an identifier is a random UUID, and Logins A and B have 
 
 ### Decision 2: should `approvals.delegations.create` require the delegate to be someone who could hold approvals at all?
 
-**Recommendation: yes, and it matters more than decision 1.** Today the delegate must only be an active staff login (`packages/core/src/approvals/delegations.ts:81-92`). A delegate gets the delegator's pending approvals in their own inbox and may decide them (`packages/core/src/approvals/queries.ts:50-60`, `engine.ts`), and reads each request's details and its subject's name. The picker offers an external committee member to a colleague by name: batch A's test asserts exactly that ("A colleague still picks a delegate by name"). So any employee, on purpose or by a wrong click, can hand their leave, expense or exit approvals, with the names and facts in them, to somebody from outside the company. The same is true of a login whose roles were all taken away.
+**Decided: yes, and built.** Section 14 says what was built and how. The text below is the recommendation as it was put, describing the code before it.
+
+**Recommendation: yes, and it matters more than decision 1.** Today the delegate must only be an active staff login (`packages/core/src/approvals/delegations.ts:129-140`). A delegate gets the delegator's pending approvals in their own inbox and may decide them (`packages/core/src/approvals/queries.ts:50-60`, `engine.ts`), and reads each request's details and its subject's name. The picker offers an external committee member to a colleague by name: batch A's test asserts exactly that ("A colleague still picks a delegate by name"). So any employee, on purpose or by a wrong click, can hand their leave, expense or exit approvals, with the names and facts in them, to somebody from outside the company. The same is true of a login whose roles were all taken away.
 
 The other direction is harmless but untidy: a login with no role can make a delegation of its own (empty) approvals to anyone, which writes a row and a notification naming that person with free text as the reason.
 
@@ -872,3 +876,32 @@ So an ordinary employee holds no `people.employment.manage` and no right over ex
 - **`onboarding.formPreview`** is behind `onboarding.case.read`, not `onboarding.document.read`, and renders a form from what the candidate typed. Whether identity numbers appear unmasked in that preview was not checked. It does not reach Login A or B.
 - **Whether a login with no role should see published vacancies** inside the staff site (`home.organisation`) is a product decision.
 - **An HR user with a made-up person id** now gets not-found from `people.job.update` where it used to get "ok" (section 4.2). I judged that right; it is a change for a login that holds the right.
+- **The colleague rule for delegations** (section 14) is in force only where the people module is loaded; nothing registered means core's old rule. The application's router tests prove it is in force there. Its own weak points are listed at the end of section 14.
+
+## 14. After the audit: approvals are handed over between colleagues only
+
+Decision 2 of section 11, built on this branch. No migration.
+
+**The rule.** The person handing approvals over and the person receiving them must both be colleagues: an active staff login with a current employment, or one whose roles hold the colleague read (`people.celebrations.read`), which is batch A's `isColleague`. It is asked when a delegation is made and again every time one is used.
+
+**What was built.**
+
+- **The question about other logins** (`colleaguesAmong` in `packages/modules/people/src/joiners.ts`, beside `isColleague`): which of some logins are colleagues on a given day. Employment is read in one query; for a login with no current employment the roles are read the way that login's own session reads them (`loadActor`), so the two functions cannot disagree about a role.
+- **Core does not import the people module.** It had no such dependency and has none now. `packages/core/src/approvals/delegations.ts` holds a registered check (`registerDelegationPartyCheck`, type `DelegationPartyCheck`: logins and a date in, the colleagues among them out), the way `registerSubjectResolver` takes "who is in whose team" from the organisation module. `registerPeopleModule()` registers `colleaguesAmong`, and it runs when the people module is imported, so the rule is in force wherever that module is loaded: the web application, and every module test that loads it. With nothing registered (core's own tests) core's rule stands as it was: both are active staff logins when the delegation is made.
+- **When a delegation is made** (`createDelegation`): a caller who is not a colleague is refused (access denied) before anything they sent is looked at; then both people must be colleagues today, and one who is not gets the answer a login that does not exist gets ("That person cannot receive approvals"). That closed the existence-by-answer entry for this procedure.
+- **When a delegation is used** (`activeDelegationsTo`): the inbox, the decision and the right to see a request all read delegations through this one function, so the check is in one place. A delegation whose delegate or delegator is not a colleague on the day is left out. Nothing is moved or decided when that happens: an assignment always stays with its approver, so the work is theirs alone again, pending, on its own route (reminders and escalation as before). If the person is a colleague again within the delegation's dates, it counts again.
+- **The picker** (`delegateCandidates`, `home.delegations.candidates`) offers colleagues only.
+
+**Tests.**
+
+- New, `apps/web/src/server/routers/delegation-colleagues.int.test.ts`, through the application's router on the seeded company: two colleagues are found, chosen and the delegate decides, as before; a delegation stops when the delegate's employment ends (not in the inbox, not found by id, cannot be decided, not offered, cannot be chosen again) while the request waits with the manager, and counts again when the employment is restored; the same when the person who handed over stops being a colleague; an external committee member and a login with no role are not offered, not accepted (with the answer of a login that does not exist), cannot hand anything over, and get nothing through a delegation written straight into the table; a colleague by role alone is accepted until the role is ended.
+- Changed, batch A's block of `role-less.int.test.ts`: a colleague searching by name no longer finds the external member (it asserted the opposite) nor the login with no role, and still finds another colleague (the control).
+- Changed, the sweep in the same file: `approval_delegations` left the tables these two logins may change, `approvals.delegations.create` left the existence-by-answer list and is classed `checked` in `open-procedures.ts` (so succeeding would fail the sweep), and a delegation naming either login fails it.
+- **Two existing tests had their set-up completed, with no assertion touched:** `packages/modules/loans/src/review.int.test.ts` and `packages/modules/travel/src/travel.int.test.ts` hand approvals to logins that have a role and no employment, on a database without the people module's reference data, so no role there held the colleague read and those logins were not colleagues. Each now applies that reference data (`seedPeopleRequests`) before its tests, as a real organisation has it. Core's own tests load no people module and run as before.
+
+**What to know.**
+
+- A delegation made before this to a login that is not a colleague simply stops counting; the row stays, and the delegations screen still shows it by its dates ("active"), because the screen does not ask the colleague question. The same is true the day a delegate leaves. Showing such a delegation as "not in force" is a small screen change, not made here.
+- The person who handed over must also still be a colleague. So when a manager leaves, a delegation they made for the hand-over stops with their employment, and their pending approvals wait for escalation or for HR to reassign them, where before the delegate could still decide them.
+- When a delegation is made, "today" is the real date; when it is used, it is the date of the action.
+- `approvals.request.reassign` (an administrator moving a pending approval to a named login) was not changed: it still accepts any active staff login. It needs `approvals.request.manage`, so it is not open to these two logins, but it is another way a request can reach somebody who is not a colleague.

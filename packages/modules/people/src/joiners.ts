@@ -1,5 +1,5 @@
 import { sql } from '@solarhr/db/orm';
-import { grantsFor, type ScopedSession } from '@solarhr/core';
+import { grantsFor, loadActor, type ScopedSession } from '@solarhr/core';
 import { today } from './scope';
 
 /*
@@ -8,6 +8,9 @@ import { today } from './scope';
  * and nothing else: name, job title, department and joining date. No identifier, contact detail,
  * grade, pay or reporting line can leave through it.
  */
+
+/** The read every staff role holds: seeing colleagues' days (see reference.ts). */
+const COLLEAGUE_READ = 'people.celebrations.read';
 
 export interface NewJoiner {
   name: string;
@@ -23,7 +26,7 @@ export interface NewJoiner {
  * or a login whose roles were all taken away.
  */
 export async function isColleague(s: ScopedSession, day?: string): Promise<boolean> {
-  if (grantsFor(s.actor, 'people.celebrations.read').length > 0) return true;
+  if (grantsFor(s.actor, COLLEAGUE_READ).length > 0) return true;
   if (s.actor.userType !== 'staff' || !s.actor.userId || !s.actor.active) return false;
   const on = day ?? (await today(s.tx, s.actor.orgId));
   const result = await s.tx.execute<{ current: boolean }>(sql`
@@ -34,6 +37,46 @@ export async function isColleague(s: ScopedSession, day?: string): Promise<boole
          and (e.end_date is null or e.end_date >= ${on}::date)
     ) as current`);
   return result.rows[0]?.current === true;
+}
+
+/**
+ * The same rule asked about other logins: which of `userIds` are colleagues on `day`. An active
+ * staff login with a current employment, or one whose roles on that day hold the colleague read
+ * (read as the login's own session would read them, `loadActor`). The approval engine asks this
+ * about the two people of a delegation, when it is made and each time it is used (registered in
+ * `registerPeopleModule`), so approvals are handed over between colleagues only.
+ */
+export async function colleaguesAmong(
+  s: ScopedSession,
+  userIds: readonly string[],
+  day: string,
+): Promise<Set<string>> {
+  const ids = [...new Set(userIds)];
+  const colleagues = new Set<string>();
+  if (ids.length === 0) return colleagues;
+  const wanted = sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  const staff = await s.tx.execute<{ id: string; current: boolean }>(sql`
+    select u.id, exists (
+             select 1 from people p
+               join employments e on e.person_id = p.id and e.org_id = p.org_id
+              where p.org_id = u.org_id and p.user_id = u.id
+                and (e.end_date is null or e.end_date >= ${day}::date)
+           ) as current
+      from users u
+     where u.org_id = ${s.actor.orgId}::uuid and u.id in (${wanted})
+       and u.status = 'active' and u.user_type = 'staff'`);
+  for (const row of staff.rows) {
+    if (row.current) {
+      colleagues.add(row.id);
+      continue;
+    }
+    const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId: row.id, on: day });
+    if (grantsFor(actor, COLLEAGUE_READ).length > 0) colleagues.add(row.id);
+  }
+  return colleagues;
 }
 
 /**
