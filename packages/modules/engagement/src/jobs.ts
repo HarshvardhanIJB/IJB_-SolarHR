@@ -15,10 +15,16 @@ import { peopleIn } from './audience';
 import { now as clockNow } from './clock';
 import { orgToday, peopleOn, type Person } from './context';
 import { LINKS, engagementEvents, tell } from './events';
-import { askAudience } from './policies';
+import { askAudience, versionNow } from './policies';
 import { daysBetween } from './pure/dates';
 import { loadSettings } from './settings';
-import { announceSurvey, answeredBy, openNextRuns, settleSurvey } from './surveys';
+import {
+  announceSurvey,
+  countAnswers,
+  namedAnswerers,
+  openNextRuns,
+  settleSurvey,
+} from './surveys';
 
 /*
  * What the calendar does: surveys open and close, pulses come round again, announcements go out,
@@ -55,6 +61,7 @@ async function surveys(
   for (const row of rows) {
     const settled = await settleSurvey(s, row, today);
     if (settled.status !== 'open') continue;
+    await countAnswers(s, settled, today);
     // Opened by this run, or by somebody's answer or reading before it.
     if (settled.announcedOn === null) {
       run.opened += 1;
@@ -62,7 +69,9 @@ async function surveys(
       continue;
     }
     if (!due(settled.lastRemindedOn, settled.opensOn, today, every)) continue;
-    const answered = await answeredBy(s, settled);
+    // An anonymous survey reminds everyone it asked: who has answered is not read, and no notice
+    // or e-mail row depends on it.
+    const answered = settled.anonymous ? new Set<string>() : await namedAnswerers(s, settled.id);
     const owing = peopleIn(everyone, settled.audience).filter((p) => !answered.has(p.personId));
     await s.tx
       .update(engagementSurveys)
@@ -70,7 +79,7 @@ async function surveys(
       .where(eq(engagementSurveys.id, settled.id));
     await tell(
       s,
-      engagementEvents.surveyReminder,
+      settled.anonymous ? engagementEvents.surveyReminderAll : engagementEvents.surveyReminder,
       owing.map((p) => p.userId),
       { survey: settled.title, due: settled.closesOn },
       LINKS.survey(settled.id),
@@ -153,7 +162,10 @@ async function policies(
     if (publication.lastRemindedOn && daysBetween(publication.lastRemindedOn, today) < every) {
       continue;
     }
-    // Overdue requests of employees: a joiner's own are the joining module's to chase.
+    // Overdue requests of employees for the version in force; an older one is history, and a
+    // joiner's own are the joining module's to chase.
+    const version = await versionNow(s, publication.policyKey, today);
+    if (!version) continue;
     const overdue = await s.tx
       .select({
         personId: joiningAcknowledgements.personId,
@@ -166,6 +178,7 @@ async function policies(
         and(
           eq(joiningPolicies.orgId, s.actor.orgId),
           eq(joiningPolicies.key, publication.policyKey),
+          eq(joiningAcknowledgements.policyVersionId, version),
           ne(joiningAcknowledgements.status, 'signed'),
           isNull(joiningAcknowledgements.joiningId),
         ),

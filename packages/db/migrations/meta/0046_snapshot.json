@@ -1,5 +1,5 @@
 {
-  "id": "becd5225-6460-489a-822c-b85f73274b0e",
+  "id": "95afb596-29d4-4206-b458-3537f3379c6d",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -62351,6 +62351,12 @@
         "answered_count": {
           "name": "answered_count",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "counted_on": {
+          "name": "counted_on",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },

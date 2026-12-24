@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import { eq, sql } from '@solarhr/db/orm';
 import { engagementSurveyResponses } from '@solarhr/db';
 import { ConflictError, getFieldCipher, type ScopedSession } from '@solarhr/core';
@@ -12,17 +12,16 @@ import type { ResultAnswer } from './pure/results';
  * transaction id, together with the list of who has answered. Nothing is left that lines the one up
  * with the other, not even between two looks at the tables.
  *
- * Every answer of a survey is sealed at the same length, whatever was written, and carries a key of
- * its own inside, so that an answer copied over another is noticed.
+ * Every answer of a survey is sealed at the same length, whatever was written. Nothing but the
+ * answers and their group values lives from one sealing to the next, and the set is put in random
+ * order before it leaves the application: a line of a statement log, which shows a person beside the
+ * set, does not show which of the set is theirs.
  */
 
 const context = (orgId: string, surveyId: string) => ({
   orgId,
   purpose: `engagement_survey_responses.payload:${surveyId}`,
 });
-
-/** An answer as kept: its own key stays with it through every re-sealing. */
-export type KeptAnswer = ResultAnswer & { key: string };
 
 /** UTF-8 takes at most three bytes for each unit a text's length counts. */
 const BYTES_PER_UNIT = 3;
@@ -40,10 +39,10 @@ export function answerSize(questions: readonly AskedQuestion[]): number {
 export async function seal(
   orgId: string,
   surveyId: string,
-  answer: KeptAnswer,
+  answer: ResultAnswer,
   size: number,
 ): Promise<string> {
-  const json = JSON.stringify({ k: answer.key, a: answer.answers, g: answer.groups });
+  const json = JSON.stringify({ a: answer.answers, g: answer.groups });
   const length = Buffer.byteLength(json);
   // Never a longer one: its length alone would tell it apart.
   if (length > size) throw new ConflictError('errors.engagement.notSaved');
@@ -54,33 +53,47 @@ export async function unseal(
   orgId: string,
   surveyId: string,
   envelope: string,
-): Promise<KeptAnswer> {
-  const plain = JSON.parse(await getFieldCipher().decrypt(envelope, context(orgId, surveyId))) as {
-    k: string;
-    a: ResultAnswer['answers'];
-    g: ResultAnswer['groups'];
-  };
-  return { key: plain.k, answers: plain.a, groups: plain.g };
+): Promise<ResultAnswer> {
+  try {
+    const plain = JSON.parse(
+      await getFieldCipher().decrypt(envelope, context(orgId, surveyId)),
+    ) as { a: ResultAnswer['answers']; g: ResultAnswer['groups'] };
+    return { answers: plain.a, groups: plain.g };
+  } catch {
+    // This survey's alone: the caller says so for it and carries on with the others.
+    throw new ConflictError('errors.engagement.answersDamaged');
+  }
 }
 
 /** All answers of an anonymous survey. The caller decides what of them may be said. */
-export async function anonymousAnswers(s: ScopedSession, surveyId: string): Promise<KeptAnswer[]> {
+export async function anonymousAnswers(
+  s: ScopedSession,
+  surveyId: string,
+): Promise<ResultAnswer[]> {
   const rows = await s.tx
     .select({ payload: engagementSurveyResponses.payloadEnc })
     .from(engagementSurveyResponses)
     .where(eq(engagementSurveyResponses.surveyId, surveyId));
-  const out: KeptAnswer[] = [];
+  const out: ResultAnswer[] = [];
   for (const row of rows) out.push(await unseal(s.actor.orgId, surveyId, row.payload));
-  if (new Set(out.map((a) => a.key)).size !== out.length) {
-    throw new ConflictError('errors.engagement.answersDamaged');
+  return out;
+}
+
+/** A fresh order from the system's random source (Fisher and Yates). */
+function shuffled<T>(items: readonly T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    [out[i], out[j]] = [out[j]!, out[i]!];
   }
   return out;
 }
 
 /**
  * Adds one anonymous answer. The caller holds the lock on the survey row. The sealing happens here,
- * in the application, where the key is: it reads every answer, seals each again, and hands the
- * database function the whole new set, which only swaps it in, in random order.
+ * in the application, where the key is: it reads every answer, puts the old ones and the new one in
+ * random order, seals each afresh, and hands the database function the whole new set, which only
+ * swaps it in.
  */
 export async function addAnonymousAnswer(
   s: ScopedSession,
@@ -88,7 +101,7 @@ export async function addAnonymousAnswer(
   personId: string,
   answer: ResultAnswer,
 ): Promise<void> {
-  const all = [...(await anonymousAnswers(s, survey.id)), { ...answer, key: randomUUID() }];
+  const all = shuffled([...(await anonymousAnswers(s, survey.id)), answer]);
   const size = answerSize(survey.questions);
   const payloads: string[] = [];
   for (const each of all) payloads.push(await seal(s.actor.orgId, survey.id, each, size));

@@ -45,6 +45,15 @@ async function current(s: ScopedSession, policyKey: string, today: string) {
   return { policy, version };
 }
 
+/** The id of the version of a policy in force on a date, if it has one. */
+export async function versionNow(
+  s: ScopedSession,
+  policyKey: string,
+  today: string,
+): Promise<string | null> {
+  return (await current(s, policyKey, today))?.version?.id ?? null;
+}
+
 /** Every row of a policy over time: its versions and signatures hang on any of them. */
 async function policyIds(s: ScopedSession, policyKey: string): Promise<string[]> {
   const rows = await s.tx

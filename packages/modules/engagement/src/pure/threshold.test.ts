@@ -5,18 +5,29 @@ import { questionResults } from './results';
 const many = (n: number, groups: Grouped) => Array.from({ length: n }, () => groups);
 const HIDDEN = '-';
 
-/** The smallest set of answers that sums and differences of the shown figures can speak of. */
-function smallestAtom(answers: readonly Grouped[], attributes: string[], n: number): number {
-  const { total, visible } = discloseGroups(answers, attributes, n);
+/**
+ * The smallest set of people that sums and differences of the shown figures can speak of: among
+ * those who answered, and among those who skipped (when any breakdown is shown at all).
+ */
+function smallestAtom(
+  answers: readonly Grouped[],
+  attributes: string[],
+  n: number,
+  skipped: readonly Grouped[] = [],
+): number {
+  const { total, visible } = discloseGroups(answers, attributes, n, skipped);
   if (!total) return Number.POSITIVE_INFINITY;
-  const atoms = new Map<string, number>();
-  for (const a of answers) {
-    const key = [...visible]
-      .map(([attribute, shown]) => (shown.has(a[attribute] ?? HIDDEN) ? a[attribute] : HIDDEN))
-      .join('|');
-    atoms.set(key, (atoms.get(key) ?? 0) + 1);
-  }
-  return Math.min(...atoms.values());
+  const atomsOf = (people: readonly Grouped[]) => {
+    const atoms = new Map<string, number>();
+    for (const a of people) {
+      const key = [...visible]
+        .map(([attribute, shown]) => (shown.has(a[attribute] ?? HIDDEN) ? a[attribute] : HIDDEN))
+        .join('|');
+      atoms.set(key, (atoms.get(key) ?? 0) + 1);
+    }
+    return [...atoms.values()];
+  };
+  return Math.min(...atomsOf(answers), ...(visible.size > 0 ? atomsOf(skipped) : []));
 }
 
 const shownOf = (answers: readonly Grouped[], attributes: string[], n = 5) =>
@@ -68,7 +79,20 @@ describe('which groups may be shown', () => {
     expect(shownOf(answers, ['department'])).toEqual({});
   });
 
-  it('holds every atom at the minimum or more, whatever the mix', () => {
+  it('shows what is safe to show', () => {
+    const answers = [...many(6, { department: 'a' }), ...many(5, { department: 'b' })];
+    expect(shownOf(answers, ['department'])).toEqual({ department: ['a', 'b'] });
+    const skipping = (skipped: Grouped[]) =>
+      [...discloseGroups(answers, ['department'], 5, skipped).visible].map(([k, v]) => [
+        k,
+        [...v].sort(),
+      ]);
+    // Five who skipped are as anonymous as five who answered; one is not.
+    expect(skipping(many(5, { department: 'a' }))).toEqual([['department', ['a', 'b']]]);
+    expect(skipping(many(1, { department: 'a' }))).toEqual([]);
+  });
+
+  it('holds every atom at the minimum or more, whatever the mix, without hiding what it need not', () => {
     // A fixed pseudo-random sequence: the same cases on every run.
     let seed = 7;
     const pick = (max: number) => {
@@ -76,19 +100,36 @@ describe('which groups may be shown', () => {
       return Math.floor((seed / 2147483648) * max);
     };
     const attributes = ['department', 'location', 'band', 'tenure'];
+    let shownSomething = 0;
+    let wholeChecked = 0;
     for (let run = 0; run < 600; run += 1) {
       const n = 3 + pick(4);
       const spread = 2 + pick(4);
-      const answers: Grouped[] = Array.from({ length: n + pick(60) }, () =>
+      const gaps = run % 2 === 0;
+      const one = (): Grouped =>
         Object.fromEntries(
           attributes.map((a) => [
             a,
-            pick(10) === 0 ? null : `v${Math.min(pick(spread), pick(spread))}`,
+            gaps && pick(10) === 0 ? null : `v${Math.min(pick(spread), pick(spread))}`,
           ]),
-        ),
-      );
-      expect(smallestAtom(answers, attributes, n)).toBeGreaterThanOrEqual(n);
+        );
+      const answers = Array.from({ length: n + pick(60) }, one);
+      const skipped = Array.from({ length: run % 3 === 0 ? pick(9) : 0 }, one);
+      expect(smallestAtom(answers, attributes, n, skipped)).toBeGreaterThanOrEqual(n);
+      const { visible } = discloseGroups(answers, attributes, n, skipped);
+      if (visible.size > 0) shownSomething += 1;
+      // The first breakdown, when safe on its own, is shown whole: no nulls, nobody skipped and
+      // every group at the minimum.
+      const sizes = new Map<string, number>();
+      for (const a of answers)
+        sizes.set(String(a.department), (sizes.get(String(a.department)) ?? 0) + 1);
+      if (skipped.length === 0 && !sizes.has('null') && [...sizes.values()].every((x) => x >= n)) {
+        wholeChecked += 1;
+        expect(visible.get('department')).toEqual(new Set(sizes.keys()));
+      }
     }
+    expect(shownSomething).toBeGreaterThan(150);
+    expect(wholeChecked).toBeGreaterThan(20);
   });
 });
 
@@ -106,6 +147,25 @@ describe('figures of a survey', () => {
     const [scale, text] = questionResults(questions, answers, ['department'], 5);
     expect(scale).toMatchObject({ shown: true, total: { answered: 8, averageTenths: 40 } });
     expect(text).toMatchObject({ shown: false });
+  });
+
+  it('hides a group whose skipping would show by comparing two questions', () => {
+    const asked = [
+      { id: 'all', kind: 'scale' as const, prompt: 'All answer', options: [] },
+      { id: 'some', kind: 'scale' as const, prompt: 'Some answer', options: [] },
+    ];
+    // Six in each of two departments; one person of "x" skips the second question.
+    const given = Array.from({ length: 12 }, (_, i) => ({
+      answers: { all: 4, ...(i === 0 ? {} : { some: 4 }) },
+      groups: { department: i < 6 ? 'x' : 'y' },
+    }));
+    const [all, some] = questionResults(asked, given, ['department'], 5);
+    expect(all).toMatchObject({
+      shown: true,
+      breakdowns: [{ groups: [{ value: 'x' }, { value: 'y' }] }],
+    });
+    // Hiding "x" alone would leave total less "y" to say the same: both are hidden.
+    expect(some).toMatchObject({ shown: true, breakdowns: [{ groups: [], withheld: true }] });
   });
 
   it('lists written answers without groups, sorted by what they say', () => {

@@ -201,10 +201,12 @@ export const engagementSurveys = pgTable(
     lastRemindedOn: date('last_reminded_on'),
     closedOn: date('closed_on'),
     /**
-     * How many had answered when it closed. The database sets it, and deletes the list of who had,
-     * in the same step: after the close nothing says who answered an anonymous survey.
+     * How many had answered: while open, as of the last night's count (anonymous surveys); when it
+     * closes, the database sets the final number and deletes the list of who had answered in the
+     * same step, so that afterwards nothing says who answered.
      */
     answeredCount: integer('answered_count'),
+    countedOn: date('counted_on'),
     ...makers(),
     ...timestamps(),
   },

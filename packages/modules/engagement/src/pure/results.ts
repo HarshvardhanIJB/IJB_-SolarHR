@@ -134,6 +134,7 @@ export function questionResults(
       given.map((a) => a.groups),
       attributes,
       Math.max(n, 1),
+      answers.filter((a) => a.answers[question.id] === undefined).map((a) => a.groups),
     );
     const figures = (of: readonly ResultAnswer[]) =>
       figuresOf(

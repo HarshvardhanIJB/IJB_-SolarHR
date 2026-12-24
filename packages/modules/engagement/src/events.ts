@@ -42,6 +42,13 @@ export const engagementEvents = {
     'A survey closes soon',
     '{{survey}} is open until {{due}} and you have not answered it.',
   ),
+  // For an anonymous survey: to everyone asked, so that no notice row depends on who has answered.
+  surveyReminderAll: event(
+    'survey.reminder_all',
+    ['survey', 'due'],
+    'A survey closes soon',
+    '{{survey}} is open until {{due}}. If you have already answered, thank you.',
+  ),
   announcement: event(
     'announcement.published',
     ['announcement'],

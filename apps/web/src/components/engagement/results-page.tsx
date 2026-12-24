@@ -40,7 +40,7 @@ export function ResultsPage({ surveyId }: { surveyId: string }) {
   }
   if (!query.data) return <PageSkeleton kind="record" label={tc('loading')} />;
   const data = query.data;
-  const counts = { answered: data.answered, invited: data.invited };
+  const counts = { answered: data.answered ?? 0, invited: data.invited };
   return (
     <Page width="reading">
       <PageHeader
@@ -55,14 +55,14 @@ export function ResultsPage({ surveyId }: { surveyId: string }) {
         <EmptyState
           illustration="calendar"
           title={t('openTitle')}
-          description={t('openBody', counts)}
+          description={data.answered === null ? t('openBodyUncounted') : t('openBody', counts)}
         />
       ) : data.state === 'too_few' ? (
         <EmptyState
           illustration="chart"
           title={t('fewTitle')}
           description={t('fewBody', {
-            answered: data.answered,
+            answered: counts.answered,
             count: data.survey.minGroupSize,
           })}
         />

@@ -1,6 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orgs } from '@solarhr/db';
+import { eq } from '@solarhr/db/orm';
+import { orgs, people } from '@solarhr/db';
 import { hasPermission } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -223,7 +224,7 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
     }
   });
 
-  it('tells no role who has answered an anonymous survey, while open or closed', async () => {
+  it('tells no role who has answered an anonymous survey, by any read the router has', async () => {
     const hr = login('hradmin');
     const day = (at: number) =>
       new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(at);
@@ -237,7 +238,9 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
       closesOn: day(Date.now() + 7 * 86_400_000),
     });
     await hr.surveys.publish({ id });
-    const answered = crew.members.one!.slice(0, 3);
+    const members = crew.members.one!;
+    const answered = members.slice(0, 3);
+    const silent = members.slice(3);
     for (const person of answered) {
       await as({
         userId: person.actor.userId!,
@@ -246,37 +249,50 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
         twoFactorEnabled: true,
       }).surveys.submit({ surveyId: id, answers: { q: 4 } });
     }
-    const names = answered.flatMap((p) => [p.personId, p.actor.userId!, p.name]);
-    const reads = async (caller: ReturnType<typeof login>) => {
-      const got: unknown[] = [];
-      for (const read of [
-        () => caller.me(),
-        () => caller.home(),
-        () => caller.surveys.list(),
-        () => caller.surveys.get({ id }),
-        () => caller.surveys.results({ id }),
-        () => caller.surveys.trend(),
-        () => caller.surveys.mine(),
-        () => caller.surveys.form({ id }),
-        () => caller.surveys.audienceOptions(),
-      ]) {
-        try {
-          got.push(await read());
-        } catch (error) {
-          got.push(String(error));
-        }
+    // Somebody outside the department, for the reads that take a person.
+    const [other] = await t.client.db
+      .select({ id: people.id })
+      .from(people)
+      .where(eq(people.fullName, 'Kavita Demo-Rao'));
+
+    // Every query the router has for this module, so a new one is asked too.
+    const reads = Object.entries(appRouter._def.procedures)
+      .filter(([path, p]) => path.startsWith('engagement.') && p._def.type === 'query')
+      .map(([path]) => path.split('.').slice(1));
+    expect(reads.length).toBeGreaterThan(20);
+    const ask = async (key: string, path: string[]) => {
+      let node: unknown = login(key);
+      for (const part of path) node = (node as Record<string, unknown>)[part];
+      try {
+        const read = node as (input: unknown) => Promise<unknown>;
+        return {
+          ok: true,
+          said: JSON.stringify(await read({ id, key: 'x', personId: other!.id })),
+        };
+      } catch (error) {
+        return { ok: false, said: String(error) };
       }
-      return JSON.stringify(got);
     };
     const check = async () => {
+      let answeredReads = 0;
       for (const key of LOGINS) {
-        const said = await reads(login(key));
-        for (const name of names) expect(said, `${key} is told ${name}`).not.toContain(name);
+        for (const path of reads) {
+          const { ok, said } = await ask(key, path);
+          if (ok && key === 'hradmin') answeredReads += 1;
+          // A list of the company names those who answered and those who did not alike; anything
+          // that sets them apart would name more of one than of the other.
+          const named = (group: typeof members) =>
+            group.filter((p) =>
+              [p.personId, p.actor.userId!, p.name].some((mark) => said?.includes(mark)),
+            ).length;
+          expect(named(answered), `${key} ${path.join('.')}`).toBe(named(silent));
+        }
       }
+      expect(answeredReads).toBeGreaterThan(12);
     };
     await check();
-    // The number is told, and only the number.
-    expect((await hr.surveys.list()).find((x) => x.id === id)!.answered).toBe(3);
+    // No number while it is open and no night has passed; the number, and only that, after.
+    expect((await hr.surveys.list()).find((x) => x.id === id)!.answered).toBeNull();
     await hr.surveys.close({ id });
     await check();
     expect((await hr.surveys.results({ id })).answered).toBe(3);

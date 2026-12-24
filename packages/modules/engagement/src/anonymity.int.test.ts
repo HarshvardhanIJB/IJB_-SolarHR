@@ -9,7 +9,7 @@ import {
   notifications,
   people,
 } from '@solarhr/db';
-import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import { getFieldCipher, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -24,6 +24,7 @@ import {
   listSurveys,
   mySurveys,
   publishSurvey,
+  runEngagementJobs,
   saveSettings,
   setEngagementClockOverride,
   submitSurvey,
@@ -367,7 +368,8 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       const open = await as(admin, (s) => surveyResults(s, surveyId));
       expect(open.state).toBe('open');
       expect(open.questions).toEqual([]);
-      expect(open.answered).toBe(writers.length + 1);
+      // No night has passed since it was published: not even a number yet.
+      expect(open.answered).toBeNull();
       const whileOpen = await everything();
       expect(whileOpen).not.toContain('marker-');
       await as(hr, (s) => closeSurvey(s, surveyId));
@@ -495,27 +497,119 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       expect(new Set(stored.map((r) => r.payloadEnc.length)).size).toBe(1);
     });
 
-    it('notices an answer copied over another, by whoever can call the writer', async () => {
-      const id = await published(survey(['six']));
+    it('sends the set in an order of its own, with nothing but the answers inside', async () => {
+      const id = await published(survey(['six', 'mixed']));
+      const writers = [...crew.members.six!, ...crew.members.mixed!];
+      // What leaves the application on each submit, read off the connection itself: it is what a
+      // statement log would hold, beside the id of the person answering.
+      const client = await t.client.pool.connect();
+      const proto = Object.getPrototypeOf(client) as { query: (...args: unknown[]) => unknown };
+      client.release();
+      const original = proto.query;
+      const sent: string[][] = [];
+      proto.query = function seen(this: unknown, ...args: unknown[]) {
+        const first = args[0] as { text?: string; values?: unknown[] } | string;
+        const text = typeof first === 'string' ? first : (first.text ?? '');
+        if (text.includes('engagement_submit_anonymous')) {
+          const params = (args[1] ?? (first as { values?: unknown[] }).values) as string[];
+          sent.push(params.slice(2));
+        }
+        return original.apply(this, args);
+      };
+      try {
+        for (const [i, person] of writers.entries()) await answer(id, person, 3, `order-${i}`);
+      } finally {
+        proto.query = original;
+      }
+      expect(sent).toHaveLength(writers.length);
+
+      const places: number[] = [];
+      for (const [i, payloads] of sent.entries()) {
+        const plain: { a: { why: string }; g: unknown }[] = [];
+        for (const payload of payloads) {
+          const json = await getFieldCipher().decrypt(payload, {
+            orgId: t.orgId,
+            purpose: `engagement_survey_responses.payload:${id}`,
+          });
+          const parsed = JSON.parse(json) as { a: { why: string }; g: unknown };
+          // Nothing that could be followed from one sealing to the next: answers and groups only.
+          expect(Object.keys(parsed)).toEqual(['a', 'g']);
+          plain.push(parsed);
+        }
+        places.push(plain.findIndex((p) => p.a.why === `order-${i}`));
+      }
+      expect(places.every((place) => place >= 0)).toBe(true);
+      // Were the new answer always sent last, this would be 0, 1, 2 and so on. By chance it is so
+      // once in twelve factorial runs.
+      expect(places).not.toEqual(places.map((_, i) => i));
+    });
+
+    it('sends every reminder to all who were asked, whoever has answered', async () => {
+      const none = await published(survey(['six'], { title: 'Remind none' }));
+      const some = await published(survey(['six'], { title: 'Remind some' }));
+      for (const person of crew.members.six!.slice(0, 3)) await answer(some, person, 3);
+      await runEngagementJobs(db(), { now: new Date('2026-11-13T10:00:00+05:30') });
+      const reminded = async (surveyId: string) =>
+        (await db().select().from(notifications))
+          .filter(
+            (n) =>
+              n.eventKey.startsWith('engagement.survey.reminder') &&
+              JSON.stringify(n.link).includes(surveyId),
+          )
+          .map((n) => `${n.userId} ${n.eventKey}`)
+          .sort();
+      const asked = crew.members
+        .six!.map((m) => `${m.actor.userId} engagement.survey.reminder_all`)
+        .sort();
+      expect(await reminded(none)).toEqual(asked);
+      expect(await reminded(some)).toEqual(asked);
+    });
+
+    it('counts answers once a night, not as they arrive', async () => {
+      const id = await published(
+        survey(['six'], { title: 'Counted nightly', opensOn: '2026-11-10' }),
+      );
       const [first, second, third] = crew.members.six!;
-      await answer(id, first!, 1);
+      const shown = async () => (await as(hr, (s) => listSurveys(s))).find((x) => x.id === id)!;
+      const night = (date: string) =>
+        runEngagementJobs(db(), { now: new Date(`${date}T00:20:00+05:30`) });
+      await answer(id, first!, 3);
+      await answer(id, second!, 3);
+      await night('2026-11-10');
+      expect((await shown()).answered).toBeNull();
+      await night('2026-11-11');
+      expect((await shown()).answered).toBe(2);
+      await answer(id, third!, 3);
+      await night('2026-11-11');
+      expect((await shown()).answered).toBe(2);
+      await night('2026-11-12');
+      expect((await shown()).answered).toBe(3);
+    });
+
+    it('fails a damaged survey alone, and says which', async () => {
+      const make = async (title: string) => {
+        const id = await published(survey(['six'], { title }));
+        for (const person of crew.members.six!) await answer(id, person, 5);
+        await as(hr, (s) => closeSurvey(s, id));
+        return id;
+      };
+      const sound = await make('Sound');
+      const damaged = await make('Damaged');
       const [row] = await db()
         .select()
         .from(engagementSurveyResponses)
-        .where(eq(engagementSurveyResponses.surveyId, id));
-      // The writer only counts: the copy goes in, under a colleague's name.
-      await as(hr, (s) =>
-        s.tx.execute(
-          sql`select engagement_submit_anonymous(${id}::uuid, ${second!.personId}::uuid, array[${row!.payloadEnc}, ${row!.payloadEnc}]::text[])`,
-        ),
-      );
-      expect(await codeOf(answer(id, third!, 5))).toBe('errors.engagement.answersDamaged');
-      await as(hr, (s) => closeSurvey(s, id));
-      expect(await codeOf(as(hr, (s) => surveyResults(s, id)))).toBe(
+        .where(eq(engagementSurveyResponses.surveyId, damaged));
+      await db()
+        .update(engagementSurveyResponses)
+        .set({ payloadEnc: `${row!.payloadEnc.slice(0, -8)}AAAAAAAA` })
+        .where(eq(engagementSurveyResponses.id, row!.id));
+      const trend = await as(hr, (s) => enpsTrend(s));
+      expect(trend.find((p) => p.surveyId === damaged)!.total).toBeNull();
+      expect(trend.find((p) => p.surveyId === sound)!.total).toMatchObject({ score: 100 });
+      expect(await codeOf(as(hr, (s) => surveyResults(s, damaged)))).toBe(
         'errors.engagement.answersDamaged',
       );
-      // Out of the way of the trend, which reads every closed survey.
-      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, id));
+      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, damaged));
     });
 
     it('shows the trend no department the results page hides', async () => {
@@ -654,7 +748,7 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
           await seal(
             t.orgId,
             id,
-            { key: randomUUID(), answers: { scale: 3, nps: 7 }, groups: { department: null } },
+            { answers: { scale: 3, nps: 7 }, groups: { department: null } },
             answerSize(stored),
           ),
         );

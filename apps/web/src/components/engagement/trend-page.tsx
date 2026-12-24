@@ -47,12 +47,22 @@ export function TrendPage() {
             <Card as="li" key={point.surveyId} data-testid="trend-point">
               <CardHeader
                 title={point.title}
-                subtitle={`${formatDate(point.closesOn, 'en-IN', 'long')} · ${t('answered', {
-                  count: point.answered,
-                })}`}
+                subtitle={
+                  point.total
+                    ? `${formatDate(point.closesOn, 'en-IN', 'long')} · ${t('answered', {
+                        count: point.answered,
+                      })}`
+                    : formatDate(point.closesOn, 'en-IN', 'long')
+                }
               />
-              <p className="num text-title-1">{tr('enps', { score: point.total.score })}</p>
-              <p className="text-callout text-text-2">{tr('enpsParts', { ...point.total })}</p>
+              {point.total ? (
+                <>
+                  <p className="num text-title-1">{tr('enps', { score: point.total.score })}</p>
+                  <p className="text-callout text-text-2">{tr('enpsParts', { ...point.total })}</p>
+                </>
+              ) : (
+                <p className="text-body text-negative-ink">{t('unreadable')}</p>
+              )}
               {point.departments.length > 0 && (
                 <>
                   <h3 className="mt-3 text-callout font-medium">{t('departments')}</h3>

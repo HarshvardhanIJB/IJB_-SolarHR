@@ -157,6 +157,7 @@ CREATE TABLE "engagement_surveys" (
 	"last_reminded_on" date,
 	"closed_on" date,
 	"answered_count" integer,
+	"counted_on" date,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -307,7 +308,7 @@ CREATE FUNCTION engagement_surveys_close() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
   IF NEW.anonymous THEN
-    SELECT count(*) INTO NEW.answered_count FROM engagement_survey_participations WHERE survey_id = NEW.id;
+    SELECT count(*) INTO NEW.answered_count FROM engagement_survey_responses WHERE survey_id = NEW.id;
     DELETE FROM engagement_survey_participations WHERE survey_id = NEW.id;
   ELSE
     SELECT count(*) INTO NEW.answered_count FROM engagement_survey_named_responses WHERE survey_id = NEW.id;

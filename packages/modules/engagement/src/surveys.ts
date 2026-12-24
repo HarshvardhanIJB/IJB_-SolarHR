@@ -4,6 +4,7 @@ import {
   SURVEY_REPEATS,
   engagementSurveyNamedResponses,
   engagementSurveyParticipations,
+  engagementSurveyResponses,
   engagementSurveys,
   type SurveyQuestion,
   type SurveyRow,
@@ -209,7 +210,13 @@ export async function publishSurvey(
   const status = survey.opensOn <= today ? 'open' : 'scheduled';
   const [published] = await s.tx
     .update(engagementSurveys)
-    .set({ status, minGroupSize: settings.minGroupSize, updatedBy: s.actor.userId })
+    .set({
+      status,
+      minGroupSize: settings.minGroupSize,
+      // The first count is the next night's.
+      countedOn: status === 'open' ? today : null,
+      updatedBy: s.actor.userId,
+    })
     .where(eq(engagementSurveys.id, id))
     .returning();
   await s.audit({
@@ -260,32 +267,37 @@ export async function stopRepeating(s: ScopedSession, id: string): Promise<void>
   });
 }
 
+async function namedCount(s: ScopedSession, surveyId: string): Promise<number> {
+  return (await namedAnswerers(s, surveyId)).size;
+}
+
+async function anonymousCount(s: ScopedSession, surveyId: string): Promise<number> {
+  const [row] = await s.tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(engagementSurveyResponses)
+    .where(eq(engagementSurveyResponses.surveyId, surveyId));
+  return row?.n ?? 0;
+}
+
 /**
- * How many have answered, per survey. A number, never a name. A closed survey carries its own: the
- * list of who answered is deleted as it closes.
+ * For the worker: how many had answered an open anonymous survey, taken once a day and not on the
+ * day it opens. A number that moved as people answered could be read beside who was signed in.
  */
-async function answeredCounts(s: ScopedSession, rows: SurveyRow[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  const ids: string[] = [];
-  for (const row of rows) {
-    if (row.answeredCount === null) ids.push(row.id);
-    else out.set(row.id, row.answeredCount);
-  }
-  if (ids.length === 0) return out;
-  const anonymous = await s.tx
-    .select({ surveyId: engagementSurveyParticipations.surveyId, n: sql<number>`count(*)::int` })
-    .from(engagementSurveyParticipations)
-    .where(inArray(engagementSurveyParticipations.surveyId, ids))
-    .groupBy(engagementSurveyParticipations.surveyId);
-  const named = await s.tx
-    .select({ surveyId: engagementSurveyNamedResponses.surveyId, n: sql<number>`count(*)::int` })
-    .from(engagementSurveyNamedResponses)
-    .where(inArray(engagementSurveyNamedResponses.surveyId, ids))
-    .groupBy(engagementSurveyNamedResponses.surveyId);
-  for (const row of [...anonymous, ...named]) {
-    out.set(row.surveyId, (out.get(row.surveyId) ?? 0) + row.n);
-  }
-  return out;
+export async function countAnswers(s: ScopedSession, survey: SurveyRow, today: string) {
+  if (!survey.anonymous || survey.opensOn >= today || survey.countedOn === today) return;
+  await s.tx
+    .update(engagementSurveys)
+    .set({ answeredCount: await anonymousCount(s, survey.id), countedOn: today })
+    .where(eq(engagementSurveys.id, survey.id));
+}
+
+/**
+ * How many have answered. A closed survey carries its final number; an open anonymous one the last
+ * night's, or none yet; a named one is counted as asked, its names being shown anyway.
+ */
+async function answeredOf(s: ScopedSession, survey: SurveyRow): Promise<number | null> {
+  if (survey.status === 'closed' || survey.anonymous) return survey.answeredCount;
+  return namedCount(s, survey.id);
 }
 
 export interface SurveyListItem {
@@ -298,7 +310,8 @@ export interface SurveyListItem {
   opensOn: string;
   closesOn: string;
   repeats: Repeats;
-  answered: number;
+  /** Null: not yet counted (an anonymous survey is counted each night). */
+  answered: number | null;
   invited: number;
 }
 
@@ -319,8 +332,9 @@ export async function listSurveys(s: ScopedSession): Promise<SurveyListItem[]> {
     .from(engagementSurveys)
     .where(eq(engagementSurveys.orgId, s.actor.orgId))
     .orderBy(desc(engagementSurveys.opensOn), asc(engagementSurveys.title));
-  const answered = await answeredCounts(s, rows);
   const everyone = await peopleOn(s, today);
+  const answered = new Map<string, number | null>();
+  for (const r of rows) answered.set(r.id, await answeredOf(s, r));
   return rows.map((r) => ({
     id: r.id,
     seriesId: r.seriesId,
@@ -331,7 +345,7 @@ export async function listSurveys(s: ScopedSession): Promise<SurveyListItem[]> {
     opensOn: r.opensOn,
     closesOn: r.closesOn,
     repeats: r.repeats as Repeats,
-    answered: answered.get(r.id) ?? 0,
+    answered: answered.get(r.id) ?? null,
     invited: peopleIn(everyone, r.audience).length,
   }));
 }
@@ -342,34 +356,21 @@ export async function getSurvey(s: ScopedSession, id: string): Promise<SurveyRow
   return surveyById(s, id);
 }
 
-/**
- * Who has answered, as person ids. Used only to refuse a second answer, to say "answered" to that
- * person, and by the reminder job. No screen, procedure or export returns it, to anybody.
- */
-export async function answeredBy(s: ScopedSession, survey: SurveyRow): Promise<Set<string>> {
-  const rows = survey.anonymous
-    ? await s.tx
-        .select({ personId: engagementSurveyParticipations.personId })
-        .from(engagementSurveyParticipations)
-        .where(eq(engagementSurveyParticipations.surveyId, survey.id))
-    : await s.tx
-        .select({ personId: engagementSurveyNamedResponses.personId })
-        .from(engagementSurveyNamedResponses)
-        .where(eq(engagementSurveyNamedResponses.surveyId, survey.id));
+/** Who has answered a named survey, whose answers carry their names anyway. For its reminders. */
+export async function namedAnswerers(s: ScopedSession, surveyId: string): Promise<Set<string>> {
+  const rows = await s.tx
+    .select({ personId: engagementSurveyNamedResponses.personId })
+    .from(engagementSurveyNamedResponses)
+    .where(eq(engagementSurveyNamedResponses.surveyId, surveyId));
   return new Set(rows.map((r) => r.personId));
 }
 
+/**
+ * Whether one person has answered: to refuse a second answer and to say "answered" to them. The only
+ * read of the list of who answered an anonymous survey, and only ever for the person asking.
+ */
 async function hasAnswered(s: ScopedSession, survey: SurveyRow, personId: string) {
-  return (await answeredBy(s, survey)).has(personId);
-}
-
-export interface MySurvey {
-  id: string;
-  title: string;
-  anonymous: boolean;
-  closesOn: string;
-  questions: number;
-  answered: boolean;
+  return (await answeredAmong(s, personId, [survey.id])).has(survey.id);
 }
 
 /** Which of these surveys one person has answered, in two reads however many there are. */
@@ -534,12 +535,7 @@ export async function submitSurvey(
         orgId: s.actor.orgId,
         surveyId: survey.id,
         personId: own.personId,
-        payloadEnc: await seal(
-          s.actor.orgId,
-          survey.id,
-          { ...answer, key: randomUUID() },
-          answerSize(survey.questions),
-        ),
+        payloadEnc: await seal(s.actor.orgId, survey.id, answer, answerSize(survey.questions)),
         answeredOn: today,
       });
     }
@@ -565,7 +561,7 @@ export interface SurveyResults {
   };
   /** `open`: an anonymous survey says nothing while it can still be answered. */
   state: 'open' | 'too_few' | 'shown';
-  answered: number;
+  answered: number | null;
   invited: number;
   questions: QuestionResult[];
   labels: Record<string, Record<string, string>>;
@@ -609,6 +605,14 @@ async function figuresFor(s: ScopedSession, survey: SurveyRow, today: string) {
   };
 }
 
+/** One survey's damaged answers are its own trouble: the caller goes on without them. */
+function unreadable(error: unknown): null {
+  if (error instanceof ConflictError && error.code === 'errors.engagement.answersDamaged') {
+    return null;
+  }
+  throw error;
+}
+
 /** Totals without groups or written answers: what a comparison needs. */
 const totalsOnly = (questions: QuestionResult[]): QuestionResult[] =>
   questions.map((q): QuestionResult => {
@@ -627,7 +631,7 @@ export async function surveyResults(s: ScopedSession, id: string): Promise<Surve
   survey = await settleSurvey(s, survey, today);
   const figures = await figuresFor(s, survey, today);
   const everyone = await peopleOn(s, today);
-  const answered = (await answeredCounts(s, [survey])).get(survey.id) ?? 0;
+  const answered = await answeredOf(s, survey);
 
   let previous: SurveyResults['previous'] = null;
   if (survey.occurrence > 1 && figures.state === 'shown') {
@@ -644,8 +648,8 @@ export async function surveyResults(s: ScopedSession, id: string): Promise<Surve
       .orderBy(desc(engagementSurveys.occurrence))
       .limit(1);
     if (before) {
-      const then = await figuresFor(s, before, today);
-      if (then.state === 'shown') {
+      const then = await figuresFor(s, before, today).catch(unreadable);
+      if (then && then.state === 'shown') {
         previous = {
           id: before.id,
           closesOn: before.closesOn,
@@ -679,8 +683,9 @@ export interface EnpsPoint {
   surveyId: string;
   title: string;
   closesOn: string;
+  /** Null: this survey's stored answers cannot be read; the others are unaffected. */
+  total: Enps | null;
   answered: number;
-  total: Enps;
   departments: { name: string; enps: Enps; answered: number }[];
 }
 
@@ -703,7 +708,19 @@ export async function enpsTrend(s: ScopedSession): Promise<EnpsPoint[]> {
     if (!question || statusOn(row, today) !== 'closed') continue;
     // Closed for good before anything of it is read.
     const survey = await settleSurvey(s, await surveyById(s, row.id, true), today);
-    const { answers } = await answersOf(s, survey);
+    const read = await answersOf(s, survey).catch(unreadable);
+    if (!read) {
+      out.push({
+        surveyId: survey.id,
+        title: survey.title,
+        closesOn: survey.closesOn,
+        total: null,
+        answered: 0,
+        departments: [],
+      });
+      continue;
+    }
+    const { answers } = read;
     // Over every breakdown the results page uses, not the department alone: two different
     // suppressions of the same answers could be subtracted from each other.
     const [result] = questionResults(
@@ -776,6 +793,7 @@ export async function openNextRuns(s: ScopedSession, today: string): Promise<num
         audience: latest.audience,
         questions: latest.questions,
         status: 'open',
+        countedOn: today,
         opensOn,
         closesOn,
         repeats: latest.repeats,

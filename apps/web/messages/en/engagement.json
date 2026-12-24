@@ -17,7 +17,7 @@
     "surveyDates": "The closing date must be today or later, and not before the opening date.",
     "surveyOverlap": "A repeating survey must close before the next one opens.",
     "surveyTexts": "A survey can ask at most three written questions.",
-    "answersDamaged": "The stored answers of this survey have been tampered with. Tell an administrator.",
+    "answersDamaged": "The stored answers of this survey cannot be read. Tell an administrator.",
     "surveyOptions": "A choice question needs at least two different options.",
     "surveyPublished": "A published survey cannot be changed.",
     "surveyNotOpen": "This survey is not open for you.",
@@ -191,6 +191,7 @@
     "open": "Open",
     "results": "Results",
     "answered": "{answered} of {invited} answered",
+    "countedNightly": "Answers are counted each night",
     "run": "Run {number}",
     "status": {
       "draft": "Draft",
@@ -255,7 +256,8 @@
     "anonymous": "Anonymous: groups under {count} are never shown",
     "named": "Named survey",
     "openTitle": "Results come when the survey closes",
-    "openBody": "An anonymous survey shows nothing while it can still be answered. {answered} of {invited} have answered.",
+    "openBody": "An anonymous survey shows nothing while it can still be answered. {answered} of {invited} had answered by last night.",
+    "openBodyUncounted": "An anonymous survey shows nothing while it can still be answered. Answers are counted each night.",
     "fewTitle": "Too few answers to show",
     "fewBody": "{answered} answered; at least {count} are needed.",
     "answered": "{answered} of {invited} answered",
@@ -279,6 +281,7 @@
     "subtitle": "Promoters less detractors, survey by survey",
     "empty": "No closed survey with a recommend question yet",
     "answered": "{count} answered",
+    "unreadable": "The stored answers of this survey cannot be read.",
     "departments": "By department"
   },
   "announcements": {

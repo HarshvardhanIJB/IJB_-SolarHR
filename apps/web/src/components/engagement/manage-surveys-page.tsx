@@ -75,7 +75,9 @@ export function ManageSurveysPage() {
                   </p>
                   {s.status !== 'draft' && (
                     <p className="text-callout text-text-2">
-                      {t('answered', { answered: s.answered, invited: s.invited })}
+                      {s.answered === null
+                        ? t('countedNightly')
+                        : t('answered', { answered: s.answered, invited: s.invited })}
                     </p>
                   )}
                 </div>

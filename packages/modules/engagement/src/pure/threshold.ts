@@ -8,6 +8,9 @@
  * so it speaks of whole atoms only. Holding every atom at 0 or at least `n` therefore means that no
  * sum or difference of published figures describes fewer than `n` people, whichever breakdowns are
  * combined.
+ *
+ * People who skipped a question count too: a question's figures beside another's show how many of a
+ * group skipped it. So every atom also holds either nobody who skipped or at least `n` of them.
  */
 
 /** One answer's group per attribute; null or absent means it belongs to no nameable group. */
@@ -27,12 +30,15 @@ export function discloseGroups(
   answers: readonly Grouped[],
   attributes: readonly string[],
   n: number,
+  /** Those of the survey's respondents who skipped this question. */
+  skipped: readonly Grouped[] = [],
 ): Disclosure {
   const visible = new Map<string, Set<string>>();
   if (answers.length < n) return { total: false, visible };
+  const everyone = [...answers, ...skipped];
 
-  // The atom each answer is in, over the breakdowns accepted so far.
-  let atoms: string[] = answers.map(() => '');
+  // The atom each respondent is in, over the breakdowns accepted so far.
+  let atoms: string[] = everyone.map(() => '');
 
   for (const attribute of attributes) {
     const sizes = new Map<string, number>();
@@ -43,19 +49,26 @@ export function discloseGroups(
     const shown = new Set([...sizes].filter(([, size]) => size >= n).map(([value]) => value));
 
     while (shown.size > 0) {
-      const next = answers.map((answer, i) => {
+      const next = everyone.map((answer, i) => {
         const value = answer[attribute];
         return `${atoms[i]}${SEPARATOR}${value != null && shown.has(value) ? value : HIDDEN}`;
       });
-      const counts = new Map<string, number>();
-      for (const atom of next) counts.set(atom, (counts.get(atom) ?? 0) + 1);
-      const small = [...counts].filter(([, count]) => count < n).map(([atom]) => atom);
+      const counts = new Map<string, { answered: number; skipped: number }>();
+      next.forEach((atom, i) => {
+        const count = counts.get(atom) ?? { answered: 0, skipped: 0 };
+        count[i < answers.length ? 'answered' : 'skipped'] += 1;
+        counts.set(atom, count);
+      });
+      const few = (count: number) => count > 0 && count < n;
+      const small = [...counts]
+        .filter(([, count]) => few(count.answered) || few(count.skipped))
+        .map(([atom]) => atom);
       if (small.length === 0) {
         atoms = next;
         visible.set(attribute, shown);
         break;
       }
-      shown.delete(valueToHide(answers, atoms, next, small.sort()[0]!, attribute, shown, sizes));
+      shown.delete(valueToHide(everyone, atoms, next, small.sort()[0]!, attribute, shown, sizes));
     }
   }
   return { total: true, visible };

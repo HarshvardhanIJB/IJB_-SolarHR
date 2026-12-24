@@ -6,6 +6,10 @@ import {
   joiningAcknowledgements,
   joiningPolicies,
   joiningPolicyVersions,
+  employments,
+  people,
+  positions,
+  positionVersions,
   notifications,
   roleAssignments,
   rolePermissions,
@@ -357,6 +361,55 @@ describe.skipIf(!gate.available)('engagement (database)', () => {
       expect(report.rows.filter((r) => r.inForce).map((r) => r.versionNo)).toEqual(
         Array.from({ length: 6 }, () => 2),
       );
+    });
+
+    it('reminds about the version in force only, once per person', async () => {
+      pin('2026-11-20');
+      await runEngagementJobs(db(), { now: clock });
+      // Both versions are unsigned and past their date.
+      const notices = (await noticesOf(member('north', 2).actor)).filter(
+        (n) => n.eventKey === 'engagement.policy.reminder',
+      );
+      expect(notices).toHaveLength(1);
+      pin('2026-11-10');
+    });
+
+    it('never asks somebody who has not joined yet: joining asks them itself', async () => {
+      // The joining module asks before joining while there is no employment, and after joining in
+      // the very transaction that creates it, so the publication never gets there first.
+      const [seat] = await db()
+        .select()
+        .from(positionVersions)
+        .where(eq(positionVersions.departmentId, crew.departments.north!))
+        .limit(1);
+      const [position] = await db()
+        .insert(positions)
+        .values({ orgId: t.orgId, code: 'ENG-JOINER' })
+        .returning({ id: positions.id });
+      await db()
+        .insert(positionVersions)
+        .values({ ...seat!, id: undefined, positionId: position!.id });
+      const [joiner] = await db()
+        .insert(people)
+        .values({ orgId: t.orgId, fullName: 'Joins in December' })
+        .returning({ id: people.id });
+      const [candidate] = await db()
+        .insert(people)
+        .values({ orgId: t.orgId, fullName: 'Not hired yet' })
+        .returning({ id: people.id });
+      await db().insert(employments).values({
+        orgId: t.orgId,
+        personId: joiner!.id,
+        positionId: position!.id,
+        startDate: '2026-12-01',
+      });
+      await as(hr, (s) =>
+        publishPolicy(s, { policyKey: 'site_safety', audience: only('north'), dueDays: 7 }),
+      );
+      await runEngagementJobs(db(), { now: clock });
+      const asked = new Set((await rowsOf()).map((r) => r.personId));
+      expect(asked.has(joiner!.id)).toBe(false);
+      expect(asked.has(candidate!.id)).toBe(false);
     });
 
     it('shows a manager their own line only, and another team nothing', async () => {
