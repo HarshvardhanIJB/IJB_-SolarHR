@@ -325,7 +325,7 @@ export interface HandoverInput {
   floatId: string;
   incomingPersonId: string;
   denominations: PettyDenominations;
-  reason?: string | null;
+  reason?: string | null | undefined;
 }
 
 /**

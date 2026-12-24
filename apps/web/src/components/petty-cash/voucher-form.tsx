@@ -153,7 +153,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
           description: result.reasons.includes('duplicate_bill')
             ? t('sentDuplicate')
             : t('sentOverLimit'),
-          tone: 'neutral',
+          tone: 'info',
         });
       }
       done();

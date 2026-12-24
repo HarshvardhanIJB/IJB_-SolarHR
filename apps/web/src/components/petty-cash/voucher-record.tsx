@@ -49,7 +49,7 @@ export function VoucherRecord({ voucherId }: { voucherId: string }) {
           {v.cancelPending && <Banner tone="info" title={t('cancelPending')} />}
           {v.flags.map((flag) => (
             <Banner key={`${flag.source}:${flag.ref}`} tone="warning" title={flags('flagTitle')}>
-              {flags(`flag_${flag.source}_${flag.match}` as never, { ref: flag.ref })}
+              {flags(`flag_${flag.source}_${flag.match}` as 'flag_expense_file', { ref: flag.ref })}
             </Banner>
           ))}
           <Card padding="md">

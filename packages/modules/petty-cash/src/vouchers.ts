@@ -48,7 +48,7 @@ export const MAX_AMOUNT_PAISE = 100_000_000_00n;
 
 export interface DraftInput {
   floatId: string;
-  draftId?: string | null;
+  draftId?: string | null | undefined;
   type: VoucherType;
   /** The day the money changed hands: earlier than today for a missed entry. */
   txnDate: string;
@@ -56,9 +56,9 @@ export interface DraftInput {
   purpose: string;
   categoryCode: string;
   amountPaise: bigint;
-  billNumber?: string | null;
-  projectCode?: string | null;
-  costCentreCode?: string | null;
+  billNumber?: string | null | undefined;
+  projectCode?: string | null | undefined;
+  costCentreCode?: string | null | undefined;
 }
 
 const isDate = (value: string) =>
@@ -232,7 +232,7 @@ export async function completeBillUpload(
 /** A short-lived link to the bill of a draft or voucher, for whoever may read the float. */
 export async function billDownload(
   s: ScopedSession,
-  input: { voucherId?: string | null; draftId?: string | null },
+  input: { voucherId?: string | null | undefined; draftId?: string | null | undefined },
   deps: DocumentDeps = {},
 ) {
   let found: { floatId: string; documentId: string | null } | undefined;

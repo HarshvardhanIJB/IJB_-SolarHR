@@ -28,7 +28,7 @@ export function PaymentRecord({ draftId }: { draftId: string }) {
         toast({ title: form('posted', { label: result.label }), tone: 'positive' });
         router.push(`/staff/petty-cash/vouchers/${result.voucherId}`);
       } else {
-        toast({ title: form('sentForApproval'), tone: 'neutral' });
+        toast({ title: form('sentForApproval'), tone: 'info' });
         refresh();
       }
     },
@@ -49,7 +49,7 @@ export function PaymentRecord({ draftId }: { draftId: string }) {
           )}
           {d.draft.flags.map((flag) => (
             <Banner key={`${flag.source}:${flag.ref}`} tone="warning" title={t('flagTitle')}>
-              {t(`flag_${flag.source}_${flag.match}` as never, { ref: flag.ref })}
+              {t(`flag_${flag.source}_${flag.match}` as 'flag_expense_file', { ref: flag.ref })}
             </Banner>
           ))}
           <Card padding="md">

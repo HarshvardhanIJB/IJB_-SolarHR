@@ -69,7 +69,7 @@ export interface CloseDayInput {
   floatId: string;
   day: string;
   denominations: PettyDenominations;
-  reason?: string | null;
+  reason?: string | null | undefined;
 }
 
 export function checkDenominations(denominations: PettyDenominations): PettyDenominations {
