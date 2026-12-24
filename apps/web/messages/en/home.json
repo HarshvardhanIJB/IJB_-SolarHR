@@ -79,6 +79,8 @@
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
       "incentives": "Incentives",
+      "my-benefits": "My benefits",
+      "benefits": "Benefits",
       "loans": "Loans",
       "my-assets": "My assets",
       "my-letters": "My pay letters",
@@ -551,7 +553,8 @@
       "access": "Access",
       "helpdesk": "Committees",
       "company": "Company set-up",
-      "timesheets": "Timesheets"
+      "timesheets": "Timesheets",
+      "benefits": "Benefits"
     },
     "kinds": {
       "leave_request": {
@@ -713,6 +716,10 @@
       "statutory_challan": {
         "name": "Challan or acknowledgement record",
         "needs": "{count, plural, one {# challan record} other {# challan records}} to confirm"
+      },
+      "benefits_enrolment": {
+        "name": "Insurance enrolment",
+        "needs": "{count, plural, one {# insurance enrolment} other {# insurance enrolments}} to decide"
       },
       "loans_loan": {
         "name": "Loan or salary advance",

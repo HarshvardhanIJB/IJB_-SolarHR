@@ -1,4 +1,5 @@
 import { accessChapter } from './access';
+import { benefitsChapter } from './benefits';
 import { bonusChapter } from './bonus';
 import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
@@ -31,6 +32,8 @@ export const CHAPTERS: Chapter[] = [
   exitsChapter,
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
+  // Before pay, so the runs take the share of the insurance it enrols people in.
+  benefitsChapter,
   timeChapter,
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,

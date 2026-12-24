@@ -2076,6 +2076,67 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Benefits and insurance (WP-45). `benefits-setup` makes a team in a legal entity of its own, a health
+    // policy offered to that entity alone and one approved enrolment. The screens run first (`benefits` at 1440 px,
+    // `benefits-phone` at 360 px, light and dark, words and structure, no pictures), then the story once at each
+    // width (`benefits-flow`, `benefits-flow-phone`): an employee enrols with a dependant, HR approves, the
+    // insurer's list is downloaded and a claim recorded. `benefits-cleanup` (teardown) removes everything made.
+    // E2E_BENEFITS_ONLY=true skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'benefits-setup',
+      testMatch: /benefits\/setup\.spec\.ts/,
+      teardown: 'benefits-cleanup',
+      dependencies: process.env.E2E_BENEFITS_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'benefits-cleanup', testMatch: /benefits\/cleanup\.spec\.ts/ },
+    {
+      name: 'benefits',
+      testMatch: /benefits\/screens\.spec\.ts/,
+      dependencies: ['benefits-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-phone',
+      testMatch: /benefits\/screens\.spec\.ts/,
+      dependencies: ['benefits-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-flow',
+      testMatch: /benefits\/flow\.spec\.ts/,
+      dependencies: ['benefits', 'benefits-phone'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'benefits-flow-phone',
+      testMatch: /benefits\/flow\.spec\.ts/,
+      dependencies: ['benefits-flow'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the

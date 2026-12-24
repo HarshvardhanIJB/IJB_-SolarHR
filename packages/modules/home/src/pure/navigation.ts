@@ -145,6 +145,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-benefits',
+    group: 'my_space',
+    href: '/staff/me/benefits',
+    anyOf: ['benefits.self.manage'],
+    needsPerson: true,
+    matchPrefix: true,
+  },
+  {
     id: 'my-goals',
     group: 'my_space',
     href: '/staff/performance/goals',
@@ -444,6 +452,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/incentives',
     anyOf: ['incentives.scheme.read', 'incentives.cycle.read', 'incentives.input.read'],
+  },
+  {
+    id: 'benefits',
+    group: 'pay',
+    href: '/staff/benefits',
+    anyOf: ['benefits.enrolment.read'],
     matchPrefix: true,
   },
   {

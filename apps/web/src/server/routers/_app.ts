@@ -19,6 +19,7 @@ import { expenses } from './expenses';
 import { pettyCash } from './petty-cash';
 import { travel } from './travel';
 import { timesheets } from './timesheets';
+import { benefits } from './benefits';
 import { health } from './health';
 import { hiring } from './hiring';
 import { home } from './home';
@@ -92,6 +93,7 @@ export const appRouter = router({
   backup: backupRouter,
   incentives: incentivesRouter,
   timesheets,
+  benefits,
   loans: loansRouter,
   goLive: goLiveRouter,
   settlements,

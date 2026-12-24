@@ -64,6 +64,7 @@ apps/web/e2e/expenses/.auth/
 apps/web/e2e/travel/.auth/
 apps/web/e2e/loans/.auth/
 apps/web/e2e/incentives/.auth/
+apps/web/e2e/benefits/.auth/
 
 # Local planning checklist
 PROGRESS.md

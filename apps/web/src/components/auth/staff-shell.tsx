@@ -42,6 +42,7 @@ import {
   Wallet,
   DoorOpen,
   ListChecks,
+  HeartPulse,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -97,6 +98,8 @@ const ICONS: Record<string, ReactNode> = {
   'team-incentives': <Wallet />,
   incentives: <Wallet />,
   loans: <Banknote />,
+  'my-benefits': <HeartPulse />,
+  benefits: <HeartPulse />,
   'cost-reports': <Gauge />,
   compliance: <ShieldCheck />,
   settlements: <FileClock />,
