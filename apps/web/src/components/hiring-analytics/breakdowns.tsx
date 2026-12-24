@@ -129,10 +129,10 @@ function Headline({
 }
 
 /** A median of days for a tile (whole units while counting), or none. */
-const tileDays = (median: number | null, write: (value: number) => string) =>
-  median === null
+const tileDays = (figure: number | null, write: (value: number) => string) =>
+  figure === null
     ? { value: null, format: (v: number | bigint) => String(v) }
-    : countUp(median, 10, write);
+    : countUp(figure, 10, write);
 
 export function TimeBreakdown({ report, picks }: Props) {
   const t = useTranslations('analytics');
