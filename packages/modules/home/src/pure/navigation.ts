@@ -121,6 +121,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-incentives',
+    group: 'my_space',
+    href: '/staff/me/incentives',
+    anyOf: ['incentives.statement.own'],
+    needsPerson: true,
+  },
+  {
     id: 'my-benefits',
     group: 'my_space',
     href: '/staff/me/benefits',
@@ -167,6 +174,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   { id: 'team', group: 'team', href: '/staff/team', needsReports: true },
   { id: 'team-trips', group: 'team', href: '/staff/travel', wideAnyOf: ['travel.trip.read'] },
+  {
+    id: 'team-incentives',
+    group: 'team',
+    href: '/staff/incentives/team',
+    anyOf: ['incentives.team.read'],
+    needsReports: true,
+  },
   {
     id: 'team-attendance',
     group: 'team',
@@ -391,6 +405,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     matchPrefix: true,
   },
   {
+    id: 'incentives',
+    group: 'pay',
+    href: '/staff/incentives',
+    anyOf: ['incentives.scheme.read', 'incentives.cycle.read', 'incentives.input.read'],
+  },
+  {
     id: 'benefits',
     group: 'pay',
     href: '/staff/benefits',
@@ -440,6 +460,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
+  {
+    id: 'go-live',
+    group: 'settings',
+    href: '/staff/settings/go-live',
+    anyOf: ['go_live.checklist.read'],
+  },
+  {
+    id: 'backup',
+    group: 'settings',
+    href: '/staff/settings/backup',
+    anyOf: ['backup.status.read'],
+  },
   {
     id: 'company-setup',
     group: 'settings',

@@ -115,6 +115,21 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # A second, empty server for the test that restores a backup onto a fresh server (a role of another
+      # name, none of this site's roles): the proof the written restore steps work with the key alone.
+      restore-server:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: restorer
+          POSTGRES_PASSWORD: restorer
+          POSTGRES_DB: restorer
+        ports:
+          - 5434:5432
+        options: >-
+          --health-cmd "pg_isready -U restorer -d restorer"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
       minio:
         image: bitnamilegacy/minio:2025.7.23-debian-12-r3
         env:
@@ -140,6 +155,8 @@ jobs:
       TEST_REQUIRE_STORAGE: 'true'
       # Every test file migrates a database of its own; more than three at once runs Postgres out of locks.
       VITEST_MAX_WORKERS: '3'
+      PG_BIN_DIR: /usr/lib/postgresql/17/bin
+      RESTORE_SERVER_URL: postgres://restorer:restorer@localhost:5434/restorer
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -165,6 +182,16 @@ jobs:
         run: |
           pnpm --filter @solarhr/web exec playwright install --with-deps --only-shell chromium 2>&1 |
             tee "$RUNNER_TEMP/step.log"
+      # The backup tests dump and restore with pg_dump and pg_restore. The runner's own client may be older
+      # than the Postgres 17 service, and an older pg_dump refuses a newer server, so the matching client
+      # comes from the PostgreSQL project's repository and the tests are pointed at it with PG_BIN_DIR.
+      - name: PostgreSQL 17 client tools (pg_dump and pg_restore, same version as the server)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
       - name: 'Throwaway database: no disk syncing (speed only, the data dies with the runner)'
         run: >-
           docker exec "${{ job.services.postgres.id }}" psql -U solarhr -d solarhr

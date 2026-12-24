@@ -227,7 +227,7 @@ export const leaveHolidays = pgTable(
   ],
 );
 
-export const LEDGER_KIND_VALUES = ['credit', 'debit', 'adjustment', 'expiry'] as const;
+export const LEDGER_KIND_VALUES = ['credit', 'debit', 'adjustment', 'expiry', 'opening'] as const;
 export const LEDGER_SOURCE_VALUES = [
   'accrual',
   'comp_off',
@@ -235,6 +235,7 @@ export const LEDGER_SOURCE_VALUES = [
   'request_release',
   'adjustment',
   'expiry',
+  'opening',
 ] as const;
 
 /**
@@ -294,7 +295,7 @@ export const leaveLedgerEntries = pgTable(
       'leave_ledger_entries_sign_ck',
       sql`(${t.kind} = 'credit' and ${t.milliDays} > 0)
         or (${t.kind} in ('debit', 'expiry') and ${t.milliDays} < 0)
-        or (${t.kind} = 'adjustment' and ${t.milliDays} <> 0)`,
+        or (${t.kind} in ('adjustment', 'opening') and ${t.milliDays} <> 0)`,
     ),
     orgIsolation(t.orgId),
   ],

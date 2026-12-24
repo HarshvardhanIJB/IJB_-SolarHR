@@ -44,6 +44,7 @@ Thumbs.db
 
 # Saved browser sessions of the organisation tests
 apps/web/e2e/org/.auth/
+apps/web/e2e/golive/.auth/
 apps/web/e2e/rules/.auth/
 apps/web/e2e/people/.auth/
 apps/web/e2e/attendance/.auth/
@@ -60,6 +61,7 @@ apps/web/e2e/statutory/.auth/
 apps/web/e2e/expenses/.auth/
 apps/web/e2e/travel/.auth/
 apps/web/e2e/loans/.auth/
+apps/web/e2e/incentives/.auth/
 apps/web/e2e/benefits/.auth/
 
 # Local planning checklist
