@@ -1,6 +1,11 @@
 'use client';
 
-import type { LeaveMeasure, LineRow, WordStyle } from '@solarhr/module-payroll-outputs/pure';
+import {
+  LEAVE_MEASURES,
+  type LeaveMeasure,
+  type LineRow,
+  type WordStyle,
+} from '@solarhr/module-payroll-outputs/pure';
 import { Button, Card, CardHeader, Checkbox, Field, IconButton, Input, Select } from '@solarhr/ui';
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';

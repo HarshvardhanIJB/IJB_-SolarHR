@@ -46,6 +46,7 @@ const target = parseDocumentLayout('settlement', {
     two(['noticeRecovery', 'Notice period recovery'], ['leaveBalance', 'Leave balance (EL)']),
   ],
   leaveTypes: ['EL'],
+  deductionsHeading: 'Deductions',
   earnings: [
     row('Basic + DA', ['earning.basic']),
     row('Leave Encashment', ['oneoff.src.settlement.encash*']),
