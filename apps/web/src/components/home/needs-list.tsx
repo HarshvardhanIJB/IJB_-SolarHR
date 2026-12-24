@@ -18,6 +18,7 @@ import {
   Undo2,
   UserPlus,
   Wallet,
+  HeartPulse,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -68,6 +69,7 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   help_breaching: <Hourglass />,
   help_unassigned: <LifeBuoy />,
   confidential_late: <Lock />,
+  benefits_enrol: <HeartPulse />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

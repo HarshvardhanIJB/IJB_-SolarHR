@@ -89,6 +89,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   expenses: (c) => c.expenses.settings.overview(),
   'my-loans': (c) => c.loans.mine(),
   loans: (c) => c.loans.list(),
+  'my-benefits': (c) => c.benefits.mine.overview(),
+  benefits: (c) => c.benefits.enrolments.list(),
   'my-assets': (c) => c.assets.mine.get(),
   'my-letters': (c) => c.compensation.revisions.myLetters(),
   increments: (c) => c.compensation.increments.cycles(),
@@ -130,6 +132,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'team-trips',
   // Own loans: the read gives only a person's own (a login with no person record gets an empty list).
   'my-loans',
+  // Own benefits: a login with no person record gets an empty page (nothing to show, so no entry).
+  'my-benefits',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
   'loans',
   // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).

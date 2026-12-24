@@ -32,7 +32,8 @@ export type ModuleKey =
   | 'performance'
   | 'company'
   | 'access'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'benefits';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -131,6 +132,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'travel_actuals',
     module: 'expenses',
     screen: (id) => `/staff/travel/${id}`,
+  },
+  // An enrolment changes what payroll takes: decided on its record, with the proofs and the share.
+  'benefits.enrolment': {
+    key: 'benefits_enrolment',
+    module: 'benefits',
+    screen: (id) => `/staff/benefits/enrolments/${id}`,
   },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {

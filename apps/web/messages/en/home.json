@@ -73,6 +73,8 @@
       "review-cycles": "Review cycles",
       "expenses": "Expenses",
       "my-loans": "My loans",
+      "my-benefits": "My benefits",
+      "benefits": "Benefits",
       "loans": "Loans",
       "my-assets": "My assets",
       "my-letters": "My pay letters",
@@ -285,7 +287,8 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit"
+    "confidential_late": "A matter you may read is past a time limit",
+    "benefits_enrol": "{count, plural, one {Your insurance enrolment is open} other {# insurance enrolments are open to you}}"
   },
   "team": {
     "title": "Team",
@@ -533,7 +536,8 @@
       "performance": "Performance",
       "access": "Access",
       "helpdesk": "Committees",
-      "company": "Company set-up"
+      "company": "Company set-up",
+      "benefits": "Benefits"
     },
     "kinds": {
       "leave_request": {
@@ -679,6 +683,10 @@
       "statutory_challan": {
         "name": "Challan or acknowledgement record",
         "needs": "{count, plural, one {# challan record} other {# challan records}} to confirm"
+      },
+      "benefits_enrolment": {
+        "name": "Insurance enrolment",
+        "needs": "{count, plural, one {# insurance enrolment} other {# insurance enrolments}} to decide"
       },
       "loans_loan": {
         "name": "Loan or salary advance",

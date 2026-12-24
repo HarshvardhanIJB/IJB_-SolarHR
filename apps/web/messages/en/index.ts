@@ -5,6 +5,7 @@ import access from './access.json';
 import app from './app.json';
 import assets from './assets.json';
 import attendance from './attendance.json';
+import benefits from './benefits.json';
 import auth from './auth.json';
 import company from './company.json';
 import compensation from './compensation.json';
@@ -46,6 +47,7 @@ const en = {
   app,
   assets,
   attendance,
+  benefits,
   auth,
   company,
   compensation,

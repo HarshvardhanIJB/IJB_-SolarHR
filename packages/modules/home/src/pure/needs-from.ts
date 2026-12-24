@@ -555,3 +555,21 @@ export function helpdeskRows(work: HelpdeskWorkFact): NeedRow[] {
     });
   return rows;
 }
+
+/** An enrolment window open to the person that they have not used (the module's own read). */
+export function benefitRows(
+  windows: readonly { policyName: string; closesOn: string }[],
+): NeedRow[] {
+  if (windows.length === 0) return [];
+  const soonest = [...windows].sort((a, b) => a.closesOn.localeCompare(b.closesOn))[0]!;
+  return [
+    {
+      id: 'benefits_enrol:mine',
+      kind: 'benefits_enrol',
+      count: windows.length,
+      href: '/staff/me/benefits',
+      dueOn: soonest.closesOn,
+      detail: soonest.policyName,
+    },
+  ];
+}
