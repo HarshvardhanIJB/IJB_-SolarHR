@@ -32,6 +32,7 @@ import performanceGoals from './performanceGoals.json';
 import performanceReviews from './performanceReviews.json';
 import statutory from './statutory.json';
 import travel from './travel.json';
+import timesheets from './timesheets.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
@@ -73,6 +74,7 @@ const en = {
   performanceReviews,
   statutory,
   travel,
+  timesheets,
   payrollRun,
   periodClose,
   pipeline,

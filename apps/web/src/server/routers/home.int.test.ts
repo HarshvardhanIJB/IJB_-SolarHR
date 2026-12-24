@@ -105,6 +105,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   access: (c) => c.access.people.list(),
   roles: (c) => c.access.roles.list(),
   'my-access': (c) => c.access.mine(),
+  'my-timesheet': (c) => c.timesheets.mine.week(),
+  'team-timesheets': (c) => c.timesheets.team.waiting(),
+  'timesheet-reports': (c) => c.timesheets.reports.productivity(),
+  'timesheet-projects': (c) => c.timesheets.projects.options(),
+  'timesheet-settings': (c) => c.timesheets.settings.get(),
 };
 
 /**

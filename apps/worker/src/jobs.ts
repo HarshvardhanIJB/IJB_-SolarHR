@@ -34,6 +34,7 @@ import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
+import { registerTimesheetJobs } from './timesheets-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -98,6 +99,7 @@ export interface JobDeps {
     revisionLetters?: string;
     performanceReminders?: string;
     helpdeskSweep?: string;
+    timesheetReminders?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -306,6 +308,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
   await registerPeriodCloseJobs(boss, { db: deps.db, now, schedules });
+  await registerTimesheetJobs(boss, { db: deps.db, now, schedules });
   await registerPayrollRunJobs(
     boss,
     { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },

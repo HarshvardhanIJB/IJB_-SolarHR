@@ -31,6 +31,7 @@ type Need = HomeData['needsOrdered'][number];
 const ICONS: Record<Need['kind'], ReactNode> = {
   approvals: <ClipboardCheck />,
   sent_back: <Undo2 />,
+  timesheet_due: <CalendarClock />,
   payroll_stage: <Wallet />,
   filings_due: <FileCheck2 />,
   joining_task: <ListChecks />,
@@ -128,16 +129,20 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
           })
         : row.kind === 'sent_back'
           ? say('sent_back', { title: plain(row.detail ?? '') })
-          : row.kind === 'verification'
-            ? say(`verification_${row.params?.work === 'close' ? 'close' : 'verify'}`, {
-                count: row.count,
-                period: `${formatDate(String(row.params?.from ?? ''), 'en-IN', 'short')} – ${formatDate(String(row.params?.to ?? ''), 'en-IN', 'short')}`,
+          : row.kind === 'timesheet_due'
+            ? say('timesheet_due', {
+                week: formatDate(String(row.params?.week ?? ''), 'en-IN', 'short'),
               })
-            : row.kind === 'probation'
-              ? say(`probation_${row.params?.work === 'decision' ? 'decision' : 'review'}`, {
+            : row.kind === 'verification'
+              ? say(`verification_${row.params?.work === 'close' ? 'close' : 'verify'}`, {
                   count: row.count,
+                  period: `${formatDate(String(row.params?.from ?? ''), 'en-IN', 'short')} – ${formatDate(String(row.params?.to ?? ''), 'en-IN', 'short')}`,
                 })
-              : say(row.kind, { count: row.count, detail: row.detail ?? '' });
+              : row.kind === 'probation'
+                ? say(`probation_${row.params?.work === 'decision' ? 'decision' : 'review'}`, {
+                    count: row.count,
+                  })
+                : say(row.kind, { count: row.count, detail: row.detail ?? '' });
   const when = row.overdue
     ? t('overdue')
     : row.dueOn && row.kind !== 'approvals'

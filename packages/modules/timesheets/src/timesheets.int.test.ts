@@ -1,0 +1,425 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  auditLog,
+  notifications,
+  periodClosePeriods,
+  periodCloseSettings,
+  periodCloseSnapshotPeople,
+  periodCloseSnapshots,
+  timesheetEntries,
+  timesheetVersions,
+  timesheetWeeks,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  approveRequest,
+  sendBackRequest,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import {
+  recomputeForPeople,
+  registerLeaveProvider,
+  setClockOverride,
+} from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerLeaveSeams } from '@solarhr/module-leave';
+import { addWorkedDay } from '@solarhr/module-period-close/testing';
+import {
+  discardCorrection,
+  exportHours,
+  getSettings,
+  myWeek,
+  openWeek,
+  productivity,
+  runTimesheetReminders,
+  saveSettings,
+  saveWeek,
+  setTimesheetsClockOverride,
+  startCorrection,
+  submitWeek,
+  teamWeeks,
+  waitingWeeks,
+  type EntryInput,
+  type WeekView,
+} from './index';
+import {
+  addEmployeeLogin,
+  createTeamFixture,
+  seedTimesheetsForTest,
+  type TeamFixture,
+} from './testing';
+
+/*
+ * Database tests of timesheets, told as one story with an invented team under a prefix of its own:
+ * director, head, lead, asha, bala, chetan (joins mid-week) and dev under a vacant seat. Fixed
+ * dates (Wednesday 28 October 2026, 10:00 in India) and pinned clocks.
+ */
+
+const gate = await databaseTestGate();
+const TZ = 'Asia/Kolkata';
+const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, TZ));
+const TODAY = '2026-10-28';
+const NOW = ist(TODAY, '10:00');
+
+const line = (date: string, minutes: number, projectCode = 'SITE-ALPHA'): EntryInput => ({
+  date,
+  projectCode,
+  taskId: null,
+  minutes,
+  note: null,
+});
+const dayOf = (view: WeekView, date: string) => view.days.find((d) => d.date === date)!;
+
+describe.skipIf(!gate.available)('timesheets (database)', () => {
+  let t: SeededTestDatabase;
+  let fx: TeamFixture;
+  let hr: Actor;
+  const login = {} as Record<'head' | 'lead' | 'asha' | 'bala' | 'chetan' | 'dev', Actor>;
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+  const at = { now: NOW };
+
+  const requestOf = async (weekId: string) => {
+    const [row] = await db()
+      .select({ id: approvalRequests.id, status: approvalRequests.status })
+      .from(timesheetWeeks)
+      .innerJoin(
+        timesheetVersions,
+        and(
+          eq(timesheetVersions.weekId, timesheetWeeks.id),
+          eq(timesheetVersions.version, timesheetWeeks.currentVersion),
+        ),
+      )
+      .innerJoin(approvalRequests, eq(approvalRequests.id, timesheetVersions.approvalRequestId))
+      .where(eq(timesheetWeeks.id, weekId));
+    return row!;
+  };
+  const approve = async (actor: Actor, weekId: string) => {
+    const request = await requestOf(weekId);
+    await as(actor, (s) => approveRequest(s, request.id, { comment: null }, at));
+  };
+  const save = (who: Actor, weekOf: string, entries: EntryInput[]) =>
+    as(who, (s) => saveWeek(s, { weekOf, entries, breaks: [] }, at));
+  const submit = (who: Actor, weekOf: string) => as(who, (s) => submitWeek(s, { weekOf }, at));
+  const week = (who: Actor, weekOf: string) => as(who, (s) => myWeek(s, { weekOf }, at));
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedTimesheetsForTest(t);
+    registerLeaveSeams();
+    setClockOverride(() => NOW);
+    setTimesheetsClockOverride(() => NOW);
+    fx = await createTeamFixture(db(), t.orgId, { prefix: 'WTS', joinerStart: '2026-10-14' });
+    for (const key of ['head', 'lead'] as const) {
+      login[key] = await addEmployeeLogin(t, {
+        name: fx.names[key],
+        personId: fx.persons[key],
+        roleKey: 'hiring_manager',
+      });
+    }
+    for (const key of ['asha', 'bala', 'chetan', 'dev'] as const) {
+      login[key] = await addEmployeeLogin(t, { name: fx.names[key], personId: fx.persons[key] });
+    }
+    hr = await t.actor('hradmin');
+  }, 180_000);
+
+  afterAll(async () => {
+    setClockOverride(null);
+    setTimesheetsClockOverride(null);
+    registerLeaveSeams();
+    await t?.drop();
+  });
+
+  it('asks nobody until the setting names them', async () => {
+    await expect(week(login.asha, TODAY)).rejects.toThrow(NotFoundError);
+    const settings = await as(hr, (s) => getSettings(s));
+    await expect(as(login.lead, (s) => getSettings(s))).rejects.toThrow(AccessDeniedError);
+    await as(hr, (s) =>
+      saveSettings(s, {
+        weekStartDay: settings.weekStartDay,
+        maxDayMinutes: settings.maxDayMinutes,
+        toleranceMinutes: 30,
+        remindAfterDays: settings.remindAfterDays,
+        remindApproverAfterDays: settings.remindApproverAfterDays,
+        fillers: [...settings.fillers, { kind: 'department', targetId: fx.departmentId }],
+      }),
+    );
+    const mine = await week(login.asha, TODAY);
+    expect(mine).toMatchObject({ from: '2026-10-26', to: '2026-11-01', status: 'not_started' });
+    expect(dayOf(mine, '2026-10-27').availableMinutes).toBeGreaterThan(0);
+    expect(dayOf(mine, '2026-11-01')).toMatchObject({ kind: 'weekly_off', availableMinutes: 0 });
+    // Days to come cannot be filled.
+    expect(dayOf(mine, '2026-10-29').editable).toBe(false);
+    await expect(save(login.asha, TODAY, [line('2026-10-29', 60)])).rejects.toThrow(
+      ValidationError,
+    );
+  });
+
+  it('takes holidays and leave as they are, and a joiner from the day they join', async () => {
+    const holiday = await week(login.asha, '2026-10-02');
+    expect(dayOf(holiday, '2026-10-02')).toMatchObject({ kind: 'holiday', availableMinutes: 0 });
+
+    registerLeaveProvider(async () => [
+      { personId: fx.persons.asha, date: '2026-10-27', portion: 'first_half', label: 'Casual' },
+    ]);
+    const half = await week(login.asha, TODAY);
+    expect(dayOf(half, '2026-10-27').kind).toBe('half_leave');
+    expect(dayOf(half, '2026-10-27').availableMinutes).toBe(
+      Math.floor(dayOf(half, '2026-10-26').availableMinutes / 2),
+    );
+    registerLeaveSeams();
+
+    const joiner = await week(login.chetan, '2026-10-12');
+    expect(dayOf(joiner, '2026-10-13')).toMatchObject({ kind: 'not_employed', editable: false });
+    expect(dayOf(joiner, '2026-10-14').editable).toBe(true);
+    await expect(save(login.chetan, '2026-10-12', [line('2026-10-13', 60)])).rejects.toThrow(
+      ValidationError,
+    );
+  });
+
+  it('refuses a project that is not there and a day longer than the maximum', async () => {
+    await expect(save(login.asha, TODAY, [line('2026-10-26', 60, 'NOPE')])).rejects.toThrow(
+      ValidationError,
+    );
+    await expect(
+      save(login.asha, TODAY, [line('2026-10-26', 600), line('2026-10-26', 600, 'SITE-BETA')]),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  it('shows attendance beside the hours and flags a difference without blocking it', async () => {
+    await addWorkedDay(db(), t.orgId, fx.persons.asha, '2026-10-19', '09:00', '18:00');
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        { personIds: [fx.persons.asha], from: '2026-10-19', to: '2026-10-19' },
+        at,
+      ),
+    );
+    const short = await save(login.asha, '2026-10-19', [line('2026-10-19', 120)]);
+    const worked = dayOf(short, '2026-10-19').workedMinutes!;
+    expect(worked).toBeGreaterThan(400);
+    expect(dayOf(short, '2026-10-19').check).toBe('less');
+    const full = await save(login.asha, '2026-10-19', [
+      line('2026-10-19', worked),
+      line('2026-10-20', 480, 'SITE-BETA'),
+    ]);
+    expect(dayOf(full, '2026-10-19').check).toBe('within');
+    expect(full.canSubmit).toBe(true);
+  });
+
+  it('goes to the reporting manager, comes back with a reason and locks once approved', async () => {
+    const sent = await submit(login.asha, '2026-10-19');
+    expect(sent.status).toBe('submitted');
+    await expect(save(login.asha, '2026-10-19', [])).rejects.toThrow(ConflictError);
+
+    const waiting = await as(login.lead, (s) => waitingWeeks(s));
+    expect(waiting.map((w) => w.personName)).toEqual([fx.names.asha]);
+    expect(await as(login.head, (s) => waitingWeeks(s))).toEqual([]);
+    // A colleague cannot open it; the maker cannot decide it.
+    await expect(as(login.bala, (s) => openWeek(s, { id: sent.weekId! }, at))).rejects.toThrow(
+      NotFoundError,
+    );
+    await expect(approve(login.asha, sent.weekId!)).rejects.toThrow(AccessDeniedError);
+
+    const request = await requestOf(sent.weekId!);
+    await as(login.lead, (s) =>
+      sendBackRequest(s, request.id, { comment: 'Add the site visit' }, at),
+    );
+    const back = await week(login.asha, '2026-10-19');
+    expect(back).toMatchObject({ status: 'sent_back', decisionComment: 'Add the site visit' });
+    await save(login.asha, '2026-10-19', [...back.entries, line('2026-10-21', 240)]);
+    await submit(login.asha, '2026-10-19');
+    await approve(login.lead, sent.weekId!);
+
+    const done = await week(login.asha, '2026-10-19');
+    expect(done).toMatchObject({ status: 'approved', canEdit: false, canCorrect: true });
+    expect(done.days.every((d) => !d.editable)).toBe(true);
+    await expect(save(login.asha, '2026-10-19', [])).rejects.toThrow(ConflictError);
+    // The database refuses too.
+    await expect(
+      as(login.asha, (s) =>
+        s.tx.delete(timesheetEntries).where(eq(timesheetEntries.personId, fx.persons.asha)),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('keeps the approved week counting until its correction is approved', async () => {
+    const before = await week(login.asha, '2026-10-19');
+    const weekId = before.weekId!;
+    const draft = await as(login.asha, (s) =>
+      startCorrection(s, { weekId, reason: 'Wrong project on Tuesday' }, at),
+    );
+    expect(draft).toMatchObject({ status: 'draft', version: 2, approvedVersion: 1 });
+    // Dropped unsent, the approved version stands.
+    const dropped = await as(login.asha, (s) => discardCorrection(s, { weekId }, at));
+    expect(dropped.status).toBe('approved');
+
+    await as(login.asha, (s) => startCorrection(s, { weekId, reason: 'Wrong project' }, at));
+    await expect(submit(login.asha, '2026-10-19')).rejects.toThrow(ValidationError);
+    await save(login.asha, '2026-10-19', [...before.entries, line('2026-10-22', 60)]);
+    await submit(login.asha, '2026-10-19');
+
+    const range = { from: '2026-10-19', to: '2026-10-25' };
+    const old = await as(login.lead, (s) => productivity(s, range, at));
+    expect(old.total.loggedMinutes).toBe(before.totals.loggedMinutes);
+    expect(old.waitingMinutes).toBe(0);
+    await approve(login.lead, weekId);
+    const now = await as(login.lead, (s) => productivity(s, range, at));
+    expect(now.total.loggedMinutes).toBe(before.totals.loggedMinutes + 60);
+
+    const versions = await db()
+      .select({ version: timesheetVersions.version, status: timesheetVersions.status })
+      .from(timesheetVersions)
+      .where(eq(timesheetVersions.weekId, weekId));
+    expect(versions.sort((a, b) => a.version - b.version)).toEqual([
+      { version: 1, status: 'superseded' },
+      { version: 2, status: 'rejected' },
+      { version: 3, status: 'approved' },
+    ]);
+    const audits = await db()
+      .select({ action: auditLog.action })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, weekId));
+    expect(audits.map((a) => a.action)).toContain('timesheets.week.approved');
+  });
+
+  it('gives each reader the totals of their own scope', async () => {
+    const range = { from: '2026-10-19', to: '2026-10-25' };
+    const bala = await save(login.bala, '2026-10-19', [line('2026-10-19', 300, 'SITE-BETA')]);
+    await submit(login.bala, '2026-10-19');
+    await approve(login.lead, bala.weekId!);
+    const dev = await save(login.dev, '2026-10-19', [line('2026-10-20', 200)]);
+    await submit(login.dev, '2026-10-19');
+    // The seat above dev is vacant: the next filled one decides.
+    await approve(login.head, dev.weekId!);
+
+    const lead = await as(login.lead, (s) => productivity(s, range, at));
+    const head = await as(login.head, (s) => productivity(s, range, at));
+    const all = await as(hr, (s) => productivity(s, range, at));
+    expect(head.total.loggedMinutes).toBe(lead.total.loggedMinutes + 200);
+    expect(all.total.loggedMinutes).toBeGreaterThanOrEqual(head.total.loggedMinutes);
+    expect(lead.persons.map((p) => p.name)).not.toContain(fx.names.dev);
+    expect(head.teams.map((r) => r.name)).toContain(fx.names.lead);
+    expect(lead.projects.map((p) => p.key).sort()).toEqual(['SITE-ALPHA', 'SITE-BETA']);
+    expect(lead.total.availableMinutes).toBeGreaterThan(lead.total.loggedMinutes);
+    await expect(as(login.asha, (s) => productivity(s, range, at))).rejects.toThrow(
+      AccessDeniedError,
+    );
+
+    const rows = await as(login.lead, (s) => teamWeeks(s, { weekOf: range.from }, at));
+    expect(rows.rows.map((r) => r.personName)).not.toContain(fx.names.dev);
+    expect(rows.rows.find((r) => r.personName === fx.names.asha)?.status).toBe('approved');
+
+    const sheet = await as(login.lead, (s) => exportHours(s, range, at));
+    const wider = await as(hr, (s) => exportHours(s, range, at));
+    expect(sheet.rows).toBeGreaterThan(0);
+    expect(wider.rows).toBeGreaterThan(sheet.rows);
+    await expect(as(login.asha, (s) => exportHours(s, range, at))).rejects.toThrow(
+      AccessDeniedError,
+    );
+  });
+
+  it('never changes a day of a closed attendance period', async () => {
+    const [settings] = await db()
+      .select()
+      .from(periodCloseSettings)
+      .where(eq(periodCloseSettings.legalEntityId, fx.entityId));
+    const [period] = await db()
+      .insert(periodClosePeriods)
+      .values({
+        orgId: t.orgId,
+        legalEntityId: fx.entityId,
+        settingsId: settings!.id,
+        fromDate: '2026-09-26',
+        toDate: '2026-10-25',
+        cutOffDate: '2026-10-30',
+        status: 'closed',
+        currentVersion: 1,
+      })
+      .returning();
+    const [snapshot] = await db()
+      .insert(periodCloseSnapshots)
+      .values({
+        orgId: t.orgId,
+        periodId: period!.id,
+        version: 1,
+        fromDate: period!.fromDate,
+        toDate: period!.toDate,
+        legalEntityId: fx.entityId,
+        personCount: 1,
+      })
+      .returning();
+    await db().insert(periodCloseSnapshotPeople).values({
+      orgId: t.orgId,
+      snapshotId: snapshot!.id,
+      periodId: period!.id,
+      personId: fx.persons.asha,
+      legalEntityId: fx.entityId,
+      employedFrom: period!.fromDate,
+      employedTo: period!.toDate,
+      daysInPeriodMilli: 30_000,
+      daysEmployedMilli: 30_000,
+      workingDaysInPeriodMilli: 24_000,
+      workingDaysEmployedMilli: 24_000,
+      paidDaysMilli: 30_000,
+      lopMilli: 0,
+    });
+
+    const closed = await week(login.asha, '2026-10-05');
+    expect(closed.canEdit).toBe(false);
+    expect(dayOf(closed, '2026-10-05').locked).toBe(true);
+    await expect(save(login.asha, '2026-10-05', [line('2026-10-05', 60)])).rejects.toThrow(
+      ConflictError,
+    );
+    const approved = await week(login.asha, '2026-10-19');
+    expect(approved.canCorrect).toBe(false);
+    await expect(
+      as(login.asha, (s) =>
+        startCorrection(s, { weekId: approved.weekId!, reason: 'Too late now' }, at),
+      ),
+    ).rejects.toThrow(ConflictError);
+
+    // A week across the start of the period: its open days only.
+    const across = await save(login.asha, '2026-09-21', [line('2026-09-25', 60)]);
+    expect(dayOf(across, '2026-09-25').editable).toBe(true);
+    expect(dayOf(across, '2026-09-26').locked).toBe(true);
+    await expect(
+      save(login.asha, '2026-09-21', [line('2026-09-25', 60), line('2026-09-26', 60)]),
+    ).rejects.toThrow(ConflictError);
+    // Another person of the same company is not in that snapshot.
+    expect((await week(login.bala, '2026-10-05')).canEdit).toBe(true);
+  });
+
+  it('reminds once: those who have not sent a week, and whoever holds a waiting one', async () => {
+    const sent = await save(login.bala, TODAY, [line('2026-10-26', 60)]);
+    await submit(login.bala, TODAY);
+    const later = ist('2026-11-04', '09:00');
+    const first = await runTimesheetReminders(db(), { now: later });
+    expect(first.errors).toBe(0);
+    expect(first.notSubmitted).toBeGreaterThan(0);
+    expect(first.waiting).toBeGreaterThan(0);
+    const again = await runTimesheetReminders(db(), { now: later });
+    expect(again).toMatchObject({ notSubmitted: 0, waiting: 0, errors: 0 });
+    const inbox = (userId: string, eventKey: string) =>
+      db()
+        .select()
+        .from(notifications)
+        .where(and(eq(notifications.userId, userId), eq(notifications.eventKey, eventKey)));
+    expect(await inbox(login.asha.userId!, 'timesheets.week.missing')).toHaveLength(1);
+    expect(await inbox(login.bala.userId!, 'timesheets.week.missing')).toHaveLength(0);
+    expect((await inbox(login.lead.userId!, 'timesheets.week.waiting')).length).toBeGreaterThan(0);
+    expect(sent.weekId).not.toBeNull();
+  });
+});

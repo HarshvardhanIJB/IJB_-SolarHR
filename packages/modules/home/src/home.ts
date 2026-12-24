@@ -1,3 +1,4 @@
+import { ownTimesheet } from '@solarhr/module-timesheets';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { approvalRequestSteps, users } from '@solarhr/db';
 import { hasPermission, listInbox, listMyRequests, type ScopedSession } from '@solarhr/core';
@@ -265,6 +266,21 @@ async function probationNeeds(s: ScopedSession, today: string): Promise<NeedRow[
   );
 }
 
+/** The person's own finished week that has not been sent. */
+async function timesheetNeeds(s: ScopedSession, now: Date): Promise<NeedRow[]> {
+  const { dueWeek } = await ownTimesheet(s, { now });
+  if (!dueWeek) return [];
+  return [
+    {
+      id: `timesheet_due:${dueWeek}`,
+      kind: 'timesheet_due',
+      count: 1,
+      href: '/staff/timesheets',
+      params: { week: dueWeek },
+    },
+  ];
+}
+
 async function expenseNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return expenseRows(await expenseWork(s));
 }
@@ -496,6 +512,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
+  const timesheet = await settle(() => timesheetNeeds(s, day.now));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -521,6 +538,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
+    ...(timesheet ?? []),
   ];
   return {
     today: day.today,

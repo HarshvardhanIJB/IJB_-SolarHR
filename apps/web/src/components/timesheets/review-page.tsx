@@ -1,0 +1,184 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  Field,
+  Page,
+  PageHeader,
+  Skeleton,
+  Textarea,
+  toast,
+} from '@solarhr/ui';
+import { formatHours } from '@solarhr/module-timesheets/pure';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { dayTotal, toDraft } from './draft';
+import { STATUS_TONE, useDayLabel, useErrorText, type WeekView } from './hooks';
+import { WeekGrid } from './week-grid';
+
+/** One week read by someone else; its approver decides it here. */
+export function ReviewWeekPage({ id }: { id: string }) {
+  const errorText = useErrorText();
+  const t = useTranslations('timesheets.review');
+  const week = trpc.timesheets.team.week.useQuery({ id }, { retry: false });
+  const day = useDayLabel();
+  return (
+    <Page>
+      <PageHeader
+        title={
+          week.data
+            ? t('title', { name: week.data.personName, from: day.date(week.data.from) })
+            : t('back')
+        }
+        back={{ href: '/staff/timesheets/approvals', label: t('back') }}
+        size="medium"
+      />
+      <div className="mt-6 flex flex-col gap-4">
+        {week.isError ? (
+          <LoadError query={week} title={errorText(week.error)} />
+        ) : !week.data ? (
+          <Skeleton className="h-72" rounded="card" />
+        ) : (
+          <Review week={week.data} />
+        )}
+      </div>
+    </Page>
+  );
+}
+
+function Review({ week }: { week: WeekView }) {
+  const t = useTranslations('timesheets.review');
+  const w = useTranslations('timesheets.week');
+  const status = useTranslations('timesheets.status');
+  const errorText = useErrorText();
+  const day = useDayLabel();
+  const utils = trpc.useUtils();
+  const [sending, setSending] = useState(false);
+  const [comment, setComment] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const request = trpc.approvals.request.get.useQuery(
+    { id: week.approvalRequestId ?? '' },
+    { enabled: week.status === 'submitted' && Boolean(week.approvalRequestId), retry: false },
+  );
+  const done = async (title: string) => {
+    toast({ title, tone: 'positive' });
+    setSending(false);
+    await Promise.all([
+      utils.timesheets.team.invalidate(),
+      utils.approvals.invalidate(),
+      utils.timesheets.reports.invalidate(),
+    ]);
+  };
+  const failed = (error: unknown) => setProblem(errorText(error));
+  const approve = trpc.approvals.request.approve.useMutation({
+    onSuccess: () => done(t('approved')),
+    onError: failed,
+  });
+  const sendBack = trpc.approvals.request.sendBack.useMutation({
+    onSuccess: () => done(t('sentBack')),
+    onError: failed,
+  });
+
+  const draft = toDraft(week);
+  const before = week.approved
+    ? toDraft({ ...week, entries: week.approved.entries, breaks: week.approved.breaks })
+    : null;
+  const changed = before
+    ? week.days.filter((d) => dayTotal(before, d.date) !== dayTotal(draft, d.date))
+    : [];
+  const notes = week.entries.filter((e) => e.note);
+  const canDecide = week.status === 'submitted' && request.data?.can.decide === true;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={STATUS_TONE[week.status]!}>
+          <span data-testid="week-status">{status(week.status)}</span>
+        </Badge>
+        {week.version > 1 ? (
+          <span className="text-caption text-text-2">
+            {w('version', { version: week.version })}
+          </span>
+        ) : null}
+      </div>
+      {week.correctionReason ? (
+        <Banner tone="info" title={t('correctionReason', { reason: week.correctionReason })} />
+      ) : null}
+      <WeekGrid week={week} draft={draft} />
+      {before && week.status !== 'approved' ? (
+        <Card padding="md" className="flex flex-col gap-1">
+          <h2 className="text-headline">{t('changesTitle')}</h2>
+          {changed.map((d) => (
+            <p key={d.date} className="text-callout" data-testid="change">
+              {t('changeLine', {
+                day: day.long(d.date),
+                before: formatHours(dayTotal(before, d.date)),
+                after: formatHours(dayTotal(draft, d.date)),
+              })}
+            </p>
+          ))}
+        </Card>
+      ) : null}
+      {notes.length > 0 ? (
+        <Card padding="md" className="flex flex-col gap-1">
+          <h2 className="text-headline">{t('notes')}</h2>
+          {notes.map((e) => (
+            <p key={`${e.date}|${e.projectCode}|${e.taskId}`} className="text-callout">
+              <span className="text-text-2">{day.short(e.date)}: </span>
+              {e.note}
+            </p>
+          ))}
+        </Card>
+      ) : null}
+      {problem ? <Banner tone="negative" title={problem} /> : null}
+      {canDecide ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={() => setSending(true)}>{t('sendBack')}</Button>
+          <Button
+            variant="primary"
+            loading={approve.isPending}
+            onClick={() => approve.mutate({ id: week.approvalRequestId! })}
+          >
+            {t('approve')}
+          </Button>
+        </div>
+      ) : null}
+      <Dialog open={sending} onOpenChange={setSending}>
+        <DialogContent
+          title={t('sendBackTitle')}
+          description={t('sendBackDescription')}
+          footer={
+            <>
+              <Button onClick={() => setSending(false)}>{w('cancel')}</Button>
+              <Button
+                variant="primary"
+                disabled={comment.trim().length === 0}
+                loading={sendBack.isPending}
+                onClick={() =>
+                  sendBack.mutate({ id: week.approvalRequestId!, comment: comment.trim() })
+                }
+              >
+                {t('sendBack')}
+              </Button>
+            </>
+          }
+        >
+          <Field label={t('comment')}>
+            <Textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              maxLength={500}
+            />
+          </Field>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

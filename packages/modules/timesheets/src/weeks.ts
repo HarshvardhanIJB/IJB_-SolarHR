@@ -1,0 +1,899 @@
+import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
+import {
+  people,
+  timesheetBreaks,
+  timesheetEntries,
+  timesheetVersions,
+  timesheetWeeks,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  getVisibleRequest,
+  hasPermission,
+  listInbox,
+  resubmitRequest,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import { dailyRecords, isPeriodLocked, ownPerson } from '@solarhr/module-attendance';
+import { personCondition } from '@solarhr/module-people';
+import { now as clockNow } from './clock';
+import { AUDIT, WEEK_ENTITY } from './constants';
+import { loadDays, orgSettings, seatLine, today as orgToday, type PersonDay } from './context';
+import { timesheetPermissions as p } from './permissions';
+import { allProjects, canLog, type ProjectView } from './projects';
+import {
+  addDays,
+  availableMinutes,
+  compareWithAttendance,
+  datesIn,
+  dayKind,
+  isDate,
+  sameDay,
+  validateWeek,
+  weekRange,
+  type AttendanceCheck,
+  type BreakInput,
+  type DateRange,
+  type DayKind,
+  type EntryInput,
+  type LeavePortion,
+} from './pure';
+
+/*
+ * The week. A person's hours are written into the current version while it is a draft or was sent
+ * back; submitting hands that version to the approval engine; an approved week changes only by a
+ * further version that is approved in its turn. Days in a closed attendance period never change.
+ */
+
+export type WeekRow = typeof timesheetWeeks.$inferSelect;
+export type VersionRow = typeof timesheetVersions.$inferSelect;
+export type WeekStatus =
+  'not_started' | 'draft' | 'submitted' | 'sent_back' | 'rejected' | 'approved';
+
+const EDITABLE = new Set(['draft', 'sent_back']);
+const REASON_MIN = 5;
+const REASON_MAX = 500;
+
+export interface WeekDayView {
+  date: string;
+  kind: DayKind;
+  holiday: string | null;
+  leave: LeavePortion | null;
+  availableMinutes: number;
+  /** Attendance's worked minutes; null when there is nothing to compare with. */
+  workedMinutes: number | null;
+  loggedMinutes: number;
+  breakMinutes: number;
+  check: AttendanceCheck;
+  /** In a closed attendance period: never changed. */
+  locked: boolean;
+  editable: boolean;
+}
+
+export interface WeekProject {
+  code: string;
+  name: string;
+  tasks: { id: string; name: string; active: boolean }[];
+  /** Dates of the week on which this person may log to it. */
+  dates: string[];
+}
+
+export interface WeekHistory {
+  version: number;
+  status: string;
+  submittedOn: string | null;
+  totalMinutes: number;
+  correctionReason: string | null;
+  decisionComment: string | null;
+}
+
+export interface WeekView {
+  weekId: string | null;
+  personId: string;
+  personName: string;
+  from: string;
+  to: string;
+  today: string;
+  status: WeekStatus;
+  version: number;
+  approvedVersion: number | null;
+  correctionReason: string | null;
+  decisionComment: string | null;
+  approvalRequestId: string | null;
+  submittedOn: string | null;
+  days: WeekDayView[];
+  entries: EntryInput[];
+  breaks: BreakInput[];
+  /** While a correction is open or waiting: what the approved version holds. */
+  approved: { entries: EntryInput[]; breaks: BreakInput[] } | null;
+  projects: WeekProject[];
+  history: WeekHistory[];
+  totals: { loggedMinutes: number; availableMinutes: number; workedMinutes: number };
+  toleranceMinutes: number;
+  maxDayMinutes: number;
+  canEdit: boolean;
+  canSubmit: boolean;
+  canCorrect: boolean;
+}
+
+const lockPerson = (s: ScopedSession, personId: string) =>
+  s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`timesheets:${s.actor.orgId}:${personId}`}, 0))`,
+  );
+
+async function weeksNear(s: ScopedSession, personId: string, date: string): Promise<WeekRow[]> {
+  return s.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        eq(timesheetWeeks.personId, personId),
+        gte(timesheetWeeks.weekStart, addDays(date, -14)),
+        lte(timesheetWeeks.weekStart, addDays(date, 14)),
+      ),
+    );
+}
+
+async function locate(
+  s: ScopedSession,
+  personId: string,
+  date: string,
+): Promise<{ range: DateRange; week: WeekRow | null }> {
+  if (!isDate(date)) throw new ValidationError('errors.timesheets.badDate');
+  const settings = await orgSettings(s);
+  const rows = await weeksNear(s, personId, date);
+  const range = weekRange(
+    date,
+    settings.weekStartDay,
+    rows.map((w) => ({ from: w.weekStart, to: w.weekEnd })),
+  );
+  return { range, week: rows.find((w) => w.weekStart === range.from) ?? null };
+}
+
+async function versionsOf(s: ScopedSession, weekId: string): Promise<VersionRow[]> {
+  return s.tx
+    .select()
+    .from(timesheetVersions)
+    .where(and(eq(timesheetVersions.orgId, s.actor.orgId), eq(timesheetVersions.weekId, weekId)))
+    .orderBy(desc(timesheetVersions.version));
+}
+
+export async function linesOf(
+  s: ScopedSession,
+  versionId: string,
+): Promise<{ entries: EntryInput[]; breaks: BreakInput[] }> {
+  const entries = await s.tx
+    .select()
+    .from(timesheetEntries)
+    .where(
+      and(eq(timesheetEntries.orgId, s.actor.orgId), eq(timesheetEntries.versionId, versionId)),
+    )
+    .orderBy(asc(timesheetEntries.workDate), asc(timesheetEntries.projectCode));
+  const breaks = await s.tx
+    .select()
+    .from(timesheetBreaks)
+    .where(and(eq(timesheetBreaks.orgId, s.actor.orgId), eq(timesheetBreaks.versionId, versionId)))
+    .orderBy(asc(timesheetBreaks.workDate));
+  return {
+    entries: entries.map((e) => ({
+      date: e.workDate,
+      projectCode: e.projectCode,
+      taskId: e.taskId,
+      minutes: e.minutes,
+      note: e.note,
+    })),
+    breaks: breaks.map((b) => ({ date: b.workDate, minutes: b.minutes })),
+  };
+}
+
+async function lockedDates(s: ScopedSession, personId: string, dates: readonly string[]) {
+  const locked = new Set<string>();
+  for (const date of dates) {
+    if (await isPeriodLocked(s, { personId, date })) locked.add(date);
+  }
+  return locked;
+}
+
+/** Attendance's worked minutes per date, for those days that are over. */
+async function workedByDate(s: ScopedSession, personId: string, range: DateRange, today: string) {
+  const out = new Map<string, number>();
+  if (!hasPermission(s.actor, 'attendance.record.read')) return out;
+  const records = await dailyRecords(s, { personIds: [personId], from: range.from, to: range.to });
+  for (const r of records) {
+    if (r.workDate < today || (r.workDate === today && r.lastOutAt)) {
+      out.set(r.workDate, r.workedMinutes);
+    }
+  }
+  return out;
+}
+
+async function lineOn(s: ScopedSession, days: readonly PersonDay[]): Promise<string[]> {
+  const seat = days.filter((d) => d.seat).at(-1)?.seat;
+  return seat ? seatLine(s, seat.positionId, days.filter((d) => d.seat).at(-1)!.date) : [];
+}
+
+function weekProjects(
+  projects: readonly ProjectView[],
+  dates: readonly string[],
+  line: readonly string[],
+  used: ReadonlySet<string>,
+): WeekProject[] {
+  return projects
+    .map((x) => ({
+      code: x.code,
+      name: x.name,
+      tasks: x.tasks,
+      dates: dates.filter((date) => canLog(x, date, line)),
+    }))
+    .filter((x) => x.dates.length > 0 || used.has(x.code));
+}
+
+async function buildView(
+  s: ScopedSession,
+  input: {
+    personId: string;
+    range: DateRange;
+    week: WeekRow | null;
+    own: boolean;
+    at: Date;
+  },
+): Promise<WeekView> {
+  const { personId, range, week, own } = input;
+  const settings = await orgSettings(s);
+  const today = await orgToday(s, input.at);
+  const dates = datesIn(range);
+  const days = (await loadDays(s, [personId], range)).get(personId)!;
+  const versions = week ? await versionsOf(s, week.id) : [];
+  const current = versions.find((v) => v.version === week?.currentVersion) ?? null;
+  const lines = current ? await linesOf(s, current.id) : { entries: [], breaks: [] };
+  const approvedRow =
+    week?.approvedVersion && week.approvedVersion !== week.currentVersion
+      ? (versions.find((v) => v.version === week.approvedVersion) ?? null)
+      : null;
+  const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
+  const locked = await lockedDates(s, personId, dates);
+  const worked = await workedByDate(s, personId, range, today);
+  const [person] = await s.tx
+    .select({ name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, personId)));
+  const status: WeekStatus = current ? (current.status as WeekStatus) : 'not_started';
+  const open = status === 'not_started' || EDITABLE.has(status) || status === 'rejected';
+  const view: WeekDayView[] = days.map((day) => {
+    const logged = lines.entries
+      .filter((e) => e.date === day.date)
+      .reduce((sum, e) => sum + e.minutes, 0);
+    const got = worked.get(day.date) ?? null;
+    return {
+      date: day.date,
+      kind: dayKind(day),
+      holiday: day.holiday,
+      leave: day.leave,
+      availableMinutes: availableMinutes(day),
+      workedMinutes: got,
+      loggedMinutes: logged,
+      breakMinutes: lines.breaks.find((b) => b.date === day.date)?.minutes ?? 0,
+      // Nothing logged on a week still being filled is not yet a difference.
+      check:
+        logged > 0 || status === 'submitted' || status === 'approved'
+          ? compareWithAttendance(logged, got, settings.toleranceMinutes)
+          : 'none',
+      locked: locked.has(day.date),
+      editable:
+        own &&
+        open &&
+        day.employed &&
+        (day.asked || logged > 0) &&
+        day.date <= today &&
+        !locked.has(day.date),
+    };
+  });
+  const canEdit = view.some((d) => d.editable);
+  const used = new Set(lines.entries.map((e) => e.projectCode));
+  return {
+    weekId: week?.id ?? null,
+    personId,
+    personName: person?.name ?? '',
+    from: range.from,
+    to: range.to,
+    today,
+    status,
+    version: current?.version ?? 1,
+    approvedVersion: week?.approvedVersion ?? null,
+    correctionReason: current?.correctionReason ?? null,
+    decisionComment: current?.decisionComment ?? null,
+    approvalRequestId: current?.approvalRequestId ?? null,
+    submittedOn: current?.submittedOn ?? null,
+    days: view,
+    entries: lines.entries,
+    breaks: lines.breaks,
+    approved,
+    projects: weekProjects(await allProjects(s), dates, await lineOn(s, days), used),
+    history: versions.map((v) => ({
+      version: v.version,
+      status: v.status,
+      submittedOn: v.submittedOn,
+      totalMinutes: v.totalMinutes,
+      correctionReason: v.correctionReason,
+      decisionComment: v.decisionComment,
+    })),
+    totals: {
+      loggedMinutes: view.reduce((sum, d) => sum + d.loggedMinutes, 0),
+      availableMinutes: view.reduce((sum, d) => sum + d.availableMinutes, 0),
+      workedMinutes: view.reduce((sum, d) => sum + (d.workedMinutes ?? 0), 0),
+    },
+    toleranceMinutes: settings.toleranceMinutes,
+    maxDayMinutes: settings.maxDayMinutes,
+    canEdit,
+    canSubmit: own && canEdit && current !== null && EDITABLE.has(current.status),
+    canCorrect: own && status === 'approved' && view.some((d) => !d.locked),
+  };
+}
+
+async function me(s: ScopedSession): Promise<{ personId: string; fullName: string }> {
+  if (!hasPermission(s.actor, p['timesheets.week.submit'])) throw new AccessDeniedError();
+  return ownPerson(s);
+}
+
+/** True when the setting asks this person for a timesheet in the week of `date`, or one exists. */
+export async function isAskedFor(
+  s: ScopedSession,
+  personId: string,
+  date: string,
+): Promise<boolean> {
+  const { range, week } = await locate(s, personId, date);
+  if (week) return true;
+  const days = (await loadDays(s, [personId], range)).get(personId)!;
+  return days.some((d) => d.asked);
+}
+
+/** The signed-in person's week containing `weekOf` (default today). */
+export async function myWeek(
+  s: ScopedSession,
+  input: { weekOf?: string | undefined } = {},
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  const { personId } = await me(s);
+  const at = options.now ?? clockNow();
+  const { range, week } = await locate(s, personId, input.weekOf ?? (await orgToday(s, at)));
+  const view = await buildView(s, { personId, range, week, own: true, at });
+  if (!week && !(await isAskedFor(s, personId, range.from))) {
+    throw new NotFoundError('errors.timesheets.notAsked');
+  }
+  return view;
+}
+
+export interface SaveWeekInput {
+  weekOf: string;
+  entries: EntryInput[];
+  breaks: BreakInput[];
+}
+
+/** Saves the draft of the signed-in person's week, replacing its lines. */
+export async function saveWeek(
+  s: ScopedSession,
+  input: SaveWeekInput,
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  const { personId } = await me(s);
+  const at = options.now ?? clockNow();
+  await lockPerson(s, personId);
+  const { range, week: found } = await locate(s, personId, input.weekOf);
+  const dates = datesIn(range);
+  const today = await orgToday(s, at);
+  const settings = await orgSettings(s);
+  const days = (await loadDays(s, [personId], range)).get(personId)!;
+  if (!found && !days.some((d) => d.asked)) throw new NotFoundError('errors.timesheets.notAsked');
+
+  const versions = found ? await versionsOf(s, found.id) : [];
+  const current = versions.find((v) => v.version === found?.currentVersion) ?? null;
+  if (current && !EDITABLE.has(current.status) && current.status !== 'rejected') {
+    throw new ConflictError('errors.timesheets.notEditable');
+  }
+  const stored = current ? await linesOf(s, current.id) : { entries: [], breaks: [] };
+  const next = {
+    entries: input.entries.map((e) => ({ ...e, note: e.note?.trim() || null })),
+    breaks: input.breaks.filter((b) => b.minutes !== 0),
+  };
+
+  const locked = await lockedDates(s, personId, dates);
+  for (const date of locked) {
+    if (!sameDay(date, stored, next)) throw new ConflictError('errors.timesheets.periodClosed');
+  }
+  // Only lines that are new or changed are checked: a saved line outlives a project that closed.
+  const key = (e: EntryInput) => `${e.date}|${e.projectCode}|${e.taskId ?? ''}|${e.minutes}`;
+  const kept = new Set(stored.entries.map(key));
+  const problems = validateWeek({
+    entries: next.entries,
+    breaks: next.breaks,
+    dates,
+    today,
+    employed: new Set(days.filter((d) => d.employed).map((d) => d.date)),
+    maxDayMinutes: settings.maxDayMinutes,
+  });
+  if (problems.length > 0) {
+    throw new ValidationError(`errors.timesheets.${problems[0]!.code}`);
+  }
+  const projects = new Map((await allProjects(s)).map((x) => [x.code, x]));
+  const line = await lineOn(s, days);
+  for (const e of next.entries) {
+    if (kept.has(key(e))) continue;
+    const project = projects.get(e.projectCode);
+    const day = days.find((d) => d.date === e.date)!;
+    if (!day.asked) throw new ValidationError('errors.timesheets.notAsked');
+    if (!project || !canLog(project, e.date, line)) {
+      throw new ValidationError('errors.timesheets.projectClosed');
+    }
+    if (e.taskId && !project.tasks.some((t) => t.id === e.taskId && t.active)) {
+      throw new ValidationError('errors.timesheets.taskClosed');
+    }
+  }
+  const seat = days.filter((d) => d.seat).at(-1)?.seat ?? null;
+
+  let week = found;
+  if (!week) {
+    const [row] = await s.tx
+      .insert(timesheetWeeks)
+      .values({
+        orgId: s.actor.orgId,
+        personId,
+        weekStart: range.from,
+        weekEnd: range.to,
+        legalEntityId: seat?.legalEntityId ?? null,
+        departmentId: seat?.departmentId ?? null,
+        createdBy: s.actor.userId,
+      })
+      .returning();
+    week = row!;
+  }
+  let version = current;
+  if (!version || version.status === 'rejected') {
+    const number = (versions[0]?.version ?? 0) + 1;
+    const [row] = await s.tx
+      .insert(timesheetVersions)
+      .values({
+        orgId: s.actor.orgId,
+        weekId: week.id,
+        personId,
+        version: number,
+        createdBy: s.actor.userId,
+      })
+      .returning();
+    version = row!;
+  }
+  await s.tx.delete(timesheetEntries).where(eq(timesheetEntries.versionId, version.id));
+  await s.tx.delete(timesheetBreaks).where(eq(timesheetBreaks.versionId, version.id));
+  if (next.entries.length > 0) {
+    await s.tx.insert(timesheetEntries).values(
+      next.entries.map((e) => ({
+        orgId: s.actor.orgId,
+        versionId: version.id,
+        personId,
+        workDate: e.date,
+        projectCode: e.projectCode,
+        taskId: e.taskId,
+        minutes: e.minutes,
+        note: e.note,
+      })),
+    );
+  }
+  if (next.breaks.length > 0) {
+    await s.tx.insert(timesheetBreaks).values(
+      next.breaks.map((b) => ({
+        orgId: s.actor.orgId,
+        versionId: version.id,
+        personId,
+        workDate: b.date,
+        minutes: b.minutes,
+      })),
+    );
+  }
+  await s.tx
+    .update(timesheetVersions)
+    .set({
+      totalMinutes: next.entries.reduce((sum, e) => sum + e.minutes, 0),
+      updatedBy: s.actor.userId,
+    })
+    .where(eq(timesheetVersions.id, version.id));
+  const [saved] = await s.tx
+    .update(timesheetWeeks)
+    .set({
+      status: version.status,
+      currentVersion: version.version,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      updatedBy: s.actor.userId,
+    })
+    .where(eq(timesheetWeeks.id, week.id))
+    .returning();
+  return buildView(s, { personId, range, week: saved!, own: true, at });
+}
+
+/** Sends the saved week to the approver. */
+export async function submitWeek(
+  s: ScopedSession,
+  input: { weekOf: string },
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  const { personId } = await me(s);
+  const at = options.now ?? clockNow();
+  await lockPerson(s, personId);
+  const { range, week } = await locate(s, personId, input.weekOf);
+  if (!week) throw new ValidationError('errors.timesheets.nothingSaved');
+  const versions = await versionsOf(s, week.id);
+  const current = versions.find((v) => v.version === week.currentVersion)!;
+  if (!EDITABLE.has(current.status)) throw new ConflictError('errors.timesheets.notEditable');
+  const dates = datesIn(range);
+  const locked = await lockedDates(s, personId, dates);
+  if (dates.every((d) => locked.has(d))) {
+    throw new ConflictError('errors.timesheets.periodClosed');
+  }
+  const lines = await linesOf(s, current.id);
+  const days = (await loadDays(s, [personId], range)).get(personId)!;
+  const available = days.reduce((sum, d) => sum + availableMinutes(d), 0);
+  if (lines.entries.length === 0 && available > 0) {
+    throw new ValidationError('errors.timesheets.empty');
+  }
+  const previous = versions.find((v) => v.version === week.approvedVersion);
+  if (previous) {
+    const approved = await linesOf(s, previous.id);
+    if (dates.every((d) => sameDay(d, approved, lines))) {
+      throw new ValidationError('errors.timesheets.nothingChanged');
+    }
+    for (const date of locked) {
+      if (!sameDay(date, approved, lines)) {
+        throw new ConflictError('errors.timesheets.periodClosed');
+      }
+    }
+  }
+  await s.tx
+    .update(timesheetVersions)
+    .set({
+      status: 'submitted',
+      submittedAt: at,
+      submittedOn: await orgToday(s, at),
+      decisionComment: null,
+      updatedBy: s.actor.userId,
+    })
+    .where(eq(timesheetVersions.id, current.id));
+  await s.tx
+    .update(timesheetWeeks)
+    .set({ status: 'submitted', updatedBy: s.actor.userId })
+    .where(eq(timesheetWeeks.id, week.id));
+  const facts = {
+    subjectId: personId,
+    ...(week.legalEntityId ? { legalEntityId: week.legalEntityId } : {}),
+    ...(week.departmentId ? { departmentId: week.departmentId } : {}),
+  };
+  const title = `${previous ? 'Timesheet correction' : 'Timesheet'}, week of ${range.from}`;
+  if (current.status === 'sent_back' && current.approvalRequestId) {
+    await resubmitRequest(s, current.approvalRequestId, { facts, title }, { now: at });
+  } else {
+    const request = await submitForApproval(
+      s,
+      { entityType: WEEK_ENTITY, entityId: current.id, makerId: s.actor.userId!, title, facts },
+      { now: at },
+    );
+    await s.tx
+      .update(timesheetVersions)
+      .set({ approvalRequestId: request.id })
+      .where(eq(timesheetVersions.id, current.id));
+  }
+  await s.audit({
+    action: 'timesheets.week.submit',
+    entityType: AUDIT.week,
+    entityId: week.id,
+    before: { status: current.status },
+    after: { status: 'submitted', version: current.version, weekStart: range.from },
+  });
+  const [saved] = await s.tx.select().from(timesheetWeeks).where(eq(timesheetWeeks.id, week.id));
+  return buildView(s, { personId, range, week: saved!, own: true, at });
+}
+
+async function ownWeekRow(s: ScopedSession, weekId: string, personId: string): Promise<WeekRow> {
+  const [week] = await s.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        eq(timesheetWeeks.id, weekId),
+        eq(timesheetWeeks.personId, personId),
+      ),
+    );
+  if (!week) throw new NotFoundError('errors.timesheets.notFound');
+  return week;
+}
+
+/** Opens the next version of an approved week, starting from what was approved. */
+export async function startCorrection(
+  s: ScopedSession,
+  input: { weekId: string; reason: string },
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  const { personId } = await me(s);
+  await lockPerson(s, personId);
+  const week = await ownWeekRow(s, input.weekId, personId);
+  const reason = input.reason.trim();
+  if (reason.length < REASON_MIN || reason.length > REASON_MAX) {
+    throw new ValidationError('errors.timesheets.reasonLength');
+  }
+  const versions = await versionsOf(s, week.id);
+  const current = versions.find((v) => v.version === week.currentVersion)!;
+  if (current.status !== 'approved') throw new ConflictError('errors.timesheets.notApproved');
+  const range = { from: week.weekStart, to: week.weekEnd };
+  const locked = await lockedDates(s, personId, datesIn(range));
+  if (datesIn(range).every((d) => locked.has(d))) {
+    throw new ConflictError('errors.timesheets.periodClosed');
+  }
+  const lines = await linesOf(s, current.id);
+  const number = versions[0]!.version + 1;
+  const [next] = await s.tx
+    .insert(timesheetVersions)
+    .values({
+      orgId: s.actor.orgId,
+      weekId: week.id,
+      personId,
+      version: number,
+      correctionReason: reason,
+      totalMinutes: current.totalMinutes,
+      createdBy: s.actor.userId,
+    })
+    .returning();
+  if (lines.entries.length > 0) {
+    await s.tx.insert(timesheetEntries).values(
+      lines.entries.map((e) => ({
+        orgId: s.actor.orgId,
+        versionId: next!.id,
+        personId,
+        workDate: e.date,
+        projectCode: e.projectCode,
+        taskId: e.taskId,
+        minutes: e.minutes,
+        note: e.note,
+      })),
+    );
+  }
+  if (lines.breaks.length > 0) {
+    await s.tx.insert(timesheetBreaks).values(
+      lines.breaks.map((b) => ({
+        orgId: s.actor.orgId,
+        versionId: next!.id,
+        personId,
+        workDate: b.date,
+        minutes: b.minutes,
+      })),
+    );
+  }
+  const [saved] = await s.tx
+    .update(timesheetWeeks)
+    .set({ status: 'draft', currentVersion: number, updatedBy: s.actor.userId })
+    .where(eq(timesheetWeeks.id, week.id))
+    .returning();
+  await s.audit({
+    action: 'timesheets.week.correct',
+    entityType: AUDIT.week,
+    entityId: week.id,
+    before: { status: 'approved', version: current.version },
+    after: { status: 'draft', version: number },
+  });
+  return buildView(s, {
+    personId,
+    range,
+    week: saved!,
+    own: true,
+    at: options.now ?? clockNow(),
+  });
+}
+
+/** Drops a correction that was never sent: the approved version stands again. */
+export async function discardCorrection(
+  s: ScopedSession,
+  input: { weekId: string },
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  const { personId } = await me(s);
+  await lockPerson(s, personId);
+  const week = await ownWeekRow(s, input.weekId, personId);
+  const versions = await versionsOf(s, week.id);
+  const current = versions.find((v) => v.version === week.currentVersion)!;
+  if (!week.approvedVersion || current.status !== 'draft' || current.approvalRequestId) {
+    throw new ConflictError('errors.timesheets.notEditable');
+  }
+  await s.tx
+    .update(timesheetVersions)
+    .set({ status: 'rejected', updatedBy: s.actor.userId })
+    .where(eq(timesheetVersions.id, current.id));
+  const [saved] = await s.tx
+    .update(timesheetWeeks)
+    .set({
+      status: 'approved',
+      currentVersion: week.approvedVersion,
+      updatedBy: s.actor.userId,
+    })
+    .where(eq(timesheetWeeks.id, week.id))
+    .returning();
+  await s.audit({
+    action: 'timesheets.week.discard_correction',
+    entityType: AUDIT.week,
+    entityId: week.id,
+    before: { version: current.version },
+    after: { version: week.approvedVersion },
+  });
+  return buildView(s, {
+    personId,
+    range: { from: week.weekStart, to: week.weekEnd },
+    week: saved!,
+    own: true,
+    at: options.now ?? clockNow(),
+  });
+}
+
+/**
+ * One week for a reader: someone whose scope holds the person, or an approver of its request (a
+ * delegate included, who may hold no timesheet scope of their own).
+ */
+export async function openWeek(
+  s: ScopedSession,
+  input: { id: string },
+  options: { now?: Date } = {},
+): Promise<WeekView> {
+  if (!hasPermission(s.actor, p['timesheets.week.read'])) throw new AccessDeniedError();
+  // The id of a week, or of one of its versions (what an approval request names).
+  const [byVersion] = await s.tx
+    .select({ weekId: timesheetVersions.weekId })
+    .from(timesheetVersions)
+    .where(and(eq(timesheetVersions.orgId, s.actor.orgId), eq(timesheetVersions.id, input.id)));
+  const [week] = await s.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        eq(timesheetWeeks.id, byVersion?.weekId ?? input.id),
+      ),
+    );
+  if (!week) throw new NotFoundError('errors.timesheets.notFound');
+  const [visible] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(await personCondition(s, p['timesheets.week.read']), eq(people.id, week.personId)));
+  if (!visible) {
+    const versions = await versionsOf(s, week.id);
+    const requestId = versions.find((v) => v.version === week.currentVersion)?.approvalRequestId;
+    if (!requestId) throw new NotFoundError('errors.timesheets.notFound');
+    // Throws NotFoundError unless the engine lets this actor see the request.
+    await getVisibleRequest(s, requestId);
+  }
+  return buildView(s, {
+    personId: week.personId,
+    range: { from: week.weekStart, to: week.weekEnd },
+    week,
+    own: false,
+    at: options.now ?? clockNow(),
+  });
+}
+
+export interface WaitingWeek {
+  requestId: string;
+  weekId: string;
+  personName: string;
+  from: string;
+  to: string;
+  totalMinutes: number;
+  version: number;
+  correctionReason: string | null;
+  submittedOn: string | null;
+  onBehalf: boolean;
+}
+
+/** The weeks waiting for the signed-in person's decision (delegated ones included). */
+export async function waitingWeeks(s: ScopedSession): Promise<WaitingWeek[]> {
+  if (!hasPermission(s.actor, p['timesheets.week.read'])) throw new AccessDeniedError();
+  const inbox = await listInbox(s, { entityType: WEEK_ENTITY, limit: 200 });
+  if (inbox.length === 0) return [];
+  const rows = await s.tx
+    .select({ version: timesheetVersions, week: timesheetWeeks, name: people.fullName })
+    .from(timesheetVersions)
+    .innerJoin(timesheetWeeks, eq(timesheetWeeks.id, timesheetVersions.weekId))
+    .innerJoin(people, eq(people.id, timesheetWeeks.personId))
+    .where(
+      and(
+        eq(timesheetVersions.orgId, s.actor.orgId),
+        inArray(
+          timesheetVersions.id,
+          inbox.map((i) => i.entityId),
+        ),
+      ),
+    );
+  const byId = new Map(rows.map((r) => [r.version.id, r]));
+  return inbox.flatMap((item) => {
+    const row = byId.get(item.entityId);
+    if (!row) return [];
+    return [
+      {
+        requestId: item.requestId,
+        weekId: row.week.id,
+        personName: row.name,
+        from: row.week.weekStart,
+        to: row.week.weekEnd,
+        totalMinutes: row.version.totalMinutes,
+        version: row.version.version,
+        correctionReason: row.version.correctionReason,
+        submittedOn: row.version.submittedOn,
+        onBehalf: item.onBehalfOfId !== null,
+      },
+    ];
+  });
+}
+
+export interface TeamWeekRow {
+  personId: string;
+  personName: string;
+  weekId: string | null;
+  status: WeekStatus;
+  loggedMinutes: number;
+  availableMinutes: number;
+}
+
+/** Everyone in the reader's scope who is asked for the week of `weekOf`, with where theirs stands. */
+export async function teamWeeks(
+  s: ScopedSession,
+  input: { weekOf?: string | undefined } = {},
+  options: { now?: Date } = {},
+): Promise<{ from: string; to: string; today: string; rows: TeamWeekRow[] }> {
+  if (!hasPermission(s.actor, p['timesheets.week.read'])) throw new AccessDeniedError();
+  const today = await orgToday(s, options.now ?? clockNow());
+  const date = input.weekOf ?? today;
+  if (!isDate(date)) throw new ValidationError('errors.timesheets.badDate');
+  const range = weekRange(date, (await orgSettings(s)).weekStartDay);
+  const visible = await s.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(await personCondition(s, p['timesheets.week.read']))
+    .orderBy(asc(people.fullName));
+  const ids = visible.map((v) => v.id);
+  const days = await loadDays(s, ids, range);
+  const weeks = ids.length
+    ? await s.tx
+        .select({ week: timesheetWeeks, total: timesheetVersions.totalMinutes })
+        .from(timesheetWeeks)
+        .innerJoin(
+          timesheetVersions,
+          and(
+            eq(timesheetVersions.weekId, timesheetWeeks.id),
+            eq(timesheetVersions.version, timesheetWeeks.currentVersion),
+          ),
+        )
+        .where(
+          and(
+            eq(timesheetWeeks.orgId, s.actor.orgId),
+            lte(timesheetWeeks.weekStart, range.to),
+            gte(timesheetWeeks.weekEnd, range.from),
+            inArray(timesheetWeeks.personId, ids),
+          ),
+        )
+    : [];
+  const weekOf = new Map(weeks.map((w) => [w.week.personId, w]));
+  const rows = visible.flatMap((v): TeamWeekRow[] => {
+    const own = days.get(v.id) ?? [];
+    const found = weekOf.get(v.id);
+    if (!found && !own.some((d) => d.asked)) return [];
+    return [
+      {
+        personId: v.id,
+        personName: v.name,
+        weekId: found?.week.id ?? null,
+        status: (found?.week.status as WeekStatus | undefined) ?? 'not_started',
+        loggedMinutes: found?.total ?? 0,
+        availableMinutes: own.reduce((sum, d) => sum + availableMinutes(d), 0),
+      },
+    ];
+  });
+  return { from: range.from, to: range.to, today, rows };
+}

@@ -89,7 +89,12 @@
       "gratuity": "Gratuity",
       "access": "Access",
       "roles": "Roles",
-      "my-access": "Your access"
+      "my-access": "Your access",
+      "my-timesheet": "Timesheet",
+      "team-timesheets": "Team timesheets",
+      "timesheet-reports": "Where hours went",
+      "timesheet-projects": "Projects",
+      "timesheet-settings": "Timesheets"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -285,7 +290,8 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit"
+    "confidential_late": "A matter you may read is past a time limit",
+    "timesheet_due": "Submit your timesheet for the week of {week}"
   },
   "team": {
     "title": "Team",
@@ -533,7 +539,8 @@
       "performance": "Performance",
       "access": "Access",
       "helpdesk": "Committees",
-      "company": "Company set-up"
+      "company": "Company set-up",
+      "timesheets": "Timesheets"
     },
     "kinds": {
       "leave_request": {
@@ -759,6 +766,10 @@
       "access_change": {
         "name": "Access change",
         "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
+      },
+      "timesheets_week": {
+        "name": "Timesheet",
+        "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"
       }
     },
     "delegations": {

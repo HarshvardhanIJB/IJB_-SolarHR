@@ -32,7 +32,8 @@ export type ModuleKey =
   | 'performance'
   | 'company'
   | 'access'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'timesheets';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -320,6 +321,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'access_change',
     module: 'access',
     screen: (id) => `/staff/settings/access/changes/${id}`,
+  },
+  // A week is decided on its own page: the grid, the attendance beside it and what a correction changes.
+  'timesheets.week': {
+    key: 'timesheets_week',
+    module: 'timesheets',
+    screen: (id) => `/staff/timesheets/review/${id}`,
   },
   'templates.template_version': {
     key: 'templates_template_version',

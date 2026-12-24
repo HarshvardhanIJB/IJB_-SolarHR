@@ -10,6 +10,7 @@
 export const NEED_KINDS = [
   'approvals',
   'sent_back',
+  'timesheet_due',
   'payroll_stage',
   'filings_due',
   'verification',

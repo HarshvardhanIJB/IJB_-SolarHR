@@ -1,0 +1,102 @@
+import { and, eq } from '@solarhr/db/orm';
+import { timesheetVersions, timesheetWeeks } from '@solarhr/db';
+import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
+import { isPeriodLocked } from '@solarhr/module-attendance';
+import { AUDIT, WEEK_ENTITY } from './constants';
+import { datesIn, sameDay } from './pure';
+import { linesOf } from './weeks';
+
+/*
+ * What an approval decision does to a week. Approving makes the submitted version the one that
+ * counts and supersedes the one before it; a correction may not change the hours of a day whose
+ * attendance period has closed since it was sent.
+ */
+
+type Outcome = 'approved' | 'sent_back' | 'rejected' | 'draft';
+
+async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promise<void> {
+  const { trusted, request, comment } = context;
+  const [version] = await trusted.tx
+    .select()
+    .from(timesheetVersions)
+    .where(
+      and(
+        eq(timesheetVersions.orgId, trusted.actor.orgId),
+        eq(timesheetVersions.id, request.entityId),
+      ),
+    )
+    .for('update');
+  // A request the maker withdraws after it was sent back finds the version still `sent_back`.
+  if (!version || !['submitted', 'sent_back'].includes(version.status)) {
+    throw new ConflictError('errors.timesheets.notWaiting');
+  }
+  const [week] = await trusted.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(eq(timesheetWeeks.id, version.weekId))
+    .for('update');
+  if (!week) throw new ConflictError('errors.timesheets.notWaiting');
+  let status: string = outcome;
+  let currentVersion = week.currentVersion;
+  let approvedVersion = week.approvedVersion;
+  if (outcome === 'approved') {
+    const previous = week.approvedVersion;
+    if (previous !== null) {
+      const [old] = await trusted.tx
+        .select()
+        .from(timesheetVersions)
+        .where(and(eq(timesheetVersions.weekId, week.id), eq(timesheetVersions.version, previous)));
+      const before = await linesOf(trusted, old!.id);
+      const after = await linesOf(trusted, version.id);
+      for (const date of datesIn({ from: week.weekStart, to: week.weekEnd })) {
+        if (
+          !sameDay(date, before, after) &&
+          (await isPeriodLocked(trusted, { personId: week.personId, date }))
+        ) {
+          throw new ConflictError('errors.timesheets.periodClosed');
+        }
+      }
+      await trusted.tx
+        .update(timesheetVersions)
+        .set({ status: 'superseded' })
+        .where(eq(timesheetVersions.id, old!.id));
+    }
+    approvedVersion = version.version;
+  }
+  await trusted.tx
+    .update(timesheetVersions)
+    .set({
+      status: outcome,
+      decisionComment: comment,
+      ...(outcome === 'approved' || outcome === 'rejected' ? { decidedAt: new Date() } : {}),
+    })
+    .where(eq(timesheetVersions.id, version.id));
+  // A refused correction leaves the approved week as it was.
+  if (outcome === 'rejected' && week.approvedVersion !== null) {
+    status = 'approved';
+    currentVersion = week.approvedVersion;
+  }
+  await trusted.tx
+    .update(timesheetWeeks)
+    .set({ status, currentVersion, approvedVersion })
+    .where(eq(timesheetWeeks.id, week.id));
+  await trusted.audit({
+    action: `timesheets.week.${outcome === 'draft' ? 'withdraw' : outcome}`,
+    entityType: AUDIT.week,
+    entityId: week.id,
+    before: { status: version.status },
+    after: { status, version: version.version },
+  });
+}
+
+export function registerTimesheetApproval(): void {
+  defineApprovalEntity({
+    entityType: WEEK_ENTITY,
+    subject: 'person',
+    readPermission: 'timesheets.week.read',
+    onApproved: (context) => settle(context, 'approved'),
+    onSentBack: (context) => settle(context, 'sent_back'),
+    onRejected: (context) => settle(context, 'rejected'),
+    onWithdrawn: (context) => settle(context, 'draft'),
+  });
+}

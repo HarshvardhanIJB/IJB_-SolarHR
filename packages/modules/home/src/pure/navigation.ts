@@ -33,6 +33,8 @@ export interface NavAccess {
   hasReports: boolean;
   /** The login is linked to a person record. */
   hasPerson: boolean;
+  /** The setting asks this person for a timesheet (or they have recent weeks). */
+  fillsTimesheet?: boolean;
 }
 
 export interface NavEntryDef {
@@ -47,6 +49,8 @@ export interface NavEntryDef {
   needsReports?: boolean;
   /** Needs a linked person record. */
   needsPerson?: boolean;
+  /** Needs the timesheet setting to ask the person. */
+  needsTimesheet?: boolean;
   /** Also shown, whatever `anyOf` says, to a login linked to a person record (a colleague). */
   orPerson?: boolean;
   /** Match nested paths as active (default true). */
@@ -70,6 +74,15 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'my_space',
     href: '/staff/leave',
     anyOf: ['leave.balance.read'],
+    matchPrefix: false,
+  },
+  {
+    id: 'my-timesheet',
+    group: 'my_space',
+    href: '/staff/timesheets',
+    anyOf: ['timesheets.week.submit'],
+    needsPerson: true,
+    needsTimesheet: true,
     matchPrefix: false,
   },
   {
@@ -166,6 +179,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     wideAnyOf: ['attendance.record.read'],
   },
   { id: 'team-leave', group: 'team', href: '/staff/leave/team', wideAnyOf: ['leave.request.read'] },
+  {
+    id: 'team-timesheets',
+    group: 'team',
+    href: '/staff/timesheets/approvals',
+    wideAnyOf: ['timesheets.week.read'],
+  },
   {
     id: 'verification',
     group: 'team',
@@ -361,6 +380,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/attendance/rosters',
     anyOf: ['attendance.roster.read'],
   },
+  {
+    id: 'timesheet-reports',
+    group: 'time',
+    href: '/staff/timesheets/reports',
+    anyOf: ['timesheets.report.read'],
+  },
+  {
+    id: 'timesheet-projects',
+    group: 'time',
+    href: '/staff/timesheets/projects',
+    anyOf: ['timesheets.project.manage'],
+  },
   // Pay
   {
     id: 'payroll',
@@ -430,6 +461,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'settings',
     href: '/staff/settings/company',
     anyOf: ['core.entity.manage'],
+  },
+  {
+    id: 'timesheet-settings',
+    group: 'settings',
+    href: '/staff/settings/timesheets',
+    anyOf: ['timesheets.settings.manage'],
   },
   {
     id: 'access',
@@ -798,6 +835,7 @@ export function holds(access: NavAccess, permission: string, wide = false): bool
 export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
+  if (entry.needsTimesheet && !access.fillsTimesheet) return false;
   if (entry.orPerson && access.hasPerson) return true;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];

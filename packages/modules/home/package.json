@@ -35,6 +35,7 @@
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "@solarhr/module-timesheets": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {

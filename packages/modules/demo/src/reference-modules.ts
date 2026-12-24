@@ -21,6 +21,7 @@ import { reference as recruitment } from '@solarhr/module-recruitment/reference'
 import { reference as rules } from '@solarhr/module-rules/reference';
 import { reference as settlements } from '@solarhr/module-settlements/reference';
 import { reference as statutory } from '@solarhr/module-statutory/reference';
+import { reference as timesheets } from '@solarhr/module-timesheets/reference';
 import { reference as travel } from '@solarhr/module-travel/reference';
 
 /**
@@ -52,6 +53,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-offboarding', reference: offboarding },
   { package: '@solarhr/module-performance', reference: performance },
   { package: '@solarhr/module-helpdesk', reference: helpdesk },
+  { package: '@solarhr/module-timesheets', reference: timesheets },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

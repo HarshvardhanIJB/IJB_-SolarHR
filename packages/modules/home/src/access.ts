@@ -1,6 +1,7 @@
 import { and, eq } from '@solarhr/db/orm';
 import { people } from '@solarhr/db';
 import { inboxCounts, type ScopedSession } from '@solarhr/core';
+import { ownTimesheet } from '@solarhr/module-timesheets';
 import { pageNow, settle } from './context';
 import { hasReports } from './team';
 import { visibleEntryIds, visibleHiringLinks, visiblePaletteLinks, type NavGrant } from './pure';
@@ -13,6 +14,7 @@ export async function navAccess(
   grants: NavGrant[];
   hasReports: boolean;
   hasPerson: boolean;
+  fillsTimesheet: boolean;
   approvals: number;
 }> {
   const reports = await settle(() => hasReports(s));
@@ -29,10 +31,12 @@ export async function navAccess(
         )
     : [];
   const counts = await settle(() => inboxCounts(s, pageNow(options.now)));
+  const timesheet = await settle(() => ownTimesheet(s, options.now ? { now: options.now } : {}));
   return {
     grants: s.actor.grants.map((g) => ({ permission: g.permission, scopeType: g.scopeType })),
     hasReports: reports ?? false,
     hasPerson: person.length > 0,
+    fillsTimesheet: timesheet?.asked ?? false,
     approvals: counts?.total ?? 0,
   };
 }
