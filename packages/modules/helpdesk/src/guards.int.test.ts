@@ -15,6 +15,7 @@ import {
   proposeAccountAction,
   withScope,
   type AccountAction,
+  type ProposalResult,
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
@@ -136,22 +137,17 @@ describe.skipIf(!gate.available)('committee members are guarded logins (database
         await addSession(who);
         const before = await login(who);
         const sessionsBefore = await sessionCount(who);
-        const proposal = await as(admin, (s) =>
-          proposeAccountAction(s, {
-            userId: uid(who),
-            action,
-            value: values[action] ?? null,
-          }).catch(
-            // An action that does not apply to this login (it is not disabled, say) is refused in
-            // words, before anything is proposed: also no way in.
-            (error: { code?: string }) => error,
-          ),
-        );
-        if ('code' in proposal) {
-          expect(proposal.code, action).toMatch(/^errors\.access\./);
-        } else {
-          expect(proposal.status, `${action} on ${before.name}`).toBe('pending');
+        // An action that does not apply to this login (it is not disabled, say) is refused in words,
+        // before anything is proposed: also no way in.
+        let proposal: ProposalResult | null = null;
+        try {
+          proposal = await as(admin, (s) =>
+            proposeAccountAction(s, { userId: uid(who), action, value: values[action] ?? null }),
+          );
+        } catch (error) {
+          expect((error as { code?: string }).code, action).toMatch(/^errors\.access\./);
         }
+        if (proposal) expect(proposal.status, `${action} on ${before.name}`).toBe('pending');
         const after = await login(who);
         expect(
           [after.email, after.phoneNumber, after.status, after.twoFactorEnabled],
@@ -159,10 +155,11 @@ describe.skipIf(!gate.available)('committee members are guarded logins (database
         ).toEqual([before.email, before.phoneNumber, before.status, before.twoFactorEnabled]);
         expect(await sessionCount(who), action).toBe(sessionsBefore);
         // The proposer is never the second user.
-        if (!('code' in proposal) && proposal.approvalRequestId) {
-          await expect(
-            as(admin, (s) => approveRequest(s, proposal.approvalRequestId!)),
-          ).rejects.toMatchObject({ code: 'errors.approvals.makerChecker' });
+        if (proposal?.approvalRequestId) {
+          const requestId = proposal.approvalRequestId;
+          await expect(as(admin, (s) => approveRequest(s, requestId))).rejects.toMatchObject({
+            code: 'errors.approvals.makerChecker',
+          });
         }
       }
     }
