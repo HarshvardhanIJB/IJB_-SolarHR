@@ -41,3 +41,4 @@ export * from './travel';
 export * from './access-admin';
 export * from './helpdesk';
 export * from './company';
+export * from './learning';

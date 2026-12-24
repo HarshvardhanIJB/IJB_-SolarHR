@@ -30,6 +30,7 @@ import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerHelpdeskJobs } from './helpdesk-jobs';
 import { registerPerformanceJobs } from './performance-jobs';
+import { registerLearningJobs } from './learning-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
@@ -97,6 +98,9 @@ export interface JobDeps {
     offboardingLetters?: string;
     revisionLetters?: string;
     performanceReminders?: string;
+    learningAssignments?: string;
+    learningReminders?: string;
+    learningCertificates?: string;
     helpdeskSweep?: string;
   } | null;
   /**
@@ -323,6 +327,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerOffboardingJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerCompensationJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
+  await registerLearningJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

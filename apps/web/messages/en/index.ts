@@ -25,6 +25,7 @@ import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
 import payrollOutputs from './payrollOutputs.json';
+import learning from './learning.json';
 import performance from './performance.json';
 import performanceCycles from './performanceCycles.json';
 import performanceFeedback from './performanceFeedback.json';
@@ -66,6 +67,7 @@ const en = {
   org,
   people,
   payrollOutputs,
+  learning,
   performance,
   performanceCycles,
   performanceFeedback,

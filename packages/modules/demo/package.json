@@ -26,6 +26,7 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
+    "@solarhr/module-learning": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-loans": "workspace:*",
     "@solarhr/module-movements": "workspace:*",

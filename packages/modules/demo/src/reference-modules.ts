@@ -16,6 +16,7 @@ import { reference as payrollOutputs } from '@solarhr/module-payroll-outputs/ref
 import { reference as payrollRun } from '@solarhr/module-payroll-run/reference';
 import { reference as people } from '@solarhr/module-people/reference';
 import { reference as performance } from '@solarhr/module-performance/reference';
+import { reference as learning } from '@solarhr/module-learning/reference';
 import { reference as periodClose } from '@solarhr/module-period-close/reference';
 import { reference as recruitment } from '@solarhr/module-recruitment/reference';
 import { reference as rules } from '@solarhr/module-rules/reference';
@@ -52,6 +53,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-offboarding', reference: offboarding },
   { package: '@solarhr/module-performance', reference: performance },
   { package: '@solarhr/module-helpdesk', reference: helpdesk },
+  { package: '@solarhr/module-learning', reference: learning },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

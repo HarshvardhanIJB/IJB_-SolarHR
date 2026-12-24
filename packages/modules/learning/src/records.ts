@@ -1,0 +1,778 @@
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from '@solarhr/db/orm';
+import {
+  departments,
+  documentUploadIntents,
+  documents as documentsTable,
+  learningCertificationTypes,
+  learningPersonCertifications,
+  learningPersonSkills,
+  learningRequirements,
+  learningSkills,
+  locations,
+  people,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
+import {
+  completeUpload,
+  requestDownload,
+  requestUpload,
+  type DocumentDeps,
+} from '@solarhr/core/documents';
+import { AUDIT, CERTIFICATE_DOCUMENT_TYPE, CERTIFICATION_OWNER, PATHS } from './constants';
+import {
+  audit,
+  inScope,
+  lineOfActor,
+  orgToday,
+  ownPersonOrNull,
+  peopleInScope,
+  personNames,
+  requireInScope,
+  requireOwnOrInScope,
+  requirePermission,
+  seatedPeople,
+  send,
+  trustedSession,
+} from './context';
+import { readSettings } from './catalogue';
+import { learningEvents } from './events';
+import { learningPermissions as p } from './permissions';
+import { certificateState, daysBetween, type CertificateState } from './pure';
+
+export type RecordStatus = 'proposed' | 'confirmed' | 'rejected' | 'superseded' | 'withdrawn';
+
+export interface SkillRecord {
+  id: string;
+  personId: string;
+  skillId: string;
+  name: string;
+  category: string;
+  level: number;
+  levelName: string;
+  status: RecordStatus;
+  note: string;
+  decisionNote: string;
+  canDecide: boolean;
+  canWithdraw: boolean;
+}
+
+export interface CertificationRecord {
+  id: string;
+  personId: string;
+  certificationTypeId: string;
+  name: string;
+  safetyCritical: boolean;
+  requiresDocument: boolean;
+  issuer: string;
+  certificateNumber: string;
+  issuedOn: string;
+  expiresOn: string | null;
+  state: CertificateState;
+  daysLeft: number | null;
+  status: RecordStatus;
+  hasDocument: boolean;
+  decisionNote: string;
+  canDecide: boolean;
+  canWithdraw: boolean;
+  canUpload: boolean;
+}
+
+/** The days before expiry from which a certificate reads as "expiring": the earliest reminder. */
+export async function warnDays(s: ScopedSession): Promise<number> {
+  const settings = await readSettings(s);
+  return settings ? Math.max(0, ...settings.certReminderDays) : 0;
+}
+
+interface Viewer {
+  userId: string | null;
+  ownPersonId: string | null;
+  confirmable: Map<string, string>;
+}
+
+async function viewer(s: ScopedSession): Promise<Viewer> {
+  const own = await ownPersonOrNull(s);
+  return {
+    userId: s.actor.userId ?? null,
+    ownPersonId: own?.personId ?? null,
+    confirmable: await peopleInScope(s, p['learning.record.confirm']),
+  };
+}
+
+const decidable = (v: Viewer, row: { status: string; personId: string; proposedBy: string }) =>
+  row.status === 'proposed' &&
+  row.personId !== v.ownPersonId &&
+  row.proposedBy !== v.userId &&
+  v.confirmable.has(row.personId);
+
+async function skillRecords(
+  s: ScopedSession,
+  personIds: readonly string[],
+  statuses: readonly RecordStatus[],
+): Promise<SkillRecord[]> {
+  if (personIds.length === 0) return [];
+  const rows = await s.tx
+    .select({
+      row: learningPersonSkills,
+      name: learningSkills.name,
+      category: learningSkills.category,
+    })
+    .from(learningPersonSkills)
+    .innerJoin(learningSkills, eq(learningSkills.id, learningPersonSkills.skillId))
+    .where(
+      and(
+        eq(learningPersonSkills.orgId, s.actor.orgId),
+        inArray(learningPersonSkills.personId, [...personIds]),
+        inArray(learningPersonSkills.status, [...statuses]),
+      ),
+    )
+    .orderBy(asc(learningSkills.name), desc(learningPersonSkills.createdAt));
+  const settings = await readSettings(s);
+  const v = await viewer(s);
+  return rows.map(({ row, name, category }) => ({
+    id: row.id,
+    personId: row.personId,
+    skillId: row.skillId,
+    name,
+    category,
+    level: row.level,
+    levelName: settings?.skillLevels[row.level - 1] ?? String(row.level),
+    status: row.status as RecordStatus,
+    note: row.note,
+    decisionNote: row.decisionNote,
+    canDecide: decidable(v, row),
+    canWithdraw: row.status === 'proposed' && row.proposedBy === v.userId,
+  }));
+}
+
+async function certificationRecords(
+  s: ScopedSession,
+  personIds: readonly string[],
+  statuses: readonly RecordStatus[],
+): Promise<CertificationRecord[]> {
+  if (personIds.length === 0) return [];
+  const rows = await s.tx
+    .select({ row: learningPersonCertifications, type: learningCertificationTypes })
+    .from(learningPersonCertifications)
+    .innerJoin(
+      learningCertificationTypes,
+      eq(learningCertificationTypes.id, learningPersonCertifications.certificationTypeId),
+    )
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        inArray(learningPersonCertifications.personId, [...personIds]),
+        inArray(learningPersonCertifications.status, [...statuses]),
+      ),
+    )
+    .orderBy(asc(learningCertificationTypes.name), desc(learningPersonCertifications.createdAt));
+  const today = await orgToday(s);
+  const warn = await warnDays(s);
+  const v = await viewer(s);
+  return rows.map(({ row, type }) => ({
+    id: row.id,
+    personId: row.personId,
+    certificationTypeId: row.certificationTypeId,
+    name: type.name,
+    safetyCritical: type.safetyCritical,
+    requiresDocument: type.requiresDocument,
+    issuer: row.issuer,
+    certificateNumber: row.certificateNumber,
+    issuedOn: row.issuedOn,
+    expiresOn: row.expiresOn,
+    state: certificateState(row.expiresOn, today, warn),
+    daysLeft: row.expiresOn ? daysBetween(today, row.expiresOn) : null,
+    status: row.status as RecordStatus,
+    hasDocument: row.documentId !== null,
+    decisionNote: row.decisionNote,
+    canDecide: decidable(v, row),
+    canWithdraw: row.status === 'proposed' && row.proposedBy === v.userId,
+    canUpload:
+      row.status === 'proposed' && (row.proposedBy === v.userId || row.personId === v.ownPersonId),
+  }));
+}
+
+export interface PersonLearningRecord {
+  personId: string;
+  personName: string;
+  own: boolean;
+  skills: SkillRecord[];
+  certifications: CertificationRecord[];
+  canPropose: boolean;
+}
+
+/** One person's skills and certificates: their own, or somebody in the viewer's scope. */
+export async function personRecord(
+  s: ScopedSession,
+  personId: string,
+): Promise<PersonLearningRecord> {
+  const { own } = await requireOwnOrInScope(s, personId, p['learning.record.read']);
+  const names = await personNames(s, [personId]);
+  const statuses: RecordStatus[] = ['proposed', 'confirmed', 'rejected'];
+  return {
+    personId,
+    personName: names.get(personId) ?? '',
+    own,
+    skills: await skillRecords(s, [personId], statuses),
+    certifications: await certificationRecords(s, [personId], statuses),
+    canPropose: own || (await inScope(s, personId, p['learning.record.manage'])),
+  };
+}
+
+async function mayProposeFor(s: ScopedSession, personId: string): Promise<void> {
+  const own = await ownPersonOrNull(s);
+  if (own?.personId === personId) {
+    requirePermission(s, p['learning.self.use']);
+    return;
+  }
+  await requireInScope(s, personId, p['learning.record.manage']);
+}
+
+export interface SkillProposal {
+  personId: string;
+  skillId: string;
+  level: number;
+  note: string;
+}
+
+export async function proposeSkill(
+  s: ScopedSession,
+  input: SkillProposal,
+): Promise<{ id: string }> {
+  await mayProposeFor(s, input.personId);
+  const [skill] = await s.tx
+    .select()
+    .from(learningSkills)
+    .where(and(eq(learningSkills.orgId, s.actor.orgId), eq(learningSkills.id, input.skillId)));
+  if (!skill?.active) throw new ValidationError('errors.learning.notInCatalogue');
+  const settings = await readSettings(s);
+  if (
+    !Number.isInteger(input.level) ||
+    input.level < 1 ||
+    input.level > (settings?.skillLevels.length ?? 0)
+  ) {
+    throw new ValidationError('errors.learning.badLevel');
+  }
+  const [waiting] = await s.tx
+    .select({ id: learningPersonSkills.id })
+    .from(learningPersonSkills)
+    .where(
+      and(
+        eq(learningPersonSkills.orgId, s.actor.orgId),
+        eq(learningPersonSkills.personId, input.personId),
+        eq(learningPersonSkills.skillId, input.skillId),
+        eq(learningPersonSkills.status, 'proposed'),
+      ),
+    );
+  if (waiting) throw new ConflictError('errors.learning.alreadyWaiting');
+  const [row] = await s.tx
+    .insert(learningPersonSkills)
+    .values({
+      orgId: s.actor.orgId,
+      ...input,
+      note: input.note.trim(),
+      proposedBy: s.actor.userId!,
+    })
+    .returning({ id: learningPersonSkills.id });
+  await audit(s, 'propose', AUDIT.personSkill, row!.id, {
+    personId: input.personId,
+    skillId: input.skillId,
+    level: input.level,
+  });
+  return row!;
+}
+
+export interface CertificationProposal {
+  personId: string;
+  certificationTypeId: string;
+  issuer: string;
+  certificateNumber: string;
+  issuedOn: string;
+  expiresOn: string | null;
+}
+
+export async function proposeCertification(
+  s: ScopedSession,
+  input: CertificationProposal,
+): Promise<{ id: string }> {
+  await mayProposeFor(s, input.personId);
+  const [type] = await s.tx
+    .select()
+    .from(learningCertificationTypes)
+    .where(
+      and(
+        eq(learningCertificationTypes.orgId, s.actor.orgId),
+        eq(learningCertificationTypes.id, input.certificationTypeId),
+      ),
+    );
+  if (!type?.active) throw new ValidationError('errors.learning.notInCatalogue');
+  const issuer = input.issuer.trim();
+  if (!issuer) throw new ValidationError('errors.learning.issuerRequired');
+  const today = await orgToday(s);
+  if (input.issuedOn > today || (input.expiresOn && input.expiresOn < input.issuedOn)) {
+    throw new ValidationError('errors.learning.badDates');
+  }
+  if (type.validityMonths !== null && !input.expiresOn) {
+    throw new ValidationError('errors.learning.expiryRequired');
+  }
+  const [waiting] = await s.tx
+    .select({ id: learningPersonCertifications.id })
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.personId, input.personId),
+        eq(learningPersonCertifications.certificationTypeId, input.certificationTypeId),
+        eq(learningPersonCertifications.status, 'proposed'),
+      ),
+    );
+  if (waiting) throw new ConflictError('errors.learning.alreadyWaiting');
+  const [row] = await s.tx
+    .insert(learningPersonCertifications)
+    .values({
+      orgId: s.actor.orgId,
+      ...input,
+      issuer,
+      certificateNumber: input.certificateNumber.trim(),
+      proposedBy: s.actor.userId!,
+    })
+    .returning({ id: learningPersonCertifications.id });
+  await audit(s, 'propose', AUDIT.personCertification, row!.id, {
+    personId: input.personId,
+    certificationTypeId: input.certificationTypeId,
+    issuedOn: input.issuedOn,
+    expiresOn: input.expiresOn,
+  });
+  return row!;
+}
+
+async function findCertification(s: ScopedSession, id: string) {
+  const [row] = await s.tx
+    .select()
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.id, id),
+      ),
+    );
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/** Only the person or whoever proposed it attaches the certificate, and only while it waits. */
+async function ownUpload(s: ScopedSession, id: string) {
+  const row = await findCertification(s, id);
+  const own = await ownPersonOrNull(s);
+  if (row.proposedBy !== s.actor.userId && row.personId !== own?.personId) {
+    throw new NotFoundError();
+  }
+  if (row.status !== 'proposed') throw new ConflictError('errors.learning.alreadyDecided');
+  return row;
+}
+
+export interface FileInput {
+  fileName: string;
+  mediaType: string;
+  sizeBytes: number;
+}
+
+export async function requestCertificateUpload(
+  s: ScopedSession,
+  certificationId: string,
+  file: FileInput,
+  deps: DocumentDeps = {},
+) {
+  const row = await ownUpload(s, certificationId);
+  const today = await orgToday(s);
+  const seat = (await seatedPeople(s, today)).get(row.personId);
+  const [type] = await s.tx
+    .select({ name: learningCertificationTypes.name })
+    .from(learningCertificationTypes)
+    .where(eq(learningCertificationTypes.id, row.certificationTypeId));
+  return requestUpload(
+    s,
+    {
+      typeKey: CERTIFICATE_DOCUMENT_TYPE,
+      ownerEntityType: CERTIFICATION_OWNER,
+      ownerEntityId: row.id,
+      // The person is the subject, so their own and their team's scopes apply to the file.
+      subjectUserId: row.personId,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      title: type?.name ?? 'Certificate',
+      fileName: file.fileName,
+      mediaType: file.mediaType,
+      sizeBytes: file.sizeBytes,
+      expiresOn: null,
+    },
+    deps,
+  );
+}
+
+export async function completeCertificateUpload(
+  s: ScopedSession,
+  certificationId: string,
+  intentId: string,
+  deps: DocumentDeps = {},
+): Promise<{ documentId: string }> {
+  const row = await ownUpload(s, certificationId);
+  const [intent] = await s.tx
+    .select({
+      ownerId: documentUploadIntents.ownerEntityId,
+      ownerType: documentUploadIntents.ownerEntityType,
+    })
+    .from(documentUploadIntents)
+    .where(
+      and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)),
+    );
+  if (!intent || intent.ownerId !== row.id || intent.ownerType !== CERTIFICATION_OWNER) {
+    throw new NotFoundError();
+  }
+  const result = await completeUpload(s, intentId, deps);
+  if (result.status === 'rejected') throw new ValidationError(result.code);
+  await s.tx
+    .update(learningPersonCertifications)
+    .set({ documentId: result.document.id })
+    .where(eq(learningPersonCertifications.id, row.id));
+  await audit(s, 'attach', AUDIT.personCertification, row.id, { documentId: result.document.id });
+  return { documentId: result.document.id };
+}
+
+/** A short-lived link to the certificate, for the person, their manager and HR. */
+export async function certificateDownload(
+  s: ScopedSession,
+  certificationId: string,
+  deps: DocumentDeps = {},
+) {
+  const row = await findCertification(s, certificationId);
+  await requireOwnOrInScope(s, row.personId, p['learning.record.read']);
+  if (!row.documentId) throw new NotFoundError();
+  const [mine] = await s.tx
+    .select({ id: documentsTable.id })
+    .from(documentsTable)
+    .where(
+      and(
+        eq(documentsTable.orgId, s.actor.orgId),
+        eq(documentsTable.id, row.documentId),
+        eq(documentsTable.ownerEntityType, CERTIFICATION_OWNER),
+        eq(documentsTable.ownerEntityId, row.id),
+      ),
+    );
+  if (!mine) throw new NotFoundError();
+  await audit(s, 'download', AUDIT.personCertification, row.id, { documentId: row.documentId });
+  return requestDownload(trustedSession(s), row.documentId, {}, deps);
+}
+
+export type RecordKind = 'skill' | 'certification';
+
+export async function withdrawRecord(
+  s: ScopedSession,
+  kind: RecordKind,
+  id: string,
+): Promise<void> {
+  requirePermission(s, p['learning.self.use']);
+  const userId = s.actor.userId!;
+  const rows =
+    kind === 'skill'
+      ? await s.tx
+          .update(learningPersonSkills)
+          .set({ status: 'withdrawn' })
+          .where(
+            and(
+              eq(learningPersonSkills.orgId, s.actor.orgId),
+              eq(learningPersonSkills.id, id),
+              eq(learningPersonSkills.status, 'proposed'),
+              eq(learningPersonSkills.proposedBy, userId),
+            ),
+          )
+          .returning({ id: learningPersonSkills.id })
+      : await s.tx
+          .update(learningPersonCertifications)
+          .set({ status: 'withdrawn' })
+          .where(
+            and(
+              eq(learningPersonCertifications.orgId, s.actor.orgId),
+              eq(learningPersonCertifications.id, id),
+              eq(learningPersonCertifications.status, 'proposed'),
+              eq(learningPersonCertifications.proposedBy, userId),
+            ),
+          )
+          .returning({ id: learningPersonCertifications.id });
+  if (rows.length === 0) throw new NotFoundError();
+  await audit(s, 'withdraw', kind === 'skill' ? AUDIT.personSkill : AUDIT.personCertification, id);
+}
+
+export interface Decision {
+  kind: RecordKind;
+  id: string;
+  confirm: boolean;
+  note: string;
+}
+
+/** Refuses anyone but a second user who reaches the person, and anything already answered. */
+async function checkDecision(
+  s: ScopedSession,
+  input: Decision,
+  row: { personId: string; proposedBy: string; status: string },
+): Promise<void> {
+  await requireInScope(s, row.personId, p['learning.record.confirm']);
+  if (row.status !== 'proposed') throw new ConflictError('errors.learning.alreadyDecided');
+  const own = await ownPersonOrNull(s);
+  if (row.proposedBy === s.actor.userId || row.personId === own?.personId) {
+    throw new AccessDeniedError('errors.learning.ownRecord');
+  }
+  if (!input.confirm && !input.note.trim()) {
+    throw new ValidationError('errors.learning.reasonRequired');
+  }
+}
+
+const decisionValues = (s: ScopedSession, input: Decision) => ({
+  status: input.confirm ? 'confirmed' : 'rejected',
+  decidedBy: s.actor.userId!,
+  decidedAt: new Date(),
+  decisionNote: input.note.trim(),
+});
+
+async function decideSkill(s: ScopedSession, input: Decision) {
+  const [row] = await s.tx
+    .select()
+    .from(learningPersonSkills)
+    .where(
+      and(eq(learningPersonSkills.orgId, s.actor.orgId), eq(learningPersonSkills.id, input.id)),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  await checkDecision(s, input, row);
+  const [skill] = await s.tx
+    .select({ name: learningSkills.name })
+    .from(learningSkills)
+    .where(eq(learningSkills.id, row.skillId));
+  if (input.confirm) {
+    await s.tx
+      .update(learningPersonSkills)
+      .set({ status: 'superseded' })
+      .where(
+        and(
+          eq(learningPersonSkills.orgId, s.actor.orgId),
+          eq(learningPersonSkills.personId, row.personId),
+          eq(learningPersonSkills.skillId, row.skillId),
+          eq(learningPersonSkills.status, 'confirmed'),
+        ),
+      );
+  }
+  await s.tx
+    .update(learningPersonSkills)
+    .set(decisionValues(s, input))
+    .where(eq(learningPersonSkills.id, row.id));
+  return { personId: row.personId, item: skill?.name ?? '' };
+}
+
+async function decideCertification(s: ScopedSession, input: Decision) {
+  const [row] = await s.tx
+    .select()
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.id, input.id),
+      ),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  await checkDecision(s, input, row);
+  const [type] = await s.tx
+    .select()
+    .from(learningCertificationTypes)
+    .where(eq(learningCertificationTypes.id, row.certificationTypeId));
+  if (input.confirm) {
+    if (type?.requiresDocument && !row.documentId) {
+      throw new ValidationError('errors.learning.documentRequired');
+    }
+    await s.tx
+      .update(learningPersonCertifications)
+      .set({ status: 'superseded' })
+      .where(
+        and(
+          eq(learningPersonCertifications.orgId, s.actor.orgId),
+          eq(learningPersonCertifications.personId, row.personId),
+          eq(learningPersonCertifications.certificationTypeId, row.certificationTypeId),
+          eq(learningPersonCertifications.status, 'confirmed'),
+        ),
+      );
+  }
+  await s.tx
+    .update(learningPersonCertifications)
+    .set(decisionValues(s, input))
+    .where(eq(learningPersonCertifications.id, row.id));
+  return { personId: row.personId, item: type?.name ?? '' };
+}
+
+/**
+ * The second user's answer to a proposal. Never the person it is about and never whoever proposed
+ * it. A confirmed record replaces the person's earlier confirmed one of the same skill or type.
+ */
+export async function decideRecord(s: ScopedSession, input: Decision): Promise<void> {
+  requirePermission(s, p['learning.record.confirm']);
+  const decided =
+    input.kind === 'skill' ? await decideSkill(s, input) : await decideCertification(s, input);
+  await audit(
+    s,
+    input.confirm ? 'confirm' : 'reject',
+    input.kind === 'skill' ? AUDIT.personSkill : AUDIT.personCertification,
+    input.id,
+    { personId: decided.personId },
+  );
+  const [person] = await s.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(eq(people.id, decided.personId));
+  if (person?.userId) {
+    await send(s, {
+      event: learningEvents.decided,
+      recipients: [person.userId],
+      vars: { item: decided.item, outcome: input.confirm ? 'confirmed' : 'not confirmed' },
+      link: PATHS.mine,
+    });
+  }
+}
+
+export interface Proposals {
+  skills: (SkillRecord & { personName: string })[];
+  certifications: (CertificationRecord & { personName: string })[];
+}
+
+/** Proposals the viewer may answer. */
+export async function listProposals(s: ScopedSession): Promise<Proposals> {
+  requirePermission(s, p['learning.record.confirm']);
+  const reach = await peopleInScope(s, p['learning.record.confirm']);
+  const ids = [...reach.keys()];
+  const named = <T extends { personId: string; canDecide: boolean }>(rows: T[]) =>
+    rows.filter((r) => r.canDecide).map((r) => ({ ...r, personName: reach.get(r.personId) ?? '' }));
+  return {
+    skills: named(await skillRecords(s, ids, ['proposed'])),
+    certifications: named(await certificationRecords(s, ids, ['proposed'])),
+  };
+}
+
+export interface ExpiryRow {
+  personId: string;
+  personName: string;
+  certification: string;
+  safetyCritical: boolean;
+  expiresOn: string | null;
+  state: CertificateState | 'missing';
+  daysLeft: number | null;
+  department: string;
+  site: string;
+  /** The seat asks for this certificate. */
+  required: boolean;
+  inTeam: boolean;
+}
+
+export interface ExpiryList {
+  rows: ExpiryRow[];
+  sites: string[];
+  today: string;
+  warnDays: number;
+}
+
+/**
+ * Who holds an expired or soon-to-expire certificate, and who holds a seat that asks for one they do
+ * not validly hold. For the people in the viewer's scope; each row says whether they are in the
+ * viewer's own reporting line and at which site they work.
+ */
+export async function expiryList(s: ScopedSession): Promise<ExpiryList> {
+  requirePermission(s, p['learning.record.read']);
+  const reach = await peopleInScope(s, p['learning.record.read']);
+  const own = await ownPersonOrNull(s);
+  if (own) reach.delete(own.personId);
+  const today = await orgToday(s);
+  const warn = await warnDays(s);
+  const seats = await seatedPeople(s, today);
+  const line = await lineOfActor(s);
+  const depts = await s.tx
+    .select({ id: departments.id, name: departments.name })
+    .from(departments)
+    .where(eq(departments.orgId, s.actor.orgId));
+  const places = await s.tx
+    .select({ id: locations.id, name: locations.name })
+    .from(locations)
+    .where(eq(locations.orgId, s.actor.orgId));
+  const deptName = new Map(depts.map((d) => [d.id, d.name]));
+  const siteName = new Map(places.map((d) => [d.id, d.name]));
+  const types = await s.tx
+    .select()
+    .from(learningCertificationTypes)
+    .where(eq(learningCertificationTypes.orgId, s.actor.orgId));
+  const typeById = new Map(types.map((t) => [t.id, t]));
+  const held = await s.tx
+    .select()
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.status, 'confirmed'),
+      ),
+    );
+  const required = await s.tx
+    .select()
+    .from(learningRequirements)
+    .where(
+      and(
+        eq(learningRequirements.orgId, s.actor.orgId),
+        lte(learningRequirements.effectiveFrom, today),
+        or(isNull(learningRequirements.effectiveTo), gte(learningRequirements.effectiveTo, today)),
+        isNotNull(learningRequirements.certificationTypeId),
+      ),
+    );
+
+  const rows: ExpiryRow[] = [];
+  for (const [personId, personName] of reach) {
+    const seat = seats.get(personId);
+    if (!seat) continue;
+    const mine = held.filter((c) => c.personId === personId);
+    const asked = new Set(
+      required.filter((r) => r.positionId === seat.positionId).map((r) => r.certificationTypeId!),
+    );
+    const wanted = new Set([...asked, ...mine.map((c) => c.certificationTypeId)]);
+    for (const typeId of wanted) {
+      const type = typeById.get(typeId);
+      if (!type) continue;
+      const record = mine.find((c) => c.certificationTypeId === typeId);
+      const state = record ? certificateState(record.expiresOn, today, warn) : 'missing';
+      if (state === 'valid') continue;
+      rows.push({
+        personId,
+        personName,
+        certification: type.name,
+        safetyCritical: type.safetyCritical,
+        expiresOn: record?.expiresOn ?? null,
+        state,
+        daysLeft: record?.expiresOn ? daysBetween(today, record.expiresOn) : null,
+        department: deptName.get(seat.departmentId) ?? '',
+        site: (seat.locationId && siteName.get(seat.locationId)) || '',
+        required: asked.has(typeId),
+        inTeam: line.has(personId),
+      });
+    }
+  }
+  const rank = { missing: 0, expired: 1, expiring: 2, valid: 3 };
+  rows.sort(
+    (a, b) =>
+      rank[a.state] - rank[b.state] ||
+      (a.expiresOn ?? '').localeCompare(b.expiresOn ?? '') ||
+      a.personName.localeCompare(b.personName),
+  );
+  return {
+    rows,
+    sites: [...new Set(rows.map((r) => r.site).filter(Boolean))].sort(),
+    today,
+    warnDays: warn,
+  };
+}

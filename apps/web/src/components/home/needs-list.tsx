@@ -2,12 +2,14 @@
 
 import { Card, CardHeader, CountBadge, EmptyState, Stagger, cn, formatDate } from '@solarhr/ui';
 import {
+  Award,
   CalendarClock,
   ChevronRight,
   ClipboardCheck,
   DoorOpen,
   FileCheck2,
   FileSignature,
+  GraduationCap,
   Hourglass,
   LifeBuoy,
   ListChecks,
@@ -68,6 +70,10 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   help_breaching: <Hourglass />,
   help_unassigned: <LifeBuoy />,
   confidential_late: <Lock />,
+  learning_due: <GraduationCap />,
+  learning_certificate: <Award />,
+  learning_team: <Hourglass />,
+  learning_confirm: <Award />,
 };
 
 /** What needs the person today: each row says what, how many, and opens the place it is done. */

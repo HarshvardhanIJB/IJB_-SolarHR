@@ -151,6 +151,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // Team
   { id: 'my-help', group: 'my_space', href: '/staff/help', anyOf: ['helpdesk.case.read'] },
   {
+    id: 'my-learning',
+    group: 'my_space',
+    href: '/staff/learning',
+    anyOf: ['learning.self.use'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
+  {
     id: 'confidential',
     group: 'my_space',
     href: '/staff/confidential',
@@ -417,6 +425,24 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Help desk and committees
   {
+    id: 'training-tracking',
+    group: 'people',
+    href: '/staff/learning/tracking',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
+    id: 'certifications',
+    group: 'people',
+    href: '/staff/learning/certifications',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
+    id: 'skill-matrix',
+    group: 'people',
+    href: '/staff/learning/matrix',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
     id: 'help-queue',
     group: 'people',
     href: '/staff/help/queue',
@@ -438,6 +464,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['core.user.manage', 'core.role.manage'],
   },
   { id: 'roles', group: 'settings', href: '/staff/settings/roles', anyOf: ['core.role.read'] },
+  {
+    id: 'learning-setup',
+    group: 'settings',
+    href: '/staff/settings/learning',
+    anyOf: ['learning.catalogue.manage'],
+  },
   {
     id: 'help-settings',
     group: 'settings',

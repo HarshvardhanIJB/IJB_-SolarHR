@@ -76,6 +76,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'team-trips': (c) => c.travel.trips.list(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
   'my-help': (c) => c.helpdesk.cases.mine(),
+  'my-learning': (c) => c.learning.mine(),
+  'training-tracking': (c) => c.learning.assignments.tracking({ view: 'company' }),
+  certifications: (c) => c.learning.record.expiry(),
+  'skill-matrix': (c) => c.learning.record.matrix({}),
+  'learning-setup': (c) => c.learning.setup.options(),
   'help-queue': (c) => c.helpdesk.cases.queue(),
   'help-settings': (c) => c.helpdesk.categories.list({ all: true }),
   committees: (c) => c.helpdesk.confidential.committee.changes(),
@@ -143,6 +148,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
   'my-letters',
+  // Own learning: the catalogue answers every staff member; without a person record there is no entry.
+  'my-learning',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).
   'my-exit',
 ]);

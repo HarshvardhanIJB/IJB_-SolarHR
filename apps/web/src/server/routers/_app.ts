@@ -37,6 +37,7 @@ import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { helpdeskRouter } from './helpdesk';
 import { performanceRouter } from './performance';
+import { learningRouter } from './learning';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
@@ -93,6 +94,7 @@ export const appRouter = router({
   records: recordsRouter,
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
+  learning: learningRouter,
 });
 
 export type AppRouter = typeof appRouter;
