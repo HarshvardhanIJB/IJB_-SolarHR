@@ -70,6 +70,7 @@ import {
   setBenefitsClockOverride,
   setPolicyStatus,
   submitEnrolment,
+  withdrawEnrolment,
 } from './index';
 import { addEmployeeLogin, seedBenefitsForTest } from './testing';
 
@@ -113,6 +114,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
   let director: Actor;
   let joiner: Actor;
   let unrelated: Actor;
+  let late: Actor;
   let policyId: string;
   let enrolmentId: string;
   let requestId: string;
@@ -208,6 +210,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     director = await staff('Divya Director Demo-Cover', 'director');
     joiner = await addEmployeeLogin(t, { name: 'Chetan Demo-Cover', personId: person('chetan') });
     unrelated = await addEmployeeLogin(t, { name: 'Asha Demo-Cover', personId: person('asha') });
+    late = await addEmployeeLogin(t, { name: 'Bala Demo-Cover', personId: person('bala') });
 
     const created = await as(team.hr, (s) =>
       createPolicy(s, {
@@ -330,8 +333,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
     });
 
     it('opens outside a window only when HR opens one with a reason', async () => {
-      const forBala = { personId: person('bala'), policyId, dependantIds: [] };
-      const closed = as(team.hr, (s) => submitEnrolment(s, forBala));
+      const own = { policyId, dependantIds: [] };
+      const closed = as(late, (s) => submitEnrolment(s, own));
       expect((await rejection(closed))?.code).toBe('errors.benefits.noWindow');
       await as(team.hr, (s) =>
         openWindow(s, {
@@ -341,11 +344,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
           note: 'Missed the renewal while on site.',
         }),
       );
-      // Entered by HR for the person, so a second HR person approves it.
-      const sent = await as(team.hr, (s) => submitEnrolment(s, forBala));
-      const own = as(team.hr, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
-      expect((await rejection(own))?.code).toBe('errors.approvals.makerChecker');
-      await as(team.reviewer, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
+      const sent = await as(late, (s) => submitEnrolment(s, own));
+      await as(team.hr, (s) => approveRequest(s, sent.approvalRequestId, {}, { now: clock }));
       expect((await as(team.hr, (s) => listMembers(s, { policyId }))).length).toBe(3);
     });
   });
@@ -397,10 +397,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
           (a: Actor) => as(a, (s) => listClaims(s)),
           (a: Actor) => as(a, (s) => previewEndorsement(s, policyId)),
           (a: Actor) => as(a, (s) => getEnrolment(s, enrolmentId)),
-          (a: Actor) =>
-            as(a, (s) =>
-              previewEnrolment(s, { personId: person('chetan'), policyId, dependantIds: [] }),
-            ),
+          (a: Actor) => as(a, (s) => withdrawEnrolment(s, enrolmentId)),
           (a: Actor) =>
             as(a, (s) =>
               addClaimStep(s, { claimId, status: 'settled', onDate: '2026-08-12', settled: '1' }),

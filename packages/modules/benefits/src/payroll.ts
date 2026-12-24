@@ -25,7 +25,7 @@ import {
   type PartMonth,
   type UnpaidLeaveRule,
 } from './constants';
-import { delegated, employmentEnds, trustedSession } from './context';
+import { delegated, employmentChains, trustedSession } from './context';
 import {
   allocate,
   dueMonths,
@@ -141,12 +141,13 @@ async function dueFor(
       ),
     )
     .orderBy(asc(benefitPremiumRecoveries.month), asc(benefitPremiumRecoveries.createdAt));
-  const ends = await employmentEnds(t, ids);
+  const chains = await employmentChains(t, ids);
   const employment = new Map(people.map((x) => [x.personId, x.employmentId]));
 
   const groups = new Map<string, DeductionRow[]>();
   for (const row of rows) {
-    if (employment.get(row.personId) !== row.employmentId) continue;
+    // A row of an employment that has ended for good is history, even after a rehire.
+    if (!chains.get(row.employmentId)?.ids.has(employment.get(row.personId) ?? '')) continue;
     const key = `${row.personId}:${row.policyId}`;
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
@@ -154,36 +155,57 @@ async function dueFor(
   const out: Due[] = [];
   for (const group of groups.values()) {
     const { personId, policyId, kind } = group[0]!;
-    // What each billed month still owes.
-    const open = new Map<string, { owed: bigint; deductionId: string }>();
+    const terms = group.map(termsOf);
+    const end = chains.get(group.at(-1)!.employmentId)?.endsOn ?? null;
+    const timeOf = async (month: string): Promise<MonthTime | null> => {
+      if (terms.every((x) => x.unpaidLeave === 'deduct')) return null;
+      let found = times.get(month);
+      if (!found) {
+        found = await monthTimes(s, run.legalEntityId, month, ids);
+        times.set(month, found);
+      }
+      return found.get(personId) ?? null;
+    };
+    const rowFor = (month: string) =>
+      [...group].reverse().find((r) => r.fromDate <= monthEnd(month)) ?? group[0]!;
+
+    // What each billed month was billed, still owes and was last written.
+    const past = new Map<string, { billed: bigint; owed: bigint; deductionId: string; at: Date }>();
     for (const row of ledger) {
       if (row.personId !== personId || row.policyId !== policyId) continue;
-      const before = open.get(row.month)?.owed ?? 0n;
-      open.set(row.month, {
-        owed: before + row.billedPaise - row.amountPaise,
+      const before = past.get(row.month);
+      past.set(row.month, {
+        billed: (before?.billed ?? 0n) + row.billedPaise,
+        owed: (before?.owed ?? 0n) + row.billedPaise - row.amountPaise,
         deductionId: row.deductionId,
+        at: before && before.at > row.createdAt ? before.at : row.createdAt,
       });
     }
-    for (const [month, { owed, deductionId }] of open)
-      if (owed > 0n) out.push({ personId, policyId, deductionId, kind, month, billed: 0n, owed });
-
-    const terms = group.map(termsOf);
-    for (const month of dueMonths(terms, run.periodTo, new Set(open.keys()))) {
-      let time: MonthTime | null = null;
-      if (terms.some((x) => x.unpaidLeave !== 'deduct')) {
-        let found = times.get(month);
-        if (!found) {
-          found = await monthTimes(s, run.legalEntityId, month, ids);
-          times.set(month, found);
-        }
-        time = found.get(personId) ?? null;
+    for (const [month, was] of past) {
+      // A change approved since (dated back into a month already billed) is billed the difference.
+      let more = 0n;
+      if (month <= run.periodTo && group.some((r) => r.createdAt > was.at)) {
+        const now = monthCharge(terms, month, end, await timeOf(month));
+        if (now > was.billed) more = now - was.billed;
       }
-      const latest = [...group].reverse().find((r) => r.fromDate <= monthEnd(month)) ?? group[0]!;
-      const amount = monthCharge(terms, month, ends.get(personId) ?? null, time);
+      if (was.owed + more <= 0n) continue;
       out.push({
         personId,
         policyId,
-        deductionId: latest.id,
+        deductionId: more > 0n ? rowFor(month).id : was.deductionId,
+        kind,
+        month,
+        billed: more,
+        owed: was.owed + more,
+      });
+    }
+
+    for (const month of dueMonths(terms, run.periodTo, new Set(past.keys()))) {
+      const amount = monthCharge(terms, month, end, await timeOf(month));
+      out.push({
+        personId,
+        policyId,
+        deductionId: rowFor(month).id,
         kind,
         month,
         billed: amount,
@@ -214,7 +236,7 @@ function byKind(due: readonly Due[]) {
 const total = (entries: readonly Due[]) => entries.reduce((sum, e) => sum + e.owed, 0n);
 
 async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
-  if (event.kind !== 'regular') return;
+  if (event.kind === 'off_cycle') return;
   const t = trustedSession(s);
   const people = await runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), {
     runId: event.runId,
@@ -227,7 +249,8 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
     .from(benefitPolicies)
     .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)))
     .limit(1);
-  for (const person of asks ? people.filter((x) => x.mode === 'full' && !x.afterExit) : []) {
+  const esiFrom = people.filter((x) => x.mode === 'full' && !x.afterExit);
+  for (const person of asks && event.kind === 'regular' ? esiFrom : []) {
     const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
     await t.tx
       .insert(benefitEsiCover)
@@ -238,9 +261,10 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
       });
   }
 
-  const full = people.filter((x) => x.mode === 'full' && !x.afterExit);
-  const groups = byKind(await dueFor(s, event, full));
-  const byPerson = new Map(full.map((x) => [x.personId, x]));
+  // Everyone the run computed, one-off rows included: the source is asked for them all.
+  const computedPeople = people.filter((x) => x.mode !== 'release' && !x.afterExit);
+  const groups = byKind(await dueFor(s, event, computedPeople));
+  const byPerson = new Map(computedPeople.map((x) => [x.personId, x]));
   // A deduction the run holds that is no longer owed (taken by another run since): compute again.
   for (const person of people)
     for (const line of person.lines) {
@@ -287,7 +311,9 @@ export function registerBenefitPayrollSource(): void {
     label: PAYROLL_SOURCE_LABEL,
     async load(s, { run, people }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind !== 'regular') return out;
+      // Supplementary runs too: a final settlement previews the leaving month with every source, and
+      // the run that pays it must deduct the same.
+      if (run.kind === 'off_cycle') return out;
       const due = await dueFor(
         s,
         run,

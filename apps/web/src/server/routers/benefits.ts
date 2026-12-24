@@ -92,10 +92,10 @@ const mineRouter = router({
       ctx.scope(async (s) => plain(await getEnrolment(s, input.enrolmentId))),
     ),
   preview: own()
-    .input(enrolmentInput.omit({ personId: true }))
+    .input(enrolmentInput)
     .query(({ ctx, input }) => ctx.scope(async (s) => plain(await previewEnrolment(s, input)))),
   submit: own()
-    .input(enrolmentInput.omit({ personId: true }))
+    .input(enrolmentInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => submitEnrolment(s, input))),
   withdraw: own()
     .input(z.object({ enrolmentId: id }))

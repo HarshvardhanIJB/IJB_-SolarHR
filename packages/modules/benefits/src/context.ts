@@ -229,20 +229,42 @@ export async function personNames(
   return out;
 }
 
-/** When each person's latest employment ends (null while it goes on). */
-export async function employmentEnds(
+export interface EmploymentChain {
+  /** The employment and those that continue it (an internal transfer). */
+  ids: Set<string>;
+  /** The last working day of the chain, or null while it goes on. */
+  endsOn: string | null;
+}
+
+/**
+ * How each employment of these people ends. A transfer ends one employment and continues in another,
+ * so cover goes on; an exit ends it for good, and a later rehire is a new employment of its own.
+ */
+export async function employmentChains(
   s: ScopedSession,
-  ids: readonly string[],
-): Promise<Map<string, string | null>> {
-  const out = new Map<string, string | null>();
-  const list = [...new Set(ids)];
+  personIds: readonly string[],
+): Promise<Map<string, EmploymentChain>> {
+  const out = new Map<string, EmploymentChain>();
+  const list = [...new Set(personIds)];
   if (list.length === 0) return out;
   const rows = await s.tx
-    .select({ personId: employments.personId, endDate: employments.endDate })
+    .select({
+      id: employments.id,
+      endDate: employments.endDate,
+      next: employments.continuedByEmploymentId,
+    })
     .from(employments)
-    .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, list)))
-    .orderBy(employments.startDate);
-  for (const row of rows) out.set(row.personId, row.endDate);
+    .where(and(eq(employments.orgId, s.actor.orgId), inArray(employments.personId, list)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  for (const row of rows) {
+    const ids = new Set([row.id]);
+    let last = row;
+    while (last.next && byId.has(last.next) && !ids.has(last.next)) {
+      last = byId.get(last.next)!;
+      ids.add(last.id);
+    }
+    out.set(row.id, { ids, endsOn: last.endDate });
+  }
   return out;
 }
 

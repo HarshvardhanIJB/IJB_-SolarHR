@@ -3,7 +3,7 @@ import { benefitEndorsementLines, benefitEndorsements, benefitPolicies } from '@
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { exportRecords, type CellValue, type ImportSpec } from '@solarhr/core/excel';
 import { AUDIT, type MemberClass } from './constants';
-import { orgToday, requirePermission } from './context';
+import { orgToday, requirePermission, visiblePeople } from './context';
 import { membersAsOf, type MemberView } from './members';
 import { lockPolicy, policyRow } from './policies';
 import { benefitPermissions as p } from './permissions';
@@ -52,7 +52,14 @@ async function lastReported(s: ScopedSession, policyId: string): Promise<Map<str
 }
 
 async function pending(s: ScopedSession, policyId: string, today: string) {
-  const members = await membersAsOf(s, { policyId }, today);
+  const all = await membersAsOf(s, { policyId }, today);
+  // Only people in the exporter's scope; the others wait for a list by someone who covers them.
+  const visible = await visiblePeople(
+    s,
+    all.map((m) => m.personId),
+    p['benefits.export'],
+  );
+  const members = all.filter((m) => visible.has(m.personId));
   const changes = endorsementChanges(
     members.map((m) => ({ memberId: m.id, coverFrom: m.coverFrom, coverTo: m.coverTo })),
     await lastReported(s, policyId),
@@ -199,10 +206,16 @@ export async function endorsementFile(
       and(eq(benefitEndorsements.orgId, s.actor.orgId), eq(benefitEndorsements.id, endorsementId)),
     );
   if (!row) throw new NotFoundError();
-  const lines = await s.tx
+  const stored = await s.tx
     .select()
     .from(benefitEndorsementLines)
     .where(eq(benefitEndorsementLines.endorsementId, endorsementId));
+  const visible = await visiblePeople(
+    s,
+    stored.map((line) => line.personId),
+    p['benefits.export'],
+  );
+  const lines = stored.filter((line) => visible.has(line.personId));
   const spec: ImportSpec = {
     key: 'benefits.endorsement',
     version: 1,

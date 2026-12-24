@@ -8,7 +8,13 @@ import {
 } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { AUDIT, type ExitCoverRule, type MemberClass } from './constants';
-import { employmentEnds, orgToday, personNames, requirePermission, visiblePeople } from './context';
+import {
+  employmentChains,
+  orgToday,
+  personNames,
+  requirePermission,
+  visiblePeople,
+} from './context';
 import { benefitPermissions as p } from './permissions';
 import { earlier, exitCoverEnd, sortByClass } from './pure';
 
@@ -49,6 +55,7 @@ export async function membersAsOf(
       policyName: benefitPolicies.name,
       periodTo: benefitPolicies.periodTo,
       exitCover: benefitPolicyVersions.exitCover,
+      employmentId: benefitEnrolments.employmentId,
     })
     .from(benefitMembers)
     .innerJoin(benefitPolicies, eq(benefitPolicies.id, benefitMembers.policyId))
@@ -64,7 +71,7 @@ export async function membersAsOf(
     .orderBy(asc(benefitMembers.coverFrom), asc(benefitMembers.createdAt));
   const ids = rows.map((r) => r.m.personId);
   const names = await personNames(s, ids);
-  const ends = await employmentEnds(s, ids);
+  const chains = await employmentChains(s, ids);
   const cards = rows.length
     ? await s.tx
         .select({ id: benefitCards.id, memberId: benefitCards.memberId })
@@ -78,9 +85,9 @@ export async function membersAsOf(
         .orderBy(asc(benefitCards.createdAt))
     : [];
   const card = new Map(cards.map((c) => [c.memberId, c.id]));
-  return rows.map(({ m, policyName, periodTo, exitCover }) => {
+  return rows.map(({ m, policyName, periodTo, exitCover, employmentId }) => {
     let coverTo = m.coverTo;
-    const left = ends.get(m.personId) ?? null;
+    const left = chains.get(employmentId)?.endsOn ?? null;
     if (left) {
       const end = exitCoverEnd(left, exitCover as ExitCoverRule);
       if (end <= periodTo) coverTo = coverTo === null ? end : earlier(coverTo, end);

@@ -21,6 +21,7 @@ import {
   subjectPerson,
   visiblePeople,
 } from './context';
+import { membersAsOf } from './members';
 import { benefitPermissions as p } from './permissions';
 
 /*
@@ -66,9 +67,13 @@ export async function recordClaim(s: ScopedSession, raw: ClaimInput): Promise<{ 
   if (input.admittedOn > today) throw new ValidationError('errors.benefits.dateInFuture');
   if (input.dischargedOn && input.dischargedOn < input.admittedOn)
     throw new ValidationError('errors.benefits.badDischarge');
+  // The cover as it stands: an exit ends it though nothing is stored on the member.
+  const cover = (await membersAsOf(s, { personId: member.personId }, today)).find(
+    (m) => m.id === member.id,
+  )!;
   if (
-    input.admittedOn < member.coverFrom ||
-    (member.coverTo !== null && input.admittedOn > member.coverTo)
+    input.admittedOn < cover.coverFrom ||
+    (cover.coverTo !== null && input.admittedOn > cover.coverTo)
   )
     throw new ValidationError('errors.benefits.notCoveredThen');
   const [row] = await s.tx

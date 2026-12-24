@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   benefitDeductions,
@@ -14,6 +14,7 @@ import {
   familyMembers,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -36,7 +37,9 @@ import {
   type WindowReason,
 } from './constants';
 import {
+  employmentChains,
   orgToday,
+  ownPersonId,
   parse,
   personFacts,
   personNames,
@@ -300,7 +303,6 @@ export async function openWindow(s: ScopedSession, raw: HrWindowInput): Promise<
 // --------------------------------------------------------------------------------------- enrolment
 
 export const enrolmentInput = z.object({
-  personId: id.optional(),
   policyId: id,
   /** Who besides the employee. */
   dependantIds: z.array(id).max(20),
@@ -369,7 +371,9 @@ function effectiveDate(
 
 async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
   const input = parse(enrolmentInput, raw);
-  const personId = await subjectPerson(s, input.personId, p['benefits.enrolment.manage']);
+  // Only the person enrols themselves: HR opens windows, it does not choose for anyone.
+  requirePermission(s, p['benefits.own']);
+  const personId = await ownPersonId(s);
   const today = await orgToday(s.tx, s.actor.orgId);
   const policy = await policyRow(s, input.policyId);
   const facts = await personFacts(s, personId, today);
@@ -547,7 +551,8 @@ async function enrolmentRow(s: ScopedSession, enrolmentId: string) {
 
 export async function withdrawEnrolment(s: ScopedSession, enrolmentId: string): Promise<void> {
   const row = await enrolmentRow(s, enrolmentId);
-  await subjectPerson(s, row.personId, p['benefits.enrolment.manage']);
+  requirePermission(s, p['benefits.own']);
+  if (row.personId !== (await findOwnPerson(s))) throw new AccessDeniedError();
   if (row.status !== 'pending' && row.status !== 'sent_back')
     throw new ConflictError('errors.benefits.notWaiting');
   const [request] = await s.tx
@@ -755,9 +760,10 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     .select()
     .from(benefitEnrolmentMembers)
     .where(eq(benefitEnrolmentMembers.enrolmentId, row.id));
-  const history = await trusted.tx
-    .select()
+  const found = await trusted.tx
+    .select({ m: benefitMembers, employmentId: benefitEnrolments.employmentId })
     .from(benefitMembers)
+    .innerJoin(benefitEnrolments, eq(benefitEnrolments.id, benefitMembers.addedByEnrolmentId))
     .where(
       and(
         eq(benefitMembers.orgId, request.orgId),
@@ -766,9 +772,24 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
       ),
     )
     .orderBy(asc(benefitMembers.coverFrom), asc(benefitMembers.createdAt))
-    .for('update');
+    .for('update', { of: benefitMembers });
+  const history = found.map((x) => x.m);
+  // Cover left open by an employment that ended (a rehire since) ends where that one did.
+  const chains = await employmentChains(trusted, [row.personId]);
+  const stale = new Set<string>();
+  for (const { m, employmentId } of found) {
+    const chain = chains.get(employmentId);
+    if (m.coverTo !== null || !chain?.endsOn || chain.ids.has(row.employmentId)) continue;
+    stale.add(m.id);
+    await trusted.tx
+      .update(benefitMembers)
+      .set({ coverTo: chain.endsOn > m.coverFrom ? chain.endsOn : m.coverFrom, updatedBy: userId })
+      .where(eq(benefitMembers.id, m.id));
+  }
   const keyOf = (x: { dependantId: string | null }) => x.dependantId ?? 'self';
-  const current = new Map(history.filter((m) => m.coverTo === null).map((m) => [keyOf(m), m]));
+  const current = new Map(
+    history.filter((m) => m.coverTo === null && !stale.has(m.id)).map((m) => [keyOf(m), m]),
+  );
   const lastNumber = new Map(history.map((m) => [keyOf(m), m.memberNumber]));
   const end = (m: (typeof history)[number]) => {
     // Never covered when the change starts on or before the day this cover began.
@@ -817,14 +838,27 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
     version!.deductionStart === 'approval_month'
       ? later(row.effectiveFrom, monthStart(today))
       : row.effectiveFrom;
-  const open = await openDeduction(trusted, row.personId, row.policyId);
-  if (open) {
+  // Every row still running on or after that date stops the day before it (an earlier change may
+  // have closed a row later than this one now starts).
+  const running = await trusted.tx
+    .select()
+    .from(benefitDeductions)
+    .where(
+      and(
+        eq(benefitDeductions.orgId, request.orgId),
+        eq(benefitDeductions.personId, row.personId),
+        eq(benefitDeductions.policyId, row.policyId),
+        or(isNull(benefitDeductions.toDate), gte(benefitDeductions.toDate, fromDate)),
+      ),
+    )
+    .for('update');
+  for (const old of running) {
     const last = addDays(fromDate, -1);
-    const floor = addDays(open.fromDate, -1);
+    const floor = addDays(old.fromDate, -1);
     await trusted.tx
       .update(benefitDeductions)
       .set({ toDate: last > floor ? last : floor, updatedBy: userId })
-      .where(eq(benefitDeductions.id, open.id));
+      .where(eq(benefitDeductions.id, old.id));
   }
   await trusted.tx.insert(benefitDeductions).values({
     orgId: request.orgId,
