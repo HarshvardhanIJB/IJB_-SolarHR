@@ -14,6 +14,7 @@ import {
   type EmployeeInput,
   type EmployeeResult,
   type TaxDetails,
+  type TaxMonthRecord,
 } from '../index';
 import { POLICY, employee, fixedSalary, rs } from './fixtures/employees';
 import { addYm, runYear } from './fixtures/tax-year';
@@ -67,13 +68,46 @@ function invented(
 }
 
 const STATES = ['MH', 'KA', 'GJ', 'TN', 'DL', 'RJ'];
-const employees: EmployeeInput[] = [
-  ...['2025-06', '2026-01', '2026-06', '2027-01'].flatMap((ym, k) =>
-    STATES.map((s, j) =>
-      invented(k * 10 + j, ym, s, j % 2 ? 'old' : 'new', 20000 + 30000 * j + 10000 * k),
-    ),
-  ),
-];
+
+/**
+ * A June run with April and May on record (the rent is declared from April, so those months'
+ * HRA and basic must be known): the invented structure paid in full, no TDS deducted.
+ */
+function withAprilMay(e: EmployeeInput, basic: number): EmployeeInput {
+  const year = e.period.from.slice(0, 4);
+  const months: TaxMonthRecord[] = ['04', '05'].map((mm) => ({
+    periodFrom: `${year}-${mm}-01`,
+    taxableSalary: rs(basic + basic / 2 + basic / 5),
+    hraReceived: rs(basic / 2),
+    basicSalary: rs(basic),
+    professionalTax: 0n,
+    tds: 0n,
+    regime: e.tax.regime,
+  }));
+  return {
+    ...e,
+    tax: {
+      ...e.tax,
+      ytdTaxableSalary: months.reduce((s, m) => s + m.taxableSalary, 0n),
+      details: { ...e.tax.details, months, regimeSoFar: e.tax.regime },
+    },
+  };
+}
+
+const plain: { e: EmployeeInput; basic: number }[] = [
+  '2025-06',
+  '2026-01',
+  '2026-06',
+  '2027-01',
+].flatMap((ym, k) =>
+  STATES.map((s, j) => {
+    const basic = 20000 + 30000 * j + 10000 * k;
+    return { e: invented(k * 10 + j, ym, s, j % 2 ? 'old' : 'new', basic), basic };
+  }),
+);
+const employees: EmployeeInput[] = plain.map(({ e, basic }) =>
+  e.period.from.slice(5, 7) === '06' ? withAprilMay(e, basic) : e,
+);
 
 describe('salary tax calculator with the seeded statutory packs', () => {
   const run = computeRun(book, { runId: 'INT-TAX', employees }, calc);
@@ -86,6 +120,20 @@ describe('salary tax calculator with the seeded statutory packs', () => {
     );
     expect(blocking).toEqual([]);
     expect(run.employees.every((r) => r.taxCalculator === 'salary-tax/1')).toBe(true);
+  });
+
+  it('the same June employees without April and May on record block: rent with no HRA or pay known', () => {
+    const june = plain.filter(({ e }) => e.period.from.slice(5, 7) === '06');
+    expect(june).toHaveLength(12);
+    for (const { e } of june) {
+      const r = computeEmployee(book, e, calc);
+      expect(r.status).toBe('blocked');
+      expect(r.issues).toContainEqual({
+        code: 'TAX_HISTORY_INCOMPLETE',
+        severity: 'blocking',
+        params: { months: '2', rentMonths: '2' },
+      });
+    }
   });
 
   it('produces a tax sheet for both regimes with label keys, references and rule versions', () => {
