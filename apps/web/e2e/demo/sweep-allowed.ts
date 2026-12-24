@@ -503,7 +503,7 @@ export const ALLOWED: readonly Allowed[] = [
     who: ['hradmin', 'hrexec', 'director'],
     view: /Awaiting my approval/,
     sort: 'c',
-    why: 'The requisition waits for the head of engineering; HR already has five requests waiting.',
+    why: 'The requisition waits for the head of engineering; HR already has six requests waiting.',
   },
   {
     screen: '/staff/approvals',
