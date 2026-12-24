@@ -1,5 +1,10 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
-import { benefitDeductions, benefitEsiCover, benefitPremiumRecoveries } from '@solarhr/db';
+import {
+  benefitDeductions,
+  benefitEsiCover,
+  benefitPolicies,
+  benefitPremiumRecoveries,
+} from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   registerCarriedOwedCheck,
@@ -215,8 +220,14 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
     runId: event.runId,
   });
 
-  // Whether each person had ESI contributions, for policies not offered to staff it covers.
-  for (const person of people.filter((x) => x.mode === 'full' && !x.afterExit)) {
+  // Whether each person had ESI contributions, recorded only while a policy asks (one not offered to
+  // staff it covers): a company with no such policy keeps nothing about it.
+  const [asks] = await t.tx
+    .select({ id: benefitPolicies.id })
+    .from(benefitPolicies)
+    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)))
+    .limit(1);
+  for (const person of asks ? people.filter((x) => x.mode === 'full' && !x.afterExit) : []) {
     const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
     await t.tx
       .insert(benefitEsiCover)
