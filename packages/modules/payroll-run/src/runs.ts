@@ -8,6 +8,7 @@ import {
   payrollVarianceReviews,
 } from '@solarhr/db';
 import {
+  assertEntityOpenOn,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -118,6 +119,15 @@ export async function createRun(
     if (input.kind === 'supplementary' && !label)
       throw new ValidationError('errors.payrollRun.labelRequired');
   }
+
+  // A run for a period that starts after its entity's last day is refused.
+  await assertEntityOpenOn(
+    s.tx,
+    s.actor.orgId,
+    group.legalEntityId,
+    periodFrom,
+    'errors.payrollRun.entityClosedForPeriod',
+  );
 
   if (input.kind === 'regular') {
     const [clash] = await s.tx

@@ -4,12 +4,12 @@ Branch `claude/lucid-cray-0370b2`, on `main` at `be8d4050` (batch A: access admi
 
 ## 1. Status
 
-- **The list.** 971 procedures in 41 router files. 494 ask for a permission before they read their input. 443 ask for none and are open to any signed-in staff login (the 438 of the first count plus 5 in `access`); each is classed below. 28 are for candidates only and 6 need no sign-in.
-- **The classes, after the fixes:** 372 (a), 70 (b), 1 (d), **0 (c)**. (371 and 71 at the audit; `approvals.delegations.create` moved from (b) to (a) when the colleague rule of section 14 was built.)
+- **The list.** 987 procedures in 42 router files, after the merge of company set-up (971 in 41 at the audit). 509 ask for a permission before they read their input. 444 ask for none and are open to any signed-in staff login; each is classed below. 28 are for candidates only and 6 need no sign-in. Company set-up added 16 (14 with a permission, 2 open) and turned one open document procedure into a guarded one.
+- **The classes, after the fixes and the merge:** 373 (a), 70 (b), 1 (d), **0 (c)**. (371 and 71 at the audit. `approvals.delegations.create` moved from (b) to (a) when the colleague rule of section 14 was built; company set-up added two (a) and removed one.)
 - **What was (c):** seven. Two returned names and were fixed on batch A (`home.organisation`, `home.delegations.candidates`). Five returned a yes or no about another person's record and are fixed here (`people.job.update`, `people.job.issueCode`, `offboarding.decide`, `offboarding.withdraw`, `offboarding.mine.withdraw`). Section 4 says what each returned.
 - **The test** (`apps/web/src/server/routers/role-less.int.test.ts`, second block) calls every procedure as a login with no role and as an external committee member, with an identifier nobody has and with identifiers of real records, and fails on anything of anyone else's in an answer. Section 10.
 - **The rule.** A procedure records the permissions it asks for (`ProcedureMeta` in `apps/web/src/server/trpc.ts`). One that asks for none must have a line in `apps/web/src/server/routers/open-procedures.ts` saying what guards it, or the same test fails. Section 10.
-- **Two decisions**, put as recommendations with their cost (section 11). Decided since: who may be handed approvals is **built** (colleagues only, section 14); the "existence by answer" procedures (43 at the audit, 42 now) are **not started**, and stay written up as a package of their own for the owner.
+- **Two decisions**, put as recommendations with their cost (section 11). Decided since: who may be handed approvals is **built** (colleagues only, section 14); the "existence by answer" procedures (43 at the audit; one closed here and one added by company set-up, so 43 now) are **not started**, and stay written up as a package of their own for the owner.
 - **Nothing was run on the laptop** but Prettier and ESLint on the changed files. Everything else is GitHub's "Check" on this branch.
 
 The two logins:
@@ -38,7 +38,7 @@ The classes:
 
 I changed 9 classes from what the passes returned: seven assets procedures from (c) to (a) (they reveal only that a record id exists, section 5.1) and two offboarding withdraw procedures from (a) to (c) (yes/no only, since fixed).
 
-**The proof.** The reading is now checked by the test of section 10 on every push: it calls all 965 procedures that need a sign-in as both logins. For most (a) and (b) rows the note in section 8 is still the reading pass's words; what the test adds is that, whatever the note says, nothing of anyone else's came back.
+**The proof.** The reading is now checked by the test of section 10 on every push: it calls all 981 procedures that need a sign-in as both logins. For most (a) and (b) rows the note in section 8 is still the reading pass's words; what the test adds is that, whatever the note says, nothing of anyone else's came back.
 
 ## 3. Counts by router
 
@@ -47,9 +47,10 @@ I changed 9 classes from what the passes returned: seven assets procedures from 
 | `access` | `access.ts` | 5 | 1 | 4 | 0 | 0 | 2 |
 | `approvals` | `approvals.ts` | 14 | 3 | 11 | 0 | 0 | 0 |
 | `assets` | `assets.ts` | 45 | 40 | 5 | 0 | 0 | 7 |
+| `company` | `company.ts` | 2 | 2 | 0 | 0 | 0 | 1 |
 | `compensation` | `compensation.ts` | 3 | 0 | 3 | 0 | 0 | 0 |
 | `demo` | `demo.ts` | 1 | 0 | 1 | 0 | 0 | 0 |
-| `documents` | `documents.ts` | 13 | 12 | 1 | 0 | 0 | 0 |
+| `documents` | `documents.ts` | 12 | 11 | 1 | 0 | 0 | 0 |
 | `hiring` | `hiring.ts` | 41 | 41 | 0 | 0 | 0 | 2 |
 | `home` | `home.ts` | 10 | 3 | 7 | 0 | 0 | 0 |
 | `imports` | `imports.ts` | 5 | 4 | 0 | 0 | 1 | 0 |
@@ -68,7 +69,7 @@ I changed 9 classes from what the passes returned: seven assets procedures from 
 | `records` | `records.ts` | 12 | 6 | 6 | 0 | 0 | 0 |
 | `signing` | `signing.ts` | 8 | 5 | 3 | 0 | 0 | 0 |
 | `templates` | `templates.ts` | 9 | 8 | 1 | 0 | 0 | 0 |
-| **Total** | | **443** | **372** | **70** | **0** | **1** | **42** |
+| **Total** | | **444** | **373** | **70** | **0** | **1** | **43** |
 
 ## 4. Every (c) that was found: what it returned, and its fix
 
@@ -95,7 +96,7 @@ What changes for people who do hold rights: an HR user calling `people.job.updat
 
 ## 5. Weak, but not (c)
 
-### 5.1 Existence by answer (42 procedures, marked **E** in the list; 43 at the audit)
+### 5.1 Existence by answer (43 procedures, marked **E** in the list)
 
 These read a row by its id before the check and answer not-found when the id does not exist and access-denied (or a conflict) when it does. A login with no grants learns that a record id exists and nothing else: no field of the record comes back and nothing is changed. I class them (a) because the check does stand between the caller and the data. The recommendation is in section 11.
 
@@ -106,6 +107,7 @@ These read a row by its id before the check and answer not-found when the id doe
 - **offboarding (12):** everything that loads the case or letter and then calls `requireInScope`: `resume`, `restoreAccess`, `settlement.open`, `rehire`, `letters.signatories`, `letters.prepare`, `letters.link`, `mine.letter`, `change.request`, `change.caseOf`, `mine.answer`, `interview.record`. This one is deliberate: `requireInScope` says "without the right at all: said as that; out of the right's scope: the case is not there" (`packages/modules/offboarding/src/cases.ts`), and an existing test expects it (`apps/web/src/server/routers/offboarding.int.test.ts`, "refuses a person with no rights every procedure, on records that exist").
 - **hiring (2):** `applications.enter` tells whether an opening id exists and is open for applications; `requisitions.create` tells whether a user id belongs to the organisation. Read by me.
 - **approvals (was 1, now 0):** `delegations.create` told any signed-in login whether a user id is an active staff login. Closed by section 14: a login that is not a colleague is refused before the id is looked at, and a colleague gets one answer for a login that does not exist and for one that is not a colleague.
+- **company (1, added by the merge of company set-up):** `changes.get` reads the change by its id, answers not-found when there is none, and access-denied when there is one the caller may neither see through its approval request nor manage (`packages/core/src/company/service.ts:426`, `448`). Read by me.
 - **access (2):** `account.recoveryLink` tells whether an access-change id is a recovery (not-found against access-denied, `packages/core/src/auth/admin/invitations.ts:369-370`); `changes.get` answers not-found in both cases but with two different messages (`packages/core/src/auth/admin/reads.ts:596-598`). Read by me.
 
 The test holds this list (`EXISTENCE_BY_ANSWER`) and fails when a procedure outside it starts to answer differently for a real and a made-up id. The list is "at least": it holds what the passes reported, what I saw, and whatever the test finds with the demo company's records.
@@ -189,7 +191,7 @@ Router file: `apps/web/src/server/routers/assets.ts`.
 | `assets.mine.sign` | M | (b) | `signHandover` `packages/modules/assets/src/handover.ts:422` | `packages/modules/assets/src/handover.ts:438` | own-only: handover filtered on assetHandovers.personId = myPersonId; NotFound when no person (handover.ts:433) |
 | `assets.mine.report` | M | (b) | `reportProblem` `packages/modules/assets/src/reports.ts:36` | `packages/modules/assets/src/reports.ts:52` | own-only: holding filtered on assetHoldings.personId = myPersonId, NotFound otherwise (reports.ts:45); side effect: notifies asset managers with holder name (reports.ts:87-93), not returned to caller |
 | `assets.mine.photoRequest` | M | (b) | `requestReportPhoto (via reportAccess reports.ts:195)` `packages/modules/assets/src/reports.ts:207` | `packages/modules/assets/src/reports.ts:214` | own-only: own = myPersonId === report.personId (reports.ts:199); non-owners are blocked even with register grants |
-| `assets.mine.photoComplete` | M | (b) | `completeReportPhoto (via reportAccess)` `packages/modules/assets/src/reports.ts:233` | `packages/modules/assets/src/reports.ts:240` | own-only report; core completeUpload also requires intent.requestedBy === actor (packages/core/src/documents/service.ts:851) |
+| `assets.mine.photoComplete` | M | (b) | `completeReportPhoto (via reportAccess)` `packages/modules/assets/src/reports.ts:233` | `packages/modules/assets/src/reports.ts:240` | own-only report; core completeUpload also requires intent.requestedBy === actor (packages/core/src/documents/service.ts:924) |
 | `assets.options` | Q | (a) | `options (router body)` `apps/web/src/server/routers/assets.ts:112` | `apps/web/src/server/routers/assets.ts:114` | permission assets.register.read; raw s.tx reads (assets.ts:117-141) come after; returns department, location, entity code, designation, grade names and can.manage/catalog flags |
 | `assets.register.list` | Q | (a) | `listAssets` `packages/modules/assets/src/register.ts:610` | `packages/modules/assets/src/register.ts:615` | permission assets.register.read |
 | `assets.register.get` | Q | (a) | `getAsset (via listAssetsById)` `packages/modules/assets/src/register.ts:666` | `packages/modules/assets/src/register.ts:741` | permission assets.register.read; first check hit in listAssetsById (register.ts:737-741) before raw reads at register.ts:669-710 |
@@ -231,6 +233,15 @@ Router file: `apps/web/src/server/routers/assets.ts`.
 | `assets.clearance.approve` | M | (a) | `approveClearance` `packages/modules/assets/src/clearance.ts:601` | `packages/modules/assets/src/clearance.ts:606` | first statement; clearance read follows; permission assets.recovery.approve |
 | `assets.clearance.cancel` | M | (a) **E** | `cancelClearance (via draftOf)` `packages/modules/assets/src/clearance.ts:450` | `packages/modules/assets/src/clearance.ts:271` | assets.recovery.prepare (clearance.ts:152) via draftOf. Existence by answer: the clearance is read and row-locked by id first (265-270) |
 
+### `company`: 2 procedures, 2 (a)
+
+Router file: `apps/web/src/server/routers/company.ts` (company set-up, merged from `main` after the audit; its other 14 procedures ask for a permission at the procedure). Both read by me.
+
+| Procedure | | Class | Service function | Check or filter | Note |
+| --- | --- | --- | --- | --- | --- |
+| `company.approvers` | Q | (a) | `companyApprovers` `packages/core/src/company/service.ts:248` | `packages/core/src/company/service.ts:252` | Refuses unless the caller holds one of the four rights to propose company changes (`mayPropose`: core.entity.manage, core.location.manage, approvals.workflow.manage, documents.type.manage), before any read. Returns how many other logins hold the approving roles, and those role keys; no name or id. |
+| `company.changes.get` | Q | (a) **E** | `getCompanyChange` `packages/core/src/company/service.ts:421` | `packages/core/src/company/service.ts:448` | Reads the change by id first (not-found if none, service.ts:426), then lets through whoever may see its approval request (`getVisibleRequest`, service.ts:442: maker, approver, a delegate, a reader in scope) or holds the manage right for that kind of change and entity; anyone else is refused. The bank rows of the before-and-after need the request to be visible or core.bank_account.read. Existence by answer: not-found against access-denied. |
+
 ### `compensation`: 3 procedures, 3 (b)
 
 Router file: `apps/web/src/server/routers/compensation.ts`.
@@ -249,25 +260,24 @@ Router file: `apps/web/src/server/routers/demo.ts`.
 | --- | --- | --- | --- | --- | --- |
 | `demo.suggestions.create` | M | (b) | `createSuggestion` `packages/modules/demo/src/suggestions.ts:38` | `packages/modules/demo/src/suggestions.ts:56` | writes one suggestion of the caller's own (created_by = caller); only when demo mode is on; returns its id only |
 
-### `documents`: 13 procedures, 12 (a), 1 (b)
+### `documents`: 12 procedures, 11 (a), 1 (b)
 
 Router file: `apps/web/src/server/routers/documents.ts`.
 
 | Procedure | | Class | Service function | Check or filter | Note |
 | --- | --- | --- | --- | --- | --- |
-| `documents.types.list` | Q | (a) | `listDocumentTypes` `packages/core/src/documents/service.ts:122` | `packages/core/src/documents/service.ts:124` | returns org document-type catalogue (keys, names, media types, sizes, consent config); refused unless documents.document.read, documents.document.upload or documents.type.manage (throw at 128) |
-| `documents.types.upsert` | M | (a) | `upsertDocumentType` `packages/core/src/documents/service.ts:89` | `packages/core/src/documents/service.ts:94` | key documents.document.read via s.list (orgWideRead); writes need documents.type.manage via s.create/s.update (114-115) |
-| `documents.list` | Q | (a) | `listDocuments` `packages/core/src/documents/service.ts:357` | `packages/core/src/documents/service.ts:370` | key documents.document.read; rows limited by entity/department/subject grants; typeKey branch reads type config (367) before the check, returns nothing about people; sensitive and readPermission filters at 383-386 |
-| `documents.get` | M | (a) | `getDocument` `packages/core/src/documents/service.ts:324` | `packages/core/src/documents/service.ts:268` | via loadReadable (264-280): key documents.document.read; sensitive types also need documents.sensitive.read (272); returns document row and version metadata (no storage key); audited for sensitive types (327) |
-| `documents.upload.request` | M | (a) | `requestOwnedUpload` `packages/core/src/documents/service.ts:809` | `packages/core/src/documents/service.ts:792` | existing document: read grant via s.get (792), then documents.document.upload via s.allows (726 for new, 722-723 for existing). New document: scopeOfOwned (787) calls resolveDocumentOwner (805) and the registered resolver must return a scope first; signed PUT URL only after the checks |
-| `documents.upload.complete` | M | (b) | `completeUpload` `packages/core/src/documents/service.ts:839` | `packages/core/src/documents/service.ts:851` | own-only, column documentUploadIntents.requestedBy; intent row read raw (844-850) before the filter but not returned; others get NotFound; success path re-checks permission in commitVersion (550, 562) |
-| `documents.downloadUrl` | M | (a) | `requestDownload` `packages/core/src/documents/service.ts:461` | `packages/core/src/documents/service.ts:268` | via loadReadable (467): key documents.document.read; sensitive needs documents.sensitive.read (272); returns signed GET URL (120 s) after SHA check; audited (475) |
-| `documents.delete` | M | (a) | `deleteDocument` `packages/core/src/documents/service.ts:951` | `packages/core/src/documents/service.ts:940` | key documents.document.delete (passed via lockWith at 957); marks the document deleted (959-963) |
-| `documents.consent.record` | M | (a) | `recordConsent` `packages/core/src/documents/service.ts:176` | `packages/core/src/documents/service.ts:186` | own = actor.userId equals subjectUserId (185); others need documents.consent.record; router first calls resolveDocumentOwner (documents.ts:138), which NotFounds for a no-grant login; writes consent row (189-201) only |
-| `documents.correction.request` | M | (a) | `requestCorrection` `packages/core/src/documents/service.ts:976` | `packages/core/src/documents/service.ts:268` | via loadReadable (982): key documents.document.read (plus sensitive and readPermission rules); any reader may open a correction on that document (983-991) |
-| `documents.correction.resolve` | M | (a) | `resolveCorrection` `packages/core/src/documents/service.ts:1001` | `packages/core/src/documents/service.ts:940` | key documents.correction.manage (passed at 1006 via lockWith); clears the open correction (1008-1012) |
-| `documents.retention.due` | Q | (a) | `listPurgeDue` `packages/core/src/documents/service.ts:1023` | `packages/core/src/documents/service.ts:1024` | key documents.document.read via s.list (scope.ts:207); returns purge_due document rows in the caller's read scope; purge itself needs documents.retention.purge |
-| `documents.retention.confirmPurge` | M | (a) | `confirmPurge` `packages/core/src/documents/service.ts:1036` | `packages/core/src/documents/service.ts:940` | key documents.retention.purge (passed at 1046 via lockWith); deletes stored objects (1051) and marks documents purged (1057-1060); reason validated first (1041), validation only |
+| `documents.types.list` | Q | (a) | `listDocumentTypes` `packages/core/src/documents/service.ts:195` | `packages/core/src/documents/service.ts:197` | returns org document-type catalogue (keys, names, media types, sizes, consent config); refused unless documents.document.read, documents.document.upload or documents.type.manage (throw at 128) |
+| `documents.list` | Q | (a) | `listDocuments` `packages/core/src/documents/service.ts:430` | `packages/core/src/documents/service.ts:443` | key documents.document.read; rows limited by entity/department/subject grants; typeKey branch reads type config (367) before the check, returns nothing about people; sensitive and readPermission filters at 383-386 |
+| `documents.get` | M | (a) | `getDocument` `packages/core/src/documents/service.ts:397` | `packages/core/src/documents/service.ts:341` | via loadReadable (264-280): key documents.document.read; sensitive types also need documents.sensitive.read (272); returns document row and version metadata (no storage key); audited for sensitive types (327) |
+| `documents.upload.request` | M | (a) | `requestOwnedUpload` `packages/core/src/documents/service.ts:882` | `packages/core/src/documents/service.ts:865` | existing document: read grant via s.get (792), then documents.document.upload via s.allows (726 for new, 722-723 for existing). New document: scopeOfOwned (787) calls resolveDocumentOwner (805) and the registered resolver must return a scope first; signed PUT URL only after the checks |
+| `documents.upload.complete` | M | (b) | `completeUpload` `packages/core/src/documents/service.ts:912` | `packages/core/src/documents/service.ts:924` | own-only, column documentUploadIntents.requestedBy; intent row read raw (844-850) before the filter but not returned; others get NotFound; success path re-checks permission in commitVersion (550, 562) |
+| `documents.downloadUrl` | M | (a) | `requestDownload` `packages/core/src/documents/service.ts:534` | `packages/core/src/documents/service.ts:341` | via loadReadable (467): key documents.document.read; sensitive needs documents.sensitive.read (272); returns signed GET URL (120 s) after SHA check; audited (475) |
+| `documents.delete` | M | (a) | `deleteDocument` `packages/core/src/documents/service.ts:1024` | `packages/core/src/documents/service.ts:1013` | key documents.document.delete (passed via lockWith at 957); marks the document deleted (959-963) |
+| `documents.consent.record` | M | (a) | `recordConsent` `packages/core/src/documents/service.ts:249` | `packages/core/src/documents/service.ts:259` | own = actor.userId equals subjectUserId (185); others need documents.consent.record; router first calls resolveDocumentOwner (documents.ts:138), which NotFounds for a no-grant login; writes consent row (189-201) only |
+| `documents.correction.request` | M | (a) | `requestCorrection` `packages/core/src/documents/service.ts:1049` | `packages/core/src/documents/service.ts:341` | via loadReadable (982): key documents.document.read (plus sensitive and readPermission rules); any reader may open a correction on that document (983-991) |
+| `documents.correction.resolve` | M | (a) | `resolveCorrection` `packages/core/src/documents/service.ts:1074` | `packages/core/src/documents/service.ts:1013` | key documents.correction.manage (passed at 1006 via lockWith); clears the open correction (1008-1012) |
+| `documents.retention.due` | Q | (a) | `listPurgeDue` `packages/core/src/documents/service.ts:1096` | `packages/core/src/documents/service.ts:1097` | key documents.document.read via s.list (scope.ts:207); returns purge_due document rows in the caller's read scope; purge itself needs documents.retention.purge |
+| `documents.retention.confirmPurge` | M | (a) | `confirmPurge` `packages/core/src/documents/service.ts:1109` | `packages/core/src/documents/service.ts:1013` | key documents.retention.purge (passed at 1046 via lockWith); deletes stored objects (1051) and marks documents purged (1057-1060); reason validated first (1041), validation only |
 
 ### `hiring`: 41 procedures, 41 (a)
 
@@ -315,7 +325,7 @@ Router file: `apps/web/src/server/routers/hiring.ts`.
 | `hiring.applications.list` | Q | (a) | `listApplications` `packages/modules/recruitment/src/applications/service.ts:638` | `packages/modules/recruitment/src/applications/service.ts:642` | s.list read check first. Phone and email masking happens in toViews after the check. Permission: applicationsResource read. |
 | `hiring.applications.get` | Q | (a) | `getApplication` `packages/modules/recruitment/src/applications/service.ts:650` | `packages/modules/recruitment/src/applications/service.ts:654` | s.get read check first. Permission: applicationsResource read. |
 | `hiring.applications.enter` | M | (a) **E** | `enterApplication` `packages/modules/recruitment/src/applications/service.ts:683` | `packages/modules/recruitment/src/applications/service.ts:697` | allows(create) returns false without grant, then NotFound (service.ts:702). Before it, assertOpenForApplications (service.ts:694) reads the opening and can throw ConflictError (service.ts:297-298). |
-| `hiring.applications.resumeUrl` | M | (a) | `resumeOf, then requestDownload` `packages/modules/recruitment/src/applications/service.ts:795` | `packages/modules/recruitment/src/applications/service.ts:796` | resumeOf's s.get is the first check, so a no-grant login stops there. Only then does requestDownload (packages/core/src/documents/service.ts:461) run loadReadable (service.ts:268, s.get on documents) and its sensitive/readPermission checks (service.ts:270-278). |
+| `hiring.applications.resumeUrl` | M | (a) | `resumeOf, then requestDownload` `packages/modules/recruitment/src/applications/service.ts:795` | `packages/modules/recruitment/src/applications/service.ts:796` | resumeOf's s.get is the first check, so a no-grant login stops there. Only then does requestDownload (packages/core/src/documents/service.ts:534) run loadReadable (service.ts:341, s.get on documents) and its sensitive/readPermission checks (service.ts:343-351). |
 
 ### `home`: 10 procedures, 3 (a), 7 (b)
 
@@ -739,7 +749,7 @@ Router file: `apps/web/src/server/routers/signing.ts`.
 | `signing.sign` | M | (b) | `signDocument` `packages/core/src/esign/service.ts:376` | `packages/core/src/esign/service.ts:388` | own-only, column signingRequestSigners.userId; requires only an active user (383), no document permission; NotFound at 389 if not a signer; only the caller's signature is written (trusted session 366-369, after gates) |
 | `signing.decline` | M | (b) | `declineSigning` `packages/core/src/esign/service.ts:620` | `packages/core/src/esign/service.ts:629` | own-only, column signingRequestSigners.userId; NotFound at 630 if not a signer; then caller's row declined, other waiting or pending signers cancelled, request declined (633-650), creator notified (664) |
 | `signing.cancel` | M | (a) | `cancelSigningRequest` `packages/core/src/esign/service.ts:674` | `packages/core/src/esign/service.ts:682` | passes for creator (signingRequests.createdBy) or key esign.request.manage; else NotFound (683); lockRequest (681) row-locks first without changing it; then cancels signers and request (686-699) |
-| `signing.verify` | M | (a) | `verifySignedDocument` `packages/core/src/esign/service.ts:787` | `packages/core/src/documents/service.ts:268` | via loadReadable (esign/service.ts:792): document must be readable (documents.document.read, sensitive rules); then hashes caller bytes or stored object; returns signer user ids and order (836-840) for that document's chain |
+| `signing.verify` | M | (a) | `verifySignedDocument` `packages/core/src/esign/service.ts:787` | `packages/core/src/documents/service.ts:341` | via loadReadable (esign/service.ts:792): document must be readable (documents.document.read, sensitive rules); then hashes caller bytes or stored object; returns signer user ids and order (836-840) for that document's chain |
 
 ### `templates`: 9 procedures, 8 (a), 1 (b)
 
@@ -769,9 +779,9 @@ Each uses a local `candidateProcedure` that throws unless `userType` is `candida
 
 `health` (database reachability only), `careers.list`, `careers.get` (published openings, the public careers page), `careers.consent` (the consent wording), and `access.invitation.check` and `access.invitation.accept` (the screen that takes an invitation's token: rate-limited, token only). None serves staff data to a signed-in login; the sweep does not call them.
 
-### 9.3 Permission at the procedure (494)
+### 9.3 Permission at the procedure (509)
 
-455 procedures use `permissionProcedure(...)` and 39 use a local wrapper that requires one of several permissions (`anyOf` in `expenses.ts`, `performance.ts`, `settlements.ts`, `travel.ts`, `helpdesk.ts` and `payroll-outputs.ts`; `demoPermission` in `demo.ts`; `accessReader` in `access.ts`). Each now records its permissions on the procedure, which is how the test knows it is guarded. Login A holds none of those permissions, so all 494 refuse it at the door; the sweep checks that for every one. Login B holds `confidential.case.read`, which opens the 15 `helpdesk.confidential.matters.*` procedures that ask for it (section 5.2, item 9). Whether each service applies the right scope for a login that does hold its permission is a different question and was not looked at. By router file: `access` 11, `attendance` 24, `audit` 1, `compensation` 43, `demo` 3, `expenses` 36, `helpdesk` 39, `leave` 38, `loans` 9, `org-chart` 3, `org-structure` 28, `org` 7, `payroll-outputs` 33, `payroll-run` 39, `performance` 48, `period-close` 20, `rules` 26, `settlements` 36, `statutory` 28, `travel` 22.
+470 procedures use `permissionProcedure(...)` (455 at the audit; company set-up added 14 and `documents.types.readPermissions`) and 39 use a local wrapper that requires one of several permissions (`anyOf` in `expenses.ts`, `performance.ts`, `settlements.ts`, `travel.ts`, `helpdesk.ts` and `payroll-outputs.ts`; `demoPermission` in `demo.ts`; `accessReader` in `access.ts`). Each now records its permissions on the procedure, which is how the test knows it is guarded. Login A holds none of those permissions, so all 494 refuse it at the door; the sweep checks that for every one. Login B holds `confidential.case.read`, which opens the 15 `helpdesk.confidential.matters.*` procedures that ask for it (section 5.2, item 9). Whether each service applies the right scope for a login that does hold its permission is a different question and was not looked at. By router file: `access` 11, `attendance` 24, `audit` 1, `compensation` 43, `demo` 3, `expenses` 36, `helpdesk` 39, `leave` 38, `loans` 9, `org-chart` 3, `org-structure` 28, `org` 7, `payroll-outputs` 33, `payroll-run` 39, `performance` 48, `period-close` 20, `rules` 26, `settlements` 36, `statutory` 28, `travel` 22.
 
 ## 10. The test and the rule
 
@@ -781,7 +791,7 @@ Both are in `apps/web/src/server/routers/role-less.int.test.ts` (the second bloc
 
 What the rule does not do: it does not read the service. A line saying `checked` for a service that checks nothing is caught only by what the sweep can see (below). It is a list beside the code, not a marker on each procedure; putting `.meta({ own: true })` on 443 procedures was not small.
 
-**The sweep (step 3).** Nothing is written per procedure. For each of the 965 procedures that need a sign-in, the smallest input its own schema accepts is built from that schema (optional fields left out, unless a rule such as "either an existing seat or a new one" needs one), and it is called as Login A and as Login B (the real `external_member` role), on a database holding the whole demo company:
+**The sweep (step 3).** Nothing is written per procedure. For each of the 981 procedures that need a sign-in, the smallest input its own schema accepts is built from that schema (optional fields left out, unless a rule such as "either an existing seat or a new one" needs one), and it is called as Login A and as Login B (the real `external_member` role), on a database holding the whole demo company:
 
 - once with an identifier nobody has, and again with identifiers of real records: a real person and login in every person and login field, and, in every other identifier field, one real row of each of about 55 kinds of record (an exit case raised for the purpose, and whatever the demo company holds of candidates, applications, offers, joinings, assets, documents, approval requests and so on);
 - reads first for both logins, then mutations.
@@ -792,7 +802,7 @@ It fails when:
 - any answer holds the identifier of a record that is neither the caller's own nor one the call itself sent, the name, e-mail address or phone number of any person, login or candidate, or a count above zero;
 - a mutation succeeds that is not classed `own`;
 - a procedure fails with an internal error where it should refuse;
-- a procedure outside the known 42 answers differently for a real and a made-up identifier;
+- a procedure outside the known 43 answers differently for a real and a made-up identifier;
 - any table of the database changed, other than the caller's own notifications and notification preferences and the audit of these (a delegation was allowed here at the audit; since section 14 these two logins can make none, and a delegation naming either fails the test);
 
 Two further tests: the five fixed procedures must answer not-found, with the same message, for an identifier nobody has, for a real person with and without an employment, and for a real exit case both while it awaits approval and once set aside; and HR still gets past the check on `people.job.update` while an employee is still refused.
@@ -813,7 +823,7 @@ The first run, on `e14ebfcb`, failed on three things, none of them a leak: nine 
 
 ### Decision 1: should the 43 "existence by answer" procedures answer the same for a made-up id and a real one the caller may not see?
 
-**Decided: not now.** It stays written up here as a package of its own, to be put to the owner with the security hardening package. Nothing of it is started. One of the 43 (`approvals.delegations.create`) was closed by decision 2, so 42 remain.
+**Decided: not now.** It stays written up here as a package of its own, to be put to the owner with the security hardening package. Nothing of it is started. One of the 43 (`approvals.delegations.create`) was closed by decision 2, and company set-up added one (`company.changes.get`), so there are 43 again; that one is fixed the cheap way too (ask "may this caller see or manage company changes at all" before reading the row, or answer not-found both ways).
 
 **Recommendation: yes, as its own small package, and in the cheaper direction.** There are two ways to make the answers agree, and they cost differently:
 
@@ -872,7 +882,7 @@ So an ordinary employee holds no `people.employment.manage` and no right over ex
 - **The sweep is as strong as the records it has.** With the demo company of the test database it saw 10 of the 43 known existence differences (section 10); a leak in a by-id read of a kind of record that database has no row of would be asked about only with a made-up id.
 - **One line of the sweep's own report did not reach the run page** (the count of calls and the list of tables that changed); the test passed, so the tables that changed are within the allowed five, but which of them is not recorded.
 - **Counts are recognised by field name**, and optional inputs are left out (section 10).
-- **Not read:** the row-level-security policies and migrations; the worker's render path; what the 494 guarded procedures do for a login that does hold their permission; what the 28 candidate procedures return to a candidate.
+- **Not read:** the row-level-security policies and migrations; the worker's render path; what the 509 guarded procedures do for a login that does hold their permission; what the 28 candidate procedures return to a candidate.
 - **`onboarding.formPreview`** is behind `onboarding.case.read`, not `onboarding.document.read`, and renders a form from what the candidate typed. Whether identity numbers appear unmasked in that preview was not checked. It does not reach Login A or B.
 - **Whether a login with no role should see published vacancies** inside the staff site (`home.organisation`) is a product decision.
 - **An HR user with a made-up person id** now gets not-found from `people.job.update` where it used to get "ok" (section 4.2). I judged that right; it is a change for a login that holds the right.
@@ -893,12 +903,16 @@ Decision 2 of section 11, built on this branch. No migration.
 - **When a delegation is used** (`activeDelegationsTo`): the inbox, the decision and the right to see a request all read delegations through this one function, so the check is in one place. A delegation whose delegate or delegator is not a colleague on the day is left out. Nothing is moved or decided when that happens: an assignment always stays with its approver, so the work is theirs alone again, pending, on its own route (reminders and escalation as before). If the person is a colleague again within the delegation's dates, it counts again.
 - **The picker** (`delegateCandidates`, `home.delegations.candidates`) offers colleagues only.
 
+**How it fits company set-up** (merged from `main` after this was built). A company change is read through its approval request: `getCompanyChange` lets through whoever `getVisibleRequest` lets see the request, and gives that reader the whole before-and-after, bank rows included, so that a delegate can read what they are asked to approve. `getVisibleRequest` decides "is a delegate" through `activeDelegationsTo`, the one function the colleague rule sits in, on today's date. So the two fit without a change to either: a delegate who is a colleague reads and decides a company change as company set-up intends, and a delegation naming somebody who is not a colleague gives no sight of the change at all (not found or refused, like any stranger). Before the rule, an administrator could have handed their company approvals, with those bank rows, to an external committee member. Company set-up's own delegate tests are in core (`company-review.int.test.ts`), where no people module is loaded, and are between seeded staff with employments in any case.
+
 **Tests.**
 
 - New, `apps/web/src/server/routers/delegation-colleagues.int.test.ts`, through the application's router on the seeded company: two colleagues are found, chosen and the delegate decides, as before; a delegation stops when the delegate's employment ends (not in the inbox, not found by id, cannot be decided, not offered, cannot be chosen again) while the request waits with the manager, and counts again when the employment is restored; the same when the person who handed over stops being a colleague; an external committee member and a login with no role are not offered, not accepted (with the answer of a login that does not exist), cannot hand anything over, and get nothing through a delegation written straight into the table; a colleague by role alone is accepted until the role is ended.
 - Changed, batch A's block of `role-less.int.test.ts`: a colleague searching by name no longer finds the external member (it asserted the opposite) nor the login with no role, and still finds another colleague (the control).
 - Changed, the sweep in the same file: `approval_delegations` left the tables these two logins may change, `approvals.delegations.create` left the existence-by-answer list and is classed `checked` in `open-procedures.ts` (so succeeding would fail the sweep), and a delegation naming either login fails it.
 - **Two existing tests had their set-up completed, with no assertion touched:** `packages/modules/loans/src/review.int.test.ts` and `packages/modules/travel/src/travel.int.test.ts` hand approvals to logins that have a role and no employment, on a database without the people module's reference data, so no role there held the colleague read and those logins were not colleagues. Each now applies that reference data (`seedPeopleRequests`) before its tests, as a real organisation has it. Core's own tests load no people module and run as before.
+
+**On GitHub.** The first push (`e4da61c7`) failed one test of 3,874, the home page's query budget described above; lint, typecheck, build and the browser groups `home`, `off` and `people` were green on it. On `e8153dc6`, with the rule as a condition, "Check" is green (lint, typecheck, build; fresh database and all tests) and so are the same three browser groups. The sweep on these runs: 38 procedures answer a login with no role (39 before; `approvals.delegations.create` now refuses it) and 41 the external member; existence by answer was seen for 9 (the nine of offboarding's, no longer the delegation).
 
 **What to know.**
 

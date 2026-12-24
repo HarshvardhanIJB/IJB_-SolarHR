@@ -25,6 +25,18 @@ const rolePermissionAdditions: Record<string, string[]> = {
 
 const workflows: { seedName: string; input: WorkflowInput }[] = [
   {
+    // Changes to legal entities and locations (Settings › Company). An administrator decides; when
+    // the administrator proposed it, the HR administrator is the fallback. No thresholds.
+    seedName: 'workflow:core.company_change:v1',
+    input: {
+      entityType: 'core.company_change',
+      name: 'Company set-up changes',
+      effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+      fallbackRoleKey: 'hr_admin',
+      steps: [{ name: 'Administrator', approver: { kind: 'role', ref: 'admin' }, slaHours: 72 }],
+    },
+  },
+  {
     seedName: 'workflow:recruitment.requisition:v1',
     input: {
       entityType: 'recruitment.requisition',

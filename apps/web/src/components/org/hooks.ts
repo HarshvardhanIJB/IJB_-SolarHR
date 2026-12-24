@@ -46,8 +46,9 @@ export function useLookups() {
     return {
       departments: dep,
       grades: gr,
-      entities: en,
-      locations: lo,
+      // Pickers offer only what is still open; names (below) resolve closed ones too.
+      entities: en.filter((e) => !e.closedOn),
+      locations: lo.filter((l) => !l.closedOn),
       costCentres: cc,
       designations: de,
       department: (id: string | null | undefined) => dep.find((d) => d.id === id)?.name ?? '',

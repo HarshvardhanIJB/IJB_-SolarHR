@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { grades, leaveTypes, legalEntities, locations } from '@solarhr/db';
-import { eq } from '@solarhr/db/orm';
+import { and, eq, isNull } from '@solarhr/db/orm';
 import {
   applyForLeave,
   balancesFor,
@@ -239,11 +239,11 @@ const calendars = router({
       const entities = await t.tx
         .select({ id: legalEntities.id, name: legalEntities.legalName })
         .from(legalEntities)
-        .where(eq(legalEntities.orgId, s.actor.orgId));
+        .where(and(eq(legalEntities.orgId, s.actor.orgId), isNull(legalEntities.closedOn)));
       const places = await t.tx
         .select({ id: locations.id, name: locations.name, stateCode: locations.stateCode })
         .from(locations)
-        .where(eq(locations.orgId, s.actor.orgId));
+        .where(and(eq(locations.orgId, s.actor.orgId), isNull(locations.closedOn)));
       return { entities, locations: places };
     }),
   ),

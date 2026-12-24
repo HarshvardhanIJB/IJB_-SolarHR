@@ -83,6 +83,7 @@ export async function applyRecruitmentReference(ctx: ReferenceContext): Promise<
     const inserted = await ctx.db
       .insert(documentTypes)
       .values({
+        shipped: true,
         id: ctx.id('recruitment:document-type:resume'),
         orgId,
         key: RESUME_DOCUMENT_TYPE,

@@ -113,6 +113,8 @@ const realRun =
       '--project=real-site-access-phone',
       '--project=real-site-access-screens',
       '--project=real-site-access-screens-phone',
+      'real-site-company',
+      '--project=real-site-company',
     ].includes(argument),
   );
 const realDatabaseUrl = (() => {
@@ -234,6 +236,32 @@ export default defineConfig({
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         storageState: ADMIN_STATE,
+      },
+    },
+    // Company set-up screens (legal entities, locations, document types, limits, one waiting change): their
+    // own users, nothing from the other org projects. The phone run follows, as both propose the same change.
+    {
+      name: 'org-company',
+      testMatch: /org\/company-screens\.spec\.ts/,
+      dependencies: ['org-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'org-company-phone',
+      testMatch: /org\/company-screens\.spec\.ts/,
+      dependencies: ['org-company'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
       },
     },
     {
@@ -2047,6 +2075,21 @@ export default defineConfig({
         viewport: { width: 360, height: 780 },
         deviceScaleFactor: 2,
         hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Company set-up on the real site, after the whole access chain: that chain needs the site to have
+    // one administrator until it appoints the second, and this one uses the two it leaves.
+    {
+      name: 'real-site-company',
+      testMatch: /real-site-company\/.*\.spec\.ts/,
+      dependencies: ['real-site-access-screens-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        baseURL: `http://localhost:${realPort}`,
+        viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

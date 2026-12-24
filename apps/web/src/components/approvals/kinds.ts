@@ -30,6 +30,7 @@ export type ModuleKey =
   | 'movements'
   | 'offboarding'
   | 'performance'
+  | 'company'
   | 'access'
   | 'helpdesk';
 
@@ -307,6 +308,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'rules_version',
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
+  },
+  'core.company_change': {
+    key: 'core_company_change',
+    module: 'company',
+    // The change's own page names its kind and shows what it changes, before and after.
+    screen: (entityId) => `/staff/settings/company/changes/${entityId}`,
   },
   // A change to someone's access: decided by its second user on the change's own screen.
   'core.access_change': {

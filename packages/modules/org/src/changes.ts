@@ -17,6 +17,8 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
+  assertEntityOpenOn,
+  assertLocationOpenOn,
   defineApprovalEntity,
   NotFoundError,
   nextNumber,
@@ -344,6 +346,7 @@ export async function proposeChange(s: ScopedSession, rawInput: ChangeInput) {
   const target = { orgId, departmentId: result.departmentId, legalEntityId: result.legalEntityId };
   if (!(await s.allows(positionsResource, p['org.position.manage'], target)))
     throw new AccessDeniedError();
+  await assertPlaceOpen(s.tx, orgId, input.effectiveFrom, result, current);
   await validateResult(s.tx, orgId, input, result, current, nodes);
 
   const request = await insertRequest(s, input, current, result, s.actor.userId);
@@ -453,6 +456,23 @@ export async function listChangeRequests(s: ScopedSession, options: { status?: s
  * Writes a new version of a seat from `effectiveFrom`: the version in force is closed the day
  * before, or corrected in place when it started the same day. Later scheduled versions block it.
  */
+/**
+ * A seat may take a new legal entity or location only while it is open on the date the change takes
+ * effect. A seat that already has one keeps it (a closed place does not block a rename).
+ */
+async function assertPlaceOpen(
+  ex: Executor,
+  orgId: string,
+  date: string,
+  result: { legalEntityId: string | null; locationId: string | null },
+  before: { legalEntityId: string | null; locationId: string | null } | null,
+) {
+  if (result.legalEntityId && result.legalEntityId !== before?.legalEntityId)
+    await assertEntityOpenOn(ex, orgId, result.legalEntityId, date, 'errors.org.entityClosed');
+  if (result.locationId && result.locationId !== before?.locationId)
+    await assertLocationOpenOn(ex, orgId, result.locationId, date, 'errors.org.locationClosed');
+}
+
 export async function writeVersion(
   ex: Executor,
   input: {
@@ -477,6 +497,7 @@ export async function writeVersion(
     .orderBy(desc(positionVersions.effectiveFrom))
     .for('update');
   const latest = rows[0];
+  await assertPlaceOpen(ex, input.orgId, input.effectiveFrom, input.values, latest ?? null);
   const bookkeeping = {
     changeRequestId: input.changeRequestId ?? null,
     changeReason: input.reason ?? null,
