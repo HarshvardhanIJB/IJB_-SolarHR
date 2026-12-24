@@ -58,6 +58,7 @@ const MAY: Record<Who, string[]> = {
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */
 const calls: Record<string, [Who, Call]> = {
   'learning.mine': ['own', (c) => c.learning.mine()],
+  'learning.home': ['own', (c) => c.learning.home()],
   'learning.catalogue.list': ['own', (c) => c.learning.catalogue.list()],
   'learning.catalogue.skills': ['own', (c) => c.learning.catalogue.skills()],
   'learning.catalogue.certificationTypes': [
@@ -101,7 +102,14 @@ const calls: Record<string, [Who, Call]> = {
   'learning.record.proposals': ['confirmer', (c) => c.learning.record.proposals()],
   'learning.record.decide': [
     'confirmer',
-    (c) => c.learning.record.decide({ kind: 'skill', id: ID, confirm: true, note: '' }),
+    (c) =>
+      c.learning.record.decide({
+        kind: 'skill',
+        id: ID,
+        confirm: true,
+        note: '',
+        documentId: null,
+      }),
   ],
   'learning.record.expiry': ['reader', (c) => c.learning.record.expiry()],
   'learning.record.matrix': ['reader', (c) => c.learning.record.matrix({})],

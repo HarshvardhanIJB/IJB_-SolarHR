@@ -31,6 +31,7 @@ import {
   markAttendance,
   markItemDone,
   myAssessment,
+  learningWork,
   myLearning,
   nominate,
   openItem,
@@ -95,6 +96,8 @@ const recordKind = z.enum(['skill', 'certification']);
 
 export const learningRouter = router({
   mine: self.query(({ ctx }) => ctx.scope(myLearning)),
+  /** The learning card of the home: a request of its own, outside the home's query budget. */
+  home: self.query(({ ctx }) => ctx.scope(learningWork)),
 
   catalogue: router({
     list: self.query(({ ctx }) => ctx.scope(catalogue)),

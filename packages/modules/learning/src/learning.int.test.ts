@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import {
@@ -96,6 +97,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
   let height = '';
   let posh = '';
   let induction = '';
+  let electrical = '';
   let ruleId = '';
   let heightSession = '';
   const db = () => t.client.db;
@@ -152,6 +154,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
     height = named('Working at height');
     posh = named('Prevention of sexual harassment');
     induction = named('Site safety induction');
+    electrical = named('Electrical safety');
   }, 300_000);
 
   afterAll(async () => {
@@ -714,11 +717,57 @@ describe.skipIf(!gate.available)('learning (database)', () => {
     });
   });
 
+  describe('the home card', () => {
+    /** Counts the statements sent to the database while `work` runs. */
+    const queries = async (work: () => Promise<unknown>) => {
+      const original = pg.Client.prototype.query;
+      let count = 0;
+      pg.Client.prototype.query = function counted(this: pg.Client, ...args: unknown[]) {
+        count += 1;
+        return (original as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof original;
+      try {
+        await work();
+      } finally {
+        pg.Client.prototype.query = original;
+      }
+      return count;
+    };
+
+    it('asks the same number of queries however many rows there are', async () => {
+      pin('2027-02-15');
+      const before = await queries(() => as(lead, learningWork));
+      expect(before).toBeGreaterThan(0);
+      await as(hr, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.asha, team.persons.bala, team.persons.chetan],
+          trainingId: electrical,
+          dueOn: '2027-02-16',
+        }),
+      );
+      for (const skill of (await as(hr, listSkills)).slice(0, 3)) {
+        await as(asha, (s) =>
+          proposeSkill(s, { personId: team.persons.asha, skillId: skill.id, level: 1, note: '' }),
+        );
+      }
+      // A week later the new assignments are overdue and the proposals wait.
+      pin('2027-02-23');
+      const seen = await as(lead, learningWork);
+      expect(seen.teamOverdue!.count).toBeGreaterThanOrEqual(3);
+      expect(seen.toConfirm!.count).toBeGreaterThanOrEqual(2);
+      expect(await queries(() => as(lead, learningWork))).toBe(before);
+    });
+  });
+
   describe('company-wide set-up', () => {
     it('is closed to a grant that covers one legal entity only', async () => {
       const scoped: Actor = {
         ...hr,
-        grants: hr.grants.map((g) => ({ ...g, scopeType: 'entity', scopeRef: team.entityId })),
+        grants: hr.grants.map((g) => ({
+          ...g,
+          scopeType: 'entity' as const,
+          scopeRef: team.entityId,
+        })),
       };
       expect(await refusal(as(scoped, listRules))).toBe('errors.core.accessDenied');
       expect(

@@ -739,7 +739,7 @@ async function applyDecision(
       event: learningEvents.decided,
       recipients: [person.userId],
       vars: { item: decided.item, outcome: input.confirm ? 'confirmed' : 'not confirmed' },
-      link: PATHS.mine,
+      link: { path: PATHS.mine },
     });
   }
 }

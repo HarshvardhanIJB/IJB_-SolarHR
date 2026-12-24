@@ -399,7 +399,7 @@ export async function cancelSession(s: ScopedSession, id: string): Promise<void>
       event: learningEvents.sessionCancelled,
       recipients: [...users.values()],
       vars: { training: training.name, date: wallClock(row.startsAt, await orgTimezone(s)).date },
-      link: PATHS.mine,
+      link: { path: PATHS.mine },
     });
   }
 }
@@ -462,7 +462,7 @@ export async function nominate(
       event: learningEvents.nominated,
       recipients,
       vars: { training: training.name, date: wallClock(row.startsAt, await orgTimezone(s)).date },
-      link: PATHS.session(row.id),
+      link: { path: PATHS.session(row.id) },
     });
   }
   return { booked: fresh.length };

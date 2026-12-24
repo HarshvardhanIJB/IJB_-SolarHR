@@ -264,7 +264,7 @@ export async function assignTraining(
         event: learningEvents.assigned,
         recipients: [userId],
         vars: { training: training.name, due: input.dueOn },
-        link: PATHS.mine,
+        link: { path: PATHS.mine },
       });
     }
   }

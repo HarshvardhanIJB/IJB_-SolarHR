@@ -82,6 +82,14 @@
     "learning_videoSize": "A video can be up to 50 MB.",
     "learning_videoType": "Use an MP4 or WebM video."
   },
+  "home": {
+    "title": "Learning",
+    "due": "{count, plural, one {# training is due} other {# trainings are due}}",
+    "certificate": "{count, plural, one {# of your certificates needs renewing} other {# of your certificates need renewing}}",
+    "team": "{count, plural, one {# training is overdue in your team} other {# trainings are overdue in your team}}",
+    "confirm": "{count, plural, one {# skill or certificate to confirm} other {# skills and certificates to confirm}}",
+    "late": "Past date"
+  },
   "mine": {
     "title": "My learning",
     "subtitle": "What is due, your certificates and your sessions",

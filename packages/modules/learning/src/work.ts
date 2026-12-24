@@ -30,8 +30,8 @@ const uuids = (ids: readonly string[]) =>
       )}]`;
 
 /**
- * What the home asks. The person lists are read first only for those who have any; the facts
- * themselves come in one query (the home keeps a budget of queries).
+ * What the learning card of the home shows. The lists of people are read first, only for those who
+ * have any; the facts then come in one query, so the number of queries does not grow with the rows.
  */
 export async function learningWork(s: ScopedSession): Promise<LearningWork> {
   const empty: LearningWork = {

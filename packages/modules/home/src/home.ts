@@ -8,7 +8,6 @@ import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
 import { performanceWork } from '@solarhr/module-performance';
-import { learningWork } from '@solarhr/module-learning';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -46,7 +45,6 @@ import {
   payrollRows,
   performanceRows,
   helpdeskRows,
-  learningRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -283,10 +281,6 @@ async function performanceNeeds(s: ScopedSession): Promise<NeedRow[]> {
   return performanceRows(await performanceWork(s));
 }
 
-async function learningNeeds(s: ScopedSession): Promise<NeedRow[]> {
-  return learningRows(await learningWork(s));
-}
-
 async function helpdeskNeeds(s: ScopedSession): Promise<NeedRow[]> {
   const help = await helpdeskWork(s);
   // Only a committee member has anything to ask of the confidential area (no query for anyone else).
@@ -502,7 +496,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
-  const learning = await settle(() => learningNeeds(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -528,7 +521,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
-    ...(learning ?? []),
   ];
   return {
     today: day.today,

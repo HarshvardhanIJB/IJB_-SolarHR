@@ -25,6 +25,8 @@
   },
   "devDependencies": {
     "@solarhr/module-period-close": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
     "tsx": "4.23.15"
   }
 }

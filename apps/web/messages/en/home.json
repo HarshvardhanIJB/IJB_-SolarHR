@@ -295,11 +295,7 @@
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
-    "confidential_late": "A matter you may read is past a time limit",
-    "learning_due": "{count, plural, one {# training is due} other {# trainings are due}}",
-    "learning_certificate": "{count, plural, one {# of your certificates needs renewing} other {# of your certificates need renewing}}",
-    "learning_team": "{count, plural, one {# training is overdue in your team} other {# trainings are overdue in your team}}",
-    "learning_confirm": "{count, plural, one {# skill or certificate to confirm} other {# skills and certificates to confirm}}"
+    "confidential_late": "A matter you may read is past a time limit"
   },
   "team": {
     "title": "Team",

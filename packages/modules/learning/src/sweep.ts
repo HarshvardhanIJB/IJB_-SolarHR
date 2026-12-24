@@ -90,7 +90,7 @@ async function certificateReminders(
         event: expired ? learningEvents.certificateExpired : learningEvents.certificateExpiring,
         recipients: [person.userId],
         vars,
-        link: PATHS.mine,
+        link: { path: PATHS.mine },
       });
     }
     if (person.managerUserId) {
@@ -100,7 +100,7 @@ async function certificateReminders(
           : learningEvents.teamCertificateExpiring,
         recipients: [person.managerUserId],
         vars: { person: person.name, ...vars },
-        link: PATHS.certifications,
+        link: { path: PATHS.certifications },
       });
     }
     sent += 1;
@@ -144,7 +144,7 @@ async function assignmentReminders(
         event: overdue ? learningEvents.overdue : learningEvents.dueSoon,
         recipients: [person.userId],
         vars,
-        link: PATHS.mine,
+        link: { path: PATHS.mine },
       });
     }
     if (overdue && person.managerUserId) {
@@ -152,7 +152,7 @@ async function assignmentReminders(
         event: learningEvents.teamOverdue,
         recipients: [person.managerUserId],
         vars: { person: person.name, ...vars },
-        link: PATHS.tracking,
+        link: { path: PATHS.tracking },
       });
     }
     sent += 1;

@@ -75,6 +75,9 @@ test('a certificate, a session, the tracking list and an assessment', async ({
   });
 
   await test.step('the lead confirms it', async () => {
+    // What waits for the lead shows on their home.
+    await lead.goto('/staff');
+    await expect(lead.getByTestId('home-learning')).toContainText('to confirm');
     await lead.goto('/staff/learning/certifications');
     const row = lead.locator(`[data-testid="waiting-row"][data-person="${name}"]`);
     await expect(row.getByText('Working at height')).toBeVisible();

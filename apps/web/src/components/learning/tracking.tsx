@@ -17,10 +17,12 @@ import {
   SheetContent,
   createDataTableColumns,
   toast,
+  useIsPhone,
 } from '@solarhr/ui';
 import { Download, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
@@ -130,6 +132,8 @@ export function TrackingPage() {
   const ts = useTranslations('learning.states');
   const errorText = useErrorText();
   const { can } = useCan();
+  const router = useRouter();
+  const phone = useIsPhone();
   const [view, setView] = useState<'team' | 'company' | null>(null);
   const [trainingId, setTrainingId] = useState('all');
   const [assigning, setAssigning] = useState(false);
@@ -277,6 +281,26 @@ export function TrackingPage() {
             columns={columns}
             getRowId={(r) => r.id}
             selectable={false}
+            // On a phone the whole card is one button, so it opens the record and holds no link.
+            {...(phone
+              ? {
+                  onRowOpen: (row: TrackingRow) =>
+                    router.push(`/staff/learning/people/${row.personId}`),
+                }
+              : {})}
+            renderMobileRow={(row) => (
+              <span className="flex flex-col gap-1">
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-body font-medium text-text">{row.personName}</span>
+                  <StateBadge state={row.state} />
+                </span>
+                <span className="text-body text-text">{row.trainingName}</span>
+                <span className="text-callout text-text-2">
+                  {t('dueOn')} {dayFirst(row.dueOn)}
+                  {row.department ? ` · ${row.department}` : ''}
+                </span>
+              </span>
+            )}
           />
         )}
       </div>

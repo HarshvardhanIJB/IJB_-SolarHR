@@ -174,7 +174,7 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
         event: learningEvents.assigned,
         recipients: [userId],
         vars: { training: trainingName.get(row.trainingId) ?? '', due: row.dueOn },
-        link: PATHS.mine,
+        link: { path: PATHS.mine },
       });
     }
   }
