@@ -23,6 +23,8 @@ import {
   createRun,
   getPersonSheet,
   queueCompute,
+  registerTaxDeclarationSource,
+  requestHold,
   runChecks,
   runComputeSweep,
   sendForVerification,
@@ -43,6 +45,7 @@ import {
   submitDeclaration,
 } from './index';
 import { seedTaxDeclarations } from './seed';
+import { declarationSource } from './source';
 
 /*
  * Who computes a run reads the declarations of the people in it, and no one else's: the question is
@@ -98,6 +101,12 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
       .map((r) => r.personId);
   };
 
+  /** What stands between the run and sending it: each blocking check and whom it names. */
+  const blocking = async () =>
+    (await as(preparer, (s) => runChecks(s, { runId }))).checks
+      .filter((c) => c.severity === 'blocking')
+      .map((c) => [c.key, c.items.map((i) => `${i.personName}: ${i.detail ?? ''}`)]);
+
   /** Ends the person's job and starts another in a seat of another entity (test data only). */
   const moveElsewhere = async (personId: string, lastDay: string, firstDay: string) => {
     const seat = randomUUID();
@@ -114,15 +123,22 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
             from position_versions v join employments e on e.position_id = v.position_id
            where e.person_id = ${personId}::uuid
            order by v.effective_from desc limit 1))`);
+      const job = randomUUID();
       await tx.execute(sql`
         with had as (
           update employments set end_date = ${lastDay}
-           where person_id = ${personId}::uuid and end_date is null returning *)
-        insert into employments
-        select (jsonb_populate_record(null::employments, to_jsonb(had) || jsonb_build_object(
-          'id', gen_random_uuid(), 'position_id', ${seat}::uuid, 'start_date', ${firstDay}::text,
-          'end_date', null, 'continued_by_employment_id', null))).*
-          from had`);
+           where person_id = ${personId}::uuid and end_date is null returning *),
+        moved as (
+          insert into employments
+          select (jsonb_populate_record(null::employments, to_jsonb(had) || jsonb_build_object(
+            'id', ${job}::uuid, 'position_id', ${seat}::uuid, 'start_date', ${firstDay}::text,
+            'end_date', null, 'continued_by_employment_id', null))).*
+            from had)
+        insert into employment_details
+        select (jsonb_populate_record(null::employment_details, to_jsonb(d) || jsonb_build_object(
+          'id', gen_random_uuid(), 'employment_id', ${job}::uuid,
+          'employee_code', d.employee_code || '-N'))).*
+          from employment_details d join had on had.id = d.employment_id`);
     });
   };
 
@@ -260,7 +276,7 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
   it('names whose declaration someone of another entity could not read, and holds the run', async () => {
     const checks = () => as(preparer, (s) => runChecks(s, { runId }));
     // Computed by someone who could read them all, nothing stands in the way of sending it.
-    expect((await checks()).canSend).toBe(true);
+    expect(await blocking()).toEqual([]);
     const director = team.fx.persons.director;
 
     expect(await computeAs(ofAnotherEntity)).toContain(director);
@@ -292,7 +308,58 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
     );
 
     expect(await computeAs(preparer)).toEqual([]);
-    expect((await checks()).canSend).toBe(true);
+    expect(await blocking()).toEqual([]);
+  });
+
+  it('holds the run for a held person too: a hold is released later with no tax worked out', async () => {
+    const director = team.fx.persons.director;
+    const hold = await as(preparer, (s) =>
+      requestHold(s, { runId, personId: director, reason: 'An invented reason for the test.' }),
+    );
+    const [approval] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, 'payroll.hold'),
+          eq(approvalRequests.entityId, hold.id),
+        ),
+      );
+    await as(team.reviewer, (s) =>
+      approveRequest(s, approval!.id, { comment: null }, { now: clock }),
+    );
+    expect(await computeAs(preparer)).toEqual([]);
+    const checks = () => as(preparer, (s) => runChecks(s, { runId }));
+    expect(await blocking()).toEqual([]);
+
+    // The real source, asked for the held person alone as someone the database refuses.
+    const refused = ofAnotherEntity.userId!;
+    registerTaxDeclarationSource({
+      ...declarationSource,
+      declarationFor: async (s, query) => {
+        if (query.personId !== director) return declarationSource.declarationFor(s, query);
+        const asUser = (userId: string) =>
+          s.tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+        await asUser(refused);
+        const answer = await declarationSource.declarationFor(s, query);
+        await asUser(s.actor.userId!);
+        return answer;
+      },
+    });
+    expect(await computeAs(preparer)).toEqual([director]);
+    const after = await checks();
+    expect(after.checks.find((c) => c.key === 'engine_blocked')!.items).toEqual([
+      expect.objectContaining({
+        personName: team.fx.names.director,
+        detail: 'DECLARATION_WITHHELD',
+      }),
+    ]);
+    await expect(as(preparer, (s) => sendForVerification(s, { runId }))).rejects.toThrow(
+      'errors.payrollRun.blockingChecks',
+    );
+    registerTaxDeclarationsModule();
+    expect(await computeAs(preparer)).toEqual([]);
+    expect(await blocking()).toEqual([]);
   });
 
   it('stops reading once the run is gone', async () => {

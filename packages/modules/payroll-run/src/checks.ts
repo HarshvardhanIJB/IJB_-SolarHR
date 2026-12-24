@@ -435,7 +435,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     const cipher = getFieldCipher();
     const blocked: CheckItem[] = [];
     for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
-      if (r.state === 'held') continue;
+      // Held pay is left out here, except where the tax declaration was refused: a hold is released
+      // later, and no tax was ever worked out for it.
+      if (r.state === 'held' && !r.issueCodes.includes('DECLARATION_WITHHELD')) continue;
       let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
       if (r.resultEnc) {
         const result = fromJson<EmployeeResult>(
