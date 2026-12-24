@@ -100,6 +100,18 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/settings/go-live',
+    text: 'No opening balances have been brought in yet.',
+    sort: 'b',
+    why: 'The demo company was made by the demo seed, not brought in through the checklist, so no leave file was ever sent for approval: the totals say so. Filling it would mean inventing a go-live that never happened.',
+  },
+  {
+    screen: '/staff/settings/go-live',
+    text: 'No file to compare with',
+    sort: 'b',
+    why: 'The totals sit beside the figures of an uploaded file; the demo has uploaded none, so the badge says there is nothing to compare with.',
+  },
+  {
     screen: '/staff/confidential',
     text: 'Nothing here',
     who: [
@@ -114,6 +126,23 @@ export const ALLOWED: readonly Allowed[] = [
     ],
     sort: 'b',
     why: 'The list holds the matters a person raised or sits on the committee of: the employee raised the grievance, the director and the manager sit on its committee. HR, the administrator, payroll and the others are outside every matter by design (not even HR reads it), so an empty list is the right thing for them to see.',
+  },
+  {
+    screen: '/staff/me/incentives',
+    text: 'No incentive statements yet',
+    who: [
+      'admin',
+      'hradmin',
+      'hrexec',
+      'payroll',
+      'payrollexec',
+      'manager',
+      'director',
+      'itsupport',
+      'officeadmin',
+    ],
+    sort: 'b',
+    why: 'A statement is made for a person an approved or paid cycle pays something. The story pays the employee and the interviewer (a referral each, paid) and the site crew; these sign-ins sit on no scheme, so an empty list is the right thing for them to see.',
   },
   {
     screen: '/staff/recognition/awards',

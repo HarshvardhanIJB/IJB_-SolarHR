@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestObjectStore, type TestObjectStore } from './testing';
 import { getEnv } from '../env';
+import type { StreamingObjectStore } from './store';
 
 /*
  * Contract of the object store against the real MinIO container: put/get/head/delete, signed URLs
@@ -31,6 +32,41 @@ describe.skipIf(!available)('S3-compatible storage (MinIO)', () => {
     expect(await storage.store.head(key)).toEqual({ size: 5 });
     await storage.store.delete(key);
     expect(await storage.store.get(key)).toBeNull();
+  });
+
+  it('takes an upload of unknown length in parts and reads it back as a stream; an aborted one leaves nothing', async () => {
+    const store = storage.store as StreamingObjectStore;
+    const key = `contract/${randomUUID()}`;
+    const hash = createHash('sha256');
+    const upload = await store.startUpload(
+      key,
+      { contentType: 'application/octet-stream' },
+      5 * 1024 * 1024,
+    );
+    // 12 MiB in 1 MiB pieces: two full parts and a short last one.
+    for (let i = 0; i < 12; i += 1) {
+      const piece = randomBytes(1024 * 1024);
+      hash.update(piece);
+      await upload.write(piece);
+    }
+    expect(await store.head(key)).toBeNull();
+    await upload.complete();
+    expect(await store.head(key)).toEqual({ size: 12 * 1024 * 1024 });
+    const back = createHash('sha256');
+    let pieces = 0;
+    for await (const piece of (await store.getStream(key))!) {
+      back.update(piece);
+      pieces += 1;
+    }
+    expect(back.digest('hex')).toBe(hash.digest('hex'));
+    expect(pieces).toBeGreaterThan(1);
+    expect(await store.getStream(`contract/${randomUUID()}`)).toBeNull();
+    const gone = `contract/${randomUUID()}`;
+    const doomed = await store.startUpload(gone, { contentType: 'text/plain' }, 5 * 1024 * 1024);
+    await doomed.write(randomBytes(6 * 1024 * 1024));
+    await doomed.abort();
+    expect(await store.head(gone)).toBeNull();
+    await store.delete(key);
   });
 
   it('issues short-lived signed URLs that work for exactly what was signed', async () => {
