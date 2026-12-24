@@ -15,7 +15,8 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { readDocument, requestDownload, storeDocument } from '@solarhr/core/documents';
-import { buildDocumentHtml, type LetterEntity } from '@solarhr/core/templates';
+import { getObjectStore } from '@solarhr/core/storage';
+import { buildDocumentHtml, entityImages, type LetterEntity } from '@solarhr/core/templates';
 import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
 import { delegated, orgDays, require_, type FileDeps } from './context';
 import { sha256 } from './hash';
@@ -454,12 +455,13 @@ export async function runRegisterSweep(
             `${entity.city} ${entity.pincode}`,
           ].filter((l): l is string => Boolean(l)),
         };
+        const images = await entityImages(entity, options.deps.store ?? getObjectStore());
         const html = buildDocumentHtml({
           title: built.table.title,
           bodyHtml: registerBodyHtml(built),
           entity: letter,
-          logoDataUri: null,
-          letterheadDataUri: null,
+          logoDataUri: images.logo,
+          letterheadDataUri: images.letterhead,
           fontCss: renderer.fontCss,
         });
         const bytes = Buffer.from(

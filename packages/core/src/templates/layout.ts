@@ -23,6 +23,14 @@ export interface LayoutInput {
   letterheadDataUri?: string | null;
   letterNumber?: string | null;
   issueDateText?: string | null;
+  /**
+   * How the top of the page is drawn. `letterhead` (the default): the letterhead image, or the logo
+   * beside the name and address. `logo`: only the logo, with a rule under it (the name when there
+   * is no logo). `logo_name`: the logo and the legal name, with a rule.
+   */
+  frame?: 'letterhead' | 'logo' | 'logo_name';
+  /** Turns the page on its side. */
+  landscape?: boolean;
   /** `@font-face` rules for the offline fonts. */
   fontCss: string;
 }
@@ -35,9 +43,9 @@ const SOLAR = '#FF6A00';
 
 export const PAGE_MARGIN_MM = { top: 16, right: 18, bottom: 24, left: 18 } as const;
 
-const css = (fontCss: string) => `
+const css = (fontCss: string, landscape: boolean) => `
 ${fontCss}
-@page { size: A4; margin: 0; }
+@page { size: ${landscape ? 'A4 landscape' : 'A4'}; margin: 0; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: ${INK}; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
@@ -48,6 +56,7 @@ body { margin: 0; color: ${INK}; font-family: Inter, -apple-system, 'Segoe UI', 
 .letterhead .name { font-size: 15pt; font-weight: 600; letter-spacing: -0.01em; }
 .letterhead .address { font-size: 8.5pt; color: ${MUTED}; line-height: 1.4; }
 .letterhead-image { width: 100%; margin-bottom: 14px; }
+.letterhead.plain { border-bottom: 1px solid ${INK}; padding-bottom: 8px; margin-bottom: 12px; }
 .meta { display: flex; justify-content: space-between; font-size: 9.5pt; color: ${MUTED}; margin-bottom: 16px; }
 h1 { font-size: 15pt; font-weight: 600; margin: 0 0 10px; letter-spacing: -0.01em; }
 h2 { font-size: 12pt; font-weight: 600; margin: 14px 0 6px; }
@@ -72,14 +81,23 @@ blockquote { margin: 0 0 9px; padding-left: 12px; border-left: 3px solid ${RULE}
 
 export function buildDocumentHtml(input: LayoutInput): string {
   const { entity } = input;
-  const letterhead = input.letterheadDataUri
+  const logo = input.logoDataUri ? `<img class="logo" alt="" src="${input.logoDataUri}">` : '';
+  const plain =
+    input.frame === 'logo'
+      ? logo || `<div class="name">${escapeHtml(entity.tradeName || entity.legalName)}</div>`
+      : `${logo}<div class="name">${escapeHtml(entity.legalName)}</div>`;
+  const drawn = input.letterheadDataUri
     ? `<img class="letterhead-image" alt="" src="${input.letterheadDataUri}">`
     : `<div class="letterhead">${
-        input.logoDataUri ? `<img class="logo" alt="" src="${input.logoDataUri}">` : ''
+        logo
       }<div><div class="name">${escapeHtml(entity.tradeName || entity.legalName)}</div>
 <div class="address">${escapeHtml(entity.legalName)}${
         entity.cin ? ` · CIN ${escapeHtml(entity.cin)}` : ''
       }<br>${entity.addressLines.map(escapeHtml).join(', ')}</div></div></div>`;
+  const letterhead =
+    input.frame === 'logo' || input.frame === 'logo_name'
+      ? `<div class="letterhead plain">${plain}</div>`
+      : drawn;
   const meta =
     input.letterNumber || input.issueDateText
       ? `<div class="meta"><span>${input.letterNumber ? `Ref: ${escapeHtml(input.letterNumber)}` : ''}</span><span>${
@@ -90,6 +108,6 @@ export function buildDocumentHtml(input: LayoutInput): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>${escapeHtml(input.title)}</title>
-<style>${css(input.fontCss)}</style></head>
+<style>${css(input.fontCss, input.landscape ?? false)}</style></head>
 <body>${letterhead}${meta}${input.bodyHtml}</body></html>`;
 }

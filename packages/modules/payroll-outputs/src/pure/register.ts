@@ -1,3 +1,4 @@
+import type { LeaveFigures } from './layout-model';
 import { sum } from './money';
 
 /*
@@ -16,6 +17,24 @@ export interface StoredLine {
   label: string;
   amount: bigint;
   forPeriod: string | null;
+  /**
+   * The amount by the parts of the month, where a rule changed inside it. The run does not store
+   * these yet; a register column can split once it does.
+   */
+  parts?: { from: string; to: string; amount: bigint }[];
+}
+
+/** What a company's register may print that the run does not hold, read when the run is locked. */
+export interface RegisterFacts {
+  title: string | null;
+  department: string | null;
+  location: string | null;
+  presentMilli: number | null;
+  weeklyOffs: number | null;
+  arrearMilli: number | null;
+  leave: LeaveFigures[] | null;
+  /** From registered figure sources (paise); a figure with no source is absent. */
+  figures: { gratuityProvision?: bigint; insuranceCost?: bigint };
 }
 
 export interface FigureTotals {
@@ -53,6 +72,8 @@ export interface RegisterPerson {
   releasedNet: bigint;
   /** For a released hold: the month it was calculated in, as the first day (YYYY-MM-DD). */
   releasedFromPeriod: string | null;
+  /** Rows written before a company could set its layout have none. */
+  facts?: RegisterFacts;
 }
 
 /** Sections whose lines are grouped into one column each (they carry the month they belong to). */

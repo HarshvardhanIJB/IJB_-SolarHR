@@ -1166,6 +1166,12 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
@@ -1185,12 +1191,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@solarhr/module-attendance':
-        specifier: workspace:*
-        version: link:../attendance
-      '@solarhr/module-compensation':
-        specifier: workspace:*
-        version: link:../compensation
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close

@@ -176,6 +176,8 @@ jobs:
             'payroll-run': ['payroll'],
             payrollRun: ['payroll'],
             'payroll-outputs': ['payout'],
+            'pay-documents': ['payout'],
+            payDocuments: ['payout'],
             payrollOutputs: ['payout'],
             statutory: ['stat'],
             compliance: ['stat'],

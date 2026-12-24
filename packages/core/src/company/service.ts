@@ -998,6 +998,9 @@ function entityColumns(payload: Payload): Partial<typeof legalEntities.$inferIns
   if (has('city')) out.city = String(payload['city']);
   if (has('stateCode')) out.stateCode = String(payload['stateCode']);
   if (has('pincode')) out.pincode = String(payload['pincode']);
+  // The pictures' storage keys, set only by `proposeBrandingChange`.
+  if (has('logoFileKey')) out.logoFileKey = str(payload['logoFileKey']);
+  if (has('letterheadFileKey')) out.letterheadFileKey = str(payload['letterheadFileKey']);
   if (has('pan')) {
     const pan = sealedOf(payload['pan']);
     out.panEnc = pan.enc;

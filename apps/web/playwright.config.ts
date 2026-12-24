@@ -1333,6 +1333,33 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Payslip, register and settlement layouts: the layout screen and its preview at 1440 and 360 px,
+    // then (desktop) a change sent for approval and turned down, so nothing is left in force. No pictures.
+    {
+      name: 'payout-documents',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-documents-phone',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-documents'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // Expenses (WP-40). `exp-setup` makes its own legal entity, team and claims at every stage (the demo
     // organisation's policy and categories are put back first), then the screens in light and dark at 1440
     // and 360 px, then the main flow (a claim filed on a phone, checked, approved, paid with salary and

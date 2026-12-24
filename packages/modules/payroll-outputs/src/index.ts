@@ -86,6 +86,34 @@ export {
   type Dimension,
 } from './cost';
 export { unitNames, type UnitNames } from './names';
+export {
+  layoutScreenData,
+  previewDocument,
+  previewFrame,
+  previewPage,
+  type LayoutScreenData,
+  type PayLineChoice,
+} from './layout-screen';
+export {
+  canPropose,
+  documentLayoutsResource,
+  layoutInForce,
+  listLayoutVersions,
+  pendingLayouts,
+  pickLayout,
+  proposeLayout,
+  type PendingLayout,
+  type LayoutInForce,
+  type LayoutVersionView,
+} from './document-layouts';
+export { fullValuesFor, leaveFigures, periodFacts, type PeriodFacts } from './document-facts';
+export {
+  figureSourced,
+  registerFigureSource,
+  resetFigureSources,
+  type FigureSource,
+  type SourcedFigure,
+} from './figure-sources';
 export { seedPayrollOutputs } from './seed';
 export { registerPayrollOutputsModule };
 

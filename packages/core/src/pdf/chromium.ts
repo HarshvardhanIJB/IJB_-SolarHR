@@ -44,10 +44,10 @@ export function createChromiumPdfRenderer(
 
   return {
     fontCss: offlineFontCss(),
-    async render({ html, footerLeft }) {
+    async render({ html, footerLeft, landscape }) {
       active += 1;
       try {
-        return await renderOnce({ html, footerLeft });
+        return await renderOnce({ html, footerLeft, landscape });
       } finally {
         active -= 1;
         if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
@@ -59,9 +59,11 @@ export function createChromiumPdfRenderer(
   async function renderOnce({
     html,
     footerLeft,
+    landscape,
   }: {
     html: string;
     footerLeft?: string | undefined;
+    landscape?: boolean | undefined;
   }) {
     const instance = await launch();
     const context = await instance.newContext({
@@ -80,6 +82,7 @@ export function createChromiumPdfRenderer(
       await page.setContent(html, { waitUntil: 'load' });
       const pdf = await page.pdf({
         format: 'A4',
+        landscape: landscape ?? false,
         printBackground: true,
         displayHeaderFooter: true,
         headerTemplate: '<div></div>',

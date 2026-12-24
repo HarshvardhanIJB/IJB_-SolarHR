@@ -25,13 +25,28 @@ import {
   storeDocument,
   type DocumentDeps,
 } from '@solarhr/core/documents';
-import { buildDocumentHtml, type PdfRenderer } from '@solarhr/core/templates';
+import { getObjectStore } from '@solarhr/core/storage';
+import { buildDocumentHtml, entityImages, type PdfRenderer } from '@solarhr/core/templates';
+import { fullValuesFor, layoutInForce, periodFacts } from '@solarhr/module-payroll-outputs';
+import type { FullValues } from '@solarhr/module-payroll-outputs/pure';
+import {
+  loadSummaries,
+  listBankAccounts,
+  listIdentifiers,
+  personCondition,
+  readProfile,
+} from '@solarhr/module-people';
 import { lineWords } from '@solarhr/module-payroll-run';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
 import { settlementPermissions as p } from './permissions';
-import { dayLabel, statementBody, type StatementData } from './pure';
+import {
+  dayLabel,
+  statementDocumentBody,
+  type StatementData,
+  type StatementSheetFacts,
+} from './pure';
 import { loadFor, referenceOf, resultOf } from './settlements';
 
 /*
@@ -95,10 +110,10 @@ export async function statementData(
         );
   const earnings = result.lines
     .filter((l) => l.effect === 'earning' && l.amount !== 0n)
-    .map((l) => ({ label: words(l), amount: l.amount }));
+    .map((l) => ({ label: words(l), amount: l.amount, code: l.code }));
   const deductions = result.lines
     .filter((l) => l.effect === 'deduction' && l.amount !== 0n)
-    .map((l) => ({ label: words(l), amount: l.amount }));
+    .map((l) => ({ label: words(l), amount: l.amount, code: l.code }));
   const svc = result.service;
   const notes: string[] = [];
   if (result.gratuity && !result.gratuity.eligible)
@@ -134,6 +149,51 @@ export async function statementData(
     net: result.totals.net,
     paidOn: row.paidOn,
     notes,
+  };
+}
+
+/** What only a company's own sheet prints, read when the statement is drawn. */
+async function sheetFacts(
+  s: ScopedSession,
+  row: SettlementRow,
+  result: SettlementResult,
+  employer: string,
+): Promise<StatementSheetFacts> {
+  const [who] = await loadSummaries(s, await personCondition(s, 'people.profile.basic.read'), {
+    ids: [row.personId],
+  });
+  const profile = await readProfile(s, row.personId);
+  const addresses = profile.level === 'full' ? profile.addresses : [];
+  const home = addresses.find((a) => a.kind === 'permanent') ?? addresses[0];
+  const identifiers = await listIdentifiers(s, row.personId);
+  const bank = (await listBankAccounts(s, row.personId)).current;
+  // Days present in the month of leaving, up to the last day.
+  const month = await periodFacts(s, {
+    personIds: [row.personId],
+    from: `${row.lastWorkingDay.slice(0, 7)}-01`,
+    to: row.lastWorkingDay,
+  });
+  return {
+    employer,
+    address: home
+      ? [home.line1, home.line2, `${home.city} ${home.pincode}`].filter(Boolean).join(', ')
+      : null,
+    designation: who?.title ?? null,
+    department: who?.department ?? null,
+    location: who?.location ?? null,
+    gender: month.get(row.personId)?.gender ?? null,
+    presentMilli: month.get(row.personId)?.presentMilli ?? null,
+    leave: result.encashment.map((e) => ({
+      code: e.code,
+      milli: Math.round(Number(e.balanceDays) * 1000),
+    })),
+    noticeRecovery: result.lines
+      .filter((l) => l.effect === 'deduction' && l.code.endsWith('.notice_recovery'))
+      .reduce((sum, l) => sum + l.amount, 0n),
+    pan: identifiers.kinds.pan.current?.masked ?? null,
+    uan: identifiers.kinds.uan.current?.masked ?? null,
+    esic: identifiers.kinds.esic.current?.masked ?? null,
+    bankAccount: bank ? `${bank.bankName} ${bank.masked}` : null,
   };
 }
 
@@ -252,9 +312,32 @@ async function renderOne(
     .from(legalEntities)
     .where(eq(legalEntities.id, row.legalEntityId));
   const title = `Full and final settlement ${data.reference}`;
+  const { id: layoutId, layout } = await layoutInForce(
+    s,
+    'settlement',
+    row.legalEntityId,
+    row.lastWorkingDay,
+  );
+  let full: FullValues = {};
+  if (layout.design === 'sheet') {
+    data.sheet = await sheetFacts(s, row, result, entity?.legalName ?? '');
+    const printed = new Set(layout.header.flat().map((f) => f.source));
+    full = await fullValuesFor(
+      s,
+      row.personId,
+      layout.fullIdentifiers.filter((id) =>
+        id === 'bank' ? printed.has('bankAccount') : printed.has(id),
+      ),
+      'Printed in full on the settlement statement, as the approved layout says',
+    );
+  }
+  const images = entity
+    ? await entityImages(entity, deps.store ?? getObjectStore())
+    : { logo: null, letterhead: null };
   const html = buildDocumentHtml({
     title,
-    bodyHtml: statementBody(data),
+    bodyHtml: statementDocumentBody(data, layout, full),
+    frame: layout.frame,
     entity: {
       legalName: entity?.legalName ?? '',
       tradeName: entity?.tradeName ?? null,
@@ -265,8 +348,8 @@ async function renderOne(
         entity ? `${entity.city} ${entity.pincode}` : null,
       ].filter((l): l is string => Boolean(l)),
     },
-    logoDataUri: null,
-    letterheadDataUri: null,
+    logoDataUri: images.logo,
+    letterheadDataUri: images.letterhead,
     letterNumber: data.reference,
     issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
     fontCss: deps.renderer.fontCss,
@@ -297,6 +380,7 @@ async function renderOne(
     action: 'settlements.statement.generated',
     entityType: AUDIT.statement,
     entityId: row.id,
+    metadata: { documentLayoutId: layoutId, fullIdentifiers: Object.keys(full).sort() },
   });
 }
 

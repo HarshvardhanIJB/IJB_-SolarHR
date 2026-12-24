@@ -693,6 +693,10 @@
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
       },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
+      },
       "payroll_bank_file_release": {
         "name": "Bank file release",
         "needs": "{count, plural, one {# bank file to release} other {# bank files to release}} to decide"

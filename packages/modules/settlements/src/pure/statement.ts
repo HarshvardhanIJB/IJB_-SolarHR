@@ -9,6 +9,27 @@ export const STATEMENT_LAYOUT_VERSION = 1;
 export interface StatementLine {
   label: string;
   amount: bigint;
+  /** The pay line's code, for a company's rows. */
+  code?: string;
+}
+
+/** What a company's sheet may print that the product's own statement does not. */
+export interface StatementSheetFacts {
+  employer: string;
+  address: string | null;
+  designation: string | null;
+  department: string | null;
+  location: string | null;
+  gender: string | null;
+  presentMilli: number | null;
+  /** Balance on the last working day by leave type code, in thousandths of a day. */
+  leave: { code: string; milli: number }[];
+  noticeRecovery: bigint;
+  /** Identifiers as masked on the person's record, and the bank account masked. */
+  pan: string | null;
+  uan: string | null;
+  esic: string | null;
+  bankAccount: string | null;
 }
 
 export interface StatementData {
@@ -31,6 +52,7 @@ export interface StatementData {
   net: bigint;
   paidOn: string | null;
   notes: string[];
+  sheet?: StatementSheetFacts;
 }
 
 const esc = (v: string) =>

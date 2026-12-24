@@ -330,6 +330,13 @@
       "when": 1798097990606,
       "tag": "0046_helpdesk_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798115816796,
+      "tag": "0047_early_lord_hawal",
+      "breakpoints": true
     }
   ]
 }

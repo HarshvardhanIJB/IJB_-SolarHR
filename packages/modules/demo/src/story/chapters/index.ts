@@ -7,6 +7,7 @@ import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { payChapter } from './pay';
+import { payDocumentsChapter } from './pay-documents';
 import { peopleChapter } from './people';
 import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
@@ -31,6 +32,8 @@ export const CHAPTERS: Chapter[] = [
   joinersChapter,
   timeChapter,
   expensesChapter,
+  // Before pay: the month's register is written in the company's own layout.
+  payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
   payChapter,

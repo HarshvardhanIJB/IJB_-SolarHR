@@ -4,12 +4,12 @@ import { businessDate, hasPermission } from '../access/actor';
 import type { ScopedSession } from '../access/scope';
 import { legalEntitiesResource } from '../resources';
 import { storeDocument, type DocumentDeps } from '../documents/service';
-import { contentMatchesMediaType } from '../documents/media';
 import { nextNumber } from '../sequences/sequences';
 import { getObjectStore, type ObjectStore } from '../storage';
 import { AccessDeniedError, NotFoundError } from '../errors';
 import { formatDate, type MergeData } from './fields';
 import { buildDocumentHtml, type LetterEntity } from './layout';
+import { entityImages } from './images';
 import { hashMergeData, mergeTemplate, parseFields } from './merge';
 import { templatePermissions } from './permissions';
 import { getPublishedVersion } from './service';
@@ -18,7 +18,7 @@ import { getPublishedVersion } from './service';
 export interface PdfRenderer {
   /** `@font-face` rules the layout embeds, so rendering needs no network. */
   readonly fontCss: string;
-  render(input: { html: string; footerLeft?: string }): Promise<Buffer>;
+  render(input: { html: string; footerLeft?: string; landscape?: boolean }): Promise<Buffer>;
 }
 
 export interface GenerateInput {
@@ -52,16 +52,6 @@ export interface GenerateDeps extends DocumentDeps {
   renderer: PdfRenderer;
 }
 
-function imageDataUri(bytes: Buffer | null): string | null {
-  if (!bytes) return null;
-  for (const mediaType of ['image/png', 'image/jpeg'] as const) {
-    if (contentMatchesMediaType(bytes, mediaType)) {
-      return `data:${mediaType};base64,${bytes.toString('base64')}`;
-    }
-  }
-  return null;
-}
-
 async function loadBranding(s: ScopedSession, legalEntityId: string, store: ObjectStore) {
   const entity = await s.get(legalEntitiesResource, legalEntityId);
   const letter: LetterEntity = {
@@ -74,14 +64,7 @@ async function loadBranding(s: ScopedSession, legalEntityId: string, store: Obje
       `${entity.city} ${entity.pincode}`,
     ].filter((line): line is string => Boolean(line)),
   };
-  const fetchImage = async (key: string | null) =>
-    key ? imageDataUri(await store.get(key)) : null;
-  return {
-    entity,
-    letter,
-    logo: await fetchImage(entity.logoFileKey),
-    letterhead: await fetchImage(entity.letterheadFileKey),
-  };
+  return { entity, letter, ...(await entityImages(entity, store)) };
 }
 
 /**

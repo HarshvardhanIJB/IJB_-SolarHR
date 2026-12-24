@@ -171,6 +171,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/payroll/bank-files/${id}`,
   },
+  // A change to how the payslip, register or statement looks: decided where its preview is.
+  'payroll.document_layout_change': {
+    key: 'payroll_document_layout',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settings/documents?change=${id}`,
+  },
   // Decided on its own screen, never inline or in bulk: the entity id is the challan record, and the
   // page behind this address finds its obligation and opens the filing page with the record on it.
   'statutory.challan': {
