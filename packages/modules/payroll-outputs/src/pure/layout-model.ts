@@ -325,7 +325,10 @@ const schemas = {
 } as const;
 
 /** Reads a stored or proposed layout; throws a `ZodError` when it is not one. */
-export function parseLayout<D extends LayoutDocument>(document: D, value: unknown): LayoutOf<D> {
+export function parseDocumentLayout<D extends LayoutDocument>(
+  document: D,
+  value: unknown,
+): LayoutOf<D> {
   return schemas[document].parse(value) as LayoutOf<D>;
 }
 
@@ -419,7 +422,7 @@ export function defaultLayout<D extends LayoutDocument>(document: D): LayoutOf<D
     register: DEFAULT_REGISTER_LAYOUT,
     settlement: DEFAULT_SETTLEMENT_LAYOUT,
   };
-  return structuredClone(all[document]) as LayoutOf<D>;
+  return structuredClone(all[document]) as unknown as LayoutOf<D>;
 }
 
 // ---------------------------------------------------------------------------------------------

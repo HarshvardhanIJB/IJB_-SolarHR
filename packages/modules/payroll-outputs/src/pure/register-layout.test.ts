@@ -3,7 +3,7 @@ import { SAMPLE_LINES, samplePeople } from './layout-fixtures';
 import {
   DEFAULT_PAYSLIP_LAYOUT,
   DEFAULT_REGISTER_LAYOUT,
-  parseLayout,
+  parseDocumentLayout,
   type ColumnSource,
   type LayoutColumn,
   type LineRow,
@@ -56,7 +56,7 @@ const lines = (key: string, label: string, codes: string[], split = false) =>
 const employerPf = ['pf.employer_epf', 'pf.eps', 'pf.edli', 'pf.admin'];
 
 /** The layout the company described, set entirely as data. */
-const target: RegisterLayout = parseLayout('register', {
+const target: RegisterLayout = parseDocumentLayout('register', {
   ...DEFAULT_REGISTER_LAYOUT,
   design: 'columns',
   title: 'Salary Register for the Month of {mon}-{yy}',
@@ -220,7 +220,7 @@ describe('a company’s salary register', () => {
 
   it('refuses a summary line that points at no column', () => {
     expect(() =>
-      parseLayout('register', {
+      parseDocumentLayout('register', {
         ...target,
         summary: [{ label: 'X', value: { type: 'column', key: 'gone' } }],
       }),

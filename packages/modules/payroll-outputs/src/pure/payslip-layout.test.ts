@@ -5,7 +5,15 @@ import { describe, expect, it } from 'vitest';
 //     > packages/modules/payroll-outputs/src/pure/payslip-html.frozen.ts
 import { payslipBody as before } from './payslip-html.frozen';
 import { SAMPLE_LINES, sampleSlip, sampleSource } from './layout-fixtures';
-import { DEFAULT_PAYSLIP_LAYOUT, inWords, money, parseLayout, unmappedCodes } from './layout-model';
+import {
+  DEFAULT_PAYSLIP_LAYOUT,
+  inWords,
+  money,
+  parseDocumentLayout,
+  unmappedCodes,
+  type LineRow,
+  type PayslipLayout,
+} from './layout-model';
 import { roundingGaps } from './rounding';
 import { assemblePayslip, type PayslipData } from './payslip';
 import { payslipBody, slipTitle } from './payslip-html';
@@ -127,12 +135,12 @@ describe('the default payslip layout', () => {
     expect(payslipBody(slip)).toBe(before(slip));
   });
   it('is a valid layout', () => {
-    expect(parseLayout('payslip', DEFAULT_PAYSLIP_LAYOUT)).toEqual(DEFAULT_PAYSLIP_LAYOUT);
+    expect(parseDocumentLayout('payslip', DEFAULT_PAYSLIP_LAYOUT)).toEqual(DEFAULT_PAYSLIP_LAYOUT);
   });
 });
 
 describe('a company’s boxed payslip', () => {
-  const layout = parseLayout('payslip', targetLayout());
+  const layout = parseDocumentLayout('payslip', targetLayout());
   const slip = sampleSlip();
 
   it('prints the company’s fields, rows, totals, words and leave strip, in order', () => {
@@ -237,7 +245,7 @@ describe('a company’s boxed payslip', () => {
 });
 
 describe('rounding', () => {
-  const layout = parseLayout('payslip', targetLayout());
+  const layout = parseDocumentLayout('payslip', targetLayout());
   it('warns, with the difference, when whole-rupee rows need not add to the printed total', () => {
     const exact = {
       ...layout,

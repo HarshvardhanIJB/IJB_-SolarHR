@@ -1,6 +1,6 @@
 import {
   DEFAULT_SETTLEMENT_LAYOUT,
-  parseLayout,
+  parseDocumentLayout,
   type LineRow,
   type SettlementField,
 } from '@solarhr/module-payroll-outputs/pure';
@@ -32,7 +32,7 @@ const two = (a: [SettlementField, string], b: [SettlementField, string]) => [
 ];
 
 /** The sheet the company described, set entirely as data. */
-const target = parseLayout('settlement', {
+const target = parseDocumentLayout('settlement', {
   ...DEFAULT_SETTLEMENT_LAYOUT,
   design: 'sheet',
   title: 'FULL AND FINAL SETTLEMENT',

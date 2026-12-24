@@ -33,7 +33,7 @@ import {
   groupTotals,
   inr,
   monthLabel,
-  parseLayout,
+  parseDocumentLayout,
   registerColumns,
   registerState,
   registerTable,
@@ -780,13 +780,13 @@ export async function registersToDraw(
   );
   const layouts = await approvedLayouts(s, 'register');
   const payslips = await approvedLayouts(s, 'payslip');
-  return runs.flatMap((run) => {
+  return runs.flatMap<{ runId: string; redraw: boolean }>((run) => {
     if (!latest.has(run.runId)) return [{ runId: run.runId, redraw: false }];
     const register = pickLayout(layouts, run.legalEntityId, run.periodTo);
     const now = register
       ? drawingKey(
           register.id,
-          parseLayout('register', register.layout).columns,
+          parseDocumentLayout('register', register.layout).columns,
           pickLayout(payslips, run.legalEntityId, run.periodTo)?.id ?? null,
         )
       : null;

@@ -16,7 +16,7 @@ import { namesOfUsers, require_ } from './context';
 import { payrollOutputsPermissions as p } from './permissions';
 import {
   defaultLayout,
-  parseLayout,
+  parseDocumentLayout,
   type DocumentLayout,
   type LayoutDocument,
   type LayoutOf,
@@ -88,7 +88,7 @@ export async function layoutInForce<D extends LayoutDocument>(
   const rows = await approvedLayouts(s, document);
   const row = pickLayout(rows, legalEntityId, date);
   return row
-    ? { id: row.id, layout: parseLayout(document, row.layout) }
+    ? { id: row.id, layout: parseDocumentLayout(document, row.layout) }
     : { id: null, layout: defaultLayout(document) };
 }
 
@@ -179,7 +179,7 @@ const view = (r: Row, names: Map<string, string>): LayoutVersionView => ({
   proposedBy: r.createdBy ? (names.get(r.createdBy) ?? null) : null,
   decidedBy: r.decidedBy ? (names.get(r.decidedBy) ?? null) : null,
   decidedAt: r.decidedAt?.toISOString() ?? null,
-  layout: parseLayout(r.document as LayoutDocument, r.layout),
+  layout: parseDocumentLayout(r.document as LayoutDocument, r.layout),
 });
 
 const WORDS: Record<LayoutDocument, string> = {
@@ -202,7 +202,7 @@ export async function canPropose(s: ScopedSession, legalEntityId: string | null)
 /** A layout as drafted on the screen, or the screen's own words for why it cannot be used. */
 export function draftLayout<D extends LayoutDocument>(document: D, value: unknown): LayoutOf<D> {
   try {
-    return parseLayout(document, value);
+    return parseDocumentLayout(document, value);
   } catch {
     throw new ValidationError('errors.payrollOutputs.layoutInvalid');
   }
@@ -299,7 +299,9 @@ async function decide(
     metadata: {
       document: row.document,
       effectiveFrom: row.effectiveFrom,
-      fullIdentifiers: identifiersOf(parseLayout(row.document as LayoutDocument, row.layout)),
+      fullIdentifiers: identifiersOf(
+        parseDocumentLayout(row.document as LayoutDocument, row.layout),
+      ),
     },
   });
 }
