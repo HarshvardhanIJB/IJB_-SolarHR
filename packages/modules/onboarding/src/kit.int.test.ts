@@ -773,6 +773,18 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect((await printed('office', code(13))).join('')).toContain('TAG-0042');
   });
 
+  /** The document behind a render, and the key of the type it is filed under. */
+  const fileOfRender = async (where: string, params: unknown[]) => {
+    const [row] = await q<{ document_id: string; key: string }>(
+      `select r.document_id, y.key from onboarding_kit_renders r
+         join documents d on d.id = r.document_id
+         join document_types y on y.id = d.document_type_id
+        where ${where}`,
+      params,
+    );
+    return { documentId: row!.document_id, type: row!.key };
+  };
+
   /** A login whose one role reads cases and opens documents, with these rights besides. */
   const reader = async (key: string, permissions: string[]) => {
     await q(`insert into roles (org_id, key, name) values ($1, $2, $2)`, [t.orgId, key]);
@@ -838,15 +850,33 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect(page).not.toContain('Signedonline');
     expect(page).toContain(squash(REFERENCE_COPY));
 
-    // The platform's own document route does not open it either: no role holds the file's right.
-    const [row] = await q<{ document_id: string }>(
-      `select document_id from onboarding_kit_renders
-        where case_id = $1 and form_code = $2 and sign_state = 'signed'`,
-      [caseId, F04],
-    );
-    expect(
-      await codeOf(as(hr, (s) => requestDownload(s, row!.document_id, {}, deps()))),
-    ).toBeDefined();
+    // The platform's own document route: a reader with every document and reveal right, so that
+    // nothing but the file's type can stand in the way.
+    const everything = await reader('kit_documents', [
+      ...identity,
+      'people.bank.read',
+      'sensitive.bank_account.reveal',
+      'sensitive.salary.reveal',
+      'documents.document.read',
+      'documents.sensitive.read',
+    ]);
+    const download = (documentId: string) =>
+      codeOf(as(everything, (s) => requestDownload(s, documentId, {}, deps())));
+    // Identity numbers (the sheet), the bank account (the bank form), the amounts (the declaration).
+    for (const form of [F03, F04, F10]) {
+      const file = await fileOfRender(
+        `r.case_id = $1 and r.form_code = $2 and r.sign_state = 'signed'`,
+        [caseId, form],
+      );
+      expect(file.type, form).toBe('onboarding_identity_form');
+      expect(await download(file.documentId), form).toBe(refused);
+    }
+    // A page with nothing in full is an ordinary form file, and the same reader may open that.
+    const ordinary = await as(bare, (s) => printCaseKit(s, caseId, F03, deps()));
+    await sweep();
+    const plainFile = await fileOfRender(`r.id = $1`, [ordinary.renderId]);
+    expect(plainFile.type).toBe('onboarding_form');
+    expect(await download(plainFile.documentId)).toBeUndefined();
     expect(
       await codeOf(getMySignedForm(t.client.db, await cand('site'), F04, deps())),
     ).toBeDefined();
@@ -1017,6 +1047,18 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     // A scan never fills a box that is signed only on the form itself.
     await scanOf('office', F03);
     expect(formOf(await myKit('office'), F03).slots.map((s) => s.state)).toEqual(['paper', 'open']);
+    // The scan of a form that prints numbers in full is as closely held as its print; of one that
+    // does not, it is an ordinary signed form.
+    for (const [form, type] of [
+      [F03, 'onboarding_identity_form'],
+      [F08, 'onboarding_signed_form'],
+    ] as const) {
+      const scan = await fileOfRender(
+        `r.case_id = $1 and r.form_code = $2 and r.purpose = 'paper' and not r.superseded limit 1`,
+        [caseId, form],
+      );
+      expect(scan.type, form).toBe(type);
+    }
     await saveMyKitAnswers(t.client.db, actor, { 'own.contactCity#kin 52 demo': 'Nashik' });
     const sheet = formOf(await myKit('office'), F03);
     expect(sheet.slots[0]!.state).toBe('stale');
