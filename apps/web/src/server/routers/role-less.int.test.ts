@@ -4,11 +4,14 @@ import { eq } from '@solarhr/db/orm';
 import { orgs, people, roleAssignments, rolePermissions, roles } from '@solarhr/db';
 import {
   businessDate,
+  getFieldCipher,
   hasDelegationPartyRule,
   hasPermission,
   loadActor,
   provisionStaffUser,
+  sealSensitive,
   systemActor,
+  withScope,
   type Actor,
 } from '@solarhr/core';
 import {
@@ -16,7 +19,8 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { addLogin } from '@solarhr/module-helpdesk/testing';
+import { raiseMatter } from '@solarhr/module-helpdesk';
+import { addLogin, seatMember } from '@solarhr/module-helpdesk/testing';
 import { seedHomeForTest } from '@solarhr/module-home/testing';
 import { publicOpeningsOn } from '@solarhr/module-recruitment';
 import { respondWith } from '../invite-route';
@@ -221,6 +225,59 @@ describe.skipIf(!gate.available)('logins with no employee role and no person (da
       );
       const nav = await c.home.nav();
       expect(nav.entries).not.toContain('company-setup');
+    });
+  }
+
+  for (const [label, who] of [
+    ['an external committee member', () => external],
+    ['a login with no role', () => roleless],
+  ] as const) {
+    it(`keeps go-live, backup and incentives from ${label}: every call refused, nothing changed`, async () => {
+      const c = as(who());
+      const watched = [
+        'go_live_batches',
+        'backup_runs',
+        'backup_settings',
+        'backup_document_objects',
+        'incentive_schemes',
+        'incentive_inputs',
+        'incentive_cycles',
+        'incentive_statements',
+      ];
+      const counts = async () =>
+        Promise.all(
+          watched.map(
+            async (table) =>
+              (await t.client.pool.query(`select count(*)::int as n from ${table}`)).rows[0]!.n,
+          ),
+        );
+      const before = await counts();
+      const paths = Object.keys(appRouter._def.procedures).filter((path) =>
+        /^(goLive|backup|incentives)\./.test(path),
+      );
+      // Every procedure of the three routers is covered, including any added later.
+      expect(paths.length).toBeGreaterThan(30);
+      const refusals: string[] = [];
+      for (const path of paths) {
+        const procedure = path
+          .split('.')
+          .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], c) as (
+          input?: unknown,
+        ) => Promise<unknown>;
+        try {
+          await procedure({});
+          refusals.push(`${path} answered`);
+        } catch (error) {
+          if (!(error instanceof TRPCError && error.code === 'FORBIDDEN')) {
+            refusals.push(`${path} -> ${error instanceof TRPCError ? error.code : String(error)}`);
+          }
+        }
+      }
+      expect(refusals).toEqual([]);
+      expect(await counts()).toEqual(before);
+      const nav = await c.home.nav();
+      for (const entry of ['go-live', 'backup', 'incentives', 'my-incentives', 'team-incentives'])
+        expect(nav.entries, entry).not.toContain(entry);
     });
   }
 
@@ -552,19 +609,41 @@ function note(level: 'notice' | 'error', title: string, lines: readonly string[]
 }
 
 /**
- * Tables of records about people, a real row of each of which is offered to every procedure that
- * takes an identifier (those the demo company has no row of are left out). The confidential matters
- * are not here: only the helpdesk package reads those tables, and its own tests ask about them.
+ * Kinds of record the test database holds, a real row of each of which is offered to both logins by
+ * every procedure whose input takes an identifier. The test fails when one of these has no row: a
+ * kind that silently dropped out would be asked about only with an identifier nobody has. One more is
+ * added by the set-up without its table being named here: a confidential matter, raised through the
+ * helpdesk package (only that package reads those tables).
  */
 const RECORD_TABLES = [
   'people',
   'users',
   'employments',
   'positions',
-  'candidates',
-  'applications',
   'job_openings',
   'requisitions',
+  'joining_policies',
+  'exit_cases',
+  'assets',
+  'approval_requests',
+  'documents',
+  'document_templates',
+  'person_identifiers',
+  'person_bank_accounts',
+  'pay_assignments',
+  'notifications',
+];
+
+/**
+ * Kinds of record the test database holds no row of today (its seeds make none: no candidate, offer,
+ * joining, asset hand-over, pay revision, payroll run, ordinary helpdesk case and so on). Procedures
+ * that read these are asked only with an identifier nobody has, which proves nothing about what a
+ * real row's reader would see; the hand-off note says so. A row is offered as soon as a seed makes
+ * one, and the run's notes name the tables that had none.
+ */
+const TABLES_WITHOUT_ROWS = [
+  'candidates',
+  'applications',
   'interviews',
   'assessments',
   'background_checks',
@@ -582,37 +661,48 @@ const RECORD_TABLES = [
   'joining_letters',
   'joining_probation_reviews',
   'joining_acknowledgements',
-  'joining_policies',
-  'exit_cases',
   'exit_letters',
   'exit_case_changes',
   'exit_clearance_items',
-  'assets',
   'asset_holdings',
   'asset_handovers',
   'asset_clearances',
   'asset_clearance_lines',
   'asset_reports',
   'asset_write_offs',
-  'approval_requests',
   'approval_delegations',
   'access_changes',
-  'documents',
   'signing_requests',
-  'document_templates',
   'document_render_requests',
   'movements',
   'movement_letters',
   'person_change_requests',
-  'person_identifiers',
-  'person_bank_accounts',
   'pay_revisions',
   'payroll_runs',
   'period_close_periods',
   'helpdesk_cases',
-  'notifications',
   'company_change_requests',
+  'go_live_batches',
+  'incentive_cycles',
+  'incentive_statements',
 ];
+
+/**
+ * Invented values put into real rows by the set-up, and looked for in every answer: the checks on
+ * identifiers, names and counts alone would let a salary, a PAN or the words of a complaint through.
+ */
+const PLANT = {
+  person: 'Zephyrine Quillfeather',
+  login: 'Ottoline Brackenridge',
+  dateOfBirth: '1961-02-27',
+  pan: 'ZQXPT9731K',
+  bankAccount: '918273645501',
+  annualPayPaise: '173946500',
+  fileName: 'ombrelune-ledger-8841.pdf',
+  documentTitle: 'Ombrelune ledger 8841',
+  complaint:
+    'Thistlewick stores ledger: the entries for March were altered after sign-off, and I was told to keep quiet about it.',
+};
 
 /**
  * Procedures known to answer differently for an identifier that exists and one that does not, to a
@@ -718,7 +808,16 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
   let loginId: string;
   let search: string;
   let exitCaseId: string;
-  let records: { table: string; id: string }[];
+  /** One real row of each kind of record, and a second where there is one. */
+  let records: { table: string; id: string; second?: string }[];
+  /** Tables of `RECORD_TABLES` that are not there, or that the test database holds no row of. */
+  let missing: string[];
+  /** Tables of `TABLES_WITHOUT_ROWS` that did hold a row (it was offered), and those that held none. */
+  let surprised: string[];
+  let without: string[];
+  /** What was planted, with what to look for in an answer; and what could not be planted. */
+  let planted: { what: string; find: (string | RegExp)[] }[];
+  let unplanted: string[];
   /** Every name, e-mail address and phone number of a person, a login or a candidate. */
   let said: string[];
 
@@ -801,15 +900,64 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
     expect(waiting, `an exit case to ask about (raising one: ${answer(raised)})`).toBeTruthy();
     exitCaseId = waiting!;
 
-    const [person] = await query<{ id: string; full_name: string }>(
-      `select p.id, p.full_name from people p
+    const [person] = await query<{ id: string }>(
+      `select p.id from people p
          join employments e on e.person_id = p.id and e.end_date is null
+         join person_details d on d.person_id = p.id
         where p.org_id = $1 and p.active and p.id <> $2 order by p.full_name limit 1`,
       [t.orgId, t.id('person:POS-0007')],
     );
     personId = person!.id;
-    search = person!.full_name.split(/\s+/)[0]!.slice(0, 4);
     loginId = t.userId('hradmin');
+
+    // Planting writes past the guards that keep approved rows as they are: one statement, in its own
+    // transaction, on the owner's connection.
+    const forced = async (sql: string, values: unknown[]): Promise<boolean> => {
+      const connection = await t.client.pool.connect();
+      try {
+        await connection.query('begin');
+        await connection.query('set local session_replication_role = replica');
+        const done = await connection.query(sql, values);
+        await connection.query('commit');
+        return (done.rowCount ?? 0) > 0;
+      } catch (error) {
+        await connection.query('rollback').catch(() => undefined);
+        throw error;
+      } finally {
+        connection.release();
+      }
+    };
+    planted = [];
+    unplanted = [];
+    const plant = async (
+      what: string,
+      find: (string | RegExp)[],
+      work: () => Promise<boolean>,
+    ): Promise<void> => {
+      try {
+        if (await work()) planted.push({ what, find });
+        else unplanted.push(`${what}: no row to put it in`);
+      } catch (error) {
+        unplanted.push(`${what}: ${String(error).slice(0, 200)}`);
+      }
+    };
+    const masked = (last4: string) => new RegExp(`[Xx*•]{2,}[ -]?${last4}`);
+    const cipher = getFieldCipher();
+
+    await plant('a person’s name', PLANT.person.split(' '), () =>
+      forced(`update people set full_name = $2 where id = $1`, [personId, PLANT.person]),
+    );
+    await plant('a login’s name', PLANT.login.split(' '), () =>
+      forced(`update users set name = $2 where id = $1`, [loginId, PLANT.login]),
+    );
+    // What a search is made with: the start of the planted first name.
+    search = PLANT.person.slice(0, 4);
+    await plant('a date of birth', [PLANT.dateOfBirth, '27-02-1961', '27/02/1961'], () =>
+      forced(`update person_details set date_of_birth = $2 where person_id = $1`, [
+        personId,
+        PLANT.dateOfBirth,
+      ]),
+    );
 
     const withId = new Set(
       (
@@ -822,24 +970,143 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         )
       ).map((row) => row.name),
     );
+    // The rows the sealed values are planted in are the rows offered for their tables.
+    const one = async (sql: string, values: unknown[]) =>
+      (await query<{ id: string }>(sql, values))[0]?.id;
+    const panRow = await one(
+      `select id from person_identifiers where org_id = $1 and kind = 'pan'
+        order by (person_id = $2) desc, id limit 1`,
+      [t.orgId, personId],
+    );
+    const bankRow = await one(
+      `select id from person_bank_accounts where org_id = $1
+        order by (person_id = $2) desc, id limit 1`,
+      [t.orgId, personId],
+    );
+    const payRow = await one(
+      `select id from pay_assignments where org_id = $1 order by id limit 1`,
+      [t.orgId],
+    );
+    const fileRow = await one(
+      `select id from document_versions where org_id = $1 order by id limit 1`,
+      [t.orgId],
+    );
+    const chosen: Record<string, string | undefined> = {
+      people: personId,
+      users: loginId,
+      exit_cases: exitCaseId,
+      person_identifiers: panRow,
+      person_bank_accounts: bankRow,
+      pay_assignments: payRow,
+    };
+
     records = [];
-    for (const table of RECORD_TABLES) {
-      if (!withId.has(table)) continue;
-      const id =
-        table === 'people'
-          ? personId
-          : table === 'users'
-            ? loginId
-            : table === 'exit_cases'
-              ? exitCaseId
-              : (
-                  await query<{ id: string }>(
-                    `select id from "${table}" where org_id = $1 limit 1`,
-                    [t.orgId],
-                  )
-                )[0]?.id;
-      if (id) records.push({ table, id });
+    missing = [];
+    surprised = [];
+    without = [];
+    for (const table of [...RECORD_TABLES, ...TABLES_WITHOUT_ROWS]) {
+      const expected = RECORD_TABLES.includes(table);
+      if (!withId.has(table)) {
+        missing.push(`${table} (no such table with an id and an organisation)`);
+        continue;
+      }
+      const rows = (
+        await query<{ id: string }>(
+          `select id from "${table}" where org_id = $1 order by id limit 3`,
+          [t.orgId],
+        )
+      ).map((row) => row.id);
+      const id = chosen[table] ?? rows[0];
+      if (!id) {
+        (expected ? missing : without).push(table);
+        continue;
+      }
+      if (!expected) surprised.push(table);
+      const second = rows.find((other) => other !== id);
+      records.push({ table, id, ...(second ? { second } : {}) });
     }
+
+    await plant('a PAN', [PLANT.pan, masked(PLANT.pan.slice(-4))], async () => {
+      if (!panRow) return false;
+      const sealed = await sealSensitive(cipher, {
+        orgId: t.orgId,
+        kind: 'pan',
+        purpose: 'person_identifiers.value',
+        value: PLANT.pan,
+      });
+      return forced(
+        `update person_identifiers set value_enc = $2, value_bidx = $3, value_last4 = $4
+          where id = $1`,
+        [panRow, sealed.enc, sealed.bidx, sealed.last4],
+      );
+    });
+    await plant(
+      'a bank account number',
+      [PLANT.bankAccount, masked(PLANT.bankAccount.slice(-4))],
+      async () => {
+        if (!bankRow) return false;
+        const sealed = await sealSensitive(cipher, {
+          orgId: t.orgId,
+          kind: 'bank_account',
+          purpose: 'person_bank_accounts.account',
+          value: PLANT.bankAccount,
+        });
+        return forced(
+          `update person_bank_accounts set account_enc = $2, account_bidx = $3, account_last4 = $4
+            where id = $1`,
+          [bankRow, sealed.enc, sealed.bidx, sealed.last4],
+        );
+      },
+    );
+    // Yearly pay, in paise as it is sealed, and in rupees as a screen would show it.
+    await plant('a salary', [PLANT.annualPayPaise, PLANT.annualPayPaise.slice(0, -2)], async () => {
+      if (!payRow) return false;
+      const sealed = await sealSensitive(cipher, {
+        orgId: t.orgId,
+        kind: 'salary',
+        purpose: 'pay_assignments.annual_pay',
+        value: PLANT.annualPayPaise,
+      });
+      return forced(`update pay_assignments set annual_pay_enc = $2 where id = $1`, [
+        payRow,
+        sealed.enc,
+      ]);
+    });
+    await plant('a document’s file name', [PLANT.fileName, PLANT.documentTitle], async () => {
+      if (!fileRow) return false;
+      await forced(
+        `update documents set title = $2
+          where id = (select document_id from document_versions where id = $1)`,
+        [fileRow, PLANT.documentTitle],
+      );
+      return forced(`update document_versions set file_name = $2 where id = $1`, [
+        fileRow,
+        PLANT.fileName,
+      ]);
+    });
+    // A confidential matter raised by a colleague, read by a committee neither login sits on. Its id
+    // is offered like any other record's; its words are looked for in every answer.
+    await plant('the words of a complaint', ['Thistlewick', 'altered after sign-off'], async () => {
+      await seatMember(t, {
+        kind: 'grievance',
+        userId: t.userId('director'),
+        role: 'presiding',
+        proposedBy: t.userId('admin'),
+        decidedBy: t.userId('hradmin'),
+      });
+      const raiser = await loadActor(db, { orgId: t.orgId, userId: t.userId('manager') });
+      const matter = await withScope(db, raiser, (s) =>
+        raiseMatter(s, {
+          kind: 'grievance',
+          words: PLANT.complaint,
+          respondents: [],
+          named: [],
+          aboutManager: false,
+        }),
+      );
+      records.push({ table: 'a confidential matter', id: matter.id });
+      return true;
+    });
 
     const columns = await query<{ table_name: string; column_name: string }>(
       `select table_name, column_name from information_schema.columns
@@ -865,6 +1132,23 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
   afterAll(() => t?.drop());
 
   it('has real records to ask about, so the checks below can fail', () => {
+    // A kind of record with no row would be asked about only with an identifier nobody has, and
+    // nobody would know: every table in the list must be there and hold a row.
+    expect(missing, 'tables of RECORD_TABLES with no row in the test database').toEqual([]);
+    // Everything that is looked for was really put there: a search for a value nobody planted finds
+    // nothing whatever comes back.
+    expect(unplanted, 'values that could not be planted').toEqual([]);
+    expect(planted.map((plant) => plant.what)).toEqual([
+      'a person’s name',
+      'a login’s name',
+      'a date of birth',
+      'a PAN',
+      'a bank account number',
+      'a salary',
+      'a document’s file name',
+      'the words of a complaint',
+    ]);
+    expect(records.map((record) => record.table)).toContain('a confidential matter');
     expect(records.map((record) => record.table)).toEqual(
       expect.arrayContaining(['people', 'users', 'employments', 'positions', 'exit_cases']),
     );
@@ -935,6 +1219,20 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         input: unknown,
       ) => {
         const where = `${label}: ${procedure.path}${asked}`;
+        // Looked for in every answer, a refusal's message included: a name or a contact of anyone
+        // else, and each planted value (a salary, a PAN, a bank account, a date of birth, a file
+        // name, the words of a complaint, a single word of a name).
+        const spoken = outcome.ok ? asText(outcome.value) : outcome.message;
+        const names = said.filter((s) => s !== who.name && s !== who.email && spoken.includes(s));
+        if (names.length > 0)
+          findings.push(`${where} returned names or contacts: ${names.slice(0, 3).join(', ')}`);
+        const found = planted.filter((plant) =>
+          plant.find.some((value) =>
+            typeof value === 'string' ? spoken.includes(value) : value.test(spoken),
+          ),
+        );
+        if (found.length > 0)
+          findings.push(`${where} returned ${found.map((plant) => plant.what).join(', ')}`);
         if (!outcome.ok) {
           if (outcome.code === 'INTERNAL_SERVER_ERROR' || outcome.code === 'THROWN')
             findings.push(`${where} failed instead of refusing: ${outcome.message.slice(0, 120)}`);
@@ -962,9 +1260,6 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
         );
         if (ids.length > 0)
           findings.push(`${where} returned ${ids.length} identifier(s) of records, e.g. ${ids[0]}`);
-        const names = said.filter((s) => s !== who.name && s !== who.email && body.includes(s));
-        if (names.length > 0)
-          findings.push(`${where} returned names or contacts: ${names.slice(0, 3).join(', ')}`);
         const counted = countAboveZero(outcome.value);
         if (counted !== null) findings.push(`${where} returned a count above zero (${counted})`);
       };
@@ -1049,10 +1344,25 @@ describe.skipIf(!gate.available)('every procedure, for a login with no role (dat
     );
     if (handed[0]!.n > 0) findings.push('a delegation names a login that is not a colleague');
 
-    note('notice', 'Role-less sweep', [
-      `${procedures().length} procedures, ${calls} calls, ${records.length} kinds of real record: ${records.map((r) => r.table).join(' ')}`,
+    note('notice', 'Role-less sweep: reach', [
+      `${procedures().length} procedures; ${calls} calls; ${realCalls} with a real row`,
+      `rows of: ${records.map((r) => r.table).join(' ')}`,
+      `no row of: ${without.join(' ') || 'none'}`,
+      `a row after all of: ${surprised.join(' ') || 'none'}`,
+      `planted: ${planted.map((plant) => plant.what).join('; ')}`,
       `tables changed: ${changed.join(' ') || 'none'}`,
     ]);
+    // Real-row calls answered "bad input": they say nothing about the row. Named for the hand-off note.
+    const bad = [...badInput.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const badCalls = bad.reduce((sum, [, count]) => sum + count, 0);
+    for (let from = 0; from < Math.max(bad.length, 1); from += 60)
+      note('notice', `Role-less sweep: bad input ${from / 60 + 1}`, [
+        `${bad.length} procedures and ${badCalls} of ${realCalls} real-row calls ended in bad input`,
+        bad
+          .slice(from, from + 60)
+          .map(([path, count]) => `${path} ${count}`)
+          .join(' '),
+      ]);
     note('notice', 'Role-less sweep: existence by answer seen', [
       `${byExistence.size}: ${[...byExistence].sort().join(' ')}`,
     ]);

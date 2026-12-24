@@ -15,6 +15,7 @@
     "generic": "Something went wrong. Please try again.",
     "accessDenied": "You do not have access to this.",
     "adjustmentBelowZero": "That would take the balance below zero.",
+    "openingConflict": "An opening balance cannot be brought in where the ledger already holds entries that it would count twice.",
     "alreadyLossOfPay": "This day is already counted as loss of pay.",
     "alreadyReversed": "This entry was already reversed.",
     "badAdjustment": "Enter a number of days other than zero, up to 365.",
@@ -307,7 +308,8 @@
       "credit": "Credit",
       "debit": "Taken",
       "adjustment": "Adjustment",
-      "expiry": "Expired"
+      "expiry": "Expired",
+      "opening": "Opening balance"
     },
     "running": "Balance after this entry: {days, plural, =1 {# day} other {# days}}"
   },
@@ -329,6 +331,7 @@
     "comp_off_credit": "Earned by working on {workDate}, approved on {grantedOn}. Valid until {expiresOn}.",
     "comp_off_expired": "Expired on {expiresOn}: {days, plural, =1 {# day} other {# days}} unused.",
     "adjustment_manual": "Manual adjustment approved by HR.",
+    "opening_balance": "Opening balance brought over from the earlier records, as of {asOf}.",
     "ruleInForce": "{name}, in force since {date}",
     "ruleUnknown": "The rule in force at the time"
   },

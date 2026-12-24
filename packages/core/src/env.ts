@@ -73,6 +73,29 @@ export const envSchema = z.object({
   SETUP_CODE: z.string().min(32).optional(),
   /** When set, the whole site asks for this password once, before any page or API route. */
   SITE_PASSWORD: z.string().min(8).optional(),
+  /**
+   * Nightly backup (WP-64): the key that seals each dump before it leaves the worker (base64, 32 bytes; `id:base64` entries
+   * separated by commas, the first seals and the others still open older backups). Kept outside the database on purpose. Without it a real site has no backup and says so.
+   */
+  BACKUP_ENCRYPTION_KEY: z
+    .string()
+    .regex(
+      /^([A-Za-z0-9_-]{1,32}:)?[A-Za-z0-9+/]{43}=(,([A-Za-z0-9_-]{1,32}:)?[A-Za-z0-9+/]{43}=)*$/,
+      'keyId:base64 (32 bytes), or just base64; more keys separated by commas',
+    )
+    .optional(),
+  /** A second bucket for dumps and uploaded documents (all five BACKUP_S3_* values together, or none). */
+  BACKUP_S3_ENDPOINT: z.url().optional(),
+  BACKUP_S3_REGION: z.string().min(1).optional(),
+  BACKUP_S3_BUCKET: z.string().min(1).optional(),
+  BACKUP_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  BACKUP_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  BACKUP_S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /** Folder holding pg_dump and pg_restore (version 17), when they are not on the PATH. */
+  PG_BIN_DIR: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -88,6 +111,19 @@ export function crossChecks(env: Env): { name: string; message: string }[] {
   }
   if (env.WORKER_URL && !env.WORKER_WAKE_TOKEN) {
     problems.push({ name: 'WORKER_WAKE_TOKEN', message: 'required when WORKER_URL is set' });
+  }
+  const second = [
+    'BACKUP_S3_ENDPOINT',
+    'BACKUP_S3_REGION',
+    'BACKUP_S3_BUCKET',
+    'BACKUP_S3_ACCESS_KEY_ID',
+    'BACKUP_S3_SECRET_ACCESS_KEY',
+  ] as const;
+  const given = second.filter((name) => env[name] !== undefined);
+  if (given.length > 0 && given.length < second.length) {
+    for (const name of second.filter((n) => env[n] === undefined)) {
+      problems.push({ name, message: 'required when another BACKUP_S3_* value is set' });
+    }
   }
   return problems;
 }

@@ -699,6 +699,22 @@ async function setSubmission(
 // ---------------------------------------------------------------- approval outcome
 
 /**
+ * A module may refuse the approval of a version of its own packs (for instance an incentive scheme that
+ * would pay the approver). It runs inside the approver's decision, after the maker check; a throw rolls
+ * the decision back. Registered once at import.
+ */
+export type VersionApprovalCheck = (
+  trusted: ScopedSession,
+  input: { version: RuleVersion; approverId: string },
+) => Promise<void>;
+
+const approvalChecks: VersionApprovalCheck[] = [];
+
+export function registerVersionApprovalCheck(check: VersionApprovalCheck): void {
+  approvalChecks.push(check);
+}
+
+/**
  * Makes an approved draft live: ends the versions it follows, retires the one it corrects,
  * then approves it. Runs in the approver's decision transaction (a refusal rolls the decision
  * back). `approverId` is the person who decided; the system session writes the rows.
@@ -712,6 +728,8 @@ export async function activateVersion(
   if (input.approverId === row.createdBy || input.approverId === row.updatedBy)
     throw new RuleRefusedError('errors.rules.approverIsMaker');
   const version = rowToVersion(row);
+  for (const check of approvalChecks)
+    await check(trusted, { version, approverId: input.approverId });
   const replaces = await replacedKey(trusted, row);
   const issues = await validateVersion(trusted, version, { replacesVersionKey: replaces });
   if (issues.length > 0) throw new RuleInvalidError(issues);

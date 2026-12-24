@@ -28,6 +28,7 @@ export {
   discardDraft,
   listDrafts,
   registerRuleApproval,
+  registerVersionApprovalCheck,
   saveDraft,
   submitDraft,
   summariseDraft,
@@ -39,6 +40,7 @@ export {
   type DraftSummary,
   type FieldChange,
   type SaveDraftResult,
+  type VersionApprovalCheck,
   type SourceInput,
 } from './drafts';
 export * from './signoff';
