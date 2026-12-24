@@ -126,6 +126,8 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
     const problem = facts ? eligibility(policy, facts, terms, esi, today) : 'entity';
     // A policy that has ended or closed is shown only while the person was covered by it.
     if ((policy.status === 'closed' || policy.periodTo < today) && covered.length === 0) continue;
+    // Another company's policy is not this person's business at all.
+    if (problem === 'entity' && covered.length === 0) continue;
     const window =
       facts && !problem ? ((await openWindows(s, facts, policy, days, today))[0] ?? null) : null;
     const deduction = deductions.find((d) => d.policyId === policy.id);
