@@ -7,6 +7,7 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 import { ADMIN_STATE, HR_STATE } from './env';
 import { closeGoLiveDb } from './support';
 
@@ -154,6 +155,12 @@ for (const theme of ['light', 'dark'] as const) {
           () => document.documentElement.scrollWidth - window.innerWidth,
         );
         expect(overflow, `${name}: horizontal scroll`).toBeLessThanOrEqual(0);
+        // The picture: the screen's own region. The day the totals are as of is made the same length
+        // every day, and the pay total (the demo company's pay, a figure that follows the pay set up) is masked.
+        await expectScreen(page, `${screen.name}-${theme}.png`, {
+          fixedText: [...DATE_TEXT, { pattern: /\b\d{4}-\d{2}-\d{2}\b/, to: '2026-03-28' }],
+          mask: [page.getByTestId('pay-total')],
+        });
       });
     });
   }

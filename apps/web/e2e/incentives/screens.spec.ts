@@ -7,6 +7,7 @@ import {
   test,
   type Page,
 } from '../auth/fixtures';
+import { DATE_TEXT, expectScreen } from '../shared/screen';
 import { ASHA_STATE, ENTRY_STATE, MAKER_STATE, STORY } from './env';
 import { expectIndianGrouping, expectNoRawKeys, fitViewportToPage } from './helpers';
 import { closeIncentivesDb, readIds } from './support';
@@ -180,6 +181,9 @@ for (const theme of ['light', 'dark'] as const) {
             .map((e) => `${e.tagName}.${String(e.className).slice(0, 90)}`),
         );
         expect(overflow, JSON.stringify(wide)).toBeLessThanOrEqual(0);
+        // The picture: the screen's own region, dates made the same length every day. Amounts are the
+        // invented story's own (figures the screen shows to this person).
+        await expectScreen(page, `${screen.name}-${theme}.png`, { fixedText: DATE_TEXT });
       });
     });
   }
