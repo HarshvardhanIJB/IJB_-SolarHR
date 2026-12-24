@@ -11,6 +11,7 @@ import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   approveRun,
   createRun,
@@ -124,6 +125,9 @@ describe.skipIf(!gate.available)('review findings: loans (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedLoansForTest(t);
+    // The colleague read every staff role holds: approvals are handed over between colleagues only,
+    // and the delegator and delegate below are logins with a role and no employment.
+    await seedPeopleRequests(t.client.db, t.orgId);
     registerLeaveSeams();
     pin(true);
     team = await createPayrollTeam(t, { prefix: 'WRL', joinerStart: '2026-08-10' });

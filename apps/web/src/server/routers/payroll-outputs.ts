@@ -52,7 +52,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const text = (max: number) => z.string().max(max);
 
 const anyOf = (...permissions: string[]) =>
-  authedProcedure.use(({ ctx, next }) => {
+  authedProcedure.meta({ permissions }).use(({ ctx, next }) => {
     if (!permissions.some((p) => hasPermission(ctx.actor, p)))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
     return next();

@@ -54,6 +54,20 @@ export async function latestEmploymentId(
   return row?.id ?? null;
 }
 
+/**
+ * The most recent employment of a person whose job facts the actor may change, or null when the
+ * person has none. The right over the person is decided first, so somebody without it gets the same
+ * answer whether or not the person has an employment.
+ */
+export async function manageableEmploymentId(
+  s: ScopedSession,
+  personId: string,
+): Promise<string | null> {
+  const { access } = await requireFullPerson(s, personId);
+  if (!access.manageEmployment) throw new AccessDeniedError();
+  return latestEmploymentId(s, personId);
+}
+
 /** Edits the job facts of an employment. Needs `people.employment.manage` in scope. */
 export async function updateEmploymentDetails(
   s: ScopedSession,

@@ -61,14 +61,16 @@ const staffProcedure = authedProcedure.use(({ ctx, next }) => {
 });
 
 /** `core.user.manage` or `core.role.manage` at any scope (the service requires org-wide). */
-const accessReader = authedProcedure.use(({ ctx, next }) => {
-  if (
-    !hasPermission(ctx.actor, 'core.user.manage') &&
-    !hasPermission(ctx.actor, 'core.role.manage')
-  )
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
-  return next();
-});
+const accessReader = authedProcedure
+  .meta({ permissions: ['core.user.manage', 'core.role.manage'] })
+  .use(({ ctx, next }) => {
+    if (
+      !hasPermission(ctx.actor, 'core.user.manage') &&
+      !hasPermission(ctx.actor, 'core.role.manage')
+    )
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
+    return next();
+  });
 
 const actions = z.enum([
   'disable',

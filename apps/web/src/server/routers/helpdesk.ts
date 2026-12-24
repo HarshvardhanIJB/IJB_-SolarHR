@@ -76,7 +76,7 @@ if (process.env.HELPDESK_TEST_CLOCK_FILE && process.env.NODE_ENV !== 'production
 }
 
 const anyOf = (...permissions: string[]) =>
-  authedProcedure.use(({ ctx, next }) => {
+  authedProcedure.meta({ permissions }).use(({ ctx, next }) => {
     if (!permissions.some((p) => hasPermission(ctx.actor, p)))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
     return next();
