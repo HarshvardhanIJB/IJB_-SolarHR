@@ -21,10 +21,13 @@ export const SUFFIX = 'Demo-Taxflow';
 export const NOW = '2026-10-28T04:30:00.000Z';
 export const TAX_YEAR = '2026-27';
 
-/** The two employees: each size declares for a person of its own, from nothing. */
+/**
+ * The two employees are the team fixture's director and head, renamed with this package's suffix:
+ * each size declares for a person of its own, from nothing.
+ */
 export const PEOPLE = {
-  desktop: `Devika Director ${SUFFIX}`,
-  phone: `Harish Head ${SUFFIX}`,
+  desktop: `Meera Rao ${SUFFIX}`,
+  phone: `Hari Kumar ${SUFFIX}`,
   payroll: `Pallavi Payroll ${SUFFIX}`,
   hr: `Hema Hradmin ${SUFFIX}`,
 } as const;
