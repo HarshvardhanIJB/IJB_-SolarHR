@@ -116,10 +116,12 @@ export {
   type PeriodFacts,
 } from './document-facts';
 export {
+  byPerson,
   leaveFigures,
   leaveForPeriod,
   registerLeaveBalanceSource,
   type LeaveBalanceSource,
+  type PeriodBalanceRow,
 } from './leave-source';
 export { registerTitleSource, titlesFor, type TitleSource } from './title-source';
 export { lockedFacts } from './register';

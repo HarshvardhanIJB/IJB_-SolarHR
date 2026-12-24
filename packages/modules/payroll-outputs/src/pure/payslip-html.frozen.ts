@@ -1,10 +1,11 @@
 /* eslint-disable solarhr-design/no-raw-design-values -- the printed payslip has no theme: its colours are paper's (ink, grey, hairline), as in core's own letter layout. */
-import { inr } from '../money';
-import type { PayslipData, SlipLine } from '../payslip';
+import { inr } from './money';
+import type { PayslipData, SlipLine } from './payslip';
 
 /*
- * A frozen copy of the payslip as it printed before a company could set its own layout. Only the
- * tests read it: the default layout must print exactly this. Never edit it to make a test pass.
+ * The payslip's print layout (the product's own; the company's letterhead is drawn around it by
+ * core's layout from the legal entity). Words come from translation-free English here because the
+ * paper is a document of record in English at launch; every value is escaped.
  */
 
 const esc = (v: string) =>

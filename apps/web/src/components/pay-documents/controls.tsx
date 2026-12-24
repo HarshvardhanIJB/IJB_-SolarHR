@@ -484,10 +484,4 @@ export function HeaderEditor<S extends string>({
   );
 }
 
-export const LEAVE_MEASURE_ORDER: LeaveMeasure[] = [
-  'opening',
-  'credited',
-  'taken',
-  'lapsed',
-  'closing',
-];
+export const LEAVE_MEASURE_ORDER: readonly LeaveMeasure[] = LEAVE_MEASURES;

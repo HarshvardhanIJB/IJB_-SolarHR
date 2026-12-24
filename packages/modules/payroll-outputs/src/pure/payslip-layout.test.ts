@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { payslipBody as before } from './__legacy__/payslip-html-v1';
+// main's payslip renderer, verbatim, which the default layout must print exactly. When main changes
+// the payslip, refresh it in one step and never edit it by hand:
+//   git show origin/main:packages/modules/payroll-outputs/src/pure/payslip-html.ts \
+//     > packages/modules/payroll-outputs/src/pure/payslip-html.frozen.ts
+import { payslipBody as before } from './payslip-html.frozen';
 import { SAMPLE_LINES, sampleSlip, sampleSource } from './layout-fixtures';
 import { DEFAULT_PAYSLIP_LAYOUT, inWords, money, parseLayout, unmappedCodes } from './layout-model';
 import { roundingGaps } from './rounding';

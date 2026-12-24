@@ -73,7 +73,15 @@ export const SETTLEMENT_FIELDS = [
 ] as const;
 export type SettlementField = (typeof SETTLEMENT_FIELDS)[number];
 
-export const LEAVE_MEASURES = ['opening', 'credited', 'taken', 'lapsed', 'closing'] as const;
+export const LEAVE_MEASURES = [
+  'opening',
+  'credited',
+  'taken',
+  'lapsed',
+  'encashed',
+  'adjusted',
+  'closing',
+] as const;
 export type LeaveMeasure = (typeof LEAVE_MEASURES)[number];
 
 export const WORD_STYLES = ['rupees_first', 'rupees_last', 'bare'] as const;
@@ -580,9 +588,11 @@ export interface LeaveFigures {
   code: string;
   opening: number;
   credited: number;
+  /** Taken, lapsed and encashed are positive; adjusted is signed. */
   taken: number;
-  /** Lapsed or encashed. */
   lapsed: number;
+  encashed: number;
+  adjusted: number;
   closing: number;
 }
 

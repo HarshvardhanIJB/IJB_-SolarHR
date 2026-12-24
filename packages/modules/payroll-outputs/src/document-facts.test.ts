@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pickLayout } from './document-layouts';
-import { leaveFigures } from './leave-source';
+import { byPerson, leaveFigures } from './leave-source';
 
 const entry = (kind: string, milliDays: number, effectiveOn: string, sourceType = kind) => ({
   kind,
@@ -21,6 +21,7 @@ describe('a month’s leave figures', () => {
         // Cancelled again: given back, so not counted as taken.
         entry('adjustment', 1_000, '2026-10-14', 'request_release'),
         entry('expiry', -500, '2026-10-20'),
+        entry('adjustment', -1_000, '2026-10-21'),
         entry('debit', -500, '2026-11-02', 'request'),
       ],
       '2026-10-01',
@@ -32,11 +33,30 @@ describe('a month’s leave figures', () => {
       credited: 1_500,
       taken: 1_000,
       lapsed: 500,
-      closing: 8_000,
+      encashed: 0,
+      adjusted: -1_000,
+      closing: 7_000,
     });
-    expect(figures.opening + figures.credited - figures.taken - figures.lapsed).toBe(
-      figures.closing,
-    );
+    const { opening, credited, taken, lapsed, encashed, adjusted, closing } = figures;
+    expect(opening + credited - taken - lapsed - encashed + adjusted).toBe(closing);
+  });
+
+  it('takes the leave module’s rows as they are, by person', () => {
+    const row = {
+      personId: 'p1',
+      typeCode: 'EL',
+      openingMilli: 12_000,
+      creditedMilli: 1_500,
+      takenMilli: 1_000,
+      lapsedMilli: 0,
+      encashedMilli: 2_000,
+      adjustedMilli: -500,
+      closingMilli: 10_000,
+    };
+    expect(byPerson([row, { ...row, typeCode: 'CL' }]).get('p1')).toMatchObject([
+      { code: 'EL', opening: 12_000, taken: 1_000, encashed: 2_000, adjusted: -500 },
+      { code: 'CL', closing: 10_000 },
+    ]);
   });
 });
 

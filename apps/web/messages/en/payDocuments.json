@@ -104,7 +104,9 @@
     "opening": "Balance at the start",
     "credited": "Added in the month",
     "taken": "Taken in the month",
-    "lapsed": "Lapsed or encashed in the month",
+    "lapsed": "Lapsed in the month",
+    "encashed": "Encashed in the month",
+    "adjusted": "Adjusted in the month",
     "closing": "Balance at the end"
   },
   "source": {
