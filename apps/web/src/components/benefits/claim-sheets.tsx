@@ -145,7 +145,7 @@ export function RecordClaimSheet({
               <DatePicker
                 value={discharged}
                 onValueChange={setDischarged}
-                min={admitted ?? undefined}
+                {...(admitted ? { min: admitted } : {})}
                 aria-label={t('discharged')}
               />
             </Field>
@@ -251,7 +251,7 @@ export function ClaimStepSheet({
             <DatePicker
               value={on}
               onValueChange={setOn}
-              min={claim?.admittedOn}
+              {...(claim ? { min: claim.admittedOn } : {})}
               max={today}
               aria-label={t('stepDate')}
             />

@@ -174,12 +174,12 @@ export function TermsSheet({
     ...(options.data?.grades ?? []).map((g) => ({ value: g.id, label: g.code })),
   ];
   const ruleSelect = <K extends keyof typeof rules>(key: K, values: readonly string[]) => (
-    <Field label={rule(`${key}.label`)} required>
+    <Field label={rule(`${key}.label` as never)} required>
       <Select
         value={rules[key]}
         onValueChange={(v) => setRules((r) => ({ ...r, [key]: v }))}
         options={values.map((v) => ({ value: v, label: rule(`${key}.${v}` as never) }))}
-        aria-label={rule(`${key}.label`)}
+        aria-label={rule(`${key}.label` as never)}
       />
     </Field>
   );

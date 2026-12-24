@@ -140,7 +140,7 @@ export function PolicySheet({
               <DatePicker
                 value={to}
                 onValueChange={setTo}
-                min={from ?? undefined}
+                {...(from ? { min: from } : {})}
                 aria-label={t('to')}
               />
             </Field>
