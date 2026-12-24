@@ -51,7 +51,7 @@ export interface DeclarationQuery {
 
 /**
  * `withheld`: the source may not show the signed-in user this person's declaration. It is not
- * "nothing declared": a run being computed fails on it, a preview says so.
+ * "nothing declared": a run being computed blocks that person, a preview says so.
  */
 export type DeclarationAnswer = DeclaredTax | 'withheld' | null;
 

@@ -384,6 +384,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.line('old', 'income.house_property')).toBe(-20_000_000n);
     const basic = d.month('earning.basic');
     const hra = d.month('earning.hra');
+    // Pins the engine's known first-run behaviour (12 rent months): fixed on `claude/tax-first-year`.
     const exempt = rentExemption(basic, hra, 3_000_000n, 12n);
     expect(exempt).toBeGreaterThan(0n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
@@ -512,6 +513,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     // The home-loan interest was never proved: it counts as nothing.
     expect(d.line('old', 'income.house_property')).toBe(0n);
     // The rent accepted: ₹20,000 a month of the ₹30,000 declared.
+    // Pins the engine's known first-run behaviour (8 rent months): fixed on `claude/tax-first-year`.
     const exempt = rentExemption(d.month('earning.basic'), d.month('earning.hra'), 2_000_000n, 8n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
     expect(exempt).toBeLessThan(augDirector.line('old', 'exempt.hra.1'));
@@ -577,7 +579,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   });
 
   it('never turns a declaration it may not read into a quiet, wrong tax', async () => {
-    // A run being computed: a refusal fails it, loudly.
+    // A run being computed: a refusal blocks the person, by name.
     // The real source, asked as someone the database refuses (another employee) while it reads.
     const asUser = (s: Parameters<typeof declarationSource.declarationFor>[0], userId: string) =>
       s.tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
@@ -592,10 +594,18 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
         return answer;
       },
     });
-    await as(preparer, (s) => queueCompute(s, { runId: sepRun }, { now: clock }));
-    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(1);
-    expect((await as(preparer, (s) => getRun(s, { runId: sepRun }))).compute.state).toBe('failed');
+    await compute(sepRun);
     expect(refused).toBeGreaterThan(0);
+    const blocked = (await as(preparer, (s) => runChecks(s, { runId: sepRun }))).checks.find(
+      (c) => c.key === 'engine_blocked',
+    )!;
+    expect(blocked.items).toContainEqual(
+      expect.objectContaining({
+        personName: team.fx.names.director,
+        detail: 'DECLARATION_WITHHELD',
+      }),
+    );
+    await expect(as(preparer, (s) => sendForVerification(s, { runId: sepRun }))).rejects.toThrow();
     registerTaxDeclarationsModule();
     await compute(sepRun);
     // A preview by someone who may not compute runs (the benefits package previews pay from an

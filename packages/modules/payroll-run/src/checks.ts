@@ -402,13 +402,14 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   }
 
   // Months paid before this product paid them (approved opening figures): tax is never worked out
-  // on part of a year. A person the product has already taxed this year is named, not stopped.
+  // on part of a year. Holding a person does not lift it (a hold is released later, and no tax was
+  // worked for that row). A person the product has already taxed this year is named, not stopped.
   if (draft && runYear) {
     const ask = { taxYear: runYear, runMonth: monthOf(run.periodFrom) };
     const standings = new Map([
       ...(await openingStandings(s, {
         ...ask,
-        personIds: live.filter((r) => !r.afterExit).map((r) => r.personId),
+        personIds: counted.filter((r) => !r.afterExit).map((r) => r.personId),
       })),
       ...(await openingStandings(s, {
         ...ask,
@@ -423,10 +424,10 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       out({
         key,
         severity,
-        items: live.flatMap((r) => {
-          const standing = standings.get(r.personId)?.standing;
-          if (standing?.state !== state) return [];
-          return [item(r.personId, names, standing.missing.join(','))];
+        items: counted.flatMap((r) => {
+          const found = standings.get(r.personId);
+          if (!found || found.withheld || found.standing.state !== state) return [];
+          return [item(r.personId, names, found.standing.missing.join(','))];
         }),
         count: 0,
         link: { kind: 'opening_pay' },
@@ -472,7 +473,10 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     const cipher = getFieldCipher();
     const blocked: CheckItem[] = [];
     for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
-      if (r.state === 'held') continue;
+      // Held pay is left out here, except where the tax declaration was refused: a hold is released
+      // later, and no tax was ever worked out for it.
+      const refused = ['DECLARATION_WITHHELD', 'OPENING_PAY_WITHHELD'];
+      if (r.state === 'held' && !r.issueCodes.some((c) => refused.includes(c))) continue;
       let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
       if (r.resultEnc) {
         const result = fromJson<EmployeeResult>(

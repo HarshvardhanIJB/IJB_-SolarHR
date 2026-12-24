@@ -400,14 +400,14 @@ export async function buildRows(
     const standing = standings.get(row.personId);
     // Tax is never worked out on part of a year: with earlier months unaccounted for there is no
     // input and so no result (holding the person does not lift this).
-    const missing = standing?.standing.state === 'missing';
-    if (comp.problems.length > 0 || !comp.statutory || missing) {
+    const unaccounted = openingProblem(standing);
+    if (comp.problems.length > 0 || !comp.statutory || unaccounted) {
       out.push({
         row,
         member,
         input: null,
         extras: null,
-        problems: [...comp.problems, ...(missing ? ['OPENING_PAY_MISSING'] : [])],
+        problems: [...comp.problems, ...(unaccounted ? [unaccounted] : [])],
         paySignature,
         sourceSignature,
       });
@@ -427,7 +427,24 @@ export async function buildRows(
         ? null
         : await timeFactsOf(env, run, row.personId);
     const before = standing ? await openingMonthsOf(s, standing) : [];
-    const tax = await taxFactsOf(s, env, member, run, { openingRegime: before.at(-1)?.regime });
+    const tax = await taxFactsOf(s, env, member, run, {
+      ifWithheld: 'default',
+      openingRegime: before.at(-1)?.regime,
+    });
+    // A declaration the database will not show this caller blocks the person, by name; it is never
+    // worked as if nothing had been declared.
+    if (tax.withheld) {
+      out.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: ['DECLARATION_WITHHELD'],
+        paySignature,
+        sourceSignature,
+      });
+      continue;
+    }
     const assembled = assembleInput({
       mode,
       period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
@@ -483,6 +500,12 @@ export async function buildRows(
     if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
   }
   return { built: out, members, declarations, opening };
+}
+
+/** Why no tax may be worked out for a person, as far as the months paid before go; null if it may. */
+function openingProblem(person: PersonOpening | undefined): string | null {
+  if (person?.withheld) return 'OPENING_PAY_WITHHELD';
+  return person?.standing.state === 'missing' ? 'OPENING_PAY_MISSING' : null;
 }
 
 /**
@@ -1054,9 +1077,9 @@ async function buildAfterExit(
   const comp = basis.comp;
   const statutory = basis.statutory;
   // As for anyone else: no tax on part of a year.
-  const missing = facts.opening?.standing.state === 'missing';
-  if (basis.problems.length > 0 || !former || !comp || !statutory || missing) {
-    const problems = [...basis.problems, ...(missing ? ['OPENING_PAY_MISSING'] : [])];
+  const unaccounted = openingProblem(facts.opening);
+  if (basis.problems.length > 0 || !former || !comp || !statutory || unaccounted) {
+    const problems = [...basis.problems, ...(unaccounted ? [unaccounted] : [])];
     return {
       row,
       member: former,
@@ -1068,7 +1091,20 @@ async function buildAfterExit(
     };
   }
   const before = facts.opening ? await openingMonthsOf(s, facts.opening) : [];
-  const tax = await taxFactsOf(s, env, former, run, { openingRegime: before.at(-1)?.regime });
+  const tax = await taxFactsOf(s, env, former, run, {
+    ifWithheld: 'default',
+    openingRegime: before.at(-1)?.regime,
+  });
+  if (tax.withheld)
+    return {
+      row,
+      member: former,
+      input: null,
+      extras: null,
+      problems: ['DECLARATION_WITHHELD'],
+      paySignature: basis.signature,
+      sourceSignature,
+    };
   const assembled = assembleInput({
     mode: 'one_off',
     period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },

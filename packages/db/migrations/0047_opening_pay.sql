@@ -81,8 +81,8 @@ CREATE POLICY "org_isolation" ON "opening_pay_settings" AS PERMISSIVE FOR ALL TO
 -- A record holds a person's pay and tax for months paid outside this product. On top of org isolation its rows are
 -- shown to payroll only (`opening_pay.read` at its scope). A pay calculation reads through two functions below that
 -- check the signed-in user themselves. An approved version is never changed or removed, by any connection, and it is
--- approved by someone other than its maker and the person it is about. These use the two checks of what a user holds
--- that the tax declaration guards define (`tax_user_holds`, `tax_user_reaches`, `tax_row_own`).
+-- approved by someone other than its maker and the person it is about. These use the checks of what a user holds
+-- that the tax declaration guards define (`tax_user_holds`, `tax_user_reaches`, `tax_prepares_run_of`, `tax_row_own`).
 CREATE FUNCTION opening_pay_reaches(p_org uuid, p_person uuid, p_permissions text[]) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM unnest(p_permissions) AS w(permission)
@@ -96,9 +96,10 @@ RETURNS TABLE (person_id uuid, id uuid, legal_entity_id uuid, kind text, version
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   WITH reach AS (
     SELECT DISTINCT w.person FROM unnest(p_people) AS w(person)
-    WHERE public.tax_row_own(p_org, w.person) OR public.opening_pay_reaches(p_org, w.person, ARRAY[
-      'opening_pay.read', 'payroll.run.read', 'payroll.run.prepare', 'settlements.settlement.prepare',
-      'settlements.bonus.prepare', 'go_live.checklist.read'])
+    WHERE public.tax_row_own(p_org, w.person) OR public.tax_user_holds(p_org, 'payroll.run.read')
+      OR public.tax_prepares_run_of(p_org, w.person) OR public.opening_pay_reaches(p_org, w.person, ARRAY[
+        'opening_pay.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare',
+        'go_live.checklist.read'])
   )
   SELECT person, NULL::uuid, NULL::uuid, NULL::text, 0, NULL::jsonb FROM reach
   UNION ALL
@@ -118,8 +119,9 @@ RETURNS TABLE (id uuid, sealed text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT r.id, r.data_enc FROM public.opening_pay_records r
   WHERE r.org_id = p_org AND r.id = ANY (p_ids) AND r.status = 'approved' AND r.kind = 'figures'
-    AND (public.tax_row_own(p_org, r.person_id) OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
-      'opening_pay.read', 'payroll.run.prepare', 'settlements.settlement.prepare', 'settlements.bonus.prepare']))
+    AND (public.tax_row_own(p_org, r.person_id) OR public.tax_prepares_run_of(p_org, r.person_id)
+      OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
+        'opening_pay.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare']))
 $$;
 --> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) FROM PUBLIC;
