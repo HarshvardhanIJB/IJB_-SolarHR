@@ -27,8 +27,9 @@ import { HR, HR_CHECKER, part, type Chapter } from './shared';
  * Insurance as it looks in use: a group health, an accident and a term policy from the start of the
  * story; the demo sign-ins enrolled (some with family, each with a proof) and approved by a second HR
  * person, so the pay runs deduct their share; e-cards and claims for some; the insurer's first list
- * made; and the employee's new baby added after a life event, waiting for HR. Invented people only,
- * everything through the services the screens use.
+ * made; the employee's new baby added after a life event; and one change waiting (the HR
+ * administrator's own, so the second HR administrator holds it). Invented people only, everything
+ * through the services the screens use.
  */
 
 const HEALTH = 'DEMO-GH-01';
@@ -358,33 +359,63 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
     if (farhan) await claim('manager', farhan.name, 'Jehangir Demo Clinic', 6, 18_000);
   });
 
-  // The employee's baby, born last week: a change that waits for HR.
-  await part(tally, 'a change waiting after a birth', async () => {
-    if (!(await personOf(ctx, 'employee'))) return;
-    const born = addDays(ctx.today, -8) < from ? from : addDays(ctx.today, -8);
-    const eventProof = await proof(ctx, 'employee');
-    await ctx.as('employee', (s) =>
-      declareLifeEvent(s, { event: 'birth', eventDate: born, proofDocumentId: eventProof }),
-    );
-    const baby = await dependant(ctx, 'employee', {
-      relationship: 'child',
-      fullName: 'Anaya Demo-Patil',
-      dateOfBirth: born,
-    });
-    const [spouse] = await ctx.db
+  /** The dependant already on the health policy under this name. */
+  const covered = async (fullName: string): Promise<string> => {
+    const [member] = await ctx.db
       .select({ id: benefitMembers.dependantId })
       .from(benefitMembers)
       .where(
-        and(
-          eq(benefitMembers.policyId, policies.health),
-          eq(benefitMembers.fullName, 'Sunita Demo-Patil'),
-        ),
+        and(eq(benefitMembers.policyId, policies.health), eq(benefitMembers.fullName, fullName)),
       );
-    await ctx.as('employee', (s) =>
-      submitEnrolment(s, {
-        policyId: policies.health,
-        dependantIds: [spouse!.id!, baby],
-      }),
+    return member!.id!;
+  };
+  /** A life event a week or so ago (never before cover starts) and the family member it brought. */
+  const change = async (
+    login: string,
+    event: 'birth' | 'marriage',
+    daysAgo: number,
+    family: Omit<Family, 'dateOfBirth'> & { dateOfBirth?: string },
+    already: string,
+  ) => {
+    const on = addDays(ctx.today, -daysAgo) < from ? from : addDays(ctx.today, -daysAgo);
+    const eventProof = await proof(ctx, login);
+    await ctx.as(login, (s) =>
+      declareLifeEvent(s, { event, eventDate: on, proofDocumentId: eventProof }),
+    );
+    const added = await dependant(ctx, login, {
+      ...family,
+      dateOfBirth: family.dateOfBirth ?? on,
+    });
+    const kept = await covered(already);
+    return ctx.as(login, (s) =>
+      submitEnrolment(s, { policyId: policies.health, dependantIds: [kept, added] }),
+    );
+  };
+
+  // The employee's baby, born last week: added and approved.
+  await part(tally, 'a baby added after a birth', async () => {
+    if (!(await personOf(ctx, 'employee'))) return;
+    const sent = await change(
+      'employee',
+      'birth',
+      8,
+      { relationship: 'child', fullName: 'Anaya Demo-Patil' },
+      'Sunita Demo-Patil',
+    );
+    await ctx.approveAll(ENROLMENT_ENTITY, sent.id, [HR, HR_CHECKER, 'admin'], ctx.clock.now);
+    tally.add('enrolments approved');
+  });
+
+  // One change waits. It is the HR administrator's own, so it goes to the second HR administrator:
+  // the HR sign-in's inbox is already at its limit of waiting requests.
+  await part(tally, 'a change waiting after a marriage', async () => {
+    if (!(await personOf(ctx, HR))) return;
+    await change(
+      HR,
+      'marriage',
+      5,
+      { relationship: 'spouse', fullName: 'Ashok Demo-Rao', dateOfBirth: '1986-03-09' },
+      'Leela Demo-Rao',
     );
     tally.add('changes waiting');
   });
