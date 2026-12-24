@@ -18,6 +18,12 @@ test.afterAll(async () => {
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n');
 const MONEY = /₹[\d,]+\.\d{2}/;
 
+/** A new step of the wizard is met at the top of the page, with its heading in focus. */
+async function landsOn(page: Page, step: string, heading: string) {
+  await expect(page.getByTestId(step).getByRole('heading', { name: heading })).toBeFocused();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+}
+
 async function fillMoney(page: Page, label: string, rupees: string) {
   const input = page.getByLabel(label, { exact: true });
   // A filled field swaps to its editing text on focus: take the focus first, or the typing is added
@@ -64,12 +70,12 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await mine.getByRole('radio', { name: /Old regime/ }).click();
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
-    await expect(mine.getByTestId('step-investments')).toBeVisible();
+    await landsOn(mine, 'step-investments', 'What do you plan to claim this year?');
     await fillMoney(mine, 'Savings, insurance and investments', '150000');
     await expect(mine.getByTestId('summary-deductions')).toHaveText('₹1,50,000.00');
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
-    await expect(mine.getByTestId('step-rent')).toBeVisible();
+    await landsOn(mine, 'step-rent', 'Do you pay rent?');
     await mine.getByRole('button', { name: 'Add rent' }).click();
     await mine.getByRole('combobox', { name: 'City' }).click();
     await mine.getByRole('option', { name: 'Mumbai' }).click();
@@ -77,7 +83,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(mine.getByTestId('summary-rent')).toHaveText('₹3,60,000.00');
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
-    await expect(mine.getByTestId('step-other')).toBeVisible();
+    await landsOn(mine, 'step-other', 'Home loan');
     // An earlier employer half filled in is never dropped in silence.
     const earlier = mine.getByRole('switch', { name: 'I had an earlier employer this year' });
     await earlier.click();
@@ -86,6 +92,7 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await earlier.click();
     await mine.getByRole('button', { name: 'Save and continue' }).click();
 
+    await landsOn(mine, 'step-review', 'Check and submit');
     const review = mine.getByTestId('step-review');
     await expect(review).toContainText('Savings, insurance and investments');
     await expect(review).toContainText('Rent, Apr 2026 to Mar 2027, Mumbai');
