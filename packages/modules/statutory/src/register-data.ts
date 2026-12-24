@@ -6,6 +6,7 @@ import { balancesFor, leaveTaken } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
+import { attendanceCounts } from './pure/day-counts';
 import { addDaysIso, monthBounds, type Cell, type RegisterKind } from './pure';
 
 /*
@@ -154,42 +155,20 @@ export async function registerData(
         employee_code: first.employeeCode ?? '',
         name: first.name,
       };
-      let present = 0;
-      let absent = 0;
-      let leave = 0;
-      let holiday = 0;
-      let off = 0;
       dayColumns.forEach((_label, i) => {
         const date = addDaysIso(input.month, i);
         const rec = mineRecords.find((r) => r.workDate === date);
         row[`day_${i + 1}`] = rec
           ? (codes?.of(first.personId, date, rec)?.code ?? MARK[rec.status] ?? rec.status)
           : '';
-        if (!rec) return;
-        if (rec.status === 'present' || rec.status === 'work_from_home' || rec.status === 'on_duty')
-          present += 1;
-        else if (rec.status === 'half_day') {
-          present += 0.5;
-          absent += 0.5;
-        } else if (rec.status === 'absent') absent += 1;
-        else if (rec.status === 'on_leave') leave += 1;
-        else if (rec.status === 'holiday') holiday += 1;
-        else if (rec.status === 'weekly_off') off += 1;
       });
-      row['present'] = present;
-      row['absent'] = absent;
-      row['leave'] = leave;
-      row['holiday'] = holiday;
-      row['weekly_off'] = off;
-      const unpaid = (taken?.days ?? [])
-        .filter(
-          (d) =>
-            d.personId === first.personId &&
-            !d.paid &&
-            mineRecords.some((r) => r.workDate === d.date),
-        )
-        .reduce((sum, d) => sum + d.milliDays / 1000, 0);
-      row['payable'] = Math.max(0, present + leave + holiday + off - unpaid);
+      Object.assign(
+        row,
+        attendanceCounts(
+          mineRecords.map((r) => ({ date: r.workDate, status: r.status })),
+          (taken?.days ?? []).filter((d) => d.personId === first.personId),
+        ),
+      );
       rows.push(row);
     }
   } else {

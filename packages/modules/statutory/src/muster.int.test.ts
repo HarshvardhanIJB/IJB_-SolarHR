@@ -1,0 +1,870 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
+import { eq } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  attendanceLateDecisions,
+  attendancePunches,
+  employments,
+  leaveAdjustments,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  approveRequest,
+  systemActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import {
+  confirmLateDeduction,
+  correctionWindow,
+  dismissLateDeduction,
+  lateReview,
+  myMonth,
+  recomputeForPeople,
+  registerLateLedger,
+  requestRegularisation,
+  saveCodeSet,
+  setClockOverride,
+  teamGrid,
+  type DayCode,
+} from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import {
+  applyForLeave,
+  balancesFor,
+  ledgerFor,
+  listLeaveTypes,
+  registerLeaveSeams,
+  requestAdjustment,
+  runAccrual,
+  setLeaveClockOverride,
+} from '@solarhr/module-leave';
+import {
+  computePeriodOvertime,
+  convertRemainingAbsences,
+  payableDays,
+  periodsFor,
+  prepareClose,
+  previewPayableDays,
+  setPeriodCloseClockOverride,
+  signOff,
+} from '@solarhr/module-period-close';
+import {
+  addEmployeeLogin,
+  addWorkedDay,
+  createTeamFixture,
+  seedPeriodCloseForTest,
+  TEST_PERIOD,
+  workingDays,
+  type TeamFixture,
+  type TeamKey,
+} from '@solarhr/module-period-close/testing';
+import { ruleRepository } from '@solarhr/module-rules';
+import {
+  MUSTER_FORMAT,
+  musterWorkbook,
+  previewMuster,
+  registerAttendanceBridge,
+  requestMuster,
+  saveMusterLayout,
+  saveMusterNote,
+  type MusterColumn,
+  type MusterLayout,
+} from './index';
+import { seedStatutory } from './seed';
+
+/*
+ * The company muster, day codes, late arrivals and the correction window, on a team of invented
+ * people and an attendance cycle from the 26th to the 25th (26 September to 25 October 2026). Every
+ * date is fixed and the clocks are pinned to 28 October 2026, 10:00 in India.
+ */
+
+const gate = await databaseTestGate();
+const ist = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/Kolkata'));
+const TODAY = '2026-10-28';
+const NOW = ist(TODAY, '10:00');
+const pin = (fn: (() => Date) | null) => {
+  setClockOverride(fn);
+  setLeaveClockOverride(fn);
+  setPeriodCloseClockOverride(fn);
+};
+const HOLIDAY = '2026-10-02';
+const CL_DAY = '2026-10-06';
+const HALF_DAY = '2026-10-07';
+const LWP_DAY = '2026-10-08';
+const SL_DAY = '2026-10-09';
+const OD_DAY = '2026-10-13';
+const ABSENT_DAY = '2026-10-14';
+/** Late arrivals inside the cycle that the story closes. */
+const LATE_IN_CYCLE = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22'];
+
+/** A company's codes, as an example the model must hold. */
+const CODES: DayCode[] = (
+  [
+    ['present', 'P', 'Present'],
+    ['work_from_home', 'WFH', 'Work from home'],
+    ['on_duty', 'OD', 'Outdoor'],
+    ['half_day', 'HF', 'Half day leave'],
+    ['half_day_leave', 'HF', 'Half day leave'],
+    ['absent', 'A', 'Absent'],
+    ['weekly_off', 'WO', 'Weekly Off'],
+    ['holiday', 'H', 'Holiday'],
+    ['optional_holiday', 'OPH', 'Optional Holiday'],
+    ['comp_off', 'CO', 'Comp Off'],
+    ['leave', 'L', 'Leave'],
+    ['leave_unpaid', 'LWP', 'Leave without pay'],
+    ['leave:EL', 'PL', 'Privilege Leave'],
+    ['leave:SL', 'SL', 'Sick Leave'],
+    ['leave:CL', 'CL', 'Casual Leave'],
+  ] as const
+).map(([situation, code, name]) => ({ situation, code, name }));
+
+const column = (
+  source: MusterColumn['source'],
+  heading: string,
+  extra: Partial<MusterColumn> = {},
+): MusterColumn => ({ source, heading, ...extra });
+const note = (heading: string, field: string, extra: Partial<MusterColumn> = {}) =>
+  column('note', heading, { field, carry: false, ...extra });
+const total = (heading: string, ...codes: (string | [string, number])[]) =>
+  column('total', heading, {
+    codes: codes.map((c) =>
+      typeof c === 'string' ? { code: c, weight: 1 } : { code: c[0], weight: c[1] },
+    ),
+  });
+
+/** The target muster, column for column, with invented document control values. */
+const LAYOUT: MusterLayout = {
+  format: MUSTER_FORMAT,
+  titleLines: ['Monthly Attendance Muster', 'Invented site, for tests'],
+  documentNumber: 'DEMO-HR-ATT-01',
+  revisionNumber: '03',
+  paper: 'A3',
+  parameters: [
+    { source: 'cycle_start', label: 'Attd Cycle Start Date' },
+    { source: 'month', label: 'Month' },
+    { source: 'attendance_start', label: 'Attd Start Date' },
+    { source: 'attendance_end', label: 'Attd End Date' },
+    { source: 'cycle_days', label: 'Days as per Attd Cycle' },
+    { source: 'payroll_days', label: 'Days for Payroll' },
+  ],
+  dateFormat: 'DD-MMM-YY',
+  dayHeading: 'DD-MMM',
+  monthFormat: 'MMM-YY',
+  payrollDays: { basis: 'cycle' },
+  legend: { heading: 'Codes', codes: [] },
+  statusWords: {
+    live: 'Live',
+    resigned: 'Resigned',
+    contract_end: 'Contract End',
+    left: 'Left',
+    not_joined: 'Not Joined',
+  },
+  provisionalText: 'PROVISIONAL: period not closed',
+  columns: [
+    column('serial', 'Sr No.'),
+    column('employee_code', 'Emp Id'),
+    column('name', 'Employee Name'),
+    column('status', 'Status'),
+    column('join_date', 'Date of Joining'),
+    column('exit_date', 'Last date of Working'),
+    column('division', 'Division Name'),
+    column('leave_opening', 'CL Opn Bal', { leaveTypes: ['CL'] }),
+    column('leave_opening', 'Comp Off', { leaveTypes: ['CO'] }),
+    column('leave_opening', 'EL Opn Bal', { leaveTypes: ['EL'] }),
+    note('Leave Encashment', 'encashment'),
+    column('present', 'Present'),
+    column('absent_blank', 'Absent/Blank'),
+    column('leave_opening', 'Opening Leave Bal', { leaveTypes: ['CL', 'SL', 'EL'] }),
+    column('leave_taken', 'Leave Taken', { leaveTypes: ['CL', 'SL', 'EL'] }),
+    column('leave_closing', 'Closing Leave Balance', { leaveTypes: ['CL', 'SL', 'EL'] }),
+    column('leave_without_pay', 'Leave without pay'),
+    column('payroll_days', 'Days for Payroll'),
+    column('lop_payroll', 'LOP for Payroll'),
+    column('days', ''),
+    note('Remarks', 'remarks'),
+    note('Attendance Owner', 'owner', { carry: true, fallback: 'reporting_manager' }),
+    column('state_location', 'State-Location'),
+    column('resignation_date', 'date of resignation'),
+    note('ID card issued', 'id_card', { carry: true }),
+    note('Remarks', 'remarks_2'),
+    total('P', 'P'),
+    total('OD', 'OD'),
+    total('P+OD', 'P', 'OD'),
+    total('WO', 'WO'),
+    total('HO', 'H'),
+    total('SL/CL', 'SL', 'CL'),
+    total('CO', 'CO'),
+    total('WO/HO/CO/SL', 'WO', 'H', 'CO', 'SL', 'CL'),
+    total('HF', 'HF'),
+    total('Ab', 'A'),
+    total('Leave', 'SL', 'CL', 'PL', 'L', ['HF', 0.5]),
+    column('payable', 'Total Days Payable'),
+  ],
+};
+
+describe.skipIf(!gate.available)('company muster, late arrivals, correction window', () => {
+  let t: SeededTestDatabase;
+  let store: TestObjectStore;
+  let fx: TeamFixture;
+  let hr: Actor;
+  let admin: Actor;
+  const login = {} as Record<'director' | 'head' | 'lead' | 'asha' | 'bala' | 'dev', Actor>;
+  let periodId: string;
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(db(), actor, work);
+  const approve = async (actor: Actor, entityId: string, now = NOW) => {
+    const [approval] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entityId));
+    return as(actor, (s) => approveRequest(s, approval!.id, { comment: null }, { now }));
+  };
+  const request = () => ({ legalEntityId: fx.entityId, periodId });
+  const preview = () =>
+    as(hr, (s) => previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }));
+  const punch = (key: TeamKey, date: string, from: string, to: string, kind = 'office') =>
+    db()
+      .insert(attendancePunches)
+      .values(
+        (
+          [
+            ['in', from],
+            ['out', to],
+          ] as const
+        ).map(([direction, time]) => ({
+          orgId: t.orgId,
+          personId: fx.persons[key],
+          punchedAt: ist(date, time),
+          direction,
+          kind,
+          source: 'system',
+          idempotencyKey: `muster:${key}:${date}:${direction}`,
+        })),
+      );
+  const typeId = async (code: string) =>
+    (await as(hr, (s) => listLeaveTypes(s, { asOf: TODAY }))).find((x) => x.code === code)!.id;
+
+  /** The rendered sheet: every row as its cell texts, and the print header. */
+  const render = async (view: Awaited<ReturnType<typeof preview>>) => {
+    const book = new ExcelJS.Workbook();
+    const bytes = await musterWorkbook(view.document);
+    await book.xlsx.load(bytes as unknown as Parameters<typeof book.xlsx.load>[0]);
+    const sheet = book.worksheets[0]!;
+    const rows: string[][] = [];
+    sheet.eachRow({ includeEmpty: true }, (row) => {
+      const cells: string[] = [];
+      row.eachCell({ includeEmpty: true }, (cell) => {
+        // A merged cell repeats its master's value: keep it once.
+        cells.push(cell.isMerged && cell.master.address !== cell.address ? '' : cell.text);
+      });
+      rows.push(cells);
+    });
+    const heading = rows.findIndex((r) => r[0] === 'Sr No.');
+    const headings = rows[heading]!;
+    const person = (code: string) => rows.slice(heading + 1).find((r) => r[1] === code)!;
+    const value = (code: string, name: string, nth = 0) =>
+      person(code)[headings.flatMap((h, i) => (h === name ? [i] : []))[nth]!] ?? '';
+    return { sheet, rows, headings, person, value, above: rows.slice(0, heading) };
+  };
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    store = await createTestObjectStore();
+    await seedPeriodCloseForTest(t);
+    await seedStatutory(t.client.db, t.orgId);
+    registerLeaveSeams();
+    registerAttendanceBridge();
+    pin(() => NOW);
+    fx = await createTeamFixture(db(), t.orgId, { prefix: 'MUS' });
+    // Dev left on 20 October.
+    await db()
+      .update(employments)
+      .set({ endDate: '2026-10-20' })
+      .where(eq(employments.personId, fx.persons.dev));
+    for (const key of ['director', 'head', 'lead'] as const)
+      login[key] = await addEmployeeLogin(t, {
+        name: fx.names[key],
+        personId: fx.persons[key],
+        roleKey: 'hiring_manager',
+      });
+    for (const key of ['asha', 'bala', 'dev'] as const)
+      login[key] = await addEmployeeLogin(t, {
+        name: fx.names[key],
+        personId: fx.persons[key],
+        roleKey: 'employee',
+      });
+    hr = await t.actor('hradmin');
+    admin = await t.actor('admin');
+    await as(hr, (s) => runAccrual(s, { from: '2026-01-01', to: TODAY }, { now: NOW }));
+
+    const skip: Partial<Record<TeamKey, string[]>> = {
+      asha: [CL_DAY, HALF_DAY, SL_DAY, OD_DAY, ABSENT_DAY],
+      bala: [LWP_DAY],
+      director: LATE_IN_CYCLE,
+    };
+    for (const key of ['director', 'head', 'lead', 'asha', 'bala', 'chetan', 'dev'] as const) {
+      for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to, [HOLIDAY])) {
+        if (key === 'chetan' && date < '2026-10-12') continue;
+        if (key === 'dev' && date > '2026-10-20') continue;
+        if (skip[key]?.includes(date)) continue;
+        await addWorkedDay(db(), t.orgId, fx.persons[key], date);
+      }
+    }
+    for (const date of LATE_IN_CYCLE) await punch('director', date, '10:30', '18:30');
+    await punch('asha', HALF_DAY, '13:00', '18:00');
+    await punch('asha', OD_DAY, '09:00', '18:00', 'on_duty');
+
+    // Leave, asked for before the day and approved by the lead.
+    const early = ist('2026-10-01', '10:00');
+    setLeaveClockOverride(() => early);
+    const apply = async (
+      who: 'asha' | 'bala',
+      code: string,
+      date: string,
+      portion: 'full' | 'first_half' = 'full',
+    ) => {
+      const leaveTypeId = await typeId(code);
+      const made = await as(login[who], (s) =>
+        applyForLeave(
+          s,
+          {
+            leaveTypeId,
+            fromDate: date,
+            toDate: date,
+            startPortion: portion,
+            endPortion: portion,
+            reason: 'Family matter at home.',
+          },
+          { now: early },
+        ),
+      );
+      await approve(login.lead, made.id, early);
+    };
+    await apply('asha', 'CL', CL_DAY);
+    await apply('asha', 'CL', HALF_DAY, 'first_half');
+    await apply('asha', 'SL', SL_DAY);
+    await apply('bala', 'LOP', LWP_DAY);
+    pin(() => NOW);
+
+    const [period] = await as(hr, (s) =>
+      periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
+    );
+    periodId = period!.id;
+    await as(hr, (s) => saveCodeSet(s, { effectiveFrom: '2026-01-01', codes: CODES }));
+    await as(hr, (s) =>
+      saveMusterLayout(s, { key: 'company', name: 'Company muster', definition: LAYOUT }),
+    );
+  }, 600_000);
+  afterAll(async () => {
+    pin(null);
+    registerAttendanceBridge();
+    await store?.cleanup();
+    await t?.drop();
+  });
+
+  describe('the muster', () => {
+    const dates: string[] = [];
+    for (
+      let d = new Date('2026-09-26T00:00:00Z');
+      dates.length < 30;
+      d.setUTCDate(d.getUTCDate() + 1)
+    )
+      dates.push(d.toISOString().slice(0, 10));
+    const working = new Set(workingDays(TEST_PERIOD.from, TEST_PERIOD.to, [HOLIDAY]));
+    const offCode = (date: string) => (date === HOLIDAY ? 'H' : working.has(date) ? null : 'WO');
+    const special: Record<string, string> = {
+      [CL_DAY]: 'CL',
+      [HALF_DAY]: 'HF',
+      [SL_DAY]: 'SL',
+      [OD_DAY]: 'OD',
+      [ABSENT_DAY]: 'A',
+    };
+    const ashaDays = dates.map((d) => offCode(d) ?? special[d] ?? 'P');
+    const dayHeadings = dates.map((d) => {
+      const month = d.slice(5, 7) === '09' ? 'Sep' : 'Oct';
+      return `${d.slice(8)}-${month}`;
+    });
+
+    it('has the header, parameter block and legend of the company’s form', async () => {
+      const view = await preview();
+      const sheet = await render(view);
+      const flat = sheet.above.map((r) => r.filter(Boolean));
+      expect(flat[0]).toEqual(['MUS Demo Close Private Limited', 'Doc No: DEMO-HR-ATT-01']);
+      expect(flat[1]).toEqual(['Monthly Attendance Muster', 'Rev No: 03']);
+      expect(flat[2]).toEqual(['Invented site, for tests']);
+      expect(flat[3]).toEqual(['PROVISIONAL: period not closed']);
+      expect(flat.slice(4, 10)).toEqual([
+        ['Attd Cycle Start Date', '26-Sep-26'],
+        ['Month', 'Oct-26'],
+        ['Attd Start Date', '26-Sep-26'],
+        ['Attd End Date', '25-Oct-26'],
+        ['Days as per Attd Cycle', '30'],
+        ['Days for Payroll', '30'],
+      ]);
+      const legend = flat.slice(10).flat();
+      expect(legend).toEqual([
+        'Codes',
+        'P = Present',
+        'WFH = Work from home',
+        'OD = Outdoor',
+        'HF = Half day leave',
+        'A = Absent',
+        'WO = Weekly Off',
+        'H = Holiday',
+        'OPH = Optional Holiday',
+        'CO = Comp Off',
+        'L = Leave',
+        'LWP = Leave without pay',
+        'PL = Privilege Leave',
+        'SL = Sick Leave',
+        'CL = Casual Leave',
+      ]);
+      // "Page n of m" is in the print header, on the right, with the document control values.
+      expect(sheet.sheet.headerFooter.oddHeader).toContain('Doc No: DEMO-HR-ATT-01');
+      expect(sheet.sheet.headerFooter.oddHeader).toContain('Rev No: 03');
+      expect(sheet.sheet.headerFooter.oddHeader).toContain('Page &P of &N');
+    });
+
+    it('has the company’s columns in order, with one per date of the cycle', async () => {
+      const sheet = await render(await preview());
+      const before = LAYOUT.columns.findIndex((c) => c.source === 'days');
+      expect(sheet.headings).toEqual([
+        ...LAYOUT.columns.slice(0, before).map((c) => c.heading),
+        ...dayHeadings,
+        ...LAYOUT.columns.slice(before + 1).map((c) => c.heading),
+      ]);
+    });
+
+    it('lists everyone employed in the cycle, before any pay run, with their days in codes', async () => {
+      const sheet = await render(await preview());
+      expect(sheet.rows.filter((r) => /^MUS\d{3}$/.test(r[1] ?? ''))).toHaveLength(7);
+      const at = sheet.headings.indexOf(dayHeadings[0]!);
+      expect(sheet.person('MUS004').slice(at, at + 30)).toEqual(ashaDays);
+      expect(sheet.person('MUS005')[at + dates.indexOf(LWP_DAY)]).toBe('LWP');
+      // The joiner has nothing before the joining day, the leaver nothing after the last.
+      const chetan = sheet.person('MUS006').slice(at, at + 30);
+      expect(chetan.slice(0, dates.indexOf('2026-10-12')).every((c) => c === '')).toBe(true);
+      expect(chetan[dates.indexOf('2026-10-12')]).toBe('P');
+      const dev = sheet.person('MUS007').slice(at, at + 30);
+      expect(dev.slice(dates.indexOf('2026-10-21')).every((c) => c === '')).toBe(true);
+    });
+
+    it('shows status, joining and leaving only where they apply, and the free columns', async () => {
+      const sheet = await render(await preview());
+      expect(sheet.value('MUS004', 'Sr No.')).toBe('4');
+      expect(sheet.value('MUS004', 'Employee Name')).toBe(fx.names.asha);
+      expect(sheet.value('MUS004', 'Status')).toBe('Live');
+      expect(sheet.value('MUS004', 'Date of Joining')).toBe('');
+      expect(sheet.value('MUS006', 'Date of Joining')).toBe('12-Oct-26');
+      expect(sheet.value('MUS007', 'Status')).toBe('Left');
+      expect(sheet.value('MUS007', 'Last date of Working')).toBe('20-Oct-26');
+      expect(sheet.value('MUS004', 'Last date of Working')).toBe('');
+      expect(sheet.value('MUS004', 'Division Name')).not.toBe('');
+      expect(sheet.value('MUS004', 'State-Location')).toContain(' - ');
+      expect(sheet.value('MUS004', 'Attendance Owner')).toBe(fx.names.lead);
+      expect(sheet.value('MUS004', 'Remarks')).toBe('');
+      const asha = fx.persons.asha;
+      for (const [field, value] of [
+        ['remarks', 'On the north site'],
+        ['id_card', 'Yes'],
+        ['remarks_2', 'Checked'],
+      ] as const)
+        await as(hr, (s) => saveMusterNote(s, { ...request(), personId: asha, field, value }));
+      const after = await render(await preview());
+      expect(after.value('MUS004', 'Remarks')).toBe('On the north site');
+      expect(after.value('MUS004', 'Remarks', 1)).toBe('Checked');
+      expect(after.value('MUS004', 'ID card issued')).toBe('Yes');
+    });
+
+    it('adds up the leave columns from the ledger and the totals from the codes', async () => {
+      const sheet = await render(await preview());
+      const balance = async (code: string, upTo: (date: string) => boolean) => {
+        const leaveTypeId = await typeId(code);
+        const lines = await as(hr, (s) => ledgerFor(s, { personId: fx.persons.asha, leaveTypeId }));
+        return lines.filter((l) => upTo(l.effectiveOn)).reduce((n, l) => n + l.milliDays, 0) / 1000;
+      };
+      const opening = (code: string) => balance(code, (d) => d < TEST_PERIOD.from);
+      const closing = (code: string) => balance(code, (d) => d <= TEST_PERIOD.to);
+      expect(sheet.value('MUS004', 'CL Opn Bal')).toBe(String(await opening('CL')));
+      expect(sheet.value('MUS004', 'EL Opn Bal')).toBe(String(await opening('EL')));
+      expect(sheet.value('MUS004', 'Opening Leave Bal')).toBe(
+        String((await opening('CL')) + (await opening('SL')) + (await opening('EL'))),
+      );
+      expect(sheet.value('MUS004', 'Closing Leave Balance')).toBe(
+        String((await closing('CL')) + (await closing('SL')) + (await closing('EL'))),
+      );
+      expect(sheet.value('MUS004', 'Leave Taken')).toBe('2.5');
+
+      const count = (...codes: string[]) => ashaDays.filter((c) => codes.includes(c)).length;
+      const p = count('P');
+      expect(
+        Object.fromEntries(
+          ['P', 'OD', 'P+OD', 'WO', 'HO', 'SL/CL', 'CO', 'WO/HO/CO/SL', 'HF', 'Ab', 'Leave'].map(
+            (h) => [h, sheet.value('MUS004', h)],
+          ),
+        ),
+      ).toEqual({
+        P: String(p),
+        OD: '1',
+        'P+OD': String(p + 1),
+        WO: String(count('WO')),
+        HO: '1',
+        'SL/CL': '2',
+        CO: '0',
+        'WO/HO/CO/SL': String(count('WO') + 1 + 2),
+        HF: '1',
+        Ab: '1',
+        Leave: '2.5',
+      });
+      expect(sheet.value('MUS004', 'Present')).toBe(String(p + 1 + 0.5));
+      expect(sheet.value('MUS004', 'Absent/Blank')).toBe('1');
+      expect(sheet.value('MUS005', 'Leave without pay')).toBe('1');
+    });
+
+    it('takes days, loss of pay and payable days from period close, before and after it', async () => {
+      const expected = async (closed: boolean) => {
+        const result = closed
+          ? await as(admin, (s) => payableDays(s, { periodId }))
+          : await as(admin, (s) => previewPayableDays(s, { periodId }, { now: NOW }));
+        return new Map(result.people.map((x) => [x.personId, x]));
+      };
+      const check = async (closed: boolean) => {
+        const view = await preview();
+        const sheet = await render(view);
+        const figures = await expected(closed);
+        expect(figures.size).toBe(7);
+        for (const [key, code] of [
+          ['asha', 'MUS004'],
+          ['bala', 'MUS005'],
+          ['chetan', 'MUS006'],
+          ['dev', 'MUS007'],
+        ] as const) {
+          const f = figures.get(fx.persons[key])!;
+          expect(sheet.value(code, 'Total Days Payable'), key).toBe(f.paidDays);
+          expect(sheet.value(code, 'LOP for Payroll'), key).toBe(f.lopDays);
+          expect(sheet.value(code, 'Days for Payroll'), key).toBe(f.daysEmployed);
+        }
+        return view;
+      };
+      const before = await check(false);
+      expect(before.document.provisional).toBe('PROVISIONAL: period not closed');
+      // Unpaid leave is not payable.
+      expect((await expected(false)).get(fx.persons.bala)!.paidDays).toBe('29');
+
+      await as(hr, (s) => convertRemainingAbsences(s, { periodId }, { now: NOW }));
+      await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
+      for (const who of ['lead', 'head', 'director'] as const)
+        await as(login[who], (s) => signOff(s, { periodId }, { now: NOW }));
+      await as(hr, (s) => signOff(s, { periodId, groupKey: 'hr' }, { now: NOW }));
+      const close = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
+      await approve(admin, close.id);
+
+      const after = await check(true);
+      expect(after.document.provisional).toBeNull();
+      expect((await expected(true)).get(fx.persons.asha)!.paidDays).toBe('29');
+    });
+
+    it('is made as a restricted Excel file, and queued as a PDF', async () => {
+      const deps = { store: store.store };
+      const excel = await as(hr, (s) =>
+        requestMuster(s, { ...request(), layoutKey: 'company', format: 'xlsx' }, deps, {
+          now: NOW,
+        }),
+      );
+      expect(excel).toMatchObject({ status: 'ready', rows: 7, provisional: false });
+      const pdf = await as(hr, (s) =>
+        requestMuster(s, { ...request(), layoutKey: 'company', format: 'pdf' }, deps, {
+          now: NOW,
+        }),
+      );
+      expect(pdf.status).toBe('queued');
+      await expect(
+        as(login.asha, (s) => previewMuster(s, { ...request(), layoutKey: 'company' })),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
+    });
+
+    it('shows the company’s codes on the attendance screens', async () => {
+      const mine = await as(login.asha, (s) => myMonth(s, { month: '2026-10' }, { now: NOW }));
+      expect(mine.codes?.byDate[CL_DAY]).toEqual({ code: 'CL', name: 'Casual Leave' });
+      expect(mine.codes?.byDate[HALF_DAY]?.code).toBe('HF');
+      const grid = await as(login.lead, (s) =>
+        teamGrid(s, { from: CL_DAY, to: OD_DAY }, { now: NOW }),
+      );
+      const asha = grid.people.find((p) => p.personId === fx.persons.asha)!;
+      expect(asha.cells[SL_DAY]).toMatchObject({ code: 'SL', codeName: 'Sick Leave' });
+      expect(asha.cells[OD_DAY]?.code).toBe('OD');
+    });
+  });
+
+  // September 2026: Tuesday the 1st to Friday the 4th, then the next week.
+  describe('late arrivals', () => {
+    const lateOn = async (key: TeamKey, ...dates: string[]) => {
+      for (const date of dates) await punch(key, date, '10:30', '18:30');
+      await as(hr, (s) =>
+        recomputeForPeople(
+          s,
+          { personIds: [fx.persons[key]], from: dates[0]!, to: dates.at(-1)! },
+          { now: NOW },
+        ),
+      );
+    };
+    const review = async (key: TeamKey, month = '2026-09', actor = hr) =>
+      (await as(actor, (s) => lateReview(s, { month, personId: fx.persons[key] }, { now: NOW })))
+        .people[0];
+    const clBalance = async (key: TeamKey) =>
+      (await as(hr, (s) => balancesFor(s, { personId: fx.persons[key], asOf: TODAY }))).find(
+        (b) => b.code === 'CL',
+      )!.balanceMilli;
+
+    it('keeps each month to itself', async () => {
+      // The demo rule: two free, every two more cost half a day of casual leave.
+      await lateOn('bala', '2026-08-31');
+      await lateOn('bala', '2026-09-01', '2026-09-02', '2026-09-03');
+      expect((await review('bala', '2026-08'))!.arrivals).toHaveLength(1);
+      const three = (await review('bala'))!;
+      expect(three.arrivals.map((a) => a.state)).toEqual([
+        'within_allowance',
+        'within_allowance',
+        'counted',
+      ]);
+      expect(three.deductions).toEqual([]);
+    });
+
+    it('proposes a deduction and takes nothing until a manager confirms it', async () => {
+      await lateOn('bala', '2026-09-04');
+      const before = await clBalance('bala');
+      const person = (await review('bala'))!;
+      expect(person.deductions).toEqual([
+        expect.objectContaining({
+          ordinal: 1,
+          date: '2026-09-04',
+          arrivalDates: ['2026-09-03', '2026-09-04'],
+          status: 'proposed',
+          leaveMilli: 500,
+          lopMilli: 0,
+          blocked: null,
+        }),
+      ]);
+      expect(await clBalance('bala')).toBe(before);
+      await expect(
+        as(login.bala, (s) =>
+          confirmLateDeduction(s, { personId: fx.persons.bala, month: '2026-09', ordinal: 1 }),
+        ),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
+      await as(login.lead, (s) =>
+        confirmLateDeduction(
+          s,
+          { personId: fx.persons.bala, month: '2026-09', ordinal: 1 },
+          { now: NOW },
+        ),
+      );
+      const [decision] = await db()
+        .select()
+        .from(attendanceLateDecisions)
+        .where(eq(attendanceLateDecisions.personId, fx.persons.bala));
+      expect(decision).toMatchObject({ decision: 'confirmed', leaveMilli: 500, lopMilli: 0 });
+      const [adjustment] = await db()
+        .select()
+        .from(leaveAdjustments)
+        .where(eq(leaveAdjustments.id, decision!.leaveAdjustmentId!));
+      expect(adjustment).toMatchObject({ milliDays: -500, status: 'pending' });
+      // The leave module's own second person decides the balance change.
+      await approve(hr, adjustment!.id);
+      expect(await clBalance('bala')).toBe(before - 500);
+      await expect(
+        as(login.lead, (s) =>
+          confirmLateDeduction(
+            s,
+            { personId: fx.persons.bala, month: '2026-09', ordinal: 1 },
+            { now: NOW },
+          ),
+        ),
+      ).rejects.toThrow('errors.attendance.lateDecided');
+    });
+
+    it('withdraws the proposal once a day is corrected, and waits while the correction does', async () => {
+      await lateOn('asha', '2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04');
+      expect((await review('asha'))!.deductions).toHaveLength(1);
+      const then = ist('2026-09-10', '10:00');
+      const correction = await as(login.asha, (s) =>
+        requestRegularisation(
+          s,
+          {
+            workDate: '2026-09-04',
+            kind: 'wrong_time',
+            requestedIn: ist('2026-09-04', '09:00').toISOString(),
+            reason: 'The gate reader was down at nine.',
+          },
+          { now: then },
+        ),
+      );
+      expect((await review('asha'))!.deductions[0]!.blocked).toBe('correction_pending');
+      await expect(
+        as(hr, (s) =>
+          confirmLateDeduction(
+            s,
+            { personId: fx.persons.asha, month: '2026-09', ordinal: 1 },
+            { now: NOW },
+          ),
+        ),
+      ).rejects.toThrow('errors.attendance.lateCorrectionPending');
+      await approve(login.lead, correction.id, then);
+      const after = (await review('asha'))!;
+      expect(after.deductions).toEqual([]);
+      expect(after.arrivals.map((x) => x.date)).toEqual(['2026-09-01', '2026-09-02', '2026-09-03']);
+    });
+
+    it('asks for loss of pay when no casual leave is left, and says it cannot yet record it', async () => {
+      const leaveTypeId = await typeId('CL');
+      const left = await clBalance('head');
+      const drain = await as(hr, (s) =>
+        requestAdjustment(s, {
+          personId: fx.persons.head,
+          leaveTypeId,
+          milliDays: -left,
+          reason: 'Balance used up, for the test.',
+        }),
+      );
+      await approve(admin, drain.id);
+      await lateOn('head', '2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04');
+      const person = (await review('head'))!;
+      expect(person.deductions[0]).toMatchObject({
+        leaveMilli: 0,
+        lopMilli: 500,
+        blocked: 'lop_way_missing',
+      });
+      const input = { personId: fx.persons.head, month: '2026-09', ordinal: 1 };
+      await expect(as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }))).rejects.toThrow(
+        'errors.attendance.lateLopWayMissing',
+      );
+
+      // With the leave module's way in plugged in, the loss of pay is recorded through it.
+      const recorded: unknown[] = [];
+      registerLateLedger({
+        availableMilli: async () => 0,
+        debitLeave: async () => {
+          throw new Error('nothing to take');
+        },
+        debitStatuses: async () => new Map(),
+        recordLossOfPay: async (_s, entry) => {
+          recorded.push(entry);
+          return { id: '00000000-0000-4000-8000-0000000000aa' };
+        },
+      });
+      try {
+        await as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }));
+      } finally {
+        registerAttendanceBridge();
+      }
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          personId: fx.persons.head,
+          date: '2026-09-04',
+          milliDays: 500,
+        }),
+      ]);
+    });
+
+    it('sets a proposal aside with a reason', async () => {
+      await lateOn('director', '2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04');
+      const input = { personId: fx.persons.director, month: '2026-09', ordinal: 1 };
+      await expect(
+        as(hr, (s) => dismissLateDeduction(s, { ...input, reason: 'no' }, { now: NOW })),
+      ).rejects.toThrow('errors.attendance.reasonLength');
+      await as(hr, (s) =>
+        dismissLateDeduction(s, { ...input, reason: 'Road closed that week.' }, { now: NOW }),
+      );
+      expect((await review('director'))!.deductions[0]).toMatchObject({
+        status: 'dismissed',
+        reason: 'Road closed that week.',
+      });
+    });
+
+    it('cannot be applied once the period of the day is closed', async () => {
+      const person = (await review('director', '2026-10'))!;
+      expect(person.deductions[0]).toMatchObject({ date: '2026-10-22', blocked: 'period_closed' });
+      await expect(
+        as(hr, (s) =>
+          confirmLateDeduction(
+            s,
+            { personId: fx.persons.director, month: '2026-10', ordinal: 1 },
+            { now: NOW },
+          ),
+        ),
+      ).rejects.toThrow('errors.attendance.periodClosed');
+    });
+  });
+
+  describe('the correction window', () => {
+    const ask = (date: string, now: Date) =>
+      as(login.bala, (s) => correctionWindow(s, { personId: fx.persons.bala, date }, { now }));
+
+    it('counts calendar days with no cut-off until the policy says otherwise', async () => {
+      expect(await ask('2026-10-22', NOW)).toMatchObject({
+        lastDay: '2026-11-21',
+        unit: 'calendar',
+        cutOffDate: null,
+        open: true,
+      });
+    });
+
+    it('can count working days and stop at the period’s cut-off, and says the last day', async () => {
+      await as(systemActor(t.orgId), async (s) => {
+        const repo = ruleRepository(s);
+        const versions = await repo.listVersions({ statuses: ['approved'] });
+        const copy = async (packKey: string, values: Record<string, unknown>) => {
+          const demo = versions.find((v) => v.packKey === packKey)!;
+          await repo.saveVersion({
+            ...demo,
+            id: `${packKey}:test:2`,
+            effectiveFrom: '2026-10-01',
+            values: { ...demo.values, ...values },
+          } as typeof demo);
+        };
+        const lookup = (dimensions: string[], result: string, value: string) => ({
+          kind: 'lookup',
+          dimensions,
+          result,
+          rows: [],
+          default: value,
+        });
+        const scoped = ['grade', 'location'];
+        await copy('attendance_policy', {
+          regularisation_window_days: lookup(['grade'], 'count', '10'),
+        });
+        await copy('attendance_late_policy', {
+          correction_window_unit: lookup(scoped, 'text', 'working'),
+          correction_until_cutoff: lookup(scoped, 'boolean', 'true'),
+        });
+      });
+      // Ten working days after 22 October would reach November; the cycle’s cut-off is 30 October.
+      expect(await ask('2026-10-22', NOW)).toMatchObject({
+        lastDay: '2026-10-30',
+        unit: 'working',
+        days: 10,
+        cutOffDate: '2026-10-30',
+        open: true,
+      });
+      const late = ist('2026-11-02', '10:00');
+      expect((await ask('2026-10-22', late))!.open).toBe(false);
+      await expect(
+        as(login.bala, (s) =>
+          requestRegularisation(
+            s,
+            { workDate: '2026-10-22', kind: 'wfh', reason: 'Worked from home that day.' },
+            { now: late },
+          ),
+        ),
+      ).rejects.toThrow('errors.attendance.outsideWindow');
+    });
+  });
+});

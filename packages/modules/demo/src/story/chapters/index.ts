@@ -6,6 +6,7 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { musterChapter } from './muster';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { profilesChapter } from './profiles';
@@ -38,6 +39,8 @@ export const CHAPTERS: Chapter[] = [
   incentivesLateChapter,
   exitsLateChapter,
   statutoryChapter,
+  // After time: the company's day codes and this cycle's muster.
+  musterChapter,
   bonusChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.

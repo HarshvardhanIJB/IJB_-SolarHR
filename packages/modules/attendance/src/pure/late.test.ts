@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { evaluateLateness, splitDeduction, type LateDay, type LateRule } from './late';
+
+const rule: LateRule = {
+  every: 3,
+  allowance: 3,
+  counting: 'after_allowance',
+  includeEarlyExit: false,
+  deductionMilli: 500,
+  leaveTypeCode: 'CL',
+  month: 'calendar',
+};
+
+const late = (day: number, flags: string[] = []): LateDay => ({
+  date: `2026-09-${String(day).padStart(2, '0')}`,
+  flags: ['late', ...flags],
+  lateMinutes: 20,
+  earlyMinutes: 0,
+});
+const lates = (n: number) => Array.from({ length: n }, (_, i) => late(i + 1));
+
+describe('late arrivals', () => {
+  it('lets the allowance go free and charges each further group', () => {
+    expect(evaluateLateness(lates(5), rule).due).toEqual([]);
+    const six = evaluateLateness(lates(6), rule);
+    expect(six.arrivals.map((a) => a.state)).toEqual([
+      'within_allowance',
+      'within_allowance',
+      'within_allowance',
+      'counted',
+      'counted',
+      'triggered',
+    ]);
+    expect(six.due).toEqual([
+      {
+        ordinal: 1,
+        date: '2026-09-06',
+        arrivalDates: ['2026-09-04', '2026-09-05', '2026-09-06'],
+        milliDays: 500,
+      },
+    ]);
+    expect(evaluateLateness(lates(9), rule).due.map((d) => d.date)).toEqual([
+      '2026-09-06',
+      '2026-09-09',
+    ]);
+  });
+
+  it('can instead count every arrival once the allowance is passed', () => {
+    const all = { ...rule, counting: 'all_once_exceeded' as const };
+    expect(evaluateLateness(lates(3), all).due).toEqual([]);
+    // The fourth passes the allowance, so the first three now count.
+    const four = evaluateLateness(lates(4), all);
+    expect(four.due).toEqual([
+      {
+        ordinal: 1,
+        date: '2026-09-04',
+        arrivalDates: ['2026-09-01', '2026-09-02', '2026-09-03'],
+        milliDays: 500,
+      },
+    ]);
+    expect(evaluateLateness(lates(6), all).due.map((d) => d.date)).toEqual([
+      '2026-09-04',
+      '2026-09-06',
+    ]);
+  });
+
+  it('does not count a corrected day, a half-day-leave day or a day already half for lateness', () => {
+    const days = [
+      ...lates(5),
+      late(6, ['regularised']),
+      late(7, ['half_day_leave']),
+      late(8, ['half_day_late']),
+    ];
+    const result = evaluateLateness(days, rule);
+    expect(result.due).toEqual([]);
+    expect(result.arrivals.slice(5).map((a) => [a.state, a.reason])).toEqual([
+      ['not_counted', 'regularised'],
+      ['not_counted', 'half_day_leave'],
+      ['not_counted', 'half_day'],
+    ]);
+  });
+
+  it('counts early departures only when the company says so', () => {
+    const days: LateDay[] = [
+      ...lates(5),
+      { date: '2026-09-10', flags: ['early_leaving'], lateMinutes: 0, earlyMinutes: 30 },
+    ];
+    expect(evaluateLateness(days, rule).due).toEqual([]);
+    expect(evaluateLateness(days, { ...rule, includeEarlyExit: true }).due).toHaveLength(1);
+  });
+
+  it('is off with no group size', () => {
+    expect(evaluateLateness(lates(10), { ...rule, every: 0 }).due).toEqual([]);
+  });
+
+  it('takes leave first and loss of pay for what the balance cannot cover', () => {
+    expect(splitDeduction(500, 2000)).toEqual({ leaveMilli: 500, lopMilli: 0 });
+    expect(splitDeduction(500, 250)).toEqual({ leaveMilli: 250, lopMilli: 250 });
+    expect(splitDeduction(500, 0)).toEqual({ leaveMilli: 0, lopMilli: 500 });
+    expect(splitDeduction(500, -1000)).toEqual({ leaveMilli: 0, lopMilli: 500 });
+  });
+});
