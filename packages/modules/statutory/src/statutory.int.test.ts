@@ -974,8 +974,9 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
       );
       const { firstPageSize } = await inspectPdf(await fetchBytes(link.url));
       expect(firstPageSize.width).toBeGreaterThan(firstPageSize.height);
-      expect(Math.round(firstPageSize.width)).toBe(842);
-      expect(Math.round(firstPageSize.height)).toBe(595);
+      // A4 landscape, to the point Chromium rounds to.
+      expect(Math.abs(firstPageSize.width - 842)).toBeLessThanOrEqual(2);
+      expect(Math.abs(firstPageSize.height - 595)).toBeLessThanOrEqual(2);
     });
 
     it('adds a state’s format as a data change, and never edits a version', async () => {

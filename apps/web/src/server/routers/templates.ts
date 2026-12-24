@@ -23,7 +23,18 @@ const content = {
   subject: z.string().max(300).nullish(),
   bodyHtml: z.string().min(1).max(200_000),
   fields: z.array(mergeFieldSchema).max(100),
-  options: z.object({ letterhead: z.boolean().optional() }).optional(),
+  options: z
+    .object({
+      letterhead: z.boolean().optional(),
+      /** Paper size and orientation of the PDF; A4 portrait when left out. */
+      page: z
+        .object({
+          size: z.enum(['A4', 'A3']).optional(),
+          orientation: z.enum(['portrait', 'landscape']).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 };
 /** Money is sent as a digit string of paise; JSON has no bigint. */
 const mergeData = z.record(
