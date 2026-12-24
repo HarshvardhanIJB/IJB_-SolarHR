@@ -21,8 +21,9 @@ describe('learning stays away from confidential matters', () => {
     expect(sources.length).toBeGreaterThan(15);
     for (const file of sources) {
       const source = readFileSync(file, 'utf8');
+      // By pattern, not by table name: the helpdesk's own boundary test allows no file to name them.
       expect(source, file).not.toMatch(
-        /module-helpdesk|confidential_?[Cc]ases|caseParties|case_entries|committee/,
+        /module-helpdesk|schema\/helpdesk|\bcommittee|\bconfidential[A-Z_]|\bcase[A-Z_]\w/,
       );
     }
   });
