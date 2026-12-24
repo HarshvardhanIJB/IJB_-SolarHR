@@ -137,7 +137,7 @@ export function MyTaxPage() {
                   ? t('fromOnboarding')
                   : t('declarationVersion', {
                       version: declared.versionNo,
-                      date: dayText(declared.submittedAt?.slice(0, 10)),
+                      date: dayText(declared.submittedOn),
                     })}
               </p>
               {(deductions > 0n || data.items.length === 0) && (
@@ -164,7 +164,7 @@ export function MyTaxPage() {
                   {t('historyRow', {
                     version: v.versionNo,
                     regime: v.regime ? tr(v.regime) : t('defaultRegime'),
-                    date: dayText(v.submittedAt.slice(0, 10)),
+                    date: dayText(v.submittedOn),
                   })}
                 </li>
               ))}

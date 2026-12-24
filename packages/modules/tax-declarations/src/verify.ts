@@ -13,7 +13,14 @@ import {
 import { personCondition } from '@solarhr/module-people';
 import { z } from 'zod';
 import { AUDIT, EVENTS, SEAL } from './constants';
-import { personLines, requireOther, requirePermission, today, type PersonLine } from './context';
+import {
+  orgDates,
+  personLines,
+  requireOther,
+  requirePermission,
+  today,
+  type PersonLine,
+} from './context';
 import {
   inForceOf,
   itemViews,
@@ -41,7 +48,7 @@ export interface QueueRow {
   employeeCode: string | null;
   /** Items with a proof nobody has looked at. */
   waiting: number;
-  /** When the oldest of those proofs arrived. */
+  /** The organisation's date the oldest of those proofs arrived. */
   since: string;
 }
 
@@ -109,7 +116,9 @@ export async function verificationQueue(
   const decisions = await latestDecisions(s, ids, rules.label);
   const versions = await versionsOf(s, ids, rules.label);
   const lines = await personLines(s, ids);
+  const dateOf = await orgDates(s);
   const rows: QueueRow[] = [];
+  const oldest = new Map<string, number>();
   for (const id of ids) {
     const inForce = await inForceOf(s, id, rules, versions.get(id) ?? []);
     if (!inForce) continue;
@@ -137,10 +146,11 @@ export async function verificationQueue(
       fullName: line.fullName,
       employeeCode: line.employeeCode,
       waiting,
-      since: since.toISOString(),
+      since: dateOf(since),
     });
+    oldest.set(id, since.getTime());
   }
-  rows.sort((a, b) => (a.since < b.since ? -1 : 1));
+  rows.sort((a, b) => oldest.get(a.personId)! - oldest.get(b.personId)!);
   return { taxYear: rules.label, years: years.map((y) => y.label), rows, reopens };
 }
 
@@ -152,11 +162,11 @@ export interface DeclarationRecord {
   inForce: {
     versionNo: number;
     source: 'declaration' | 'onboarding';
-    submittedAt: string | null;
+    submittedOn: string | null;
     data: DataView;
   } | null;
   items: (ItemView & { kind: ItemKind })[];
-  history: { versionNo: number; submittedAt: string; regime: Regime | null }[];
+  history: { versionNo: number; submittedOn: string; regime: Regime | null }[];
   reopen: { status: string; reason: string } | null;
   canVerify: boolean;
   canReopen: boolean;
@@ -185,6 +195,7 @@ export async function getDeclarationRecord(
       ),
     )
     .orderBy(asc(taxRegimeReopens.createdAt));
+  const dateOf = await orgDates(s);
   await s.audit({
     action: 'reveal',
     entityType: AUDIT.declaration,
@@ -200,7 +211,7 @@ export async function getDeclarationRecord(
       ? {
           versionNo: inForce.versionNo,
           source: inForce.source,
-          submittedAt: inForce.submittedAt?.toISOString() ?? null,
+          submittedOn: inForce.submittedAt ? dateOf(inForce.submittedAt) : null,
           data: viewOf(inForce.data),
         }
       : null,
@@ -209,7 +220,7 @@ export async function getDeclarationRecord(
       .filter((r) => r.status === 'submitted')
       .map((r) => ({
         versionNo: r.versionNo,
-        submittedAt: r.submittedAt!.toISOString(),
+        submittedOn: dateOf(r.submittedAt!),
         regime: r.regime as Regime | null,
       }))
       .reverse(),

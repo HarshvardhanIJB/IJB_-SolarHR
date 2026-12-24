@@ -105,9 +105,7 @@ export function ItemsPanel({
                     <span className="min-w-0 flex-1 truncate" data-testid="proof-name">
                       {proof.fileName}
                     </span>
-                    <span className="text-caption text-text-2">
-                      {dayText(proof.uploadedAt.slice(0, 10))}
-                    </span>
+                    <span className="text-caption text-text-2">{dayText(proof.uploadedOn)}</span>
                     <Button
                       size="sm"
                       variant="ghost"

@@ -1,10 +1,11 @@
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import { employmentDetails, employments, people } from '@solarhr/db';
+import { employmentDetails, employments, orgs, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
   ScopedSession,
   getFieldCipher,
+  businessDate,
   hasPermission,
   systemActor,
   type Grant,
@@ -15,6 +16,15 @@ import { ENGINE_FLAG } from './constants';
 
 /** The organisation's date (never the browser's, never UTC); the payroll clock, so tests can set it. */
 export const today = (s: ScopedSession): Promise<string> => payrollRunToday(s);
+
+/** Turns a stored instant into the organisation's calendar date (never the UTC one). */
+export async function orgDates(s: ScopedSession): Promise<(instant: Date) => string> {
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
+  return (instant) => businessDate(org?.timezone ?? 'Asia/Kolkata', instant);
+}
 
 export function requirePermission(s: ScopedSession, permission: string): void {
   if (!hasPermission(s.actor, permission)) throw new AccessDeniedError();

@@ -5,7 +5,7 @@ import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
 import { hasTaxDeducted } from '@solarhr/module-payroll-run';
 import { z } from 'zod';
 import { AUDIT } from './constants';
-import { delegated, ownPerson, today } from './context';
+import { delegated, orgDates, ownPerson, today } from './context';
 import {
   declarationDataSchema,
   emptyData,
@@ -450,7 +450,7 @@ export interface ItemView {
   status: ItemStatus;
   accepted: string | null;
   reason: string | null;
-  proofs: { id: string; fileName: string; uploadedAt: string }[];
+  proofs: { id: string; fileName: string; uploadedOn: string }[];
 }
 
 /** The items of a declaration with where each proof stands. */
@@ -462,6 +462,7 @@ export async function itemViews(
 ): Promise<ItemView[]> {
   const proofs = (await proofsOf(s, [personId], taxYear)).get(personId) ?? new Map();
   const decisions = (await latestDecisions(s, [personId], taxYear)).get(personId) ?? new Map();
+  const dateOf = await orgDates(s);
   return itemsOf(data).map((item) => {
     const mine = proofs.get(item.key) ?? [];
     const decision = decisions.get(item.key);
@@ -481,7 +482,7 @@ export async function itemViews(
       proofs: mine.map((p: { id: string; fileName: string; uploadedAt: Date }) => ({
         id: p.id,
         fileName: p.fileName,
-        uploadedAt: p.uploadedAt.toISOString(),
+        uploadedOn: dateOf(p.uploadedAt),
       })),
     };
   });
@@ -521,12 +522,12 @@ export interface MyTax {
   inForce: {
     versionNo: number;
     source: InForce['source'];
-    submittedAt: string | null;
+    submittedOn: string | null;
     data: DataView;
   } | null;
   draft: { versionNo: number; regime: Regime | null; data: DataView } | null;
   items: ItemView[];
-  history: { versionNo: number; submittedAt: string; regime: Regime | null }[];
+  history: { versionNo: number; submittedOn: string; regime: Regime | null }[];
 }
 
 /** The signed-in person's declaration for a tax year and what they may do with it today. */
@@ -547,6 +548,7 @@ export async function getMyTax(
   const state = states.get(rules.label)!;
   const rows = (await versionsOf(s, [me.personId], rules.label)).get(me.personId) ?? [];
   const inForce = await inForceOf(s, me.personId, rules, rows);
+  const dateOf = await orgDates(s);
   const draftRow = rows.find((r) => r.status === 'draft');
   const draft = draftRow
     ? {
@@ -590,7 +592,7 @@ export async function getMyTax(
       ? {
           versionNo: inForce.versionNo,
           source: inForce.source,
-          submittedAt: inForce.submittedAt?.toISOString() ?? null,
+          submittedOn: inForce.submittedAt ? dateOf(inForce.submittedAt) : null,
           data: viewOf(inForce.data),
         }
       : null,
@@ -600,7 +602,7 @@ export async function getMyTax(
       .filter((r) => r.status === 'submitted')
       .map((r) => ({
         versionNo: r.versionNo,
-        submittedAt: r.submittedAt!.toISOString(),
+        submittedOn: dateOf(r.submittedAt!),
         regime: r.regime as Regime | null,
       }))
       .reverse(),

@@ -44,7 +44,7 @@ export function VerifyPage() {
       }),
       col.accessor('since', {
         header: t('since'),
-        cell: (c) => dayText(c.getValue().slice(0, 10)),
+        cell: (c) => dayText(c.getValue()),
       }),
     ],
     [t],
@@ -111,7 +111,7 @@ export function VerifyPage() {
             <div className="flex flex-col gap-1 py-1" data-testid="tax-queue-row">
               <span className="text-callout">{r.fullName}</span>
               <span className="text-caption text-text-2">
-                {t('items', { count: r.waiting })} · {dayText(r.since.slice(0, 10))}
+                {t('items', { count: r.waiting })} · {dayText(r.since)}
               </span>
             </div>
           )}

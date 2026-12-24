@@ -133,7 +133,7 @@ function Record({ data }: { data: TaxRecord }) {
                   ? t('onboarding')
                   : t('version', {
                       version: record.versionNo,
-                      date: dayText(record.submittedAt?.slice(0, 10)),
+                      date: dayText(record.submittedOn),
                     })}
               </p>
               {record.data.previousEmployer && (
@@ -238,7 +238,7 @@ function Record({ data }: { data: TaxRecord }) {
                     {tm('historyRow', {
                       version: v.versionNo,
                       regime: v.regime ? tr(v.regime) : tm('defaultRegime'),
-                      date: dayText(v.submittedAt.slice(0, 10)),
+                      date: dayText(v.submittedOn),
                     })}
                   </li>
                 ))}
