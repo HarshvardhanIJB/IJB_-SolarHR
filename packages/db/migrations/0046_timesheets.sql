@@ -78,7 +78,7 @@ CREATE TABLE "timesheet_reminders" (
 	"recipient_user_id" uuid NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "timesheet_reminders_uq" UNIQUE("org_id","kind","person_id","week_start","recipient_user_id"),
-	CONSTRAINT "timesheet_reminders_kind_ck" CHECK ("timesheet_reminders"."kind" in ('not_submitted', 'waiting'))
+	CONSTRAINT "timesheet_reminders_kind_ck" CHECK ("timesheet_reminders"."kind" in ('not_submitted', 'waiting', 'closed'))
 );
 --> statement-breakpoint
 ALTER TABLE "timesheet_reminders" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -177,8 +177,7 @@ CREATE POLICY "org_isolation" ON "timesheet_projects" AS PERMISSIVE FOR ALL TO "
 CREATE POLICY "org_isolation" ON "timesheet_reminders" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("timesheet_reminders"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("timesheet_reminders"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "timesheet_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("timesheet_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("timesheet_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "timesheet_versions" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("timesheet_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("timesheet_versions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "timesheet_weeks" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("timesheet_weeks"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("timesheet_weeks"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
---> statement-breakpoint
+CREATE POLICY "org_isolation" ON "timesheet_weeks" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("timesheet_weeks"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("timesheet_weeks"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- ===== Hand-written guards (WP-23). Keep this block when the migration is renumbered. =====
 -- The app never deletes a week, a version or a project's settings, and a reminder is only added.
 REVOKE DELETE, TRUNCATE ON timesheet_weeks, timesheet_versions, timesheet_settings, timesheet_projects, timesheet_project_tasks FROM solarhr_app;

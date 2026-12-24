@@ -4,6 +4,7 @@ import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
 import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
+import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
@@ -33,7 +34,11 @@ export const CHAPTERS: Chapter[] = [
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
+  // Before pay: the cycle that a locked run of an older month takes is approved first.
+  incentivesChapter,
   payChapter,
+  // After pay: the earlier cycle is paid by now, so the next ones can be opened.
+  incentivesLateChapter,
   exitsLateChapter,
   statutoryChapter,
   bonusChapter,

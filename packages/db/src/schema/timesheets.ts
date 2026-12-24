@@ -44,7 +44,7 @@ export const TIMESHEET_STATUS_VALUES = [
   'approved',
 ] as const;
 export const TIMESHEET_VERSION_STATUS_VALUES = [...TIMESHEET_STATUS_VALUES, 'superseded'] as const;
-export const TIMESHEET_REMINDER_KINDS = ['not_submitted', 'waiting'] as const;
+export const TIMESHEET_REMINDER_KINDS = ['not_submitted', 'waiting', 'closed'] as const;
 
 const list = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(', '));
 

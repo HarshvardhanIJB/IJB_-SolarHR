@@ -133,6 +133,17 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/travel/${id}`,
   },
+  // An incentive cycle is verified and approved on its own screen, where the people and the working are.
+  'incentives.cycle_verification': {
+    key: 'incentives_cycle_verification',
+    module: 'payroll',
+    screen: (id) => `/staff/incentives/cycles/${id}`,
+  },
+  'incentives.cycle_approval': {
+    key: 'incentives_cycle_approval',
+    module: 'payroll',
+    screen: (id) => `/staff/incentives/cycles/${id}`,
+  },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',
@@ -269,6 +280,16 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'org_position_change',
     module: 'org',
     screen: to('/staff/organisation/changes'),
+  },
+  'go_live.pay_batch': {
+    key: 'go_live_pay_batch',
+    module: 'people',
+    screen: to('/staff/settings/go-live'),
+  },
+  'go_live.batch': {
+    key: 'go_live_batch',
+    module: 'people',
+    screen: to('/staff/settings/go-live'),
   },
   'org.import_batch': {
     key: 'org_import_batch',

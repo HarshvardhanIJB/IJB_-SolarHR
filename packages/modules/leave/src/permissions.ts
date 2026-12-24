@@ -20,6 +20,8 @@ export const leavePermissions = definePermissions({
   'leave.accrual.run': 'Run leave accrual and the compensatory-off sync by hand',
   'leave.lop.read': 'See the loss-of-pay register in scope',
   'leave.lop.manage': 'Convert an absence to loss of pay and reverse loss of pay',
+  'leave.opening.import':
+    'Upload opening leave balances from the company’s earlier records (committed only on a second person’s approval)',
   'leave.export.read': 'Export leave taken and loss of pay for period close and payroll',
 });
 export type LeavePermission = keyof typeof leavePermissions;
