@@ -26,6 +26,7 @@ const filter = z.object({
 /** Signed in, demo mode on (checked first: off means not found for everyone), then the permission. */
 const demoPermission = (permission: string) =>
   authedProcedure
+    .meta({ permissions: [permission] })
     .use(({ next }) => {
       requireDemoMode();
       return next();

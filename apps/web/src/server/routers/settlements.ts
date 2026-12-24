@@ -95,7 +95,7 @@ const key = z.object({ id });
 
 /** A procedure any one of the permissions opens (the service checks which one applies). */
 const anyOf = (...permissions: string[]) =>
-  authedProcedure.use(({ ctx, next }) => {
+  authedProcedure.meta({ permissions }).use(({ ctx, next }) => {
     if (!permissions.some((p) => hasPermission(ctx.actor, p)))
       throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
     return next();

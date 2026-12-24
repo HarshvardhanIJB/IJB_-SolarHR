@@ -60,6 +60,7 @@ import {
   requestBillUpload,
   setExpensesClockOverride,
 } from '@solarhr/module-expenses';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { addEmployeeLogin, seedTravelForTest } from './testing';
 import {
   addActualBill,
@@ -269,6 +270,9 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     storage = await createTestObjectStore();
     t = await createSeededTestDatabase();
     await seedTravelForTest(t);
+    // The colleague read every staff role holds: approvals are handed over between colleagues only,
+    // and the finance delegate below is a login with a role and no employment.
+    await seedPeopleRequests(t.client.db, t.orgId);
     registerLeaveSeams();
     pin(true);
     team = await createPayrollTeam(t, { prefix: 'WPT', joinerStart: '2026-08-10' });

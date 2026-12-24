@@ -36,15 +36,28 @@ export interface Context {
 
 const production = () => getEnv().NODE_ENV === 'production';
 
-const t = initTRPC.context<Context>().create({
-  errorFormatter({ shape, error }) {
-    // Never send database or library error text to clients in production.
-    if (error.code === 'INTERNAL_SERVER_ERROR' && production()) {
-      return { ...shape, message: 'errors.internal', data: { ...shape.data, stack: undefined } };
-    }
-    return shape;
-  },
-});
+/**
+ * What a procedure says about who may call it, where a test can read it
+ * (`routers/role-less.int.test.ts`). `permissions`: the caller must hold one of these, checked
+ * before the input is read. A procedure without it is open to anyone signed in and must be listed,
+ * with what its service does, in `routers/open-procedures.ts`.
+ */
+export interface ProcedureMeta {
+  permissions?: readonly string[];
+}
+
+const t = initTRPC
+  .context<Context>()
+  .meta<ProcedureMeta>()
+  .create({
+    errorFormatter({ shape, error }) {
+      // Never send database or library error text to clients in production.
+      if (error.code === 'INTERNAL_SERVER_ERROR' && production()) {
+        return { ...shape, message: 'errors.internal', data: { ...shape.data, stack: undefined } };
+      }
+      return shape;
+    },
+  });
 
 function toTrpcError(error: DomainError): TRPCError {
   const code =
@@ -127,12 +140,21 @@ export const authedProcedure = publicProcedure.use(async ({ ctx, next, type }) =
   });
 });
 
-/** Requires `permission` at any scope; row-level scope is still applied by the scope helper. */
-export function permissionProcedure(permission: string) {
-  return authedProcedure.use(({ ctx, next }) => {
-    if (!hasPermission(ctx.actor, permission)) {
+/**
+ * Requires one of `permissions` at any scope; row-level scope is still applied by the scope helper.
+ * The permissions are recorded on the procedure (`ProcedureMeta`), so a wrapper built on this is
+ * known to be guarded.
+ */
+export function anyPermissionProcedure(...permissions: string[]) {
+  return authedProcedure.meta({ permissions }).use(({ ctx, next }) => {
+    if (!permissions.some((permission) => hasPermission(ctx.actor, permission))) {
       throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
     }
     return next();
   });
+}
+
+/** Requires `permission` at any scope; row-level scope is still applied by the scope helper. */
+export function permissionProcedure(permission: string) {
+  return anyPermissionProcedure(permission);
 }
