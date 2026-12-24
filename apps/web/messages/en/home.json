@@ -526,6 +526,7 @@
       "compensation": "Compensation",
       "rules": "Rules",
       "templates": "Templates",
+      "petty_cash": "Petty cash",
       "expenses": "Expenses",
       "assets": "Assets",
       "movements": "Moves",
@@ -687,6 +688,30 @@
       "loans_change": {
         "name": "Loan change",
         "needs": "{count, plural, one {# loan change} other {# loan changes}} to decide"
+      },
+      "pettycash_float_change": {
+        "name": "Petty cash float change",
+        "needs": "{count, plural, one {# petty cash float change} other {# petty cash float changes}} to decide"
+      },
+      "pettycash_cancellation": {
+        "name": "Voucher cancellation",
+        "needs": "{count, plural, one {# voucher cancellation} other {# voucher cancellations}} to decide"
+      },
+      "pettycash_settings": {
+        "name": "Petty cash limits",
+        "needs": "{count, plural, one {# petty cash limit change} other {# petty cash limit changes}} to decide"
+      },
+      "pettycash_voucher": {
+        "name": "Petty cash payment",
+        "needs": "{count, plural, one {# petty cash payment} other {# petty cash payments}} to decide"
+      },
+      "pettycash_variance": {
+        "name": "Cash count difference",
+        "needs": "{count, plural, one {# cash count difference} other {# cash count differences}} to decide"
+      },
+      "pettycash_replenishment": {
+        "name": "Petty cash replenishment",
+        "needs": "{count, plural, one {# petty cash replenishment} other {# petty cash replenishments}} to decide"
       },
       "expenses_claim": {
         "name": "Expense claim",

@@ -32,7 +32,8 @@ export type ModuleKey =
   | 'performance'
   | 'company'
   | 'access'
-  | 'helpdesk';
+  | 'helpdesk'
+  | 'petty_cash';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -154,6 +155,37 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'helpdesk_committee_change',
     module: 'helpdesk',
     screen: to('/staff/settings/committees'),
+  },
+  // Petty cash (WP-43) is money: decided on its own screens, never inline or in bulk.
+  'pettycash.float_change': {
+    key: 'pettycash_float_change',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.cancellation': {
+    key: 'pettycash_cancellation',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.settings': {
+    key: 'pettycash_settings',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/changes/${id}`,
+  },
+  'pettycash.voucher': {
+    key: 'pettycash_voucher',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/payments/${id}`,
+  },
+  'pettycash.variance': {
+    key: 'pettycash_variance',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/days/${id}`,
+  },
+  'pettycash.replenishment': {
+    key: 'pettycash_replenishment',
+    module: 'petty_cash',
+    screen: (id) => `/staff/petty-cash/replenishments/${id}`,
   },
   'payroll.bank_file_release': {
     key: 'payroll_bank_file_release',
