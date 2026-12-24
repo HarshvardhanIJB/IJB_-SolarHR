@@ -530,6 +530,8 @@ export async function storeCertificateFile(
   const { document } = await storeDocument(
     filer(s),
     {
+      // The person's own certificate (the screens' upload path stores the same file as an upload).
+      source: 'upload',
       typeKey: CERTIFICATE_DOCUMENT_TYPE,
       ownerEntityType: CERTIFICATION_OWNER,
       ownerEntityId: row.id,

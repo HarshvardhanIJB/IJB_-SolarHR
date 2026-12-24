@@ -363,6 +363,8 @@ async function candidateApplies(ctx: StoryContext, openingId: string): Promise<s
   const resume = await import('@solarhr/core').then(({ withScope }) =>
     withScope(ctx.db, candidate, async (s) => {
       const { document } = await storeDocument(s, {
+        // an invented candidate's own resume: named explicitly, because a file stored with no source is the system's.
+        source: 'upload',
         typeKey: 'resume',
         ownerEntityType: RESUME_OWNER_TYPE,
         ownerEntityId: user.id,

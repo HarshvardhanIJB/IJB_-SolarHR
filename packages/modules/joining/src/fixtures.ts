@@ -196,6 +196,8 @@ export async function makeJoiner(
     const { document } = await storeDocument(
       s,
       {
+        // a person's own file (test fixture): named explicitly, because a file stored with no source is the system's.
+        source: 'upload',
         typeKey: 'resume',
         ownerEntityType: RESUME_OWNER_TYPE,
         ownerEntityId: userId,
