@@ -32,6 +32,7 @@ export function SettingsPage() {
   const [voucherLimit, setVoucherLimit] = useState<bigint | null>(null);
   const [variance, setVariance] = useState<bigint | null>(null);
   const [duplicate, setDuplicate] = useState<boolean | null>(null);
+  const [days, setDays] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const propose = trpc.pettyCash.settings.propose.useMutation({
     onSuccess: () => {
@@ -39,6 +40,7 @@ export function SettingsPage() {
       setVoucherLimit(null);
       setVariance(null);
       setDuplicate(null);
+      setDays(null);
       setReason('');
     },
     onError: fail,
@@ -68,6 +70,7 @@ export function SettingsPage() {
                 label={t('duplicate')}
                 value={data.duplicateNeedsApproval ? t('yes') : t('no')}
               />
+              <Fact label={t('backdate')} value={data.backdateLimitDays} testId="backdate-days" />
               {data.cashLimit && (
                 <Fact label={t('cashLimit')} value={money(data.cashLimit.limitPaise)} />
               )}
@@ -89,6 +92,7 @@ export function SettingsPage() {
                     voucherLimitPaise: String(voucherLimit ?? data.voucherLimitPaise),
                     varianceReviewPaise: String(variance ?? data.varianceReviewPaise),
                     duplicateNeedsApproval: duplicate ?? data.duplicateNeedsApproval,
+                    backdateLimitDays: Number(days ?? data.backdateLimitDays),
                     reason,
                   });
                 }}
@@ -103,6 +107,14 @@ export function SettingsPage() {
                   <MoneyInput
                     value={variance ?? BigInt(data.varianceReviewPaise)}
                     onValueChange={setVariance}
+                  />
+                </Field>
+                <Field label={t('backdate')}>
+                  <Input
+                    inputMode="numeric"
+                    value={days ?? String(data.backdateLimitDays)}
+                    maxLength={3}
+                    onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
                   />
                 </Field>
                 <Checkbox

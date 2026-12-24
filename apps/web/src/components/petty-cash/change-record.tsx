@@ -153,6 +153,9 @@ function ChangeFacts({ change }: { change: ChangeDetail['change'] }) {
         {change.kind === 'open' && (
           <Fact label={t('opening')} value={money(change.amountPaise)} testId="amount" />
         )}
+        {change.kind === 'call_off' && (
+          <Fact label={t('calledOff')} value={money(change.amountPaise)} testId="amount" />
+        )}
         {change.kind === 'topup' && (
           <Fact label={t('topUp')} value={money(change.amountPaise)} testId="amount" />
         )}
@@ -172,6 +175,10 @@ function ChangeFacts({ change }: { change: ChangeDetail['change'] }) {
             <Fact
               label={t('varianceReview')}
               value={arrow(money(s.varianceReviewPaise.from), money(s.varianceReviewPaise.to))}
+            />
+            <Fact
+              label={t('backdate')}
+              value={arrow(String(s.backdateLimitDays.from), String(s.backdateLimitDays.to))}
             />
             <Fact
               label={t('duplicate')}

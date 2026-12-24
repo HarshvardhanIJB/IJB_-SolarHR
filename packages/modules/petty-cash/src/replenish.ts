@@ -1,9 +1,5 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import {
-  pettyCashReplenishmentLines,
-  pettyCashReplenishments,
-  pettyCashVouchers,
-} from '@solarhr/db';
+import { pettyCashReplenishmentLines, pettyCashReplenishments } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -13,7 +9,8 @@ import {
 } from '@solarhr/core';
 import { custodianFloat, isCustodian, lockFloat, mayManage, readableFloat } from './access';
 import { AUDIT, REPLENISHMENT_ENTITY } from './constants';
-import { insertVoucher, type VoucherRow } from './posting';
+import { assertWithinLimit, spentLines, sumOf, type SpentLine } from './limits';
+import { insertVoucher } from './posting';
 
 /*
  * A replenishment asks for what was spent since the last one: every payment not yet asked for, less
@@ -23,52 +20,10 @@ import { insertVoucher, type VoucherRow } from './posting';
 
 export type ReplenishmentRow = typeof pettyCashReplenishments.$inferSelect;
 
-export interface SpentLine {
-  voucher: VoucherRow;
-  /** Signed: a reversal counts against. */
-  amountPaise: bigint;
-}
-
 /** The vouchers not yet paid back. */
 export async function unclaimed(s: ScopedSession, floatId: string): Promise<SpentLine[]> {
   await readableFloat(s, floatId);
-  const vouchers = await s.tx
-    .select()
-    .from(pettyCashVouchers)
-    .where(and(eq(pettyCashVouchers.orgId, s.actor.orgId), eq(pettyCashVouchers.floatId, floatId)))
-    .orderBy(pettyCashVouchers.fyStart, pettyCashVouchers.number);
-  if (vouchers.length === 0) return [];
-  const claimed = new Set(
-    (
-      await s.tx
-        .select({ id: pettyCashReplenishmentLines.voucherId })
-        .from(pettyCashReplenishmentLines)
-        .where(
-          and(
-            eq(pettyCashReplenishmentLines.orgId, s.actor.orgId),
-            eq(pettyCashReplenishmentLines.live, true),
-            inArray(
-              pettyCashReplenishmentLines.voucherId,
-              vouchers.map((v) => v.id),
-            ),
-          ),
-        )
-    ).map((r) => r.id),
-  );
-  const reversed = new Set(vouchers.map((v) => v.reversesVoucherId).filter(Boolean));
-  const lines: SpentLine[] = [];
-  for (const voucher of vouchers) {
-    if (claimed.has(voucher.id)) continue;
-    // Payments count, cash the custodian took back counts against. A voucher cancelled before it
-    // was ever asked for counts for nothing, nor does its reversal.
-    const counts =
-      (voucher.source === 'manual' && !reversed.has(voucher.id)) ||
-      (voucher.source === 'reversal' && claimed.has(voucher.reversesVoucherId!));
-    if (!counts) continue;
-    const amountPaise = voucher.type === 'payment' ? voucher.amountPaise : -voucher.amountPaise;
-    lines.push({ voucher, amountPaise });
-  }
-  return lines;
+  return spentLines(s, floatId);
 }
 
 export async function requestReplenishment(
@@ -93,7 +48,7 @@ export async function requestReplenishment(
     );
   if (open) throw new ConflictError('errors.pettycash.replenishmentOpen');
   const lines = await unclaimed(s, float.id);
-  const amountPaise = lines.reduce((sum, l) => sum + l.amountPaise, 0n);
+  const amountPaise = sumOf(lines);
   if (amountPaise <= 0n) throw new ConflictError('errors.pettycash.nothingSpent');
   const [row] = await s.tx
     .insert(pettyCashReplenishments)
@@ -157,6 +112,7 @@ export async function receiveReplenishment(s: ScopedSession, replenishmentId: st
     .where(eq(pettyCashReplenishments.id, replenishmentId))
     .for('update');
   if (row!.status !== 'approved') throw new ConflictError('errors.pettycash.notApproved');
+  await assertWithinLimit(s, float);
   const voucher = await insertVoucher(s, float, {
     type: 'receipt',
     source: 'replenishment',

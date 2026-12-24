@@ -49,6 +49,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'pettyCash.floats.proposeTopUp': (c) =>
     c.pettyCash.floats.proposeTopUp({ floatId: ID, amountPaise: '1', reason: 'Router test' }),
   'pettyCash.floats.receive': (c) => c.pettyCash.floats.receive({ changeId: ID }),
+  'pettyCash.floats.callOff': (c) =>
+    c.pettyCash.floats.callOff({ floatId: ID, changeId: ID, reason: 'Router test' }),
   'pettyCash.changes.get': (c) => c.pettyCash.changes.get({ id: ID }),
   'pettyCash.handovers.start': (c) =>
     c.pettyCash.handovers.start({ floatId: ID, incomingPersonId: ID, denominations: {} }),
@@ -93,6 +95,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       voucherLimitPaise: '100000',
       varianceReviewPaise: '100',
       duplicateNeedsApproval: true,
+      backdateLimitDays: 30,
       reason: 'Router test',
     }),
   'pettyCash.export.register': (c) => c.pettyCash.export.register(RANGE),
@@ -105,6 +108,7 @@ const ACCOUNTS_ONLY = [
   'pettyCash.floats.propose',
   'pettyCash.floats.proposeLimit',
   'pettyCash.floats.proposeTopUp',
+  'pettyCash.floats.callOff',
   'pettyCash.settings.propose',
 ];
 

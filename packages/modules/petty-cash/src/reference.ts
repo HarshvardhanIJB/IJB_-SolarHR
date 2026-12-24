@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS = {
   voucherLimitPaise: 500_000n,
   varianceReviewPaise: 10_000n,
   duplicateNeedsApproval: true,
+  backdateLimitDays: 30,
 } as const;
 
 const oneStep = (

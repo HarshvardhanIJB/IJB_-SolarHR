@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import {
   legalEntities,
   locations,
@@ -37,7 +37,7 @@ import { AUDIT, FLOAT_CHANGE_ENTITY } from './constants';
 import { checkDenominations } from './days';
 import { insertVoucher } from './posting';
 import { countedPaise } from './pure/cash';
-import { unclaimed } from './replenish';
+import { assertWithinLimit } from './limits';
 import { changesResource, floatsResource } from './resources';
 import { MAX_AMOUNT_PAISE } from './vouchers';
 
@@ -133,6 +133,7 @@ export async function proposeFloat(
   await assertEntityOpenOn(s.tx, s.actor.orgId, input.legalEntityId, today);
   await assertLocationOpenOn(s.tx, s.actor.orgId, input.locationId, today);
   await custodianCandidate(s, input.custodianPersonId);
+  await assertNotOwnFloat(s, input.custodianPersonId);
   const [taken] = await s.tx
     .select({ id: pettyCashFloats.id })
     .from(pettyCashFloats)
@@ -161,42 +162,20 @@ export async function proposeFloat(
   return { floatId: float.id, changeId: change.id };
 }
 
-/**
- * The cash a float holds, is still owed for vouchers not yet replenished, or has on the way. It never
- * passes the float limit, so the same spend is not funded twice (a top-up and a replenishment).
- */
-async function committedPaise(s: ScopedSession, float: FloatRow): Promise<bigint> {
-  const spent = (await unclaimed(s, float.id)).reduce((sum, l) => sum + l.amountPaise, 0n);
-  const asked = await s.tx
-    .select({ amount: pettyCashReplenishments.amountPaise })
-    .from(pettyCashReplenishments)
-    .where(
-      and(
-        eq(pettyCashReplenishments.orgId, s.actor.orgId),
-        eq(pettyCashReplenishments.floatId, float.id),
-        inArray(pettyCashReplenishments.status, ['requested', 'approved']),
-      ),
-    );
-  const coming = await s.tx
-    .select({ amount: pettyCashChanges.amountPaise })
-    .from(pettyCashChanges)
-    .where(
-      and(
-        eq(pettyCashChanges.orgId, s.actor.orgId),
-        eq(pettyCashChanges.floatId, float.id),
-        inArray(pettyCashChanges.kind, ['open', 'topup']),
-        inArray(pettyCashChanges.status, ['pending', 'approved']),
-        isNull(pettyCashChanges.receivedAt),
-      ),
-    );
-  return [...asked, ...coming].reduce((sum, r) => sum + r.amount!, float.balancePaise + spent);
-}
-
+/** A float accounts may ask money for: not one they hold themself. */
 async function activeManagedFloat(s: ScopedSession, floatId: string): Promise<FloatRow> {
   await managedFloat(s, floatId);
   const float = await lockFloat(s, floatId);
   if (float.status !== 'active') throw new ConflictError('errors.pettycash.floatNotOpen');
+  await assertNotOwnFloat(s, float.custodianPersonId);
   return float;
+}
+
+/** Whoever holds the cash does not ask for more of it, nor for its limit. */
+async function assertNotOwnFloat(s: ScopedSession, custodianPersonId: string): Promise<void> {
+  if ((await ownPersonId(s)) === custodianPersonId) {
+    throw new AccessDeniedError('errors.pettycash.custodianCannotAsk');
+  }
 }
 
 /** Refuses a second open change of one kind on a float, in words. */
@@ -226,9 +205,10 @@ export async function proposeLimit(
     throw new ValidationError('errors.pettycash.reasonLength');
   }
   if (limit === float.limitPaise) throw new ValidationError('errors.pettycash.nothingToChange');
-  if (limit < (await committedPaise(s, float))) {
-    throw new ValidationError('errors.pettycash.limitBelowHeld');
-  }
+  await assertWithinLimit(s, float, {
+    limitPaise: limit,
+    code: 'errors.pettycash.limitBelowHeld',
+  });
   await assertNoneOpen(s, float.id, 'limit');
   const change = await s.create(changesResource, {
     floatId: float.id,
@@ -253,9 +233,7 @@ export async function proposeTopUp(
   if (reason.length < 5 || reason.length > 300) {
     throw new ValidationError('errors.pettycash.reasonLength');
   }
-  if ((await committedPaise(s, float)) + value > float.limitPaise) {
-    throw new ValidationError('errors.pettycash.overFloatLimit');
-  }
+  await assertWithinLimit(s, float, { adding: value });
   await assertNoneOpen(s, float.id, 'topup');
   const change = await s.create(changesResource, {
     floatId: float.id,
@@ -281,6 +259,7 @@ export async function receiveCash(s: ScopedSession, changeId: string) {
   if (change.status !== 'approved' || change.receivedAt) {
     throw new ConflictError('errors.pettycash.notApproved');
   }
+  await assertWithinLimit(s, float);
   const opening = change.kind === 'open';
   const voucher = await insertVoucher(s, float, {
     type: 'receipt',
@@ -319,6 +298,89 @@ async function canSign(s: ScopedSession, personId: string): Promise<boolean> {
       ),
     );
   return rows.length > 0;
+}
+
+export interface CallOffInput {
+  floatId: string;
+  /** The approved opening or top-up that never arrived, or … */
+  changeId?: string | null | undefined;
+  /** … the approved replenishment that never arrived. */
+  replenishmentId?: string | null | undefined;
+  reason: string;
+}
+
+/**
+ * Approved cash that did not come (a failed or cancelled payment) is called off: accounts asks with
+ * a reason, another person approves, and what it held is free again. The custodian cannot do it.
+ */
+export async function proposeCallOff(
+  s: ScopedSession,
+  input: CallOffInput,
+): Promise<{ changeId: string }> {
+  const float = await activeManagedFloat(s, input.floatId);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300) {
+    throw new ValidationError('errors.pettycash.reasonLength');
+  }
+  if (!!input.changeId === !!input.replenishmentId) {
+    throw new ValidationError('errors.pettycash.notFound');
+  }
+  let amountPaise: bigint;
+  if (input.changeId) {
+    const target = await changeRow(s, input.changeId, true);
+    if (
+      target.floatId !== float.id ||
+      (target.kind !== 'open' && target.kind !== 'topup') ||
+      target.status !== 'approved' ||
+      target.receivedAt
+    ) {
+      throw new ConflictError('errors.pettycash.notCallable');
+    }
+    amountPaise = target.amountPaise!;
+  } else {
+    const [target] = await s.tx
+      .select()
+      .from(pettyCashReplenishments)
+      .where(
+        and(
+          eq(pettyCashReplenishments.orgId, s.actor.orgId),
+          eq(pettyCashReplenishments.id, input.replenishmentId!),
+        ),
+      )
+      .for('update');
+    if (!target || target.floatId !== float.id || target.status !== 'approved') {
+      throw new ConflictError('errors.pettycash.notCallable');
+    }
+    amountPaise = target.amountPaise;
+  }
+  const [asked] = await s.tx
+    .select({ id: pettyCashChanges.id })
+    .from(pettyCashChanges)
+    .where(
+      and(
+        eq(pettyCashChanges.orgId, s.actor.orgId),
+        eq(pettyCashChanges.floatId, float.id),
+        eq(pettyCashChanges.kind, 'call_off'),
+        eq(pettyCashChanges.status, 'pending'),
+        input.changeId
+          ? eq(pettyCashChanges.targetChangeId, input.changeId)
+          : eq(pettyCashChanges.targetReplenishmentId, input.replenishmentId!),
+      ),
+    );
+  if (asked) throw new ConflictError('errors.pettycash.alreadyRequested');
+  const change = await s.create(changesResource, {
+    floatId: float.id,
+    kind: 'call_off',
+    legalEntityId: float.legalEntityId,
+    custodianPersonId: float.custodianPersonId,
+    targetChangeId: input.changeId ?? null,
+    targetReplenishmentId: input.replenishmentId ?? null,
+    amountPaise,
+    reason,
+    requestedBy: s.actor.userId!,
+  });
+  await submitChange(s, change, float, 'call off cash not received');
+  return { changeId: change.id };
 }
 
 export interface HandoverInput {

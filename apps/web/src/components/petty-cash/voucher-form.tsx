@@ -234,6 +234,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
               <DatePicker
                 value={txnDate}
                 onValueChange={setDate}
+                min={data.earliestDate}
                 max={data.today}
                 today={data.today}
                 clearable={false}

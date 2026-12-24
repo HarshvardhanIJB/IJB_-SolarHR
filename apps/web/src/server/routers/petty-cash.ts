@@ -6,6 +6,7 @@ import {
   closeDay,
   completeBillUpload,
   discardDraft,
+  earliestDate,
   exportCashBook,
   exportRegister,
   floatDetail,
@@ -21,6 +22,7 @@ import {
   pettyCashToday,
   pettyCashWork,
   postDraft,
+  proposeCallOff,
   proposeFloat,
   proposeLimit,
   proposeSettings,
@@ -66,6 +68,18 @@ const home = router({
   waiting: record.query(({ ctx }) => ctx.scope((s) => pettyCashWork(s))),
 });
 
+/** Approved cash that never arrived, called off by accounts (a second person approves). */
+const callOff = manage
+  .input(
+    z.object({
+      floatId: id,
+      changeId: id.nullish(),
+      replenishmentId: id.nullish(),
+      reason: z.string().max(300),
+    }),
+  )
+  .mutation(({ ctx, input }) => ctx.scope((s) => proposeCallOff(s, input)));
+
 const floats = router({
   list: read.query(({ ctx }) =>
     ctx.scope(async (s) => ({
@@ -97,6 +111,7 @@ const floats = router({
   proposeTopUp: manage
     .input(z.object({ floatId: id, amountPaise: paise, reason: z.string().max(300) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => proposeTopUp(s, input))),
+  callOff,
   receive: record
     .input(z.object({ changeId: id }))
     .mutation(({ ctx, input }) =>
@@ -163,6 +178,7 @@ const vouchers = router({
       return {
         float: detail.float,
         today: detail.today,
+        earliestDate: await earliestDate(s, input.floatId, detail.today),
         canRecord: detail.canRecord,
         earlierOpenDay: detail.earlierOpenDay,
         categories: of('category'),
@@ -284,6 +300,7 @@ const settings = router({
         voucherLimitPaise: row.voucherLimitPaise.toString(),
         varianceReviewPaise: row.varianceReviewPaise.toString(),
         duplicateNeedsApproval: row.duplicateNeedsApproval,
+        backdateLimitDays: row.backdateLimitDays,
         cashLimit: row.cashLimit
           ? {
               limitPaise: row.cashLimit.limitPaise.toString(),
@@ -299,6 +316,7 @@ const settings = router({
         voucherLimitPaise: paise,
         varianceReviewPaise: paise,
         duplicateNeedsApproval: z.boolean(),
+        backdateLimitDays: z.number().int().min(0).max(365),
         reason: z.string().max(300),
       }),
     )

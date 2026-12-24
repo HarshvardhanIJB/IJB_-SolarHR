@@ -93,6 +93,7 @@ export const STATUS_TONE: Record<string, Tone> = {
   withdrawn: 'neutral',
   requested: 'accent',
   received: 'positive',
+  called_off: 'neutral',
 };
 
 /** A workbook that came back as text, saved to the person's computer. */

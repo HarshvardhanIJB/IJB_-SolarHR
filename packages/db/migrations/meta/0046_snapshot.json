@@ -1,5 +1,5 @@
 {
-  "id": "9bf58571-5d3a-492e-b81b-ccf939bee4f2",
+  "id": "638d2e7f-2d8b-49a0-9775-6719eb79daee",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61047,6 +61047,24 @@
           "primaryKey": false,
           "notNull": false
         },
+        "backdate_limit_days": {
+          "name": "backdate_limit_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_change_id": {
+          "name": "target_change_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_replenishment_id": {
+          "name": "target_replenishment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "voucher_id": {
           "name": "voucher_id",
           "type": "uuid",
@@ -61271,6 +61289,50 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "petty_cash_changes_call_off_change_uq": {
+          "name": "petty_cash_changes_call_off_change_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_change_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"petty_cash_changes\".\"status\" in ('pending', 'approved') and \"petty_cash_changes\".\"target_change_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "petty_cash_changes_call_off_replenishment_uq": {
+          "name": "petty_cash_changes_call_off_replenishment_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_replenishment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"petty_cash_changes\".\"status\" in ('pending', 'approved') and \"petty_cash_changes\".\"target_replenishment_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -61342,13 +61404,17 @@
         }
       },
       "checkConstraints": {
+        "petty_cash_changes_target_ck": {
+          "name": "petty_cash_changes_target_ck",
+          "value": "num_nonnulls(\"petty_cash_changes\".\"target_change_id\", \"petty_cash_changes\".\"target_replenishment_id\")\n        = case when \"petty_cash_changes\".\"kind\" = 'call_off' then 1 else 0 end"
+        },
         "petty_cash_changes_kind_ck": {
           "name": "petty_cash_changes_kind_ck",
-          "value": "\"petty_cash_changes\".\"kind\" in ('open', 'limit', 'topup', 'handover', 'cancel', 'settings')"
+          "value": "\"petty_cash_changes\".\"kind\" in ('open', 'limit', 'topup', 'handover', 'cancel', 'settings', 'call_off')"
         },
         "petty_cash_changes_status_ck": {
           "name": "petty_cash_changes_status_ck",
-          "value": "\"petty_cash_changes\".\"status\" in ('signing', 'pending', 'approved', 'rejected', 'withdrawn')"
+          "value": "\"petty_cash_changes\".\"status\" in ('signing', 'pending', 'approved', 'rejected', 'withdrawn', 'called_off')"
         },
         "petty_cash_changes_variance_ck": {
           "name": "petty_cash_changes_variance_ck",
@@ -61903,6 +61969,13 @@
           "notNull": true,
           "default": "'proposed'"
         },
+        "year_start_month": {
+          "name": "year_start_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "applied_change_id": {
           "name": "applied_change_id",
           "type": "uuid",
@@ -62018,6 +62091,10 @@
         "petty_cash_floats_amounts_ck": {
           "name": "petty_cash_floats_amounts_ck",
           "value": "\"petty_cash_floats\".\"limit_paise\" > 0 and \"petty_cash_floats\".\"balance_paise\" >= 0"
+        },
+        "petty_cash_floats_month_ck": {
+          "name": "petty_cash_floats_month_ck",
+          "value": "\"petty_cash_floats\".\"year_start_month\" between 1 and 12"
         }
       },
       "isRLSEnabled": false
@@ -62382,7 +62459,7 @@
       "checkConstraints": {
         "petty_cash_replenishments_status_ck": {
           "name": "petty_cash_replenishments_status_ck",
-          "value": "\"petty_cash_replenishments\".\"status\" in ('requested', 'approved', 'rejected', 'withdrawn', 'received')"
+          "value": "\"petty_cash_replenishments\".\"status\" in ('requested', 'approved', 'rejected', 'withdrawn', 'received', 'called_off')"
         },
         "petty_cash_replenishments_amount_ck": {
           "name": "petty_cash_replenishments_amount_ck",
@@ -62426,6 +62503,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "backdate_limit_days": {
+          "name": "backdate_limit_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 30
         },
         "applied_change_id": {
           "name": "applied_change_id",
@@ -62501,7 +62585,7 @@
       "checkConstraints": {
         "petty_cash_settings_amounts_ck": {
           "name": "petty_cash_settings_amounts_ck",
-          "value": "\"petty_cash_settings\".\"voucher_limit_paise\" >= 0 and \"petty_cash_settings\".\"variance_review_paise\" >= 0"
+          "value": "\"petty_cash_settings\".\"voucher_limit_paise\" >= 0 and \"petty_cash_settings\".\"variance_review_paise\" >= 0\n        and \"petty_cash_settings\".\"backdate_limit_days\" between 0 and 365"
         }
       },
       "isRLSEnabled": false
@@ -62554,6 +62638,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "number": {
           "name": "number",
@@ -62830,6 +62921,14 @@
             "float_id",
             "fy_start",
             "number"
+          ]
+        },
+        "petty_cash_vouchers_seq_uq": {
+          "name": "petty_cash_vouchers_seq_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "float_id",
+            "seq"
           ]
         },
         "petty_cash_vouchers_draft_uq": {

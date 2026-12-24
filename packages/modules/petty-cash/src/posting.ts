@@ -76,7 +76,7 @@ export async function settingsNow(s: ScopedSession) {
 }
 
 /**
- * First day of the financial year `date` falls in: the start month of the entity's (else the
+ * First day of the financial year `date` falls in for a float opened now: the start month of the entity's (else the
  * organisation's) petty cash number format, the product's place for it.
  */
 export async function yearStartOn(
@@ -102,8 +102,12 @@ export async function yearStartOn(
     .orderBy(sql`${sequenceFormats.legalEntityId} nulls last`)
     .limit(1);
   if (!format) throw new ConflictError('errors.pettycash.noSettings');
-  const year = periodStartYear(date, format.month);
-  return `${year}-${String(format.month).padStart(2, '0')}-01`;
+  return yearStartFrom(format.month, date);
+}
+
+/** First day of the year of `date` when years start in `month` (a float keeps its own). */
+export function yearStartFrom(month: number, date: string): string {
+  return `${periodStartYear(date, month)}-${String(month).padStart(2, '0')}-01`;
 }
 
 /** Refuses, in words, what the database would refuse. */

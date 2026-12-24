@@ -36,7 +36,8 @@ export type VoucherType = (typeof VOUCHER_TYPES)[number];
 export type VoucherSource = 'manual' | 'opening' | 'topup' | 'replenishment' | 'reversal';
 export type DraftStatus =
   'draft' | 'awaiting_approval' | 'approved' | 'rejected' | 'posted' | 'discarded';
-export type ChangeKind = 'open' | 'limit' | 'topup' | 'handover' | 'cancel' | 'settings';
+export type ChangeKind =
+  'open' | 'limit' | 'topup' | 'handover' | 'cancel' | 'settings' | 'call_off';
 
 /** Notes and coins counted, as face values in paise; "1" counts loose paise. */
 export const DENOMINATIONS = [

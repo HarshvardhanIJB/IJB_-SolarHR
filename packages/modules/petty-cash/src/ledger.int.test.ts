@@ -61,7 +61,7 @@ import {
   startHandover,
   type DraftInput,
 } from './index';
-import { personOf, seedPettyCashForTest, someCategory } from './testing';
+import { overlap, personOf, seedPettyCashForTest, someCategory } from './testing';
 
 /*
  * The ledger of a site office's cash, told once with invented people: accounts (Vikram) opens a
@@ -139,7 +139,7 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       .select()
       .from(pettyCashVouchers)
       .where(eq(pettyCashVouchers.floatId, id))
-      .orderBy(asc(pettyCashVouchers.fyStart), asc(pettyCashVouchers.number));
+      .orderBy(asc(pettyCashVouchers.seq));
 
   /** Every number in turn and every balance following from the last. */
   const expectSoundBook = async (id = floatId) => {
@@ -345,56 +345,54 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     expect(await refusal(() => db().execute(sql`truncate petty_cash_vouchers cascade`))).toMatch(
       /never edited or deleted/,
     );
-    // Nor is a float's balance, custodian or limit written around the ledger.
-    const patches: Partial<typeof pettyCashFloats.$inferInsert>[] = [
-      { balancePaise: 5_000_000n },
-      { custodianPersonId: farhanId },
-      { limitPaise: 9_000_000n },
+    // Nor is a float's balance, custodian or limit written around the ledger: the guard's own
+    // error, whoever writes (the failed statement's text names the table and proves nothing).
+    const guardError = async (work: () => Promise<unknown>) => {
+      try {
+        await work();
+        return 'NOT REFUSED';
+      } catch (error) {
+        return (error as { cause?: { message?: string } }).cause?.message ?? 'no database error';
+      }
+    };
+    const patches: [Partial<typeof pettyCashFloats.$inferInsert>, string][] = [
+      [{ balancePaise: 5_000_000n }, "petty_cash: the balance is the last voucher's balance"],
+      [
+        { custodianPersonId: farhanId },
+        'petty_cash: custodian, limit and status change only under an approved change',
+      ],
+      [
+        { limitPaise: 9_000_000n },
+        'petty_cash: custodian, limit and status change only under an approved change',
+      ],
+      [{ yearStartMonth: 7 }, 'petty_cash: a float keeps its code, entity and location'],
     ];
-    for (const patch of patches) {
-      expect(
-        await refusal(() =>
-          as(admin, (s) =>
-            s.tx.update(pettyCashFloats).set(patch).where(eq(pettyCashFloats.id, floatId)),
+    for (const actor of [custodian, accounts, director, admin, farhan]) {
+      for (const [patch, words] of patches) {
+        expect(
+          await guardError(() =>
+            as(actor, (s) =>
+              s.tx.update(pettyCashFloats).set(patch).where(eq(pettyCashFloats.id, floatId)),
+            ),
           ),
-        ),
-      ).toMatch(/petty_cash/);
+        ).toBe(words);
+      }
     }
+    expect((await float()).balancePaise).toBe(880_000n - 600_000n);
   });
 
   it('numbers two postings at once one after the other: the second waits for the first', async () => {
     const [one, two] = [await draft({ amountPaise: 1_000n }), await draft({ amountPaise: 2_000n })];
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let posted!: () => void;
-    const first = new Promise<void>((resolve) => (posted = resolve));
-    const slow = as(custodian, async (s) => {
-      const result = await postDraft(s, one.id);
-      posted();
-      await held;
-      return result;
-    });
-    await first;
-    const fast = post(two.id);
-    // The second transaction is on a lock, not failed and not numbered.
-    await expect
-      .poll(
-        async () => {
-          const waiting = await db().execute<{ n: number }>(
-            sql`select count(*)::int as n from pg_stat_activity
-                where datname = current_database() and wait_event_type = 'Lock'`,
-          );
-          return waiting.rows[0]!.n;
-        },
-        { timeout: 10_000 },
-      )
-      .toBeGreaterThan(0);
-    release();
-    const results = await Promise.all([slow, fast]);
-    expect(results.map((r) => (r.status === 'posted' ? r.label : r.status))).toEqual([
-      'PUN1/26-27/0004',
-      'PUN1/26-27/0005',
-    ]);
+    // The second must wait for the first one's lock on this float: not fail, and not be numbered.
+    const [slow, fast] = await overlap(
+      t,
+      { actor: custodian, work: (s) => postDraft(s, one.id) },
+      () => post(two.id),
+    );
+    const labels = [slow, fast].map((r) =>
+      r.status === 'fulfilled' && r.value.status === 'posted' ? r.value.label : 'not posted',
+    );
+    expect(labels).toEqual(['PUN1/26-27/0004', 'PUN1/26-27/0005']);
     await expectSoundBook();
   });
 
@@ -468,7 +466,7 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
           .set({ countedPaise: 0n })
           .where(eq(pettyCashDayCloses.id, closed.id)),
       ),
-    ).toMatch(/not changed|variance/);
+    ).toMatch(/a closed day is not changed/);
     expect(
       await refusal(() =>
         db().delete(pettyCashDayCloses).where(eq(pettyCashDayCloses.id, closed.id)),
@@ -648,6 +646,7 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       voucherLimitPaise: 2_000_000n,
       varianceReviewPaise: 10_000n,
       duplicateNeedsApproval: true,
+      backdateLimitDays: 30,
       reason: 'Site purchases are larger now',
     };
     expect(await refusal(() => as(custodian, (s) => proposeSettings(s, wanted)))).toMatch(

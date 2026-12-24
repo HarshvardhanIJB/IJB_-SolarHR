@@ -20,6 +20,7 @@ import {
   VOUCHER_ENTITY,
 } from './constants';
 import { pettyCashPermissions as p } from './permissions';
+import { assertWithinLimit } from './limits';
 import { insertVoucher } from './posting';
 import { applySettings } from './settings';
 import { onOpenReplenishment } from './vouchers';
@@ -52,8 +53,57 @@ async function lockChange(s: ScopedSession, id: string) {
   return row!;
 }
 
+/** Frees approved cash that never arrived: the target is called off and holds nothing. */
+async function applyCallOff(s: ScopedSession, change: Awaited<ReturnType<typeof lockChange>>) {
+  if (change.targetReplenishmentId) {
+    const [row] = await s.tx
+      .select()
+      .from(pettyCashReplenishments)
+      .where(eq(pettyCashReplenishments.id, change.targetReplenishmentId))
+      .for('update');
+    if (row!.status !== 'approved') throw new ConflictError('errors.pettycash.notCallable');
+    await s.tx
+      .update(pettyCashReplenishments)
+      .set({ status: 'called_off' })
+      .where(eq(pettyCashReplenishments.id, row!.id));
+    await s.tx
+      .update(pettyCashReplenishmentLines)
+      .set({ live: false })
+      .where(
+        and(
+          eq(pettyCashReplenishmentLines.replenishmentId, row!.id),
+          eq(pettyCashReplenishmentLines.live, true),
+        ),
+      );
+    return;
+  }
+  const [target] = await s.tx
+    .select()
+    .from(pettyCashChanges)
+    .where(eq(pettyCashChanges.id, change.targetChangeId!))
+    .for('update');
+  if (target!.status !== 'approved' || target!.receivedAt) {
+    throw new ConflictError('errors.pettycash.notCallable');
+  }
+  await s.tx
+    .update(pettyCashChanges)
+    .set({ status: 'called_off' })
+    .where(eq(pettyCashChanges.id, target!.id));
+}
+
 async function approveFloatChange({ session, request }: Decision): Promise<void> {
   const change = await lockChange(session, request.entityId);
+  // Another change may have been approved since this one was asked: check the limit again.
+  if (change.floatId && (change.kind === 'limit' || change.kind === 'topup')) {
+    const float = await lockFloat(session, change.floatId);
+    await assertWithinLimit(
+      session,
+      float,
+      change.kind === 'limit'
+        ? { limitPaise: change.proposedLimitPaise!, code: 'errors.pettycash.limitBelowHeld' }
+        : {},
+    );
+  }
   await session.tx
     .update(pettyCashChanges)
     .set({ status: 'approved', ...decided(session) })
@@ -76,14 +126,22 @@ async function approveFloatChange({ session, request }: Decision): Promise<void>
       .set({ ...moved, appliedChangeId: change.id, updatedBy: session.actor.userId })
       .where(eq(pettyCashFloats.id, change.floatId!));
   }
+  if (change.kind === 'call_off') await applyCallOff(session, change);
   if (change.kind === 'handover') {
     // The outgoing custodian's unposted drafts are not the new custodian's to post.
-    await session.tx
+    const discarded = await session.tx
       .update(pettyCashDrafts)
       .set({ status: 'discarded' })
-      .where(
-        and(eq(pettyCashDrafts.floatId, change.floatId!), eq(pettyCashDrafts.status, 'draft')),
-      );
+      .where(and(eq(pettyCashDrafts.floatId, change.floatId!), eq(pettyCashDrafts.status, 'draft')))
+      .returning({ id: pettyCashDrafts.id, amount: pettyCashDrafts.amountPaise });
+    for (const draft of discarded) {
+      await session.audit({
+        action: 'pettycash.draft.discard',
+        entityType: AUDIT.draft,
+        entityId: draft.id,
+        after: { amountPaise: draft.amount.toString(), atHandover: change.id },
+      });
+    }
   }
   await session.audit({
     action: `pettycash.${change.kind}.approve`,
@@ -242,6 +300,9 @@ async function lockReplenishment(s: ScopedSession, id: string) {
 function replenishmentDecision(status: 'approved' | 'rejected' | 'withdrawn') {
   return async ({ session, request }: Decision): Promise<void> => {
     const row = await lockReplenishment(session, request.entityId);
+    if (status === 'approved') {
+      await assertWithinLimit(session, await lockFloat(session, row.floatId));
+    }
     await session.tx
       .update(pettyCashReplenishments)
       .set({ status, ...(status === 'withdrawn' ? {} : decided(session)) })
@@ -266,27 +327,47 @@ function replenishmentDecision(status: 'approved' | 'rejected' | 'withdrawn') {
   };
 }
 
+/*
+ * Everything on a float is about both its custodian when it was made and its custodian now: after a
+ * handover neither approves it, and the engine routes it to somebody else.
+ */
+const ids = (values: (string | null | undefined)[]) => values.filter((v): v is string => !!v);
+
+/** Changes (float changes and cancellations): then, proposed and now. */
+async function changeSubjects(s: ScopedSession, request: { entityId: string }): Promise<string[]> {
+  const [row] = await s.tx
+    .select({
+      custodian: pettyCashChanges.custodianPersonId,
+      proposed: pettyCashChanges.proposedCustodianPersonId,
+      holder: pettyCashFloats.custodianPersonId,
+    })
+    .from(pettyCashChanges)
+    .innerJoin(pettyCashFloats, eq(pettyCashFloats.id, pettyCashChanges.floatId))
+    .where(eq(pettyCashChanges.id, request.entityId));
+  return ids([row?.custodian, row?.proposed, row?.holder]);
+}
+
+/** Records that carry their custodian: then and now. */
+function recordSubjects(
+  table: typeof pettyCashDrafts | typeof pettyCashDayCloses | typeof pettyCashReplenishments,
+) {
+  return async (s: ScopedSession, request: { entityId: string }): Promise<string[]> => {
+    const [row] = await s.tx
+      .select({ custodian: table.custodianPersonId, holder: pettyCashFloats.custodianPersonId })
+      .from(table)
+      .innerJoin(pettyCashFloats, eq(pettyCashFloats.id, table.floatId))
+      .where(eq(table.id, request.entityId));
+    return ids([row?.custodian, row?.holder]);
+  };
+}
+
 export function registerPettyCashApprovals(): void {
   const readPermission = p['pettycash.float.read'];
   defineApprovalEntity({
     entityType: FLOAT_CHANGE_ENTITY,
     subject: 'person',
     readPermission,
-    // Both custodians of a handover, and whoever holds the float now.
-    currentSubjects: async (s, request) => {
-      const [change] = await s.tx
-        .select({
-          custodian: pettyCashChanges.custodianPersonId,
-          proposed: pettyCashChanges.proposedCustodianPersonId,
-          holder: pettyCashFloats.custodianPersonId,
-        })
-        .from(pettyCashChanges)
-        .innerJoin(pettyCashFloats, eq(pettyCashFloats.id, pettyCashChanges.floatId))
-        .where(eq(pettyCashChanges.id, request.entityId));
-      return change
-        ? [change.custodian, change.proposed, change.holder].filter((v): v is string => !!v)
-        : [];
-    },
+    currentSubjects: changeSubjects,
     onApproved: approveFloatChange,
     onRejected: endChange('rejected'),
     onSentBack: noSendBack,
@@ -296,6 +377,7 @@ export function registerPettyCashApprovals(): void {
     entityType: CANCEL_ENTITY,
     subject: 'person',
     readPermission,
+    currentSubjects: changeSubjects,
     onApproved: approveCancel,
     onRejected: endChange('rejected'),
     onSentBack: noSendBack,
@@ -303,8 +385,17 @@ export function registerPettyCashApprovals(): void {
   });
   defineApprovalEntity({
     entityType: SETTINGS_ENTITY,
-    subject: 'none',
-    noSubjectReason: 'The limits apply to every float; no one person is the subject.',
+    // The limits bind every float, so every custodian is a subject: none of them approves.
+    subject: 'optional',
+    currentSubjects: async (s) =>
+      (
+        await s.tx
+          .select({ custodian: pettyCashFloats.custodianPersonId })
+          .from(pettyCashFloats)
+          .where(
+            and(eq(pettyCashFloats.orgId, s.actor.orgId), eq(pettyCashFloats.status, 'active')),
+          )
+      ).map((r) => r.custodian),
     readPermission: p['pettycash.settings.read'],
     onApproved: async ({ session, request }: Decision) => {
       const change = await lockChange(session, request.entityId);
@@ -327,6 +418,7 @@ export function registerPettyCashApprovals(): void {
     entityType: VOUCHER_ENTITY,
     subject: 'person',
     readPermission,
+    currentSubjects: recordSubjects(pettyCashDrafts),
     onApproved: draftDecision('approved'),
     onRejected: draftDecision('rejected'),
     onSentBack: noSendBack,
@@ -336,6 +428,7 @@ export function registerPettyCashApprovals(): void {
     entityType: VARIANCE_ENTITY,
     subject: 'person',
     readPermission,
+    currentSubjects: recordSubjects(pettyCashDayCloses),
     onApproved: review('accepted'),
     onRejected: review('not_accepted'),
     onSentBack: reviewStays,
@@ -345,6 +438,7 @@ export function registerPettyCashApprovals(): void {
     entityType: REPLENISHMENT_ENTITY,
     subject: 'person',
     readPermission,
+    currentSubjects: recordSubjects(pettyCashReplenishments),
     onApproved: replenishmentDecision('approved'),
     onRejected: replenishmentDecision('rejected'),
     onSentBack: noSendBack,

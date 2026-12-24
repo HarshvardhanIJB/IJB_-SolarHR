@@ -9,6 +9,7 @@ export { orgToday as pettyCashToday, type FloatRow } from './access';
 export {
   billDownload,
   cashCheck,
+  earliestDate,
   completeBillUpload,
   discardDraft,
   postDraft,
@@ -29,6 +30,7 @@ export {
 } from './replenish';
 export {
   cancelHandover,
+  proposeCallOff,
   proposeFloat,
   proposeLimit,
   proposeTopUp,

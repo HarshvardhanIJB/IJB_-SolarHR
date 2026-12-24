@@ -1,5 +1,6 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
+  documentUploadIntents,
   pettyCashDrafts,
   pettyCashReplenishmentLines,
   pettyCashReplenishments,
@@ -64,11 +65,41 @@ export interface DraftInput {
 const isDate = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 
-async function validate(s: ScopedSession, input: DraftInput): Promise<void> {
+/**
+ * The earliest date a voucher on this float may state: not before its first cash, and not more than
+ * the setting's days back.
+ */
+export async function earliestDate(
+  s: ScopedSession,
+  floatId: string,
+  today: string,
+): Promise<string> {
+  const [first] = await s.tx
+    .select({ day: pettyCashVouchers.postingDate })
+    .from(pettyCashVouchers)
+    .where(and(eq(pettyCashVouchers.orgId, s.actor.orgId), eq(pettyCashVouchers.floatId, floatId)))
+    .orderBy(pettyCashVouchers.seq)
+    .limit(1);
+  const opened = first?.day ?? today;
+  const { backdateLimitDays } = await settingsNow(s);
+  const back = new Date(Date.parse(`${today}T00:00:00Z`) - backdateLimitDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  return opened > back ? opened : back;
+}
+
+async function assertDate(s: ScopedSession, floatId: string, txnDate: string): Promise<void> {
   const today = await orgToday(s);
-  if (!isDate(input.txnDate) || input.txnDate > today) {
+  if (!isDate(txnDate) || txnDate > today) {
     throw new ValidationError('errors.pettycash.badDate');
   }
+  if (txnDate < (await earliestDate(s, floatId, today))) {
+    throw new ValidationError('errors.pettycash.tooFarBack');
+  }
+}
+
+async function validate(s: ScopedSession, input: DraftInput): Promise<void> {
+  await assertDate(s, input.floatId, input.txnDate);
   const party = input.party.trim();
   const purpose = input.purpose.trim();
   if (party.length < 2 || party.length > 120) {
@@ -214,6 +245,19 @@ export async function completeBillUpload(
 ): Promise<{ documentId: string }> {
   const { draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
+  // Only an upload asked for this draft becomes its bill.
+  const [intent] = await s.tx
+    .select({ id: documentUploadIntents.id })
+    .from(documentUploadIntents)
+    .where(
+      and(
+        eq(documentUploadIntents.orgId, s.actor.orgId),
+        eq(documentUploadIntents.id, intentId),
+        eq(documentUploadIntents.ownerEntityType, BILL_OWNER_TYPE),
+        eq(documentUploadIntents.ownerEntityId, draft.id),
+      ),
+    );
+  if (!intent) throw new NotFoundError('errors.pettycash.notFound');
   const result = await completeUpload(delegated(s, DOCUMENT_GRANTS), intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
   await s.tx
@@ -323,6 +367,8 @@ export async function postDraft(s: ScopedSession, draftId: string): Promise<Post
     type: draft.type as VoucherType,
     amountPaise: draft.amountPaise,
   });
+  // An approver has seen an approved draft's date; any other is checked again as it is posted.
+  if (draft.status === 'draft') await assertDate(s, float.id, draft.txnDate);
   const flags = payment ? await findDuplicates(s, draft) : [];
   const settings = await settingsNow(s);
   const reasons: ApprovalReason[] = [];
@@ -349,6 +395,7 @@ export async function postDraft(s: ScopedSession, draftId: string): Promise<Post
         legalEntityId: float.legalEntityId,
         party: draft.party,
         date: draft.txnDate,
+        postingDay: today,
         amountPaise: draft.amountPaise,
       })
     : null;
@@ -383,7 +430,11 @@ export async function cashCheck(
 ): Promise<CashLimit | null> {
   const float = await custodianFloat(s, input.floatId);
   if (!isDate(input.date)) return null;
-  return cashWarning(s, { ...input, legalEntityId: float.legalEntityId });
+  return cashWarning(s, {
+    ...input,
+    legalEntityId: float.legalEntityId,
+    postingDay: await orgToday(s),
+  });
 }
 
 /** True while a voucher sits on a replenishment that has not been paid out yet. */

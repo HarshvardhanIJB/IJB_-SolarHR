@@ -46,6 +46,7 @@ export const PETTY_CHANGE_KINDS = [
   'handover',
   'cancel',
   'settings',
+  'call_off',
 ] as const;
 export const PETTY_CHANGE_STATUSES = [
   'signing',
@@ -53,6 +54,7 @@ export const PETTY_CHANGE_STATUSES = [
   'approved',
   'rejected',
   'withdrawn',
+  'called_off',
 ] as const;
 export const PETTY_VOUCHER_TYPES = ['payment', 'receipt'] as const;
 export const PETTY_VOUCHER_SOURCES = [
@@ -77,6 +79,7 @@ export const PETTY_REPLENISHMENT_STATUSES = [
   'rejected',
   'withdrawn',
   'received',
+  'called_off',
 ] as const;
 
 /** A flag on a voucher or draft (today: the bill looks already paid). */
@@ -107,6 +110,11 @@ export const pettyCashFloats = pgTable(
     /** Always the running balance of the last voucher (guarded by trigger). */
     balancePaise: paise('balance_paise').notNull().default(zero),
     status: text('status').notNull().default('proposed'),
+    /**
+     * The month its financial year starts, copied by the trigger from the petty cash number format
+     * when the float is opened and kept: changing the format affects floats opened later.
+     */
+    yearStartMonth: integer('year_start_month').notNull().default(0),
     /** The approved change that last set the custodian, limit or status. */
     appliedChangeId: uuid('applied_change_id'),
     ...makers(),
@@ -117,6 +125,7 @@ export const pettyCashFloats = pgTable(
     index('petty_cash_floats_custodian_idx').on(t.orgId, t.custodianPersonId),
     check('petty_cash_floats_status_ck', sql`${t.status} in (${list(PETTY_FLOAT_STATUSES)})`),
     check('petty_cash_floats_amounts_ck', sql`${t.limitPaise} > 0 and ${t.balancePaise} >= 0`),
+    check('petty_cash_floats_month_ck', sql`${t.yearStartMonth} between 1 and 12`),
     orgIsolation(t.orgId),
   ],
 );
@@ -144,6 +153,10 @@ export const pettyCashChanges = pgTable(
     voucherLimitPaise: paise('voucher_limit_paise'),
     varianceReviewPaise: paise('variance_review_paise'),
     duplicateNeedsApproval: boolean('duplicate_needs_approval'),
+    backdateLimitDays: integer('backdate_limit_days'),
+    /** Calling off approved cash that never arrived: the opening or top-up, or the replenishment. */
+    targetChangeId: uuid('target_change_id'),
+    targetReplenishmentId: uuid('target_replenishment_id'),
     /** The posted voucher a cancellation reverses. */
     voucherId: uuid('voucher_id'),
     reason: text('reason'),
@@ -180,6 +193,19 @@ export const pettyCashChanges = pgTable(
     uniqueIndex('petty_cash_changes_open_cancel_uq')
       .on(t.orgId, t.voucherId)
       .where(sql`${t.status} in ('pending', 'approved') and ${t.kind} = 'cancel'`),
+    uniqueIndex('petty_cash_changes_call_off_change_uq')
+      .on(t.orgId, t.targetChangeId)
+      .where(sql`${t.status} in ('pending', 'approved') and ${t.targetChangeId} is not null`),
+    uniqueIndex('petty_cash_changes_call_off_replenishment_uq')
+      .on(t.orgId, t.targetReplenishmentId)
+      .where(
+        sql`${t.status} in ('pending', 'approved') and ${t.targetReplenishmentId} is not null`,
+      ),
+    check(
+      'petty_cash_changes_target_ck',
+      sql`num_nonnulls(${t.targetChangeId}, ${t.targetReplenishmentId})
+        = case when ${t.kind} = 'call_off' then 1 else 0 end`,
+    ),
     check('petty_cash_changes_kind_ck', sql`${t.kind} in (${list(PETTY_CHANGE_KINDS)})`),
     check('petty_cash_changes_status_ck', sql`${t.status} in (${list(PETTY_CHANGE_STATUSES)})`),
     check(
@@ -203,6 +229,8 @@ export const pettyCashSettings = pgTable(
     /** A day-close difference above this (either way) needs a second person. */
     varianceReviewPaise: paise('variance_review_paise').notNull(),
     duplicateNeedsApproval: boolean('duplicate_needs_approval').notNull().default(true),
+    /** How many days back a voucher may be dated. */
+    backdateLimitDays: integer('backdate_limit_days').notNull().default(30),
     appliedChangeId: uuid('applied_change_id'),
     ...makers(),
     ...timestamps(),
@@ -211,7 +239,8 @@ export const pettyCashSettings = pgTable(
     unique('petty_cash_settings_org_uq').on(t.orgId),
     check(
       'petty_cash_settings_amounts_ck',
-      sql`${t.voucherLimitPaise} >= 0 and ${t.varianceReviewPaise} >= 0`,
+      sql`${t.voucherLimitPaise} >= 0 and ${t.varianceReviewPaise} >= 0
+        and ${t.backdateLimitDays} between 0 and 365`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -280,6 +309,8 @@ export const pettyCashVouchers = pgTable(
      */
     fyStart: integer('fy_start').notNull().default(0),
     fyLabel: text('fy_label').notNull().default(''),
+    /** The order of posting on the float, only ever growing: balances are read by it. */
+    seq: integer('seq').notNull().default(0),
     /** Gap-free per float and financial year; set by the trigger. */
     number: integer('number').notNull().default(0),
     type: text('type').notNull(),
@@ -313,6 +344,7 @@ export const pettyCashVouchers = pgTable(
   },
   (t) => [
     unique('petty_cash_vouchers_number_uq').on(t.floatId, t.fyStart, t.number),
+    unique('petty_cash_vouchers_seq_uq').on(t.floatId, t.seq),
     unique('petty_cash_vouchers_draft_uq').on(t.draftId),
     unique('petty_cash_vouchers_change_uq').on(t.changeId),
     unique('petty_cash_vouchers_replenishment_uq').on(t.replenishmentId),

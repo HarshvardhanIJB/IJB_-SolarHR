@@ -36,7 +36,7 @@ async function totalsOf(s: ScopedSession, floatId: string, day: string): Promise
     .select({ balance: pettyCashVouchers.balanceAfterPaise })
     .from(pettyCashVouchers)
     .where(and(own, lt(pettyCashVouchers.postingDate, day)))
-    .orderBy(desc(pettyCashVouchers.fyStart), desc(pettyCashVouchers.number))
+    .orderBy(desc(pettyCashVouchers.seq))
     .limit(1);
   const rows = await s.tx
     .select({ type: pettyCashVouchers.type, amount: pettyCashVouchers.amountPaise })

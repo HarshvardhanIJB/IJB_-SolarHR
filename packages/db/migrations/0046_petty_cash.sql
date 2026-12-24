@@ -12,6 +12,9 @@ CREATE TABLE "petty_cash_changes" (
 	"voucher_limit_paise" bigint,
 	"variance_review_paise" bigint,
 	"duplicate_needs_approval" boolean,
+	"backdate_limit_days" integer,
+	"target_change_id" uuid,
+	"target_replenishment_id" uuid,
 	"voucher_id" uuid,
 	"reason" text,
 	"denominations" jsonb,
@@ -32,8 +35,10 @@ CREATE TABLE "petty_cash_changes" (
 	"applied" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "petty_cash_changes_kind_ck" CHECK ("petty_cash_changes"."kind" in ('open', 'limit', 'topup', 'handover', 'cancel', 'settings')),
-	CONSTRAINT "petty_cash_changes_status_ck" CHECK ("petty_cash_changes"."status" in ('signing', 'pending', 'approved', 'rejected', 'withdrawn')),
+	CONSTRAINT "petty_cash_changes_target_ck" CHECK (num_nonnulls("petty_cash_changes"."target_change_id", "petty_cash_changes"."target_replenishment_id")
+        = case when "petty_cash_changes"."kind" = 'call_off' then 1 else 0 end),
+	CONSTRAINT "petty_cash_changes_kind_ck" CHECK ("petty_cash_changes"."kind" in ('open', 'limit', 'topup', 'handover', 'cancel', 'settings', 'call_off')),
+	CONSTRAINT "petty_cash_changes_status_ck" CHECK ("petty_cash_changes"."status" in ('signing', 'pending', 'approved', 'rejected', 'withdrawn', 'called_off')),
 	CONSTRAINT "petty_cash_changes_variance_ck" CHECK ("petty_cash_changes"."variance_paise" is null or ("petty_cash_changes"."variance_paise" = "petty_cash_changes"."counted_paise" - "petty_cash_changes"."book_paise"
         and ("petty_cash_changes"."variance_paise" = 0 or length(btrim(coalesce("petty_cash_changes"."reason", ''))) > 0))),
 	CONSTRAINT "petty_cash_changes_float_ck" CHECK (("petty_cash_changes"."kind" = 'settings') = ("petty_cash_changes"."float_id" is null))
@@ -112,6 +117,7 @@ CREATE TABLE "petty_cash_floats" (
 	"limit_paise" bigint NOT NULL,
 	"balance_paise" bigint DEFAULT 0 NOT NULL,
 	"status" text DEFAULT 'proposed' NOT NULL,
+	"year_start_month" integer DEFAULT 0 NOT NULL,
 	"applied_change_id" uuid,
 	"created_by" uuid,
 	"updated_by" uuid,
@@ -119,7 +125,8 @@ CREATE TABLE "petty_cash_floats" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "petty_cash_floats_code_uq" UNIQUE("org_id","code"),
 	CONSTRAINT "petty_cash_floats_status_ck" CHECK ("petty_cash_floats"."status" in ('proposed', 'active', 'rejected')),
-	CONSTRAINT "petty_cash_floats_amounts_ck" CHECK ("petty_cash_floats"."limit_paise" > 0 and "petty_cash_floats"."balance_paise" >= 0)
+	CONSTRAINT "petty_cash_floats_amounts_ck" CHECK ("petty_cash_floats"."limit_paise" > 0 and "petty_cash_floats"."balance_paise" >= 0),
+	CONSTRAINT "petty_cash_floats_month_ck" CHECK ("petty_cash_floats"."year_start_month" between 1 and 12)
 );
 --> statement-breakpoint
 ALTER TABLE "petty_cash_floats" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -150,7 +157,7 @@ CREATE TABLE "petty_cash_replenishments" (
 	"approval_request_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "petty_cash_replenishments_status_ck" CHECK ("petty_cash_replenishments"."status" in ('requested', 'approved', 'rejected', 'withdrawn', 'received')),
+	CONSTRAINT "petty_cash_replenishments_status_ck" CHECK ("petty_cash_replenishments"."status" in ('requested', 'approved', 'rejected', 'withdrawn', 'received', 'called_off')),
 	CONSTRAINT "petty_cash_replenishments_amount_ck" CHECK ("petty_cash_replenishments"."amount_paise" > 0)
 );
 --> statement-breakpoint
@@ -161,13 +168,15 @@ CREATE TABLE "petty_cash_settings" (
 	"voucher_limit_paise" bigint NOT NULL,
 	"variance_review_paise" bigint NOT NULL,
 	"duplicate_needs_approval" boolean DEFAULT true NOT NULL,
+	"backdate_limit_days" integer DEFAULT 30 NOT NULL,
 	"applied_change_id" uuid,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "petty_cash_settings_org_uq" UNIQUE("org_id"),
-	CONSTRAINT "petty_cash_settings_amounts_ck" CHECK ("petty_cash_settings"."voucher_limit_paise" >= 0 and "petty_cash_settings"."variance_review_paise" >= 0)
+	CONSTRAINT "petty_cash_settings_amounts_ck" CHECK ("petty_cash_settings"."voucher_limit_paise" >= 0 and "petty_cash_settings"."variance_review_paise" >= 0
+        and "petty_cash_settings"."backdate_limit_days" between 0 and 365)
 );
 --> statement-breakpoint
 ALTER TABLE "petty_cash_settings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -179,6 +188,7 @@ CREATE TABLE "petty_cash_vouchers" (
 	"custodian_person_id" uuid NOT NULL,
 	"fy_start" integer DEFAULT 0 NOT NULL,
 	"fy_label" text DEFAULT '' NOT NULL,
+	"seq" integer DEFAULT 0 NOT NULL,
 	"number" integer DEFAULT 0 NOT NULL,
 	"type" text NOT NULL,
 	"source" text NOT NULL,
@@ -204,6 +214,7 @@ CREATE TABLE "petty_cash_vouchers" (
 	"approved_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "petty_cash_vouchers_number_uq" UNIQUE("float_id","fy_start","number"),
+	CONSTRAINT "petty_cash_vouchers_seq_uq" UNIQUE("float_id","seq"),
 	CONSTRAINT "petty_cash_vouchers_draft_uq" UNIQUE("draft_id"),
 	CONSTRAINT "petty_cash_vouchers_change_uq" UNIQUE("change_id"),
 	CONSTRAINT "petty_cash_vouchers_replenishment_uq" UNIQUE("replenishment_id"),
@@ -243,6 +254,8 @@ CREATE INDEX "petty_cash_changes_float_idx" ON "petty_cash_changes" USING btree 
 CREATE UNIQUE INDEX "petty_cash_changes_open_uq" ON "petty_cash_changes" USING btree ("org_id","float_id","kind") WHERE "petty_cash_changes"."status" in ('signing', 'pending') and "petty_cash_changes"."kind" <> 'cancel';--> statement-breakpoint
 CREATE UNIQUE INDEX "petty_cash_changes_open_settings_uq" ON "petty_cash_changes" USING btree ("org_id","kind") WHERE "petty_cash_changes"."status" = 'pending' and "petty_cash_changes"."kind" = 'settings';--> statement-breakpoint
 CREATE UNIQUE INDEX "petty_cash_changes_open_cancel_uq" ON "petty_cash_changes" USING btree ("org_id","voucher_id") WHERE "petty_cash_changes"."status" in ('pending', 'approved') and "petty_cash_changes"."kind" = 'cancel';--> statement-breakpoint
+CREATE UNIQUE INDEX "petty_cash_changes_call_off_change_uq" ON "petty_cash_changes" USING btree ("org_id","target_change_id") WHERE "petty_cash_changes"."status" in ('pending', 'approved') and "petty_cash_changes"."target_change_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "petty_cash_changes_call_off_replenishment_uq" ON "petty_cash_changes" USING btree ("org_id","target_replenishment_id") WHERE "petty_cash_changes"."status" in ('pending', 'approved') and "petty_cash_changes"."target_replenishment_id" is not null;--> statement-breakpoint
 CREATE INDEX "petty_cash_drafts_float_idx" ON "petty_cash_drafts" USING btree ("org_id","float_id","status");--> statement-breakpoint
 CREATE INDEX "petty_cash_floats_custodian_idx" ON "petty_cash_floats" USING btree ("org_id","custodian_person_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "petty_cash_replenishment_lines_voucher_uq" ON "petty_cash_replenishment_lines" USING btree ("org_id","voucher_id") WHERE "petty_cash_replenishment_lines"."live";--> statement-breakpoint
@@ -267,6 +280,9 @@ REVOKE DELETE ON petty_cash_floats, petty_cash_changes, petty_cash_settings, pet
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON petty_cash_vouchers FROM solarhr_app;
 --> statement-breakpoint
+-- The first settings row is the product's default, written by reference data on the owner connection.
+REVOKE INSERT ON petty_cash_settings FROM solarhr_app;
+--> statement-breakpoint
 -- A posted voucher is never edited or deleted, by anybody (the owner connection included).
 CREATE FUNCTION petty_cash_voucher_frozen() RETURNS trigger
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
@@ -288,6 +304,17 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM people WHERE user_id = p_user AND id = ANY (p_people))
 $$;
 --> statement-breakpoint
+-- Was this record decided this way, by this person, through the approval engine?
+CREATE FUNCTION petty_cash_decided(p_record uuid, p_user uuid, p_action text) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM approval_requests r
+      JOIN approval_actions a ON a.request_id = r.id
+     WHERE r.entity_id = p_record AND r.entity_type LIKE 'pettycash.%'
+       AND r.status::text = CASE p_action WHEN 'approve' THEN 'approved' ELSE 'rejected' END
+       AND a.action::text = p_action AND a.actor_id = p_user)
+$$;
+--> statement-breakpoint
 -- Posting. The float's row lock serialises every posting on it: the number (next in the float and
 -- financial year) and the running balance are computed here, so neither depends on the caller.
 CREATE FUNCTION petty_cash_voucher_post() RETURNS trigger
@@ -302,7 +329,6 @@ DECLARE
   last_balance bigint;
   last_day date;
   closed date;
-  year_month int;
 BEGIN
   SELECT * INTO f FROM petty_cash_floats
    WHERE id = NEW.float_id AND org_id = NEW.org_id FOR UPDATE;
@@ -325,26 +351,23 @@ BEGIN
     RAISE EXCEPTION 'petty_cash: an earlier day is still open' USING ERRCODE = 'check_violation';
   END IF;
   SELECT balance_after_paise, posting_date INTO last_balance, last_day FROM petty_cash_vouchers
-   WHERE float_id = f.id ORDER BY fy_start DESC, number DESC LIMIT 1;
+   WHERE float_id = f.id ORDER BY seq DESC LIMIT 1;
   IF last_day IS NOT NULL AND NEW.posting_date < last_day THEN
     RAISE EXCEPTION 'petty_cash: the cash book runs forward only' USING ERRCODE = 'check_violation';
   END IF;
 
-  -- The financial year starts where the product says it does: the petty cash number format of the
-  -- float's entity, else the organisation's.
-  SELECT year_start_month INTO year_month FROM sequence_formats
-   WHERE org_id = f.org_id AND kind = 'petty_cash_voucher'
-     AND (legal_entity_id = f.legal_entity_id OR legal_entity_id IS NULL)
-   ORDER BY legal_entity_id NULLS LAST LIMIT 1;
-  IF year_month IS NULL THEN
-    RAISE EXCEPTION 'petty_cash: no number format says when the financial year starts'
-      USING ERRCODE = 'check_violation';
-  END IF;
+  -- The year starts in the month the float was opened with.
   NEW.fy_start := extract(year FROM NEW.posting_date)::int
-    - (CASE WHEN extract(month FROM NEW.posting_date) < year_month THEN 1 ELSE 0 END);
+    - (CASE WHEN extract(month FROM NEW.posting_date) < f.year_start_month THEN 1 ELSE 0 END);
   NEW.fy_label := lpad((NEW.fy_start % 100)::text, 2, '0')
-    || (CASE WHEN year_month = 1 THEN ''
+    || (CASE WHEN f.year_start_month = 1 THEN ''
              ELSE '-' || lpad(((NEW.fy_start + 1) % 100)::text, 2, '0') END);
+  SELECT coalesce(max(seq), 0) + 1 INTO NEW.seq FROM petty_cash_vouchers WHERE float_id = f.id;
+  -- Only the custodian writes a voucher or confirms cash; a reversal is posted by its approver.
+  IF NEW.source <> 'reversal' AND NOT petty_cash_user_is(NEW.posted_by, f.custodian_person_id) THEN
+    RAISE EXCEPTION 'petty_cash: only the custodian posts a voucher or confirms cash'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   SELECT coalesce(max(number), 0) + 1 INTO NEW.number FROM petty_cash_vouchers
    WHERE float_id = f.id AND fy_start = NEW.fy_start;
   NEW.balance_after_paise := coalesce(last_balance, 0)
@@ -440,16 +463,26 @@ BEGIN
       RAISE EXCEPTION 'petty_cash: a float starts proposed and empty'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
+    -- The year start in force now, from the petty cash number format of the entity, else the org's.
+    SELECT year_start_month INTO NEW.year_start_month FROM sequence_formats
+     WHERE org_id = NEW.org_id AND kind = 'petty_cash_voucher'
+       AND (legal_entity_id = NEW.legal_entity_id OR legal_entity_id IS NULL)
+     ORDER BY legal_entity_id NULLS LAST LIMIT 1;
+    IF NEW.year_start_month IS NULL THEN
+      RAISE EXCEPTION 'petty_cash: no number format says when the financial year starts'
+        USING ERRCODE = 'check_violation';
+    END IF;
     RETURN NEW;
   END IF;
-  IF (NEW.org_id, NEW.code, NEW.legal_entity_id, NEW.location_id)
-     IS DISTINCT FROM (OLD.org_id, OLD.code, OLD.legal_entity_id, OLD.location_id) THEN
+  IF (NEW.org_id, NEW.code, NEW.legal_entity_id, NEW.location_id, NEW.year_start_month)
+     IS DISTINCT FROM
+     (OLD.org_id, OLD.code, OLD.legal_entity_id, OLD.location_id, OLD.year_start_month) THEN
     RAISE EXCEPTION 'petty_cash: a float keeps its code, entity and location'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF NEW.balance_paise IS DISTINCT FROM OLD.balance_paise AND NEW.balance_paise IS DISTINCT FROM
      coalesce((SELECT balance_after_paise FROM petty_cash_vouchers WHERE float_id = NEW.id
-                ORDER BY fy_start DESC, number DESC LIMIT 1), 0) THEN
+                ORDER BY seq DESC LIMIT 1), 0) THEN
     RAISE EXCEPTION 'petty_cash: the balance is the last voucher''s balance'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -514,18 +547,40 @@ BEGIN
            AND (NEW.kind <> 'handover' OR petty_cash_can_sign(NEW.custodian_person_id))) THEN
       RAISE EXCEPTION 'petty_cash: a change starts undecided' USING ERRCODE = 'insufficient_privilege';
     END IF;
+    IF (NEW.kind IN ('open', 'limit', 'topup', 'call_off')
+        AND petty_cash_user_is(NEW.requested_by, NEW.custodian_person_id,
+              NEW.proposed_custodian_person_id,
+              (SELECT custodian_person_id FROM petty_cash_floats WHERE id = NEW.float_id)))
+       OR (NEW.kind = 'settings' AND EXISTS (
+             SELECT 1 FROM petty_cash_floats pf JOIN people p ON p.id = pf.custodian_person_id
+              WHERE pf.org_id = NEW.org_id AND pf.status = 'active' AND p.user_id = NEW.requested_by))
+    THEN
+      RAISE EXCEPTION 'petty_cash: a custodian does not ask for money or limits of their own float'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NEW.kind = 'call_off' AND NOT EXISTS (
+         SELECT 1 FROM petty_cash_changes x
+          WHERE x.id = NEW.target_change_id AND x.float_id = NEW.float_id AND x.status = 'approved'
+            AND x.kind IN ('open', 'topup') AND x.received_at IS NULL
+         UNION ALL
+         SELECT 1 FROM petty_cash_replenishments r
+          WHERE r.id = NEW.target_replenishment_id AND r.float_id = NEW.float_id
+            AND r.status = 'approved') THEN
+      RAISE EXCEPTION 'petty_cash: only approved cash that has not arrived is called off'
+        USING ERRCODE = 'check_violation';
+    END IF;
     RETURN NEW;
   END IF;
   IF (NEW.org_id, NEW.float_id, NEW.kind, NEW.legal_entity_id, NEW.custodian_person_id,
       NEW.proposed_custodian_person_id, NEW.proposed_limit_paise, NEW.amount_paise,
       NEW.voucher_limit_paise, NEW.variance_review_paise, NEW.duplicate_needs_approval,
-      NEW.voucher_id, NEW.reason, NEW.denominations, NEW.book_paise, NEW.counted_paise,
+      NEW.backdate_limit_days, NEW.target_change_id, NEW.target_replenishment_id, NEW.voucher_id, NEW.reason, NEW.denominations, NEW.book_paise, NEW.counted_paise,
       NEW.variance_paise, NEW.outgoing_absent, NEW.requested_by)
      IS DISTINCT FROM
      (OLD.org_id, OLD.float_id, OLD.kind, OLD.legal_entity_id, OLD.custodian_person_id,
       OLD.proposed_custodian_person_id, OLD.proposed_limit_paise, OLD.amount_paise,
       OLD.voucher_limit_paise, OLD.variance_review_paise, OLD.duplicate_needs_approval,
-      OLD.voucher_id, OLD.reason, OLD.denominations, OLD.book_paise, OLD.counted_paise,
+      OLD.backdate_limit_days, OLD.target_change_id, OLD.target_replenishment_id, OLD.voucher_id, OLD.reason, OLD.denominations, OLD.book_paise, OLD.counted_paise,
       OLD.variance_paise, OLD.outgoing_absent, OLD.requested_by) THEN
     RAISE EXCEPTION 'petty_cash: what a change asks does not alter'
       USING ERRCODE = 'insufficient_privilege';
@@ -559,7 +614,13 @@ BEGIN
              AND (NEW.outgoing_signed_at IS NOT NULL
                   OR (NEW.outgoing_absent AND NOT petty_cash_can_sign(NEW.custodian_person_id))))
          OR (OLD.status = 'signing' AND NEW.status = 'withdrawn')
-         OR (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected', 'withdrawn'))) THEN
+         OR (OLD.status = 'pending' AND NEW.status IN ('approved', 'rejected', 'withdrawn'))
+         OR (OLD.status = 'approved' AND NEW.status = 'called_off' AND NEW.kind IN ('open', 'topup')
+             AND OLD.received_at IS NULL AND NEW.received_at IS NULL
+             AND (NEW.decided_by, NEW.decided_at) IS NOT DISTINCT FROM (OLD.decided_by, OLD.decided_at)
+             AND EXISTS (SELECT 1 FROM petty_cash_changes x
+                          WHERE x.target_change_id = NEW.id AND x.kind = 'call_off'
+                            AND x.status = 'approved'))) THEN
       RAISE EXCEPTION 'petty_cash: a decided change does not change'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
@@ -576,6 +637,10 @@ BEGIN
               WHERE pf.org_id = NEW.org_id AND pf.status = 'active' AND p.user_id = NEW.decided_by))
     THEN
       RAISE EXCEPTION 'petty_cash: a change is approved by a second user who holds no part of it'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NOT petty_cash_decided(NEW.id, NEW.decided_by, 'approve') THEN
+      RAISE EXCEPTION 'petty_cash: no approval request stands behind this decision'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
   END IF;
@@ -611,7 +676,8 @@ BEGIN
           AND c.status = 'approved' AND NOT c.applied
           AND c.voucher_limit_paise = NEW.voucher_limit_paise
           AND c.variance_review_paise = NEW.variance_review_paise
-          AND c.duplicate_needs_approval = NEW.duplicate_needs_approval) THEN
+          AND c.duplicate_needs_approval = NEW.duplicate_needs_approval
+          AND c.backdate_limit_days = NEW.backdate_limit_days) THEN
     RAISE EXCEPTION 'petty_cash: settings change only under an approved change'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -661,6 +727,11 @@ BEGIN
     RAISE EXCEPTION 'petty_cash: a payment is approved by a second user'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  IF NEW.status = 'approved' AND OLD.status <> 'approved'
+     AND NOT petty_cash_decided(NEW.id, NEW.decided_by, 'approve') THEN
+    RAISE EXCEPTION 'petty_cash: no approval request stands behind this decision'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
   IF NEW.status = 'posted' AND NOT EXISTS (
        SELECT 1 FROM petty_cash_vouchers WHERE id = NEW.voucher_id AND draft_id = NEW.id) THEN
     RAISE EXCEPTION 'petty_cash: a posted draft names its voucher'
@@ -698,8 +769,14 @@ BEGIN
        IS DISTINCT FROM (OLD.review_status, OLD.reviewed_by, OLD.reviewed_at) THEN
       IF OLD.review_status <> 'pending' OR NEW.review_status NOT IN ('accepted', 'not_accepted')
          OR NEW.reviewed_by IS NULL OR NEW.reviewed_by = OLD.closed_by
-         OR petty_cash_user_is(NEW.reviewed_by, OLD.custodian_person_id) THEN
+         OR petty_cash_user_is(NEW.reviewed_by, OLD.custodian_person_id,
+              (SELECT custodian_person_id FROM petty_cash_floats WHERE id = OLD.float_id)) THEN
         RAISE EXCEPTION 'petty_cash: a difference is reviewed once, by a second user'
+          USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF NOT petty_cash_decided(NEW.id, NEW.reviewed_by,
+           CASE NEW.review_status WHEN 'accepted' THEN 'approve' ELSE 'reject' END) THEN
+        RAISE EXCEPTION 'petty_cash: no approval request stands behind this decision'
           USING ERRCODE = 'insufficient_privilege';
       END IF;
     END IF;
@@ -722,7 +799,7 @@ BEGIN
   NEW.custodian_person_id := f.custodian_person_id;
   SELECT coalesce((SELECT balance_after_paise FROM petty_cash_vouchers
                     WHERE float_id = f.id AND posting_date < NEW.day
-                    ORDER BY fy_start DESC, number DESC LIMIT 1), 0) INTO NEW.opening_paise;
+                    ORDER BY seq DESC LIMIT 1), 0) INTO NEW.opening_paise;
   SELECT coalesce(sum(amount_paise) FILTER (WHERE type = 'receipt'), 0),
          coalesce(sum(amount_paise) FILTER (WHERE type = 'payment'), 0)
     INTO NEW.receipts_paise, NEW.payments_paise
@@ -769,7 +846,11 @@ BEGIN
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
        (OLD.status = 'requested' AND NEW.status IN ('approved', 'rejected', 'withdrawn'))
-    OR (OLD.status = 'approved' AND NEW.status = 'received')) THEN
+    OR (OLD.status = 'approved' AND NEW.status = 'received')
+    OR (OLD.status = 'approved' AND NEW.status = 'called_off' AND NEW.receipt_voucher_id IS NULL
+        AND EXISTS (SELECT 1 FROM petty_cash_changes x
+                     WHERE x.target_replenishment_id = NEW.id AND x.kind = 'call_off'
+                       AND x.status = 'approved'))) THEN
     RAISE EXCEPTION 'petty_cash: this replenishment cannot move there'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -778,6 +859,10 @@ BEGIN
        OR petty_cash_user_is(NEW.decided_by, NEW.custodian_person_id,
             (SELECT custodian_person_id FROM petty_cash_floats WHERE id = NEW.float_id)) THEN
       RAISE EXCEPTION 'petty_cash: a replenishment is approved by a second user'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NOT petty_cash_decided(NEW.id, NEW.decided_by, 'approve') THEN
+      RAISE EXCEPTION 'petty_cash: no approval request stands behind this decision'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
     IF NEW.amount_paise IS DISTINCT FROM (SELECT coalesce(sum(amount_paise), 0)
@@ -823,7 +908,8 @@ BEGIN
      IS DISTINCT FROM (OLD.org_id, OLD.replenishment_id, OLD.voucher_id, OLD.amount_paise)
      OR (NEW.live AND NOT OLD.live)
      OR (NOT NEW.live AND NOT EXISTS (SELECT 1 FROM petty_cash_replenishments r
-          WHERE r.id = NEW.replenishment_id AND r.status IN ('rejected', 'withdrawn'))) THEN
+          WHERE r.id = NEW.replenishment_id
+            AND r.status IN ('rejected', 'withdrawn', 'called_off'))) THEN
     RAISE EXCEPTION 'petty_cash: a line is released only with its refused request'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

@@ -43,6 +43,7 @@ export function FloatRecord({ floatId }: { floatId: string }) {
   const utils = trpc.useUtils();
   const detail = trpc.pettyCash.floats.get.useQuery({ id: floatId }, { retry: false });
   const [dialog, setDialog] = useState<'topup' | 'limit' | null>(null);
+  const [calling, setCalling] = useState<CallOffTarget | null>(null);
   const refresh = () => {
     void utils.pettyCash.floats.get.invalidate({ id: floatId });
     void utils.pettyCash.floats.list.invalidate();
@@ -195,6 +196,7 @@ export function FloatRecord({ floatId }: { floatId: string }) {
           data={data}
           onReceiveCash={(changeId) => receiveCash.mutate({ changeId })}
           onReceiveReplenishment={(id) => receiveReplenishment.mutate({ id })}
+          onCallOff={setCalling}
           busy={receiveCash.isPending || receiveReplenishment.isPending}
         />
       </TabPanel>
@@ -227,6 +229,12 @@ export function FloatRecord({ floatId }: { floatId: string }) {
           </Card>
         )}
       </TabPanel>
+      <CallOffDialog
+        floatId={floatId}
+        target={calling}
+        onClose={() => setCalling(null)}
+        onSent={refresh}
+      />
       <ChangeDialog
         kind={dialog}
         floatId={floatId}
@@ -241,11 +249,13 @@ function Waiting({
   data,
   onReceiveCash,
   onReceiveReplenishment,
+  onCallOff,
   busy,
 }: {
   data: FloatDetail;
   onReceiveCash: (changeId: string) => void;
   onReceiveReplenishment: (id: string) => void;
+  onCallOff: (target: CallOffTarget) => void;
   busy: boolean;
 }) {
   const t = useTranslations('pettyCash.record');
@@ -276,6 +286,9 @@ function Waiting({
                 <Button asChild>
                   <Link href={`/staff/petty-cash/changes/${change.id}`}>{t('view')}</Link>
                 </Button>
+              )}
+              {data.callOffChanges.includes(change.id) && (
+                <Button onClick={() => onCallOff({ changeId: change.id })}>{t('callOff')}</Button>
               )}
             </span>
           </li>
@@ -324,11 +337,71 @@ function Waiting({
               <Button asChild>
                 <Link href={`/staff/petty-cash/replenishments/${rep.id}`}>{t('view')}</Link>
               </Button>
+              {data.callOffReplenishment && (
+                <Button onClick={() => onCallOff({ replenishmentId: rep.id })}>
+                  {t('callOff')}
+                </Button>
+              )}
             </span>
           </li>
         )}
       </ul>
     </Card>
+  );
+}
+
+type CallOffTarget = { changeId: string } | { replenishmentId: string };
+
+function CallOffDialog({
+  floatId,
+  target,
+  onClose,
+  onSent,
+}: {
+  floatId: string;
+  target: CallOffTarget | null;
+  onClose: () => void;
+  onSent: () => void;
+}) {
+  const t = useTranslations('pettyCash.record');
+  const c = useTranslations('pettyCash.common');
+  const fail = useFail();
+  const [reason, setReason] = useState('');
+  const callOff = trpc.pettyCash.floats.callOff.useMutation({
+    onSuccess: () => {
+      toast({ title: t('sent'), tone: 'positive' });
+      setReason('');
+      onClose();
+      onSent();
+    },
+    onError: fail,
+  });
+  return (
+    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={t('callOff')}
+        description={t('callOffText')}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              {c('cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={reason.trim().length < 5}
+              loading={callOff.isPending}
+              onClick={() => target && callOff.mutate({ floatId, ...target, reason })}
+            >
+              {t('send')}
+            </Button>
+          </>
+        }
+      >
+        <Field label={c('reason')} required>
+          <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+      </DialogContent>
+    </Dialog>
   );
 }
 

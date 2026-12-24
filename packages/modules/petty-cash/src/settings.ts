@@ -1,5 +1,5 @@
 import { and, eq } from '@solarhr/db/orm';
-import { pettyCashChanges, pettyCashSettings } from '@solarhr/db';
+import { pettyCashChanges, pettyCashFloats, pettyCashSettings } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -9,7 +9,7 @@ import {
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
-import { orgToday, trustedSession } from './access';
+import { orgToday, ownPersonId, trustedSession } from './access';
 import { cashLimitOn } from './cash-limit';
 import { SETTINGS_ENTITY } from './constants';
 import { pettyCashPermissions as p } from './permissions';
@@ -26,6 +26,7 @@ export async function getSettings(s: ScopedSession) {
     voucherLimitPaise: row.voucherLimitPaise,
     varianceReviewPaise: row.varianceReviewPaise,
     duplicateNeedsApproval: row.duplicateNeedsApproval,
+    backdateLimitDays: row.backdateLimitDays,
     cashLimit: await cashLimitOn(s, await orgToday(s)),
   };
 }
@@ -34,6 +35,7 @@ export interface SettingsInput {
   voucherLimitPaise: bigint;
   varianceReviewPaise: bigint;
   duplicateNeedsApproval: boolean;
+  backdateLimitDays: number;
   reason: string;
 }
 
@@ -51,6 +53,29 @@ export async function proposeSettings(
       throw new ValidationError('errors.pettycash.badAmount');
     }
   }
+  if (
+    !Number.isInteger(input.backdateLimitDays) ||
+    input.backdateLimitDays < 0 ||
+    input.backdateLimitDays > 365
+  ) {
+    throw new ValidationError('errors.pettycash.badDays');
+  }
+  // The limits bind every float, so nobody who holds one asks to move them.
+  const me = await ownPersonId(s);
+  if (me) {
+    const held = await s.tx
+      .select({ id: pettyCashFloats.id })
+      .from(pettyCashFloats)
+      .where(
+        and(
+          eq(pettyCashFloats.orgId, s.actor.orgId),
+          eq(pettyCashFloats.custodianPersonId, me),
+          eq(pettyCashFloats.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (held.length > 0) throw new AccessDeniedError('errors.pettycash.custodianCannotAsk');
+  }
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 300) {
     throw new ValidationError('errors.pettycash.reasonLength');
@@ -59,7 +84,8 @@ export async function proposeSettings(
   if (
     now.voucherLimitPaise === input.voucherLimitPaise &&
     now.varianceReviewPaise === input.varianceReviewPaise &&
-    now.duplicateNeedsApproval === input.duplicateNeedsApproval
+    now.duplicateNeedsApproval === input.duplicateNeedsApproval &&
+    now.backdateLimitDays === input.backdateLimitDays
   ) {
     throw new ValidationError('errors.pettycash.nothingToChange');
   }
@@ -80,6 +106,7 @@ export async function proposeSettings(
     voucherLimitPaise: input.voucherLimitPaise,
     varianceReviewPaise: input.varianceReviewPaise,
     duplicateNeedsApproval: input.duplicateNeedsApproval,
+    backdateLimitDays: input.backdateLimitDays,
     reason,
     requestedBy: s.actor.userId!,
   });
@@ -101,11 +128,14 @@ export async function proposeSettings(
     before: {
       voucherLimitPaise: now.voucherLimitPaise.toString(),
       varianceReviewPaise: now.varianceReviewPaise.toString(),
+      duplicateNeedsApproval: now.duplicateNeedsApproval,
+      backdateLimitDays: now.backdateLimitDays,
     },
     after: {
       voucherLimitPaise: input.voucherLimitPaise.toString(),
       varianceReviewPaise: input.varianceReviewPaise.toString(),
       duplicateNeedsApproval: input.duplicateNeedsApproval,
+      backdateLimitDays: input.backdateLimitDays,
     },
   });
   return { changeId: change.id };
@@ -126,6 +156,7 @@ export async function applySettings(s: ScopedSession, changeId: string): Promise
       voucherLimitPaise: change.voucherLimitPaise!,
       varianceReviewPaise: change.varianceReviewPaise!,
       duplicateNeedsApproval: change.duplicateNeedsApproval!,
+      backdateLimitDays: change.backdateLimitDays!,
       appliedChangeId: change.id,
       updatedBy: s.actor.userId,
     })

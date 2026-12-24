@@ -26,7 +26,7 @@ import {
 } from './access';
 import { dayToClose } from './days';
 import { pettyCashPermissions as p } from './permissions';
-import { lastClosedDay, openDays, settingsNow, yearStartOn, type VoucherRow } from './posting';
+import { lastClosedDay, openDays, settingsNow, yearStartFrom, type VoucherRow } from './posting';
 import { voucherLabel } from './pure/cash';
 import { unclaimed } from './replenish';
 import { floatsResource } from './resources';
@@ -266,11 +266,7 @@ export async function voucherRegister(
         lte(pettyCashVouchers.postingDate, filter.to),
       ),
     )
-    .orderBy(
-      asc(pettyCashVouchers.floatId),
-      asc(pettyCashVouchers.fyStart),
-      asc(pettyCashVouchers.number),
-    );
+    .orderBy(asc(pettyCashVouchers.floatId), asc(pettyCashVouchers.seq));
   return voucherViews(s, rows, floats);
 }
 
@@ -412,7 +408,7 @@ export async function getDayClose(s: ScopedSession, dayCloseId: string) {
         eq(pettyCashVouchers.postingDate, row.day),
       ),
     )
-    .orderBy(asc(pettyCashVouchers.fyStart), asc(pettyCashVouchers.number));
+    .orderBy(asc(pettyCashVouchers.seq));
   const [view] = await dayViews(s, [row], float);
   return {
     close: view!,
@@ -446,7 +442,7 @@ async function replenishmentView(
         eq(pettyCashReplenishmentLines.replenishmentId, row.id),
       ),
     )
-    .orderBy(asc(pettyCashVouchers.fyStart), asc(pettyCashVouchers.number));
+    .orderBy(asc(pettyCashVouchers.seq));
   const names = await userNames(s, [row.requestedBy, row.decidedBy]);
   return {
     id: row.id,
@@ -514,6 +510,7 @@ export interface ChangeView {
     voucherLimitPaise: { from: string; to: string };
     varianceReviewPaise: { from: string; to: string };
     duplicateNeedsApproval: { from: boolean; to: boolean };
+    backdateLimitDays: { from: number; to: number };
   } | null;
   requestedBy: string;
   decidedBy: string | null;
@@ -593,6 +590,7 @@ async function changeView(
             from: now.duplicateNeedsApproval,
             to: row.duplicateNeedsApproval!,
           },
+          backdateLimitDays: { from: now.backdateLimitDays, to: row.backdateLimitDays! },
         }
       : null,
     requestedBy: names.get(row.requestedBy) ?? '',
@@ -697,7 +695,7 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
     .select()
     .from(pettyCashVouchers)
     .where(and(own, eq(pettyCashVouchers.postingDate, bookDay)))
-    .orderBy(asc(pettyCashVouchers.fyStart), asc(pettyCashVouchers.number));
+    .orderBy(asc(pettyCashVouchers.seq));
   const categories = await dimensionNames(s, 'category');
   const drafts = await s.tx
     .select()
@@ -724,8 +722,17 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
   const waiting = changeRows.filter(
     (c) => c.status !== 'approved' || ((c.kind === 'open' || c.kind === 'topup') && !c.receivedAt),
   );
+  const callable = waiting.filter((c) => c.status === 'approved').map((c) => c.id);
   const changes: ChangeView[] = [];
   for (const row of waiting) changes.push(await changeView(s, row, float));
+  // Accounts, never the custodian, may call off approved cash that did not arrive.
+  const me = await ownPersonId(s);
+  const mayCallOff = canManage && me !== float.custodianPersonId;
+  const callingOff = new Set(
+    changeRows
+      .filter((c) => c.kind === 'call_off' && c.status === 'pending')
+      .map((c) => c.targetChangeId ?? c.targetReplenishmentId),
+  );
   const [replenishment] = await s.tx
     .select()
     .from(pettyCashReplenishments)
@@ -749,7 +756,7 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
   return {
     float: view!,
     today,
-    yearStart: await yearStartOn(s, float.legalEntityId, today),
+    yearStart: yearStartFrom(float.yearStartMonth, today),
     canRecord,
     canManage,
     canExport: await mayExport(s, float),
@@ -768,6 +775,9 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
     vouchers: await voucherViews(s, dayRows, [float]),
     drafts: drafts.map((d) => draftView(d, categories)),
     changes,
+    callOffChanges: mayCallOff ? callable.filter((id) => !callingOff.has(id)) : ([] as string[]),
+    callOffReplenishment:
+      mayCallOff && replenishment?.status === 'approved' && !callingOff.has(replenishment.id),
     replenishment: replenishment ? await replenishmentView(s, replenishment, float) : null,
     unclaimed: {
       count: spent.length,
