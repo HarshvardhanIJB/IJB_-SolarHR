@@ -5,6 +5,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { addDays, weekRange } from '@solarhr/module-timesheets/pure';
 import { seedTimesheetsForTest } from '@solarhr/module-timesheets/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
@@ -124,6 +125,53 @@ describe.skipIf(!gate.available)('timesheets router (database)', () => {
     };
     return createCaller(context);
   };
+
+  it('shows a manager their own line only, whoever else is asked', async () => {
+    const call = as('hradmin');
+    const settings = await call.timesheets.settings.get();
+    const exec = settings.options.departments.find((d) => d.name === 'Executive Office')!;
+    await call.timesheets.settings.save({
+      weekStartDay: 1,
+      maxDayMinutes: settings.maxDayMinutes,
+      toleranceMinutes: settings.toleranceMinutes,
+      remindAfterDays: settings.remindAfterDays,
+      remindApproverAfterDays: settings.remindApproverAfterDays,
+      fillers: [...settings.fillers, { kind: 'department', targetId: exec.id }],
+    });
+    // The director sits above the manager: outside the manager's team.
+    const director = as('director');
+    const current = await director.timesheets.mine.week();
+    const lastWeek = weekRange(addDays(current.from, -1), 1);
+    const saved = await director.timesheets.mine.save({
+      weekOf: lastWeek.from,
+      entries: [
+        {
+          date: lastWeek.from,
+          projectCode: 'SITE-ALPHA',
+          taskId: null,
+          minutes: 60,
+          note: null,
+        },
+      ],
+      breaks: [],
+    });
+    const names = async (who: Who) =>
+      (await as(who).timesheets.team.weeks({ weekOf: lastWeek.from })).rows.map(
+        (r) => r.personName,
+      );
+    expect(await names('hradmin')).toContain(saved.personName);
+    expect(await names('manager')).not.toContain(saved.personName);
+    for (const who of ['manager', 'employee'] as const) {
+      await expect(as(who).timesheets.team.week({ id: saved.weekId! })).rejects.toThrow(
+        'errors.timesheets.notFound',
+      );
+    }
+    const report = await as('manager').timesheets.reports.productivity({
+      from: lastWeek.from,
+      to: lastWeek.to,
+    });
+    expect(report.persons.map((p) => p.name)).not.toContain(saved.personName);
+  });
 
   it('has a permission case for every procedure', () => {
     const procedures = Object.keys(appRouter._def.procedures).filter((k) =>

@@ -20,6 +20,7 @@ CREATE TABLE "timesheet_entries" (
 	"task_id" uuid,
 	"minutes" integer NOT NULL,
 	"note" text,
+	"left_out" boolean DEFAULT false NOT NULL,
 	CONSTRAINT "timesheet_entries_line_uq" UNIQUE NULLS NOT DISTINCT("version_id","work_date","project_code","task_id"),
 	CONSTRAINT "timesheet_entries_minutes_ck" CHECK ("timesheet_entries"."minutes" between 1 and 1440)
 );
@@ -76,8 +77,9 @@ CREATE TABLE "timesheet_reminders" (
 	"person_id" uuid NOT NULL,
 	"week_start" date NOT NULL,
 	"recipient_user_id" uuid NOT NULL,
+	"ref" text DEFAULT '' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "timesheet_reminders_uq" UNIQUE("org_id","kind","person_id","week_start","recipient_user_id"),
+	CONSTRAINT "timesheet_reminders_uq" UNIQUE("org_id","kind","person_id","week_start","recipient_user_id","ref"),
 	CONSTRAINT "timesheet_reminders_kind_ck" CHECK ("timesheet_reminders"."kind" in ('not_submitted', 'waiting', 'closed'))
 );
 --> statement-breakpoint
@@ -90,6 +92,7 @@ CREATE TABLE "timesheet_settings" (
 	"tolerance_minutes" integer NOT NULL,
 	"remind_after_days" integer NOT NULL,
 	"remind_approver_after_days" integer NOT NULL,
+	"closed_swept_at" timestamp with time zone,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -184,15 +187,21 @@ REVOKE DELETE, TRUNCATE ON timesheet_weeks, timesheet_versions, timesheet_settin
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON timesheet_reminders FROM solarhr_app;
 --> statement-breakpoint
--- A decided version is history: an approved one can only be superseded by the next, and nothing
--- else about it, or about a rejected or superseded one, changes.
+-- A decided version is history: nothing of an approved, superseded or rejected one changes, save
+-- that the next approval marks an approved one superseded. A version is born a draft.
 CREATE FUNCTION timesheet_versions_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
-  IF current_user = 'solarhr_app' AND OLD.status IN ('approved', 'superseded', 'rejected') THEN
+  IF current_user <> 'solarhr_app' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'draft' THEN
+      RAISE EXCEPTION 'a timesheet version starts as a draft' USING ERRCODE = 'check_violation';
+    END IF;
+  ELSIF OLD.status IN ('approved', 'superseded', 'rejected') THEN
     IF NOT (OLD.status = 'approved' AND NEW.status = 'superseded'
-            AND NEW.total_minutes = OLD.total_minutes AND NEW.version = OLD.version
-            AND NEW.week_id = OLD.week_id AND NEW.person_id = OLD.person_id) THEN
+            AND (to_jsonb(NEW) - 'status' - 'updated_at') = (to_jsonb(OLD) - 'status' - 'updated_at')) THEN
       RAISE EXCEPTION 'a decided timesheet version is never changed' USING ERRCODE = 'check_violation';
     END IF;
   END IF;
@@ -200,7 +209,36 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE TRIGGER timesheet_versions_guard_ck BEFORE UPDATE ON timesheet_versions FOR EACH ROW EXECUTE FUNCTION timesheet_versions_guard();
+CREATE TRIGGER timesheet_versions_guard_ck BEFORE INSERT OR UPDATE ON timesheet_versions FOR EACH ROW EXECUTE FUNCTION timesheet_versions_guard();
+--> statement-breakpoint
+-- A week's approved version is always one of its own approved versions and is never taken away, and
+-- a week reads approved only while that version is the current one.
+CREATE FUNCTION timesheet_weeks_guard() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_user <> 'solarhr_app' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.approved_version IS NOT NULL OR NEW.status <> 'draft' THEN
+      RAISE EXCEPTION 'a timesheet week starts as a draft' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF NEW.approved_version IS DISTINCT FROM OLD.approved_version AND NOT EXISTS (
+    SELECT 1 FROM timesheet_versions v
+     WHERE v.week_id = NEW.id AND v.version = NEW.approved_version AND v.status = 'approved'
+  ) THEN
+    RAISE EXCEPTION 'the approved version of a week is one that was approved' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'approved' AND NEW.current_version IS DISTINCT FROM NEW.approved_version THEN
+    RAISE EXCEPTION 'a week is approved only on its approved version' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER timesheet_weeks_guard_ck BEFORE INSERT OR UPDATE ON timesheet_weeks FOR EACH ROW EXECUTE FUNCTION timesheet_weeks_guard();
 --> statement-breakpoint
 -- Hours and breaks can be written only while their version is still being prepared.
 CREATE FUNCTION timesheet_lines_guard() RETURNS trigger

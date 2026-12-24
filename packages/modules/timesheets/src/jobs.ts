@@ -1,9 +1,11 @@
-import { and, eq, inArray, isNotNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, gt, inArray, isNotNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   orgs,
   people,
+  periodClosePeriods,
   timesheetReminders,
+  timesheetSettings,
   timesheetVersions,
   timesheetWeeks,
   type Database,
@@ -15,16 +17,18 @@ import {
   withdrawRequestAsSystem,
   type ScopedSession,
 } from '@solarhr/core';
+import { closedDatesOf } from '@solarhr/module-period-close';
 import { AUDIT } from './constants';
 import { loadDays, orgSettings, today as orgToday } from './context';
 import { timesheetEvents } from './events';
 import { addDays, availableMinutes, datesIn, isClosedWeek, weekRange } from './pure';
-import { lockedDates } from './weeks';
 
 /*
  * The reminder job. Once a week has been over for the set number of days, those who were asked and
  * have not sent it are told; a week that has waited the set number of days is told to whoever holds
- * it. One row per thing said makes a second run add nothing.
+ * it; a week that attendance closed unsent is told to its person once, and a request still open on
+ * it is closed. One row per thing said makes a second run add nothing. What is due is read first;
+ * each message is then sent in a transaction of its own, so one failure undoes nothing else.
  */
 
 export interface ReminderResult {
@@ -34,18 +38,34 @@ export interface ReminderResult {
   closed: number;
   waiting: number;
   errors: number;
+  /** Which messages failed, as `kind:weekStart:personId` (ids only). */
+  failed: string[];
 }
 
-async function say(
-  s: ScopedSession,
-  kind: 'not_submitted' | 'waiting' | 'closed',
-  personId: string,
-  weekStart: string,
-  userId: string,
-): Promise<boolean> {
+type Kind = 'not_submitted' | 'waiting' | 'closed';
+
+interface Task {
+  kind: Kind;
+  personId: string;
+  weekStart: string;
+  userId: string | null;
+  /** Tells two messages about one week apart (a waiting week sent again). */
+  ref: string;
+  /** A sent-back request to close, for a week attendance has closed. */
+  withdraw?: { requestId: string; weekId: string };
+}
+
+async function say(s: ScopedSession, task: Task & { userId: string }): Promise<boolean> {
   const inserted = await s.tx
     .insert(timesheetReminders)
-    .values({ orgId: s.actor.orgId, kind, personId, weekStart, recipientUserId: userId })
+    .values({
+      orgId: s.actor.orgId,
+      kind: task.kind,
+      personId: task.personId,
+      weekStart: task.weekStart,
+      recipientUserId: task.userId,
+      ref: task.ref,
+    })
     .onConflictDoNothing()
     .returning({ id: timesheetReminders.id });
   if (!inserted[0]) return false;
@@ -54,21 +74,22 @@ async function say(
       not_submitted: timesheetEvents.missing,
       waiting: timesheetEvents.waiting,
       closed: timesheetEvents.closed,
-    }[kind],
-    recipients: [userId],
-    vars: { weekLabel: weekStart },
-    link: { path: kind === 'waiting' ? '/staff/timesheets/approvals' : '/staff/timesheets' },
+    }[task.kind],
+    recipients: [task.userId],
+    vars: { weekLabel: task.weekStart },
+    link: { path: task.kind === 'waiting' ? '/staff/timesheets/approvals' : '/staff/timesheets' },
   });
   await s.audit({
     action: 'timesheets.reminder.sent',
     entityType: AUDIT.reminder,
     entityId: inserted[0].id,
-    metadata: { kind, weekStart },
+    metadata: { kind: task.kind, weekStart: task.weekStart },
   });
   return true;
 }
 
-async function missing(s: ScopedSession, at: Date): Promise<number> {
+/** Those asked for the last finished week who have not sent it. */
+async function missing(s: ScopedSession, at: Date): Promise<Task[]> {
   const settings = await orgSettings(s);
   const today = await orgToday(s, at);
   const current = weekRange(today, settings.weekStartDay);
@@ -81,11 +102,9 @@ async function missing(s: ScopedSession, at: Date): Promise<number> {
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)));
   const withLogin = staff.filter((x) => x.userId);
-  const days = await loadDays(
-    s,
-    withLogin.map((x) => x.id),
-    week,
-  );
+  const ids = withLogin.map((x) => x.id);
+  const days = await loadDays(s, ids, week);
+  const closed = await closedDatesOf(s, { personIds: ids, from: week.from, to: week.to });
   const sent = await s.tx
     .select({ personId: timesheetWeeks.personId })
     .from(timesheetWeeks)
@@ -98,20 +117,26 @@ async function missing(s: ScopedSession, at: Date): Promise<number> {
       ),
     );
   const done = new Set(sent.map((x) => x.personId));
-  let count = 0;
-  for (const person of withLogin) {
-    // Nobody is chased for a week of leave or holidays.
+  const dates = datesIn(week);
+  return withLogin.flatMap((person): Task[] => {
+    // Nobody is chased for a week of leave or holidays, nor for one that is closed.
     const due = (days.get(person.id) ?? []).some((d) => d.asked && availableMinutes(d) > 0);
-    if (!due || done.has(person.id)) continue;
-    // A closed week can no longer be sent: the other notice speaks of it.
-    const dates = datesIn(week);
-    if (isClosedWeek(dates, await lockedDates(s, person.id, dates))) continue;
-    if (await say(s, 'not_submitted', person.id, week.from, person.userId!)) count += 1;
-  }
-  return count;
+    if (!due || done.has(person.id)) return [];
+    if (isClosedWeek(dates, closed.get(person.id) ?? new Set())) return [];
+    return [
+      {
+        kind: 'not_submitted',
+        personId: person.id,
+        weekStart: week.from,
+        userId: person.userId,
+        ref: '',
+      },
+    ];
+  });
 }
 
-async function waiting(s: ScopedSession, at: Date): Promise<number> {
+/** Weeks that have waited long enough, for whoever holds each now. */
+async function waiting(s: ScopedSession, at: Date): Promise<Task[]> {
   const settings = await orgSettings(s);
   const today = await orgToday(s, at);
   const rows = await s.tx
@@ -125,31 +150,46 @@ async function waiting(s: ScopedSession, at: Date): Promise<number> {
         lte(timesheetVersions.submittedOn, addDays(today, -settings.remindApproverAfterDays)),
       ),
     );
-  let count = 0;
-  for (const { version, week } of rows) {
-    if (!version.approvalRequestId) continue;
-    const holders = await s.tx
-      .select({ userId: approvalAssignments.approverId })
-      .from(approvalAssignments)
-      .where(
-        and(
-          eq(approvalAssignments.orgId, s.actor.orgId),
-          eq(approvalAssignments.requestId, version.approvalRequestId),
-          eq(approvalAssignments.status, 'pending'),
-        ),
-      );
-    for (const userId of new Set(holders.map((h) => h.userId))) {
-      if (await say(s, 'waiting', week.personId, week.weekStart, userId)) count += 1;
-    }
-  }
-  return count;
+  const requestIds = rows.flatMap((r) =>
+    r.version.approvalRequestId ? [r.version.approvalRequestId] : [],
+  );
+  if (requestIds.length === 0) return [];
+  const holders = await s.tx
+    .select({ requestId: approvalAssignments.requestId, userId: approvalAssignments.approverId })
+    .from(approvalAssignments)
+    .where(
+      and(
+        eq(approvalAssignments.orgId, s.actor.orgId),
+        inArray(approvalAssignments.requestId, requestIds),
+        eq(approvalAssignments.status, 'pending'),
+      ),
+    );
+  return rows.flatMap(({ version, week }) =>
+    [
+      ...new Set(
+        holders.filter((h) => h.requestId === version.approvalRequestId).map((h) => h.userId),
+      ),
+    ].map((userId): Task => ({
+      kind: 'waiting',
+      personId: week.personId,
+      weekStart: week.weekStart,
+      userId,
+      ref: `${version.version}:${version.submittedAt?.toISOString() ?? ''}`,
+    })),
+  );
 }
 
 /*
- * A draft or sent-back week whose attendance has closed: its person is told once that it will not
- * count, and a request still open on it is closed, so nothing waits for what cannot happen.
+ * Draft and sent-back weeks that a period closed since the last sweep has closed altogether. Looking
+ * only at what closed since keeps the nightly work from growing with old weeks; a day of overlap
+ * costs nothing, since a thing is said once.
  */
-async function closeOut(s: ScopedSession): Promise<number> {
+async function closeOut(s: ScopedSession): Promise<Task[]> {
+  const [settings] = await s.tx
+    .select({ sweptAt: timesheetSettings.closedSweptAt })
+    .from(timesheetSettings)
+    .where(eq(timesheetSettings.orgId, s.actor.orgId));
+  const since = settings?.sweptAt ? new Date(settings.sweptAt.getTime() - 86_400_000) : null;
   const rows = await s.tx
     .select({ week: timesheetWeeks, version: timesheetVersions, userId: people.userId })
     .from(timesheetWeeks)
@@ -165,39 +205,96 @@ async function closeOut(s: ScopedSession): Promise<number> {
       and(
         eq(timesheetWeeks.orgId, s.actor.orgId),
         inArray(timesheetWeeks.status, ['draft', 'sent_back']),
+        sql`exists (select 1 from ${periodClosePeriods} where ${and(
+          eq(periodClosePeriods.orgId, timesheetWeeks.orgId),
+          eq(periodClosePeriods.status, 'closed'),
+          lte(periodClosePeriods.fromDate, timesheetWeeks.weekEnd),
+          sql`${periodClosePeriods.toDate} >= ${timesheetWeeks.weekStart}`,
+          since ? gt(periodClosePeriods.closedAt, since) : undefined,
+        )})`,
       ),
     );
-  let count = 0;
-  for (const { week, version, userId } of rows) {
+  if (rows.length === 0) return [];
+  const closed = await closedDatesOf(s, {
+    personIds: [...new Set(rows.map((r) => r.week.personId))],
+    from: rows.map((r) => r.week.weekStart).sort()[0]!,
+    to: rows
+      .map((r) => r.week.weekEnd)
+      .sort()
+      .at(-1)!,
+  });
+  return rows.flatMap(({ week, version, userId }): Task[] => {
     const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
-    if (!isClosedWeek(dates, await lockedDates(s, week.personId, dates))) continue;
-    if (version.status === 'sent_back' && version.approvalRequestId) {
-      await withdrawRequestAsSystem(s, version.approvalRequestId, {
-        comment: 'Attendance for this week is closed.',
-        causedBy: { entityType: AUDIT.week, entityId: week.id },
-      });
-    }
-    if (userId && (await say(s, 'closed', week.personId, week.weekStart, userId))) count += 1;
-  }
-  return count;
+    if (!isClosedWeek(dates, closed.get(week.personId) ?? new Set())) return [];
+    return [
+      {
+        kind: 'closed',
+        personId: week.personId,
+        weekStart: week.weekStart,
+        userId,
+        ref: '',
+        ...(version.status === 'sent_back' && version.approvalRequestId
+          ? { withdraw: { requestId: version.approvalRequestId, weekId: week.id } }
+          : {}),
+      },
+    ];
+  });
 }
 
-/** Sends the reminders due now, one organisation at a time. Reports counts, never names. */
+/** One message in a transaction of its own. True when something new was said. */
+async function perform(s: ScopedSession, task: Task): Promise<boolean> {
+  if (task.withdraw) {
+    await withdrawRequestAsSystem(s, task.withdraw.requestId, {
+      comment: 'Attendance for this week is closed.',
+      causedBy: { entityType: AUDIT.week, entityId: task.withdraw.weekId },
+    });
+  }
+  return task.userId ? say(s, { ...task, userId: task.userId }) : false;
+}
+
+/** Sends the reminders due now, one organisation at a time. Reports counts and ids, never names. */
 export async function runTimesheetReminders(
   db: Database,
   options: { now: Date },
 ): Promise<ReminderResult> {
-  const result: ReminderResult = { orgs: 0, notSubmitted: 0, closed: 0, waiting: 0, errors: 0 };
+  const result: ReminderResult = {
+    orgs: 0,
+    notSubmitted: 0,
+    closed: 0,
+    waiting: 0,
+    errors: 0,
+    failed: [],
+  };
+  const counter = { not_submitted: 'notSubmitted', closed: 'closed', waiting: 'waiting' } as const;
   for (const org of await db.select({ id: orgs.id }).from(orgs)) {
     result.orgs += 1;
-    try {
-      await withScope(db, systemActor(org.id), async (s) => {
-        result.closed += await closeOut(s);
-        result.notSubmitted += await missing(s, options.now);
-        result.waiting += await waiting(s, options.now);
-      });
-    } catch {
-      result.errors += 1;
+    const actor = systemActor(org.id);
+    for (const gather of [closeOut, missing, waiting]) {
+      let failures = 0;
+      try {
+        const tasks = await withScope(db, actor, (s) => gather(s, options.now));
+        for (const task of tasks) {
+          try {
+            if (await withScope(db, actor, (s) => perform(s, task)))
+              result[counter[task.kind]] += 1;
+          } catch {
+            failures += 1;
+            result.failed.push(`${task.kind}:${task.weekStart}:${task.personId}`);
+          }
+        }
+        // Only a sweep that dealt with everything moves the mark on.
+        if (gather === closeOut && failures === 0) {
+          await withScope(db, actor, (s) =>
+            s.tx
+              .update(timesheetSettings)
+              .set({ closedSweptAt: options.now })
+              .where(eq(timesheetSettings.orgId, org.id)),
+          );
+        }
+      } catch {
+        failures += 1;
+      }
+      result.errors += failures;
     }
   }
   return result;

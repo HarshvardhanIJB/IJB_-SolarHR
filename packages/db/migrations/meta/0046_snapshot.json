@@ -1,5 +1,5 @@
 {
-  "id": "697528cf-2aae-44eb-b1b0-82c16fe268f2",
+  "id": "37f3c47f-f48c-471c-a00b-9193ac8faffb",
   "prevId": "f8bfdaee-28a3-4df5-b725-44771756bcb5",
   "version": "7",
   "dialect": "postgresql",
@@ -61136,6 +61136,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "left_out": {
+          "name": "left_out",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -61634,6 +61641,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "ref": {
+          "name": "ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -61681,7 +61695,8 @@
             "kind",
             "person_id",
             "week_start",
-            "recipient_user_id"
+            "recipient_user_id",
+            "ref"
           ]
         }
       },
@@ -61751,6 +61766,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "closed_swept_at": {
+          "name": "closed_swept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",

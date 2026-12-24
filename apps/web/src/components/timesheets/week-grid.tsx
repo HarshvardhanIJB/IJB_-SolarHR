@@ -14,7 +14,7 @@ import { formatHours, parseHours } from '@solarhr/module-timesheets/pure';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState, type KeyboardEvent } from 'react';
-import { DayCheck, DayKind, hoursOrDash } from './day-summary';
+import { countedMinutes, DayCheck, DayKind, hoursOrDash } from './day-summary';
 import { dayTotal, lineKey, type Cell, type Draft, type Line } from './draft';
 import { useDayLabel, type WeekDay, type WeekView } from './hooks';
 
@@ -174,7 +174,10 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
             </p>
           ) : null}
           <dl className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-callout">
-            <Total label={t('logged')} value={formatHours(dayTotal(draft, d.date))} />
+            <Total
+              label={t('logged')}
+              value={formatHours(countedMinutes(d, dayTotal(draft, d.date)))}
+            />
             <Total label={t('attendance')} value={hoursOrDash(d.workedMinutes)} />
             <Total label={t('available')} value={formatHours(d.availableMinutes)} />
           </dl>
@@ -255,7 +258,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
               </th>
               {week.days.map((d) => (
                 <td key={d.date} className="p-2 tabular-nums" data-testid={`logged-${d.date}`}>
-                  {formatHours(dayTotal(draft, d.date))}
+                  {formatHours(countedMinutes(d, dayTotal(draft, d.date)))}
                 </td>
               ))}
             </tr>

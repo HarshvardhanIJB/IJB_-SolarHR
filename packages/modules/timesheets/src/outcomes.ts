@@ -1,7 +1,6 @@
 import { and, eq } from '@solarhr/db/orm';
 import { timesheetVersions, timesheetWeeks } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
-import { isPeriodLocked } from '@solarhr/module-attendance';
 import { AUDIT, WEEK_ENTITY } from './constants';
 import { datesIn, isClosedWeek, sameDay } from './pure';
 import { linesOf, lockedDates } from './weeks';
@@ -39,7 +38,7 @@ async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promis
   // Sent back after the close it could never be sent again: approve or reject only.
   if (outcome === 'sent_back') {
     const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
-    if (isClosedWeek(dates, await lockedDates(trusted, week.personId, dates))) {
+    if (isClosedWeek(dates, await lockedDates(trusted, week.personId, dates, { hold: true }))) {
       throw new ConflictError('errors.timesheets.closedNoSendBack');
     }
   }
@@ -55,11 +54,9 @@ async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promis
         .where(and(eq(timesheetVersions.weekId, week.id), eq(timesheetVersions.version, previous)));
       const before = await linesOf(trusted, old!.id);
       const after = await linesOf(trusted, version.id);
-      for (const date of datesIn({ from: week.weekStart, to: week.weekEnd })) {
-        if (
-          !sameDay(date, before, after) &&
-          (await isPeriodLocked(trusted, { personId: week.personId, date }))
-        ) {
+      const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
+      for (const date of await lockedDates(trusted, week.personId, dates, { hold: true })) {
+        if (!sameDay(date, before, after)) {
           throw new ConflictError('errors.timesheets.periodClosed');
         }
       }

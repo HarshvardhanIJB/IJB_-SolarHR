@@ -13,13 +13,13 @@ import {
 } from '@solarhr/core';
 import { exportRecords, type CellValue, type ImportSpec } from '@solarhr/core/excel';
 import { dailyRecords } from '@solarhr/module-attendance';
+import { closedDatesOf } from '@solarhr/module-period-close';
 import { loadSummaries, personCondition, type PersonSummary } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
 import { MAX_REPORT_DAYS } from './constants';
 import { loadDays, orgSettings, today as orgToday, type PersonDay } from './context';
 import { timesheetPermissions as p, type TimesheetPermission } from './permissions';
 import { allProjects } from './projects';
-import { lockedDates } from './weeks';
 import {
   addDays,
   attendanceTrends,
@@ -115,6 +115,7 @@ async function entriesOf(
         eq(timesheetEntries.orgId, s.actor.orgId),
         inArray(timesheetEntries.personId, [...ids]),
         inArray(timesheetVersions.status, ['approved', 'submitted']),
+        eq(timesheetEntries.leftOut, false),
         gte(timesheetEntries.workDate, range.from),
         lte(timesheetEntries.workDate, range.to),
       ),
@@ -170,7 +171,9 @@ async function closedUnsent(
   ) {
     weeks.push(week);
   }
-  if (weeks.length === 0 || members.length === 0) return [];
+  if (members.length === 0) return [];
+  const out: Productivity['notSubmitted'] = await leftOutHours(s, members, range, weekStartDay);
+  if (weeks.length === 0) return out;
   const ids = members.map((m) => m.personId);
   const rows = await s.tx
     .select({ week: timesheetWeeks, typed: timesheetVersions.totalMinutes })
@@ -191,11 +194,9 @@ async function closedUnsent(
       ),
     );
   const stored = new Map(rows.map((r) => [`${r.week.personId}|${r.week.weekStart}`, r]));
-  const days = await loadDays(s, ids, {
-    from: weeks[0]!.from,
-    to: weeks[weeks.length - 1]!.to,
-  });
-  const out: Productivity['notSubmitted'] = [];
+  const span = { from: weeks[0]!.from, to: weeks[weeks.length - 1]!.to };
+  const days = await loadDays(s, ids, span);
+  const closed = await closedDatesOf(s, { personIds: ids, ...span });
   for (const member of members) {
     for (const week of weeks) {
       const row = stored.get(`${member.personId}|${week.from}`);
@@ -205,7 +206,7 @@ async function closedUnsent(
         (d) => dates.includes(d.date) && d.asked && availableMinutes(d) > 0,
       );
       if (!row && !asked) continue;
-      if (!isClosedWeek(dates, await lockedDates(s, member.personId, dates))) continue;
+      if (!isClosedWeek(dates, closed.get(member.personId) ?? new Set())) continue;
       out.push({
         personId: member.personId,
         name: member.fullName,
@@ -214,7 +215,48 @@ async function closedUnsent(
       });
     }
   }
-  return out;
+  return out.sort((a, b) => `${a.name}|${a.weekFrom}`.localeCompare(`${b.name}|${b.weekFrom}`));
+}
+
+/** Hours of closed days that were left behind when the rest of their week was sent. */
+async function leftOutHours(
+  s: ScopedSession,
+  members: readonly PersonSummary[],
+  range: DateRange,
+  weekStartDay: number,
+): Promise<Productivity['notSubmitted']> {
+  const rows = await s.tx
+    .select({ e: timesheetEntries })
+    .from(timesheetEntries)
+    .innerJoin(timesheetVersions, eq(timesheetVersions.id, timesheetEntries.versionId))
+    .where(
+      and(
+        eq(timesheetEntries.orgId, s.actor.orgId),
+        inArray(
+          timesheetEntries.personId,
+          members.map((m) => m.personId),
+        ),
+        eq(timesheetEntries.leftOut, true),
+        inArray(timesheetVersions.status, ['approved', 'submitted']),
+        gte(timesheetEntries.workDate, range.from),
+        lte(timesheetEntries.workDate, range.to),
+      ),
+    );
+  const names = new Map(members.map((m) => [m.personId, m.fullName]));
+  const sums = new Map<string, Productivity['notSubmitted'][number]>();
+  for (const { e } of rows) {
+    const weekFrom = weekRange(e.workDate, weekStartDay).from;
+    const key = `${e.personId}|${weekFrom}`;
+    const row = sums.get(key) ?? {
+      personId: e.personId,
+      name: names.get(e.personId) ?? '',
+      weekFrom,
+      typedMinutes: 0,
+    };
+    row.typedMinutes += e.minutes;
+    sums.set(key, row);
+  }
+  return [...sums.values()];
 }
 
 async function gather(
@@ -234,7 +276,10 @@ async function gather(
     until >= range.from
       ? await loadDays(s, allIds, { from: range.from, to: until })
       : new Map<string, PersonDay[]>();
-  const logged = new Set(entries.map((e) => `${e.personId}|${e.date}`));
+  // Who is in the denominator: the days a person is asked to fill a timesheet, and any other day
+  // with approved hours. Hours still waiting add nothing to either side.
+  const approvedOnes = entries.filter((e) => e.approved);
+  const logged = new Set(approvedOnes.map((e) => `${e.personId}|${e.date}`));
   const available = new Map<string, number>();
   for (const [personId, list] of days) {
     available.set(
@@ -244,7 +289,7 @@ async function gather(
         .reduce((sum, d) => sum + availableMinutes(d), 0),
     );
   }
-  const withData = new Set(entries.map((e) => e.personId));
+  const withData = new Set(approvedOnes.map((e) => e.personId));
   const members = summaries.filter(
     (x) => withData.has(x.personId) || (days.get(x.personId) ?? []).some((d) => d.asked),
   );

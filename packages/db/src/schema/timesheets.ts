@@ -62,6 +62,8 @@ export const timesheetSettings = pgTable(
     remindAfterDays: integer('remind_after_days').notNull(),
     /** Days a submitted week waits before its approver is reminded. */
     remindApproverAfterDays: integer('remind_approver_after_days').notNull(),
+    /** When the reminder job last dealt with every week that a period had closed. */
+    closedSweptAt: timestamp('closed_swept_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
   },
@@ -218,6 +220,8 @@ export const timesheetEntries = pgTable(
     taskId: uuid('task_id').references(() => timesheetProjectTasks.id),
     minutes: integer('minutes').notNull(),
     note: text('note'),
+    /** Its day closed before the hours were sent: kept, shown, and counted nowhere. */
+    leftOut: boolean('left_out').notNull().default(false),
   },
   (t) => [
     unique('timesheet_entries_line_uq')
@@ -258,6 +262,8 @@ export const timesheetReminders = pgTable(
     personId: personRef(),
     weekStart: date('week_start').notNull(),
     recipientUserId: uuid('recipient_user_id').notNull(),
+    /** Tells apart two things to say about one week: for `waiting`, the version and when it was sent. */
+    ref: text('ref').notNull().default(''),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -267,6 +273,7 @@ export const timesheetReminders = pgTable(
       t.personId,
       t.weekStart,
       t.recipientUserId,
+      t.ref,
     ),
     check('timesheet_reminders_kind_ck', sql`${t.kind} in (${list(TIMESHEET_REMINDER_KINDS)})`),
     orgIsolation(t.orgId),

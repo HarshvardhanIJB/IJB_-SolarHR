@@ -30,7 +30,8 @@
     "hours": "Write hours like 7.5 or 7:30.",
     "makerChecker": "You cannot decide your own timesheet.",
     "subjectChecker": "You cannot decide your own timesheet.",
-    "closedNoSendBack": "Attendance for this week is closed, so it cannot be sent back. Approve or reject it."
+    "closedNoSendBack": "Attendance for this week is closed, so it cannot be sent back. Approve or reject it.",
+    "weekStartFixed": "Weeks are already filled in, so the first day of the week cannot change."
   },
   "status": {
     "not_started": "Not started",
@@ -112,7 +113,9 @@
     "closedTitle": "Attendance is closed for this week",
     "closedText": "It was not sent in time, so it counts as not submitted. What you typed is kept here.",
     "lapsedText": "Your correction was not sent before attendance closed. The approved hours stand.",
-    "refusedTitle": "Your correction was rejected"
+    "refusedTitle": "Your correction was rejected",
+    "leftOut": "Not submitted, period closed",
+    "leftOutText": "{hours} on closed days are not submitted and do not count."
   },
   "team": {
     "title": "Team timesheets",
@@ -155,7 +158,7 @@
   },
   "reports": {
     "title": "Where the hours went",
-    "subtitle": "Approved hours by project, team and person. Utilisation is project hours out of available hours.",
+    "subtitle": "Approved hours by project, team and person. Utilisation is approved hours out of available hours, counted for the days a person is asked to fill a timesheet and any other day with approved hours.",
     "from": "From",
     "to": "To",
     "export": "Export to Excel",
@@ -238,6 +241,7 @@
       "d5": "Friday",
       "d6": "Saturday",
       "d7": "Sunday"
-    }
+    },
+    "weekStartFixed": "Fixed once the first week is filled in."
   }
 }

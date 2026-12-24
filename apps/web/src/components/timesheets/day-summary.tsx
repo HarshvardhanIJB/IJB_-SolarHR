@@ -9,6 +9,13 @@ import type { WeekDay } from './hooks';
 export function DayKind({ day }: { day: WeekDay }) {
   const t = useTranslations('timesheets.kind');
   const w = useTranslations('timesheets.week');
+  if (day.leftOutMinutes > 0) {
+    return (
+      <Badge tone="warning">
+        <span data-testid="left-out">{w('leftOut')}</span>
+      </Badge>
+    );
+  }
   if (day.locked) return <Badge tone="neutral">{w('locked')}</Badge>;
   if (day.kind === 'working') return null;
   const label =
@@ -32,6 +39,10 @@ export function DayCheck({ day }: { day: WeekDay }) {
     </Badge>
   );
 }
+
+/** What the day counts: typed hours, or less where a closed day's hours were not submitted. */
+export const countedMinutes = (day: WeekDay, typed: number) =>
+  day.leftOutMinutes > 0 ? day.loggedMinutes : typed;
 
 export const hoursOrDash = (minutes: number | null) =>
   minutes === null ? '—' : formatHours(minutes);

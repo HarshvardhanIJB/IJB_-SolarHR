@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { countedMinutes } from './day-summary';
 import { dayTotal, toDraft, toInput, type Draft } from './draft';
 import { STATUS_TONE, useDayLabel, useErrorText, type WeekView } from './hooks';
 import { WeekGrid } from './week-grid';
@@ -107,6 +108,7 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
     }
   };
 
+  const leftOut = week.days.reduce((sum, d) => sum + d.leftOutMinutes, 0);
   const differing = week.days.filter((d) => d.check === 'more' || d.check === 'less').length;
   return (
     <>
@@ -128,6 +130,9 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
         <Banner tone="warning" title={t('closedTitle')}>
           <span data-testid="closed-week">{t('closedText')}</span>
         </Banner>
+      ) : null}
+      {leftOut > 0 ? (
+        <Banner tone="warning" title={t('leftOutText', { hours: formatHours(leftOut) })} />
       ) : null}
       {week.correctionLapsed ? <Banner tone="info" title={t('lapsedText')} /> : null}
       {week.refusedReason ? (
@@ -192,7 +197,9 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
       <p className="text-callout" data-testid="week-total">
         {t('total')}:{' '}
         <strong>
-          {formatHours(week.days.reduce((sum, d) => sum + dayTotal(draft, d.date), 0))}
+          {formatHours(
+            week.days.reduce((sum, d) => sum + countedMinutes(d, dayTotal(draft, d.date)), 0),
+          )}
         </strong>
       </p>
       {differing > 0 ? (

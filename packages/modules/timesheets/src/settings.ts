@@ -8,6 +8,7 @@ import {
   positionVersions,
   timesheetFillers,
   timesheetSettings,
+  timesheetWeeks,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -31,6 +32,8 @@ export interface Option {
 
 export interface SettingsView extends Settings {
   fillers: Filler[];
+  /** Weeks are stored: every one of them is on the present grid, so the start day stays. */
+  weekStartFixed: boolean;
   options: {
     departments: Option[];
     grades: Option[];
@@ -93,11 +96,21 @@ export async function pickerOptions(s: ScopedSession): Promise<SettingsView['opt
   };
 }
 
+async function anyWeek(s: ScopedSession): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ id: timesheetWeeks.id })
+    .from(timesheetWeeks)
+    .where(eq(timesheetWeeks.orgId, s.actor.orgId))
+    .limit(1);
+  return row !== undefined;
+}
+
 export async function getSettings(s: ScopedSession): Promise<SettingsView> {
   if (!hasPermission(s.actor, p['timesheets.settings.manage'])) throw new AccessDeniedError();
   return {
     ...(await orgSettings(s)),
     fillers: await fillerRules(s),
+    weekStartFixed: await anyWeek(s),
     options: await pickerOptions(s),
   };
 }
@@ -130,6 +143,10 @@ export async function saveSettings(
     throw new ValidationError('errors.timesheets.notFound');
   }
   const before = { ...(await orgSettings(s)), fillers: await fillerRules(s) };
+  // Reports and reminders find weeks by their first day, so stored weeks fix the start day.
+  if (input.weekStartDay !== before.weekStartDay && (await anyWeek(s))) {
+    throw new ValidationError('errors.timesheets.weekStartFixed');
+  }
   const values = {
     weekStartDay: input.weekStartDay,
     maxDayMinutes: input.maxDayMinutes,

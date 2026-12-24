@@ -105,8 +105,9 @@ function SettingsForm({ data }: { data: SettingsData }) {
         {group('position', t('positions'), data.options.positions)}
       </Card>
       <Card padding="md" className="flex flex-col gap-3">
-        <Field label={t('weekStart')}>
+        <Field label={t('weekStart')} hint={data.weekStartFixed ? t('weekStartFixed') : undefined}>
           <Select
+            disabled={data.weekStartFixed}
             value={form.weekStartDay}
             onValueChange={(weekStartDay) => set({ weekStartDay })}
             options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({

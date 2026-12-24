@@ -22,8 +22,11 @@ export async function registerTimesheetJobs(
     const result = await runTimesheetReminders(deps.db, { now: deps.now() });
     if (result.notSubmitted || result.waiting || result.errors) {
       console.info(
-        `[worker] timesheets missing=${result.notSubmitted} waiting=${result.waiting} errors=${result.errors}`,
+        `[worker] timesheets missing=${result.notSubmitted} closed=${result.closed} waiting=${result.waiting} errors=${result.errors}`,
       );
+    }
+    if (result.failed.length > 0) {
+      console.error(`[worker] timesheets failed: ${result.failed.join(' ')}`);
     }
     return result;
   });
