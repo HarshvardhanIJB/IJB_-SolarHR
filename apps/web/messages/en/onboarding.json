@@ -91,12 +91,12 @@
       "badWitness": "Choose a colleague with a staff login",
       "sameWitness": "The two witnesses must be different people",
       "changed": "The forms changed meanwhile. Reload and try again",
-      "fullNotIdentity": "Only identity numbers may print in full",
       "copiesBuiltin": "The record already holds this: use the built-in answer",
       "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner",
       "revealWaiting": "A change to what this form prints in full is waiting for approval",
       "revealNotWaiting": "That change is not waiting any more",
-      "revealOwnApproval": "Someone else approves what you proposed"
+      "revealOwnApproval": "Someone else approves what you proposed",
+      "fullNotSealed": "Only sealed numbers and amounts are marked to print in full"
     }
   },
   "problems": {
@@ -1150,7 +1150,7 @@
       "download": "Open the PDF",
       "printAll": "Make the whole kit as a PDF",
       "printForm": "Make a PDF of this form",
-      "printNote": "A printed PDF carries identity and account numbers in full where a form says so. Opening it is recorded.",
+      "printNote": "A PDF carries in full only the numbers and amounts approved for a form that you may see. A page that hides one is a reference copy without signatures.",
       "revision": "Revision {revision}",
       "signedToast": "Signed",
       "preview": "Preview",
@@ -1161,7 +1161,8 @@
       "witnessHint": "A colleague with a staff login. Or leave empty and witness on paper.",
       "noWitness": "No one online",
       "open": "Company forms",
-      "fingerprint": "Answers fingerprint {fingerprint}. A scanned page shows the one it was printed with."
+      "fingerprint": "Answers fingerprint {fingerprint}. A scanned page shows the one it was printed with.",
+      "copyClosed": "The signed copy carries numbers or amounts you may not see. Its status and who signed are shown here."
     },
     "checklist": {
       "notApplicable": "Not applicable",
@@ -1270,7 +1271,7 @@
       "moveDown": "Move {number} down",
       "remove": "Remove {number}",
       "ownAnswer": "Your question: {label}",
-      "printInFull": "Print the number in full on this form (another person approves)",
+      "printInFull": "Print in full on this form (another person approves)",
       "headingText": "Heading",
       "wording": "Wording",
       "boxed": "Print in a box",
@@ -1388,7 +1389,7 @@
         "phone": "Phone number"
       },
       "signing": "How it is signed",
-      "revealWaiting": "Full numbers wait for approval"
+      "revealWaiting": "Printing in full waits for approval"
     },
     "problems": {
       "title": "Not saved yet",
@@ -1405,9 +1406,9 @@
       "duplicateCode": "Two forms have the same code",
       "duplicateSlot": "Two signature boxes have the same short name",
       "duplicateStatutory": "Two forms stand for the same declaration",
-      "fullNotIdentity": "Only identity numbers may print in full",
       "copiesBuiltin": "The record already holds this: use the built-in answer",
-      "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner"
+      "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner",
+      "fullNotSealed": "Only sealed numbers and amounts are marked to print in full"
     }
   }
 }

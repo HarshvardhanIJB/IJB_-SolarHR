@@ -303,7 +303,12 @@ function FormPanel({ caseId, form }: { caseId: string; form: KitForm }) {
         >
           {t('preview')}
         </Button>
-        {joinerSigned && can('onboarding.document.read') && (
+        {joinerSigned && form.copyClosed && (
+          <p className="w-full text-callout text-text-2" data-testid={`closed-${form.code}`}>
+            {t('copyClosed')}
+          </p>
+        )}
+        {joinerSigned && !form.copyClosed && can('onboarding.document.read') && (
           <Button
             variant="secondary"
             onClick={() =>

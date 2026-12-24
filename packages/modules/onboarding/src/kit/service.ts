@@ -31,7 +31,7 @@ import { dataProblems } from '../sections-forms';
 import { submitSection } from '../sections';
 import { kitFormFor, refreshKitSections } from './statutory';
 import { notifySigners, notifyWitness } from './notices';
-import { answerInfo, ownKey, type AnswerInfo, type FullIdentifier } from './answers';
+import { answerInfo, ownKey, type AnswerInfo, type PrintableInFull } from './answers';
 import { KIT_ANSWERS_PURPOSE, readOwnAnswers } from './data';
 import {
   signatureSlots,
@@ -115,33 +115,49 @@ async function branding(access: CaseAccess, deps: DocumentDeps): Promise<Brandin
 const marksOf = (standing: FormStanding): Record<string, SignatureMark | undefined> =>
   Object.fromEntries(standing.slots.map((s) => [s.slot.id, s.mark]));
 
-/** What a number printed in full takes: the right to see that number. */
-const REVEAL: Record<FullIdentifier, string> = {
-  'identity.aadhaar': 'sensitive.aadhaar.reveal',
-  'identity.pan': 'sensitive.pan.reveal',
-  'identity.uan': 'sensitive.uan.reveal',
-  'identity.esic': 'sensitive.esic.reveal',
+/**
+ * What each sealed value takes to be seen in full: the rights that already guard it (the people
+ * module's identifier and bank reads with their reveal right; the tax section's salary reveal).
+ */
+const identifier = (kind: 'aadhaar' | 'pan' | 'uan' | 'esic') => [
+  'people.identifier.read',
+  `sensitive.${kind}.reveal`,
+];
+const REVEAL: Record<PrintableInFull, readonly string[]> = {
+  'identity.aadhaar': identifier('aadhaar'),
+  'identity.pan': identifier('pan'),
+  'identity.uan': identifier('uan'),
+  'identity.esic': identifier('esic'),
+  // An earlier provident fund account is an account under the member's universal number.
+  'pf.previousAccount': identifier('uan'),
+  'bank.account': ['people.bank.read', 'sensitive.bank_account.reveal'],
+  'tax.previousIncome': ['sensitive.salary.reveal'],
+  'tax.previousTaxDeducted': ['sensitive.salary.reveal'],
+  'tax.heads': ['sensitive.salary.reveal'],
 };
 
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Of these numbers, the ones the caller may have in full: the joiner their own; staff only with the
- * right to see that number for this case's department and company.
+ * Of these sealed values, the ones the caller may have in full: the joiner their own; staff only
+ * with every right that guards the value, for this case's department and company.
  */
 async function mayReveal(access: CaseAccess, refs: Iterable<string>): Promise<Set<string>> {
   const out = new Set<string>();
   for (const ref of refs) {
-    if (access.via === 'candidate') out.add(ref);
-    else {
-      const permission = REVEAL[ref as FullIdentifier];
-      if (
-        permission &&
-        hasPermission(access.s.actor, permission) &&
-        (await access.s.allows(onboardingCasesResource, permission, access.row))
-      )
-        out.add(ref);
+    if (access.via === 'candidate') {
+      out.add(ref);
+      continue;
     }
+    const needed = REVEAL[ref as PrintableInFull];
+    if (!needed) continue;
+    let all = true;
+    for (const permission of needed) {
+      all &&=
+        hasPermission(access.s.actor, permission) &&
+        (await access.s.allows(onboardingCasesResource, permission, access.row));
+    }
+    if (all) out.add(ref);
   }
   return out;
 }
@@ -157,6 +173,7 @@ const renderForm = (
   checklist: standing.checklist,
   inFull,
   stamp: shortFingerprint(standing.fingerprint),
+  referenceOnly: [...standing.inFull].some((ref) => !inFull.has(ref)),
 });
 
 const done = (standing: FormStanding) =>
@@ -369,7 +386,11 @@ function checklistView(standing: FormStanding): KitChecklistRowView[] {
   );
 }
 
-function formView(standing: FormStanding, viewer: CaseAccess): KitFormView {
+function formView(
+  standing: FormStanding,
+  viewer: CaseAccess,
+  revealable: ReadonlySet<string>,
+): KitFormView {
   return {
     code: standing.form.code,
     title: standing.form.title,
@@ -382,6 +403,9 @@ function formView(standing: FormStanding, viewer: CaseAccess): KitFormView {
     checklist: checklistView(standing),
     verified: standing.verified,
     fingerprint: shortFingerprint(standing.fingerprint),
+    copyClosed: standing.slots.some(
+      (x) => x.mark && x.render?.inFull.some((ref) => !revealable.has(ref)),
+    ),
     witnesses: viewer.via === 'hr' ? (standing.state?.witnesses ?? {}) : {},
     hasScan: standing.slots.some((s) => s.render?.purpose === 'paper'),
   };
@@ -397,12 +421,13 @@ export async function kitView(access: CaseAccess, party: 'joiner' | 'hr'): Promi
     .filter((r) => r.purpose === 'print' && r.requestedBy === access.userId)
     .reverse()
     .slice(0, 5);
+  const revealable = await mayReveal(access, new Set(kit.renders.flatMap((r) => r.inFull)));
   const view: KitView = {
     configured: true,
     caseId: access.row.id,
     joinerName: kit.data.values['person.fullName'] ?? '',
     joiningDate: access.row.joiningDate,
-    forms: kit.standings.map((s) => formView(s, access)),
+    forms: kit.standings.map((s) => formView(s, access, revealable)),
     questions: questionsFor(
       kit.kit,
       kit.data,

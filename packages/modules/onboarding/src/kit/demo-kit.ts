@@ -613,8 +613,8 @@ const bankForm = form('SUN-F04', 'Where your pay goes', 'Everyone', [
       { answer: 'bank.holder', label: 'Account holder' },
       { answer: 'bank.name', label: 'Bank' },
       { answer: 'bank.branch', label: 'Branch' },
-      { answer: 'bank.account', label: 'Account number' },
-      { answer: 'bank.account', label: 'Account number again' },
+      { answer: 'bank.account', label: 'Account number', full: true },
+      { answer: 'bank.account', label: 'Account number again', full: true },
       { answer: 'bank.ifsc', label: 'IFSC' },
       { answer: 'bank.micr', label: 'MICR' },
     ],
@@ -736,12 +736,12 @@ const fundDeclaration = form(
       columns: 1,
       fields: [
         { answer: 'identity.uan', label: '8a. Universal account number', full: true },
-        { answer: 'pf.previousAccount', label: '8b. Earlier account number' },
+        { answer: 'pf.previousAccount', label: '8b. Earlier account number', full: true },
         { answer: 'pf.dateOfLeaving', label: '8c. Left the earlier employer on' },
         { answer: 'pf.schemeCertificateNo', label: '8d. Scheme certificate number' },
         { answer: 'pf.country', label: '9b. Country of origin' },
         { answer: 'identity.passport', label: '9c. Passport' },
-        { answer: 'bank.account', label: '10a. Bank account' },
+        { answer: 'bank.account', label: '10a. Bank account', full: true },
         { answer: 'bank.ifsc', label: '10a. IFSC' },
         { answer: 'identity.aadhaar', label: '10b. Aadhaar', full: true },
         { answer: 'identity.pan', label: '10c. PAN', full: true },
@@ -892,8 +892,8 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
     fields: [
       { answer: 'tax.previousEmployer', label: 'Name' },
       { answer: 'own.previousTan', label: 'Tax account number' },
-      { answer: 'tax.previousIncome', label: 'Pay earned' },
-      { answer: 'tax.previousTaxDeducted', label: 'Tax deducted' },
+      { answer: 'tax.previousIncome', label: 'Pay earned', full: true },
+      { answer: 'tax.previousTaxDeducted', label: 'Tax deducted', full: true },
     ],
   },
   heading('Rent and home loan'),
@@ -913,7 +913,7 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
     columns: [
       { label: 'Section', width: 1 },
       { label: 'What counts', width: 4 },
-      { label: 'Amount a year', field: 'amount', width: 2 },
+      { label: 'Amount a year', field: 'amount', width: 2, full: true },
     ],
     rows: [
       {

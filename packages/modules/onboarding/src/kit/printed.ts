@@ -21,7 +21,7 @@ const WORDING = '#form';
 const JOINER = '#joiner';
 
 /** Who the sheet is about; printed at the head of every office part. */
-const IDENTIFICATION = ['person.fullName', 'job.employeeCode', 'job.designation'];
+const IDENTIFICATION = ['person.fullName', 'job.employeeCode'];
 
 const hashOf = (value: string) => hashMergeData({ v: value } as MergeData);
 

@@ -12,7 +12,8 @@ import { builtinAnswer, fullAskedBy } from './answers';
 import type { FormDefinition } from './model';
 
 /*
- * Which identity numbers a joining form prints in full. Saving a form that asks for more than has
+ * Which sealed values (identity numbers, the bank account, declared tax amounts) a joining form prints
+ * in full. Saving a form that asks for more than has
  * been approved opens a request another person decides; until then those numbers print masked. A
  * form that asks for less is in force at once. Every step is audited.
  */
@@ -59,7 +60,11 @@ const same = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
 const words = (refs: readonly string[]) =>
-  refs.map((ref) => builtinAnswer(ref)?.label ?? ref).join(', ');
+  refs
+    .map((ref) =>
+      ref === 'tax.heads' ? 'declared deductions' : (builtinAnswer(ref)?.label ?? ref),
+    )
+    .join(', ');
 
 /** Called with the forms just saved, on the saver's own session (their permission was checked). */
 export async function proposeReveals(

@@ -77,6 +77,11 @@ export interface RenderForm {
   inFull?: ReadonlySet<string> | undefined;
   /** The fingerprint of what the page shows, printed with its code and revision. */
   stamp?: string | undefined;
+  /**
+   * Values the form is approved to print in full are hidden here: the page is a reference copy, so
+   * it carries no signature and says so. It is never a masked copy of the signed one.
+   */
+  referenceOnly?: boolean | undefined;
 }
 
 export interface Branding {
@@ -262,7 +267,10 @@ function cellHtml(
     text = textOf(scope, column.answer, column.full ?? false, row.key);
   } else if (column.field && row.source) {
     value = row.source.fields[column.field] ?? null;
-    text = value ?? '';
+    // A sealed column (the declared amounts) holds its masked form beside the value.
+    const open =
+      column.full && scope.inFull.has('tax.heads') ? row.source.sealed?.[column.field] : undefined;
+    text = open ?? value ?? '';
   }
   if (column.options) return `<td>${tickList(column.options, value)}</td>`;
   if (!column.answer && !(column.field && row.source)) {
@@ -520,6 +528,9 @@ const sheet = (head: string, body: string) =>
 const titleBlock = (title: string, subtitle: string | undefined) =>
   `<h1>${escapeHtml(title)}</h1><div class="subtitle">${escapeHtml(subtitle ?? '')}</div>`;
 
+export const REFERENCE_COPY =
+  'Some numbers or amounts are hidden on this page. It is a reference copy: not the signed form, and not one to sign.';
+
 /** What the page is: its code, its revision and the fingerprint of the answers on it. */
 const stampLine = (form: FormDefinition, stamp: string | undefined) =>
   stamp
@@ -532,10 +543,12 @@ function formSection(ctx: RenderContext, item: RenderForm): string {
     data: item.data,
     inFull: item.inFull ?? NOTHING,
   };
-  const body = item.form.blocks.map((b) => renderBlock(scope, b, item)).join('\n');
+  const drawn = item.referenceOnly ? { ...item, marks: {} } : item;
+  const body = item.form.blocks.map((b) => renderBlock(scope, b, drawn)).join('\n');
+  const notice = item.referenceOnly ? `<p class="note">${REFERENCE_COPY}</p>` : '';
   return sheet(
     header(ctx, item.form),
-    `${titleBlock(item.form.title, item.form.subtitle)}${body}${stampLine(item.form, item.stamp)}`,
+    `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}${stampLine(item.form, item.stamp)}`,
   );
 }
 
@@ -636,7 +649,7 @@ export function partBlocks(form: FormDefinition, party: Party, own: readonly Ans
 }
 
 /** Who the sheet is about, on every office part. */
-const PART_HEAD = ['person.fullName', 'job.employeeCode', 'job.designation', 'job.entity'];
+const PART_HEAD = ['person.fullName', 'job.employeeCode'];
 
 /**
  * The record as an office signer's part may see it: their own answers, who the sheet is about, and
@@ -678,11 +691,7 @@ export function renderPartHtml(
 ): string {
   const data = partData(input.data, input.form, input.party, ctx.kit.answers);
   const scope: Scope = { own: ctx.kit.answers, data, inFull: NOTHING };
-  const who = [
-    textOf(scope, 'person.fullName', false),
-    textOf(scope, 'job.employeeCode', false),
-    textOf(scope, 'job.designation', false),
-  ]
+  const who = [textOf(scope, 'person.fullName', false), textOf(scope, 'job.employeeCode', false)]
     .filter(Boolean)
     .join(' · ');
   const body = partBlocks(input.form, input.party, ctx.kit.answers)

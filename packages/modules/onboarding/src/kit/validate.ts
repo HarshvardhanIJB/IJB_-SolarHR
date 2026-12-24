@@ -1,4 +1,11 @@
-import { ROW_SOURCES, answerInfo, copiesBuiltin, isFullIdentifier, ownKey } from './answers';
+import {
+  ROW_SOURCES,
+  answerInfo,
+  copiesBuiltin,
+  isPrintableInFull,
+  ownKey,
+  sealedColumnRef,
+} from './answers';
 import {
   placeholdersOf,
   signatureSlots,
@@ -45,7 +52,7 @@ function blockProblems(
     case 'fields':
       block.fields.forEach((f) => {
         ref(f.answer);
-        if (f.full && !isFullIdentifier(f.answer)) problem('fullNotIdentity', f.answer);
+        if (f.full && !isPrintableInFull(f.answer)) problem('fullNotSealed', f.answer);
       });
       break;
     case 'ticks':
@@ -57,8 +64,8 @@ function blockProblems(
       if (block.source && !source) problem('unknownList', block.source);
       for (const column of block.columns) {
         if (column.answer) ref(column.answer);
-        if (column.full && !(column.answer && isFullIdentifier(column.answer)))
-          problem('fullNotIdentity', column.answer ?? column.field ?? column.label);
+        if (column.full && !sealedColumnRef(block.source, column))
+          problem('fullNotSealed', column.answer ?? column.field ?? column.label);
         if (column.field && !source?.fields.includes(column.field))
           problem('unknownColumn', column.field);
       }

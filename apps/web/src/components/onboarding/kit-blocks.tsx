@@ -8,7 +8,8 @@ import {
   BUILTIN_ANSWERS,
   PARTIES,
   ROW_SOURCES,
-  isFullIdentifier,
+  isPrintableInFull,
+  sealedColumnRef,
   type AnswerDef,
   type Block,
   type Column,
@@ -288,7 +289,7 @@ function ColumnEditor({
           }}
         />
       </div>
-      {column.answer && isFullIdentifier(column.answer) && (
+      {sealedColumnRef(source, column) && (
         <Checkbox
           checked={column.full ?? false}
           onCheckedChange={(v) => set({ ...column, full: v === true })}
@@ -535,7 +536,7 @@ function BlockEditor({
                   onChange={(v) => setField({ ...field, answer: v! })}
                 />
               </div>
-              {isFullIdentifier(field.answer) && (
+              {isPrintableInFull(field.answer) && (
                 <Checkbox
                   checked={field.full ?? false}
                   onCheckedChange={(v) => setField({ ...field, full: v === true })}

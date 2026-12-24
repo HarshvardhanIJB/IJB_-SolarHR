@@ -60,6 +60,8 @@ export interface KitFormView {
   verified: boolean;
   /** Printed on each page made now: HR compares it with a scanned page. */
   fingerprint: string;
+  /** A signed copy exists that carries values this viewer may not see: it is not theirs to open. */
+  copyClosed: boolean;
   /** Witness box → the colleague asked (HR's view only). */
   witnesses: Record<string, string>;
   hasScan: boolean;

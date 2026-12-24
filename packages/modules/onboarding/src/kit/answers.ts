@@ -120,29 +120,48 @@ export const BUILTIN_ANSWERS: readonly BuiltinAnswer[] = [
 
 const byKey = new Map(BUILTIN_ANSWERS.map((x) => [x.key, x]));
 
-/** The numbers a form may print in full, once a second person has approved it. No other field may. */
-export const FULL_IDENTIFIERS = [
+/**
+ * What a form may print in full, once a second person has approved it: identity numbers, the bank
+ * account and the declared tax amounts. Passport and licence numbers are not among them: no right
+ * reveals them anywhere in the product. `tax.heads` stands for the amount column of the deductions
+ * table.
+ */
+export const PRINTABLE_IN_FULL = [
   'identity.aadhaar',
   'identity.pan',
   'identity.uan',
   'identity.esic',
+  'pf.previousAccount',
+  'bank.account',
+  'tax.previousIncome',
+  'tax.previousTaxDeducted',
+  'tax.heads',
 ] as const;
-export type FullIdentifier = (typeof FULL_IDENTIFIERS)[number];
-export const isFullIdentifier = (ref: string): ref is FullIdentifier =>
-  (FULL_IDENTIFIERS as readonly string[]).includes(ref);
+export type PrintableInFull = (typeof PRINTABLE_IN_FULL)[number];
+export const isPrintableInFull = (ref: string): ref is PrintableInFull =>
+  (PRINTABLE_IN_FULL as readonly string[]).includes(ref);
 
-/** The identity numbers a form asks to print in full. */
-export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): FullIdentifier[] => [
+/** The sealed value a table column shows, if it shows one. */
+export const sealedColumnRef = (
+  source: string | undefined,
+  column: { answer?: string | undefined; field?: string | undefined },
+): PrintableInFull | null => {
+  if (column.answer) return isPrintableInFull(column.answer) ? column.answer : null;
+  return source === 'taxHeads' && column.field === 'amount' ? 'tax.heads' : null;
+};
+
+/** The sealed values a form asks to print in full. */
+export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): PrintableInFull[] => [
   ...new Set(
-    form.blocks.flatMap((b) =>
-      b.kind === 'fields'
-        ? b.fields.flatMap((f) => (f.full && isFullIdentifier(f.answer) ? [f.answer] : []))
-        : b.kind === 'table'
-          ? b.columns.flatMap((c) =>
-              c.full && c.answer && isFullIdentifier(c.answer) ? [c.answer] : [],
-            )
-          : [],
-    ),
+    form.blocks.flatMap((b): PrintableInFull[] => {
+      if (b.kind === 'fields')
+        return b.fields.flatMap((f) => (f.full && isPrintableInFull(f.answer) ? [f.answer] : []));
+      if (b.kind !== 'table') return [];
+      return b.columns.flatMap((c) => {
+        const ref = c.full ? sealedColumnRef(b.source, c) : null;
+        return ref ? [ref] : [];
+      });
+    }),
   ),
 ];
 

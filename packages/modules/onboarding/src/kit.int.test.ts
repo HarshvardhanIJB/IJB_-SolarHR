@@ -47,7 +47,7 @@ import {
   completeMyKitScan,
   demoKitFile,
   getCaseKit,
-  getCaseKitFile,
+  getCaseSignedForm,
   getMyKit,
   getMyKitFile,
   getMyKitPart,
@@ -75,6 +75,7 @@ import {
   verifyCaseForm,
   type KitView,
 } from './index';
+import { REFERENCE_COPY } from './kit/render';
 import { seedOnboardingForTest } from './testing';
 import { account, IFSC, pan, tinyPdf, uan, aadhaar } from './test-support';
 
@@ -135,8 +136,10 @@ const code = (n: number) => `SUN-F${String(n).padStart(2, '0')}`;
 const ALL = Array.from({ length: 14 }, (_, i) => code(i + 1));
 const F01 = code(1);
 const F03 = code(3);
+const F04 = code(4);
 const F08 = code(8);
 const F09 = code(9);
+const F10 = code(10);
 const F11 = code(11);
 const F14 = code(14);
 /** An office joiner outside ESI gets neither the insurance form nor the site safety one. */
@@ -599,11 +602,15 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     );
   });
 
-  it('prints an identity number in full only once a second person has approved it', async () => {
+  /** The declared amounts as they print: the earlier employer's pay and one head. */
+  const AMOUNTS = ['3,00,000.00', '1,50,000.00'];
+
+  it('prints a sealed value in full only once a second person has approved it', async () => {
     const n = seeds.office;
     const masked = (await printed('office', F03)).join('');
     expect(masked).not.toContain(pan(n));
     expect(masked).toContain(squash(`•••• ${pan(n).slice(-4)}`));
+    expect((await printed('office', F04)).join('')).not.toContain(account(n));
     const requests = await q<{ id: string }>(
       `select id from approval_requests where entity_type = 'onboarding.kit_reveal' and status = 'pending'`,
     );
@@ -611,20 +618,25 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     // The person who saved the forms cannot approve what they asked for.
     expect(await codeOf(as(approver, (s) => approveRequest(s, requests[0]!.id)))).toBeDefined();
     for (const request of requests) await as(hr2, (s) => approveRequest(s, request.id));
-    const full = (await printed('office', F03)).join('');
-    expect(full).toContain(pan(n));
-    expect(full).toContain(aadhaar(n));
+    const sheet = (await printed('office', F03)).join('');
+    expect(sheet).toContain(pan(n));
+    expect(sheet).toContain(aadhaar(n));
+    expect((await printed('office', F04)).join('')).toContain(account(n));
+    const declaration = (await printed('office', F10)).join('');
+    for (const amount of AMOUNTS) expect(declaration).toContain(amount);
   });
 
   it('keeps identity numbers masked on every screen', async () => {
     const actor = await cand('office');
     const { html } = await previewMyKit(t.client.db, actor, null, deps());
     const n = seeds.office;
-    for (const secret of [pan(n), aadhaar(n), uan(n), account(n)]) {
+    for (const secret of [pan(n), aadhaar(n), uan(n), account(n), ...AMOUNTS]) {
       expect(html).not.toContain(secret);
       expect(JSON.stringify(await myKit('office'))).not.toContain(secret);
     }
     expect(html).toContain(`•••• ${pan(n).slice(-4)}`);
+    // A screen that hides an approved value says it is not the signed copy.
+    expect(html).toContain(REFERENCE_COPY);
   });
 
   it('prints each form with its code, its fields in order and the right boxes ticked', async () => {
@@ -761,49 +773,84 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect((await printed('office', code(13))).join('')).toContain('TAG-0042');
   });
 
-  it('opens a file with numbers in full only to the joiner, and to HR who may see them', async () => {
-    const caseId = await caseIdOf('office');
-    const mine = await printMyKit(t.client.db, await cand('office'), F03, deps());
-    const theirs = await as(hr, (s) => printCaseKit(s, caseId, F03, deps()));
-    await sweep();
-    expect(
-      (await getMyKitFile(t.client.db, await cand('office'), mine.renderId, deps())).state,
-    ).toBe('ready');
-    expect(
-      await codeOf(getMyKitFile(t.client.db, await cand('site'), mine.renderId, deps())),
-    ).toBeDefined();
-    expect((await as(hr, (s) => getCaseKitFile(s, caseId, theirs.renderId, deps()))).state).toBe(
-      'ready',
-    );
-    expect((await pagesOfRender(theirs.renderId)).join('')).toContain(pan(seeds.office));
-
-    // May read cases and open documents, but not see a number.
-    await q(`insert into roles (org_id, key, name) values ($1, 'kit_clerk', 'Kit clerk (test)')`, [
-      t.orgId,
-    ]);
+  /** A login whose one role reads cases and opens documents, with these rights besides. */
+  const reader = async (key: string, permissions: string[]) => {
+    await q(`insert into roles (org_id, key, name) values ($1, $2, $2)`, [t.orgId, key]);
     await q(
       `insert into role_permissions (org_id, role_id, permission)
-       select $1, id, p from roles, unnest(array['onboarding.case.read','onboarding.document.read']) as p
-        where key = 'kit_clerk' and org_id = $1`,
-      [t.orgId],
+       select $1, id, p from roles, unnest($3::text[]) as p where key = $2 and org_id = $1`,
+      [t.orgId, key, ['onboarding.case.read', 'onboarding.document.read', ...permissions]],
     );
-    const clerk = await createStaffWithRole(t, { name: 'Cleo Demo-Clerk', roleKey: 'kit_clerk' });
-    expect(await codeOf(as(clerk, (s) => getCaseKitFile(s, caseId, theirs.renderId, deps())))).toBe(
-      'errors.core.accessDenied',
-    );
-    const masked = await as(clerk, (s) => printCaseKit(s, caseId, F03, deps()));
+    return createStaffWithRole(t, { name: `Demo ${key}`, roleKey: key });
+  };
+
+  it('opens a signed copy with sealed values to the joiner, and to staff only with each right', async () => {
+    const actor = await cand('office');
+    const caseId = await caseIdOf('office');
+    for (const form of [F03, F04, F10]) {
+      await prepareMySignature(t.client.db, actor, form, 'joiner', deps());
+      await sweep();
+      const ready = formOf(await myKit('office'), form).slots.find((s) => s.id === 'joiner')!;
+      await signMyKit(t.client.db, actor, ready.renderId!, typed, deps());
+      // The joiner always opens their own.
+      expect((await getMySignedForm(t.client.db, actor, form, deps())).state).toBe('ready');
+    }
+    const identity = [
+      'people.identifier.read',
+      'sensitive.aadhaar.reveal',
+      'sensitive.pan.reveal',
+      'sensitive.uan.reveal',
+      'sensitive.esic.reveal',
+    ];
+    const bare = await reader('kit_bare', []);
+    const ids = await reader('kit_ids', identity);
+    const bank = await reader('kit_bank', [
+      ...identity,
+      'people.bank.read',
+      'sensitive.bank_account.reveal',
+    ]);
+    const pay = await reader('kit_pay', [...identity, 'sensitive.salary.reveal']);
+    const open = (who: TestStaff, form: string) =>
+      as(who, (s) => getCaseSignedForm(s, caseId, form, deps()));
+    const refused = 'errors.core.accessDenied';
+    // Identity numbers.
+    expect(await codeOf(open(bare, F03))).toBe(refused);
+    expect((await open(ids, F03)).state).toBe('ready');
+    // The bank account.
+    expect(await codeOf(open(ids, F04))).toBe(refused);
+    expect(await codeOf(open(pay, F04))).toBe(refused);
+    expect((await open(bank, F04)).state).toBe('ready');
+    // The declared amounts.
+    expect(await codeOf(open(ids, F10))).toBe(refused);
+    expect(await codeOf(open(bank, F10))).toBe(refused);
+    expect((await open(pay, F10)).state).toBe('ready');
+
+    // Without the right they see where it stands and who signed, and that it is not theirs to open.
+    const seen = (await as(ids, (s) => getCaseKit(s, caseId))) as KitView;
+    expect(formOf(seen, F04).copyClosed).toBe(true);
+    expect(formOf(seen, F04).slots.find((s) => s.id === 'joiner')!.signedBy).not.toBeNull();
+    expect(formOf(seen, F03).copyClosed).toBe(false);
+    // And a print of theirs hides the value, carries no signature and says so.
+    const hidden = await as(ids, (s) => printCaseKit(s, caseId, F04, deps()));
     await sweep();
-    expect((await pagesOfRender(masked.renderId)).join('')).not.toContain(pan(seeds.office));
+    const page = (await pagesOfRender(hidden.renderId)).join('');
+    expect(page).not.toContain(account(seeds.office));
+    expect(page).not.toContain('Signedonline');
+    expect(page).toContain(squash(REFERENCE_COPY));
 
     // The platform's own document route does not open it either: no role holds the file's right.
     const [row] = await q<{ document_id: string }>(
-      `select document_id from onboarding_kit_renders where id = $1`,
-      [theirs.renderId],
+      `select document_id from onboarding_kit_renders
+        where case_id = $1 and form_code = $2 and sign_state = 'signed'`,
+      [caseId, F04],
     );
     expect(
       await codeOf(as(hr, (s) => requestDownload(s, row!.document_id, {}, deps()))),
     ).toBeDefined();
-  });
+    expect(
+      await codeOf(getMySignedForm(t.client.db, await cand('site'), F04, deps())),
+    ).toBeDefined();
+  }, 180_000);
 
   it('takes signatures online: the joiner, a colleague as witness and HR, each their own part', async () => {
     const actor = await cand('site');
