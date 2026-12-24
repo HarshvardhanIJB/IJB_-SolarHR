@@ -564,10 +564,15 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const sent = await as(maker, (s) => sendOffer(s, offer!.id, deps()));
     expect(sent.link).toContain(`/candidate/offers/${offer!.id}`);
     // The link's last block is a letter and eleven digits; the message still goes out.
-    expect(sent).toMatchObject({ email: 'sent', refusedReason: null });
+    expect(sent).toMatchObject({ email: 'sent', sms: 'sent', refusedReason: null });
     const mail = await q<{ body: string; channel: string }>(
       `select body, channel from notification_deliveries where event_key = 'recruitment.candidate.message' order by created_at desc limit 2`,
     );
+    // The text is the short SMS template with its fields filled in, not the e-mail or a bare template.
+    const text = mail.find((m) => m.channel === 'sms')!.body;
+    expect(text).toMatch(/^Hi \S+, your offer for .+ is ready\. Sign in with your phone /);
+    expect(text).toContain(`/candidate/offers/${offer!.id}`);
+    expect(text).not.toContain('{{');
     expect(mail.some((m) => m.body.includes(`/candidate/offers/${offer!.id}`))).toBe(true);
     expect(mail.map((m) => m.body).join(' ')).not.toMatch(/700000|7,00,000/);
     const link = await as(maker, (s) => getShareLink(s, offer!.id));
