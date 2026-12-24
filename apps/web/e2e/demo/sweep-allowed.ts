@@ -106,7 +106,7 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'The status of one declared amount, not an empty list: the person has not sent its proof, and the line above it says how much was declared.',
   },
   {
-    screen: '/staff/tax/declarations/[id]',
+    screen: '/staff/tax/declarations/[personId]',
     text: 'No proof yet',
     sort: 'b',
     why: 'The same status on payroll’s record of a declaration: the amount is declared and no proof has arrived.',
