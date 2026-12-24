@@ -1,12 +1,13 @@
 import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
-import { employments, leaveLedgerEntries } from '@solarhr/db';
+import { employments, leaveLedgerEntries, leaveLossOfPay } from '@solarhr/db';
 import {
   AccessDeniedError,
   ValidationError,
   hasPermission,
   type ScopedSession,
 } from '@solarhr/core';
-import { loadDirectory } from '@solarhr/module-attendance';
+import { dailyRecords, loadDirectory } from '@solarhr/module-attendance';
+import { personCalendar } from './calendar';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
@@ -14,13 +15,24 @@ import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, trustedSession } from './person';
 import { accrualSegments, policyBook, readLeavePolicy } from './policy';
+import { readLeaveSettings } from './settings';
 import {
   accrueForPeriod,
   addDays,
+  applyRounding,
   isDate,
+  leaveYearOf,
   maxDate,
+  pausedDates,
   periodsStartingBetween,
+  readTypeRules,
   sumBalance,
+  workedCredit,
+  type AccrualPeriod,
+  type AccrualResult,
+  type LeaveYear,
+  type PolicySegment,
+  type TypeRules,
 } from './pure';
 
 /*
@@ -38,6 +50,100 @@ export interface AccrualSummary {
   credited: number;
   skipped: number;
   milliDays: number;
+}
+
+/** The days on which accrual is stopped for a person by leave without pay. */
+async function pausedFor(
+  t: ScopedSession,
+  input: {
+    personId: string;
+    rule: NonNullable<TypeRules['pause']>;
+    year: LeaveYear;
+    upTo: string;
+  },
+): Promise<Set<string>> {
+  const rows = await t.tx
+    .select({
+      date: leaveLossOfPay.workDate,
+      kind: leaveLossOfPay.kind,
+      milli: leaveLossOfPay.milliDays,
+    })
+    .from(leaveLossOfPay)
+    .where(
+      and(eq(leaveLossOfPay.orgId, t.actor.orgId), eq(leaveLossOfPay.personId, input.personId)),
+    );
+  const lwp = new Map<string, number>();
+  for (const row of rows) {
+    lwp.set(row.date, (lwp.get(row.date) ?? 0) + (row.kind === 'entry' ? row.milli : -row.milli));
+  }
+  for (const [date, milli] of lwp) if (milli <= 0) lwp.delete(date);
+  if (lwp.size === 0) return new Set();
+  const calendar = await personCalendar(
+    t,
+    input.personId,
+    addDays(input.year.from, -400),
+    input.upTo,
+  );
+  return pausedDates({
+    rule: input.rule,
+    lwp,
+    isOff: calendar.isOff,
+    yearFrom: input.year.from,
+    yearTo: input.year.to,
+    upTo: input.upTo,
+  });
+}
+
+const WORKED: Record<string, number> = {
+  present: 1000,
+  work_from_home: 1000,
+  on_duty: 1000,
+  half_day: 500,
+};
+
+/** One day for every N days worked in the leave year so far, less what it has already credited. */
+async function accrueByDaysWorked(
+  t: ScopedSession,
+  input: {
+    personId: string;
+    perDays: number;
+    period: AccrualPeriod;
+    year: LeaveYear;
+    segments: readonly PolicySegment[];
+    balanceMilli: number;
+    creditedMilli: number;
+    paused: ReadonlySet<string> | undefined;
+  },
+): Promise<AccrualResult> {
+  const last = input.segments[input.segments.length - 1];
+  const versionIds = [...new Set(input.segments.flatMap((x) => x.versionIds))];
+  if (!last || !last.eligible) return { milli: 0, explanation: [], versionIds };
+  const records = await dailyRecords(t, {
+    personIds: [input.personId],
+    from: input.year.from,
+    to: input.period.to,
+  });
+  const worked = records
+    .filter((r) => !input.paused?.has(r.workDate))
+    .reduce((sum, r) => sum + (WORKED[r.status] ?? 0), 0);
+  const credit = workedCredit({
+    workedMilliInYear: worked,
+    perDays: input.perDays,
+    creditedMilliInYear: input.creditedMilli,
+    round: (num, den) => applyRounding(num, den, last.rounding),
+    roomMilli: last.capMilli > 0 ? last.capMilli - input.balanceMilli : null,
+  });
+  return {
+    milli: credit.creditMilli,
+    explanation: [
+      {
+        code: 'accrual.days_worked',
+        params: { workedMilli: worked, perDays: input.perDays },
+        versionIds,
+      },
+    ],
+    versionIds,
+  };
 }
 
 /**
@@ -77,6 +183,7 @@ export async function runAccrual(
   if (ids.length === 0) return summary;
 
   const book = await policyBook(t);
+  const { yearStartMonth } = await readLeaveSettings(t);
   const facts = await personFacts(t, ids, to);
   // Segments need the grade on every day of a period, which can start a year before `from`.
   const directory = await loadDirectory(t, ids, addDays(input.from, -400), to);
@@ -111,12 +218,19 @@ export async function runAccrual(
         date: to,
       });
       if (!frequencyPolicy) continue;
+      const rules = readTypeRules(version.rules);
+      // Credits that depend on what happened in the period are made after it, never in advance.
+      const inArrears = !!rules.daysWorked || !!rules.pause;
       // A period is credited from its first day, so the period that contains the joining date counts too.
       const periods = periodsStartingBetween(
         frequencyPolicy.frequency,
         addDays(firstDay, -366),
         to,
-      ).filter((period) => period.to >= firstDay && period.to >= input.from);
+        yearStartMonth,
+      ).filter(
+        (period) =>
+          period.to >= firstDay && period.to >= input.from && (!inArrears || period.to < today),
+      );
       // An opening balance brought over from earlier records is the balance at the end of its date:
       // accrual starts the day after it and never backfills across it.
       const openingOn = all
@@ -136,19 +250,44 @@ export async function runAccrual(
           gradeAt: (date) => gradeAt(date) ?? gradeAt(firstDay),
           addDays,
         });
-        const lines = all.filter((x) => x.row.leaveTypeId === type.id).map((x) => x.line);
-        const result = accrueForPeriod({
-          period,
-          joinDate: person.joinDate,
-          exitDate: person.exitDate,
-          segments,
-          balanceMilli: sumBalance(lines.filter((l) => l.effectiveOn <= period.from)),
-        });
+        const mine = all.filter((x) => x.row.leaveTypeId === type.id);
+        const lines = mine.map((x) => x.line);
+        const year = leaveYearOf(period.from, yearStartMonth);
+        const paused = rules.pause
+          ? await pausedFor(t, { personId, rule: rules.pause, year, upTo: period.to })
+          : undefined;
+        const balanceMilli = sumBalance(lines.filter((l) => l.effectiveOn <= period.from));
+        const result = rules.daysWorked
+          ? await accrueByDaysWorked(t, {
+              personId,
+              perDays: rules.daysWorked.perDays,
+              period,
+              year,
+              segments,
+              balanceMilli,
+              paused,
+              creditedMilli: mine
+                .filter(
+                  (x) =>
+                    x.line.kind === 'credit' &&
+                    x.line.effectiveOn >= year.from &&
+                    x.line.effectiveOn <= period.to,
+                )
+                .reduce((sum, x) => sum + x.line.milliDays, 0),
+            })
+          : accrueForPeriod({
+              period,
+              joinDate: person.joinDate,
+              exitDate: person.exitDate,
+              segments,
+              balanceMilli,
+              ...(paused ? { paused } : {}),
+            });
         if (result.milli <= 0) {
           summary.skipped += 1;
           continue;
         }
-        const effectiveOn = maxDate(period.from, person.joinDate);
+        const effectiveOn = rules.daysWorked ? period.to : maxDate(period.from, person.joinDate);
         const seat = directory.seatOf(personId, effectiveOn);
         const posted = await postLedgerEntry(t, {
           personId,
@@ -176,7 +315,7 @@ export async function runAccrual(
           summary.credited += 1;
           summary.milliDays += result.milli;
           all.push({
-            row: { leaveTypeId: type.id } as never,
+            row: { leaveTypeId: type.id, kind: 'credit', effectiveOn } as never,
             line: {
               id: posted.id!,
               kind: 'credit',

@@ -24,9 +24,11 @@ import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { adjustmentsResource, ledgerResource } from './resources';
+import { readLeaveSettings } from './settings';
 import {
   availableMilli,
   creditRemainders,
+  leaveYearOf,
   sumBalance,
   type CreditRemainder,
   type ExplanationStep,
@@ -183,7 +185,7 @@ export async function balancesFor(
       ),
     )
     .groupBy(leaveRequests.leaveTypeId);
-  const year = input.asOf.slice(0, 4);
+  const year = leaveYearOf(input.asOf, (await readLeaveSettings(t)).yearStartMonth);
   const out: BalanceView[] = [];
   for (const type of types) {
     const version = type.version;
@@ -200,7 +202,9 @@ export async function balancesFor(
       : 'employmentType';
     if (!reason && !policy) reason = 'noPolicy';
     if (!reason && policy && !policy.eligible) reason = 'policy';
-    const inYear = mine.filter((x) => x.row.effectiveOn.startsWith(year));
+    const inYear = mine.filter(
+      (x) => x.row.effectiveOn >= year.from && x.row.effectiveOn <= year.to,
+    );
     out.push({
       leaveTypeId: type.id,
       code: type.code,
@@ -224,7 +228,7 @@ export async function balancesFor(
         .filter((x) => x.row.kind === 'credit')
         .reduce((sum, x) => sum + x.row.milliDays, 0),
       takenYearMilli: -inYear
-        .filter((x) => x.row.kind === 'debit')
+        .filter((x) => x.row.kind === 'debit' && x.row.sourceType !== 'encashment')
         .reduce((sum, x) => sum + x.row.milliDays, 0),
       expiring: creditRemainders(lines)
         .filter((c) => c.remainingMilli > 0 && c.expiresOn >= input.asOf)
@@ -403,11 +407,11 @@ export async function listAdjustments(
   return decorate(s, rows, ADJUSTMENT_ENTITY);
 }
 
-/** Adds the person's name, the type's name and the approval request to open to rows of one approval entity. */
+/** Adds the person's name, the type's name and the approval request to open to rows. */
 async function decorate<R extends { id: string; personId: string; leaveTypeId: string }>(
   s: ScopedSession,
   rows: R[],
-  entityType: string,
+  entityType: string | readonly string[],
 ): Promise<(R & { personName: string; typeName: string; approvalRequestId: string | null })[]> {
   if (rows.length === 0) return [];
   const t = trustedSession(s);
@@ -435,7 +439,10 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
     .where(
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
-        eq(approvalRequests.entityType, entityType),
+        inArray(
+          approvalRequests.entityType,
+          typeof entityType === 'string' ? [entityType] : [...entityType],
+        ),
         inArray(
           approvalRequests.entityId,
           rows.map((r) => r.id),

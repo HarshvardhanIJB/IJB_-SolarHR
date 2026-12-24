@@ -89,6 +89,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-leave-pay':
+        specifier: workspace:*
+        version: link:../../packages/modules/leave-pay
       '@solarhr/module-loans':
         specifier: workspace:*
         version: link:../../packages/modules/loans
@@ -252,6 +255,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../../packages/modules/leave
+      '@solarhr/module-leave-pay':
+        specifier: workspace:*
+        version: link:../../packages/modules/leave-pay
       '@solarhr/module-loans':
         specifier: workspace:*
         version: link:../../packages/modules/loans
@@ -535,6 +541,9 @@ importers:
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-leave-pay':
+        specifier: workspace:*
+        version: link:../leave-pay
       '@solarhr/module-loans':
         specifier: workspace:*
         version: link:../loans
@@ -921,6 +930,33 @@ importers:
       tsx:
         specifier: 4.23.15
         version: 4.23.15
+
+  packages/modules/leave-pay:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
+      '@solarhr/module-payroll-run':
+        specifier: workspace:*
+        version: link:../payroll-run
+      '@solarhr/module-rules':
+        specifier: workspace:*
+        version: link:../rules-admin
+      '@solarhr/payroll':
+        specifier: workspace:*
+        version: link:../../payroll
+      '@solarhr/rules':
+        specifier: workspace:*
+        version: link:../../rules
 
   packages/modules/loans:
     dependencies:

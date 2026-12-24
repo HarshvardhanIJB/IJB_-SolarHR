@@ -3,7 +3,7 @@ import { leaveTypeVersions, leaveTypes } from '@solarhr/db';
 import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { LEAVE_CATEGORIES, type LeaveCategory } from './constants';
 import { typeVersionsResource, typesResource } from './resources';
-import { addDays } from './pure';
+import { addDays, readTypeRules, rulesKey, typeRulesSchema, type TypeRules } from './pure';
 import type { PersonFacts } from './person';
 
 export type LeaveTypeRow = typeof leaveTypes.$inferSelect;
@@ -78,6 +78,8 @@ export interface SaveLeaveTypeInput {
   accrues: boolean;
   eligibleGender: 'female' | 'male' | null;
   eligibleEmploymentTypes: string[];
+  /** The company's rules for the type; omitted keeps those in force. */
+  rules?: TypeRules | undefined;
 }
 
 const CODE = /^[A-Z][A-Z0-9_]{0,15}$/;
@@ -107,6 +109,16 @@ export async function saveLeaveType(
   }
   if (input.category === 'unpaid' && input.paid)
     throw new ValidationError('errors.leave.unpaidMustBeUnpaid');
+  if (input.rules !== undefined && !typeRulesSchema.safeParse(input.rules).success) {
+    throw new ValidationError('errors.leave.badRules');
+  }
+  if (
+    input.category === 'comp_off' &&
+    (input.rules?.encashment ||
+      (input.rules?.yearEnd?.mode === 'carry' && input.rules.yearEnd.excess === 'encash'))
+  ) {
+    throw new ValidationError('errors.leave.compOffNeverPaid');
+  }
 
   let type: LeaveTypeRow;
   if (input.id) {
@@ -137,7 +149,9 @@ export async function saveLeaveType(
     orderBy: [asc(leaveTypeVersions.effectiveFrom)],
   });
   const last = versions[versions.length - 1];
+  const rules = input.rules ?? readTypeRules(last?.rules);
   const values = {
+    rules: rules as Record<string, unknown>,
     paid: input.paid,
     halfDaysAllowed: input.halfDaysAllowed,
     documentAfterDays: input.documentAfterDays,
@@ -153,6 +167,7 @@ export async function saveLeaveType(
     last.documentAfterDays === values.documentAfterDays &&
     last.accrues === values.accrues &&
     last.eligibleGender === values.eligibleGender &&
+    rulesKey(readTypeRules(last.rules)) === rulesKey(rules) &&
     last.eligibleEmploymentTypes.join() === values.eligibleEmploymentTypes.join();
   if (!same) {
     if (last) {

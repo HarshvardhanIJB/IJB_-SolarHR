@@ -14,7 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
-import { orgs } from './org';
+import { locations, orgs } from './org';
 import { people } from './org-structure';
 
 /*
@@ -45,6 +45,7 @@ export const LEAVE_CATEGORY_VALUES = [
   'paternity',
   'bereavement',
   'optional_holiday',
+  'rotation',
   'custom',
 ] as const;
 export const LEAVE_PORTION_VALUES = ['full', 'first_half', 'second_half'] as const;
@@ -110,6 +111,8 @@ export const leaveTypeVersions = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    /** The company's rules for the type beyond the policy pack (`TypeRules`); empty = none. */
+    rules: jsonb('rules').$type<Record<string, unknown>>().notNull().default({}),
     ...makers(),
     ...timestamps(),
   },
@@ -236,6 +239,9 @@ export const LEDGER_SOURCE_VALUES = [
   'adjustment',
   'expiry',
   'opening',
+  'year_end',
+  'encashment',
+  'rotation',
 ] as const;
 
 /**
@@ -301,6 +307,20 @@ export const leaveLedgerEntries = pgTable(
   ],
 );
 
+export interface LeaveRequestDetails {
+  eventDate?: string;
+  relation?: string;
+  /** Maternity: which statutory case. */
+  caseCode?: string;
+  /** Emergency leave: when the manager was told, and a note of how. */
+  toldAt?: string;
+  toldNote?: string;
+  override?: {
+    reason: string;
+    problems: { code: string; params: Record<string, number | string> }[];
+  };
+}
+
 /** A request for leave. Decided through the approval engine by the reporting manager. */
 export const leaveRequests = pgTable(
   'leave_requests',
@@ -329,6 +349,8 @@ export const leaveRequests = pgTable(
           milliDays: number;
           skipped: string | null;
           label: string | null;
+          sandwiched?: string;
+          bridge?: string;
         }[]
       >()
       .notNull()
@@ -337,6 +359,8 @@ export const leaveRequests = pgTable(
     status: text('status').notNull().default('pending'),
     /** Set when started leave was cut short: days after this date are released. */
     effectiveTo: date('effective_to'),
+    /** What the rules of the type asked for, and an override with the rules it sets aside. */
+    details: jsonb('details').$type<LeaveRequestDetails>().notNull().default({}),
     /** The request this one extends (a linked new request). */
     extendsRequestId: uuid('extends_request_id'),
     documentRequired: boolean('document_required').notNull().default(false),
@@ -420,6 +444,24 @@ export const leaveAdjustments = pgTable(
   ],
 );
 
+export const YEAR_END_STATUS_VALUES = [
+  'draft',
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'sent_back',
+] as const;
+export const ENCASHMENT_SOURCE_VALUES = ['request', 'year_end'] as const;
+export const ENCASHMENT_STATUS_VALUES = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'sent_back',
+  'paid',
+] as const;
+
 export const LOP_KIND_VALUES = ['entry', 'reversal'] as const;
 export const LOP_SOURCE_VALUES = ['unpaid_leave', 'absence'] as const;
 
@@ -482,4 +524,161 @@ export const leaveCreditNotices = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('leave_credit_notices_credit_uq').on(t.creditEntryId), orgIsolation(t.orgId)],
+);
+
+/** The company's leave settings (one row per organisation); changes are audited. */
+export const leaveSettings = pgTable(
+  'leave_settings',
+  {
+    id: id(),
+    orgId: orgRef(),
+    /** First month of the leave year, 1 to 12. */
+    yearStartMonth: integer('year_start_month').notNull().default(1),
+    /** Tell HR after this many working days absent without leave; null = never. */
+    absenceAlertDays: integer('absence_alert_days'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('leave_settings_org_uq').on(t.orgId),
+    check('leave_settings_month_ck', sql`${t.yearStartMonth} between 1 and 12`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Where a person is based, from a date; a seat elsewhere means they are posted away. */
+export const leaveBaseLocations = pgTable(
+  'leave_base_locations',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('leave_base_locations_person_idx').on(t.orgId, t.personId, t.effectiveFrom),
+    check(
+      'leave_base_locations_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** The proposal to close a leave year: nothing moves until a second person approves it. */
+export const leaveYearEndRuns = pgTable(
+  'leave_year_end_runs',
+  {
+    id: id(),
+    orgId: orgRef(),
+    yearFrom: date('year_from').notNull(),
+    yearTo: date('year_to').notNull(),
+    status: text('status').notNull().default('draft'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('leave_year_end_runs_open_uq')
+      .on(t.orgId, t.yearFrom)
+      .where(sql`${t.status} in ('draft', 'pending')`),
+    check('leave_year_end_runs_status_ck', sql`${t.status} in (${list(YEAR_END_STATUS_VALUES)})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const leaveYearEndLines = pgTable(
+  'leave_year_end_lines',
+  {
+    id: id(),
+    orgId: orgRef(),
+    runId: uuid('run_id')
+      .notNull()
+      .references(() => leaveYearEndRuns.id),
+    personId: personRef(),
+    leaveTypeId: uuid('leave_type_id')
+      .notNull()
+      .references(() => leaveTypes.id),
+    closingMilli: integer('closing_milli').notNull(),
+    carryMilli: integer('carry_milli').notNull(),
+    lapseMilli: integer('lapse_milli').notNull(),
+    encashMilli: integer('encash_milli').notNull(),
+    /** Set when the approval moved the balance; a line that changed meanwhile stays unposted. */
+    posted: boolean('posted').notNull().default(false),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('leave_year_end_lines_uq').on(t.runId, t.personId, t.leaveTypeId),
+    index('leave_year_end_lines_person_idx').on(t.orgId, t.personId, t.leaveTypeId),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Days of leave paid instead of taken; the amount is encrypted and paid through payroll. */
+export const leaveEncashments = pgTable(
+  'leave_encashments',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    leaveTypeId: uuid('leave_type_id')
+      .notNull()
+      .references(() => leaveTypes.id),
+    milliDays: integer('milli_days').notNull(),
+    /** Encrypted paise; null until it can be valued. */
+    amountEnc: text('amount_enc'),
+    wageCategory: text('wage_category'),
+    ruleVersionIds: text('rule_version_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    source: text('source').notNull(),
+    yearFrom: date('year_from').notNull(),
+    status: text('status').notNull().default('pending'),
+    /** The pay run that took it, and when that run was paid. */
+    payRunId: uuid('pay_run_id'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('leave_encashments_person_idx').on(t.orgId, t.personId),
+    index('leave_encashments_run_idx').on(t.orgId, t.payRunId),
+    check('leave_encashments_days_ck', sql`${t.milliDays} > 0`),
+    check('leave_encashments_source_ck', sql`${t.source} in (${list(ENCASHMENT_SOURCE_VALUES)})`),
+    check('leave_encashments_status_ck', sql`${t.status} in (${list(ENCASHMENT_STATUS_VALUES)})`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Spells of absence without leave that HR has been told about (once each). */
+export const leaveAbsenceAlerts = pgTable(
+  'leave_absence_alerts',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    fromDate: date('from_date').notNull(),
+    toDate: date('to_date').notNull(),
+    workingDays: integer('working_days').notNull(),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('leave_absence_alerts_uq').on(t.orgId, t.personId, t.fromDate),
+    orgIsolation(t.orgId),
+  ],
 );

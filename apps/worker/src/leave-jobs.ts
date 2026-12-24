@@ -1,6 +1,7 @@
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '@solarhr/db';
-import { runAccrualJob, runCompOffJob } from '@solarhr/module-leave';
+import { runAccrualJob, runCompOffJob, runLeaveRulesJob } from '@solarhr/module-leave';
+import { registerLeavePayroll } from '@solarhr/module-leave-pay';
 
 /** Credits leave accrual for the periods that have started (LVE-03). */
 export const LEAVE_ACCRUAL_QUEUE = 'leave.accrual';
@@ -19,10 +20,17 @@ export async function registerLeaveJobs(
     schedules: { leaveAccrual?: string; leaveCompOff?: string } | null;
   },
 ): Promise<void> {
+  // The pay line of an encashment, for the runs this worker computes.
+  registerLeavePayroll();
   await boss.createQueue(LEAVE_ACCRUAL_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(LEAVE_ACCRUAL_QUEUE, async () => {
     const result = await runAccrualJob(deps.db, { now: deps.now() });
     console.info(`[worker] leave accrual credited=${result.credited} errors=${result.errors}`);
+    // The company's own rules run on the same nightly beat.
+    const rules = await runLeaveRulesJob(deps.db, { now: deps.now() });
+    console.info(
+      `[worker] leave rules blocks=${rules.granted} absences=${rules.alerts} proposals=${rules.proposals} errors=${rules.errors}`,
+    );
     return result;
   });
   await boss.createQueue(LEAVE_COMP_OFF_QUEUE, { policy: 'stately', retryLimit: 1 });

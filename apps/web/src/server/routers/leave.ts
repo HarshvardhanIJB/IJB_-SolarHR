@@ -52,6 +52,7 @@ import {
   PORTIONS,
   LEAVE_REQUEST_STATUSES,
 } from '@solarhr/module-leave';
+import { registerLeavePayroll } from '@solarhr/module-leave-pay';
 import { permissionProcedure, router } from '../trpc';
 
 /*
@@ -60,6 +61,9 @@ import { permissionProcedure, router } from '../trpc';
  * may point LEAVE_TEST_CLOCK_FILE at a file holding an instant (ignored in production), so the story
  * can be told on fixed days.
  */
+
+// How days paid instead of taken are valued, and their line on a pay run.
+registerLeavePayroll();
 
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

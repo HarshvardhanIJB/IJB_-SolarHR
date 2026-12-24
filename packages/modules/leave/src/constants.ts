@@ -12,6 +12,12 @@ export const REQUEST_ENTITY = 'leave.request';
 export const CANCELLATION_ENTITY = 'leave.cancellation';
 export const ADJUSTMENT_ENTITY = 'leave.adjustment';
 export const CALENDAR_ENTITY = 'leave.holiday_calendar';
+/** A request of a type that needs two approvals. */
+export const TWO_STEP_ENTITY = 'leave.request.two_step';
+/** A request HR files although a rule refuses it; a second person approves. */
+export const OVERRIDE_ENTITY = 'leave.override';
+export const YEAR_END_ENTITY = 'leave.year_end';
+export const ENCASHMENT_ENTITY = 'leave.encashment';
 
 /** Audit entity types. */
 export const AUDIT = {
@@ -24,7 +30,37 @@ export const AUDIT = {
   adjustment: 'leave.adjustment',
   lossOfPay: 'leave.loss_of_pay',
   document: 'leave.document',
+  settings: 'leave.settings',
+  yearEnd: 'leave.year_end',
+  encashment: 'leave.encashment',
+  absence: 'leave.absence',
 } as const;
+
+export const ENCASHMENT_PURPOSE = 'leave_encashments.amount';
+export const MATERNITY_PACK = 'leave_maternity';
+export const MATERNITY_CASES = ['birth', 'reduced', 'miscarriage'] as const;
+export type MaternityCase = (typeof MATERNITY_CASES)[number];
+/** Refusals HR may set aside with a reason and a second approver. */
+export const OVERRIDABLE_PROBLEMS = [
+  'notEligible',
+  'halfDaysNotAllowed',
+  'tooLate',
+  'tooLong',
+  'insufficient',
+  'shortNotice',
+  'tellMissing',
+  'toldLate',
+  'joinedType',
+  'stretchTooLong',
+  'exhaustFirst',
+  'notConfirmed',
+  'eventDateMissing',
+  'beforeEvent',
+  'tooLongAfterEvent',
+  'relationMissing',
+  'occasionsUsed',
+  'overOccasion',
+] as const;
 
 export const REQUEST_OWNER_TYPE = 'leave.request';
 export const SUPPORTING_DOCUMENT_TYPE = 'leave_supporting_document';
@@ -39,6 +75,7 @@ export const LEAVE_CATEGORIES = [
   'paternity',
   'bereavement',
   'optional_holiday',
+  'rotation',
   'custom',
 ] as const;
 export type LeaveCategory = (typeof LEAVE_CATEGORIES)[number];

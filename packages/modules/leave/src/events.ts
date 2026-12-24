@@ -32,4 +32,40 @@ export const leaveEvents = {
       body: '{{days}} of your compensatory days off expired on {{expiresOn}}.',
     },
   }),
+  yearEndReady: defineNotificationEvent({
+    key: 'leave.year_end.ready',
+    variables: ['year'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'The leave year end is ready to review',
+      body: 'A proposal for the leave year that ended on {{year}} is waiting. Balances change only when a second person approves it.',
+    },
+  }),
+  absentWithoutLeave: defineNotificationEvent({
+    key: 'leave.absence.unapproved',
+    variables: ['name', 'from', 'to', 'days'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: '{{name}} is absent without leave',
+      body: '{{name}} has been absent without leave for {{days}} working days, from {{from}} to {{to}}.',
+    },
+  }),
+  rotationExpiring: defineNotificationEvent({
+    key: 'leave.rotation.expiring',
+    variables: ['expiresOn', 'days'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Site rotation leave is about to lapse',
+      body: '{{days}} days of your site rotation leave lapse on {{expiresOn}}. Agree the dates with your manager before then.',
+    },
+  }),
+  rotationExpired: defineNotificationEvent({
+    key: 'leave.rotation.expired',
+    variables: ['expiresOn', 'days'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Site rotation leave lapsed',
+      body: '{{days}} days of your site rotation leave lapsed on {{expiresOn}}.',
+    },
+  }),
 };

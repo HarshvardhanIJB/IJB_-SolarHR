@@ -32,14 +32,13 @@ export function occasionProblems(input: OccasionInput): OccasionProblem[] {
   const out: OccasionProblem[] = [];
   if (rules.confirmedOnly && !input.confirmed) out.push({ code: 'notConfirmed' });
 
-  if (rules.eventWithinDays !== undefined) {
-    if (!input.eventDate) out.push({ code: 'eventDateMissing' });
-    else {
-      const after = daysBetween(input.eventDate, input.fromDate);
-      if (after < 0) out.push({ code: 'beforeEvent' });
-      else if (after > rules.eventWithinDays) {
-        out.push({ code: 'tooLongAfterEvent', params: { days: rules.eventWithinDays } });
-      }
+  const needsDate = rules.eventWithinDays !== undefined || rules.daysPerOccasion !== undefined;
+  if (needsDate && !input.eventDate) out.push({ code: 'eventDateMissing' });
+  if (rules.eventWithinDays !== undefined && input.eventDate) {
+    const after = daysBetween(input.eventDate, input.fromDate);
+    if (after < 0) out.push({ code: 'beforeEvent' });
+    else if (after > rules.eventWithinDays) {
+      out.push({ code: 'tooLongAfterEvent', params: { days: rules.eventWithinDays } });
     }
   }
   if (rules.relations && rules.relations.length > 0) {

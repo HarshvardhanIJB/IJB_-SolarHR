@@ -13,9 +13,14 @@ import {
   ADJUSTMENT_ENTITY,
   CALENDAR_ENTITY,
   CANCELLATION_ENTITY,
+  ENCASHMENT_ENTITY,
+  OVERRIDE_ENTITY,
   SUPPORTING_DOCUMENT_TYPE,
+  TWO_STEP_ENTITY,
+  YEAR_END_ENTITY,
 } from './constants';
 import { ROLE_GRANTS } from './permissions';
+import { ensureMaternityFigures } from './maternity';
 import { LEAVE_PACKS } from './packs';
 import { registerLeaveModule } from './register';
 
@@ -31,25 +36,51 @@ type Step = {
   approver: { kind: 'resolver' | 'role'; ref: string };
   fallback: string;
 };
-const WORKFLOWS: { entityType: string; name: string; step: Step }[] = [
+const hr = (name: string): Step => ({
+  name,
+  approver: { kind: 'role', ref: 'hr_admin' },
+  fallback: 'admin',
+});
+const manager: Step = {
+  name: 'Reporting manager',
+  approver: { kind: 'resolver', ref: 'reporting_manager' },
+  fallback: 'hr_admin',
+};
+const WORKFLOWS: { entityType: string; name: string; steps: Step[] }[] = [
   {
     entityType: CANCELLATION_ENTITY,
     name: 'End leave early (reporting manager)',
-    step: {
-      name: 'Reporting manager',
-      approver: { kind: 'resolver', ref: 'reporting_manager' },
-      fallback: 'hr_admin',
-    },
+    steps: [manager],
   },
   {
     entityType: ADJUSTMENT_ENTITY,
     name: 'Leave balance adjustment (HR)',
-    step: { name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, fallback: 'admin' },
+    steps: [hr('HR approval')],
   },
   {
     entityType: CALENDAR_ENTITY,
     name: 'Holiday calendar publishing (HR)',
-    step: { name: 'HR approval', approver: { kind: 'role', ref: 'hr_admin' }, fallback: 'admin' },
+    steps: [hr('HR approval')],
+  },
+  {
+    entityType: TWO_STEP_ENTITY,
+    name: 'Leave with two approvals (manager, then HR)',
+    steps: [manager, hr('HR approval')],
+  },
+  {
+    entityType: OVERRIDE_ENTITY,
+    name: 'Leave outside the rules (a second HR approver)',
+    steps: [hr('Second approver')],
+  },
+  {
+    entityType: YEAR_END_ENTITY,
+    name: 'Leave year end (a second approver)',
+    steps: [hr('HR approval')],
+  },
+  {
+    entityType: ENCASHMENT_ENTITY,
+    name: 'Leave paid instead of taken (HR)',
+    steps: [hr('HR approval')],
   },
 ];
 
@@ -61,16 +92,14 @@ export async function applyLeaveReference(ctx: ReferenceContext): Promise<number
       entityType: workflow.entityType,
       name: workflow.name,
       effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-      fallbackRoleKey: workflow.step.fallback,
-      steps: [
-        {
-          name: workflow.step.name,
-          approver: workflow.step.approver,
-          slaHours: 48,
-          escalateAfterHours: 48,
-          escalateTo: { kind: 'role', ref: 'hr_admin' },
-        },
-      ],
+      fallbackRoleKey: workflow.steps[workflow.steps.length - 1]!.fallback,
+      steps: workflow.steps.map((step) => ({
+        name: step.name,
+        approver: step.approver,
+        slaHours: 48,
+        escalateAfterHours: 48,
+        escalateTo: { kind: 'role' as const, ref: 'hr_admin' },
+      })),
     });
   }
   await documentTypeOnce(
@@ -90,6 +119,7 @@ export async function applyLeaveReference(ctx: ReferenceContext): Promise<number
       }),
   );
   await packsReference(ctx, 'leave', LEAVE_PACKS);
+  await ensureMaternityFigures(ctx.db, ctx.orgId);
   return permissions;
 }
 

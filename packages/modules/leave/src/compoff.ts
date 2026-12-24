@@ -8,7 +8,11 @@ import {
   notify,
   type ScopedSession,
 } from '@solarhr/core';
-import { exportHolidayWorkClaims, loadDirectory } from '@solarhr/module-attendance';
+import {
+  exportHolidayWorkClaims,
+  holidayWorkClaims,
+  loadDirectory,
+} from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
 import { AUDIT } from './constants';
 import { leaveEvents } from './events';
@@ -17,7 +21,17 @@ import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
 import { orgToday, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
-import { addDays, creditRemainders, daysBetween, formatDays, isDate, MILLI_PER_DAY } from './pure';
+import {
+  addDays,
+  compOffExpiry,
+  compOffMilli,
+  creditRemainders,
+  daysBetween,
+  formatDays,
+  isDate,
+  MILLI_PER_DAY,
+  readTypeRules,
+} from './pure';
 
 /*
  * Compensatory off (LVE-05). Approved holiday-work claims whose outcome is a compensatory day off
@@ -50,6 +64,15 @@ export async function syncCompOffCredits(
   );
   if (!type) return summary;
   const exported = await exportHolidayWorkClaims(t, input);
+  // Worked minutes are on the claim; read them only when a type sets bands by hours.
+  const minutes = new Map<string, number>(
+    exported.compOffCredits.length === 0
+      ? []
+      : (await holidayWorkClaims(t, { ...input, status: ['approved'] })).map((c) => [
+          c.id,
+          c.workedMinutes,
+        ]),
+  );
   summary.claims = exported.compOffCredits.length;
   if (summary.claims === 0) return summary;
   const book = await policyBook(t);
@@ -68,13 +91,25 @@ export async function syncCompOffCredits(
       summary.skipped += 1;
       continue;
     }
-    const expiresOn =
-      policy.compOffValidityDays > 0 ? addDays(grantedOn, policy.compOffValidityDays) : null;
+    const rules = readTypeRules(type.version!.rules).compOff;
+    const milliDays = rules
+      ? compOffMilli(minutes.get(credit.claimId) ?? 0, rules.bands)
+      : MILLI_PER_DAY;
+    if (milliDays === 0) {
+      summary.skipped += 1;
+      continue;
+    }
+    const expiresOn = compOffExpiry({
+      workDate: credit.workDate,
+      approvedOn: grantedOn,
+      validityDays: policy.compOffValidityDays,
+      validFrom: rules?.validFrom ?? 'approval',
+    });
     const posted = await postLedgerEntry(t, {
       personId: credit.personId,
       leaveTypeId: type.id,
       kind: 'credit',
-      milliDays: MILLI_PER_DAY,
+      milliDays,
       effectiveOn: grantedOn,
       expiresOn,
       sourceType: 'comp_off',
@@ -106,7 +141,11 @@ export interface CompOffExpirySummary {
 async function tell(
   t: ScopedSession,
   personId: string,
-  event: typeof leaveEvents.compOffExpiring | typeof leaveEvents.compOffExpired,
+  event:
+    | typeof leaveEvents.compOffExpiring
+    | typeof leaveEvents.compOffExpired
+    | typeof leaveEvents.rotationExpiring
+    | typeof leaveEvents.rotationExpired,
   expiresOn: string,
   milli: number,
 ): Promise<boolean> {
@@ -179,7 +218,7 @@ export async function runCompOffExpiry(
           idempotencyKey: `expiry:${credit.id}`,
           explanation: [
             {
-              code: 'comp_off.expired',
+              code: type.category === 'rotation' ? 'rotation.expired' : 'comp_off.expired',
               params: { expiresOn: remainder.expiresOn, milliDays: remainder.remainingMilli },
               versionIds: credit.versionIds,
             },
@@ -194,7 +233,7 @@ export async function runCompOffExpiry(
           await tell(
             t,
             holder.personId,
-            leaveEvents.compOffExpired,
+            type.category === 'rotation' ? leaveEvents.rotationExpired : leaveEvents.compOffExpired,
             remainder.expiresOn,
             remainder.remainingMilli,
           );
@@ -223,7 +262,9 @@ export async function runCompOffExpiry(
           await tell(
             t,
             holder.personId,
-            leaveEvents.compOffExpiring,
+            type.category === 'rotation'
+              ? leaveEvents.rotationExpiring
+              : leaveEvents.compOffExpiring,
             remainder.expiresOn,
             remainder.remainingMilli,
           );

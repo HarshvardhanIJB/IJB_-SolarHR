@@ -330,6 +330,13 @@
       "when": 1798097990606,
       "tag": "0046_helpdesk_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798115834235,
+      "tag": "0047_leave_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -109,6 +109,37 @@ export async function reverseRequestLossOfPay(
   return reversed;
 }
 
+/** Reverses the loss-of-pay entries of a request on the named dates, dated `effectiveOn`. */
+export async function reverseLossOfPayDays(
+  t: ScopedSession,
+  input: {
+    requestId: string;
+    dates: readonly string[];
+    effectiveOn: string;
+    createdBy: string | null;
+    reason: string;
+  },
+): Promise<number> {
+  if (input.dates.length === 0) return 0;
+  const entries = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.requestId, input.requestId),
+        eq(leaveLossOfPay.kind, 'entry'),
+        inArray(leaveLossOfPay.workDate, [...input.dates]),
+      ),
+    );
+  let reversed = 0;
+  for (const entry of entries) {
+    if (await insertReversal(t, entry, input.effectiveOn, input.createdBy, input.reason))
+      reversed += 1;
+  }
+  return reversed;
+}
+
 async function insertReversal(
   t: ScopedSession,
   entry: LossOfPayRow,

@@ -70,6 +70,8 @@ export interface PersonFacts {
   exitDate: string | null;
   employmentType: string | null;
   gender: string | null;
+  /** The date the person was confirmed in employment, when recorded. */
+  confirmationDate: string | null;
 }
 
 /** Joining date, end of employment, employment type and gender of people as of a date. */
@@ -94,6 +96,7 @@ export async function personFacts(
       end: employments.endDate,
       joined: employmentDetails.dateOfJoining,
       type: employmentDetails.employmentType,
+      confirmed: employmentDetails.confirmationDate,
     })
     .from(employments)
     .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
@@ -123,6 +126,7 @@ export async function personFacts(
       exitDate: current?.end ?? null,
       employmentType: current?.type ?? null,
       gender: gender.get(person.id) ?? null,
+      confirmationDate: current?.confirmed ?? null,
     });
   }
   return out;
