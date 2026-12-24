@@ -727,12 +727,11 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
   for (const row of waiting) changes.push(await changeView(s, row, float));
   // Accounts, never the custodian, may call off approved cash that did not arrive.
   const me = await ownPersonId(s);
-  const mayCallOff = canManage && me !== float.custodianPersonId;
-  const callingOff = new Set(
-    changeRows
-      .filter((c) => c.kind === 'call_off' && c.status === 'pending')
-      .map((c) => c.targetChangeId ?? c.targetReplenishmentId),
-  );
+  // One call-off waits per float: none is offered while one does.
+  const mayCallOff =
+    canManage &&
+    me !== float.custodianPersonId &&
+    !changeRows.some((c) => c.kind === 'call_off' && c.status === 'pending');
   const [replenishment] = await s.tx
     .select()
     .from(pettyCashReplenishments)
@@ -775,9 +774,8 @@ export async function floatDetail(s: ScopedSession, floatId: string) {
     vouchers: await voucherViews(s, dayRows, [float]),
     drafts: drafts.map((d) => draftView(d, categories)),
     changes,
-    callOffChanges: mayCallOff ? callable.filter((id) => !callingOff.has(id)) : ([] as string[]),
-    callOffReplenishment:
-      mayCallOff && replenishment?.status === 'approved' && !callingOff.has(replenishment.id),
+    callOffChanges: mayCallOff ? callable : ([] as string[]),
+    callOffReplenishment: mayCallOff && replenishment?.status === 'approved',
     replenishment: replenishment ? await replenishmentView(s, replenishment, float) : null,
     unclaimed: {
       count: spent.length,

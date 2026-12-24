@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   auditLog,
   documentUploadIntents,
+  notifications,
   pettyCashChanges,
   pettyCashDayCloses,
   pettyCashDrafts,
@@ -12,7 +14,13 @@ import {
   pettyCashVouchers,
   sequenceFormats,
 } from '@solarhr/db';
-import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  reassignApproval,
+  runSlaSweep,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -28,6 +36,7 @@ import {
   VOUCHER_SEQUENCE_KIND,
   closeDay,
   completeBillUpload,
+  floatDetail,
   postDraft,
   proposeCallOff,
   proposeFloat,
@@ -46,6 +55,7 @@ import {
 } from './index';
 import {
   approveAs,
+  latestRequest,
   openActiveFloat,
   personOf,
   seedPettyCashForTest,
@@ -171,7 +181,7 @@ describe.skipIf(!gate.available)('petty cash, after review', () => {
     expect(await refusal(() => as(sameer, (s) => proposeCallOff(s, off)))).toMatch(/accessDenied/);
     const { changeId } = await as(accounts, (s) => proposeCallOff(s, off));
     expect(await refusal(() => as(accounts, (s) => proposeCallOff(s, off)))).toMatch(
-      /alreadyRequested/,
+      /callOffWaiting/,
     );
     expect(await refusal(() => approve(sameer, FLOAT_CHANGE_ENTITY, changeId))).not.toBe(
       'NOT REFUSED',
@@ -456,5 +466,86 @@ describe.skipIf(!gate.available)('petty cash, after review', () => {
         ),
       ),
     ).toBe('petty_cash: only the custodian posts a voucher or confirms cash');
+  });
+
+  it('lets one call-off wait per float, tells the custodian, and refuses one after receipt', async () => {
+    const floatId = await open('TWOOFF', sameer, sameerId, 200_000n);
+    await pay(sameer, floatId);
+    const asked = await as(sameer, (s) => requestReplenishment(s, floatId));
+    await approve(accounts, REPLENISHMENT_ENTITY, asked.id);
+    const topUp = await as(accounts, (s) =>
+      proposeTopUp(s, { floatId, amountPaise: 300_000n, reason: 'Month end cash' }),
+    );
+    await approve(director, FLOAT_CHANGE_ENTITY, topUp.changeId);
+    const off = await as(accounts, (s) =>
+      proposeCallOff(s, { floatId, replenishmentId: asked.id, reason: 'The transfer failed' }),
+    );
+    const other = { floatId, changeId: topUp.changeId, reason: 'The cash was never drawn' };
+    expect(await refusal(() => as(accounts, (s) => proposeCallOff(s, other)))).toMatch(
+      /callOffWaiting/,
+    );
+    // Nor is the button offered while one waits.
+    const waiting = await as(accounts, (s) => floatDetail(s, floatId));
+    expect(waiting.callOffChanges).toEqual([]);
+    expect(waiting.callOffReplenishment).toBe(false);
+
+    await approve(director, FLOAT_CHANGE_ENTITY, off.changeId);
+    const told = await db()
+      .select()
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, sameer.userId!),
+          eq(notifications.eventKey, 'pettycash.cash.called_off'),
+        ),
+      );
+    expect(told.map((n) => n.body).join(' ')).toContain('replenishment for float TWOOFF');
+
+    await as(sameer, (s) => receiveCash(s, topUp.changeId));
+    expect(await refusal(() => as(accounts, (s) => proposeCallOff(s, other)))).toMatch(
+      /notCallable/,
+    );
+  });
+
+  it('leaves a request with nobody after a handover until an administrator reassigns it', async () => {
+    await grantRole(t, 'manager', 'payroll');
+    const floatId = await open('STUCK', sameer, sameerId, 500_000n);
+    await pay(sameer, floatId);
+    // Accounts asks, so the only other accounts holder is the one who can decide: Farhan.
+    const asked = await as(accounts, (s) => requestReplenishment(s, floatId));
+    const { changeId } = await as(sameer, (s) =>
+      startHandover(s, { floatId, incomingPersonId: farhanId, denominations: count(400_000n) }),
+    );
+    await as(sameer, (s) => signHandover(s, changeId));
+    await as(await t.actor('manager'), (s) => signHandover(s, changeId));
+    await approve(director, FLOAT_CHANGE_ENTITY, changeId);
+
+    const boss = await t.actor('manager');
+    expect(await refusal(() => approve(boss, REPLENISHMENT_ENTITY, asked.id))).toMatch(
+      /approvals\.(subjectChecker|notAnApprover)/,
+    );
+    // The engine's sweep looks only at the subject stored on a request, so it does not move this one.
+    await runSlaSweep(db(), { now: new Date() });
+    const request = await latestRequest(t, REPLENISHMENT_ENTITY, asked.id);
+    const held = await db()
+      .select()
+      .from(approvalAssignments)
+      .where(
+        and(
+          eq(approvalAssignments.requestId, request.id),
+          eq(approvalAssignments.status, 'pending'),
+        ),
+      );
+    expect(held.map((a) => a.approverId)).toEqual([farhan.userId]);
+
+    await as(admin, (s) =>
+      reassignApproval(s, { requestId: request.id, toUserId: director.userId! }),
+    );
+    await approve(director, REPLENISHMENT_ENTITY, asked.id);
+    const [row] = await db()
+      .select()
+      .from(pettyCashReplenishments)
+      .where(eq(pettyCashReplenishments.id, asked.id));
+    expect(row!.status).toBe('approved');
   });
 });

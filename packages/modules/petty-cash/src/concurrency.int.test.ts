@@ -1,23 +1,40 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from '@solarhr/db/orm';
-import { pettyCashDayCloses, pettyCashFloats, pettyCashReplenishments } from '@solarhr/db';
-import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  pettyCashChanges,
+  pettyCashDayCloses,
+  pettyCashFloats,
+  pettyCashReplenishments,
+} from '@solarhr/db';
+import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import {
+  FLOAT_CHANGE_ENTITY,
   cancelHandover,
   closeDay,
   postDraft,
+  proposeCallOff,
+  proposeTopUp,
+  receiveCash,
   requestReplenishment,
   saveDraft,
   setPettyCashClockOverride,
   startHandover,
   type DraftInput,
 } from './index';
-import { openActiveFloat, overlap, personOf, seedPettyCashForTest, someCategory } from './testing';
+import {
+  approveAs,
+  latestRequest,
+  openActiveFloat,
+  overlap,
+  personOf,
+  seedPettyCashForTest,
+  someCategory,
+} from './testing';
 
 /*
  * Two people at once. In each case one transaction does its work and is held open, the other starts
@@ -30,6 +47,7 @@ const D1 = '2026-06-01';
 describe.skipIf(!gate.available)('petty cash, two at once', () => {
   let t: SeededTestDatabase;
   let accounts: Actor;
+  let director: Actor;
   let sameer: Actor;
   let farhan: Actor;
   let farhanId: string;
@@ -65,7 +83,7 @@ describe.skipIf(!gate.available)('petty cash, two at once', () => {
     await seedPettyCashForTest(t);
     setPettyCashClockOverride(() => new Date(`${D1}T10:00:00+05:30`));
     accounts = await t.actor('payroll');
-    const director = await t.actor('director');
+    director = await t.actor('director');
     sameer = await t.actor('employee');
     farhan = await t.actor('manager');
     farhanId = await personOf(t, 'manager');
@@ -169,5 +187,89 @@ describe.skipIf(!gate.available)('petty cash, two at once', () => {
     );
     expect(a.status).toBe('fulfilled');
     expect(reasonOf(b)).toMatch(/dayClosed/);
+  });
+
+  /** A float with an approved top-up not yet received, and the call-off of it waiting. */
+  const calledOffTopUp = async (code: string) => {
+    const floatId = (
+      await openActiveFloat(t, {
+        accounts,
+        director,
+        custodian: sameer,
+        custodianPersonId: await personOf(t, 'employee'),
+        code,
+        limitPaise: 1_000_000n,
+        openingPaise: 500_000n,
+      })
+    ).floatId;
+    const { changeId } = await as(accounts, (s) =>
+      proposeTopUp(s, { floatId, amountPaise: 100_000n, reason: 'Month end cash' }),
+    );
+    await approveAs(t, director, FLOAT_CHANGE_ENTITY, changeId);
+    const off = await as(accounts, (s) =>
+      proposeCallOff(s, { floatId, changeId, reason: 'The cash was never drawn' }),
+    );
+    const request = await latestRequest(t, FLOAT_CHANGE_ENTITY, off.changeId);
+    return { floatId, changeId, requestId: request.id };
+  };
+  const changeOf = async (id: string) =>
+    (await t.client.db.select().from(pettyCashChanges).where(eq(pettyCashChanges.id, id)))[0]!;
+
+  it('keeps cash that was received while its call-off was being approved', async () => {
+    const race = await calledOffTopUp('RACE1');
+    const [a, b] = await overlap(
+      t,
+      { actor: sameer, work: (s) => receiveCash(s, race.changeId) },
+      () => as(director, (s) => approveRequest(s, race.requestId, { comment: null })),
+    );
+    expect(a.status).toBe('fulfilled');
+    expect(reasonOf(b)).toMatch(/notCallable/);
+    expect((await changeOf(race.changeId)).status).toBe('approved');
+    expect(await balance(race.floatId)).toBe(600_000n);
+  });
+
+  it('refuses a receipt that waited for its call-off to be approved', async () => {
+    const race = await calledOffTopUp('RACE2');
+    const [a, b] = await overlap(
+      t,
+      {
+        actor: director,
+        work: (s) => approveRequest(s, race.requestId, { comment: null }),
+      },
+      () => as(sameer, (s) => receiveCash(s, race.changeId)),
+    );
+    expect(a.status).toBe('fulfilled');
+    expect(reasonOf(b)).toMatch(/notApproved/);
+    expect((await changeOf(race.changeId)).status).toBe('called_off');
+    expect(await balance(race.floatId)).toBe(500_000n);
+  });
+
+  it('counts a handover against the book a voucher it waited for has left', async () => {
+    const floatId = (
+      await openActiveFloat(t, {
+        accounts,
+        director,
+        custodian: sameer,
+        custodianPersonId: await personOf(t, 'employee'),
+        code: 'RACE3',
+        limitPaise: 1_000_000n,
+        openingPaise: 500_000n,
+      })
+    ).floatId;
+    const last = await draft(sameer, floatId, { amountPaise: 2_000n });
+    const counted = count(498_000n);
+    const [a, b] = await overlap(t, { actor: sameer, work: (s) => postDraft(s, last.id) }, () =>
+      as(sameer, (s) =>
+        startHandover(s, { floatId, incomingPersonId: farhanId, denominations: counted }),
+      ),
+    );
+    expect(a.status).toBe('fulfilled');
+    expect(b.status).toBe('fulfilled');
+    if (b.status === 'fulfilled') {
+      expect(await changeOf(b.value.changeId)).toMatchObject({
+        bookPaise: 498_000n,
+        variancePaise: 0n,
+      });
+    }
   });
 });

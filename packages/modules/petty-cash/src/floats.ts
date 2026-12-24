@@ -353,7 +353,8 @@ export async function proposeCallOff(
     }
     amountPaise = target.amountPaise;
   }
-  const [asked] = await s.tx
+  // One call-off waits per float at a time (whatever it is of).
+  const [waiting] = await s.tx
     .select({ id: pettyCashChanges.id })
     .from(pettyCashChanges)
     .where(
@@ -362,12 +363,9 @@ export async function proposeCallOff(
         eq(pettyCashChanges.floatId, float.id),
         eq(pettyCashChanges.kind, 'call_off'),
         eq(pettyCashChanges.status, 'pending'),
-        input.changeId
-          ? eq(pettyCashChanges.targetChangeId, input.changeId)
-          : eq(pettyCashChanges.targetReplenishmentId, input.replenishmentId!),
       ),
     );
-  if (asked) throw new ConflictError('errors.pettycash.alreadyRequested');
+  if (waiting) throw new ConflictError('errors.pettycash.callOffWaiting');
   const change = await s.create(changesResource, {
     floatId: float.id,
     kind: 'call_off',

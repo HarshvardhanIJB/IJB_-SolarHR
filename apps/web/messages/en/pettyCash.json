@@ -360,6 +360,7 @@
     "nothingToChange": "Nothing is different.",
     "custodianCannotAsk": "You hold the cash of this float, so someone else in accounts has to ask.",
     "notCallable": "Only approved cash that has not arrived can be called off.",
+    "callOffWaiting": "A call-off on this float is waiting for approval. Decide that first.",
     "tooFarBack": "That date is too far back for this float.",
     "badDays": "Enter a number of days from 0 to 365.",
     "limitBelowHeld": "The float already holds or is owed more than that.",
