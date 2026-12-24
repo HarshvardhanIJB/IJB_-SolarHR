@@ -35,7 +35,7 @@ export {
 } from './weeks';
 export { exportHours, productivity, type Productivity, type ReportInput } from './reports';
 export { runTimesheetReminders, type ReminderResult } from './jobs';
-export { ownTimesheet, type OwnTimesheet } from './work';
+export { dueTimesheetWeek, isAskedForTimesheet } from './work';
 export { registerTimesheetsModule };
 
 registerTimesheetsModule();

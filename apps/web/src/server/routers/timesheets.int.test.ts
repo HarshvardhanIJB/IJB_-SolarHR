@@ -33,6 +33,7 @@ const REPORTS: readonly Who[] = ['admin', 'hradmin', 'hrexec', 'manager', 'direc
 const HR: readonly Who[] = ['admin', 'hradmin'];
 
 const CASES: Record<string, { allowed: readonly Who[]; call: (c: Caller) => Promise<unknown> }> = {
+  'timesheets.mine.home': { allowed: EVERY, call: (c) => c.timesheets.mine.home() },
   'timesheets.mine.week': { allowed: EVERY, call: (c) => c.timesheets.mine.week() },
   'timesheets.mine.save': {
     allowed: EVERY,

@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
@@ -39,8 +40,10 @@ import { registerLeaveSeams } from '@solarhr/module-leave';
 import { addWorkedDay } from '@solarhr/module-period-close/testing';
 import {
   discardCorrection,
+  dueTimesheetWeek,
   exportHours,
   getSettings,
+  isAskedForTimesheet,
   myWeek,
   openWeek,
   productivity,
@@ -528,5 +531,48 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     expect(await inbox(login.bala.userId!, 'timesheets.week.missing')).toHaveLength(0);
     expect((await inbox(login.lead.userId!, 'timesheets.week.waiting')).length).toBeGreaterThan(0);
     expect(sent.weekId).not.toBeNull();
+  });
+
+  /** Counts the statements sent to the database while `work` runs. */
+  async function countQueries(work: () => Promise<unknown>): Promise<number> {
+    const original = pg.Client.prototype.query;
+    let count = 0;
+    pg.Client.prototype.query = function counted(this: pg.Client, ...args: unknown[]) {
+      count += 1;
+      return (original as (...a: unknown[]) => unknown).apply(this, args);
+    } as typeof original;
+    try {
+      await work();
+    } finally {
+      pg.Client.prototype.query = original;
+    }
+    return count;
+  }
+
+  it('asks one query for the navigation, and the home row does not grow with rows', async () => {
+    const later = { now: ist('2026-11-04', '10:00') };
+    const empty = await countQueries(() => as(login.asha, async () => undefined));
+    const nav = await countQueries(() => as(login.asha, (s) => isAskedForTimesheet(s, later)));
+    expect(nav - empty).toBe(1);
+    // Someone the setting does not name still costs that one query only.
+    const other = await countQueries(() => as(hr, (s) => isAskedForTimesheet(s, later)));
+    expect(other - (await countQueries(() => as(hr, async () => undefined)))).toBe(1);
+
+    let answer: { dueWeek: string | null } | undefined;
+    const ask = () =>
+      countQueries(async () => {
+        answer = await as(login.asha, (s) => dueTimesheetWeek(s, later));
+      });
+    const before = await ask();
+    expect(answer).toEqual({ dueWeek: '2026-10-26' });
+    const many = ['2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30'].flatMap(
+      (date) => [line(date, 60), line(date, 60, 'SITE-BETA')],
+    );
+    await as(login.asha, (s) =>
+      saveWeek(s, { weekOf: '2026-10-26', entries: many, breaks: [] }, later),
+    );
+    const after = await ask();
+    expect(answer).toEqual({ dueWeek: '2026-10-26' });
+    expect(after).toBe(before);
   });
 });

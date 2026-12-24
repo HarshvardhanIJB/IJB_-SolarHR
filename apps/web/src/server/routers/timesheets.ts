@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   discardCorrection,
+  dueTimesheetWeek,
   exportHours,
   getSettings,
   listProjects,
@@ -43,6 +44,8 @@ const entry = z.object({
 const range = z.object({ from: date.optional(), to: date.optional() }).optional();
 
 const mine = router({
+  /** The home's own row, asked for apart from the home itself. */
+  home: mineProcedure.query(({ ctx }) => ctx.scope((s) => dueTimesheetWeek(s))),
   week: mineProcedure
     .input(z.object({ weekOf: date.optional() }).optional())
     .query(({ ctx, input }) => ctx.scope((s) => myWeek(s, input ?? {}))),

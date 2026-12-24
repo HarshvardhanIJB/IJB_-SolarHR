@@ -21,6 +21,7 @@ import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { NeedsList } from './needs-list';
+import { useNeedsWithTimesheet } from '../timesheets/home-need';
 import { PunchCard } from './punch-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
 import { RequestStatus } from '../approvals/status';
@@ -31,6 +32,7 @@ import { usePlainTitle } from '../approvals/use-plain-title';
 export function HomePage() {
   const t = useTranslations('home.me');
   const errorText = useHomeErrorText();
+  const withTimesheet = useNeedsWithTimesheet();
   const query = trpc.home.get.useQuery(undefined, {
     refetchInterval: usePollEvery(60_000),
     retry: false,
@@ -76,7 +78,7 @@ export function HomePage() {
             </div>
           )}
           <div className="order-3 lg:order-none">
-            <NeedsList needs={data.needs} />
+            <NeedsList needs={withTimesheet(data.needs)} />
           </div>
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />
