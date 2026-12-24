@@ -144,6 +144,9 @@
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",
+    "signedOut": "You have been signed out. Sign in again and retry the export.",
+    "noAccess": "You don't have access to export this.",
+    "noFigure": "That figure is no longer there. Reload the screen and export again.",
     "analytics": {
       "badPeriod": "Choose a period whose first day is not after its last.",
       "badKind": "Choose a kind of cost.",

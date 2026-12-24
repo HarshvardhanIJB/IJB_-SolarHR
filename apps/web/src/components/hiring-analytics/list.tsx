@@ -29,6 +29,12 @@ export function FigureList({ filter, pick }: { filter: AnalyticsInput; pick: str
     { retry: false, placeholderData: (previous) => previous },
   );
   const list = query.data;
+  // A list can shrink under the page being read (a recorded cost leaves "none recorded"): go to
+  // the last page there is. Adjusted while rendering, before an empty page is painted.
+  if (list && !query.isPlaceholderData) {
+    const last = Math.max(1, Math.ceil(list.total / list.pageSize));
+    if (page > last) setPage(last);
+  }
   return (
     <Card data-testid="figure-list">
       <CardHeader title={t('behind')} />
