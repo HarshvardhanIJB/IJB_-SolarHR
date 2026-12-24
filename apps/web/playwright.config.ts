@@ -879,6 +879,36 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // The company's leave rules on screen (a refusal, a type's rules, the year end), at both widths;
+    // one after the other, because each proposes the same leave year.
+    {
+      name: 'leave-rules',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-rules-phone',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave-rules'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Offers (WP-16). Need the database: DATABASE_URL points at an e2e database, E2E_PORT=3300.
     // `offers-setup` makes this package's own opening, candidates and three offers (a draft, one in
     // approval, one sent) through the services and signs in the HR administrator and a candidate. The
