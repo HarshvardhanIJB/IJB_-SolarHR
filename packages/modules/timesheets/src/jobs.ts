@@ -4,23 +4,16 @@ import {
   orgs,
   people,
   periodClosePeriods,
-  timesheetReminders,
   timesheetSettings,
   timesheetVersions,
   timesheetWeeks,
   type Database,
 } from '@solarhr/db';
-import {
-  notify,
-  systemActor,
-  withScope,
-  withdrawRequestAsSystem,
-  type ScopedSession,
-} from '@solarhr/core';
+import { systemActor, withScope, withdrawRequestAsSystem, type ScopedSession } from '@solarhr/core';
 import { closedDatesOf } from '@solarhr/module-period-close';
 import { AUDIT } from './constants';
+import { say, type Task } from './notices';
 import { loadDays, orgSettings, today as orgToday } from './context';
-import { timesheetEvents } from './events';
 import { addDays, availableMinutes, datesIn, isClosedWeek, weekRange } from './pure';
 
 /*
@@ -40,52 +33,6 @@ export interface ReminderResult {
   errors: number;
   /** Which messages failed, as `kind:weekStart:personId` (ids only). */
   failed: string[];
-}
-
-type Kind = 'not_submitted' | 'waiting' | 'closed';
-
-interface Task {
-  kind: Kind;
-  personId: string;
-  weekStart: string;
-  userId: string | null;
-  /** Tells two messages about one week apart (a waiting week sent again). */
-  ref: string;
-  /** A sent-back request to close, for a week attendance has closed. */
-  withdraw?: { requestId: string; weekId: string };
-}
-
-async function say(s: ScopedSession, task: Task & { userId: string }): Promise<boolean> {
-  const inserted = await s.tx
-    .insert(timesheetReminders)
-    .values({
-      orgId: s.actor.orgId,
-      kind: task.kind,
-      personId: task.personId,
-      weekStart: task.weekStart,
-      recipientUserId: task.userId,
-      ref: task.ref,
-    })
-    .onConflictDoNothing()
-    .returning({ id: timesheetReminders.id });
-  if (!inserted[0]) return false;
-  await notify(s, {
-    event: {
-      not_submitted: timesheetEvents.missing,
-      waiting: timesheetEvents.waiting,
-      closed: timesheetEvents.closed,
-    }[task.kind],
-    recipients: [task.userId],
-    vars: { weekLabel: task.weekStart },
-    link: { path: task.kind === 'waiting' ? '/staff/timesheets/approvals' : '/staff/timesheets' },
-  });
-  await s.audit({
-    action: 'timesheets.reminder.sent',
-    entityType: AUDIT.reminder,
-    entityId: inserted[0].id,
-    metadata: { kind: task.kind, weekStart: task.weekStart },
-  });
-  return true;
 }
 
 /** Those asked for the last finished week who have not sent it. */
@@ -282,8 +229,9 @@ export async function runTimesheetReminders(
             result.failed.push(`${task.kind}:${task.weekStart}:${task.personId}`);
           }
         }
-        // Only a sweep that dealt with everything moves the mark on.
-        if (gather === closeOut && failures === 0) {
+        // The sweep's mark moves on once its weeks have been read: one that fails is recorded and
+        // stepped over, so it never makes each night's sweep longer than the last.
+        if (gather === closeOut) {
           await withScope(db, actor, (s) =>
             s.tx
               .update(timesheetSettings)

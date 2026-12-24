@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, or } from '@solarhr/db/orm';
+import { and, eq, gte, isNull, lte, or, sql } from '@solarhr/db/orm';
 import { positionVersions, timesheetFillers, timesheetSettings } from '@solarhr/db';
 import { businessDate, type ScopedSession } from '@solarhr/core';
 import {
@@ -20,6 +20,19 @@ export type Settings = {
   remindAfterDays: number;
   remindApproverAfterDays: number;
 };
+
+/**
+ * A week is stored on the grid the start day draws. A save of a week shares this lock; changing the
+ * start day takes it alone, so no first week lands on the old grid while the grid is changing.
+ */
+export async function lockGrid(s: ScopedSession, mode: 'share' | 'change'): Promise<void> {
+  const key = `timesheets:grid:${s.actor.orgId}`;
+  await s.tx.execute(
+    mode === 'share'
+      ? sql`select pg_advisory_xact_lock_shared(hashtextextended(${key}, 0))`
+      : sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+  );
+}
 
 export async function orgSettings(s: ScopedSession): Promise<Settings> {
   const [row] = await s.tx

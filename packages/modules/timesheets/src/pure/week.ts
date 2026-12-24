@@ -9,6 +9,8 @@ export interface EntryInput {
   taskId: string | null;
   minutes: number;
   note: string | null;
+  /** Its day closed before it was sent: kept, and counted nowhere. */
+  leftOut?: boolean;
 }
 
 export interface BreakInput {
@@ -86,22 +88,31 @@ export function compareWithAttendance(
   return 'within';
 }
 
-/** True when the two sets of a day's entries and break are the same. */
-export function sameDay(
-  date: string,
-  a: { entries: readonly EntryInput[]; breaks: readonly BreakInput[] },
-  b: { entries: readonly EntryInput[]; breaks: readonly BreakInput[] },
-): boolean {
-  const shape = (x: typeof a) =>
-    JSON.stringify([
-      x.entries
-        .filter((e) => e.date === date)
-        .map((e) => [e.projectCode, e.taskId ?? '', e.minutes, e.note ?? ''])
-        .sort((p, q) => String(p).localeCompare(String(q))),
-      x.breaks.filter((r) => r.date === date && r.minutes > 0).map((r) => r.minutes),
-    ]);
-  return shape(a) === shape(b);
+type DayLines = { entries: readonly EntryInput[]; breaks: readonly BreakInput[] };
+
+function shapeOf(date: string, lines: DayLines, marks: boolean): string {
+  return JSON.stringify([
+    lines.entries
+      .filter((e) => e.date === date)
+      .map((e) => [
+        e.projectCode,
+        e.taskId ?? '',
+        e.minutes,
+        e.note ?? '',
+        marks && e.leftOut === true,
+      ])
+      .sort((p, q) => String(p).localeCompare(String(q))),
+    lines.breaks.filter((r) => r.date === date && r.minutes > 0).map((r) => r.minutes),
+  ]);
 }
+
+/** True when a day holds the same entries and break, whatever was left out of the count. */
+export const sameDay = (date: string, a: DayLines, b: DayLines): boolean =>
+  shapeOf(date, a, false) === shapeOf(date, b, false);
+
+/** True when a day also counts the same: hours left out and hours that count are not the same. */
+export const sameCounted = (date: string, a: DayLines, b: DayLines): boolean =>
+  shapeOf(date, a, true) === shapeOf(date, b, true);
 
 export interface LineChange {
   date: string;
@@ -130,13 +141,14 @@ export function weekChanges(
     for (const key of [...new Set([...old.keys(), ...now.keys()])].sort()) {
       const was = old.get(key);
       const is = now.get(key);
-      if (was?.minutes === is?.minutes && (was?.note ?? '') === (is?.note ?? '')) continue;
+      const counts = (e: EntryInput | undefined) => (e && !e.leftOut ? e.minutes : 0);
+      if (counts(was) === counts(is) && (was?.note ?? '') === (is?.note ?? '')) continue;
       const of = (is ?? was)!;
       changes.push({
         date,
         line: { projectCode: of.projectCode, taskId: of.taskId },
-        before: was?.minutes ?? 0,
-        after: is?.minutes ?? 0,
+        before: counts(was),
+        after: counts(is),
       });
     }
     const rest = (breaks: readonly BreakInput[]) =>

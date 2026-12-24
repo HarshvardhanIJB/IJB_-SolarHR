@@ -17,7 +17,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { AUDIT } from './constants';
-import { fillerRules, orgSettings, today, type Filler, type Settings } from './context';
+import { fillerRules, lockGrid, orgSettings, today, type Filler, type Settings } from './context';
 import { timesheetPermissions as p } from './permissions';
 
 /*
@@ -142,6 +142,8 @@ export async function saveSettings(
   if (fillers.some((f) => !known[f.kind].has(f.targetId))) {
     throw new ValidationError('errors.timesheets.notFound');
   }
+  // Waits for any save under way, and holds new ones until this one is done.
+  await lockGrid(s, 'change');
   const before = { ...(await orgSettings(s)), fillers: await fillerRules(s) };
   // Reports and reminders find weeks by their first day, so stored weeks fix the start day.
   if (input.weekStartDay !== before.weekStartDay && (await anyWeek(s))) {

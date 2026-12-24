@@ -1,8 +1,9 @@
 import { and, eq } from '@solarhr/db/orm';
-import { timesheetVersions, timesheetWeeks } from '@solarhr/db';
+import { people, timesheetVersions, timesheetWeeks } from '@solarhr/db';
 import { ConflictError, defineApprovalEntity, type ApprovalOutcomeContext } from '@solarhr/core';
 import { AUDIT, WEEK_ENTITY } from './constants';
-import { datesIn, isClosedWeek, sameDay } from './pure';
+import { datesIn, isClosedWeek, sameCounted } from './pure';
+import { say } from './notices';
 import { linesOf, lockedDates } from './weeks';
 
 /*
@@ -56,7 +57,7 @@ async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promis
       const after = await linesOf(trusted, version.id);
       const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
       for (const date of await lockedDates(trusted, week.personId, dates, { hold: true })) {
-        if (!sameDay(date, before, after)) {
+        if (!sameCounted(date, before, after)) {
           throw new ConflictError('errors.timesheets.periodClosed');
         }
       }
@@ -84,6 +85,26 @@ async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promis
     .update(timesheetWeeks)
     .set({ status, currentVersion, approvedVersion })
     .where(eq(timesheetWeeks.id, week.id));
+  // Taken back after attendance closed: it cannot be sent again, and the nightly sweep may have
+  // passed that close already. (A withdrawal by the system is that sweep, which says so itself.)
+  if (outcome === 'draft' && context.session.actor.userId !== null) {
+    const dates = datesIn({ from: week.weekStart, to: week.weekEnd });
+    if (isClosedWeek(dates, await lockedDates(trusted, week.personId, dates))) {
+      const [person] = await trusted.tx
+        .select({ userId: people.userId })
+        .from(people)
+        .where(eq(people.id, week.personId));
+      if (person?.userId) {
+        await say(trusted, {
+          kind: 'closed',
+          personId: week.personId,
+          weekStart: week.weekStart,
+          userId: person.userId,
+          ref: '',
+        });
+      }
+    }
+  }
   await trusted.audit({
     action: `timesheets.week.${outcome === 'draft' ? 'withdraw' : outcome}`,
     entityType: AUDIT.week,

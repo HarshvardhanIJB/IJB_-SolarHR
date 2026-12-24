@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   timesheetEntries,
   timesheetProjectTasks,
@@ -229,6 +229,7 @@ async function leftOutHours(
     .select({ e: timesheetEntries })
     .from(timesheetEntries)
     .innerJoin(timesheetVersions, eq(timesheetVersions.id, timesheetEntries.versionId))
+    .innerJoin(timesheetWeeks, eq(timesheetWeeks.id, timesheetVersions.weekId))
     .where(
       and(
         eq(timesheetEntries.orgId, s.actor.orgId),
@@ -237,6 +238,11 @@ async function leftOutHours(
           members.map((m) => m.personId),
         ),
         eq(timesheetEntries.leftOut, true),
+        // Once, from the version that counts: a correction carries the same marks while it waits.
+        eq(
+          timesheetVersions.version,
+          sql`coalesce(${timesheetWeeks.approvedVersion}, ${timesheetWeeks.currentVersion})`,
+        ),
         inArray(timesheetVersions.status, ['approved', 'submitted']),
         gte(timesheetEntries.workDate, range.from),
         lte(timesheetEntries.workDate, range.to),

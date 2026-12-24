@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -190,6 +191,18 @@ export const timesheetVersions = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionComment: text('decision_comment'),
     totalMinutes: integer('total_minutes').notNull().default(0),
+    /** The lines and breaks as they were last sent: what a send-back keeps for days since closed. */
+    sent: jsonb('sent').$type<{
+      entries: {
+        date: string;
+        projectCode: string;
+        taskId: string | null;
+        minutes: number;
+        note: string | null;
+        leftOut: boolean;
+      }[];
+      breaks: { date: string; minutes: number }[];
+    }>(),
     ...makers(),
     ...timestamps(),
   },
