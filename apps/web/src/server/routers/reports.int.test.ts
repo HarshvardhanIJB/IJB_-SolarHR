@@ -1120,7 +1120,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const summary = await as(story.preparer, (s) => runSummary(s, { runId }));
       net = BigInt(summary.totals.net);
       cost = BigInt(summary.totals.employerCost);
-      paid = summary.totals.people;
+      paid = Number(summary.totals.people);
       runEntity = story.team.fx.entityId;
     }, 300_000);
 
