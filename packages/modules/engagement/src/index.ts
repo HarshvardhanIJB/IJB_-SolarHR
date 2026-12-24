@@ -88,6 +88,13 @@ export {
   type PolicyReportRow,
 } from './policies';
 export { runEngagementJobs, type EngagementRun } from './jobs';
-export { engagementWork, homeRecognition, type EngagementWork, type HomeRecognition } from './work';
+export {
+  engagementWork,
+  homeEngagement,
+  homeRecognition,
+  type EngagementWork,
+  type HomeEngagement,
+  type HomeRecognition,
+} from './work';
 
 registerEngagementModule();

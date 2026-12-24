@@ -90,7 +90,7 @@ function HideDialog({ id, onClose }: { id: string; onClose: () => void }) {
     onSuccess: () => {
       toast({ title: t('hiddenToast'), tone: 'positive' });
       void utils.engagement.kudos.invalidate();
-      void utils.home.get.invalidate();
+      void utils.engagement.home.invalidate();
       onClose();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),

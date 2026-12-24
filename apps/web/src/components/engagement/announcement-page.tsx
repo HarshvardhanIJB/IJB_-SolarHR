@@ -23,7 +23,7 @@ export function AnnouncementPage({ announcementId }: { announcementId: string })
     onSuccess: () => {
       toast({ title: t('ackDone'), tone: 'positive' });
       open.mutate({ id: announcementId });
-      void utils.home.get.invalidate();
+      void utils.engagement.home.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });

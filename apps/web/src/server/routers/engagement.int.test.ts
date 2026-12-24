@@ -39,6 +39,7 @@ type Case = [EngagementPermission | 'any', (c: Caller['engagement']) => Promise<
 
 const CASES: Record<string, Case> = {
   me: ['any', (c) => c.me()],
+  home: ['any', (c) => c.home()],
   'kudos.values': ['engagement.kudos.read', (c) => c.kudos.values()],
   'kudos.awardTypes': ['engagement.kudos.read', (c) => c.kudos.awardTypes()],
   'kudos.feed': ['engagement.kudos.read', (c) => c.kudos.feed()],
@@ -250,6 +251,7 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
       const got: unknown[] = [];
       for (const read of [
         () => caller.me(),
+        () => caller.home(),
         () => caller.surveys.list(),
         () => caller.surveys.get({ id }),
         () => caller.surveys.results({ id }),

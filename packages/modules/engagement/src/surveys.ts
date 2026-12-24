@@ -171,7 +171,7 @@ export async function updateSurvey(
 }
 
 /** Tells the audience of an open survey, once: recorded on the survey. */
-async function announceSurvey(
+export async function announceSurvey(
   s: ScopedSession,
   survey: SurveyRow,
   everyone: Map<string, Person>,
@@ -372,6 +372,30 @@ export interface MySurvey {
   answered: boolean;
 }
 
+/** Which of these surveys one person has answered, in two reads however many there are. */
+async function answeredAmong(s: ScopedSession, personId: string, ids: string[]) {
+  if (ids.length === 0) return new Set<string>();
+  const anonymous = await s.tx
+    .select({ surveyId: engagementSurveyParticipations.surveyId })
+    .from(engagementSurveyParticipations)
+    .where(
+      and(
+        eq(engagementSurveyParticipations.personId, personId),
+        inArray(engagementSurveyParticipations.surveyId, ids),
+      ),
+    );
+  const named = await s.tx
+    .select({ surveyId: engagementSurveyNamedResponses.surveyId })
+    .from(engagementSurveyNamedResponses)
+    .where(
+      and(
+        eq(engagementSurveyNamedResponses.personId, personId),
+        inArray(engagementSurveyNamedResponses.surveyId, ids),
+      ),
+    );
+  return new Set([...anonymous, ...named].map((r) => r.surveyId));
+}
+
 /** The open surveys that ask the signed-in person. */
 export async function mySurveys(s: ScopedSession): Promise<MySurvey[]> {
   requirePermission(s.actor, 'engagement.survey.answer');
@@ -389,19 +413,20 @@ export async function mySurveys(s: ScopedSession): Promise<MySurvey[]> {
       ),
     )
     .orderBy(asc(engagementSurveys.closesOn), asc(engagementSurveys.title));
-  const out: MySurvey[] = [];
-  for (const r of rows) {
-    if (statusOn(r, today) !== 'open' || !inAudience(r.audience, own)) continue;
-    out.push({
-      id: r.id,
-      title: r.title,
-      anonymous: r.anonymous,
-      closesOn: r.closesOn,
-      questions: r.questions.length,
-      answered: await hasAnswered(s, r, own.personId),
-    });
-  }
-  return out;
+  const asking = rows.filter((r) => statusOn(r, today) === 'open' && inAudience(r.audience, own));
+  const answered = await answeredAmong(
+    s,
+    own.personId,
+    asking.map((r) => r.id),
+  );
+  return asking.map((r) => ({
+    id: r.id,
+    title: r.title,
+    anonymous: r.anonymous,
+    closesOn: r.closesOn,
+    questions: r.questions.length,
+    answered: answered.has(r.id),
+  }));
 }
 
 export interface SurveyForm {

@@ -31,6 +31,7 @@ import {
   engagementWork,
   giveKudos,
   hideKudos,
+  homeEngagement,
   listAnnouncements,
   listNominations,
   listPolicies,
@@ -480,6 +481,53 @@ describe.skipIf(!gate.available)('engagement (database)', () => {
         [1, 'closed', '2026-11-18', '2026-11-23'],
         [2, 'open', '2026-11-25', '2026-11-30'],
       ]);
+    });
+  });
+
+  describe('the home page’s read of this module', () => {
+    it('does not query once per survey, note or announcement', async () => {
+      pin('2026-11-25');
+      const person = member('south', 1);
+      const count = async () => {
+        const client = await t.client.pool.connect();
+        const proto = Object.getPrototypeOf(client) as { query: (...args: unknown[]) => unknown };
+        client.release();
+        const original = proto.query;
+        let queries = 0;
+        proto.query = function counted(this: unknown, ...args: unknown[]) {
+          queries += 1;
+          return original.apply(this, args);
+        };
+        try {
+          await as(person.actor, (s) => homeEngagement(s));
+        } finally {
+          proto.query = original;
+        }
+        return queries;
+      };
+      const before = await count();
+      expect(before).toBeGreaterThan(5);
+      expect(before).toBeLessThan(30);
+      for (const title of ['One more', 'And another', 'A third']) {
+        const { id } = await as(hr, (s) =>
+          createSurvey(s, {
+            title,
+            anonymous: false,
+            audience: only('south'),
+            questions: [{ kind: 'scale', prompt: 'x' }],
+            opensOn: '2026-11-25',
+            closesOn: '2026-11-27',
+          }),
+        );
+        await as(hr, (s) => publishSurvey(s, id));
+      }
+      const valueId = (await as(hr, (s) => listValues(s)))[0]!.id;
+      for (const message of ['First', 'Second']) {
+        await as(member('north', 1).actor, (s) =>
+          giveKudos(s, { toPersonId: person.personId, valueId, message }),
+        );
+      }
+      expect(await count()).toBe(before);
     });
   });
 });

@@ -5,15 +5,15 @@ import { Heart } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import type { HomeData } from '../home/hooks';
 import { Feed } from './feed';
 import { GiveKudosDialog } from './give-kudos';
+import type { Outputs } from './hooks';
 
 /** The newest thank-you notes on the home page, and the way to add one. */
 export function RecognitionCard({
   recognition,
 }: {
-  recognition: NonNullable<HomeData['recognition']>;
+  recognition: NonNullable<Outputs['home']['recognition']>;
 }) {
   const t = useTranslations('engagement.home');
   const [giving, setGiving] = useState(false);

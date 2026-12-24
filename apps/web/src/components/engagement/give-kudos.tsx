@@ -36,7 +36,7 @@ export function GiveKudosDialog({ open, onClose }: { open: boolean; onClose: () 
       setValue('');
       setMessage('');
       void utils.engagement.kudos.invalidate();
-      void utils.home.get.invalidate();
+      void utils.engagement.home.invalidate();
       onClose();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),

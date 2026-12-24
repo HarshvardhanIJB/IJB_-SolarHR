@@ -69,7 +69,7 @@ function Flow({ form }: { form: SurveyForm }) {
       setSent(true);
       setAnswers({});
       void utils.engagement.surveys.mine.invalidate();
-      void utils.home.get.invalidate();
+      void utils.engagement.home.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });

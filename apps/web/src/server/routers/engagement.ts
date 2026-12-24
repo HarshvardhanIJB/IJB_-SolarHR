@@ -21,6 +21,7 @@ import {
   giveKudos,
   hideInput,
   hideKudos,
+  homeEngagement,
   kudosInput,
   listAnnouncements,
   listAwardTypes,
@@ -94,6 +95,8 @@ const anyOfTheModule = authedProcedure.use(({ ctx, next }) => {
 
 export const engagementRouter = router({
   me: anyOfTheModule.query(({ ctx }) => ctx.scope(engagementAccess)),
+  // The home page's own parts of this module, in a request of its own.
+  home: anyOfTheModule.query(({ ctx }) => ctx.scope(homeEngagement)),
 
   kudos: router({
     values: kudosRead.query(({ ctx }) => ctx.scope(listValues)),

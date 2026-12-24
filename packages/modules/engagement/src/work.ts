@@ -4,7 +4,10 @@ import { myAnnouncements } from './announcements';
 import { recognitionFeed, type FeedItem } from './kudos';
 import { mySurveys } from './surveys';
 
-/* What the home page shows of this module, each part under the viewer's own permission. */
+/*
+ * What the home page shows of this module, each part under the viewer's own permission. The page
+ * asks for it separately from its own load, so that load's query budget is untouched.
+ */
 
 export interface EngagementWork {
   surveys: { id: string; title: string; closesOn: string }[];
@@ -38,4 +41,13 @@ export async function homeRecognition(s: ScopedSession): Promise<HomeRecognition
     items: (await recognitionFeed(s, { limit: 12 })).filter((i) => !i.hiddenReason).slice(0, 4),
     canGive: hasPermission(s.actor, 'engagement.kudos.give'),
   };
+}
+
+export interface HomeEngagement {
+  work: EngagementWork;
+  recognition: HomeRecognition | null;
+}
+
+export async function homeEngagement(s: ScopedSession): Promise<HomeEngagement> {
+  return { work: await engagementWork(s), recognition: await homeRecognition(s) };
 }

@@ -8,7 +8,6 @@ import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
 import { performanceWork } from '@solarhr/module-performance';
-import { engagementWork, homeRecognition, type HomeRecognition } from '@solarhr/module-engagement';
 import {
   balancesFor,
   holidaysOfPerson,
@@ -45,7 +44,6 @@ import {
   filingRows,
   payrollRows,
   performanceRows,
-  engagementRows,
   helpdeskRows,
   probationRows,
   taskRows,
@@ -128,8 +126,6 @@ export interface HomeData {
   payslip: { month: string; payDate: string; link: string; afterExit: boolean } | null;
   /** The nearest birthdays, anniversaries and new joiners the person may see (never a birth year). */
   celebrations: HomeCelebration[] | null;
-  /** The newest thank-you notes and awards, or null for a login that may not read them. */
-  recognition: HomeRecognition | null;
 }
 
 export type HomeCelebration = { personId: string; name: string; department: string } & (
@@ -500,8 +496,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
-  const engagement = await settle(async () => engagementRows(await engagementWork(s), day.today));
-  const recognition = await settle(() => homeRecognition(s));
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -527,7 +521,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
-    ...(engagement ?? []),
   ];
   return {
     today: day.today,
@@ -552,6 +545,5 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     organisation,
     payslip,
     celebrations: celebrationRows,
-    recognition,
   };
 }
