@@ -13,6 +13,7 @@ import {
   type AnswerDef,
   type Block,
   type Column,
+  type FieldRef,
   type FixedRow,
   type KitChecklistRow,
   type SignatureSlot,
@@ -26,6 +27,8 @@ import { useT } from './hooks';
  */
 
 const NONE = 'none';
+
+type StrikeLine = Extract<Block, { kind: 'strike' }>['lines'][number];
 
 /** The block without one of its optional parts. */
 function without<T extends object, K extends keyof T>(value: T, key: K): Omit<T, K> {
@@ -515,7 +518,7 @@ function BlockEditor({
       );
     case 'fields':
       return (
-        <Entries
+        <Entries<FieldRef>
           items={block.fields}
           onChange={(fields) => set({ ...block, fields })}
           blank={() => ({ answer: 'person.fullName', label: '' })}
@@ -578,7 +581,7 @@ function BlockEditor({
       return <TableEditor block={block} set={set} answers={answers} />;
     case 'strike':
       return (
-        <Entries
+        <Entries<StrikeLine>
           items={block.lines}
           onChange={(lines) => set({ ...block, lines })}
           blank={() => ({ text: '' })}

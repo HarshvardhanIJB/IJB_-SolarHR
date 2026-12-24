@@ -51,7 +51,9 @@ export async function processKitRender(
       const stored = await storeDocument(
         s,
         {
-          typeKey: DOCUMENT_TYPES.generatedForm,
+          // A page with values in full is filed under the type no role can open directly.
+          typeKey:
+            claimed.inFull.length > 0 ? DOCUMENT_TYPES.identityForm : DOCUMENT_TYPES.generatedForm,
           ownerEntityType: CASE_OWNER_TYPE,
           ownerEntityId: row.id,
           subjectUserId: row.candidateUserId,

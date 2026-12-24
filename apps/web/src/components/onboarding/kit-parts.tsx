@@ -100,7 +100,9 @@ function Part({ summary }: { summary: Summary }) {
   const load = trpc.joiningKit.parts.get.useMutation();
   const { mutateAsync } = load;
   const [view, setView] = useState<PartView | null>(null);
-  const { caseId, code, party } = summary;
+  const { caseId, code } = summary;
+  // The queue never lists the joiner's own box.
+  const party = summary.party as Exclude<Summary['party'], 'joiner'>;
   const refetch = useCallback(() => {
     void mutateAsync({ caseId, code, party })
       .then(setView)
