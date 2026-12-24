@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   departments,
   employments,
@@ -112,6 +112,16 @@ const ITEMS = [
     training: 'Electrical safety on DC and AC sides',
     title: 'Isolation and lock-out steps',
     url: 'https://example.com/demo/isolation',
+  },
+  {
+    training: 'Working at height refresher',
+    title: 'Harness, anchor points and ladders',
+    url: 'https://example.com/demo/working-at-height',
+  },
+  {
+    training: 'Prevention of sexual harassment awareness',
+    title: 'What the law asks of everyone at work',
+    url: 'https://example.com/demo/posh',
   },
 ];
 
@@ -296,6 +306,28 @@ const SESSIONS: readonly Booking[] = [
     seats: 10,
     book: ['POS-0007', 'POS-0012'],
   },
+  // Later dates, so every course still has one ahead six weeks after a release.
+  {
+    place: 'Yard, Nashik (demo)',
+    training: 'Working at height refresher',
+    day: 63,
+    seats: 12,
+    book: ['POS-0005', 'POS-0007'],
+  },
+  {
+    place: 'Training room, Nashik (demo)',
+    training: 'Prevention of sexual harassment awareness',
+    day: 70,
+    seats: 20,
+    book: ['POS-0006'],
+  },
+  {
+    place: 'Induction room, Pune (demo)',
+    training: 'Site safety induction',
+    day: 77,
+    seats: 15,
+    book: ['POS-0012'],
+  },
 ];
 
 async function sessions(ctx: StoryContext, tally: Tally): Promise<void> {
@@ -397,17 +429,17 @@ async function loginOf(ctx: StoryContext, person: PersonRef): Promise<string | n
 
 async function record(
   ctx: StoryContext,
-  person: PersonRef,
+  personId: string,
   typeId: string,
   dates: { issuedOn: string; expiresOn: string },
   by: string,
 ): Promise<string> {
   const { id } = await ctx.as(by, (s) =>
     proposeCertification(s, {
-      personId: person.personId,
+      personId,
       certificationTypeId: typeId,
       issuer: 'Demo Safety Institute',
-      certificateNumber: `DEMO-${person.personId.slice(0, 6).toUpperCase()}`,
+      certificateNumber: `DEMO-${personId.slice(0, 6).toUpperCase()}`,
       ...dates,
     }),
   );
@@ -448,7 +480,7 @@ async function certificates(ctx: StoryContext, tally: Tally): Promise<void> {
     const by = own ?? HR;
     const id = await record(
       ctx,
-      person,
+      person.personId,
       type,
       { issuedOn: addDays(expiresOn, -1095), expiresOn },
       by,
@@ -462,6 +494,9 @@ async function certificates(ctx: StoryContext, tally: Tally): Promise<void> {
     tally.add('certificates');
   }
 
+  const fire = typeId('Fire warden');
+  if (fire) await everyoneCertified(ctx, tally, fire);
+
   // One waiting for the manager or HR to confirm.
   const sameer = await personBySeat(ctx, 'POS-0005');
   const firstAid = typeId('First aid at work');
@@ -469,7 +504,7 @@ async function certificates(ctx: StoryContext, tally: Tally): Promise<void> {
     if (!(await has(sameer.personId, firstAid))) {
       await record(
         ctx,
-        sameer,
+        sameer.personId,
         firstAid,
         { issuedOn: addDays(ctx.today, -15), expiresOn: addDays(ctx.today, 1080) },
         'employee',
@@ -479,16 +514,10 @@ async function certificates(ctx: StoryContext, tally: Tally): Promise<void> {
   }
 }
 
-async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
-  ctx.clock.pin(ctx.clock.now);
-  const catalogue = await ctx.as(HR, listSkills);
-  const skillId = (name: string) => catalogue.find((x) => x.name === name)?.id;
-  const seated = await ctx.db
-    .select({
-      personId: people.id,
-      userId: people.userId,
-      department: departments.code,
-    })
+/** Everyone holding a seat today (those serving notice included), with their department. */
+async function seatedToday(ctx: StoryContext) {
+  const rows = await ctx.db
+    .select({ personId: people.id, userId: people.userId, department: departments.code })
     .from(employments)
     .innerJoin(people, eq(people.id, employments.personId))
     .innerJoin(positionVersions, eq(positionVersions.positionId, employments.positionId))
@@ -496,10 +525,54 @@ async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
     .where(
       and(
         eq(employments.orgId, ctx.orgId),
-        isNull(employments.endDate),
-        isNull(positionVersions.effectiveTo),
+        lte(employments.startDate, ctx.today),
+        or(isNull(employments.endDate), gte(employments.endDate, ctx.today)),
+        lte(positionVersions.effectiveFrom, ctx.today),
+        or(isNull(positionVersions.effectiveTo), gte(positionVersions.effectiveTo, ctx.today)),
       ),
     );
+  return [...new Map(rows.map((row) => [row.personId, row])).values()];
+}
+
+/**
+ * Everyone without a certificate gets a fire warden one, far from running out, so nobody's record
+ * reads as empty. A seat that asks for a height certificate still shows it missing.
+ */
+async function everyoneCertified(ctx: StoryContext, tally: Tally, typeId: string): Promise<void> {
+  const seated = await seatedToday(ctx);
+  const have = new Set(
+    (
+      await ctx.db
+        .select({ personId: learningPersonCertifications.personId })
+        .from(learningPersonCertifications)
+        .where(eq(learningPersonCertifications.orgId, ctx.orgId))
+    ).map((r) => r.personId),
+  );
+  const hrUser = await ctx.userId(HR);
+  for (const person of seated) {
+    if (have.has(person.personId)) continue;
+    const id = await record(
+      ctx,
+      person.personId,
+      typeId,
+      { issuedOn: addDays(ctx.today, -100), expiresOn: addDays(ctx.today, 630) },
+      HR,
+    );
+    // HR's own waits for a second HR person; everyone else's counts once filed.
+    if (person.userId === hrUser) {
+      await ctx.as(HR_CHECKER, (s) =>
+        decideRecord(s, { kind: 'certification', id, confirm: true, note: '' }),
+      );
+    }
+    tally.add('certificates');
+  }
+}
+
+async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
+  ctx.clock.pin(ctx.clock.now);
+  const catalogue = await ctx.as(HR, listSkills);
+  const skillId = (name: string) => catalogue.find((x) => x.name === name)?.id;
+  const seated = await seatedToday(ctx);
   const existing = await ctx.db
     .select({ personId: learningPersonSkills.personId })
     .from(learningPersonSkills)

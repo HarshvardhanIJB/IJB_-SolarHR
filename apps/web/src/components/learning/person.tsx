@@ -36,7 +36,11 @@ export function PersonLearningPage({ personId }: { personId: string }) {
         <PageHeader
           title={data.personName}
           subtitle={t('subtitle')}
-          back={{ href: '/staff/learning', label: t('back') }}
+          back={
+            data.own
+              ? { href: '/staff/learning', label: t('back') }
+              : { href: '/staff/learning/tracking', label: t('backTracking') }
+          }
           {...(data.canPropose
             ? {
                 actions: (
