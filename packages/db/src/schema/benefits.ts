@@ -462,7 +462,11 @@ export const benefitDeductions = pgTable(
   ],
 );
 
-/** What locked runs took, per cover month. Appended only. */
+/**
+ * What locked runs billed and took, per cover month. Appended only. The first row of a month carries
+ * what it was billed; a part not taken is taken by a later run in a further row (billed nothing). A
+ * month is owed while its billed total is more than what was taken.
+ */
 export const benefitPremiumRecoveries = pgTable(
   'benefit_premium_recoveries',
   {
@@ -480,12 +484,16 @@ export const benefitPremiumRecoveries = pgTable(
     runId: uuid('run_id')
       .notNull()
       .references(() => payrollRuns.id),
+    billedPaise: paise('billed_paise').notNull(),
     amountPaise: paise('amount_paise').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('benefit_premium_recoveries_month_uq').on(t.personId, t.policyId, t.month),
-    check('benefit_premium_recoveries_money_ck', sql`${t.amountPaise} >= 0`),
+    uniqueIndex('benefit_premium_recoveries_month_uq').on(t.personId, t.policyId, t.month, t.runId),
+    check(
+      'benefit_premium_recoveries_money_ck',
+      sql`${t.billedPaise} >= 0 and ${t.amountPaise} >= 0`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

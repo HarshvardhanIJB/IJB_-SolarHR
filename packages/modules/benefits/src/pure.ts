@@ -4,6 +4,7 @@
  */
 import {
   MEMBER_CLASSES,
+  type BenefitKind,
   type ExitCoverRule,
   type MemberClass,
   type PartMonth,
@@ -305,14 +306,14 @@ export function monthCharge(
 }
 
 /**
- * The months payroll still has to take for one person and policy, up to the pay month: every month of
- * cover not yet recovered (a month missed because cover was approved late, or the person was left out
+ * The months payroll has still to bill for one person and policy, up to the pay month: every month of
+ * cover not yet billed (a month missed because cover was approved late, or the person was left out
  * of a run, is taken with the next).
  */
 export function dueMonths(
   rows: readonly DeductionTerms[],
   payMonth: string,
-  recovered: ReadonlySet<string>,
+  billed: ReadonlySet<string>,
 ): string[] {
   if (rows.length === 0) return [];
   const first = rows.map((r) => later(r.fromDate, r.period.from)).sort()[0]!;
@@ -320,32 +321,33 @@ export function dueMonths(
   const last = earlier(monthStart(payMonth), monthStart(period.to));
   const out: string[] = [];
   for (let month = monthStart(first); month <= last; month = addMonths(month, 1))
-    if (!recovered.has(month)) out.push(month);
+    if (!billed.has(month)) out.push(month);
   return out;
 }
 
-// ----------------------------------------------------------------------------------- payroll codes
+// --------------------------------------------------------------------------------- what payroll takes
 
-const uuidFromHex = (h: string) =>
-  `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+const CODE_RE = /^deduction\.src\.benefits\.(health|accident|term)$/;
 
-/** The item code of a month of a policy's premium (lowercase letters, digits and dots only). */
-export const premiumCode = (policyId: string, month: string): string =>
-  `p${policyId.replace(/-/g, '')}.m${month.slice(0, 4)}${month.slice(5, 7)}`;
+/**
+ * The kind of insurance a locked payroll line took, or null for any other line. One line per kind: the
+ * code is the same every month, so a ledger is mapped to it once.
+ */
+export function parsePremiumLine(code: string): BenefitKind | null {
+  return (CODE_RE.exec(code)?.[1] as BenefitKind | undefined) ?? null;
+}
 
-const CODE_RE = /^(deduction|carried)\.src\.benefits\.p([0-9a-f]{32})\.m(\d{4})(\d{2})$/;
-
-/** What a locked payroll line says about a premium month, or null for any other line. */
-export function parsePremiumLine(
-  code: string,
-): { part: 'month' | 'carried'; policyId: string; month: string } | null {
-  const m = CODE_RE.exec(code);
-  if (!m) return null;
-  return {
-    part: m[1] === 'carried' ? 'carried' : 'month',
-    policyId: uuidFromHex(m[2]!),
-    month: `${m[3]}-${m[4]}-01`,
-  };
+/** Spreads what a run took over the months it asked for, the earliest first. */
+export function allocate<T extends { owed: bigint }>(
+  entries: readonly T[],
+  taken: bigint,
+): { entry: T; taken: bigint }[] {
+  let left = taken;
+  return entries.map((entry) => {
+    const part = left < entry.owed ? left : entry.owed;
+    left -= part;
+    return { entry, taken: part };
+  });
 }
 
 // ---------------------------------------------------------------------------- the insurer's lists

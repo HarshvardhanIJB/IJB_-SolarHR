@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  allocate,
   classOfRelation,
   coverProblems,
   dueMonths,
@@ -9,7 +10,6 @@ import {
   monthCharge,
   monthlyShare,
   parsePremiumLine,
-  premiumCode,
   quote,
   renewalWindow,
   type CoverRule,
@@ -173,18 +173,19 @@ describe('windows', () => {
   });
 });
 
-describe('payroll codes', () => {
-  it('carries the policy and month in a code the engine accepts, and reads them back', () => {
-    const policy = '3f2b9c1e-1111-4222-8333-444455556666';
-    const code = premiumCode(policy, '2026-08-01');
-    expect(code).toMatch(/^[a-z0-9_.-]+$/);
-    expect(parsePremiumLine(`deduction.src.benefits.${code}`)).toEqual({
-      part: 'month',
-      policyId: policy,
-      month: '2026-08-01',
-    });
-    expect(parsePremiumLine(`carried.src.benefits.${code}`)?.part).toBe('carried');
+describe('what payroll takes', () => {
+  it('reads the one line per kind a locked run took', () => {
+    expect(parsePremiumLine('deduction.src.benefits.health')).toBe('health');
+    expect(parsePremiumLine('deduction.src.benefits.term')).toBe('term');
+    expect(parsePremiumLine('carried.src.benefits.health')).toBeNull();
     expect(parsePremiumLine('deduction.src.loans.iabc')).toBeNull();
+  });
+
+  it('spreads what was taken over the months asked for, the earliest first', () => {
+    const months = [{ owed: 100n }, { owed: 100n }, { owed: 0n }, { owed: 100n }];
+    expect(allocate(months, 150n).map((x) => x.taken)).toEqual([100n, 50n, 0n, 0n]);
+    expect(allocate(months, 300n).map((x) => x.taken)).toEqual([100n, 100n, 0n, 100n]);
+    expect(allocate(months, 0n).map((x) => x.taken)).toEqual([0n, 0n, 0n, 0n]);
   });
 });
 

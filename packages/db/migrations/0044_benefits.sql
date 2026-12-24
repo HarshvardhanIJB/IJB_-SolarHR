@@ -274,9 +274,10 @@ CREATE TABLE "benefit_premium_recoveries" (
 	"policy_id" uuid NOT NULL,
 	"month" date NOT NULL,
 	"run_id" uuid NOT NULL,
+	"billed_paise" bigint NOT NULL,
 	"amount_paise" bigint NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "benefit_premium_recoveries_money_ck" CHECK ("benefit_premium_recoveries"."amount_paise" >= 0)
+	CONSTRAINT "benefit_premium_recoveries_money_ck" CHECK ("benefit_premium_recoveries"."billed_paise" >= 0 and "benefit_premium_recoveries"."amount_paise" >= 0)
 );
 --> statement-breakpoint
 ALTER TABLE "benefit_premium_recoveries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -394,7 +395,7 @@ CREATE INDEX "benefit_members_policy_idx" ON "benefit_members" USING btree ("pol
 CREATE UNIQUE INDEX "benefit_policies_number_uq" ON "benefit_policies" USING btree ("org_id","insurer","policy_number","period_from");--> statement-breakpoint
 CREATE INDEX "benefit_policy_rates_version_idx" ON "benefit_policy_rates" USING btree ("version_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "benefit_policy_versions_uq" ON "benefit_policy_versions" USING btree ("policy_id","effective_from");--> statement-breakpoint
-CREATE UNIQUE INDEX "benefit_premium_recoveries_month_uq" ON "benefit_premium_recoveries" USING btree ("person_id","policy_id","month");--> statement-breakpoint
+CREATE UNIQUE INDEX "benefit_premium_recoveries_month_uq" ON "benefit_premium_recoveries" USING btree ("person_id","policy_id","month","run_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "benefit_settings_org_uq" ON "benefit_settings" USING btree ("org_id");--> statement-breakpoint
 CREATE INDEX "benefit_windows_person_idx" ON "benefit_windows" USING btree ("person_id","closes_on");--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "benefit_cards" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("benefit_cards"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("benefit_cards"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint

@@ -1,5 +1,5 @@
 {
-  "id": "bad9f51a-56f4-460d-8d8b-ec2172e78f96",
+  "id": "2b4fb815-93e3-4984-ad23-8c40986a4301",
   "prevId": "717bd52b-9424-44bf-a8e1-5d02b7046aa8",
   "version": "7",
   "dialect": "postgresql",
@@ -61337,6 +61337,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "billed_paise": {
+          "name": "billed_paise",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
         "amount_paise": {
           "name": "amount_paise",
           "type": "bigint",
@@ -61369,6 +61375,12 @@
             },
             {
               "expression": "month",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "run_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -61464,7 +61476,7 @@
       "checkConstraints": {
         "benefit_premium_recoveries_money_ck": {
           "name": "benefit_premium_recoveries_money_ck",
-          "value": "\"benefit_premium_recoveries\".\"amount_paise\" >= 0"
+          "value": "\"benefit_premium_recoveries\".\"billed_paise\" >= 0 and \"benefit_premium_recoveries\".\"amount_paise\" >= 0"
         }
       },
       "isRLSEnabled": false

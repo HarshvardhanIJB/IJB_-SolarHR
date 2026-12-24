@@ -71,7 +71,6 @@ import {
   setPolicyStatus,
   submitEnrolment,
 } from './index';
-import { premiumCode } from './pure';
 import { addEmployeeLogin, seedBenefitsForTest } from './testing';
 
 /*
@@ -486,7 +485,7 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       august = await runMonth('2026-08');
       const lines = await insuranceLines(august, 'chetan');
       expect(lines.map((l) => [l.code, String(l.amount)])).toEqual([
-        [`deduction.src.benefits.${premiumCode(policyId, '2026-08-01')}`, '50000'],
+        ['deduction.src.benefits.health', '50000'],
       ]);
       expect((await insuranceLines(august, 'bala')).map((l) => String(l.amount))).toEqual([
         '20000',
@@ -496,8 +495,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
         .select()
         .from(benefitPremiumRecoveries)
         .where(eq(benefitPremiumRecoveries.personId, person('chetan')));
-      expect(taken.map((r) => [r.month, r.amountPaise, r.runId])).toEqual([
-        ['2026-08-01', 50_000n, august],
+      expect(taken.map((r) => [r.month, r.billedPaise, r.amountPaise, r.runId])).toEqual([
+        ['2026-08-01', 50_000n, 50_000n, august],
       ]);
     }, 900_000);
 

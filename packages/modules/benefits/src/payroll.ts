@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import { benefitDeductions, benefitEsiCover, benefitPremiumRecoveries } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
-  registerCarriedNamer,
+  registerCarriedOwedCheck,
   registerPayrollInputSource,
   registerRunLockedHook,
   runPeopleLocked,
@@ -22,46 +22,33 @@ import {
 } from './constants';
 import { delegated, employmentEnds, trustedSession } from './context';
 import {
+  allocate,
   dueMonths,
   monthCharge,
   monthEnd,
   monthStart,
   parsePremiumLine,
-  premiumCode,
   type DeductionTerms,
   type MonthTime,
 } from './pure';
 
 /*
  * The employee's share reaches payroll (BEN-03) as an input the run module passes in, like a loan
- * instalment: for each regular run, every month of cover up to the pay month that no locked run has
- * taken is a deduction line. The amount comes from the deduction rows approval wrote (amounts, dates
- * and the policy's rules; never a dependant or a claim). What net pay or the deduction cap cannot take
- * is carried forward by the engine's own rule. When a run is locked the months it took are written
- * down, so no month is taken twice.
+ * instalment: for each regular run, one deduction line per kind of insurance, holding every month of
+ * cover up to the pay month not yet billed and whatever an earlier run billed and could not take. The
+ * amount comes from the deduction rows approval wrote (amounts, dates and the policy's rules; never a
+ * dependant or a claim). When a run is locked, what it billed and took is written down.
+ *
+ * What net pay or the deduction cap cannot take is carried by this module, not by the engine: the line
+ * code is the same every month (one ledger per kind), and the engine refuses two carried lines of one
+ * code, so the run is told its own carry-forward of these codes is not owed.
  */
 
 const KIND_WORDS: Record<BenefitKind, string> = {
-  health: 'Health insurance',
-  accident: 'Accident insurance',
-  term: 'Term life insurance',
+  health: 'Health insurance premium',
+  accident: 'Accident insurance premium',
+  term: 'Term life insurance premium',
 };
-const MONTH_WORDS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-const premiumLabel = (kind: BenefitKind, month: string) =>
-  `${KIND_WORDS[kind]} premium, ${MONTH_WORDS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 
 type DeductionRow = typeof benefitDeductions.$inferSelect;
 
@@ -81,7 +68,10 @@ interface Due {
   deductionId: string;
   kind: BenefitKind;
   month: string;
-  amount: bigint;
+  /** What this run bills the month for the first time (nothing when it was billed before). */
+  billed: bigint;
+  /** What this run asks of it. */
+  owed: bigint;
 }
 
 interface RunDates {
@@ -114,7 +104,7 @@ async function monthTimes(
   );
 }
 
-/** Every month each of the run's people still owes, a month at nothing included. */
+/** Every month each of the run's people still owes or has to be billed, a month at nothing included. */
 async function dueFor(
   s: ScopedSession,
   run: RunDates,
@@ -136,7 +126,7 @@ async function dueFor(
       asc(benefitDeductions.createdAt),
     );
   if (rows.length === 0) return [];
-  const taken = await t.tx
+  const ledger = await t.tx
     .select()
     .from(benefitPremiumRecoveries)
     .where(
@@ -144,7 +134,8 @@ async function dueFor(
         eq(benefitPremiumRecoveries.orgId, s.actor.orgId),
         inArray(benefitPremiumRecoveries.personId, ids),
       ),
-    );
+    )
+    .orderBy(asc(benefitPremiumRecoveries.month), asc(benefitPremiumRecoveries.createdAt));
   const ends = await employmentEnds(t, ids);
   const employment = new Map(people.map((x) => [x.personId, x.employmentId]));
 
@@ -157,12 +148,22 @@ async function dueFor(
   const times = new Map<string, Map<string, MonthTime>>();
   const out: Due[] = [];
   for (const group of groups.values()) {
-    const { personId, policyId } = group[0]!;
-    const recovered = new Set(
-      taken.filter((r) => r.personId === personId && r.policyId === policyId).map((r) => r.month),
-    );
+    const { personId, policyId, kind } = group[0]!;
+    // What each billed month still owes.
+    const open = new Map<string, { owed: bigint; deductionId: string }>();
+    for (const row of ledger) {
+      if (row.personId !== personId || row.policyId !== policyId) continue;
+      const before = open.get(row.month)?.owed ?? 0n;
+      open.set(row.month, {
+        owed: before + row.billedPaise - row.amountPaise,
+        deductionId: row.deductionId,
+      });
+    }
+    for (const [month, { owed, deductionId }] of open)
+      if (owed > 0n) out.push({ personId, policyId, deductionId, kind, month, billed: 0n, owed });
+
     const terms = group.map(termsOf);
-    for (const month of dueMonths(terms, run.periodTo, recovered)) {
+    for (const month of dueMonths(terms, run.periodTo, new Set(open.keys()))) {
       let time: MonthTime | null = null;
       if (terms.some((x) => x.unpaidLeave !== 'deduct')) {
         let found = times.get(month);
@@ -173,18 +174,39 @@ async function dueFor(
         time = found.get(personId) ?? null;
       }
       const latest = [...group].reverse().find((r) => r.fromDate <= monthEnd(month)) ?? group[0]!;
+      const amount = monthCharge(terms, month, ends.get(personId) ?? null, time);
       out.push({
         personId,
         policyId,
         deductionId: latest.id,
-        kind: latest.kind,
+        kind,
         month,
-        amount: monthCharge(terms, month, ends.get(personId) ?? null, time),
+        billed: amount,
+        owed: amount,
       });
     }
   }
+  return out.sort(
+    (a, b) =>
+      a.personId.localeCompare(b.personId) ||
+      a.month.localeCompare(b.month) ||
+      a.policyId.localeCompare(b.policyId),
+  );
+}
+
+/** The run's deductions of one person: one total per kind, with the months behind it. */
+function byKind(due: readonly Due[]) {
+  const out = new Map<string, { personId: string; kind: BenefitKind; entries: Due[] }>();
+  for (const entry of due) {
+    const key = `${entry.personId}:${entry.kind}`;
+    const group = out.get(key) ?? { personId: entry.personId, kind: entry.kind, entries: [] };
+    group.entries.push(entry);
+    out.set(key, group);
+  }
   return out;
 }
+
+const total = (entries: readonly Due[]) => entries.reduce((sum, e) => sum + e.owed, 0n);
 
 async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
   if (event.kind !== 'regular') return;
@@ -206,38 +228,41 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
   }
 
   const full = people.filter((x) => x.mode === 'full' && !x.afterExit);
-  const due = await dueFor(s, event, full);
+  const groups = byKind(await dueFor(s, event, full));
   const byPerson = new Map(full.map((x) => [x.personId, x]));
-  const wanted = new Set(due.map((d) => `${d.personId}:${premiumCode(d.policyId, d.month)}`));
-  // A month the run deducts that is no longer owed (taken by another run since): compute again.
+  // A deduction the run holds that is no longer owed (taken by another run since): compute again.
   for (const person of people)
     for (const line of person.lines) {
-      const parsed = parsePremiumLine(line.code);
-      if (!parsed || parsed.part !== 'month' || BigInt(line.amount) <= 0n) continue;
-      if (!wanted.has(`${person.personId}:${premiumCode(parsed.policyId, parsed.month)}`))
+      const kind = parsePremiumLine(line.code);
+      if (kind && BigInt(line.amount) > 0n && !groups.has(`${person.personId}:${kind}`))
         throw new ConflictError('errors.benefits.runMismatch');
     }
 
-  for (const entry of due) {
-    const person = byPerson.get(entry.personId);
+  for (const { personId, kind, entries } of groups.values()) {
+    const person = byPerson.get(personId);
     if (!person) continue;
-    const code = premiumCode(entry.policyId, entry.month);
-    const line = person.lines.find((l) => l.code === `deduction.src.${PAYROLL_SOURCE_KEY}.${code}`);
-    const carried = person.carryForwards.find(
-      (c) => c.code === `src.${PAYROLL_SOURCE_KEY}.${code}`,
-    );
-    // Asked for after the run was computed: the next run takes it.
-    if (entry.amount > 0n && !line && !carried) continue;
-    await t.tx.insert(benefitPremiumRecoveries).values({
-      orgId: s.actor.orgId,
-      deductionId: entry.deductionId,
-      personId: entry.personId,
-      policyId: entry.policyId,
-      month: entry.month,
-      runId: event.runId,
-      // What the month was billed: what was taken plus what the engine carries forward.
-      amountPaise: BigInt(line?.amount ?? '0') + BigInt(carried?.amount ?? '0'),
-    });
+    const code = `src.${PAYROLL_SOURCE_KEY}.${kind}`;
+    const line = person.lines.find((l) => l.code === `deduction.${code}`);
+    const carried = person.carryForwards.find((c) => c.code === code);
+    const asked = total(entries);
+    // Approved after the run was computed: none of it was asked, so the next run takes it all.
+    const computed = line !== undefined || carried !== undefined;
+    if (computed && BigInt(line?.amount ?? '0') + BigInt(carried?.amount ?? '0') !== asked)
+      throw new ConflictError('errors.benefits.runMismatch');
+    if (!computed && asked > 0n) continue;
+    for (const { entry, taken } of allocate(entries, BigInt(line?.amount ?? '0'))) {
+      if (entry.billed === 0n && taken === 0n && entry.owed > 0n) continue;
+      await t.tx.insert(benefitPremiumRecoveries).values({
+        orgId: s.actor.orgId,
+        deductionId: entry.deductionId,
+        personId,
+        policyId: entry.policyId,
+        month: entry.month,
+        runId: event.runId,
+        billedPaise: entry.billed,
+        amountPaise: taken,
+      });
+    }
   }
 }
 
@@ -257,40 +282,26 @@ export function registerBenefitPayrollSource(): void {
         run,
         people.filter((x) => !x.afterExit),
       );
-      for (const entry of due) {
-        if (entry.amount <= 0n) continue;
-        const items = out.get(entry.personId) ?? [];
+      for (const { personId, kind, entries } of byKind(due).values()) {
+        const amount = total(entries);
+        if (amount <= 0n) continue;
+        const items = out.get(personId) ?? [];
         items.push({
-          code: premiumCode(entry.policyId, entry.month),
-          label: premiumLabel(entry.kind, entry.month),
+          code: kind,
+          label: KIND_WORDS[kind],
           kind: 'deduction',
-          amount: entry.amount,
+          amount,
           recoveryType: DEDUCTION_TYPE,
         });
-        out.set(entry.personId, items);
+        out.set(personId, items);
       }
       return out;
     },
   });
   registerRunLockedHook(onLocked);
-  // A shortfall taken in a later run keeps its words on the sheet and the payslip.
-  registerCarriedNamer(async (s, codes) => {
-    const out = new Map<string, string>();
-    for (const code of codes) {
-      const parsed = parsePremiumLine(`carried.${code}`);
-      if (!parsed) continue;
-      const [row] = await s.tx
-        .select({ kind: benefitDeductions.kind })
-        .from(benefitDeductions)
-        .where(
-          and(
-            eq(benefitDeductions.orgId, s.actor.orgId),
-            eq(benefitDeductions.policyId, parsed.policyId),
-          ),
-        )
-        .limit(1);
-      if (row) out.set(code, premiumLabel(row.kind, parsed.month));
-    }
-    return out;
-  });
+  // The engine's own carry-forward of a premium is never taken: this module asks for it again.
+  registerCarriedOwedCheck(
+    async (_s, codes) =>
+      new Set(codes.filter((code) => code.startsWith(`src.${PAYROLL_SOURCE_KEY}.`))),
+  );
 }
