@@ -1,6 +1,6 @@
 {
-  "id": "eec62233-0aa2-4906-957f-4777be1d16f6",
-  "prevId": "2a5a8e1b-5acf-41de-aac0-1900707c4957",
+  "id": "b4db5c92-890c-4ea9-9811-3e27c2d04852",
+  "prevId": "7a526e7e-4dd7-409e-9597-d3881ee4b009",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -62132,6 +62132,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "sent": {
+          "name": "sent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",

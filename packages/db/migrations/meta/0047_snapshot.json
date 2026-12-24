@@ -1,5 +1,5 @@
 {
-  "id": "2a5a8e1b-5acf-41de-aac0-1900707c4957",
+  "id": "7a526e7e-4dd7-409e-9597-d3881ee4b009",
   "prevId": "9fee666a-69af-416c-8c6d-ca9d9a0aa74e",
   "version": "7",
   "dialect": "postgresql",
@@ -61942,6 +61942,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "sent": {
+          "name": "sent",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",

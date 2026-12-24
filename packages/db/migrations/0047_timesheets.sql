@@ -119,6 +119,7 @@ CREATE TABLE "timesheet_versions" (
 	"decided_at" timestamp with time zone,
 	"decision_comment" text,
 	"total_minutes" integer DEFAULT 0 NOT NULL,
+	"sent" jsonb,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
