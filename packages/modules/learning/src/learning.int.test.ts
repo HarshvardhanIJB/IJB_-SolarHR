@@ -30,12 +30,15 @@ import {
 import {
   addRequirement,
   assignTraining,
+  assignmentsOfPerson,
   cancelAssignment,
   cancelSession,
   certificateDownload,
   completeCertificateUpload,
   completeVideoUpload,
+  correctCertification,
   courseView,
+  creditAttendance,
   decideRecord,
   endRule,
   expiryList,
@@ -47,6 +50,7 @@ import {
   listRules,
   listSkills,
   listTrainings,
+  lockAssignments,
   markAttendance,
   markItemDone,
   myAssessment,
@@ -65,9 +69,11 @@ import {
   saveQuestion,
   saveRule,
   saveSession,
+  saveTraining,
   setLearningClockOverride,
   skillMatrix,
   startAttempt,
+  storeCertificateFile,
   submitAttempt,
   tracking,
   trackingWorkbook,
@@ -198,7 +204,6 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(await runAssignmentSync(db(), { now: clock })).toEqual({
         created: 0,
         cancelled: 0,
-        restored: 0,
       });
       const rows = await rowsOf(height);
       expect(rows.map((r) => r.personId).sort()).toEqual(
@@ -367,8 +372,9 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       const open = (await rowsOf(height)).filter(
         (r) => r.personId === team.persons.asha && !r.completedOn && !r.cancelledOn,
       );
-      // What was owed stays owed: the open round takes the old due date.
-      expect(open.map((r) => [r.cycle, r.dueOn])).toEqual([[2, '2026-10-01']]);
+      // What was owed stays owed: the open round takes the old due date. It is the third: the one
+      // closed with the rule stayed closed, and giving it again by hand made a new one.
+      expect(open.map((r) => [r.cycle, r.dueOn])).toEqual([[3, '2026-10-01']]);
     });
 
     it('counts a session only for the round it fell in, and keeps a session that was held', async () => {
@@ -843,7 +849,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         }),
       );
       expect(await refusal(late())).toBe('errors.learning.attemptClosed');
-      // The closed attempt did not use up the granted try.
+      // Assigned again it is a new round, with attempts of its own.
       const fresh = await as(bala, (s) => startAttempt(s, posh));
       expect(fresh.attemptId).not.toBe(granted.attemptId);
       await as(bala, (s) => submitAttempt(s, { attemptId: fresh.attemptId, answers: {} }));
@@ -1049,6 +1055,308 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       await storage.store.put(good.key, mp4, { contentType: 'video/mp4' });
       await as(hr, (s) =>
         completeVideoUpload(s, made.id, { key: good.key, mediaType: 'video/mp4' }, deps),
+      );
+    });
+  });
+
+  describe('after something is taken back, corrected or changed', () => {
+    const training = async (name: string) =>
+      (
+        await as(hr, (s) =>
+          saveTraining(s, { name, category: 'safety', description: '', active: true }),
+        )
+      ).id;
+    const assign = (person: keyof TeamFixture['persons'], trainingId: string, dueOn: string) =>
+      as(hr, (s) => assignTraining(s, { personIds: [team.persons[person]], trainingId, dueOn }));
+    const yard = async (trainingId: string, date: string) =>
+      (
+        await as(hr, (s) =>
+          saveSession(s, {
+            trainingId,
+            mode: 'classroom',
+            startsLocal: `${date}T10:00`,
+            endsLocal: `${date}T12:00`,
+            trainerPersonId: null,
+            trainerName: 'Outside trainer',
+            place: 'Yard',
+            link: '',
+            seats: 5,
+          }),
+        )
+      ).id;
+    const question = (trainingId: string, over: { id?: string; text?: string; swap?: boolean }) =>
+      as(hr, (s) =>
+        saveQuestion(s, {
+          ...(over.id ? { id: over.id } : {}),
+          trainingId,
+          text: over.text ?? 'Who checks the ladder?',
+          options: over.swap ? ['Nobody', 'The climber'] : ['The climber', 'Nobody'],
+          correct: [over.swap ? 1 : 0],
+          sortOrder: 0,
+          active: true,
+        }),
+      );
+    let ladder = '';
+    let questionId = '';
+
+    it('asks afresh, never with the old date, once a closed training is needed again', async () => {
+      pin('2028-01-01');
+      const rescue = await training('Rescue from height');
+      // Given by hand and taken back long before a rule asks for it.
+      await assign('asha', rescue, '2028-01-31');
+      await as(hr, async (s) => cancelAssignment(s, (await rowOf('asha', rescue)).id));
+      pin('2028-02-01');
+      const [l7] = await db()
+        .select({ id: grades.id })
+        .from(grades)
+        .where(and(eq(grades.orgId, t.orgId), eq(grades.code, 'L7')));
+      await as(hr, (s) =>
+        saveRule(s, {
+          name: 'Rescue for technicians',
+          trainingId: rescue,
+          gradeIds: [l7!.id],
+          departmentIds: [],
+          positionIds: [],
+          locationIds: [],
+          legalEntityIds: [team.entityId],
+          joinersOnly: false,
+          dueDays: 30,
+          joinerDueDays: null,
+          repeatMonths: null,
+          effectiveFrom: '2028-02-01',
+        }),
+      );
+      await runAssignmentSync(db(), { now: clock });
+      expect(await rowOf('asha', rescue)).toMatchObject({
+        cycle: 2,
+        source: 'rule',
+        dueOn: '2028-03-02',
+      });
+      const active = (on: boolean) =>
+        as(hr, (s) =>
+          saveTraining(s, {
+            id: rescue,
+            name: 'Rescue from height',
+            category: 'safety',
+            description: '',
+            active: on,
+          }),
+        );
+      pin('2028-04-01');
+      await active(false);
+      await runAssignmentSync(db(), { now: clock });
+      expect(await rowOf('asha', rescue)).toMatchObject({ cancelledOn: '2028-04-01' });
+      pin('2029-04-01');
+      await active(true);
+      await runAssignmentSync(db(), { now: clock });
+      expect(await rowOf('asha', rescue)).toMatchObject({
+        cycle: 3,
+        cancelledOn: null,
+        dueOn: '2029-05-01',
+      });
+      expect((await runAssignmentSync(db(), { now: clock })).created).toBe(0);
+    });
+
+    it('replaces a wrong certificate with its correction, whatever the dates', async () => {
+      pin('2029-04-02');
+      const types = await as(hr, listCertificationTypes);
+      const permit = types.find((x) => x.name === 'Electrical work permit')!.id;
+      const deps = { store: storage.store };
+      const wrong = await as(hr, (s) =>
+        proposeCertification(s, {
+          personId: team.persons.dev,
+          certificationTypeId: permit,
+          issuer: 'Demo Safety Institute',
+          certificateNumber: 'DEMO-EWP-1',
+          issuedOn: '2029-04-01',
+          expiresOn: '2032-03-31',
+        }),
+      );
+      await as(hr, (s) =>
+        storeCertificateFile(
+          s,
+          wrong.id,
+          { fileName: 'permit.pdf', mediaType: 'application/pdf', bytes: PDF },
+          deps,
+        ),
+      );
+      const right = {
+        id: wrong.id,
+        issuer: 'Demo Safety Institute',
+        certificateNumber: 'DEMO-EWP-1',
+        issuedOn: '2029-04-01',
+        expiresOn: '2030-03-31',
+        reason: 'The paper says 2030.',
+      };
+      expect(await refusal(as(dev, (s) => correctCertification(s, right)))).toBe(
+        'errors.core.accessDenied',
+      );
+      expect(await refusal(as(hr, (s) => correctCertification(s, { ...right, reason: ' ' })))).toBe(
+        'errors.learning.reasonRequired',
+      );
+      const made = await as(hr, (s) => correctCertification(s, right));
+      const mine = await as(dev, myLearning);
+      expect(
+        mine.certifications
+          .filter((c) => c.certificationTypeId === permit)
+          .map((c) => [c.status, c.expiresOn]),
+      ).toEqual([
+        ['confirmed', '2030-03-31'],
+        ['corrected', '2032-03-31'],
+      ]);
+      expect((await as(dev, (s) => certificateDownload(s, made.id, deps))).fileName).toBe(
+        'permit.pdf',
+      );
+      expect(await refusal(as(hr, (s) => correctCertification(s, right)))).toBe(
+        'errors.learning.cannotCorrect',
+      );
+      const trail = await db().select().from(auditLog).where(eq(auditLog.entityId, made.id));
+      expect(trail.map((a) => a.action)).toContain('correct');
+    });
+
+    it('never costs an attempt when a question is edited', async () => {
+      pin('2029-04-03');
+      ladder = await training('Ladder rules');
+      await as(hr, (s) =>
+        saveAssessment(s, {
+          trainingId: ladder,
+          passPercent: 60,
+          attemptsAllowed: 1,
+          active: true,
+        }),
+      );
+      questionId = (await question(ladder, {})).id;
+      await assign('asha', ladder, '2029-05-01');
+      const started = await as(asha, (s) => startAttempt(s, ladder));
+      const ids = (options: { id: string; text: string }[]) =>
+        Object.fromEntries(options.map((o) => [o.text, o.id]));
+      const before = ids(started.questions[0]!.options);
+      // The same choices in another order are the same question: ids and the attempt stay.
+      await question(ladder, { id: questionId, swap: true });
+      const open = (await as(asha, (s) => myAssessment(s, ladder)))!.open!;
+      expect(open.attemptId).toBe(started.attemptId);
+      expect(ids(open.questions[0]!.options)).toEqual(before);
+      const closedBefore = await noticesOf(asha, 'learning.notice.attempt_closed');
+      await question(ladder, { id: questionId, text: 'Who checks a ladder before use?' });
+      expect(await noticesOf(asha, 'learning.notice.attempt_closed')).toBe(closedBefore + 1);
+      expect(await as(asha, (s) => myAssessment(s, ladder))).toMatchObject({
+        open: null,
+        attemptsUsed: 0,
+      });
+      expect(
+        await refusal(
+          as(asha, (s) => submitAttempt(s, { attemptId: started.attemptId, answers: {} })),
+        ),
+      ).toBe('errors.learning.attemptClosed');
+    });
+
+    it('lets a send and a cancel of the same round meet without a deadlock', async () => {
+      const attempt = await as(asha, (s) => startAttempt(s, ladder));
+      const round = await rowOf('asha', ladder);
+      let locked!: () => void;
+      let go!: () => void;
+      const isLocked = new Promise<void>((resolve) => (locked = resolve));
+      const mayCancel = new Promise<void>((resolve) => (go = resolve));
+      // The canceller holds the assignment before the send begins: the worst order to meet in.
+      const cancelling = as(hr, async (s) => {
+        await lockAssignments(s, [round.id]);
+        locked();
+        await mayCancel;
+        await cancelAssignment(s, round.id);
+      });
+      await isLocked;
+      const sending = refusal(
+        as(asha, (s) => submitAttempt(s, { attemptId: attempt.attemptId, answers: {} })),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      go();
+      await cancelling;
+      expect(await sending).toBe('errors.learning.attemptClosed');
+    });
+
+    it('says when attendance did not count, and lets the training administrator count it', async () => {
+      pin('2029-05-01');
+      const drill = await training('Evacuation drill');
+      const session = await yard(drill, '2029-05-02');
+      await as(hr, (s) =>
+        nominate(s, { sessionId: session, personIds: [team.persons.chetan, team.persons.dev] }),
+      );
+      pin('2029-05-04');
+      await assign('chetan', drill, '2029-05-31');
+      const mark = (attendance: 'attended' | null) =>
+        as(hr, (s) =>
+          markAttendance(s, {
+            sessionId: session,
+            marks: [
+              { personId: team.persons.chetan, attendance },
+              { personId: team.persons.dev, attendance },
+            ],
+          }),
+        );
+      await mark('attended');
+      const seat = async () =>
+        (await as(hr, (s) => getSession(s, session))).roster.find(
+          (r) => r.personId === team.persons.chetan,
+        )!;
+      const round = await rowOf('chetan', drill);
+      expect((await seat()).notCounted).toEqual({ assignmentId: round.id, canCredit: true });
+      const shown = await as(hr, (s) => assignmentsOfPerson(s, team.persons.chetan));
+      expect(shown.find((a) => a.id === round.id)!.uncounted).toEqual({
+        sessionId: session,
+        heldOn: '2029-05-02',
+      });
+      const credit = { assignmentId: round.id, sessionId: session };
+      expect(await refusal(as(lead, (s) => creditAttendance(s, credit)))).toBe(
+        'errors.core.accessDenied',
+      );
+      await as(hr, (s) => creditAttendance(s, credit));
+      expect(await rowOf('chetan', drill)).toMatchObject({
+        completedOn: '2029-05-02',
+        completionKind: 'session',
+      });
+      expect((await seat()).notCounted).toBeNull();
+      expect(await refusal(as(hr, (s) => creditAttendance(s, credit)))).toBe(
+        'errors.learning.nothingToCredit',
+      );
+      // Marked against the wrong session: the marks come off, what they completed is open again,
+      // and the session can be called off.
+      expect((await as(hr, (s) => getSession(s, session))).session.status).toBe('completed');
+      await mark(null);
+      expect((await rowOf('chetan', drill)).completedOn).toBeNull();
+      expect((await seat()).attendance).toBeNull();
+      expect((await as(hr, (s) => getSession(s, session))).session.status).toBe('scheduled');
+      await as(hr, (s) => cancelSession(s, session));
+    });
+
+    it('offers no start on a round a session has already completed', async () => {
+      pin('2029-06-01');
+      const harness = await training('Harness care');
+      await assign('bala', harness, '2029-06-30');
+      const session = await yard(harness, '2029-06-02');
+      await as(hr, (s) => nominate(s, { sessionId: session, personIds: [team.persons.bala] }));
+      pin('2029-06-02', '13:00');
+      await as(hr, (s) =>
+        markAttendance(s, {
+          sessionId: session,
+          marks: [{ personId: team.persons.bala, attendance: 'attended' }],
+        }),
+      );
+      // The assessment is added after the round was done.
+      await as(hr, (s) =>
+        saveAssessment(s, {
+          trainingId: harness,
+          passPercent: 60,
+          attemptsAllowed: 1,
+          active: true,
+        }),
+      );
+      expect(await as(bala, (s) => myAssessment(s, harness))).toMatchObject({
+        done: true,
+        passed: false,
+        open: null,
+      });
+      expect(await refusal(as(bala, (s) => startAttempt(s, harness)))).toBe(
+        'errors.learning.alreadyPassed',
       );
     });
   });

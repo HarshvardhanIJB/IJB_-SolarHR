@@ -67,6 +67,12 @@ export const learningEvents = {
     'Your record was checked',
     '{{item}} was {{outcome}}. Open your learning to see it.',
   ),
+  attemptClosed: event(
+    'attempt_closed',
+    ['training'],
+    'An assessment was changed',
+    'A question of the assessment of {{training}} was changed while you had it open. That attempt does not count. Start again when you are ready.',
+  ),
   nominated: event(
     'nominated',
     ['training', 'date'],

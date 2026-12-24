@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, sql } from '@solarhr/db/orm';
 import {
   learningAssessments,
+  learningAssignments,
   learningFeedback,
   learningNominations,
   learningSessions,
@@ -32,7 +33,7 @@ import {
   holdsOrgWide,
 } from './context';
 import { findTraining } from './catalogue';
-import { completeAssignment, reopenCompletion } from './assignments';
+import { completeAssignment, reopenCompletion, uncountedAttendance } from './assignments';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -185,6 +186,8 @@ export interface RosterRow {
   personName: string;
   attendance: 'attended' | 'absent' | null;
   canWithdraw: boolean;
+  /** Attended, but their assignment was made after this session: it has not counted. */
+  notCounted: { assignmentId: string; canCredit: boolean } | null;
 }
 
 export interface SessionDetail {
@@ -227,6 +230,23 @@ export async function getSession(s: ScopedSession, id: string): Promise<SessionD
     booked.map((b) => b.personId),
   );
   const open = row.status === 'scheduled' && !session!.started;
+  const uncounted = new Map<string, string>();
+  const came = booked.filter((b) => b.attendance === 'attended').map((b) => b.personId);
+  if (came.length > 0) {
+    const credits = await uncountedAttendance(s, came);
+    const owners = await s.tx
+      .select({ id: learningAssignments.id, personId: learningAssignments.personId })
+      .from(learningAssignments)
+      .where(
+        and(
+          eq(learningAssignments.orgId, s.actor.orgId),
+          inArray(learningAssignments.id, [...credits.keys()]),
+        ),
+      );
+    for (const o of owners) {
+      if (credits.get(o.id)!.sessionId === id) uncounted.set(o.personId, o.id);
+    }
+  }
   const roster = booked
     .filter((b) => desk || trainer || b.personId === own?.personId || reach.has(b.personId))
     .map((b) => ({
@@ -234,6 +254,12 @@ export async function getSession(s: ScopedSession, id: string): Promise<SessionD
       personName: names.get(b.personId) ?? '',
       attendance: b.attendance as RosterRow['attendance'],
       canWithdraw: open && (b.personId === own?.personId || reach.has(b.personId)),
+      notCounted: uncounted.has(b.personId)
+        ? {
+            assignmentId: uncounted.get(b.personId)!,
+            canCredit: desk && b.personId !== own?.personId,
+          }
+        : null,
     }))
     .sort((a, b) => a.personName.localeCompare(b.personName));
 
@@ -512,13 +538,15 @@ export async function withdrawNomination(
 
 export interface Mark {
   personId: string;
-  attendance: 'attended' | 'absent';
+  /** Null takes a mark off again: it was made against the wrong person or session. */
+  attendance: 'attended' | 'absent' | null;
 }
 
 /**
  * The trainer (or the session desk) says who came. Attending completes the person's assignment of
  * the training, unless the training has an assessment: then the pass completes it. Correcting
- * "attended" to "absent" takes the completion back. Nobody marks their own attendance.
+ * "attended" to "absent", or taking the mark off, takes the completion back. Nobody marks their
+ * own attendance.
  */
 export async function markAttendance(
   s: ScopedSession,
@@ -560,12 +588,16 @@ export async function markAttendance(
     if (nomination.attendance === mark.attendance) continue;
     await s.tx
       .update(learningNominations)
-      .set({ attendance: mark.attendance, markedBy: s.actor.userId, markedAt: clockNow() })
+      .set({
+        attendance: mark.attendance,
+        markedBy: mark.attendance ? s.actor.userId : null,
+        markedAt: mark.attendance ? clockNow() : null,
+      })
       .where(eq(learningNominations.id, nomination.id));
     nomination.attendance = mark.attendance;
     await audit(s, 'attendance', AUDIT.nomination, row.id, {
       personId: mark.personId,
-      attendance: mark.attendance,
+      attendance: mark.attendance ?? 'cleared',
     });
     if (mark.attendance === 'attended') {
       if (!assessment) {
@@ -581,12 +613,13 @@ export async function markAttendance(
       await reopenCompletion(s, { personId: mark.personId, ref: row.id });
     }
   }
-  if (booked.length > 0 && booked.every((b) => byPerson.get(b.personId)!.attendance !== null)) {
-    await s.tx
-      .update(learningSessions)
-      .set({ status: 'completed' })
-      .where(eq(learningSessions.id, row.id));
-    if (row.status !== 'completed') await audit(s, 'complete', AUDIT.session, row.id);
+  // Held once everyone booked is marked; open again when a mark is taken off.
+  const all =
+    booked.length > 0 && booked.every((b) => byPerson.get(b.personId)!.attendance !== null);
+  const status = all ? 'completed' : 'scheduled';
+  if (status !== row.status) {
+    await s.tx.update(learningSessions).set({ status }).where(eq(learningSessions.id, row.id));
+    await audit(s, all ? 'complete' : 'reopen', AUDIT.session, row.id);
   }
 }
 

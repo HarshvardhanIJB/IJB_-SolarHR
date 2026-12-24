@@ -31,9 +31,9 @@ export async function registerLearningJobs(
   await boss.createQueue(LEARNING_ASSIGNMENTS_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(LEARNING_ASSIGNMENTS_QUEUE, async () => {
     const result = await runAssignmentSync(deps.db, { now: deps.now() });
-    if (result.created || result.cancelled || result.restored) {
+    if (result.created || result.cancelled) {
       console.info(
-        `[worker] training assignments created=${result.created} cancelled=${result.cancelled} restored=${result.restored}`,
+        `[worker] training assignments created=${result.created} cancelled=${result.cancelled}`,
       );
     }
     return result;

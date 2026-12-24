@@ -77,7 +77,8 @@ export interface CertificationRecord {
   expiresOn: string | null;
   state: CertificateState;
   daysLeft: number | null;
-  status: RecordStatus;
+  /** `corrected`: it was confirmed and a correction has replaced it. */
+  status: RecordStatus | 'corrected';
   hasDocument: boolean;
   /** The file in hand, so a confirmation is of what was looked at. */
   documentId: string | null;
@@ -85,6 +86,8 @@ export interface CertificationRecord {
   canDecide: boolean;
   canWithdraw: boolean;
   canUpload: boolean;
+  /** A confirmed one the viewer may put right. */
+  canCorrect: boolean;
 }
 
 /** The days before expiry from which a certificate reads as "expiring": the earliest reminder. */
@@ -176,7 +179,9 @@ async function certificationRecords(
   const today = await orgToday(s);
   const warn = await warnDays(s);
   const v = await viewer(s);
-  return rows.map(({ row, type }) => ({
+  // A proposal the person took back is gone; a confirmed one only leaves that way by a correction.
+  const shown = rows.filter(({ row }) => row.status !== 'withdrawn' || row.decidedBy !== null);
+  return shown.map(({ row, type }) => ({
     id: row.id,
     personId: row.personId,
     certificationTypeId: row.certificationTypeId,
@@ -189,7 +194,7 @@ async function certificationRecords(
     expiresOn: row.expiresOn,
     state: certificateState(row.expiresOn, today, warn),
     daysLeft: row.expiresOn ? daysBetween(today, row.expiresOn) : null,
-    status: row.status as RecordStatus,
+    status: row.status === 'withdrawn' ? ('corrected' as const) : (row.status as RecordStatus),
     hasDocument: row.documentId !== null,
     documentId: row.documentId,
     decisionNote: row.decisionNote,
@@ -197,6 +202,10 @@ async function certificationRecords(
     canWithdraw: row.status === 'proposed' && row.proposedBy === v.userId,
     canUpload:
       row.status === 'proposed' && (row.proposedBy === v.userId || row.personId === v.ownPersonId),
+    canCorrect:
+      row.status === 'confirmed' &&
+      row.personId !== v.ownPersonId &&
+      v.confirmable.has(row.personId),
   }));
 }
 
@@ -222,7 +231,7 @@ export async function personRecord(
     personName: names.get(personId) ?? '',
     own,
     skills: await skillRecords(s, [personId], statuses),
-    certifications: await certificationRecords(s, [personId], statuses),
+    certifications: await certificationRecords(s, [personId], [...statuses, 'withdrawn']),
     canPropose: own || (await inScope(s, personId, p['learning.record.confirm'])),
   };
 }
@@ -306,6 +315,24 @@ export interface CertificationProposal {
   expiresOn: string | null;
 }
 
+/** What a certificate must say, for a new record and for a correction. Returns the issuer. */
+async function checkCertificate(
+  s: ScopedSession,
+  input: { issuer: string; issuedOn: string; expiresOn: string | null },
+  validityMonths: number | null,
+): Promise<string> {
+  const issuer = input.issuer.trim();
+  if (!issuer) throw new ValidationError('errors.learning.issuerRequired');
+  const today = await orgToday(s);
+  if (input.issuedOn > today || (input.expiresOn && input.expiresOn < input.issuedOn)) {
+    throw new ValidationError('errors.learning.badDates');
+  }
+  if (validityMonths !== null && !input.expiresOn) {
+    throw new ValidationError('errors.learning.expiryRequired');
+  }
+  return issuer;
+}
+
 export async function proposeCertification(
   s: ScopedSession,
   input: CertificationProposal,
@@ -321,15 +348,7 @@ export async function proposeCertification(
       ),
     );
   if (!type?.active) throw new ValidationError('errors.learning.notInCatalogue');
-  const issuer = input.issuer.trim();
-  if (!issuer) throw new ValidationError('errors.learning.issuerRequired');
-  const today = await orgToday(s);
-  if (input.issuedOn > today || (input.expiresOn && input.expiresOn < input.issuedOn)) {
-    throw new ValidationError('errors.learning.badDates');
-  }
-  if (type.validityMonths !== null && !input.expiresOn) {
-    throw new ValidationError('errors.learning.expiryRequired');
-  }
+  const issuer = await checkCertificate(s, input, type.validityMonths);
   const [waiting] = await s.tx
     .select({ id: learningPersonCertifications.id })
     .from(learningPersonCertifications)
@@ -542,18 +561,20 @@ export async function certificateDownload(
   const row = await findCertification(s, certificationId);
   await requireOwnOrInScope(s, row.personId, p['learning.record.read']);
   if (!row.documentId) throw new NotFoundError();
-  const [mine] = await s.tx
-    .select({ id: documentsTable.id })
+  const [file] = await s.tx
+    .select({ owner: documentsTable.ownerEntityId })
     .from(documentsTable)
     .where(
       and(
         eq(documentsTable.orgId, s.actor.orgId),
         eq(documentsTable.id, row.documentId),
         eq(documentsTable.ownerEntityType, CERTIFICATION_OWNER),
-        eq(documentsTable.ownerEntityId, row.id),
       ),
     );
-  if (!mine) throw new NotFoundError();
+  if (!file?.owner) throw new NotFoundError();
+  // Filed for this record, or for the one of the same person that a correction replaced.
+  const filedFor = await findCertification(s, file.owner);
+  if (filedFor.personId !== row.personId) throw new NotFoundError();
   await audit(s, 'download', AUDIT.personCertification, row.id, { documentId: row.documentId });
   return originalFile(trustedSession(s), row.documentId, deps);
 }
@@ -678,7 +699,7 @@ async function decideSkill(s: ScopedSession, input: Decision) {
     .update(learningPersonSkills)
     .set(decisionValues(s, input, older))
     .where(eq(learningPersonSkills.id, row.id));
-  return { personId: row.personId, item: skill?.name ?? '' };
+  return { personId: row.personId, item: skill?.name ?? '', older };
 }
 
 async function decideCertification(s: ScopedSession, input: Decision) {
@@ -744,7 +765,7 @@ async function decideCertification(s: ScopedSession, input: Decision) {
     .update(learningPersonCertifications)
     .set(decisionValues(s, input, older))
     .where(eq(learningPersonCertifications.id, row.id));
-  return { personId: row.personId, item: type?.name ?? '' };
+  return { personId: row.personId, item: type?.name ?? '', older };
 }
 
 /** Applies a confirmation or refusal, writes its audit entry and tells the person. */
@@ -762,18 +783,31 @@ async function applyDecision(
     input.id,
     { personId: decided.personId, ...metadata },
   );
+  const outcome = !input.confirm
+    ? 'not confirmed'
+    : decided.older
+      ? 'confirmed as an older record'
+      : 'confirmed';
+  await tellPerson(s, decided.personId, decided.item, outcome);
+}
+
+async function tellPerson(
+  s: ScopedSession,
+  personId: string,
+  item: string,
+  outcome: string,
+): Promise<void> {
   const [person] = await s.tx
     .select({ userId: people.userId })
     .from(people)
-    .where(eq(people.id, decided.personId));
-  if (person?.userId) {
-    await send(s, {
-      event: learningEvents.decided,
-      recipients: [person.userId],
-      vars: { item: decided.item, outcome: input.confirm ? 'confirmed' : 'not confirmed' },
-      link: { path: PATHS.mine },
-    });
-  }
+    .where(eq(people.id, personId));
+  if (!person?.userId) return;
+  await send(s, {
+    event: learningEvents.decided,
+    recipients: [person.userId],
+    vars: { item, outcome },
+    link: { path: PATHS.mine },
+  });
 }
 
 /** What HR or a manager recorded for somebody else: they are the second person. */
@@ -788,6 +822,86 @@ async function confirmRecorded(s: ScopedSession, kind: RecordKind, id: string): 
 export async function decideRecord(s: ScopedSession, input: Decision): Promise<void> {
   requirePermission(s, p['learning.record.confirm']);
   await applyDecision(s, input);
+}
+
+export interface Correction {
+  id: string;
+  issuer: string;
+  certificateNumber: string;
+  issuedOn: string;
+  expiresOn: string | null;
+  reason: string;
+}
+
+/**
+ * Puts a confirmed certificate right: the new record replaces the one it names whatever the dates
+ * say, keeps its file, and is confirmed by whoever makes it. Never by the person it is about.
+ */
+export async function correctCertification(
+  s: ScopedSession,
+  input: Correction,
+): Promise<{ id: string }> {
+  requirePermission(s, p['learning.record.confirm']);
+  const [row] = await s.tx
+    .select()
+    .from(learningPersonCertifications)
+    .where(
+      and(
+        eq(learningPersonCertifications.orgId, s.actor.orgId),
+        eq(learningPersonCertifications.id, input.id),
+      ),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  await requireInScope(s, row.personId, p['learning.record.confirm']);
+  const own = await ownPersonOrNull(s);
+  if (row.personId === own?.personId) throw new AccessDeniedError('errors.learning.ownRecord');
+  if (row.status !== 'confirmed') throw new ConflictError('errors.learning.cannotCorrect');
+  const reason = input.reason.trim();
+  if (!reason) throw new ValidationError('errors.learning.reasonRequired');
+  const [type] = await s.tx
+    .select()
+    .from(learningCertificationTypes)
+    .where(eq(learningCertificationTypes.id, row.certificationTypeId));
+  const issuer = await checkCertificate(s, input, type!.validityMonths);
+  if (type!.requiresDocument && !row.documentId) {
+    throw new ValidationError('errors.learning.documentRequired');
+  }
+  await s.tx
+    .update(learningPersonCertifications)
+    .set({ status: 'withdrawn' })
+    .where(eq(learningPersonCertifications.id, row.id));
+  const [made] = await s.tx
+    .insert(learningPersonCertifications)
+    .values({
+      orgId: s.actor.orgId,
+      personId: row.personId,
+      certificationTypeId: row.certificationTypeId,
+      issuer,
+      certificateNumber: input.certificateNumber.trim(),
+      issuedOn: input.issuedOn,
+      expiresOn: input.expiresOn,
+      documentId: row.documentId,
+      status: 'confirmed',
+      proposedBy: s.actor.userId!,
+      decidedBy: s.actor.userId!,
+      decidedAt: new Date(),
+      decisionNote: reason,
+    })
+    .returning({ id: learningPersonCertifications.id });
+  await audit(s, 'corrected', AUDIT.personCertification, row.id, {
+    personId: row.personId,
+    by: made!.id,
+  });
+  await audit(s, 'correct', AUDIT.personCertification, made!.id, {
+    personId: row.personId,
+    corrects: row.id,
+    reason,
+    issuedOn: input.issuedOn,
+    expiresOn: input.expiresOn,
+  });
+  await tellPerson(s, row.personId, type!.name, 'corrected');
+  return made!;
 }
 
 export interface Proposals {

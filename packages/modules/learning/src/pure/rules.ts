@@ -39,7 +39,6 @@ export interface Existing {
   dueOn: string;
   completedOn: string | null;
   cancelledOn: string | null;
-  cancelledWhy: string | null;
 }
 
 export interface Plan {
@@ -52,8 +51,6 @@ export interface Plan {
     dueOn: string;
   }[];
   cancel: { id: string; why: 'left' | 'rule' }[];
-  /** Back in force with the dates they had. */
-  restore: { id: string; ruleId: string | null }[];
   /** Open rule assignments whose rule was replaced by another that still asks for the training. */
   repoint: { id: string; ruleId: string }[];
 }
@@ -86,6 +83,16 @@ export function firstDue(rule: Rule, m: Member, assignedOn: string): string {
     : addDays(assignedOn, rule.dueDays);
 }
 
+/**
+ * When a training that was closed for this person is asked for again: fresh days, never the old
+ * date. For someone who has joined again since, the joiner's days from the new joining day.
+ */
+export function dueAgain(rule: Rule, m: Member, closedOn: string | null, today: string): string {
+  return closedOn !== null && m.serviceStart > closedOn
+    ? firstDue(rule, m, today)
+    : addDays(today, rule.dueDays);
+}
+
 const key = (personId: string, trainingId: string) => `${personId}:${trainingId}`;
 
 /**
@@ -93,8 +100,9 @@ const key = (personId: string, trainingId: string) => `${personId}:${trainingId}
  * One row per person, training and cycle however many rules ask; the earliest date wins.
  *
  * `members` hold a seat today; `employed` have not left (a seat or one still to come). Someone
- * between two positions is left exactly as they are. A row that comes back keeps its due date, so
- * a move out of a rule and back again does not wipe out that it was late.
+ * between two positions is left exactly as they are, so what they owe keeps its date. A row that
+ * was closed (no rule asked, taken back by hand, the person left) stays closed: a new need is a
+ * new row with dates of its own.
  */
 export function planAssignments(input: {
   members: readonly Member[];
@@ -105,12 +113,14 @@ export function planAssignments(input: {
   renewalLeadDays: number;
 }): Plan {
   const { members, employed, rules, existing, today, renewalLeadDays } = input;
-  const plan: Plan = { create: [], cancel: [], restore: [], repoint: [] };
+  const plan: Plan = { create: [], cancel: [], repoint: [] };
+  // The last row of each, for the numbering, and the last one that was not closed.
   const latest = new Map<string, Existing>();
+  const held = new Map<string, Existing>();
   for (const row of existing) {
     const k = key(row.personId, row.trainingId);
-    const seen = latest.get(k);
-    if (!seen || row.cycle > seen.cycle) latest.set(k, row);
+    if (row.cycle > (latest.get(k)?.cycle ?? 0)) latest.set(k, row);
+    if (!row.cancelledOn && row.cycle > (held.get(k)?.cycle ?? 0)) held.set(k, row);
   }
 
   const wanted = new Set<string>();
@@ -122,22 +132,28 @@ export function planAssignments(input: {
       byTraining.set(rule.trainingId, [...(byTraining.get(rule.trainingId) ?? []), rule]);
     }
     for (const [trainingId, applying] of byTraining) {
-      wanted.add(key(m.personId, trainingId));
+      const k = key(m.personId, trainingId);
+      wanted.add(k);
+      const last = latest.get(k);
+      const row = held.get(k);
       const first = applying
-        .map((rule) => ({ rule, dueOn: firstDue(rule, m, today) }))
+        .map((rule) => ({
+          rule,
+          dueOn:
+            last && !row ? dueAgain(rule, m, last.cancelledOn, today) : firstDue(rule, m, today),
+        }))
         .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.rule.id.localeCompare(b.rule.id))[0]!;
-      const row = latest.get(key(m.personId, trainingId));
-      const create = (cycle: number, ruleId: string, dueOn: string) =>
+      const create = (ruleId: string, dueOn: string) =>
         plan.create.push({
           personId: m.personId,
           trainingId,
           ruleId,
-          cycle,
+          cycle: (last?.cycle ?? 0) + 1,
           assignedOn: today,
           dueOn,
         });
       if (!row) {
-        create(1, first.rule.id, first.dueOn);
+        create(first.rule.id, first.dueOn);
         continue;
       }
       if (row.completedOn) {
@@ -145,25 +161,18 @@ export function planAssignments(input: {
           .filter((rule) => rule.repeatMonths !== null)
           .sort((a, b) => a.repeatMonths! - b.repeatMonths! || a.id.localeCompare(b.id))[0];
         if (!repeating) continue;
-        const dueOn = addMonths(row.completedOn, repeating.repeatMonths!);
-        if (addDays(dueOn, -renewalLeadDays) <= today) create(row.cycle + 1, repeating.id, dueOn);
+        const renewal = addMonths(row.completedOn, repeating.repeatMonths!);
+        if (addDays(renewal, -renewalLeadDays) > today) continue;
+        // A renewal nobody was asked for in time (back after a gap, a rule added again) starts fresh.
+        create(repeating.id, renewal < today ? addDays(today, repeating.dueDays) : renewal);
         continue;
       }
-      if (row.cancelledOn) {
-        plan.restore.push({ id: row.id, ruleId: first.rule.id });
-      } else if (row.source === 'rule' && !applying.some((rule) => rule.id === row.ruleId)) {
+      if (row.source === 'rule' && !applying.some((rule) => rule.id === row.ruleId)) {
         plan.repoint.push({ id: row.id, ruleId: first.rule.id });
       }
     }
   }
 
-  for (const row of latest.values()) {
-    // Somebody back after leaving gets their hand-made assignments back too.
-    const back = present.has(row.personId) && row.cancelledWhy === 'left' && !row.completedOn;
-    if (back && row.source === 'manual' && !wanted.has(key(row.personId, row.trainingId))) {
-      plan.restore.push({ id: row.id, ruleId: null });
-    }
-  }
   for (const row of existing) {
     if (row.completedOn || row.cancelledOn) continue;
     if (!employed.has(row.personId)) {

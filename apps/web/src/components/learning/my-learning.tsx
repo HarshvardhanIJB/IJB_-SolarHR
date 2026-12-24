@@ -58,6 +58,7 @@ function AssignmentCard({ row }: { row: AssignmentView }) {
               ? t('doneOn', { date: dayFirst(row.completedOn) })
               : t('dueOn', { date: dayFirst(row.dueOn) })}
           </Note>
+          {row.uncounted && <Note>{t('uncounted', { date: dayFirst(row.uncounted.heldOn) })}</Note>}
         </Card>
       </Link>
     </li>
@@ -67,9 +68,11 @@ function AssignmentCard({ row }: { row: AssignmentView }) {
 export function CertificationList({
   rows,
   onAttach,
+  onCorrect,
 }: {
   rows: CertificationRecord[];
   onAttach?: (id: string) => void;
+  onCorrect?: (row: CertificationRecord) => void;
 }) {
   const t = useTranslations('learning.record');
   const errorText = useErrorText();
@@ -110,6 +113,11 @@ export function CertificationList({
             )}
             {row.status === 'rejected' && <Note>{row.decisionNote}</Note>}
             <div className="flex flex-wrap gap-2">
+              {onCorrect && row.canCorrect && (
+                <Button onClick={() => onCorrect(row)} data-testid="certificate-correct">
+                  {t('correct')}
+                </Button>
+              )}
               {row.hasDocument && (
                 <Button
                   onClick={() => download.mutate({ certificationId: row.id })}

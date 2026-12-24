@@ -122,7 +122,6 @@ export async function endRule(s: ScopedSession, id: string, lastDay?: string): P
 export interface SyncResult {
   created: number;
   cancelled: number;
-  restored: number;
 }
 
 /**
@@ -134,7 +133,7 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
   await s.tx.execute(
     sql`select pg_advisory_xact_lock(hashtext('learning.assignments'), hashtext(${s.actor.orgId}))`,
   );
-  const result: SyncResult = { created: 0, cancelled: 0, restored: 0 };
+  const result: SyncResult = { created: 0, cancelled: 0 };
   const settings = await readSettings(s);
   if (!settings) return result;
   const today = await orgToday(s, at);
@@ -209,21 +208,6 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
     await audit(s, 'cancel', AUDIT.assignment, row.id, { on: today, why: row.why });
     result.cancelled += 1;
   }
-  for (const row of plan.restore) {
-    const done = await s.tx
-      .update(learningAssignments)
-      .set({
-        cancelledOn: null,
-        cancelledWhy: null,
-        source: row.ruleId ? 'rule' : 'manual',
-        ruleId: row.ruleId,
-      })
-      .where(and(eq(learningAssignments.id, row.id), isNull(learningAssignments.completedOn)))
-      .returning({ id: learningAssignments.id });
-    if (done.length === 0) continue;
-    await audit(s, 'restore', AUDIT.assignment, row.id);
-    result.restored += 1;
-  }
   for (const row of plan.repoint) {
     await s.tx
       .update(learningAssignments)
@@ -238,14 +222,13 @@ export async function runAssignmentSync(
   db: Database,
   options: { now?: Date } = {},
 ): Promise<SyncResult> {
-  const total: SyncResult = { created: 0, cancelled: 0, restored: 0 };
+  const total: SyncResult = { created: 0, cancelled: 0 };
   const at = options.now ?? clockNow();
   const all = await db.select({ id: orgs.id }).from(orgs);
   for (const org of all) {
     const result = await withScope(db, systemActor(org.id), (s) => syncAssignments(s, at));
     total.created += result.created;
     total.cancelled += result.cancelled;
-    total.restored += result.restored;
   }
   return total;
 }
