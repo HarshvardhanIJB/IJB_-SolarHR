@@ -250,7 +250,7 @@ export interface Blocker {
 
 /**
  * Which packs block payroll for a state on a date: `no_rule` (nothing applies, payroll cannot
- * run) or `unverified` (it runs, but cannot be locked until every value is verified).
+ * run) or `unverified` (it runs; on a real site a run that used it is neither sent nor locked).
  */
 export async function payrollBlockers(
   s: ScopedSession,
@@ -308,14 +308,4 @@ export async function payrollBlockers(
     }
   }
   return out;
-}
-
-/** True when payroll can be locked: every pack applies and is fully verified. */
-export async function payrollCanLock(
-  s: ScopedSession,
-  input: { state?: string; asOf: string; scope?: Scope },
-): Promise<{ ok: boolean; blockers: Blocker[] }> {
-  const all = await payrollBlockers(s, input);
-  const blockers = all.filter((b) => b.status !== 'verified');
-  return { ok: blockers.length === 0, blockers };
 }
