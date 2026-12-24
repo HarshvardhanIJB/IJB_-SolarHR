@@ -16,11 +16,20 @@ import type { ResultAnswer } from './pure/results';
  * answers and their group values lives from one sealing to the next, and the set is put in random
  * order before it leaves the application: a line of a statement log, which shows a person beside the
  * set, does not show which of the set is theirs.
+ *
+ * Each answer of an anonymous set is sealed for that set: its generation, which is the number of
+ * answers in it, goes into the authenticated data. The writer function takes only the old number
+ * and one more, and nothing else can add or remove an answer, so a generation never comes round
+ * again. Without the key no set can be made that opens: an answer copied, or an older sealing put
+ * back, makes the survey unreadable, and says so.
  */
 
-const context = (orgId: string, surveyId: string) => ({
+/** A named answer stands alone, beside its author's name; an anonymous one belongs to its set. */
+export type SealedFor = 'named' | number;
+
+const context = (orgId: string, surveyId: string, sealedFor: SealedFor) => ({
   orgId,
-  purpose: `engagement_survey_responses.payload:${surveyId}`,
+  purpose: `engagement_survey_responses.payload:${surveyId}:${sealedFor}`,
 });
 
 /** UTF-8 takes at most three bytes for each unit a text's length counts. */
@@ -41,22 +50,27 @@ export async function seal(
   surveyId: string,
   answer: ResultAnswer,
   size: number,
+  sealedFor: SealedFor,
 ): Promise<string> {
   const json = JSON.stringify({ a: answer.answers, g: answer.groups });
   const length = Buffer.byteLength(json);
   // Never a longer one: its length alone would tell it apart.
   if (length > size) throw new ConflictError('errors.engagement.notSaved');
-  return getFieldCipher().encrypt(json + ' '.repeat(size - length), context(orgId, surveyId));
+  return getFieldCipher().encrypt(
+    json + ' '.repeat(size - length),
+    context(orgId, surveyId, sealedFor),
+  );
 }
 
 export async function unseal(
   orgId: string,
   surveyId: string,
   envelope: string,
+  sealedFor: SealedFor,
 ): Promise<ResultAnswer> {
   try {
     const plain = JSON.parse(
-      await getFieldCipher().decrypt(envelope, context(orgId, surveyId)),
+      await getFieldCipher().decrypt(envelope, context(orgId, surveyId, sealedFor)),
     ) as { a: ResultAnswer['answers']; g: ResultAnswer['groups'] };
     return { answers: plain.a, groups: plain.g };
   } catch {
@@ -75,7 +89,8 @@ export async function anonymousAnswers(
     .from(engagementSurveyResponses)
     .where(eq(engagementSurveyResponses.surveyId, surveyId));
   const out: ResultAnswer[] = [];
-  for (const row of rows) out.push(await unseal(s.actor.orgId, surveyId, row.payload));
+  // Every one must open as a member of a set of exactly this many.
+  for (const row of rows) out.push(await unseal(s.actor.orgId, surveyId, row.payload, rows.length));
   return out;
 }
 
@@ -104,7 +119,9 @@ export async function addAnonymousAnswer(
   const all = shuffled([...(await anonymousAnswers(s, survey.id)), answer]);
   const size = answerSize(survey.questions);
   const payloads: string[] = [];
-  for (const each of all) payloads.push(await seal(s.actor.orgId, survey.id, each, size));
+  for (const each of all) {
+    payloads.push(await seal(s.actor.orgId, survey.id, each, size, all.length));
+  }
   await s.tx.execute(
     sql`select engagement_submit_anonymous(${survey.id}::uuid, ${personId}::uuid, array[${sql.join(
       payloads.map((p) => sql`${p}`),

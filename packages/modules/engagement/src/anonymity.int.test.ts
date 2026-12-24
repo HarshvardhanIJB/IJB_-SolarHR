@@ -223,7 +223,7 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       );
       const words: string[] = [];
       for (const row of stored) {
-        const open = await unseal(t.orgId, surveyId, row.payload_enc as string);
+        const open = await unseal(t.orgId, surveyId, row.payload_enc as string, stored.length);
         words.push(open.answers.why as string);
       }
       const submitted = writers.map((w) => w.words);
@@ -428,7 +428,7 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
         .select()
         .from(engagementSurveyResponses)
         .where(eq(engagementSurveyResponses.surveyId, id));
-      expect((await unseal(t.orgId, id, row!.payloadEnc)).groups).toEqual({ department: null });
+      expect((await unseal(t.orgId, id, row!.payloadEnc, 1)).groups).toEqual({ department: null });
       const form = await as(crew.members.six![0]!.actor, (s) => surveyForm(s, id));
       expect(form.kept).toEqual([{ attribute: 'department', value: 'ANON six' }]);
       const alone = await as(crew.members.solo![0]!.actor, (s) => surveyForm(s, id));
@@ -529,7 +529,7 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
         for (const payload of payloads) {
           const json = await getFieldCipher().decrypt(payload, {
             orgId: t.orgId,
-            purpose: `engagement_survey_responses.payload:${id}`,
+            purpose: `engagement_survey_responses.payload:${id}:${payloads.length}`,
           });
           const parsed = JSON.parse(json) as { a: { why: string }; g: unknown };
           // Nothing that could be followed from one sealing to the next: answers and groups only.
@@ -539,9 +539,11 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
         places.push(plain.findIndex((p) => p.a.why === `order-${i}`));
       }
       expect(places.every((place) => place >= 0)).toBe(true);
-      // Were the new answer always sent last, this would be 0, 1, 2 and so on. By chance it is so
-      // once in twelve factorial runs.
-      expect(places).not.toEqual(places.map((_, i) => i));
+      // Not always last, not always first, and somewhere in between at least once. With twelve
+      // writers a fair shuffle fails one of these about four times in a million runs.
+      expect(places.some((place, i) => place !== i)).toBe(true);
+      expect(places.some((place, i) => i > 0 && place !== 0)).toBe(true);
+      expect(places.some((place, i) => place > 0 && place < i)).toBe(true);
     });
 
     it('sends every reminder to all who were asked, whoever has answered', async () => {
@@ -584,6 +586,54 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       expect((await shown()).answered).toBe(2);
       await night('2026-11-12');
       expect((await shown()).answered).toBe(3);
+    });
+
+    /** The writer called directly, as whoever holds the application's role could. */
+    const write = (surveyId: string, personId: string, payloads: string[]) => (x: ScopedSession) =>
+      x.tx.execute(
+        sql`select engagement_submit_anonymous(${surveyId}::uuid, ${personId}::uuid, array[${sql.join(
+          payloads.map((p) => sql`${p}`),
+          sql`, `,
+        )}]::text[])`,
+      );
+    const stored = async (surveyId: string) =>
+      (
+        await db()
+          .select()
+          .from(engagementSurveyResponses)
+          .where(eq(engagementSurveyResponses.surveyId, surveyId))
+      ).map((r) => r.payloadEnc);
+    const unreadableFrom = async (surveyId: string, next: CrewMember) => {
+      expect(await codeOf(answer(surveyId, next, 5))).toBe('errors.engagement.answersDamaged');
+      await as(hr, (x) => closeSurvey(x, surveyId));
+      expect(await codeOf(as(hr, (x) => surveyResults(x, surveyId)))).toBe(
+        'errors.engagement.answersDamaged',
+      );
+      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, surveyId));
+    };
+
+    it('takes no answer twice, and a copy sealed again for no set cannot be made', async () => {
+      const id = await published(survey(['six']));
+      const [first, second] = crew.members.six!;
+      await answer(id, first!, 1, 'copy me');
+      const [only] = await stored(id);
+      expect(await refusal(write(id, second!.personId, [only!, only!]))).toContain(
+        'the same answer twice',
+      );
+      expect(await stored(id)).toEqual([only]);
+    });
+
+    it('notices an older sealing put back into a later set', async () => {
+      const id = await published(survey(['six']));
+      const [first, second, third, fourth] = crew.members.six!;
+      await answer(id, first!, 1, 'replay me');
+      const [older] = await stored(id);
+      await answer(id, second!, 4);
+      // Three different sealed values, one of them the first answer as it was before: the writer
+      // cannot tell, and nothing that reads the set will have it.
+      await as(hr, write(id, third!.personId, [...(await stored(id)), older!]));
+      expect(await stored(id)).toHaveLength(3);
+      await unreadableFrom(id, fourth!);
     });
 
     it('fails a damaged survey alone, and says which', async () => {
@@ -750,6 +800,8 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
             id,
             { answers: { scale: 3, nps: 7 }, groups: { department: null } },
             answerSize(stored),
+            // Members of the set of 499 they stand in.
+            499,
           ),
         );
       }

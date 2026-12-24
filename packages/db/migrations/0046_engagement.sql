@@ -264,6 +264,9 @@ BEGIN
   IF coalesce(array_length(p_payloads, 1), 0) <> v_held + 1 THEN
     RAISE EXCEPTION 'the answers do not add up' USING ERRCODE = 'check_violation';
   END IF;
+  IF (SELECT count(DISTINCT sealed) FROM unnest(p_payloads) AS sealed) <> v_held + 1 THEN
+    RAISE EXCEPTION 'the same answer twice' USING ERRCODE = 'check_violation';
+  END IF;
   DELETE FROM engagement_survey_participations WHERE survey_id = p_survey;
   INSERT INTO engagement_survey_participations (org_id, survey_id, person_id)
     SELECT v_org, p_survey, who FROM unnest(array_append(v_who, p_person)) AS who ORDER BY random();

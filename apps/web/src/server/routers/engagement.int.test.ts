@@ -241,14 +241,6 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
     const members = crew.members.one!;
     const answered = members.slice(0, 3);
     const silent = members.slice(3);
-    for (const person of answered) {
-      await as({
-        userId: person.actor.userId!,
-        orgId: t.orgId,
-        userType: 'staff',
-        twoFactorEnabled: true,
-      }).surveys.submit({ surveyId: id, answers: { q: 4 } });
-    }
     // Somebody outside the department, for the reads that take a person.
     const [other] = await t.client.db
       .select({ id: people.id })
@@ -277,28 +269,47 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
         return { ok: false, said: String(error) };
       }
     };
-    const check = async () => {
+    /** Everything every login can read, by login and read. */
+    const everything = async () => {
+      const said: Record<string, string | undefined> = {};
       let answeredReads = 0;
       for (const key of LOGINS) {
         for (const path of reads) {
-          const { ok, said } = await ask(key, path);
-          if (ok && key === 'hradmin') answeredReads += 1;
-          // A list of the company names those who answered and those who did not alike; anything
-          // that sets them apart would name more of one than of the other.
-          const named = (group: typeof members) =>
-            group.filter((p) =>
-              [p.personId, p.actor.userId!, p.name].some((mark) => said?.includes(mark)),
-            ).length;
-          expect(named(answered), `${key} ${path.join('.')}`).toBe(named(silent));
+          const got = await ask(key, path);
+          if (got.ok && key === 'hradmin') answeredReads += 1;
+          said[`${key} ${path.join('.')}`] = got.said;
         }
       }
       expect(answeredReads).toBeGreaterThan(12);
+      return said;
     };
-    await check();
-    // No number while it is open and no night has passed; the number, and only that, after.
-    expect((await hr.surveys.list()).find((x) => x.id === id)!.answered).toBeNull();
+    const before = await everything();
+
+    for (const person of answered) {
+      await as({
+        userId: person.actor.userId!,
+        orgId: t.orgId,
+        userType: 'staff',
+        twoFactorEnabled: true,
+      }).surveys.submit({ surveyId: id, answers: { q: 4 } });
+    }
+    // While it is open and no night has passed, three answers change nothing anybody can read: not a
+    // name, a flag, a number or a time.
+    const open = await everything();
+    for (const [read, said] of Object.entries(open)) expect(said, read).toBe(before[read]);
+
+    // Closed: the number, and still nobody set apart. A read that lists the company names those who
+    // answered and those who did not alike.
     await hr.surveys.close({ id });
-    await check();
-    expect((await hr.surveys.results({ id })).answered).toBe(3);
+    for (const [read, said] of Object.entries(await everything())) {
+      const named = (group: typeof members) =>
+        group.filter((p) =>
+          [p.personId, p.actor.userId!, p.name].some((mark) => said?.includes(mark)),
+        ).length;
+      expect(named(answered), read).toBe(named(silent));
+      expect(said, read).not.toMatch(/"(hasAnswered|participants|respondents)"/);
+    }
+    const results = await hr.surveys.results({ id });
+    expect([results.answered, results.named]).toEqual([3, null]);
   }, 180_000);
 });
