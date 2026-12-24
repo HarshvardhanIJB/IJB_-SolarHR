@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from '@solarhr/db/orm';
-import { approvalRequests } from '@solarhr/db';
+import { approvalRequests, payrollRuns } from '@solarhr/db';
 import { approveRequest, getFieldCipher, withScope, type Actor } from '@solarhr/core';
 import { createMemoryObjectStore } from '@solarhr/core/storage';
 import {
@@ -20,6 +20,9 @@ import {
   getPersonSheet,
   getRun,
   lockRun,
+  previewPersonPay,
+  resetTaxDeclarationSource,
+  sendBackRun,
   queueCompute,
   runChecks,
   runComputeSweep,
@@ -35,7 +38,14 @@ import {
   seedPayrollRunForTest,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
-import { compareRegimes, decideProof, proposeWindow, saveDraft, submitDeclaration } from './index';
+import {
+  compareRegimes,
+  decideProof,
+  proposeWindow,
+  registerTaxDeclarationsModule,
+  saveDraft,
+  submitDeclaration,
+} from './index';
 import { seedTaxDeclarations } from './seed';
 import { uploadProofForTest } from './testing';
 import type { DeclarationDataInput } from './data';
@@ -144,6 +154,12 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     return as(preparer, (s) => getRun(s, { runId: id }));
   };
 
+  const toApproved = async (runId: string) => {
+    await as(preparer, (s) => sendForVerification(s, { runId }));
+    await as(verifier, (s) => verifyRun(s, { runId }));
+    await as(team.reviewer, (s) => approveRun(s, { runId }));
+  };
+
   const sheetOf = async (runId: string, key: 'director' | 'head' | 'bala') => {
     const sheet = await as(preparer, (s) =>
       getPersonSheet(s, { runId, personId: team.fx.persons[key] }),
@@ -222,6 +238,37 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   afterAll(async () => {
     pin(false);
     await t?.drop();
+  });
+
+  it('pays and taxes a person with no declaration exactly as before this package', async () => {
+    const chetan = team.fx.persons.chetan;
+    const measure = async () => {
+      await compute(augRun);
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId: augRun, personId: chetan }),
+      );
+      const [run] = await db()
+        .select({ fingerprint: payrollRuns.fingerprint })
+        .from(payrollRuns)
+        .where(eq(payrollRuns.id, augRun));
+      const preview = await as(preparer, (s) =>
+        previewPersonPay(s, { payGroupId: team.payGroupId, month: '2026-08', personId: chetan }),
+      );
+      return {
+        lines: sheet.sections,
+        tax: sheet.tax,
+        totals: sheet.totals,
+        issues: sheet.issues,
+        paySignature: (run!.fingerprint as { pay: Record<string, string> }).pay[chetan],
+        preview: { signature: preview.signature, input: preview.input },
+      };
+    };
+    // The product as it was: no declaration source at all.
+    resetTaxDeclarationSource();
+    const before = await measure();
+    registerTaxDeclarationsModule();
+    expect(before.tax!.tds.amount).toBeDefined();
+    expect(await measure()).toEqual(before);
   });
 
   it('names a second-year person until they declare for the year, and then not', async () => {
@@ -305,11 +352,29 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(h.amount).toBe(rupeeUp((taxOn(newTaxable, NEW) - 2_000_000n + 7n) / 8n));
   });
 
+  it('refuses to lock a run when a declaration was made or changed after it was computed', async () => {
+    const lead = team.managers.lead;
+    const lock = () => as(preparer, (s) => lockRun(s, { runId: augRun }));
+    const again = async () => {
+      await as(preparer, (s) =>
+        sendBackRun(s, { runId: augRun, comment: 'A tax declaration changed.' }),
+      );
+      await compute(augRun);
+      await toApproved(augRun);
+    };
+    await toApproved(augRun);
+    // A first declaration.
+    await declare(lead, 'new', { claims: {} });
+    await expect(lock()).rejects.toThrow('errors.payrollRun.stale');
+    await again();
+    // A changed one.
+    await declare(lead, 'new', { claims: { health_self: '100000' } });
+    await expect(lock()).rejects.toThrow('errors.payrollRun.stale');
+    await again();
+    expect((await lock()).status).toBe('locked');
+  });
+
   it('September, after the cut-off, takes only what was accepted under each regime', async () => {
-    await as(preparer, (s) => sendForVerification(s, { runId: augRun }));
-    await as(verifier, (s) => verifyRun(s, { runId: augRun }));
-    await as(team.reviewer, (s) => approveRun(s, { runId: augRun }));
-    expect((await as(preparer, (s) => lockRun(s, { runId: augRun }))).status).toBe('locked');
     await closeAttendancePeriod(t, team, {
       from: '2026-08-26',
       to: '2026-09-25',
