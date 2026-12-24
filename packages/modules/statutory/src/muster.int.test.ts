@@ -28,6 +28,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import {
   confirmLateDeduction,
   correctionWindow,
+  decideLateDeductions,
   dismissLateDeduction,
   lateReview,
   myMonth,
@@ -1001,6 +1002,37 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       expect(waiting).toMatchObject({ status: 'reversed', giveBackStatus: 'pending' });
       await approve(admin, (await made()).reversalAdjustmentId!);
       expect(await clBalance('lead')).toBe(before);
+    });
+
+    it('decides many in one call, leaving and naming those it cannot', async () => {
+      await lateOn('asha', '2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04');
+      await lateOn('dev', '2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04');
+      const one = (key: TeamKey, ordinal = 1) => ({
+        personId: fx.persons[key],
+        month: '2026-06',
+        ordinal,
+      });
+      const outcome = await as(hr, (s) =>
+        decideLateDeductions(
+          s,
+          {
+            decisions: [
+              { ...one('asha'), choice: 'confirm' },
+              { ...one('dev'), choice: 'dismiss', reason: 'The road was closed.' },
+              { ...one('dev', 2), choice: 'confirm' },
+            ],
+          },
+          { now: NOW },
+        ),
+      );
+      expect(outcome.map((x) => x.refused)).toEqual([null, null, 'errors.attendance.lateNotDue']);
+      expect((await review('asha', '2026-06'))!.deductions[0]!.status).toBe('confirmed');
+      expect((await review('dev', '2026-06'))!.deductions[0]!.status).toBe('dismissed');
+      await expect(
+        as(login.asha, (s) =>
+          decideLateDeductions(s, { decisions: [{ ...one('dev'), choice: 'confirm' }] }),
+        ),
+      ).rejects.toBeInstanceOf(AccessDeniedError);
     });
 
     // Last of the late tests: it changes the rule from July on.

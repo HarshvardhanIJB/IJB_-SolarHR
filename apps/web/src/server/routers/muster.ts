@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   confirmLateDeduction,
+  decideLateDeductions,
   dismissLateDeduction,
   lateReview,
   listCodeSets,
@@ -59,6 +60,17 @@ export const lateArrivalsRouter = router({
     .input(decision)
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => confirmLateDeduction(s, input, { now: serverNow() })),
+    ),
+  confirmMany: permissionProcedure('attendance.late.decide')
+    .input(z.object({ decisions: z.array(decision).min(1).max(500) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) =>
+        decideLateDeductions(
+          s,
+          { decisions: input.decisions.map((d) => ({ ...d, choice: 'confirm' as const })) },
+          { now: serverNow() },
+        ),
+      ),
     ),
   reverse: permissionProcedure('attendance.late.reverse')
     .input(decision.extend({ reason: z.string().max(500) }))

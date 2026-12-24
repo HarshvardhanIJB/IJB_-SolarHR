@@ -9,10 +9,12 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
+  DomainError,
   NotFoundError,
   ValidationError,
+  ScopedSession,
   businessDate,
-  type ScopedSession,
+  getFieldCipher,
 } from '@solarhr/core';
 import { loadSummaries, personCondition } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
@@ -587,13 +589,12 @@ async function store(
   });
 }
 
-/** Applies a proposed deduction. Needs `attendance.late.decide` for the person. */
-export async function confirmLateDeduction(
+/** Takes a proposed deduction through the leave module's ways in and keeps the decision. */
+async function take(
   s: ScopedSession,
   input: DecisionInput,
-  options: Options = {},
+  found: { person: LatePersonMonth; due: LateDeductionView },
 ): Promise<void> {
-  const found = await open(s, input, options.now ?? clockNow());
   const { person, due } = found;
   if (due.blocked === 'correction_pending')
     throw new ConflictError('errors.attendance.lateCorrectionPending');
@@ -635,6 +636,15 @@ export async function confirmLateDeduction(
     leaveAdjustmentId,
     lossOfPayId,
   });
+}
+
+/** Applies a proposed deduction. Needs `attendance.late.decide` for the person. */
+export async function confirmLateDeduction(
+  s: ScopedSession,
+  input: DecisionInput,
+  options: Options = {},
+): Promise<void> {
+  await take(s, input, await open(s, input, options.now ?? clockNow()));
 }
 
 /** Sets a proposed deduction aside, with the reason. Needs `attendance.late.decide`. */
@@ -762,4 +772,109 @@ export async function openLateDeductions(
     month = addDays(monthRange(month).to, 1).slice(0, 7);
   }
   return [...out.values()];
+}
+
+export type LateChoice = DecisionInput &
+  ({ choice: 'confirm' } | { choice: 'dismiss'; reason: string });
+
+export interface LateOutcome extends DecisionInput {
+  /** The error code of why this one was left as it was; null when it was decided. */
+  refused: string | null;
+}
+
+/**
+ * Decides many deductions in one call: the month is worked out once for everyone in it, not once a
+ * person. One that cannot be decided is reported and left; the others still go through. Needs
+ * `attendance.late.decide` for every person named.
+ */
+export async function decideLateDeductions(
+  s: ScopedSession,
+  input: { decisions: readonly LateChoice[] },
+  options: Options = {},
+): Promise<LateOutcome[]> {
+  const right = p['attendance.late.decide'];
+  if (!can(s, right)) throw new AccessDeniedError();
+  if (input.decisions.some((d) => !MONTH.test(d.month)))
+    throw new ValidationError('errors.attendance.badDate');
+  if (
+    input.decisions.some((d) => {
+      if (d.choice !== 'dismiss') return false;
+      const length = d.reason.trim().length;
+      return length < 5 || length > 500;
+    })
+  )
+    throw new ValidationError('errors.attendance.reasonLength');
+  const at = options.now ?? clockNow();
+  const ids = [...new Set(input.decisions.map((d) => d.personId))].sort();
+  if (ids.length === 0) return [];
+  const condition = await personCondition(s, right);
+  const visible = await s.tx
+    .select({ id: people.id, userId: people.userId })
+    .from(people)
+    .where(and(condition, inArray(people.id, ids)));
+  if (visible.length !== ids.length) throw new NotFoundError();
+  // The same locks as a single decision, in one order, so two batches cannot block each other.
+  for (const id of ids)
+    await s.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`attendance:late:${s.actor.orgId}:${id}`}))`,
+    );
+  const own = new Set(
+    visible.filter((x) => s.actor.userId && x.userId === s.actor.userId).map((x) => x.id),
+  );
+  const out: LateOutcome[] = [];
+  for (const month of [...new Set(input.decisions.map((d) => d.month))].sort()) {
+    const mine = input.decisions.filter((d) => d.month === month);
+    const built = await build(
+      s,
+      { month, personIds: [...new Set(mine.map((d) => d.personId))] },
+      at,
+    );
+    const byPerson = new Map(built.people.map((x) => [x.personId, x]));
+    const changed = new Set<string>();
+    for (const d of mine) {
+      const target = { personId: d.personId, month: d.month, ordinal: d.ordinal };
+      const refuse = (code: string) =>
+        out.push({ ...target, refused: `errors.attendance.${code}` });
+      if (own.has(d.personId)) {
+        refuse('lateOwn');
+        continue;
+      }
+      // After one of a person's deductions is decided, the split of the next is worked out again.
+      const person = changed.has(d.personId)
+        ? (await build(s, { month, personIds: [d.personId] }, at)).people[0]
+        : byPerson.get(d.personId);
+      const due = person?.deductions.find(
+        (x) => x.ordinal === d.ordinal && x.status === 'proposed',
+      );
+      if (!person || !due) {
+        refuse('lateNotDue');
+        continue;
+      }
+      try {
+        // A savepoint: one that fails leaves nothing of itself and does not stop the rest.
+        await s.tx.transaction(async (tx) => {
+          const step = new ScopedSession(tx, s.actor, getFieldCipher());
+          if (d.choice === 'confirm') await take(step, target, { person, due });
+          else
+            await store(
+              step,
+              target,
+              { person, due },
+              {
+                decision: 'dismissed',
+                reason: d.reason.trim(),
+                leaveAdjustmentId: null,
+                lossOfPayId: null,
+              },
+            );
+        });
+        changed.add(d.personId);
+        out.push({ ...target, refused: null });
+      } catch (error) {
+        if (!(error instanceof DomainError)) throw error;
+        out.push({ ...target, refused: error.code });
+      }
+    }
+  }
+  return out;
 }

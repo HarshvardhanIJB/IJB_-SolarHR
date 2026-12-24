@@ -56,7 +56,7 @@ import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../t
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
-import { decideLateArrivals } from './late';
+import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 import { logWeeks } from './timesheets';
 
@@ -773,7 +773,7 @@ function hhmm(minutes: number): string {
 
 interface Special {
   /** person:date → what happens that day instead of an ordinary day. */
-  days: Map<string, 'absent' | 'in_only' | 'sunday'>;
+  days: Map<string, 'absent' | 'in_only' | 'sunday' | 'late'>;
 }
 
 async function punchDays(
@@ -826,8 +826,12 @@ async function punchDays(
       if (what === 'absent' || leave.has(key)) continue;
       if (!isWorkingDay(date, holidays) && what !== 'sunday') continue;
       const h = hashOf(key);
-      const late = h % 17 === 0;
-      const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 25);
+      // An ordinary day starts inside the shortest grace of any grade. Besides the planned cases, a
+      // late morning falls only on two days of a month, which the allowance covers.
+      const late =
+        what === 'late' ||
+        (!LATE_NAMES.has(person.fullName) && /-(06|20)$/.test(date) && h % 3 === 0);
+      const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 15);
       // Now and then a long day (a deadline or a site visit running late): the overtime screens show it.
       const long = h % 9 === 0;
       const outAt = what === 'sunday' ? 930 : long ? 1230 + (h % 30) : 1080 + (h % 45);
@@ -1281,6 +1285,16 @@ export const timeChapter: Chapter = {
             `${person.personId}:${workingOnOrAfter(dayInMonth(month, absence.day), holidays)}`,
             'absent',
           );
+      }
+      for (const planned of LATE_CASES.filter((x) => x.month === index)) {
+        const person = team.find((t) => t.fullName === planned.name);
+        if (!person) continue;
+        let date = dayInMonth(month, 3);
+        for (let n = 0; n < planned.days; n += 1) {
+          date = workingOnOrAfter(date, holidays);
+          special.days.set(`${person.personId}:${date}`, 'late');
+          date = addDays(date, 1);
+        }
       }
       const correctionPlans = CORRECTIONS.filter((c) =>
         isCurrent ? c.month === 'current' && index === HISTORY_INDEX : c.month === index,

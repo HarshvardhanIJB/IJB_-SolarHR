@@ -29,6 +29,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.lateArrivals.confirm({ personId: ID, month: '2026-08', ordinal: 1 }),
   'lateArrivals.dismiss': (c) =>
     c.lateArrivals.dismiss({ personId: ID, month: '2026-08', ordinal: 1, reason: 'Router test' }),
+  'lateArrivals.confirmMany': (c) =>
+    c.lateArrivals.confirmMany({ decisions: [{ personId: ID, month: '2026-08', ordinal: 1 }] }),
   'lateArrivals.reverse': (c) =>
     c.lateArrivals.reverse({ personId: ID, month: '2026-08', ordinal: 1, reason: 'Router test' }),
   'muster.entities': (c) => c.muster.entities(),
@@ -70,7 +72,13 @@ const MUSTER_READ = [
 const MAY: Record<string, string[]> = {
   employee: [],
   interviewer: [],
-  manager: ['dayCodes.list', 'lateArrivals.review', 'lateArrivals.confirm', 'lateArrivals.dismiss'],
+  manager: [
+    'dayCodes.list',
+    'lateArrivals.review',
+    'lateArrivals.confirm',
+    'lateArrivals.confirmMany',
+    'lateArrivals.dismiss',
+  ],
   hrexec: ['dayCodes.list', 'lateArrivals.review', ...MUSTER_READ, 'muster.saveNote'],
   payroll: ['dayCodes.list', 'lateArrivals.review', ...MUSTER_READ],
   hradmin: Object.keys(calls),

@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   Field,
   IconButton,
@@ -90,6 +91,7 @@ export function LatePage() {
       {review.data && review.data.people.length === 0 && (
         <EmptyState illustration="people" title={t('emptyTitle')} description={t('emptyText')} />
       )}
+      {review.data?.canDecide && <ConfirmAll review={review.data} />}
       {review.data && review.data.people.length > 0 && (
         <ul className="flex flex-col gap-4" data-testid="late-people">
           {review.data.people.map((person) => (
@@ -104,6 +106,46 @@ export function LatePage() {
         </ul>
       )}
     </Page>
+  );
+}
+
+/** Confirms every deduction of the month that can be confirmed, in one go. */
+function ConfirmAll({ review }: { review: RouterOutputs['lateArrivals']['review'] }) {
+  const t = useTranslations('attendance.lateReview');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [asking, setAsking] = useState(false);
+  const decisions = review.people.flatMap((person) =>
+    person.deductions
+      .filter((d) => d.status === 'proposed' && d.blocked === null)
+      .map((d) => ({ personId: person.personId, month: review.month, ordinal: d.ordinal })),
+  );
+  const confirm = trpc.lateArrivals.confirmMany.useMutation({
+    onSuccess: (outcome) => {
+      const left = outcome.filter((x) => x.refused !== null).length;
+      toast({
+        title: t('confirmedMany', { done: outcome.length - left, left }),
+        tone: left ? 'negative' : 'positive',
+      });
+      void utils.lateArrivals.review.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  if (decisions.length < 2) return null;
+  return (
+    <div className="mb-4">
+      <Button loading={confirm.isPending} onClick={() => setAsking(true)} data-testid="confirm-all">
+        {t('confirmAll', { count: decisions.length })}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('confirmAll', { count: decisions.length })}
+        description={t('confirmAllText')}
+        confirmLabel={t('confirm')}
+        onConfirm={() => confirm.mutate({ decisions })}
+      />
+    </div>
   );
 }
 

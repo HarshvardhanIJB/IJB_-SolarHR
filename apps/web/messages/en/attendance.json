@@ -639,6 +639,9 @@
     "closeItem": {
       "title": "Late-arrival deductions",
       "text": "Deductions not decided yet, or whose leave change still awaits approval. Decide them under Late arrivals."
-    }
+    },
+    "confirmAll": "Confirm all {count}",
+    "confirmAllText": "Each deduction below that can be confirmed now is applied. Leave changes still go to a second person.",
+    "confirmedMany": "{done} confirmed, {left} left as they were"
   }
 }
