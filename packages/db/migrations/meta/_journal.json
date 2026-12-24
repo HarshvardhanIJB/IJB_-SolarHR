@@ -344,6 +344,13 @@
       "when": 1798109103359,
       "tag": "0048_hiring_costs",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798109195564,
+      "tag": "0049_petty_cash",
+      "breakpoints": true
     }
   ]
 }
