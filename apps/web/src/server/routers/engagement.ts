@@ -1,6 +1,4 @@
-import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
-import { hasPermission } from '@solarhr/core';
 import {
   acknowledgeAnnouncement,
   announcementInput,
@@ -58,7 +56,7 @@ import {
   updateSurvey,
   withdrawAnnouncement,
 } from '@solarhr/module-engagement';
-import { authedProcedure, permissionProcedure, router } from '../trpc';
+import { anyPermissionProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Recognition, surveys and announcements (WP-51). Every procedure requires its permission here and
@@ -86,12 +84,7 @@ const policyTrack = permissionProcedure('engagement.policy.track');
 const settings = permissionProcedure('engagement.settings.manage');
 
 /** Any permission of this module: what every screen of it starts with. */
-const anyOfTheModule = authedProcedure.use(({ ctx, next }) => {
-  if (!Object.keys(engagementPermissions).some((p) => hasPermission(ctx.actor, p))) {
-    throw new TRPCError({ code: 'FORBIDDEN', message: 'errors.core.accessDenied' });
-  }
-  return next();
-});
+const anyOfTheModule = anyPermissionProcedure(...Object.keys(engagementPermissions));
 
 export const engagementRouter = router({
   me: anyOfTheModule.query(({ ctx }) => ctx.scope(engagementAccess)),

@@ -32,7 +32,7 @@ import { HR, part, type Chapter } from './shared';
 
 /*
  * Recognition, surveys and announcements, through the module's services as the person named: thank
- * you notes over the last weeks, three awards HR has approved, a pulse that has run
+ * you notes over the last weeks, two awards HR has approved and one waiting, a pulse that has run
  * twice (anonymous), a named question about safety kit, an open survey the demo sign-ins have not
  * answered, two announcements and a policy asked of everyone. Only logins of the story act; nobody
  * answers on behalf of a person who has no login.
@@ -182,18 +182,19 @@ async function awards(ctx: StoryContext, tally: Tally, ids: Map<string, string>)
     .where(eq(engagementAwards.orgId, ctx.orgId))
     .limit(1);
   if (!type || existing) return;
-  // All decided: the demo's approval inboxes are bounded, and awards add nothing that waits.
-  const nominations: [by: string, to: string, citation: string][] = [
-    ['manager', 'employee', 'Kept the Nashik commissioning on its date.'],
-    ['director', 'hrexec', 'Ran the joining drive for the new site crew.'],
-    ['employee', 'interviewer', 'Taught the whole crew the new torque checks.'],
+  // One waits with the HR administrator, so the demo shows that decision; the inboxes are bounded.
+  const nominations: [by: string, to: string, citation: string, approve: boolean][] = [
+    ['manager', 'employee', 'Kept the Nashik commissioning on its date.', true],
+    ['director', 'hrexec', 'Ran the joining drive for the new site crew.', true],
+    ['employee', 'interviewer', 'Taught the whole crew the new torque checks.', false],
   ];
-  for (const [by, to, citation] of nominations) {
+  for (const [by, to, citation, approve] of nominations) {
     const personId = ids.get(to);
     if (!ids.has(by) || !personId) continue;
     await on(ctx, addDays(ctx.today, -4), async () => {
       const { id } = await ctx.as(by, (s) => nominate(s, { typeId: type.id, personId, citation }));
       tally.add('nominations');
+      if (!approve) return;
       const request = await ctx.requestOf(AWARD_ENTITY, id);
       if (request) await ctx.approve(request.id, HR, ctx.clock.at(addDays(ctx.today, -4), '16:00'));
     });
