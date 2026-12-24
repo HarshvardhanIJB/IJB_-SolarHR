@@ -925,14 +925,25 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     });
 
     const frozen = await week(login.bala, '2026-09-07');
+    // Time entered and never sent is shown as not submitted, not hidden; what was sent still counts.
     expect(dayOf(frozen, '2026-09-08')).toMatchObject({
       locked: true,
       loggedMinutes: 60,
-      leftOutMinutes: 0,
+      leftOutMinutes: 30,
     });
+    expect(frozen.totals.loggedMinutes).toBe(120);
     const again = await submit(login.bala, '2026-09-07');
     expect(again).toMatchObject({ status: 'submitted', totals: { loggedMinutes: 120 } });
     await approve(login.lead, straddling.weekId!);
+    const approved = await week(login.bala, '2026-09-07');
+    expect(dayOf(approved, '2026-09-08')).toMatchObject({ loggedMinutes: 60, leftOutMinutes: 30 });
+    const reported = await as(login.lead, (s) =>
+      productivity(s, { from: '2026-09-08', to: '2026-09-08' }, at),
+    );
+    expect(reported.persons.find((r) => r.key === fx.persons.bala)?.loggedMinutes).toBe(60);
+    expect(reported.notSubmitted.filter((r) => r.personId === fx.persons.bala)).toEqual([
+      expect.objectContaining({ weekFrom: '2026-09-07', typedMinutes: 30 }),
+    ]);
 
     // Taken back after its week closed: the person is told at once.
     const request = await requestOf(inside.weekId!);
