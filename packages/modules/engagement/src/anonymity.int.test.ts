@@ -603,15 +603,6 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
           .from(engagementSurveyResponses)
           .where(eq(engagementSurveyResponses.surveyId, surveyId))
       ).map((r) => r.payloadEnc);
-    const unreadableFrom = async (surveyId: string, next: CrewMember) => {
-      expect(await codeOf(answer(surveyId, next, 5))).toBe('errors.engagement.answersDamaged');
-      await as(hr, (x) => closeSurvey(x, surveyId));
-      expect(await codeOf(as(hr, (x) => surveyResults(x, surveyId)))).toBe(
-        'errors.engagement.answersDamaged',
-      );
-      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, surveyId));
-    };
-
     it('takes no answer twice, and a copy sealed again for no set cannot be made', async () => {
       const id = await published(survey(['six']));
       const [first, second] = crew.members.six!;
@@ -623,8 +614,13 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       expect(await stored(id)).toEqual([only]);
     });
 
-    it('notices an older sealing put back into a later set', async () => {
-      const id = await published(survey(['six']));
+    it('fails every read of a survey an older sealing was put back into, and only that one', async () => {
+      // A sound survey beside it, to show what keeps working.
+      const sound = await published(survey(['six'], { title: 'Beside the replay' }));
+      for (const person of crew.members.six!) await answer(sound, person, 5);
+      await as(hr, (x) => closeSurvey(x, sound));
+
+      const id = await published(survey(['six'], { title: 'Replayed' }));
       const [first, second, third, fourth] = crew.members.six!;
       await answer(id, first!, 1, 'replay me');
       const [older] = await stored(id);
@@ -633,7 +629,22 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       // cannot tell, and nothing that reads the set will have it.
       await as(hr, write(id, third!.personId, [...(await stored(id)), older!]));
       expect(await stored(id)).toHaveLength(3);
-      await unreadableFrom(id, fourth!);
+
+      // The next answer reads the set, and so do the results and the trend.
+      expect(await codeOf(answer(id, fourth!, 5))).toBe('errors.engagement.answersDamaged');
+      await as(hr, (x) => closeSurvey(x, id));
+      expect(await codeOf(as(hr, (x) => surveyResults(x, id)))).toBe(
+        'errors.engagement.answersDamaged',
+      );
+      const trend = await as(hr, (x) => enpsTrend(x));
+      expect(trend.find((point) => point.surveyId === id)).toMatchObject({
+        total: null,
+        departments: [],
+      });
+      expect(trend.find((point) => point.surveyId === sound)!.total).toMatchObject({ score: 100 });
+      const beside = await as(hr, (x) => surveyResults(x, sound));
+      expect(beside).toMatchObject({ state: 'shown', answered: 6 });
+      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, id));
     });
 
     it('fails a damaged survey alone, and says which', async () => {
