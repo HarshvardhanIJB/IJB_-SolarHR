@@ -47,6 +47,7 @@ export const declarationSource: TaxDeclarationSource = {
           windowMonth ?? query.policyProofsFromMonth,
         ),
         regimeReopened: inForce.regimeReopened,
+        notCounted: inForce.notCounted,
         ...(windowMonth !== undefined ? { proofsFromMonth: windowMonth } : {}),
       });
     }),

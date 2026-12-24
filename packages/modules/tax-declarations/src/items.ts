@@ -166,6 +166,8 @@ export function declaredTaxOf(args: {
   proofsOnly: boolean;
   regimeReopened: boolean;
   proofsFromMonth?: number;
+  /** Amounts no head takes: given to the engine under their own keys, so it warns of each. */
+  notCounted?: Readonly<Record<string, bigint>>;
 }): DeclaredTax {
   const { data, decisions, proofsOnly } = args;
   const claim = (key: string, declared: bigint): DeclaredClaim => {
@@ -180,11 +182,12 @@ export function declaredTaxOf(args: {
   return {
     regime: args.regime,
     regimeReopened: args.regimeReopened,
-    claims: Object.fromEntries(
-      Object.entries(data.claims)
+    claims: Object.fromEntries([
+      ...Object.entries(args.notCounted ?? {}).map(([key, v]) => [key, { declared: v }] as const),
+      ...Object.entries(data.claims)
         .filter(([, v]) => BigInt(v) > 0n)
-        .map(([key, v]) => [key, claim(key, BigInt(v))]),
-    ),
+        .map(([key, v]) => [key, claim(key, BigInt(v))] as const),
+    ]),
     rent: data.rent.map((line) => {
       const monthly = BigInt(line.monthlyRent);
       const accepted = acceptedAmount(decisions.get(rentItemKey(line)), monthly);

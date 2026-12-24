@@ -109,6 +109,19 @@ export function MyTaxPage() {
           </Banner>
         )}
         {data.draft && <Banner tone="warning" title={t('draftNote')} />}
+        {data.notCounted.length > 0 && (
+          <Banner tone="warning" title={t('notCountedTitle')}>
+            <span data-testid="tax-not-counted">
+              {data.notCounted
+                .map((n) =>
+                  n.key === 'rent'
+                    ? t('notCountedRent', { amount: money(n.amount) })
+                    : t('notCountedOther', { amount: money(n.amount) }),
+                )
+                .join(' ')}
+            </span>
+          </Banner>
+        )}
 
         <section aria-labelledby="tax-compare" className="flex flex-col gap-2">
           <h2 id="tax-compare" className="text-title-2">

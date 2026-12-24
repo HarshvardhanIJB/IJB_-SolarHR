@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  onboardingTaxHeads,
   taxDeclarations,
   taxProofDecisions,
   taxProofs,
@@ -13,6 +14,7 @@ import {
   AccessDeniedError,
   approveRequest,
   getFieldCipher,
+  systemActor,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -48,6 +50,10 @@ import {
   verificationQueue,
 } from './index';
 import { seedTaxDeclarations } from './seed';
+import { seedOnboarding } from '@solarhr/module-onboarding/seed';
+import { ONBOARDING_AFRESH, ONBOARDING_HEADS } from './constants';
+import { rulesOnDate } from './declarations';
+import { declarationSource } from './source';
 import { uploadProofForTest } from './testing';
 import type { DeclarationDataInput } from './data';
 
@@ -489,14 +495,37 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     ).toContain('errors.tax.noSuchItem');
   });
 
+  it('every tax head onboarding starts with has a stated place, none dropped silently', async () => {
+    await seedOnboarding(db(), t.orgId);
+    const seeded = await db()
+      .selectDistinct({ key: onboardingTaxHeads.key })
+      .from(onboardingTaxHeads)
+      .where(eq(onboardingTaxHeads.orgId, t.orgId));
+    expect(seeded.length).toBeGreaterThan(0);
+    // A head added to onboarding's seed fails here until the mapping says where it goes.
+    expect(seeded.map((r) => r.key).filter((k) => !(k in ONBOARDING_HEADS))).toEqual([]);
+    const rules = await withScope(db(), systemActor(t.orgId), (s) => rulesOnDate(s, '2026-05-01'));
+    const places = [...rules!.heads.map((h) => h.key), 'self_occupied_interest', ONBOARDING_AFRESH];
+    for (const target of Object.values(ONBOARDING_HEADS)) expect(places).toContain(target);
+  });
+
   it('the joining declaration is the starting version of the joining year, not a second one', async () => {
     const head = await addEmployeeLogin(t, {
       name: team.fx.names.head,
       personId: team.fx.persons.head,
       roleKey: 'employee',
     });
+    // Every head onboarding starts with, and one HR added themselves.
     const heads = await getFieldCipher().encrypt(
-      JSON.stringify({ savings: '9000000', medical_insurance: '1800000', rent: '24000000' }),
+      JSON.stringify({
+        savings: '9000000',
+        medical_insurance: '1800000',
+        housing_loan_interest: '10000000',
+        education_loan_interest: '500000',
+        pension_contribution: '700000',
+        rent: '24000000',
+        club_fees: '100000',
+      }),
       { orgId: t.orgId, purpose: 'onboarding_tax.heads' },
     );
     const caseId = randomUUID();
@@ -515,12 +544,35 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     });
     const mine = await as(head, (s) => getMyTax(s, { taxYear: '2026-27' }));
     expect(mine!.inForce).toMatchObject({ source: 'onboarding', versionNo: 0 });
-    // Its head names become the pack's; a rent total has no months or city and is declared afresh.
+    // Its head names become the pack's. What no head takes is not lost: the employee is told, and
+    // the run is given it under its own name, so the calculation sheet warns of it.
     expect(mine!.inForce!.data.claims).toEqual({
       investments: '9000000',
       health_self: '1800000',
+      education_loan_interest: '500000',
+      nps_employee: '700000',
     });
+    expect(mine!.inForce!.data.homeLoanInterest).toBe('10000000');
     expect(mine!.inForce!.data.rent).toEqual([]);
+    expect(mine!.notCounted).toEqual([
+      { key: 'rent', amount: '24000000' },
+      { key: 'club_fees', amount: '100000' },
+    ]);
+    const given = await withScope(db(), systemActor(t.orgId), (s) =>
+      declarationSource.declarationFor(s, {
+        personId: team.fx.persons.head,
+        taxYear: { start: '2026-04-01', end: '2027-03-31', label: '2026-27' },
+        payDate: '2026-05-31',
+      }),
+    );
+    expect(Object.keys(given!.claims).sort()).toEqual([
+      'club_fees',
+      'education_loan_interest',
+      'health_self',
+      'investments',
+      'nps_employee',
+      'rent',
+    ]);
     expect(mine!.regime.inForce).toBe('old');
     expect(mine!.history).toEqual([]);
     expect(

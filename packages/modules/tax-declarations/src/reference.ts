@@ -9,7 +9,13 @@ import {
   type ReferenceContext,
 } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
-import { PROOF_ACCESS, PROOF_TYPE, REOPEN_ENTITY, WINDOW_ENTITY } from './constants';
+import {
+  ONBOARDING_HEADS,
+  PROOF_ACCESS,
+  PROOF_TYPE,
+  REOPEN_ENTITY,
+  WINDOW_ENTITY,
+} from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerTaxDeclarationsModule } from './register';
 
@@ -19,15 +25,6 @@ import { registerTaxDeclarationsModule } from './register';
  * dates; a second payroll user approves a reopening) and the settings row. The dates of a tax year
  * are the company's own and are entered on the screen.
  */
-
-/** Onboarding's starter tax heads and the pack head each prefills (rent has no months or city). */
-export const ONBOARDING_HEADS: Record<string, string> = {
-  savings: 'investments',
-  medical_insurance: 'health_self',
-  housing_loan_interest: 'self_occupied_interest',
-  education_loan_interest: 'education_loan_interest',
-  pension_contribution: 'nps_employee',
-};
 
 const MB = 1024 * 1024;
 
@@ -79,7 +76,7 @@ export async function applyTaxDeclarationsReference(ctx: ReferenceContext): Prom
   await ctx.once('tax-declarations:setting:tax_declaration_settings', async () => {
     const inserted = await ctx.db
       .insert(taxDeclarationSettings)
-      .values({ orgId: ctx.orgId, joinerDays: 30, onboardingHeads: ONBOARDING_HEADS })
+      .values({ orgId: ctx.orgId, joinerDays: 30, onboardingHeads: { ...ONBOARDING_HEADS } })
       .onConflictDoNothing()
       .returning({ id: taxDeclarationSettings.id });
     return inserted.length > 0;

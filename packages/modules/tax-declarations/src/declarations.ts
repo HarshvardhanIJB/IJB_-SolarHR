@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
 import { employments, taxDeclarations, taxRegimeReopens } from '@solarhr/db';
 import { ConflictError, ValidationError, maskSensitive, type ScopedSession } from '@solarhr/core';
-import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
+import { joiningDeclarationYears, joiningTaxDeclaration } from '@solarhr/module-onboarding';
 import { hasTaxDeducted } from '@solarhr/module-payroll-run';
 import { z } from 'zod';
 import { AUDIT } from './constants';
@@ -43,6 +43,12 @@ export interface InForce {
   submittedAt: Date | null;
   /** Payroll reopened the regime for this year and a version used it. */
   regimeReopened: boolean;
+  /**
+   * Amounts of the joining declaration that no head of the year takes (rent without months or city,
+   * a head HR added): paise by the onboarding key. The engine is given them as they are, so the run
+   * sheet warns of each; the employee is told until they declare for themselves.
+   */
+  notCounted: Record<string, bigint>;
 }
 
 export async function versionsOf(
@@ -77,22 +83,29 @@ export async function startingDeclaration(
   personId: string,
   rules: Pick<TaxYearRules, 'start' | 'end' | 'heads'>,
 ): Promise<InForce | null> {
+  // The year first, without any amount: a declaration of another year is not opened (or audited).
+  const year = (
+    await joiningDeclarationYears(delegated(s, ['onboarding.case.read']), [personId])
+  ).get(personId);
+  if (!year || year.start !== rules.start || year.end !== rules.end) return null;
   const joining = await joiningTaxDeclaration(
     delegated(s, ['onboarding.case.read', 'sensitive.salary.reveal']),
     personId,
     { reason: 'Joining declaration read as the starting tax declaration' },
   );
-  if (!joining?.taxYear) return null;
-  if (joining.taxYear.start !== rules.start || joining.taxYear.end !== rules.end) return null;
+  if (!joining) return null;
   const { onboardingHeads } = await readSettings(s);
   const known = new Set(rules.heads.map((h) => h.key));
   const data = emptyData();
+  const notCounted: Record<string, bigint> = {};
   let homeLoan = 0n;
   for (const [key, amount] of Object.entries(joining.heads)) {
     const target = onboardingHeads[key] ?? key;
+    if (amount === 0n) continue;
     if (target === HOME_LOAN_ITEM) homeLoan += amount;
     else if (known.has(target))
       data.claims[target] = String(BigInt(data.claims[target] ?? '0') + amount);
+    else notCounted[key] = amount;
   }
   if (homeLoan > 0n) data.homeLoanInterest = String(homeLoan);
   if (joining.previousEmployer)
@@ -111,6 +124,7 @@ export async function startingDeclaration(
     source: 'onboarding',
     submittedAt: null,
     regimeReopened: false,
+    notCounted,
   };
 }
 
@@ -133,6 +147,7 @@ export async function inForceOf(
     source: 'declaration',
     submittedAt: latest.submittedAt,
     regimeReopened: submitted.some((r) => r.reopenId !== null),
+    notCounted: {},
   };
 }
 
@@ -527,6 +542,8 @@ export interface MyTax {
   } | null;
   draft: { versionNo: number; regime: Regime | null; data: DataView } | null;
   items: ItemView[];
+  /** What the joining declaration said that no head takes yet (see `InForce.notCounted`). */
+  notCounted: { key: string; amount: string }[];
   history: { versionNo: number; submittedOn: string; regime: Regime | null }[];
 }
 
@@ -598,6 +615,10 @@ export async function getMyTax(
       : null,
     draft,
     items: inForce ? await itemViews(s, me.personId, rules.label, inForce.data) : [],
+    notCounted: Object.entries(inForce?.notCounted ?? {}).map(([key, amount]) => ({
+      key,
+      amount: String(amount),
+    })),
     history: rows
       .filter((r) => r.status === 'submitted')
       .map((r) => ({

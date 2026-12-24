@@ -112,6 +112,7 @@ export async function compareRegimes(
         regime,
         data,
         decisions,
+        notCounted: draft ? {} : (inForce?.notCounted ?? {}),
         proofsOnly: proofsOnlyOn(
           rules.start,
           query.payDate,

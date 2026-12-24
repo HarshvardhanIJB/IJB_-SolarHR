@@ -33,5 +33,20 @@ export const EVENTS = {
   regimeReopened: 'tax.regime.reopened',
 } as const;
 
+/**
+ * Every onboarding starter tax head and where its amount goes: a pack head, the home loan, or
+ * `ONBOARDING_AFRESH` where the joining form asked less than a declaration needs (a year's rent
+ * has no months or city). A test fails when onboarding seeds a head that is not listed here.
+ */
+export const ONBOARDING_AFRESH = 'afresh';
+export const ONBOARDING_HEADS: Readonly<Record<string, string>> = {
+  savings: 'investments',
+  medical_insurance: 'health_self',
+  housing_loan_interest: 'self_occupied_interest',
+  education_loan_interest: 'education_loan_interest',
+  pension_contribution: 'nps_employee',
+  rent: ONBOARDING_AFRESH,
+};
+
 /** The database flag under which this module reads for the pay engine or an approval. */
 export const ENGINE_FLAG = 'solarhr.tax_engine';
