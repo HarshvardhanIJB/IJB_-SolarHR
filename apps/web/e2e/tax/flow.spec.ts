@@ -20,7 +20,12 @@ const MONEY = /₹[\d,]+\.\d{2}/;
 
 async function fillMoney(page: Page, label: string, rupees: string) {
   const input = page.getByLabel(label, { exact: true });
+  // A filled field swaps to its editing text on focus: take the focus first, or the typing is added
+  // to what was there.
+  await input.click();
+  await expect(input).toBeFocused();
   await input.fill(rupees);
+  await expect(input).toHaveValue(rupees);
   await input.blur();
 }
 
@@ -123,6 +128,8 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(page.getByRole('heading', { name })).toBeVisible();
     const item = page.locator('[data-testid="record-item"][data-item="investments"]');
     await expect(item).toContainText('₹1,50,000.00');
+    // Reached by a click in the queue: the title follows the content.
+    await expect(page).toHaveTitle(/Tax declaration/);
     await expectNoAxeViolations(page, 'declaration record');
     await item.getByRole('button', { name: 'Accept', exact: true }).click();
     const dialog = page.getByRole('dialog');
