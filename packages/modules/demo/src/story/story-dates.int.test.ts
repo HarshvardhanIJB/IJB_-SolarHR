@@ -1,11 +1,10 @@
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from '@solarhr/db/orm';
 import { getEnv } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
 import { addDays, monthOf, weekday } from './clock';
+import { releaseOn } from './release-on';
 import { periodPlan } from './timeline';
 
 /*
@@ -16,12 +15,16 @@ import { periodPlan } from './timeline';
  * month's last day, which closes the period that ended on the 25th. Each is a fresh database and a
  * full release.
  *
- * And one site released on a Wednesday (23 December 2026), again on 1 February 2027, which locks the
- * month one of the people serving notice left in, and again on 1 March, which pays it.
+ * And one site released on Wednesday 23 December 2026, again on 1 February 2027, which locks the month
+ * Hetal left in, and again on 1 March, which pays it. The first day is chosen for two things: it is a
+ * Wednesday, on which the new joiner's day moves back over a weekend and the manager's task is six
+ * days late; and Hetal's notice from it ends on 14 January, inside the month the second release locks.
+ *
+ * Every one of these days is run with the real clock on it too (release-on.ts), so none of them
+ * expires: the test proves the same on any day it runs.
  */
 
 const gate = await databaseTestGate();
-const packageDir = fileURLToPath(new URL('../..', import.meta.url));
 const DATES = (process.env['DEMO_STORY_DATES'] ?? '2026-12-26,2026-12-29,2027-02-28').split(',');
 /** The demo's weekly offs (Sundays, the 2nd and 4th Saturday) and its fixed holidays. */
 const HOLIDAYS = ['01-26', '08-15', '10-02', '11-11', '12-25'];
@@ -31,24 +34,6 @@ const working = (date: string) => {
   return w !== 0 && !(w === 6 && (week === 2 || week === 4)) && !HOLIDAYS.includes(date.slice(5));
 };
 
-/** `pnpm release` on a database with the story's clock on a date, drawing its own PDFs. */
-function releaseOn(url: string, today: string): { status: number | null; out: string } {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/release-run.ts'], {
-    cwd: packageDir,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      DATABASE_URL: url,
-      DEMO_MODE: 'true',
-      NODE_ENV: 'development',
-      DEMO_STORY_TODAY: today,
-      DEMO_STORY_RENDER: 'true',
-    },
-    timeout: 900_000,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
-}
 const storyLines = (out: string) => out.split('\n').filter((l) => l.startsWith('Demo story:'));
 
 for (const today of DATES)
