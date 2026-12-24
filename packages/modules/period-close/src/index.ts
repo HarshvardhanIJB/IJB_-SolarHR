@@ -100,7 +100,13 @@ export {
   type AdjustmentRow,
   type AdjustmentView,
 } from './adjustments';
-export { closedDays, closedPeriodsOn, isDayClosed, registerPeriodCloseLock } from './lock';
+export {
+  closedDatesOf,
+  closedDays,
+  closedPeriodsOn,
+  isDayClosed,
+  registerPeriodCloseLock,
+} from './lock';
 export { dueIntervals, runReminderJob, type ReminderResult } from './jobs';
 export { ensurePeriodClosePacks } from './seed-packs';
 export { registerPeriodCloseModule };

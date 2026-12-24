@@ -55,6 +55,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'my-interviews': (c) => c.interviews.mine.list(),
   offers: (c) => c.offers.list({}),
   onboarding: (c) => c.onboarding.list({}),
+  'hiring-analytics': (c) => c.hiringAnalytics.options(),
   directory: (c) => c.people.directory.list({}),
   joining: (c) => c.joining.list({}),
   probation: (c) => c.joining.probation.tracker({}),
@@ -74,8 +75,20 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'my-claims': (c) => c.expenses.claims.mine(),
   'my-trips': (c) => c.travel.trips.mine(),
   'team-trips': (c) => c.travel.trips.list(),
+  recognition: (c) => c.engagement.kudos.feed(),
+  'my-surveys': (c) => c.engagement.surveys.mine(),
+  announcements: (c) => c.engagement.announcements.mine(),
+  'survey-manage': (c) => c.engagement.surveys.list(),
+  'announcement-manage': (c) => c.engagement.announcements.list(),
+  'policy-signoffs': (c) => c.engagement.policies.list(),
+  'recognition-settings': (c) => c.engagement.kudos.values(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
   'my-help': (c) => c.helpdesk.cases.mine(),
+  'my-learning': (c) => c.learning.mine(),
+  'training-tracking': (c) => c.learning.assignments.tracking({ view: 'company' }),
+  certifications: (c) => c.learning.record.expiry(),
+  'skill-matrix': (c) => c.learning.record.matrix({}),
+  'learning-setup': (c) => c.learning.setup.options(),
   'help-queue': (c) => c.helpdesk.cases.queue(),
   'help-settings': (c) => c.helpdesk.categories.list({ all: true }),
   committees: (c) => c.helpdesk.confidential.committee.changes(),
@@ -87,11 +100,14 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   calibration: (c) => c.performance.calibration.view({ cycleId: ID }),
   'review-cycles': (c) => c.performance.cycles.list(),
   expenses: (c) => c.expenses.settings.overview(),
+  'petty-cash': (c) => c.pettyCash.floats.list(),
   'my-loans': (c) => c.loans.mine(),
   'my-incentives': (c) => c.incentives.mine.list(),
   'team-incentives': (c) => c.incentives.team.list(),
   incentives: (c) => c.incentives.cycles.list(),
   loans: (c) => c.loans.list(),
+  'my-benefits': (c) => c.benefits.mine.overview(),
+  benefits: (c) => c.benefits.enrolments.list(),
   'my-assets': (c) => c.assets.mine.get(),
   'my-letters': (c) => c.compensation.revisions.myLetters(),
   increments: (c) => c.compensation.increments.cycles(),
@@ -110,6 +126,11 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   access: (c) => c.access.people.list(),
   roles: (c) => c.access.roles.list(),
   'my-access': (c) => c.access.mine(),
+  'my-timesheet': (c) => c.timesheets.mine.week(),
+  'team-timesheets': (c) => c.timesheets.team.waiting(),
+  'timesheet-reports': (c) => c.timesheets.reports.productivity(),
+  'timesheet-projects': (c) => c.timesheets.projects.options(),
+  'timesheet-settings': (c) => c.timesheets.settings.get(),
 };
 
 /**
@@ -129,6 +150,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-payslips',
   // Own claims: a login with no person record is told so (nothing to show, so no entry).
   'my-claims',
+  // Petty cash: a person with no float gets an empty list (nothing to show, so no entry).
+  'petty-cash',
   // Own trips: a login with no person record is told so (nothing to show, so no entry).
   'my-trips',
   // Trips of the team: the read is shared with the person's own screens (it returns only their own rows).
@@ -139,8 +162,15 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-incentives',
   // Team incentives: the read is limited to the caller's team by the module; a login with no team gets an empty list.
   'team-incentives',
+  // Own benefits: a login with no person record gets an empty page (nothing to show, so no entry).
+  'my-benefits',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
   'loans',
+  // Own surveys and announcements: a login with no person record gets an empty list (so no entry).
+  'my-surveys',
+  'announcements',
+  // Company values are read by everyone who gives thanks; only the screen that edits them is HR's.
+  'recognition-settings',
   // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).
   'my-goals',
   'my-review',
@@ -152,6 +182,8 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-assets',
   // Own pay letters: a login with no person record gets an empty list (nothing to show, so no entry).
   'my-letters',
+  // Own learning: the catalogue answers every staff member; without a person record there is no entry.
+  'my-learning',
   // Own exit: a login with no person record is told there is nothing to show (so no entry).
   'my-exit',
 ]);
@@ -301,6 +333,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       jd: { read: (c) => c.hiring.jd.list(), both: true },
       offers: { read: (c) => c.offers.list({}), both: true },
       onboarding: { read: (c) => c.onboarding.list({}), both: true },
+      analytics: { read: (c) => c.hiringAnalytics.options(), both: true },
       sources: { read: (c) => c.hiring.sources.agencies.list(), both: true },
       settings: { read: (c) => c.pipeline.settings.templates.list(), both: false },
       interviewSettings: { read: (c) => c.interviews.templates.list(), both: false },

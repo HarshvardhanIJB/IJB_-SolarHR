@@ -31,14 +31,20 @@ import { registerSettlementsJobs } from './settlements-jobs';
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
 import { registerIncentivesJobs } from './incentives-jobs';
+// Petty cash declares its approval entities when imported; the SLA sweep reads them.
+import '@solarhr/module-petty-cash';
+import '@solarhr/module-benefits';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerHelpdeskJobs } from './helpdesk-jobs';
+import { registerEngagementJobs } from './engagement-jobs';
 import { registerPerformanceJobs } from './performance-jobs';
+import { registerLearningJobs } from './learning-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
+import { registerTimesheetJobs } from './timesheets-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -105,7 +111,12 @@ export interface JobDeps {
     performanceReminders?: string;
     backupTick?: string;
     goLiveSweep?: string;
+    engagementHourly?: string;
+    learningAssignments?: string;
+    learningReminders?: string;
+    learningCertificates?: string;
     helpdeskSweep?: string;
+    timesheetReminders?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -316,6 +327,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerLeaveJobs(boss, { db: deps.db, now, schedules });
   await registerPeriodCloseJobs(boss, { db: deps.db, now, schedules });
+  await registerTimesheetJobs(boss, { db: deps.db, now, schedules });
   await registerPayrollRunJobs(
     boss,
     { db: deps.db, now, pollMs: deps.payrollRunPollMs, schedules },
@@ -336,6 +348,8 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
   await registerBackupJobs(boss, { db: deps.db, now, schedules });
   await registerGoLiveJobs(boss, { db: deps.db, now, schedules });
+  await registerEngagementJobs(boss, { db: deps.db, now, schedules });
+  await registerLearningJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

@@ -56,7 +56,9 @@ import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../t
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
+import { decideLateArrivals } from './late';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
+import { logWeeks } from './timesheets';
 
 /*
  * Time: punches for every person on every working day of the story's months up to yesterday (with
@@ -1134,6 +1136,8 @@ async function closePeriod(
       return;
     }
   }
+  // HR decides the late-arrival deductions of the period first: the close holds for them.
+  await decideLateArrivals(ctx, tally, period.id, at);
   if (!open) {
     // HR turns the days nobody explained into loss of pay.
     await ctx.as(HR, (s) =>
@@ -1221,6 +1225,8 @@ export const timeChapter: Chapter = {
   order: [
     'periods closed',
     'periods kept',
+    'late deductions confirmed',
+    'late deductions waived',
     'punches added',
     'leave requests added',
     'corrections added',
@@ -1370,6 +1376,8 @@ export const timeChapter: Chapter = {
             ),
           );
         }
+        // Hours are logged while the period's days are still open (WP-23).
+        await tally.timed('timesheets', () => logWeeks(ctx, tally, { from, to }));
         for (const entity of line.entities) {
           await tally.timed('closing', () =>
             closePeriod(ctx, tally, entity, month, line, plan.closeOn!),
