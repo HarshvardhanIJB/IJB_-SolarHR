@@ -66,3 +66,4 @@ apps/web/e2e/tax/.auth/
 
 # Local planning checklist
 PROGRESS.md
+apps/web/e2e/openpay/.auth/

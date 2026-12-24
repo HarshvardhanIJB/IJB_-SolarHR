@@ -77,6 +77,7 @@
       "my-loans": "My loans",
       "my-tax": "My tax",
       "tax-proofs": "Tax proofs",
+      "opening-pay": "Opening pay",
       "tax-settings": "Tax declaration dates",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
@@ -711,6 +712,10 @@
       "tax_declaration_window": {
         "name": "Tax declaration dates",
         "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "opening_pay_batch": {
+        "name": "Opening pay",
+        "needs": "{count, plural, one {# import of earlier pay} other {# imports of earlier pay}} to check"
       },
       "tax_regime_reopen": {
         "name": "Tax regime reopening",

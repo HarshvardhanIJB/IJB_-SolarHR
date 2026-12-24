@@ -32,6 +32,7 @@ import { AFTER_EXIT_PACK, AUDIT, COUNTRY, SEAL } from './constants';
 import { policyBook } from './policy';
 import { notThroughPayroll } from './former-checks';
 import { taxDeclarationSource } from './declarations';
+import { openingMonthsOf, openingStandings, type PersonOpening } from './opening-facts';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -44,6 +45,7 @@ import {
   loadMembers,
   loadOneOffs,
   loadRun,
+  openingArgs,
   taxFactsOf,
   timeFactsOf,
   type FormerMember,
@@ -58,6 +60,7 @@ import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
   fullMonthInput,
+  monthOf,
   priceExtras,
   salaryKeyOf,
   sumRun,
@@ -315,7 +318,12 @@ export async function buildRows(
   env: RunEnv,
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
   onProgress?: (done: number) => Promise<void>,
-): Promise<{ built: BuiltRow[]; members: Member[]; declarations: Record<string, string> }> {
+): Promise<{
+  built: BuiltRow[];
+  members: Member[];
+  declarations: Record<string, string>;
+  opening: Record<string, string>;
+}> {
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
@@ -342,6 +350,7 @@ export async function buildRows(
     env,
     todo.map((r) => r.personId),
   );
+  const { standings, afterExitStandings, marks: opening } = await openingFacts(s, env, run, todo);
   const out: BuiltRow[] = [];
   let done = 0;
   for (const row of todo) {
@@ -351,6 +360,7 @@ export async function buildRows(
         await buildAfterExit(s, row, run, env, former.get(row.personId)!, {
           earlier: earlierAfterExit.get(row.personId) ?? [],
           oneOffs: oneOffs.get(row.personId),
+          opening: afterExitStandings.get(row.personId),
         }),
       );
       if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
@@ -387,13 +397,17 @@ export async function buildRows(
       sources: [],
     };
     const sourceSignature = keyedHash(orgId, extra.sources);
-    if (comp.problems.length > 0 || !comp.statutory) {
+    const standing = standings.get(row.personId);
+    // Tax is never worked out on part of a year: with earlier months unaccounted for there is no
+    // input and so no result (holding the person does not lift this).
+    const missing = standing?.standing.state === 'missing';
+    if (comp.problems.length > 0 || !comp.statutory || missing) {
       out.push({
         row,
         member,
         input: null,
         extras: null,
-        problems: [...comp.problems],
+        problems: [...comp.problems, ...(missing ? ['OPENING_PAY_MISSING'] : [])],
         paySignature,
         sourceSignature,
       });
@@ -412,7 +426,8 @@ export async function buildRows(
       run.kind === 'off_cycle' || mode === 'one_off'
         ? null
         : await timeFactsOf(env, run, row.personId);
-    const tax = await taxFactsOf(s, env, member, run);
+    const before = standing ? await openingMonthsOf(s, standing) : [];
+    const tax = await taxFactsOf(s, env, member, run, { openingRegime: before.at(-1)?.regime });
     const assembled = assembleInput({
       mode,
       period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
@@ -429,6 +444,7 @@ export async function buildRows(
       taxYear: env.taxYear,
       esiPeriodNumber: env.esiPeriodNumber,
       earlier: mine,
+      opening: openingArgs(env, before),
       noLongerOwed,
       oneOffEarnings: extra.earnings,
       deductions: extra.deductions,
@@ -466,7 +482,42 @@ export async function buildRows(
     });
     if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
   }
-  return { built: out, members, declarations };
+  return { built: out, members, declarations, opening };
+}
+
+/**
+ * Where the run's people stand on the months paid before this product paid them: the same for a
+ * compute and its stale test. A payment after exit counts its own legal entity's pay only, here as
+ * for the product's own rows. `marks`: the approved versions read, so that a new one is noticed.
+ */
+async function openingFacts(
+  s: ScopedSession,
+  env: RunEnv,
+  run: RunRow,
+  todo: readonly RunPersonRow[],
+) {
+  const ask = { taxYear: env.taxYear, runMonth: monthOf(run.periodFrom) };
+  const standings = await openingStandings(s, {
+    ...ask,
+    personIds: todo.filter((r) => !r.afterExit).map((r) => r.personId),
+  });
+  const afterExitStandings = await openingStandings(s, {
+    ...ask,
+    personIds: todo.filter((r) => r.afterExit).map((r) => r.personId),
+    ownEntity: run.legalEntityId,
+  });
+  const marks: Record<string, string> = Object.fromEntries(
+    [...standings, ...afterExitStandings]
+      .filter(([, o]) => o.covers.length > 0)
+      .map(([personId, o]) => [
+        personId,
+        o.covers
+          .map((c) => c.id)
+          .sort()
+          .join(','),
+      ]),
+  );
+  return { standings, afterExitStandings, marks };
 }
 
 /** The registered declaration source's markers for the run's tax year (empty without one). */
@@ -489,6 +540,7 @@ export async function fingerprintOf(
   built: readonly BuiltRow[],
   members: readonly Member[],
   declarations: Record<string, string>,
+  opening: Record<string, string> = {},
 ): Promise<Fingerprint> {
   const adjustments = await s.tx.execute<{ id: string }>(
     sql`select id from payroll_adjustments where org_id = ${s.actor.orgId}::uuid and run_id = ${run.id}::uuid and status = 'approved'`,
@@ -514,6 +566,7 @@ export async function fingerprintOf(
     members: members.map((m) => m.personId).sort(),
     policy: [...env.policy.versionIds].sort(),
     ...(Object.keys(declarations).length > 0 ? { declarations } : {}),
+    ...(Object.keys(opening).length > 0 ? { opening } : {}),
   };
 }
 
@@ -530,7 +583,13 @@ async function computeInTransaction(
   const env = await loadEnv(s, run, { withSnapshot: run.kind !== 'off_cycle' });
   if (run.kind !== 'off_cycle' && !env.attendance.payable)
     throw new Error('errors.payrollRun.attendanceNotClosed');
-  const { built, members, declarations } = await buildRows(s, run, env, rows, options.onProgress);
+  const { built, members, declarations, opening } = await buildRows(
+    s,
+    run,
+    env,
+    rows,
+    options.onProgress,
+  );
 
   // First pass for people with overtime or holiday work: price them from their ordinary monthly wage (a full month on the same pay).
   const calculator = { taxCalculator: salaryTaxCalculator };
@@ -634,7 +693,7 @@ async function computeInTransaction(
         .map((i) => String(i.params['pack']).split(':')[0]!),
     ),
   ].sort();
-  const fingerprint = await fingerprintOf(s, run, env, rows, built, members, declarations);
+  const fingerprint = await fingerprintOf(s, run, env, rows, built, members, declarations, opening);
   await s.tx
     .update(payrollRuns)
     .set({
@@ -778,7 +837,8 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
     env,
     todo.map((r) => r.personId),
   );
-  return fingerprintOf(s, run, env, rows, built, members, declarations);
+  const { marks } = await openingFacts(s, env, run, todo);
+  return fingerprintOf(s, run, env, rows, built, members, declarations, marks);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -977,7 +1037,11 @@ async function buildAfterExit(
   run: RunRow,
   env: RunEnv,
   basis: AfterExitBasis,
-  facts: { earlier: EarlierRow[]; oneOffs: OneOffs | undefined },
+  facts: {
+    earlier: EarlierRow[];
+    oneOffs: OneOffs | undefined;
+    opening: PersonOpening | undefined;
+  },
 ): Promise<BuiltRow> {
   const extra: OneOffs = facts.oneOffs ?? {
     earnings: [],
@@ -989,17 +1053,22 @@ async function buildAfterExit(
   const former = basis.former;
   const comp = basis.comp;
   const statutory = basis.statutory;
-  if (basis.problems.length > 0 || !former || !comp || !statutory)
+  // As for anyone else: no tax on part of a year.
+  const missing = facts.opening?.standing.state === 'missing';
+  if (basis.problems.length > 0 || !former || !comp || !statutory || missing) {
+    const problems = [...basis.problems, ...(missing ? ['OPENING_PAY_MISSING'] : [])];
     return {
       row,
       member: former,
       input: null,
       extras: null,
-      problems: basis.problems.length > 0 ? basis.problems : ['NOT_FORMER_EMPLOYEE'],
+      problems: problems.length > 0 ? problems : ['NOT_FORMER_EMPLOYEE'],
       paySignature: basis.signature,
       sourceSignature,
     };
-  const tax = await taxFactsOf(s, env, former, run);
+  }
+  const before = facts.opening ? await openingMonthsOf(s, facts.opening) : [];
+  const tax = await taxFactsOf(s, env, former, run, { openingRegime: before.at(-1)?.regime });
   const assembled = assembleInput({
     mode: 'one_off',
     period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
@@ -1016,6 +1085,7 @@ async function buildAfterExit(
     taxYear: env.taxYear,
     esiPeriodNumber: env.esiPeriodNumber,
     earlier: facts.earlier,
+    opening: openingArgs(env, before),
     oneOffEarnings: extra.earnings,
     deductions: extra.deductions,
     skipMonthlyLevies: env.policy.offCyclePtExempt,

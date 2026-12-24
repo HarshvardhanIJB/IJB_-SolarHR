@@ -30,6 +30,9 @@ import { registerSettlementsJobs } from './settlements-jobs';
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
 import '@solarhr/module-tax-declarations';
+// Gives a pay run the pay and tax of months paid outside the product; without it a run would work
+// out tax on part of a year.
+import '@solarhr/module-opening-pay';
 import { registerIncentivesJobs } from './incentives-jobs';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';

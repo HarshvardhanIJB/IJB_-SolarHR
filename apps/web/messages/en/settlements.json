@@ -130,6 +130,8 @@
     "NO_CONTRIBUTION_SETTINGS": "The person's provident fund and other contribution settings are missing.",
     "MISSING_BIRTH_DATE": "The person's date of birth is missing.",
     "DECLARATION_WITHHELD": "You may not read this person's tax declaration, so the tax cannot be worked out. Ask payroll to work out this settlement.",
+    "OPENING_PAY_MISSING": "Pay and tax of earlier months of this tax year have not been brought in, so the tax cannot be worked out. Ask payroll to add them under Opening pay.",
+    "OPENING_PAY_WITHHELD": "You may not read the pay brought in for earlier months, so the tax cannot be worked out. Ask payroll to work out this settlement.",
     "FINAL_MONTH_LOCKED": "The leaving month was already paid in full by a locked payroll run: this settlement cannot be paid through payroll.",
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
     "ACCESS_DENIED": "You may not read everything this settlement needs.",

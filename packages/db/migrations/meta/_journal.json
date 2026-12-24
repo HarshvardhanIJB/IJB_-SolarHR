@@ -330,6 +330,13 @@
       "when": 1798098078659,
       "tag": "0046_tax_declarations",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798114826292,
+      "tag": "0047_opening_pay",
+      "breakpoints": true
     }
   ]
 }

@@ -28,6 +28,7 @@ import {
   taxFactsOf,
   textToMilli,
   timeFactsOf,
+  openingArgs,
   type DeclarationReader,
   type Member,
   type OneOffs,
@@ -35,6 +36,8 @@ import {
   type RunRow,
 } from './gather';
 import { settingsOn } from './groups';
+import { openingPaySource } from './opening';
+import { openingMonthsOf, openingStandings } from './opening-facts';
 import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
@@ -176,9 +179,20 @@ export async function previewPersonPay(
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
   const tf = await timeFactsOf(env, run, member.personId);
+  const standing = (
+    await openingStandings(s, {
+      personIds: [member.personId],
+      taxYear: env.taxYear,
+      runMonth: input.month,
+    })
+  ).get(member.personId);
+  if (standing?.withheld) return empty(['OPENING_PAY_WITHHELD'], member);
+  if (standing?.standing.state === 'missing') return empty(['OPENING_PAY_MISSING'], member);
+  const before = standing ? await openingMonthsOf(s, standing) : [];
   const { withheld, ...tax } = await taxFactsOf(s, env, member, run, {
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
+    openingRegime: before.at(-1)?.regime,
   });
 
   // The registered sources, asked inside a savepoint that is always rolled back.
@@ -236,6 +250,7 @@ export async function previewPersonPay(
     taxYear: env.taxYear,
     esiPeriodNumber: env.esiPeriodNumber,
     earlier,
+    opening: openingArgs(env, before),
     noLongerOwed: await codesNoLongerOwed(s, [earlier]),
     oneOffEarnings: oneOffs.earnings,
     deductions: oneOffs.deductions,
@@ -271,6 +286,10 @@ export async function previewPersonPay(
       status: env.attendance.period?.status ?? null,
     },
     earlier: earlier.map((e) => e.rowId),
+    // Only where there is something: a settlement computed before is not made stale by this.
+    ...(standing && standing.covers.length > 0
+      ? { opening: standing.covers.map((c) => c.id).sort() }
+      : {}),
     sources: oneOffs.sources,
     adjustments: oneOffs.adjustments.map((a) => a.id),
     tax,
@@ -369,7 +388,53 @@ export async function wageHistory(
       state: stored.scope.state ?? null,
     });
   }
-  return [...out.values()];
+  for (const month of await openingWageMonths(s, input, out)) out.set(month.key, month.wage);
+  return [...out.values()].sort((a, b) =>
+    a.periodFrom < b.periodFrom ? -1 : a.periodFrom > b.periodFrom ? 1 : 0,
+  );
+}
+
+/**
+ * The months paid before this product paid them, from the approved opening figures: wages the
+ * statutory bonus counts, for months no locked run of this product holds. No run ids.
+ */
+async function openingWageMonths(
+  s: ScopedSession,
+  input: { from: string; to: string; legalEntityId?: string; personIds?: string[] },
+  locked: ReadonlyMap<string, WageMonth>,
+): Promise<{ key: string; wage: WageMonth }[]> {
+  const source = openingPaySource();
+  if (!source) return [];
+  const out: { key: string; wage: WageMonth }[] = [];
+  for (const { personId, month } of await source.monthsBetween(s, input)) {
+    const periodFrom = `${month.month}-01`;
+    const key = `${personId}:${periodFrom}`;
+    if (locked.has(key) || periodFrom < input.from || periodFrom > input.to) continue;
+    const prev = out.find((x) => x.key === key);
+    if (prev) {
+      prev.wage.bonusWage += month.bonusWage;
+      prev.wage.basicDa += month.basicSalary;
+      prev.wage.gratuityWage += month.basicSalary;
+      prev.wage.gross += month.gross;
+      continue;
+    }
+    out.push({
+      key,
+      wage: {
+        personId,
+        periodFrom,
+        runIds: [],
+        bonusWage: month.bonusWage,
+        gratuityWage: month.basicSalary,
+        basicDa: month.basicSalary,
+        gross: month.gross,
+        payableDays: month.paidDays,
+        minimumWage: null,
+        state: null,
+      },
+    });
+  }
+  return out;
 }
 
 export interface HeldPay {

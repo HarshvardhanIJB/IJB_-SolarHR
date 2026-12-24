@@ -78,6 +78,7 @@ const ICONS: Record<string, ReactNode> = {
   'my-payslips': <Wallet />,
   'my-tax': <Percent />,
   'tax-proofs': <ClipboardCheck />,
+  'opening-pay': <History />,
   'tax-settings': <CalendarRange />,
   'my-claims': <Receipt />,
   'my-trips': <Plane />,

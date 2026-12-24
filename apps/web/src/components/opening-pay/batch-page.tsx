@@ -1,0 +1,280 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Page,
+  PageHeader,
+  PageSkeleton,
+  toast,
+} from '@solarhr/ui';
+import { useTranslations } from 'next-intl';
+import Link from 'next/link';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { useMoney } from '../loans/hooks';
+import { ApprovalPanel } from '../org/approval-panel';
+import { STATUS_TONE, useOpeningError, type OpeningReview } from './hooks';
+import { MonthsTable } from './months-table';
+
+/**
+ * One import as its approver sees it: the totals by quarter and legal entity to hold against the
+ * returns filed, each person against the salary on record, and the decision.
+ */
+export function BatchPage({ batchId }: { batchId: string }) {
+  const t = useTranslations('openingPay.batch');
+  const fail = useOpeningError();
+  const query = trpc.openingPay.batch.useQuery({ batchId }, { retry: false });
+  if (query.isLoading) return <PageSkeleton kind="record" label={t('loading')} />;
+  if (query.isLoadingError)
+    return (
+      <Page>
+        <LoadError query={query} title={fail(query.error)} />
+      </Page>
+    );
+  return <Review data={query.data!} />;
+}
+
+function Review({ data }: { data: OpeningReview }) {
+  const t = useTranslations('openingPay.batch');
+  const tb = useTranslations('openingPay.batchStatus');
+  const tr = useTranslations('openingPay.bring');
+  const money = useMoney();
+  const fail = useOpeningError();
+  const utils = trpc.useUtils();
+  const failed = (error: unknown) => toast({ title: fail(error), tone: 'negative' });
+  const submit = trpc.openingPay.submit.useMutation({
+    onSuccess: async () => {
+      toast({ title: tr('sent'), tone: 'positive' });
+      await utils.openingPay.invalidate();
+    },
+    onError: failed,
+  });
+  const discard = trpc.openingPay.discard.useMutation({
+    onSuccess: async () => {
+      toast({ title: tr('dropped') });
+      await utils.openingPay.invalidate();
+    },
+    onError: failed,
+  });
+  const { batch } = data;
+  const figures = batch.kind === 'figures';
+  const unsent = batch.status === 'dry_run_clean' || batch.status === 'dry_run_errors';
+  return (
+    <Page>
+      <PageHeader
+        title={t(figures ? 'title' : 'statementTitle', { year: batch.taxYear })}
+        back={{ href: '/staff/payroll/opening', label: t('back') }}
+        subtitle={[
+          batch.fileName,
+          batch.preparedBy ? t('preparedBy', { name: batch.preparedBy }) : null,
+          batch.approvedBy ? t('approvedBy', { name: batch.approvedBy }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        meta={<Badge tone={STATUS_TONE[batch.status]}>{tb(batch.status)}</Badge>}
+      />
+      <div className="flex flex-col gap-4">
+        {batch.note && (
+          <p className="text-callout text-text-2">{t('note', { note: batch.note })}</p>
+        )}
+        {batch.status === 'dry_run_errors' && (
+          <Banner tone="negative" title={t('errorsTitle')}>
+            <ul className="list-disc pl-5">
+              {batch.issues.slice(0, 40).map((issue, i) => (
+                <li key={`${issue.row}-${i}`}>
+                  {issue.row > 0
+                    ? tr('rowIssue', { row: issue.row, message: issue.message })
+                    : tr('fileIssue', { message: issue.message })}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        )}
+        {unsent && batch.mine && (
+          <Card>
+            <CardHeader title={t('notSent')} />
+            <div className="flex flex-wrap gap-2">
+              {batch.status === 'dry_run_clean' && (
+                <Button
+                  variant="primary"
+                  loading={submit.isPending}
+                  onClick={() => submit.mutate({ batchId: batch.id })}
+                >
+                  {tr('send')}
+                </Button>
+              )}
+              <Button
+                loading={discard.isPending}
+                onClick={() => discard.mutate({ batchId: batch.id })}
+              >
+                {tr('drop')}
+              </Button>
+            </div>
+          </Card>
+        )}
+        {data.quarters.length > 0 && <Quarters data={data} />}
+        {data.people.length > 0 && <People data={data} />}
+        {data.statements.length > 0 && (
+          <Card data-testid="opening-statements">
+            <CardHeader title={t('statements')} />
+            <ul className="divide-y divide-border text-callout">
+              {data.statements.map((person) => (
+                <li key={`${person.personId}-${person.entityName}`} className="py-2">
+                  <Link
+                    href={`/staff/payroll/opening/people/${person.personId}`}
+                    className="text-accent-ink hover:underline"
+                  >
+                    {person.name}
+                  </Link>
+                  <span className="text-text-2"> · {person.entityName}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {data.people.length > 0 && (
+          <p className="text-callout" data-testid="opening-total">
+            {t('total')}: {t('taxable')} <span className="num">{money(data.totals.taxable)}</span> ·{' '}
+            {t('tds')} <span className="num">{money(data.totals.tds)}</span>
+          </p>
+        )}
+        {batch.approvalRequestId && (
+          <ApprovalPanel
+            requestId={batch.approvalRequestId}
+            rejectNeedsReason
+            onDecided={() => void utils.openingPay.invalidate()}
+          />
+        )}
+      </div>
+    </Page>
+  );
+}
+
+function Quarters({ data }: { data: OpeningReview }) {
+  const t = useTranslations('openingPay.batch');
+  const money = useMoney();
+  const amounts = ['taxable', 'tds', 'allTaxable', 'allTds'] as const;
+  return (
+    <Card data-testid="opening-quarters">
+      <CardHeader title={t('quarters')} subtitle={t('quartersText')} />
+      <div className="hidden md:block">
+        <table className="w-full text-callout" aria-label={t('quarters')}>
+          <thead>
+            <tr className="text-left text-text-2">
+              <th scope="col">{t('entity')}</th>
+              <th scope="col">{t('quarter')}</th>
+              {amounts.map((a) => (
+                <th key={a} scope="col" className="text-right">
+                  {t(a)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.quarters.map((q) => (
+              <tr key={`${q.entityName}-${q.quarter}`} data-testid="opening-quarter">
+                <th scope="row" className="py-1 text-left font-normal">
+                  {q.entityName}
+                </th>
+                <td>{t('quarterName', { number: q.quarter })}</td>
+                {amounts.map((a) => (
+                  <td key={a} className="num text-right">
+                    {money(q[a])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="divide-y divide-border md:hidden">
+        {data.quarters.map((q) => (
+          <li
+            key={`${q.entityName}-${q.quarter}`}
+            className="py-2 text-callout"
+            data-testid="opening-quarter-card"
+          >
+            <p className="font-medium">
+              {t('quarterName', { number: q.quarter })} · {q.entityName}
+            </p>
+            <dl className="text-caption text-text-2">
+              {amounts.map((a) => (
+                <div key={a} className="flex justify-between gap-2">
+                  <dt>{t(a)}</dt>
+                  <dd className="num">{money(q[a])}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function People({ data }: { data: OpeningReview }) {
+  const t = useTranslations('openingPay.batch');
+  const money = useMoney();
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <Card data-testid="opening-people">
+      <CardHeader
+        title={t('people')}
+        subtitle={t('flaggedText', { percent: data.tolerancePercent })}
+      />
+      <p className="mb-2 text-callout" data-testid="opening-flagged">
+        {t('flagged', { count: data.totals.flagged })}
+      </p>
+      <ul className="divide-y divide-border">
+        {data.people.map((person) => {
+          const key = `${person.personId}-${person.entityName}`;
+          const shown = open === key;
+          return (
+            <li key={key} className="py-3" data-testid="opening-review-person">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+                  <Link
+                    href={`/staff/payroll/opening/people/${person.personId}`}
+                    className="text-headline text-accent-ink hover:underline"
+                  >
+                    {person.name}
+                  </Link>
+                  <p className="text-caption text-text-2">
+                    {person.entityName}
+                    {person.regime && <> · {t('regime', { regime: t(person.regime) })}</>}
+                  </p>
+                </div>
+                <p className="text-callout">
+                  {t('taxable')} <span className="num">{money(person.taxable)}</span>
+                  <br />
+                  {t('tds')} <span className="num">{money(person.tds)}</span>
+                </p>
+                {person.flagged > 0 && (
+                  <Badge tone="warning">{t('flagged', { count: person.flagged })}</Badge>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={shown}
+                  onClick={() => setOpen(shown ? null : key)}
+                >
+                  {shown ? t('hide') : t('show')}
+                </Button>
+              </div>
+              {shown && (
+                <div className="mt-2">
+                  <MonthsTable rows={person.months} label={t('months', { name: person.name })} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}

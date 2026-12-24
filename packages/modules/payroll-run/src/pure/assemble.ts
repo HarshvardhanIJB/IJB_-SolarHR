@@ -17,6 +17,7 @@ import type { Scope } from '@solarhr/rules';
 import type { DeclaredTax } from '../declarations';
 import { halfYearStart, monthOf, monthsBetween } from './calendar';
 import { milliToText, textToMilli } from './days';
+import { countedOpeningMonths, type OpeningMonth } from './opening';
 import type { RunKind } from './states';
 
 /*
@@ -29,6 +30,8 @@ import type { RunKind } from './states';
  *   time                         period close (payable days of the attendance period the pay group reads)
  *   year to date, history,       this module's own earlier locked runs
  *   carry-forwards, tax months
+ *   months paid before the      the registered opening figures (approved), only before the first
+ *   product paid them             locked run of that person in that legal entity
  *   tax regime and declarations  the registered yearly declaration, else onboarding's joining one,
  *                                else the tax pack's default regime with nothing declared
  *   one-offs                     approved adjustments and registered input sources
@@ -54,6 +57,8 @@ export interface EarlierRow {
   /** The run-person row this was read from. */
   rowId: string;
   runId: string;
+  /** The legal entity that paid it (opening figures stop at its first locked month). */
+  legalEntityId?: string;
   kind: RunKind;
   mode: 'full' | 'one_off' | 'release';
   /** ISO instant the run was locked: orders rows of the same period. */
@@ -100,6 +105,12 @@ export interface AssembleArgs {
   /** `esi.contribution_period` for this pay date ("1" or "2"), when it could be read. */
   esiPeriodNumber: string | null;
   earlier: readonly EarlierRow[];
+  /**
+   * Months of this person paid before this product paid them (approved opening figures), per legal
+   * entity, each with the contribution period its month falls in. Only those before the run's month
+   * and before the first locked run of that entity are counted, so no month counts twice.
+   */
+  opening?: readonly (OpeningMonth & { legalEntityId: string; esiPeriod: string | null })[];
   /** Carried codes a source says are no longer owed (written off, closed): not taken again. */
   noLongerOwed?: ReadonlySet<string>;
   oneOffEarnings: readonly OneOffEarning[];
@@ -286,13 +297,34 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
         r.input.period.from <= args.taxYear.end &&
         r.input.period.from <= period.from,
   );
-  const ytdTaxableSalary = inYear.reduce((s, r) => s + taxableOf(r.result), 0n);
-  const ytdTds = inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n);
-  const ytdPt = inYear.reduce((s, r) => s + lineAmount(r.result, 'pt.employee'), 0n);
+  // The months paid before this product paid them: never one the product's own rows hold.
+  const firstLocked = new Map<string, string>();
+  for (const r of earlier) {
+    if (!r.legalEntityId) continue;
+    const month = monthOf(r.input.period.from);
+    const had = firstLocked.get(r.legalEntityId);
+    if (had === undefined || month < had) firstLocked.set(r.legalEntityId, month);
+  }
+  const opening = countedOpeningMonths(args.opening ?? [], {
+    taxYear: args.taxYear,
+    runMonth: monthOf(period.from),
+    firstLocked,
+  });
+  const openingSum = (of: (m: OpeningMonth) => bigint) => opening.reduce((s, m) => s + of(m), 0n);
+
+  const ytdTaxableSalary =
+    inYear.reduce((s, r) => s + taxableOf(r.result), 0n) + openingSum((m) => m.taxableSalary);
+  const ytdTds =
+    inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n) + openingSum((m) => m.tds);
+  const ytdPt =
+    inYear.reduce((s, r) => s + lineAmount(r.result, 'pt.employee'), 0n) +
+    openingSum((m) => m.professionalTax);
   const halfFrom = halfYearStart(period.from, args.taxYear.start);
-  const ptBasis = earlier
-    .filter((r) => r.input.period.from >= halfFrom && r.input.period.from <= period.from)
-    .reduce((s, r) => s + r.result.totals.gross, 0n);
+  const ptBasis =
+    earlier
+      .filter((r) => r.input.period.from >= halfFrom && r.input.period.from <= period.from)
+      .reduce((s, r) => s + r.result.totals.gross, 0n) +
+    opening.filter((m) => `${m.month}-01` >= halfFrom).reduce((s, m) => s + m.gross, 0n);
 
   // Tax: earlier months of the tax year, one record per period.
   const byPeriod = new Map<string, TaxMonthRecord>();
@@ -312,17 +344,41 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
         : rec,
     );
   }
+  // The opening months join them, one record per month (two entities in a month of a move add up).
+  for (const m of opening) {
+    const periodFrom = `${m.month}-01`;
+    const had = byPeriod.get(periodFrom);
+    byPeriod.set(periodFrom, {
+      periodFrom,
+      taxableSalary: (had?.taxableSalary ?? 0n) + m.taxableSalary,
+      hraReceived: (had?.hraReceived ?? 0n) + m.hraReceived,
+      basicSalary: (had?.basicSalary ?? 0n) + m.basicSalary,
+      professionalTax: (had?.professionalTax ?? 0n) + m.professionalTax,
+      tds: (had?.tds ?? 0n) + m.tds,
+      regime: had?.regime ?? m.regime,
+    });
+  }
   const months = [...byPeriod.values()].sort((a, b) => (a.periodFrom < b.periodFrom ? -1 : 1));
 
   // ESI: covered earlier in this contribution period.
+  const within = (from: string) => {
+    const gap = monthsBetween(from, monthOf(period.from));
+    return gap >= 0 && gap < 12;
+  };
   const coveredEarlier =
     args.esiPeriodNumber !== null &&
-    earlier.some((r) => {
+    (earlier.some((r) => {
       const esi = r.result.facts.esi;
       if (!esi?.covered || esi.contributionPeriod !== args.esiPeriodNumber) return false;
-      const gap = monthsBetween(monthOf(r.input.period.from), monthOf(period.from));
-      return gap >= 0 && gap < 12;
-    });
+      return within(monthOf(r.input.period.from));
+    }) ||
+      (args.opening ?? []).some(
+        (m) =>
+          m.esiCovered &&
+          m.esiPeriod === args.esiPeriodNumber &&
+          m.month < monthOf(period.from) &&
+          within(m.month),
+      ));
 
   // Carry-forwards: what the latest earlier result left unrecovered.
   const last = earlier.at(-1);

@@ -1,0 +1,356 @@
+import { createHash } from 'node:crypto';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { openingPayBatches, openingPayRecords, type OpeningPayIssue } from '@solarhr/db';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  resubmitRequest,
+  submitForApproval,
+  type ScopedSession,
+} from '@solarhr/core';
+import {
+  buildAnnotatedWorkbook,
+  buildTemplateWorkbook,
+  readWorkbook,
+  validateTable,
+} from '@solarhr/core/excel';
+import { entitySpans } from '@solarhr/module-payroll-run';
+import { BATCH_AUDIT, BATCH_ENTITY } from './constants';
+import { currentYear, peopleInScope, requirePermission, type TaxYear } from './context';
+import { sealMonths } from './data';
+import { openingPayPermissions as p } from './permissions';
+import { entitiesIn } from './rules';
+import { monthRows, openingPaySpec, type MonthRow } from './spec';
+
+/*
+ * Bringing figures in: an uploaded file is dry-run, and a clean one is held as pending records (the
+ * file itself is never stored). The uploader sends it for approval; a second person approves. A
+ * statement that there was no earlier pay goes the same way, without a file.
+ */
+
+export type BatchRow = typeof openingPayBatches.$inferSelect;
+
+const MAX_ISSUES = 200;
+
+export async function templateWorkbook(s: ScopedSession, now = new Date()): Promise<Buffer> {
+  requirePermission(s, p['opening_pay.prepare']);
+  return buildTemplateWorkbook(openingPaySpec, { s, now });
+}
+
+export interface UploadResult {
+  batchId: string;
+  status: BatchRow['status'];
+  /** True when this exact file is already an import: nothing was added. */
+  alreadyUploaded: boolean;
+  rowCount: number;
+  peopleCount: number;
+  errors: OpeningPayIssue[];
+  warnings: OpeningPayIssue[];
+  /** The workbook with the problems marked, for download now (it is not kept). */
+  annotated: Buffer | null;
+}
+
+function byPerson(rows: readonly MonthRow[]): MonthRow[][] {
+  const groups = new Map<string, MonthRow[]>();
+  for (const row of rows) {
+    const key = `${row.personId}:${row.legalEntityId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups.values()];
+}
+
+async function yearNow(s: ScopedSession): Promise<TaxYear> {
+  const { taxYear } = await currentYear(s);
+  if (!taxYear) throw new ConflictError('errors.openingPay.noTaxYear');
+  return taxYear;
+}
+
+export async function uploadFigures(
+  s: ScopedSession,
+  input: { fileName: string; bytes: Uint8Array; note?: string | undefined },
+  options: { now?: Date } = {},
+): Promise<UploadResult> {
+  requirePermission(s, p['opening_pay.prepare']);
+  const year = await yearNow(s);
+  const sha = createHash('sha256').update(input.bytes).digest('hex');
+  const [same] = await s.tx
+    .select()
+    .from(openingPayBatches)
+    .where(
+      and(
+        eq(openingPayBatches.orgId, s.actor.orgId),
+        eq(openingPayBatches.fileSha256, sha),
+        inArray(openingPayBatches.status, ['dry_run_clean', 'awaiting_approval']),
+      ),
+    );
+  if (same)
+    return {
+      batchId: same.id,
+      status: same.status,
+      alreadyUploaded: true,
+      rowCount: same.rowCount,
+      peopleCount: same.peopleCount,
+      errors: [],
+      warnings: [],
+      annotated: null,
+    };
+
+  const now = options.now ?? new Date();
+  const table = await readWorkbook(openingPaySpec, input.bytes);
+  const result = await validateTable(openingPaySpec, { s, now }, table);
+  const errors = result.issues.filter((i) => i.severity === 'error');
+  const warnings = result.issues.filter((i) => i.severity === 'warning');
+  const clean = errors.length === 0;
+  const groups = clean ? byPerson((await monthRows(result.rows, { s, now })).accepted) : [];
+  const people = new Set(groups.map((g) => g[0]!.personId)).size;
+  const annotated =
+    result.issues.length > 0
+      ? await buildAnnotatedWorkbook(openingPaySpec, table, result.issues, now)
+      : null;
+  const [batch] = await s.tx
+    .insert(openingPayBatches)
+    .values({
+      orgId: s.actor.orgId,
+      taxYear: year.label,
+      taxYearStart: year.start,
+      taxYearEnd: year.end,
+      kind: 'figures',
+      status: clean ? 'dry_run_clean' : 'dry_run_errors',
+      fileName: input.fileName.slice(0, 200),
+      fileSha256: sha,
+      rowCount: result.rows.length,
+      peopleCount: people,
+      issues: result.issues.slice(0, MAX_ISSUES).map((i) => ({
+        severity: i.severity,
+        row: i.row,
+        ...(i.column ? { column: i.column } : {}),
+        code: i.code,
+        message: i.message,
+      })),
+      note: input.note?.trim().slice(0, 300) || null,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning();
+  for (const rows of groups) {
+    const first = rows[0]!;
+    await s.tx.insert(openingPayRecords).values({
+      orgId: s.actor.orgId,
+      batchId: batch!.id,
+      personId: first.personId,
+      legalEntityId: first.legalEntityId,
+      taxYear: year.label,
+      kind: 'figures',
+      status: 'pending',
+      months: rows.map((r) => r.month.month).sort(),
+      dataEnc: await sealMonths(
+        s,
+        rows.map((r) => r.month),
+      ),
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    });
+  }
+  await s.audit({
+    action: 'opening_pay.upload',
+    entityType: BATCH_AUDIT,
+    entityId: batch!.id,
+    metadata: {
+      fileName: input.fileName.slice(0, 200),
+      fileSha256: sha,
+      rows: result.rows.length,
+      people,
+      errors: errors.length,
+      warnings: warnings.length,
+    },
+  });
+  return {
+    batchId: batch!.id,
+    status: batch!.status,
+    alreadyUploaded: false,
+    rowCount: result.rows.length,
+    peopleCount: people,
+    errors,
+    warnings,
+    annotated,
+  };
+}
+
+export async function loadBatch(s: ScopedSession, id: string, lock = false): Promise<BatchRow> {
+  const query = s.tx
+    .select()
+    .from(openingPayBatches)
+    .where(and(eq(openingPayBatches.orgId, s.actor.orgId), eq(openingPayBatches.id, id)));
+  const [row] = lock ? await query.for('update') : await query;
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/** Only the maker of an import sends or drops it. */
+async function ownBatch(s: ScopedSession, id: string): Promise<BatchRow> {
+  requirePermission(s, p['opening_pay.prepare']);
+  const batch = await loadBatch(s, id, true);
+  if (batch.createdBy !== s.actor.userId)
+    throw new ConflictError('errors.openingPay.notYourImport');
+  return batch;
+}
+
+export async function submitBatch(
+  s: ScopedSession,
+  id: string,
+): Promise<{ approvalRequestId: string }> {
+  const batch = await ownBatch(s, id);
+  if (batch.status !== 'dry_run_clean') throw new ConflictError('errors.openingPay.notReady');
+  const entities = await s.tx
+    .selectDistinct({ id: openingPayRecords.legalEntityId })
+    .from(openingPayRecords)
+    .where(eq(openingPayRecords.batchId, id));
+  const facts = {
+    people: batch.peopleCount,
+    ...(entities.length === 1 ? { legalEntityId: entities[0]!.id } : {}),
+  };
+  const title =
+    batch.kind === 'figures'
+      ? `Pay and tax of earlier months, tax year ${batch.taxYear}`
+      : `No earlier pay this year, tax year ${batch.taxYear}`;
+  const open = (
+    await s.tx.execute<{ id: string; status: string }>(
+      sql`select id, status from approval_requests
+          where org_id = ${s.actor.orgId}::uuid and entity_type = ${BATCH_ENTITY} and entity_id = ${id}
+          order by created_at desc limit 1`,
+    )
+  ).rows[0];
+  const requestId =
+    open?.status === 'sent_back'
+      ? (await resubmitRequest(s, open.id, { facts, title })).id
+      : (
+          await submitForApproval(s, {
+            entityType: BATCH_ENTITY,
+            entityId: id,
+            makerId: batch.createdBy!,
+            title,
+            facts,
+          })
+        ).id;
+  await s.tx
+    .update(openingPayBatches)
+    .set({
+      status: 'awaiting_approval',
+      approvalRequestId: requestId,
+      submittedAt: new Date(),
+      updatedBy: s.actor.userId,
+    })
+    .where(eq(openingPayBatches.id, id));
+  await s.audit({
+    action: 'opening_pay.submit',
+    entityType: BATCH_AUDIT,
+    entityId: id,
+    metadata: { requestId, people: batch.peopleCount },
+  });
+  return { approvalRequestId: requestId };
+}
+
+/** Marks an import and its pending records as not used (a rejected or dropped one). */
+export async function rejectRecords(s: ScopedSession, batch: BatchRow): Promise<void> {
+  await s.tx
+    .update(openingPayRecords)
+    .set({ status: 'rejected' })
+    .where(and(eq(openingPayRecords.batchId, batch.id), eq(openingPayRecords.status, 'pending')));
+  await s.tx
+    .update(openingPayBatches)
+    .set({ status: 'rejected', decidedAt: new Date() })
+    .where(eq(openingPayBatches.id, batch.id));
+}
+
+/** Drops an import that has not been sent (a better file is coming). */
+export async function discardBatch(s: ScopedSession, id: string): Promise<void> {
+  const batch = await ownBatch(s, id);
+  if (batch.status !== 'dry_run_clean' && batch.status !== 'dry_run_errors')
+    throw new ConflictError('errors.openingPay.notReady');
+  await rejectRecords(s, batch);
+  await s.audit({ action: 'opening_pay.discard', entityType: BATCH_AUDIT, entityId: id });
+}
+
+/**
+ * "There was no earlier pay this year" for chosen people, sent for approval at once: the other way
+ * to account for the months before this product paid them.
+ */
+export async function recordNoEarlierPay(
+  s: ScopedSession,
+  input: { personIds: readonly string[]; reason: string },
+): Promise<{ batchId: string; approvalRequestId: string }> {
+  requirePermission(s, p['opening_pay.prepare']);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.openingPay.reasonNeeded');
+  const ids = [...new Set(input.personIds)];
+  if (ids.length === 0) throw new ValidationError('errors.openingPay.nobody');
+  const year = await currentYear(s);
+  if (!year.taxYear) throw new ConflictError('errors.openingPay.noTaxYear');
+  const reach = await peopleInScope(s, p['opening_pay.prepare'], ids);
+  if (reach.size !== ids.length) throw new NotFoundError();
+  const spans = await entitySpans(s, ids);
+  const pending = await s.tx
+    .select({ id: openingPayRecords.id })
+    .from(openingPayRecords)
+    .where(
+      and(
+        eq(openingPayRecords.orgId, s.actor.orgId),
+        eq(openingPayRecords.taxYear, year.taxYear.label),
+        eq(openingPayRecords.status, 'pending'),
+        inArray(openingPayRecords.personId, ids),
+      ),
+    );
+  if (pending.length > 0) throw new ConflictError('errors.openingPay.alreadyWaiting');
+
+  const records: { personId: string; legalEntityId: string }[] = [];
+  for (const personId of ids) {
+    const entities = new Set<string>();
+    for (let month = year.taxYear.start.slice(0, 7); month < year.month; month = nextMonth(month))
+      for (const entity of entitiesIn(spans.get(personId) ?? [], month)) entities.add(entity);
+    if (entities.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
+    for (const legalEntityId of entities) records.push({ personId, legalEntityId });
+  }
+  const [batch] = await s.tx
+    .insert(openingPayBatches)
+    .values({
+      orgId: s.actor.orgId,
+      taxYear: year.taxYear.label,
+      taxYearStart: year.taxYear.start,
+      taxYearEnd: year.taxYear.end,
+      kind: 'no_earlier_pay',
+      status: 'dry_run_clean',
+      rowCount: records.length,
+      peopleCount: ids.length,
+      note: reason,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning({ id: openingPayBatches.id });
+  await s.tx.insert(openingPayRecords).values(
+    records.map((r) => ({
+      orgId: s.actor.orgId,
+      batchId: batch!.id,
+      personId: r.personId,
+      legalEntityId: r.legalEntityId,
+      taxYear: year.taxYear!.label,
+      kind: 'no_earlier_pay' as const,
+      status: 'pending' as const,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })),
+  );
+  await s.audit({
+    action: 'opening_pay.statement',
+    entityType: BATCH_AUDIT,
+    entityId: batch!.id,
+    metadata: { people: ids.length, reason },
+  });
+  return { batchId: batch!.id, ...(await submitBatch(s, batch!.id)) };
+}
+
+function nextMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}

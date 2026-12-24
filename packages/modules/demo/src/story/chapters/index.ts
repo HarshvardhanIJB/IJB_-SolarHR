@@ -6,6 +6,7 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { openingChapter, openingFiguresChapter } from './opening';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { profilesChapter } from './profiles';
@@ -30,6 +31,8 @@ export const CHAPTERS: Chapter[] = [
   exitsChapter,
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
+  // Before anything computes pay: the story starts part-way through a tax year.
+  openingChapter,
   timeChapter,
   expensesChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
@@ -42,6 +45,8 @@ export const CHAPTERS: Chapter[] = [
   exitsLateChapter,
   statutoryChapter,
   bonusChapter,
+  // After pay and bonus: these figures change no run already made.
+  openingFiguresChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,

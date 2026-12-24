@@ -35,6 +35,7 @@
     "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
+    "@solarhr/module-opening-pay": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",

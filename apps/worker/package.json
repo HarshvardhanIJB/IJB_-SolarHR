@@ -23,6 +23,7 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-incentives": "workspace:*",
     "@solarhr/module-loans": "workspace:*",
+    "@solarhr/module-opening-pay": "workspace:*",
     "@solarhr/module-tax-declarations": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-offboarding": "workspace:*",
