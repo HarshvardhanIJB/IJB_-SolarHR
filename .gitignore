@@ -57,6 +57,7 @@ apps/web/e2e/payroll/.auth/
 apps/web/e2e/home/.auth/
 apps/web/e2e/helpdesk/.auth/
 apps/web/e2e/petty-cash/.auth/
+apps/web/e2e/learning/.auth/
 apps/web/e2e/payroll-outputs/.auth/
 apps/web/e2e/settlements/.auth/
 apps/web/e2e/statutory/.auth/

@@ -31,6 +31,7 @@ import org from './org.json';
 import people from './people.json';
 import pettyCash from './pettyCash.json';
 import payrollOutputs from './payrollOutputs.json';
+import learning from './learning.json';
 import performance from './performance.json';
 import performanceCycles from './performanceCycles.json';
 import performanceFeedback from './performanceFeedback.json';
@@ -79,6 +80,7 @@ const en = {
   people,
   pettyCash,
   payrollOutputs,
+  learning,
   performance,
   performanceCycles,
   performanceFeedback,

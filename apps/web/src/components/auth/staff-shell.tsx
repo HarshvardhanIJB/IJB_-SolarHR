@@ -10,6 +10,7 @@ import {
 } from '@solarhr/module-home/pure';
 import {
   ArrowLeftRight,
+  Award,
   Banknote,
   Briefcase,
   Building2,
@@ -22,6 +23,8 @@ import {
   Clock,
   FileClock,
   Gauge,
+  GraduationCap,
+  Grid3x3,
   Home,
   KeyRound,
   Landmark,
@@ -74,6 +77,11 @@ const ICONS: Record<string, ReactNode> = {
   'timesheet-projects': <Briefcase />,
   'timesheet-settings': <CalendarClock />,
   'my-record': <UserRound />,
+  'my-learning': <GraduationCap />,
+  'training-tracking': <ListChecks />,
+  certifications: <Award />,
+  'skill-matrix': <Grid3x3 />,
+  'learning-setup': <GraduationCap />,
   'my-assets': <Laptop />,
   'my-letters': <FileClock />,
   increments: <Wallet />,

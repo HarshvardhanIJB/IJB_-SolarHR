@@ -35,6 +35,7 @@
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-petty-cash": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
+    "@solarhr/module-learning": "workspace:*",
     "@solarhr/module-movements": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-leave": "workspace:*",

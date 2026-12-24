@@ -6,6 +6,7 @@ import { setExpensesClockOverride } from '@solarhr/module-expenses';
 import { setPettyCashClockOverride } from '@solarhr/module-petty-cash';
 import { setHelpdeskClockOverride } from '@solarhr/module-helpdesk';
 import { setIncentivesClockOverride } from '@solarhr/module-incentives';
+import { setLearningClockOverride } from '@solarhr/module-learning';
 import { setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
@@ -137,6 +138,7 @@ export class StoryClock {
     setHelpdeskClockOverride(fn);
     setIncentivesClockOverride(fn);
     setBenefitsClockOverride(fn);
+    setLearningClockOverride(fn);
   }
 }
 

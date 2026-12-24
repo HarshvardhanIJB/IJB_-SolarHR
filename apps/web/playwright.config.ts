@@ -2160,6 +2160,70 @@ export default defineConfig({
       dependencies: ['engage-setup'],
       use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
     },
+    // ── Learning and skills (WP-52). `learn-setup` signs in a team lead, two technicians and an HR administrator
+    // and makes a team of its own with a rule, two sessions today and an assessment. The screens run first (`learn`
+    // at 1440 px, `learn-phone` at 360 px, light and dark, words and structure, no pictures), then the story once on
+    // a desktop and once on a phone (`learn-flow`, `learn-flow-phone`): a certificate added and confirmed, an
+    // assignment done through a session, the tracking list exported, an assessment passed. `learn-cleanup`
+    // (teardown) removes everything made. E2E_LEARN_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'learn-setup',
+      testMatch: /learning\/setup\.spec\.ts/,
+      teardown: 'learn-cleanup',
+      dependencies: process.env.E2E_LEARN_ONLY ? [] : ['help-hidden'],
+    },
+    { name: 'learn-cleanup', testMatch: /learning\/cleanup\.spec\.ts/ },
+    {
+      name: 'learn',
+      testMatch: /learning\/screens\.spec\.ts/,
+      dependencies: ['learn-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'learn-phone',
+      testMatch: /learning\/screens\.spec\.ts/,
+      dependencies: ['learn-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // The story changes the data, so it runs after the screens, one width after the other.
+    {
+      name: 'learn-flow',
+      testMatch: /learning\/flow\.spec\.ts/,
+      dependencies: ['learn', 'learn-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'learn-flow-phone',
+      testMatch: /learning\/flow\.spec\.ts/,
+      dependencies: ['learn-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the

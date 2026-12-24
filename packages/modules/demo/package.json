@@ -30,6 +30,7 @@
     "@solarhr/module-go-live": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
+    "@solarhr/module-learning": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
     "@solarhr/module-incentives": "workspace:*",
     "@solarhr/module-loans": "workspace:*",

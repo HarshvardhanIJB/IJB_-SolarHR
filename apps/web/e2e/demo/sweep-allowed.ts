@@ -451,6 +451,13 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Their logins were made when the demo was set up and nobody has changed their access since. The story’s one access change is Payroll’s: Vikram Demo-Bose signed out everywhere, asked by the administrator and approved by the director (chapters/access.ts).',
   },
   {
+    screen: '/staff/learning/sessions/[id]',
+    text: 'Nobody you can see is booked.',
+    who: ['employee', 'interviewer', 'payroll', 'payrollexec', 'itsupport', 'officeadmin'],
+    sort: 'c',
+    why: 'Who else is booked on a session is shown to the trainer, HR and a booked person’s own manager. These sign-ins have no team, and on a session they are not booked on there is nobody for them to see (chapters/learning.ts books others).',
+  },
+  {
     screen: '/staff/company',
     text: 'No joiners this month or in the coming weeks.',
     who: ['former'],

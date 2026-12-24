@@ -8,6 +8,7 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { learningChapter } from './learning';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { pettyCashChapter } from './petty-cash';
@@ -57,6 +58,8 @@ export const CHAPTERS: Chapter[] = [
   helpdeskChapter,
   // Needs only the people: thank-you notes, surveys and announcements.
   engagementChapter,
+  // Training, certificates and skills of the invented people (needs only the people chapter).
+  learningChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

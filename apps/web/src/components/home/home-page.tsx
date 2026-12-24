@@ -20,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { BenefitsHomeCard } from '../benefits/home-card';
+import { LearningHomeCard } from '../learning/home-card';
 import { LoadError } from '../load-error';
 import { NeedsList } from './needs-list';
 import { useNeedsWithTimesheet } from '../timesheets/home-need';
@@ -111,6 +112,9 @@ export function HomePage() {
           </div>
           <div className="order-3 empty:hidden lg:order-none">
             <BenefitsHomeCard />
+          </div>
+          <div className="order-3 empty:hidden lg:order-none">
+            <LearningHomeCard />
           </div>
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />
