@@ -1259,9 +1259,12 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const report = await run(theirs, 'payroll.cost');
       expect(report.rows.find((r) => r.group === 'Total')?.cost).toBe(cost.toString());
       expect((await run(directorA, 'payroll.cost')).rows).toEqual([]);
-      // Nor by asking for the month or the company outright.
-      for (const asked of [{ from: '2026-08', to: '2026-08' }, { entity: runEntity }])
-        expect((await run(directorA, 'payroll.cost', asked)).rows).toEqual([]);
+      // Nor by asking for the month outright; the other company is not a choice to ask for.
+      const august = { from: '2026-08', to: '2026-08' };
+      expect((await run(directorA, 'payroll.cost', august)).rows).toEqual([]);
+      await expect(run(directorA, 'payroll.cost', { entity: runEntity })).rejects.toMatchObject({
+        message: 'errors.reports.filter',
+      });
       // Two companies: the page opens on both, and offers those with a run to show.
       await t.client.db.insert(roleAssignments).values({
         orgId: t.orgId,
