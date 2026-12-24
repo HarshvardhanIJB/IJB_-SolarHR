@@ -416,8 +416,20 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
 
   describe('ESI, before any payroll run', () => {
     it('does not offer the policy to a joiner on ESI wages', async () => {
+      // Nothing is on record yet, and opening the page works nothing out.
+      const before = await as(lowPaid, (s) => myBenefits(s));
+      expect(before.policies.find((p) => p.id === policyId)).toMatchObject({
+        problem: null,
+        esi: { answer: 'unknown', checkedOn: null },
+      });
+      // Asking what it would cost is where payroll is asked; the answer is kept with its date.
+      const preview = await as(lowPaid, (s) => previewEnrolment(s, { policyId, dependantIds: [] }));
+      expect(preview.esi).toBe('covered');
       const mine = await as(lowPaid, (s) => myBenefits(s));
-      expect(mine.policies.find((p) => p.id === policyId)?.problem).toBe('esi');
+      expect(mine.policies.find((p) => p.id === policyId)).toMatchObject({
+        problem: 'esi',
+        esi: { answer: 'covered', checkedOn: '2026-08-12' },
+      });
       const sent = as(lowPaid, (s) => submitEnrolment(s, { policyId, dependantIds: [] }));
       expect((await rejection(sent))?.code).toBe('errors.benefits.eligibility.esi');
     });
@@ -711,6 +723,8 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       expect(await read()).toHaveLength(1);
       expect(await countQueries(read)).toBeGreaterThan(5);
       const before = await countQueries(read);
+      const page = () => as(unrelated, (s) => myBenefits(s));
+      const pageBefore = await countQueries(page);
 
       for (const [kind, policyNumber] of [
         ['accident', 'DM-PA-2627'],
@@ -754,6 +768,42 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       }
       expect(await read()).toHaveLength(4);
       expect(await countQueries(read)).toBe(before);
+      expect(await countQueries(page)).toBe(pageBefore);
+    });
+
+    it('opens My benefits without building a pay preview', async () => {
+      // A preview asks every payroll input source; this one only counts the times it is asked.
+      let previews = 0;
+      registerPayrollInputSource({
+        key: 'zz_spy',
+        label: 'Counts previews (test)',
+        async load() {
+          previews += 1;
+          return new Map();
+        },
+      });
+      const own = async (actor: Actor) => {
+        await as(actor, (s) => myBenefits(s));
+        await as(actor, (s) => myClaims(s));
+        await as(actor, (s) => openEnrolmentWindows(s));
+      };
+      // Someone with a window open, a member, and someone under ESI.
+      for (const actor of [unrelated, joiner, lowPaid]) await own(actor);
+      expect(previews).toBe(0);
+      // The counts for the handoff, one person with cover and one with a window.
+      const counts: number[] = [];
+      for (const actor of [joiner, unrelated])
+        counts.push(
+          await countQueries(() => as(actor, (s) => myBenefits(s))),
+          await countQueries(() => as(actor, (s) => myClaims(s))),
+        );
+      process.stdout.write(
+        `\n::notice title=My benefits queries::member overview ${counts[0]}, claims ${counts[1]}; with a window overview ${counts[2]}, claims ${counts[3]}\n`,
+      );
+      expect(Math.max(...counts)).toBeLessThan(60);
+      // The control: a decision does build one.
+      await as(unrelated, (s) => previewEnrolment(s, { policyId, dependantIds: [] }));
+      expect(previews).toBeGreaterThan(0);
     });
   });
 

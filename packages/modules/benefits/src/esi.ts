@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from '@solarhr/db/orm';
 import { benefitDeductions, benefitEsiCover, benefitPolicies } from '@solarhr/db';
 import { NotFoundError, ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { payGroupsOfPeople, policyBook, previewPersonPay } from '@solarhr/module-payroll-run';
@@ -6,6 +6,7 @@ import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
 import { AUDIT, PAYROLL_SOURCE_KEY, type EsiAnswer } from './constants';
 import {
   orgToday,
+  personFacts,
   personNames,
   requirePermission,
   visiblePeople,
@@ -77,14 +78,102 @@ async function askPayroll(
   return covered ? 'covered' : 'not_covered';
 }
 
+export interface RecordedEsi {
+  answer: EsiAnswer;
+  /** The date the answer on record is as of; null when there is none. */
+  checkedOn: string | null;
+}
+
 /** The answer on record, without working anything out. */
-export async function recordedEsi(s: ScopedSession, personId: string): Promise<EsiAnswer> {
+export async function recordedEsi(s: ScopedSession, personId: string): Promise<RecordedEsi> {
   const [row] = await s.tx
-    .select({ covered: benefitEsiCover.covered })
+    .select({ covered: benefitEsiCover.covered, asOf: benefitEsiCover.asOf })
     .from(benefitEsiCover)
     .where(and(eq(benefitEsiCover.orgId, s.actor.orgId), eq(benefitEsiCover.personId, personId)));
-  if (!row) return 'unknown';
-  return row.covered ? 'covered' : 'not_covered';
+  if (!row) return { answer: 'unknown', checkedOn: null };
+  return { answer: row.covered ? 'covered' : 'not_covered', checkedOn: row.asOf };
+}
+
+/** The policies not offered to staff under ESI: only while there are any is the answer kept. */
+export async function policiesAsking(s: ScopedSession): Promise<string[]> {
+  const rows = await s.tx
+    .select({ id: benefitPolicies.id })
+    .from(benefitPolicies)
+    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Keeps an answer with its date. Whoever writes it (a locked run, or a decision), a member of a
+ * policy in `asking` whose answer is no longer what it was is put to HR; cover is never ended here.
+ * The write is the module's own, so the database lets this one person's row through for it.
+ */
+export async function noteEsi(
+  s: ScopedSession,
+  note: { personId: string; covered: boolean; asOf: string; asking: readonly string[] },
+): Promise<void> {
+  const { personId, covered, asOf, asking } = note;
+  const held = await s.tx.execute<{ value: string | null }>(
+    sql`select current_setting('solarhr.benefits_apply', true) as value`,
+  );
+  await s.tx.execute(sql`select set_config('solarhr.benefits_apply', ${personId}, true)`);
+  const known = await recordedEsi(s, personId);
+  // Membership is read from the deduction rows: payroll may not read the members.
+  const [member] = asking.length
+    ? await s.tx
+        .select({ id: benefitDeductions.id })
+        .from(benefitDeductions)
+        .where(
+          and(
+            eq(benefitDeductions.orgId, s.actor.orgId),
+            eq(benefitDeductions.personId, personId),
+            isNull(benefitDeductions.toDate),
+            inArray(benefitDeductions.policyId, [...asking]),
+          ),
+        )
+        .limit(1)
+    : [];
+  const was = known.answer === 'unknown' ? false : known.answer === 'covered';
+  const changed = member !== undefined && was !== covered;
+  const set = {
+    covered,
+    asOf,
+    updatedAt: new Date(),
+    ...(changed ? { changedOn: asOf, decidedBy: null, decidedAt: null } : {}),
+  };
+  await s.tx
+    .insert(benefitEsiCover)
+    .values({ orgId: s.actor.orgId, personId, ...set })
+    .onConflictDoUpdate({ target: benefitEsiCover.personId, set });
+  await s.tx.execute(
+    sql`select set_config('solarhr.benefits_apply', ${held.rows[0]?.value ?? ''}, true)`,
+  );
+}
+
+/**
+ * The answer where a decision is being made (enrolment preview and submission, approval, HR's
+ * decision on a change): asked of payroll and kept with its date. A preview reuses an answer already
+ * worked out today, so trying different family members does not build a pay preview each time.
+ */
+export async function checkEsi(
+  s: ScopedSession,
+  facts: PersonFacts,
+  today: string,
+  options: { reuseToday?: boolean } = {},
+): Promise<EsiAnswer> {
+  if (options.reuseToday) {
+    const known = await recordedEsi(s, facts.personId);
+    if (known.checkedOn === today) return known.answer;
+  }
+  const answer = await determineEsi(s, facts, today);
+  if (answer !== 'unknown')
+    await noteEsi(s, {
+      personId: facts.personId,
+      covered: answer === 'covered',
+      asOf: today,
+      asking: await policiesAsking(s),
+    });
+  return answer;
 }
 
 export interface EsiReview {
@@ -152,6 +241,9 @@ export async function keepCover(s: ScopedSession, personId: string): Promise<voi
   if (!(await visiblePeople(s, [personId], p['benefits.enrolment.manage'])).has(personId))
     throw new NotFoundError();
   const today = await orgToday(s.tx, s.actor.orgId);
+  // HR decides on what payroll says now.
+  const facts = await personFacts(s, personId, today);
+  if (facts) await checkEsi(s, facts, today);
   const updated = await s.tx
     .update(benefitEsiCover)
     .set({ changedOn: null, decidedBy: s.actor.userId, decidedAt: new Date() })

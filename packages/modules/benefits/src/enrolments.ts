@@ -53,7 +53,7 @@ import {
   type PersonFacts,
 } from './context';
 import { eligibility, openWindows, type OpenWindow } from './eligibility';
-import { determineEsi } from './esi';
+import { checkEsi } from './esi';
 import {
   periodOf,
   policyRow,
@@ -375,7 +375,11 @@ function effectiveDate(
   return later(later(today, period.from), facts.joinedOn);
 }
 
-async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
+async function work(
+  s: ScopedSession,
+  raw: EnrolmentInput,
+  purpose: 'preview' | 'submit',
+): Promise<Worked> {
   const input = parse(enrolmentInput, raw);
   // Only the person enrols themselves: HR opens windows, it does not choose for anyone.
   requirePermission(s, p['benefits.self.manage']);
@@ -385,9 +389,12 @@ async function work(s: ScopedSession, raw: EnrolmentInput): Promise<Worked> {
   const facts = await personFacts(s, personId, today);
   if (!facts) throw new ConflictError('errors.benefits.noEmployment');
   const terms = await termsOn(s, policy.id, today);
-  const esi = policy.excludesEsi ? await determineEsi(s, facts, today) : null;
-  const why = eligibility(policy, facts, terms, esi ?? 'not_covered', today);
+  const why = eligibility(policy, facts, terms, 'not_covered', today);
   if (why || !terms) throw new ConflictError(`errors.benefits.eligibility.${why ?? 'not_active'}`);
+  // A preview says "covered" rather than failing, so the answer it found is kept.
+  const esi = policy.excludesEsi
+    ? await checkEsi(s, facts, today, { reuseToday: purpose === 'preview' })
+    : null;
   const windows = await openWindows(s, facts, policy, await readWindowDays(s), today);
   const window = windows[0] ?? null;
   const effectiveFrom = effectiveDate(window, policy, facts, today);
@@ -465,14 +472,15 @@ export async function previewEnrolment(
   s: ScopedSession,
   raw: EnrolmentInput,
 ): Promise<EnrolmentPreview> {
-  return (await work(s, raw)).preview;
+  return (await work(s, raw, 'preview')).preview;
 }
 
 export async function submitEnrolment(
   s: ScopedSession,
   raw: EnrolmentInput,
 ): Promise<{ id: string; approvalRequestId: string }> {
-  const { personId, facts, policy, terms, preview } = await work(s, raw);
+  const { personId, facts, policy, terms, preview } = await work(s, raw, 'submit');
+  if (preview.esi === 'covered') throw new ConflictError('errors.benefits.eligibility.esi');
   if (!preview.window) throw new ConflictError('errors.benefits.noWindow');
   if (preview.effectiveFrom > policy.periodTo)
     throw new ConflictError('errors.benefits.eligibility.ended');
@@ -609,6 +617,7 @@ export async function proposeEndOfCover(
   const policy = await policyRow(s, input.policyId);
   const open = await openDeduction(s, input.personId, policy.id);
   if (!open) throw new ConflictError('errors.benefits.notCovered');
+  if (policy.excludesEsi) await checkEsi(s, facts, today);
   if (input.from < policy.periodFrom || input.from > policy.periodTo)
     throw new ValidationError('errors.benefits.endDate');
   const terms = await termsOn(s, policy.id, today);
@@ -846,16 +855,8 @@ export async function onEnrolmentApproved(context: ApprovalOutcomeContext): Prom
   const policy = await policyRow(trusted, row.policyId);
   // Known to be under ESI now: the policy is not for them. Not known: HR has decided.
   if (policy.excludesEsi && row.annualPremiumPaise > 0n) {
-    const esi = await determineEsi(trusted, facts, today);
-    if (esi === 'covered') throw new ConflictError('errors.benefits.eligibility.esi');
-    if (esi === 'not_covered')
-      await trusted.tx
-        .insert(benefitEsiCover)
-        .values({ orgId: request.orgId, personId: row.personId, covered: false, asOf: today })
-        .onConflictDoUpdate({
-          target: benefitEsiCover.personId,
-          set: { covered: false, asOf: today, changedOn: null, updatedAt: new Date() },
-        });
+    if ((await checkEsi(trusted, facts, today)) === 'covered')
+      throw new ConflictError('errors.benefits.eligibility.esi');
   }
   const [version] = await trusted.tx
     .select()

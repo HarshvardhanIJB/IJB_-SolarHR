@@ -166,7 +166,15 @@ function PolicyCard({
         </Banner>
       )}
       {policy.problem && policy.covered.length === 0 && (
-        <p className="text-callout text-text-2">{problem(policy.problem)}</p>
+        <p className="text-callout text-text-2">
+          {problem(policy.problem)}
+          {policy.problem === 'esi' && policy.esi?.checkedOn
+            ? ` ${t('esiChecked', { date: dayText(policy.esi.checkedOn) })}`
+            : ''}
+        </p>
+      )}
+      {policy.esi?.answer === 'unknown' && policy.window && (
+        <p className="text-caption text-text-2">{t('esiLater')}</p>
       )}
       {!policy.problem && !policy.window && policy.covered.length === 0 && !waiting && (
         <p className="text-callout text-text-2">{t('notEnrolled')}</p>

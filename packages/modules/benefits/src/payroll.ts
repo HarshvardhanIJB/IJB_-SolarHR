@@ -1,10 +1,5 @@
-import { and, asc, eq, inArray, isNull } from '@solarhr/db/orm';
-import {
-  benefitDeductions,
-  benefitEsiCover,
-  benefitPolicies,
-  benefitPremiumRecoveries,
-} from '@solarhr/db';
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { benefitDeductions, benefitPremiumRecoveries } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   registerCarriedOwedCheck,
@@ -27,6 +22,7 @@ import {
   type UnpaidLeaveRule,
 } from './constants';
 import { delegated, employmentChains, trustedSession } from './context';
+import { noteEsi, policiesAsking } from './esi';
 import {
   allocate,
   dueMonths,
@@ -246,8 +242,7 @@ const total = (entries: readonly Due[]) => entries.reduce((sum, e) => sum + e.ow
 
 /**
  * What the run said about ESI, kept only while a policy asks (one not offered to staff it covers): a
- * company with no such policy keeps nothing about it. A member of such a policy whose answer changed
- * is put to HR; cover is never ended here.
+ * company with no such policy keeps nothing about it.
  */
 async function recordEsi(
   s: ScopedSession,
@@ -255,49 +250,11 @@ async function recordEsi(
   event: RunMoveEvent,
   people: readonly LockedPerson[],
 ): Promise<void> {
-  const asked = await t.tx
-    .select({ id: benefitPolicies.id })
-    .from(benefitPolicies)
-    .where(and(eq(benefitPolicies.orgId, s.actor.orgId), eq(benefitPolicies.excludesEsi, true)));
-  if (asked.length === 0) return;
+  const asking = await policiesAsking(t);
+  if (asking.length === 0) return;
   for (const person of people.filter((x) => x.mode === 'full' && !x.afterExit)) {
     const covered = person.lines.some((l) => l.code.startsWith('esi.') && BigInt(l.amount) > 0n);
-    const [known] = await t.tx
-      .select({ covered: benefitEsiCover.covered })
-      .from(benefitEsiCover)
-      .where(
-        and(
-          eq(benefitEsiCover.orgId, s.actor.orgId),
-          eq(benefitEsiCover.personId, person.personId),
-        ),
-      );
-    // Membership is read from the deduction rows: payroll may not read the members.
-    const [member] = await t.tx
-      .select({ id: benefitDeductions.id })
-      .from(benefitDeductions)
-      .where(
-        and(
-          eq(benefitDeductions.orgId, s.actor.orgId),
-          eq(benefitDeductions.personId, person.personId),
-          isNull(benefitDeductions.toDate),
-          inArray(
-            benefitDeductions.policyId,
-            asked.map((x) => x.id),
-          ),
-        ),
-      )
-      .limit(1);
-    const changed = member !== undefined && (known ? known.covered !== covered : covered);
-    const set = {
-      covered,
-      asOf: event.periodTo,
-      updatedAt: new Date(),
-      ...(changed ? { changedOn: event.periodTo, decidedBy: null, decidedAt: null } : {}),
-    };
-    await t.tx
-      .insert(benefitEsiCover)
-      .values({ orgId: s.actor.orgId, personId: person.personId, ...set })
-      .onConflictDoUpdate({ target: benefitEsiCover.personId, set });
+    await noteEsi(t, { personId: person.personId, covered, asOf: event.periodTo, asking });
   }
 }
 

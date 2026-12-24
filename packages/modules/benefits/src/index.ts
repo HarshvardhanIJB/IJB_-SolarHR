@@ -24,7 +24,15 @@ export {
   type WindowDays,
 } from './policies';
 export type { EligibilityProblem, OpenWindow } from './eligibility';
-export { determineEsi, keepCover, listEsiReviews, type EsiReview } from './esi';
+export {
+  checkEsi,
+  determineEsi,
+  keepCover,
+  listEsiReviews,
+  recordedEsi,
+  type EsiReview,
+  type RecordedEsi,
+} from './esi';
 export {
   addDependant,
   declareLifeEvent,

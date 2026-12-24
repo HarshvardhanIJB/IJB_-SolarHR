@@ -7,14 +7,20 @@ import {
   nominees as personNominees,
 } from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
-import type { BenefitKind, EnrolmentStatus, EsiAnswer } from './constants';
+import type { BenefitKind, EnrolmentStatus } from './constants';
 import { findOwnPerson, orgToday, personFacts, requirePermission } from './context';
-import { eligibility, openWindows, type EligibilityProblem, type OpenWindow } from './eligibility';
-import { determineEsi, recordedEsi } from './esi';
+import {
+  eligibility,
+  storedWindows,
+  windowsFor,
+  type EligibilityProblem,
+  type OpenWindow,
+} from './eligibility';
+import { recordedEsi, type RecordedEsi } from './esi';
 import { familySuggestions, listDependants, type DependantRow } from './enrolments';
 import type { FamilySuggestion } from './enrolments';
 import { membersAsOf, type MemberView } from './members';
-import { periodOf, readWindowDays, termsForAll, termsOn, type PolicyRow } from './policies';
+import { periodOf, readWindowDays, termsForAll, type PolicyRow } from './policies';
 import { benefitPermissions as p } from './permissions';
 import { monthlyShare, sortByClass } from './pure';
 
@@ -31,6 +37,8 @@ export interface MyPolicy {
   problem: EligibilityProblem | null;
   /** A waiting enrolment HR holds because ESI cover is not known. */
   held: boolean;
+  /** Where the policy is not offered under ESI: the answer on record and its date. */
+  esi: RecordedEsi | null;
   window: OpenWindow | null;
   covered: MemberView[];
   annualEmployeePaise: bigint | null;
@@ -113,10 +121,16 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
     )
     .groupBy(benefitPremiumRecoveries.policyId);
 
-  let esi: EsiAnswer = 'unknown';
-  if (facts && all.some((x) => x.excludesEsi)) {
-    esi = await determineEsi(s, facts, today);
-  }
+  // Never worked out here: opening this page builds no pay preview.
+  const esi = all.some((x) => x.excludesEsi)
+    ? await recordedEsi(s, personId)
+    : { answer: 'unknown' as const, checkedOn: null };
+  const terms = await termsForAll(
+    s,
+    all.map((x) => x.id),
+    today,
+  );
+  const stored = await storedWindows(s, personId, today);
 
   const policies: MyPolicy[] = [];
   for (const policy of all) {
@@ -124,14 +138,15 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
       (m) => m.policyId === policy.id && (m.state === 'covered' || m.state === 'ending'),
     );
     const enrolment = enrolments.filter((e) => e.policyId === policy.id).at(-1) ?? null;
-    const terms = await termsOn(s, policy.id, today);
-    const problem = facts ? eligibility(policy, facts, terms, esi, today) : 'entity';
+    const problem = facts
+      ? eligibility(policy, facts, terms.get(policy.id) ?? null, esi.answer, today)
+      : 'entity';
     // A policy that has ended or closed is shown only while the person was covered by it.
     if ((policy.status === 'closed' || policy.periodTo < today) && covered.length === 0) continue;
     // Another company's policy is not this person's business at all.
     if (problem === 'entity' && covered.length === 0) continue;
     const window =
-      facts && !problem ? ((await openWindows(s, facts, policy, days, today))[0] ?? null) : null;
+      facts && !problem ? (windowsFor(facts, policy, days, today, stored)[0] ?? null) : null;
     const deduction = deductions.find((d) => d.policyId === policy.id);
     policies.push({
       id: policy.id,
@@ -143,6 +158,7 @@ export async function myBenefits(s: ScopedSession): Promise<MyBenefits> {
       periodTo: policy.periodTo,
       problem: covered.length > 0 && problem === 'esi' ? null : problem,
       held: enrolment?.holdReason === 'esi_unknown' && enrolment.status === 'pending',
+      esi: policy.excludesEsi ? esi : null,
       window,
       covered,
       annualEmployeePaise: deduction?.annualEmployeePaise ?? null,
@@ -215,7 +231,7 @@ export async function openEnrolmentWindows(
     policies.map((x) => x.id),
     today,
   );
-  const esi = await recordedEsi(s, personId);
+  const esi = (await recordedEsi(s, personId)).answer;
   const stored = await storedWindows(s, personId, today);
   const members = await membersAsOf(s, { personId }, today);
   const waiting = await s.tx

@@ -107,6 +107,7 @@ function Steps({
   };
   const p = preview.data;
   const problems = p?.problems ?? [];
+  const stopped = problems.length > 0 || p?.esi === 'covered';
   const nameOf = (dependantId: string | null) =>
     p?.lines.find((l) => l.dependantId === dependantId)?.fullName ??
     overview.dependants.find((d) => d.id === dependantId)?.fullName ??
@@ -168,7 +169,7 @@ function Steps({
             <Button
               variant="primary"
               onClick={() => go(step + 1)}
-              disabled={!p || problems.length > 0}
+              disabled={!p || stopped}
               data-testid="wizard-next"
             >
               {t('next')}
@@ -177,7 +178,7 @@ function Steps({
             <Button
               variant="primary"
               loading={submit.isPending}
-              disabled={!p || problems.length > 0}
+              disabled={!p || stopped}
               onClick={() => submit.mutate({ policyId: policy.id, dependantIds: selected })}
               data-testid="wizard-submit"
             >
@@ -190,6 +191,7 @@ function Steps({
       <div className="flex flex-col gap-4">
         {preview.isError && <Banner tone="negative" title={errorText(preview.error)} />}
         {p?.esi === 'unknown' && <Banner tone="warning" title={t('esiUnknown')} />}
+        {p?.esi === 'covered' && <Banner tone="negative" title={t('esiCovered')} />}
         {step === 0 && (
           <>
             <h2 className="text-headline">{t('whoTitle')}</h2>
