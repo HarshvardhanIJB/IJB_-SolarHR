@@ -242,12 +242,23 @@ const registerColumn = z.strictObject({
 });
 export type LayoutColumn = z.infer<typeof registerColumn>;
 
+/** The smallest type a register is ever printed in, points. */
+export const MIN_TYPE_PT = 6;
+export const REGISTER_PAGES = ['A4', 'A3'] as const;
+export const REGISTER_FITS = ['split', 'one_sheet'] as const;
+
 export const registerLayoutSchema = z
   .strictObject({
     document: z.literal('register'),
     design: z.enum(['standard', 'columns']),
     title: label,
     daysLabel: heading,
+    /** The paper a company's own register is printed on, always on its side. */
+    page: z.enum(REGISTER_PAGES).default('A4'),
+    /** Type size in points; on one sheet it shrinks to fit, never under the smallest. */
+    typeSize: z.number().min(MIN_TYPE_PT).max(9).default(7),
+    /** Carried onto further sheets with whose row it is repeated, or all on one. */
+    fit: z.enum(REGISTER_FITS).default('split'),
     columns: z.array(registerColumn).max(60),
     totalsLabel: label,
     otherEarningsLabel: label,
@@ -381,6 +392,9 @@ export const DEFAULT_REGISTER_LAYOUT: RegisterLayout = {
   design: 'standard',
   title: 'Salary register {month} {year}',
   daysLabel: 'Days in month',
+  page: 'A4',
+  typeSize: 7,
+  fit: 'split',
   columns: [],
   totalsLabel: 'Total',
   otherEarningsLabel: 'Other earnings',

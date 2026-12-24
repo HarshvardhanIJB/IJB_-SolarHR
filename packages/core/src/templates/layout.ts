@@ -29,8 +29,6 @@ export interface LayoutInput {
    * is no logo). `logo_name`: the logo and the legal name, with a rule.
    */
   frame?: 'letterhead' | 'logo' | 'logo_name';
-  /** Turns the page on its side. */
-  landscape?: boolean;
   /** `@font-face` rules for the offline fonts. */
   fontCss: string;
 }
@@ -43,9 +41,9 @@ const SOLAR = '#FF6A00';
 
 export const PAGE_MARGIN_MM = { top: 16, right: 18, bottom: 24, left: 18 } as const;
 
-const css = (fontCss: string, landscape: boolean) => `
+const css = (fontCss: string) => `
 ${fontCss}
-@page { size: ${landscape ? 'A4 landscape' : 'A4'}; margin: 0; }
+@page { size: A4; margin: 0; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: ${INK}; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
@@ -108,6 +106,6 @@ export function buildDocumentHtml(input: LayoutInput): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>${escapeHtml(input.title)}</title>
-<style>${css(input.fontCss, input.landscape ?? false)}</style></head>
+<style>${css(input.fontCss)}</style></head>
 <body>${letterhead}${meta}${input.bodyHtml}</body></html>`;
 }

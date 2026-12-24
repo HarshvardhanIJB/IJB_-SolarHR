@@ -8,7 +8,9 @@ import {
   DEFAULT_SETTLEMENT_LAYOUT,
   LAYOUT_DOCUMENTS,
   matchCode,
+  MIN_TYPE_PT,
   money,
+  oneSheetType,
   roundingGaps,
   rowFor,
   sheetExample,
@@ -249,6 +251,35 @@ function RoundingWarning({
   );
 }
 
+/** Whether a register kept to one sheet can be read there, said before it is sent. */
+function SheetFit({
+  layout,
+  legalEntityId,
+}: {
+  layout: DocumentLayout;
+  legalEntityId: string | null;
+}) {
+  const t = useTranslations('payDocuments.register');
+  const wanted =
+    layout.document === 'register' && layout.design === 'columns' && layout.fit === 'one_sheet';
+  const payslip = trpc.payDocuments.current.useQuery(
+    { document: 'payslip', legalEntityId },
+    { retry: false, enabled: wanted },
+  );
+  if (!wanted) return null;
+  const slip = payslip.data?.layout;
+  const needed = oneSheetType(layout, slip?.document === 'payslip' ? slip : DEFAULT_PAYSLIP_LAYOUT);
+  return needed < MIN_TYPE_PT ? (
+    <Banner tone="warning" title={t('tooWideTitle', { page: layout.page })}>
+      {t('tooWide', { needed, smallest: MIN_TYPE_PT })}
+    </Banner>
+  ) : (
+    <p className="text-callout text-text-2">
+      {t('fits', { page: layout.page, size: Math.min(needed, layout.typeSize) })}
+    </p>
+  );
+}
+
 function Preview({
   document,
   legalEntityId,
@@ -280,7 +311,14 @@ function Preview({
         {label}
       </Button>
       <RoundingWarning layout={layout} legalEntityId={legalEntityId} />
-      {preview.data && <PagePreview html={preview.data.html} landscape={preview.data.landscape} />}
+      <SheetFit layout={layout} legalEntityId={legalEntityId} />
+      {preview.data && (
+        <PagePreview
+          html={preview.data.html}
+          landscape={preview.data.landscape}
+          page={preview.data.page}
+        />
+      )}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { getPublishedVersion } from './service';
 export interface PdfRenderer {
   /** `@font-face` rules the layout embeds, so rendering needs no network. */
   readonly fontCss: string;
-  render(input: { html: string; footerLeft?: string; landscape?: boolean }): Promise<Buffer>;
+  render(input: { html: string; footerLeft?: string }): Promise<Buffer>;
 }
 
 export interface GenerateInput {

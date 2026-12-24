@@ -48,7 +48,8 @@
     "failed": "That did not work. Try again.",
     "layoutInvalid": "Something in the layout is incomplete. Give every row and column a heading.",
     "layoutWaiting": "A change to this layout is already waiting for approval.",
-    "layoutDate": "Choose the date it applies from."
+    "layoutDate": "Choose the date it applies from.",
+    "layoutTooWide": "That register cannot be read on one sheet. Choose A3, or carry it onto further sheets."
   },
   "list": {
     "up": "Move {name} up",
@@ -194,6 +195,15 @@
     "title": "Register heading",
     "titleHint": "'{month}', '{mon}', '{year}' and '{yy}' are filled in.",
     "daysLabel": "Before the days in the month",
+    "page": "Paper, on its side",
+    "typeSize": "Type size",
+    "points": "{size} pt",
+    "fit": "If the columns do not fit across",
+    "fitSplit": "Carry on to further sheets, repeating number, code and name",
+    "fitOne": "Keep to one sheet, with smaller type",
+    "tooWideTitle": "Too wide for one {page} sheet",
+    "tooWide": "It would need type of about {needed} pt; the smallest allowed is {smallest} pt. Choose A3, remove columns, or carry it onto further sheets.",
+    "fits": "Fits one {page} sheet at about {size} pt.",
     "totalsLabel": "Name of the totals row",
     "columnsTitle": "Columns",
     "columnsHint": "The spreadsheet and the PDF have these columns, in this order.",

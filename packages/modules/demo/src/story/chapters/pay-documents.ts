@@ -14,8 +14,9 @@ import { HR, part, type Chapter } from './shared';
 
 /*
  * The company's own papers: one of the demo's two entities has a logo and its own payslip, salary
- * register and settlement sheet, proposed by payroll and approved by HR, from the month before
- * today's. The other entity keeps the product's standard ones, so both can be seen side by side.
+ * register (one A3 sheet) and settlement sheet, proposed by payroll and approved by HR, from the
+ * month before today's. The other keeps the standard payslip and statement, so both can be seen
+ * side by side, with a register of its own carried onto A4 sheets.
  * Every word and picture is invented. Runs before pay, so the month's register is written in the
  * layout.
  */
@@ -55,8 +56,22 @@ export const payDocumentsChapter: Chapter = {
       tally.add('pictures sent');
     });
 
-    const layouts: DocumentLayout[] = [boxedExample(), columnsExample(), sheetExample()];
-    for (const layout of layouts)
+    const second = line.entities.find((e) => e.code === 'DHP');
+    const papers: { entityId: string; layout: DocumentLayout }[] = [
+      ...[boxedExample(), columnsExample(), sheetExample()].map((layout) => ({
+        entityId: first.id,
+        layout,
+      })),
+      ...(second
+        ? [
+            {
+              entityId: second.id,
+              layout: { ...columnsExample(), page: 'A4' as const, fit: 'split' as const },
+            },
+          ]
+        : []),
+    ];
+    for (const { entityId, layout } of papers)
       await part(tally, `the ${layout.document} layout`, async () => {
         const [existing] = await ctx.db
           .select({ id: payrollDocumentLayouts.id })
@@ -65,7 +80,7 @@ export const payDocumentsChapter: Chapter = {
             and(
               eq(payrollDocumentLayouts.orgId, ctx.orgId),
               eq(payrollDocumentLayouts.document, layout.document),
-              eq(payrollDocumentLayouts.legalEntityId, first.id),
+              eq(payrollDocumentLayouts.legalEntityId, entityId),
             ),
           )
           .limit(1);
@@ -73,7 +88,7 @@ export const payDocumentsChapter: Chapter = {
         const { id } = await ctx.as('payroll', (s) =>
           proposeLayout(s, {
             document: layout.document,
-            legalEntityId: first.id,
+            legalEntityId: entityId,
             effectiveFrom: from,
             layout,
           }),

@@ -9,7 +9,7 @@ export async function previewStatement(
   s: ScopedSession,
   input: { legalEntityId: string | null; layout: unknown },
   deps: { store?: ObjectStore } = {},
-): Promise<{ html: string; landscape: boolean }> {
+): Promise<{ html: string; landscape: boolean; page: 'A4' | 'A3' }> {
   if (!hasPermission(s.actor, 'payroll.doclayout.read')) throw new AccessDeniedError();
   const layout = draftLayout('settlement', input.layout);
   const frame = await previewFrame(s, input.legalEntityId, deps.store);
@@ -26,5 +26,6 @@ export async function previewStatement(
       }),
     ),
     landscape: false,
+    page: 'A4',
   };
 }

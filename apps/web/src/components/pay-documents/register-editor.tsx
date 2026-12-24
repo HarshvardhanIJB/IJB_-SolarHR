@@ -1,8 +1,10 @@
 'use client';
 
 import {
+  MIN_TYPE_PT,
   REGISTER_FIELDS,
   REGISTER_FIGURES,
+  REGISTER_PAGES,
   type ColumnSource,
   type LayoutColumn,
   type RegisterLayout,
@@ -24,6 +26,8 @@ import {
   TextField,
   type Setup,
 } from './controls';
+
+const TYPE_SIZES = [MIN_TYPE_PT, 6.5, 7, 7.5, 8, 9];
 
 const KINDS = ['field', 'leave', 'earningRows', 'lines', 'total', 'figure'] as const;
 
@@ -111,6 +115,30 @@ export function RegisterEditor({
             label={t('totalsLabel')}
             value={value.totalsLabel}
             onChange={(totalsLabel) => set({ totalsLabel })}
+          />
+          <PickField
+            label={t('page')}
+            value={value.page}
+            options={REGISTER_PAGES.map((p) => ({ value: p, label: p }))}
+            onChange={(page) => set({ page })}
+          />
+          <PickField
+            label={t('typeSize')}
+            value={String(value.typeSize)}
+            options={TYPE_SIZES.map((size) => ({
+              value: String(size),
+              label: t('points', { size }),
+            }))}
+            onChange={(size) => set({ typeSize: Number(size) })}
+          />
+          <PickField
+            label={t('fit')}
+            value={value.fit}
+            options={[
+              { value: 'split', label: t('fitSplit') },
+              { value: 'one_sheet', label: t('fitOne') },
+            ]}
+            onChange={(fit) => set({ fit })}
           />
         </div>
       </Section>

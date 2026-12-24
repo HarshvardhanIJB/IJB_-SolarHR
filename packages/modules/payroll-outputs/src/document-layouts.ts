@@ -16,6 +16,8 @@ import { namesOfUsers, require_ } from './context';
 import { payrollOutputsPermissions as p } from './permissions';
 import {
   defaultLayout,
+  MIN_TYPE_PT,
+  oneSheetType,
   parseDocumentLayout,
   type DocumentLayout,
   type LayoutDocument,
@@ -223,6 +225,11 @@ export async function proposeLayout(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
     throw new ValidationError('errors.payrollOutputs.layoutDate');
   const layout: DocumentLayout = draftLayout(input.document, input.layout);
+  if (layout.document === 'register' && layout.design === 'columns' && layout.fit === 'one_sheet') {
+    const payslip = await layoutInForce(s, 'payslip', input.legalEntityId, input.effectiveFrom);
+    if (oneSheetType(layout, payslip.layout) < MIN_TYPE_PT)
+      throw new ValidationError('errors.payrollOutputs.layoutTooWide');
+  }
   // The entity must be one the caller can see.
   if (input.legalEntityId) await s.get(legalEntitiesResource, input.legalEntityId);
   const waiting = await s.tx

@@ -39,6 +39,7 @@
     "notReady": "This has not been made yet.",
     "layoutUnchanged": "The payslip layout has not changed, so there is nothing to make again.",
     "nothingInFull": "The layout in use prints no number in full.",
+    "layoutTooWide": "That register cannot be read on one sheet. Choose A3, or carry it onto further sheets.",
     "layoutDate": "Choose the date it applies from.",
     "layoutNotWaiting": "This layout change has already been decided.",
     "layoutOwnApproval": "You proposed this change, so someone else has to approve it.",

@@ -312,6 +312,9 @@ export function columnsExample(): RegisterLayout {
     design: 'columns',
     title: 'Pay sheet for {month} {year}',
     daysLabel: 'Calendar days',
+    page: 'A3',
+    typeSize: 7,
+    fit: 'one_sheet',
     columns: [
       field('serial', '#', 'serial'),
       field('code', 'Code', 'employeeCode'),

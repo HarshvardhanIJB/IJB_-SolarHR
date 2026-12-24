@@ -191,7 +191,7 @@ export async function previewDocument(
   s: ScopedSession,
   input: { document: 'payslip' | 'register'; legalEntityId: string | null; layout: unknown },
   deps: { store?: ObjectStore } = {},
-): Promise<{ html: string; landscape: boolean }> {
+): Promise<{ html: string; landscape: boolean; page: 'A4' | 'A3' }> {
   require_(s, 'payroll.doclayout.read');
   const frame = await previewFrame(s, input.legalEntityId, deps.store);
   const page = (title: string, bodyHtml: string, more: object = {}) =>
@@ -219,12 +219,14 @@ export async function previewDocument(
     return {
       html: page(slipTitle(slip, layout), payslipBody(slip, layout), { frame: layout.frame }),
       landscape: false,
+      page: 'A4',
     };
   }
   const layout = draftLayout('register', input.layout);
   const payslip = await layoutInForce(s, 'payslip', input.legalEntityId, sampleSource().period.to);
   const lines = previewLines(payslip.layout);
-  if (layout.design === 'standard') return { html: page(layout.title, ''), landscape: false };
+  if (layout.design === 'standard')
+    return { html: page(layout.title, ''), landscape: false, page: 'A4' };
   const table = registerTable(
     layout,
     payslip.layout,
@@ -232,7 +234,8 @@ export async function previewDocument(
     sampleSource().period.from,
   );
   return {
-    html: page(table.title, registerTableHtml(table), { frame: 'logo_name', landscape: true }),
+    html: page(table.title, registerTableHtml(table), { frame: 'logo_name' }),
     landscape: true,
+    page: layout.page,
   };
 }

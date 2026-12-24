@@ -3,6 +3,7 @@ import { SAMPLE_LINES, samplePeople } from './layout-fixtures';
 import {
   DEFAULT_PAYSLIP_LAYOUT,
   DEFAULT_REGISTER_LAYOUT,
+  MIN_TYPE_PT,
   parseDocumentLayout,
   type ColumnSource,
   type LayoutColumn,
@@ -10,7 +11,8 @@ import {
   type PayslipLayout,
   type RegisterLayout,
 } from './layout-model';
-import { cellText, registerTable, registerTableHtml, sheetsOf } from './register-layout';
+import { cellText, printPlan, registerTable, registerTableHtml } from './register-layout';
+import { oneSheetType } from './sheet-fit';
 import type { StoredLine } from './register';
 
 const row = (label: string, lines: string[]): LineRow => ({
@@ -218,22 +220,49 @@ describe('a company’s salary register', () => {
     expect(texts(t, t.rows[0]!).slice(at, at + 3)).toEqual(['1,000', '800', '1,800']);
   });
 
+  const total = (widths: number[]) => widths.reduce((sum, mm) => sum + mm, 0);
+
   it('splits a wide register into sheets, whose row it is on each, and breaks no word', () => {
     const t = table();
-    const sheets = sheetsOf(t);
+    const { sheets, tooSmall, typeSize } = printPlan(t);
     expect(sheets.length).toBeGreaterThan(1);
+    expect([typeSize, tooSmall]).toEqual([7, null]);
     const named = sheets.map((s) => s.columns.map((i) => t.columns[i]!.label));
     for (const labels of named)
       expect(labels.slice(0, 3)).toEqual(['Sr. No.', 'EMP ID', 'Employee Name']);
     // Every column is printed once, in order, across the sheets.
     expect(named.flatMap((labels) => labels.slice(3))).toEqual(COLUMNS.slice(3));
     // Each sheet fits across a landscape A4 page inside its margins (297 less 36 millimetres).
-    for (const sheet of sheets)
-      expect(sheet.widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(261);
+    for (const sheet of sheets) expect(total(sheet.widths)).toBeLessThanOrEqual(261);
     const html = registerTableHtml(t);
+    expect(html).toContain('@page { size: A4 landscape; }');
     expect(html.match(/<table class="sheet"/g)).toHaveLength(sheets.length);
     expect(html).not.toContain('anywhere');
     expect(html).not.toContain('break-all');
+  });
+
+  it('keeps the whole register on one A3 sheet, in type no smaller than the smallest', () => {
+    const layout: RegisterLayout = { ...target, page: 'A3', fit: 'one_sheet' };
+    expect(oneSheetType(layout, payslip)).toBeGreaterThanOrEqual(MIN_TYPE_PT);
+    const t = table(samplePeople(plain), layout);
+    const plan = printPlan(t);
+    expect(plan.sheets).toHaveLength(1);
+    expect(plan.tooSmall).toBeNull();
+    expect(plan.typeSize).toBeGreaterThanOrEqual(MIN_TYPE_PT);
+    expect(plan.typeSize).toBeLessThanOrEqual(7);
+    expect(total(plan.sheets[0]!.widths)).toBeLessThanOrEqual(420 - 36);
+    expect(registerTableHtml(t)).toContain('@page { size: A3 landscape; }');
+  });
+
+  it('will not shrink the type under the smallest: it carries on and says why', () => {
+    const layout: RegisterLayout = { ...target, fit: 'one_sheet' };
+    expect(oneSheetType(layout, payslip)).toBeLessThan(MIN_TYPE_PT);
+    const t = table(samplePeople(plain), layout);
+    const plan = printPlan(t);
+    expect(plan.sheets.length).toBeGreaterThan(1);
+    expect(plan.typeSize).toBe(7);
+    expect(plan.tooSmall).toBeLessThan(MIN_TYPE_PT);
+    expect(registerTableHtml(t)).toContain('on one A4 sheet the type would be');
   });
 
   it('refuses a summary line that points at no column', () => {

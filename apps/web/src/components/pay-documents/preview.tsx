@@ -8,13 +8,25 @@ import { useEffect, useRef, useState } from 'react';
  * shrunk to the width there is (a phone included). Sizes are the paper's own.
  */
 
-const PAGE = { portrait: { width: 794, height: 1123 }, landscape: { width: 1123, height: 794 } };
+const PAGE = {
+  A4: { width: 794, height: 1123 },
+  A3: { width: 1123, height: 1587 },
+};
 
-export function PagePreview({ html, landscape }: { html: string; landscape: boolean }) {
+export function PagePreview({
+  html,
+  landscape,
+  page,
+}: {
+  html: string;
+  landscape: boolean;
+  page: 'A4' | 'A3';
+}) {
   const t = useTranslations('payDocuments.preview');
   const wrap = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
-  const size = landscape ? PAGE.landscape : PAGE.portrait;
+  const paper = PAGE[page];
+  const size = landscape ? { width: paper.height, height: paper.width } : paper;
 
   useEffect(() => {
     const el = wrap.current;
