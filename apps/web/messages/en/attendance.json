@@ -47,6 +47,7 @@
     "badName": "Give it a name.",
     "codeTaken": "That code is already used.",
     "versionOrder": "The new version must start after the latest one.",
+    "codesClosed": "A new version cannot start on or before a day that is already closed.",
     "inUse": "It is still used by a roster assignment.",
     "badWeekday": "Check the weekly off days.",
     "badWeeks": "Choose at least one week of the month.",
@@ -628,17 +629,20 @@
     "giveBackWaiting": "Give-back awaits approval",
     "needsReview": "Needs review",
     "ruleChanged": "The rule changed during this month: each arrival is judged by the rule of its day.",
+    "ruleOff": "The late-arrival rule is now switched off. What was decided under it is shown below.",
+    "lopWaiting": "Loss of pay follows once the leave change is approved.",
     "change": {
       "no_longer_due": "The arrivals no longer make this deduction due.",
       "arrivals_changed": "The arrivals in this group are now {dates}.",
       "amount_changed": "The rule now takes a different amount.",
       "policy_changed": "The late-arrival rule for these days has changed since.",
       "day_corrected": "Corrected afterwards: {dates}.",
-      "give_back_refused": "The give-back was turned down, so the deduction still stands."
+      "give_back_refused": "The give-back was turned down, so the deduction still stands.",
+      "rule_off": "The late-arrival rule has since been switched off for this day."
     },
     "closeItem": {
       "title": "Late-arrival deductions",
-      "text": "Deductions not decided yet, or whose leave change still awaits approval. Decide them under Late arrivals."
+      "text": "Deductions not decided yet, whose leave change still awaits approval, or whose loss of pay is about to be recorded. Decide them under Late arrivals."
     },
     "confirmAll": "Confirm all {count}",
     "confirmAllText": "Each deduction below that can be confirmed now is applied. Leave changes still go to a second person.",

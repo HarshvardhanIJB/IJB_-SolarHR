@@ -126,6 +126,24 @@ describe.skipIf(!gate.available)('close item sources (database)', () => {
     await expect(as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }))).rejects.toThrow();
   });
 
+  it('counts for everyone, and names people only to those who hold the source’s permission', async () => {
+    const found = async () => [{ personId: fx.persons.asha, date: '2026-10-14' }];
+    const needing = async (namesNeed: string) => {
+      remove = registerCloseItemSource({
+        key: 'fake_open',
+        messageKey: 'test.fake',
+        namesNeed,
+        items: found,
+      });
+      return (await checks()).checks.find((c) => c.key === 'fake_open');
+    };
+    expect(await needing('period.period.read')).toMatchObject({
+      count: 1,
+      items: [{ personId: fx.persons.asha }],
+    });
+    expect(await needing('test.nobody.read')).toMatchObject({ count: 1, items: [] });
+  });
+
   it('clears when the source returns none, and the close can be prepared', async () => {
     source(async () => []);
     const result = await checks();

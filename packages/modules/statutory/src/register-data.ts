@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
-import { balancesFor, leaveTaken } from '@solarhr/module-leave';
+import { balancesFor } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
@@ -140,14 +140,6 @@ export async function registerData(
     const codes = ids.length
       ? await dayCodesFor(s, { personIds: ids, from: input.month, to })
       : null;
-    // Unpaid leave is not payable, however the day it was taken on came out.
-    const taken = ids.length
-      ? await leaveTaken(delegated(s, ['leave.export.read']), {
-          from: input.month,
-          to,
-          personIds: ids,
-        })
-      : null;
     for (const mine of ordered) {
       const first = mine[0]!;
       const mineRecords = records.filter((r) => r.personId === first.personId);
@@ -162,13 +154,10 @@ export async function registerData(
           ? (codes?.of(first.personId, date, rec)?.code ?? MARK[rec.status] ?? rec.status)
           : '';
       });
-      Object.assign(
-        row,
-        attendanceCounts(
-          mineRecords.map((r) => ({ date: r.workDate, status: r.status })),
-          (taken?.days ?? []).filter((d) => d.personId === first.personId),
-        ),
-      );
+      Object.assign(row, attendanceCounts(mineRecords.map((r) => ({ status: r.status }))));
+      // One rule for a paid day: period close's, as the locked run paid it.
+      const paid = mine.find((p) => p.time)?.time?.payableDays;
+      row['payable'] = paid === undefined ? '' : Number(paid);
       rows.push(row);
     }
   } else {

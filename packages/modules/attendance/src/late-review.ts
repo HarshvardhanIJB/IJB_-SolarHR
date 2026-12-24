@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
   attendanceLateDecisions,
@@ -49,6 +49,7 @@ export type LateChangeKind =
   | 'amount_changed'
   | 'policy_changed'
   | 'day_corrected'
+  | 'rule_off'
   | 'give_back_refused';
 
 export interface LateChange {
@@ -75,6 +76,8 @@ export interface LateDeductionView {
   giveBackStatus: string | null;
   /** What has changed since it was decided; empty: it still stands as decided. */
   needsReview: LateChange[];
+  /** False while the loss-of-pay part waits for the leave part's approval. */
+  lopRecorded: boolean;
   /** Why a proposal cannot be confirmed now. */
   blocked: LateBlock | null;
 }
@@ -91,8 +94,11 @@ export interface LatePersonMonth {
   employeeCode: string | null;
   from: string;
   to: string;
-  /** The rule in force at the end of the month. */
-  rule: Pick<LateRule, 'every' | 'allowance' | 'counting' | 'deductionMilli' | 'leaveTypeCode'>;
+  /** The rule in force at the end of the month; null when it has been switched off since. */
+  rule: Pick<
+    LateRule,
+    'every' | 'allowance' | 'counting' | 'deductionMilli' | 'leaveTypeCode'
+  > | null;
   /** The rule changed inside the month: each arrival is judged by the one of its day. */
   ruleChanged: boolean;
   arrivals: LateArrivalView[];
@@ -125,6 +131,40 @@ interface Options {
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** What a stored decision still amounts to, given where its leave adjustments stand. */
+function standingOf(d: LateDecisionRow, statuses: ReadonlyMap<string, string>) {
+  const leaveStatus = d.leaveAdjustmentId ? (statuses.get(d.leaveAdjustmentId) ?? null) : null;
+  const giveBackStatus = d.reversalAdjustmentId
+    ? (statuses.get(d.reversalAdjustmentId) ?? null)
+    : null;
+  if (d.decision === 'void') return null;
+  // The deduction itself was turned down: it was never taken, and is to be decided again.
+  if (d.decision === 'confirmed' && leaveStatus && VOID.has(leaveStatus)) return null;
+  const refused = d.decision === 'reversed' && !!giveBackStatus && VOID.has(giveBackStatus);
+  const status = (refused ? 'confirmed' : d.decision) as 'confirmed' | 'dismissed' | 'reversed';
+  return {
+    status,
+    refused,
+    leaveStatus,
+    giveBackStatus,
+    /** Given back and done with: its arrivals are free again. */
+    finished: status === 'reversed' && (giveBackStatus === null || giveBackStatus === 'approved'),
+  };
+}
+
+async function debitStatusesOf(
+  t: ScopedSession,
+  decisions: readonly LateDecisionRow[],
+): Promise<Map<string, string>> {
+  const ledger = lateLedgerInUse();
+  const raised = decisions.flatMap((d) =>
+    [d.leaveAdjustmentId, d.reversalAdjustmentId]
+      .filter((x): x is string => x !== null)
+      .map((adjustmentId) => ({ id: adjustmentId, personId: d.personId })),
+  );
+  return ledger && raised.length ? ledger.debitStatuses(t, raised) : new Map<string, string>();
+}
+
 async function build(
   s: ScopedSession,
   input: { month: string; personIds: readonly string[] },
@@ -153,20 +193,54 @@ async function build(
     return cache.get(key)!;
   };
 
-  // Each person's latest rule of the month, and the days "a month" means for them.
-  const scopes = new Map<string, { from: string; to: string; rule: NonNullable<Rule> }>();
+  const decisions = await t.tx
+    .select()
+    .from(attendanceLateDecisions)
+    .where(
+      and(
+        eq(attendanceLateDecisions.orgId, s.actor.orgId),
+        inArray(attendanceLateDecisions.personId, [...input.personIds]),
+        // Also those of neighbouring months, whose days must not be charged a second time.
+        gte(attendanceLateDecisions.workDate, addDays(calendar.from, -93)),
+      ),
+    )
+    .orderBy(asc(attendanceLateDecisions.ordinal), asc(attendanceLateDecisions.createdAt));
+
+  // Each person's latest rule of the month, and the days "a month" means for them. A month with a
+  // decision is shown even when the rule has since been switched off.
+  type Range = { from: string; to: string };
+  const scopes = new Map<string, Range & { rule: Rule }>();
   for (const personId of input.personIds) {
     const on = ruleOf(personId);
-    let rule: Rule = null;
-    for (let d = calendar.to; !rule && d >= calendar.from; d = addDays(d, -1)) rule = on(d);
-    if (!rule) continue;
-    let range = calendar;
-    if (rule.month === 'cycle') {
-      // The cycle holding the first of the month ends in that month.
+    const latest = (range: Range): Rule => {
+      for (let d = range.to; d >= range.from; d = addDays(d, -1)) {
+        const rule = on(d);
+        if (rule) return rule;
+      }
+      return null;
+    };
+    let rule = latest(calendar);
+    let range: Range = calendar;
+    if (!rule || rule.month === 'cycle') {
+      // The cycle holding the first of the month ends in that month. Its own dates are looked at:
+      // someone who left or joined inside it may have none, or only some, in the calendar month.
       const cycle = await cycleFor(t, { personId, date: calendar.from });
-      if (cycle) range = { from: cycle.from, to: cycle.to };
+      if (cycle) {
+        const inCycle = latest(cycle);
+        if (inCycle?.month === 'cycle') rule = inCycle;
+        if (rule?.month === 'cycle') range = { from: cycle.from, to: cycle.to };
+        else if (!rule) {
+          const kept = decisions.some(
+            (d) => d.personId === personId && d.monthFrom === cycle.from && d.decision !== 'void',
+          );
+          if (kept) scopes.set(personId, { from: cycle.from, to: cycle.to, rule: null });
+        }
+      }
     }
-    scopes.set(personId, { from: range.from, to: range.to, rule });
+    const kept = decisions.some(
+      (d) => d.personId === personId && d.monthFrom === calendar.from && d.decision !== 'void',
+    );
+    if (rule || kept) scopes.set(personId, { from: range.from, to: range.to, rule });
   }
   const ids = [...scopes.keys()];
   if (ids.length === 0) return { today, people: [] };
@@ -215,26 +289,8 @@ async function build(
       ),
     );
   const pendingDays = new Set(pending.map((r) => `${r.personId}|${r.date}`));
-  const decisions = await t.tx
-    .select()
-    .from(attendanceLateDecisions)
-    .where(
-      and(
-        eq(attendanceLateDecisions.orgId, s.actor.orgId),
-        inArray(attendanceLateDecisions.personId, ids),
-        // Also those of neighbouring months, whose days must not be charged a second time.
-        gte(attendanceLateDecisions.workDate, addDays(from, -62)),
-      ),
-    )
-    .orderBy(asc(attendanceLateDecisions.ordinal), asc(attendanceLateDecisions.createdAt));
+  const statuses = await debitStatusesOf(t, decisions);
   const ledger = lateLedgerInUse();
-  const raised = decisions.flatMap((d) =>
-    [d.leaveAdjustmentId, d.reversalAdjustmentId]
-      .filter((x): x is string => x !== null)
-      .map((adjustmentId) => ({ id: adjustmentId, personId: d.personId })),
-  );
-  const statuses =
-    ledger && raised.length ? await ledger.debitStatuses(t, raised) : new Map<string, string>();
   const deciders = [...new Set(decisions.flatMap((d) => (d.updatedBy ? [d.updatedBy] : [])))];
   const deciderNames = new Map(
     deciders.length
@@ -256,26 +312,36 @@ async function build(
       (r) => r.personId === personId && r.workDate >= scope.from && r.workDate <= scope.to,
     );
     const ruleOn = ruleOf(personId);
-    const made = decisions.filter((d) => d.personId === personId && d.monthFrom === scope.from);
+    const days = mine.map((r) => ({
+      date: r.workDate,
+      flags: r.flags,
+      lateMinutes: r.lateMinutes,
+      earlyMinutes: r.earlyMinutes,
+    }));
+    const rows = decisions.filter((d) => d.personId === personId);
     // A day already charged in another month (the meaning of "a month" changed, say) is not again.
-    const charged = new Set(
-      decisions
-        .filter(
-          (d) =>
-            d.personId === personId && d.monthFrom !== scope.from && d.decision === 'confirmed',
-        )
-        .flatMap((d) => d.arrivalDates),
+    const charged = rows
+      .filter((d) => d.monthFrom !== scope.from)
+      .filter((d) => {
+        const standing = standingOf(d, statuses);
+        return standing && !standing.finished && standing.status !== 'dismissed';
+      })
+      .flatMap((d) => d.arrivalDates);
+    // The newest row of each number speaks for it; older ones are history.
+    const newest = new Map(
+      rows
+        .filter((d) => d.monthFrom === scope.from && d.decision !== 'void')
+        .map((d) => [d.ordinal, d]),
     );
-    const result = evaluateLateness(
-      mine.map((r) => ({
-        date: r.workDate,
-        flags: charged.has(r.workDate) ? [...r.flags, 'already_deducted'] : r.flags,
-        lateMinutes: r.lateMinutes,
-        earlyMinutes: r.earlyMinutes,
-      })),
-      ruleOn,
-    );
-    if (result.arrivals.length === 0 && made.length === 0) continue;
+    const made = [...newest.values()].flatMap((row) => {
+      const standing = standingOf(row, statuses);
+      return standing ? [{ row, standing }] : [];
+    });
+    const held = made.filter((x) => !x.standing.finished);
+    const spentBy = (list: typeof held) => [...charged, ...list.flatMap((x) => x.row.arrivalDates)];
+    // What is still to be decided: groups of the arrivals no decision holds.
+    const open = evaluateLateness(days, ruleOn, spentBy(held));
+    if (open.arrivals.length === 0 && made.length === 0) continue;
     const recordOf = new Map(mine.map((r) => [r.workDate, r]));
     const person = summaries.get(personId);
     const versionsOn = (dates: readonly string[]) =>
@@ -292,30 +358,34 @@ async function build(
     };
 
     /** A stored decision as it stands now, with what has changed since it was made. */
-    const view = (d: LateDecisionRow): LateDeductionView | null => {
-      const leaveStatus = d.leaveAdjustmentId ? (statuses.get(d.leaveAdjustmentId) ?? null) : null;
-      const giveBackStatus = d.reversalAdjustmentId
-        ? (statuses.get(d.reversalAdjustmentId) ?? null)
-        : null;
-      // The deduction itself was turned down: it was never taken, and is to be decided again.
-      if (d.decision === 'confirmed' && leaveStatus && VOID.has(leaveStatus)) return null;
-      const refused = d.decision === 'reversed' && !!giveBackStatus && VOID.has(giveBackStatus);
-      const status = (refused ? 'confirmed' : d.decision) as LateDeductionView['status'];
+    const view = (made_: (typeof made)[number]): LateDeductionView => {
+      const { row: d, standing } = made_;
+      const { status, refused } = standing;
       const changes: LateChange[] = [];
       if (status !== 'reversed') {
-        const live = result.due.find((x) => x.ordinal === d.ordinal);
         const corrected = [...d.allowanceDates, ...d.arrivalDates].filter((date) =>
           recordOf.get(date)?.flags.includes('regularised'),
         );
         if (corrected.length) changes.push({ kind: 'day_corrected', dates: corrected });
-        if (!live) changes.push({ kind: 'no_longer_due', dates: [] });
+        if (!ruleOn(d.workDate)) changes.push({ kind: 'rule_off', dates: [] });
         else {
-          if (!sameList(live.arrivalDates, d.arrivalDates))
-            changes.push({ kind: 'arrivals_changed', dates: live.arrivalDates });
-          if (live.milliDays !== d.milliDays) changes.push({ kind: 'amount_changed', dates: [] });
+          // Would it still stand, with the other decisions as they are?
+          const due = evaluateLateness(days, ruleOn, spentBy(held.filter((x) => x !== made_))).due;
+          const same = due.find((x) => sameList(x.arrivalDates, d.arrivalDates));
+          if (!same) {
+            const instead =
+              due.find((x) => x.arrivalDates.some((date) => d.arrivalDates.includes(date))) ??
+              due[0];
+            changes.push(
+              instead
+                ? { kind: 'arrivals_changed', dates: instead.arrivalDates }
+                : { kind: 'no_longer_due', dates: [] },
+            );
+          } else if (same.milliDays !== d.milliDays)
+            changes.push({ kind: 'amount_changed', dates: [] });
+          if (!sameList(versionsOn([...d.allowanceDates, ...d.arrivalDates]), d.versionIds))
+            changes.push({ kind: 'policy_changed', dates: [] });
         }
-        if (!sameList(versionsOn([...d.allowanceDates, ...d.arrivalDates]), d.versionIds))
-          changes.push({ kind: 'policy_changed', dates: [] });
         if (refused) changes.push({ kind: 'give_back_refused', dates: [] });
       }
       const by = status === 'reversed' ? d.reversedBy : d.updatedBy;
@@ -331,35 +401,43 @@ async function build(
         status,
         reason: status === 'reversed' ? d.reversalReason : d.reason,
         decidedBy: by ? (deciderNames.get(by) ?? null) : null,
-        leaveStatus,
-        giveBackStatus,
+        leaveStatus: standing.leaveStatus,
+        giveBackStatus: standing.giveBackStatus,
         needsReview: changes,
+        lopRecorded: d.lossOfPayId !== null,
         blocked: null,
       };
     };
 
-    const deductions: LateDeductionView[] = [];
-    const ordinals = [
-      ...new Set([...result.due.map((d) => d.ordinal), ...made.map((d) => d.ordinal)]),
-    ].sort((a, b) => a - b);
-    for (const ordinal of ordinals) {
-      const stored = made.filter((d) => d.ordinal === ordinal && d.decision !== 'void').at(-1);
-      const shown = stored ? view(stored) : null;
-      if (shown) deductions.push(shown);
-      const due = result.due.find((x) => x.ordinal === ordinal);
-      if (!due) continue;
-      if (shown) {
-        // Given back and finished: proposed again only if something has changed since.
-        const finished =
-          shown.status === 'reversed' &&
-          (shown.giveBackStatus === null || shown.giveBackStatus === 'approved');
-        const differs =
-          !!stored &&
-          (!sameList(due.arrivalDates, stored.arrivalDates) ||
-            due.milliDays !== stored.milliDays ||
-            !sameList(versionsOn([...due.allowanceDates, ...due.arrivalDates]), stored.versionIds));
-        if (!finished || !differs) continue;
-      }
+    // Numbers for what is proposed. One given back and unchanged keeps its number and is not
+    // proposed again; the rest take the lowest numbers no decision holds.
+    const taken = new Set(held.map((x) => x.row.ordinal));
+    const numbers = new Map<number, number>();
+    const givenBack = made.filter((x) => x.standing.finished);
+    const unchanged = new Set<number>();
+    for (const due of open.due) {
+      const same = givenBack.find(
+        ({ row }) =>
+          !taken.has(row.ordinal) &&
+          sameList(due.arrivalDates, row.arrivalDates) &&
+          due.milliDays === row.milliDays &&
+          sameList(versionsOn([...due.allowanceDates, ...due.arrivalDates]), row.versionIds),
+      );
+      if (!same) continue;
+      numbers.set(due.ordinal, same.row.ordinal);
+      taken.add(same.row.ordinal);
+      unchanged.add(due.ordinal);
+    }
+    let next = 1;
+    for (const due of open.due) {
+      if (unchanged.has(due.ordinal)) continue;
+      while (taken.has(next)) next += 1;
+      numbers.set(due.ordinal, next);
+      taken.add(next);
+    }
+    const deductions: LateDeductionView[] = made.map(view);
+    for (const due of open.due) {
+      if (unchanged.has(due.ordinal)) continue;
       const split = splitDeduction(due.milliDays, await available(due.leaveTypeCode));
       // Two proposals never count on the same half day of leave.
       if (due.leaveTypeCode)
@@ -371,7 +449,7 @@ async function build(
       else if (split.lopMilli > 0 && !ledger?.recordLossOfPay) blocked = 'lop_way_missing';
       else if (s.actor.userId && person?.userId === s.actor.userId) blocked = 'own';
       deductions.push({
-        ordinal: due.ordinal,
+        ordinal: numbers.get(due.ordinal)!,
         date: due.date,
         arrivalDates: due.arrivalDates,
         allowanceDates: due.allowanceDates,
@@ -384,8 +462,34 @@ async function build(
         leaveStatus: null,
         giveBackStatus: null,
         needsReview: [],
+        lopRecorded: false,
         blocked,
       });
+    }
+    deductions.sort((a, b) => a.ordinal - b.ordinal);
+
+    // Arrivals a decision of this month holds are shown as counted in it.
+    const arrivals = open.arrivals.map((a) => ({
+      ...a,
+      deduction: a.deduction === null ? null : numbers.get(a.deduction)!,
+    }));
+    const claimed = new Set<(typeof arrivals)[number]>();
+    for (const { row } of held) {
+      for (const date of row.arrivalDates) {
+        const found = arrivals.find(
+          (a) => a.date === date && a.reason === 'already_deducted' && !claimed.has(a),
+        );
+        if (!found) continue;
+        claimed.add(found);
+        found.state = 'counted';
+        found.reason = null;
+      }
+      const last = arrivals.filter((a) => a.date === row.workDate).at(-1);
+      if (last) {
+        last.state = 'triggered';
+        last.reason = null;
+        last.deduction = row.ordinal;
+      }
     }
     out.push({
       personId,
@@ -393,15 +497,15 @@ async function build(
       employeeCode: person?.employeeCode ?? null,
       from: scope.from,
       to: scope.to,
-      rule: {
+      rule: scope.rule && {
         every: scope.rule.every,
         allowance: scope.rule.allowance,
         counting: scope.rule.counting,
         deductionMilli: scope.rule.deductionMilli,
         leaveTypeCode: scope.rule.leaveTypeCode,
       },
-      ruleChanged: new Set(result.arrivals.map((a) => versionsOn([a.date]).join())).size > 1,
-      arrivals: result.arrivals.map((a) => {
+      ruleChanged: new Set(arrivals.map((a) => versionsOn([a.date]).join())).size > 1,
+      arrivals: arrivals.map((a) => {
         const record = recordOf.get(a.date);
         return {
           ...a,
@@ -520,7 +624,7 @@ async function store(
     leaveAdjustmentId: string | null;
     lossOfPayId: string | null;
   },
-): Promise<void> {
+): Promise<string> {
   const t = trustedSession(s);
   const { person, due } = found;
   const directory = await loadDirectory(t, [input.personId], person.from, person.to);
@@ -587,6 +691,91 @@ async function store(
       versionIds,
     },
   });
+  return row!.id;
+}
+
+/**
+ * Records the loss-of-pay part of one decision and notes it on the row. The reference is the
+ * decision's own, so a repeat adds nothing.
+ */
+async function recordLoss(
+  s: ScopedSession,
+  decision: { id: string; personId: string; date: string; milliDays: number; dates: string[] },
+): Promise<void> {
+  const t = trustedSession(s);
+  const made = await lateLedgerInUse()!.recordLossOfPay!(s, {
+    personId: decision.personId,
+    date: decision.date,
+    milliDays: decision.milliDays,
+    reason: `Late arrivals: ${decision.dates.join(', ')}`,
+    ref: `attendance.late:${decision.id}`,
+  });
+  await t.tx
+    .update(attendanceLateDecisions)
+    .set({ lossOfPayId: made.id, updatedAt: new Date() })
+    .where(
+      and(
+        eq(attendanceLateDecisions.orgId, s.actor.orgId),
+        eq(attendanceLateDecisions.id, decision.id),
+      ),
+    );
+}
+
+/**
+ * Records the loss of pay of confirmed decisions whose leave part has since been approved. One that
+ * fails is left for the next run and does not stop the rest. Takes a trusted session; returns how
+ * many were recorded.
+ */
+export async function settleLateLossOfPay(s: ScopedSession): Promise<number> {
+  if (!lateLedgerInUse()?.recordLossOfPay) return 0;
+  const waiting = () =>
+    and(
+      eq(attendanceLateDecisions.orgId, s.actor.orgId),
+      inArray(attendanceLateDecisions.decision, ['confirmed', 'reversed']),
+      gt(attendanceLateDecisions.lopMilli, 0),
+      isNull(attendanceLateDecisions.lossOfPayId),
+      isNotNull(attendanceLateDecisions.leaveAdjustmentId),
+    );
+  const found = await s.tx
+    .select({ id: attendanceLateDecisions.id, personId: attendanceLateDecisions.personId })
+    .from(attendanceLateDecisions)
+    .where(waiting())
+    .orderBy(asc(attendanceLateDecisions.personId), asc(attendanceLateDecisions.createdAt));
+  let recorded = 0;
+  for (const { id: decisionId, personId } of found) {
+    await s.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`attendance:late:${s.actor.orgId}:${personId}`}))`,
+    );
+    const [row] = await s.tx
+      .select()
+      .from(attendanceLateDecisions)
+      .where(and(waiting(), eq(attendanceLateDecisions.id, decisionId)));
+    if (!row) continue;
+    const standing = standingOf(row, await debitStatusesOf(s, [row]));
+    if (standing?.status !== 'confirmed' || standing.leaveStatus !== 'approved') continue;
+    try {
+      await s.tx.transaction(async (tx) => {
+        const step = new ScopedSession(tx, s.actor, getFieldCipher());
+        await recordLoss(step, {
+          id: row.id,
+          personId,
+          date: row.workDate,
+          milliDays: row.lopMilli,
+          dates: row.arrivalDates,
+        });
+        await step.audit({
+          action: 'attendance.late_deduction.loss_of_pay_recorded',
+          entityType: AUDIT.late,
+          entityId: row.id,
+          after: { personId, workDate: row.workDate, lopMilli: row.lopMilli },
+        });
+      });
+      recorded += 1;
+    } catch (error) {
+      console.error('[attendance] late loss of pay not recorded', row.id, (error as Error).name);
+    }
+  }
+  return recorded;
 }
 
 /** Takes a proposed deduction through the leave module's ways in and keeps the decision. */
@@ -595,7 +784,7 @@ async function take(
   input: DecisionInput,
   found: { person: LatePersonMonth; due: LateDeductionView },
 ): Promise<void> {
-  const { person, due } = found;
+  const { due } = found;
   if (due.blocked === 'correction_pending')
     throw new ConflictError('errors.attendance.lateCorrectionPending');
   const t = trustedSession(s);
@@ -604,38 +793,32 @@ async function take(
   if (due.lopMilli > 0 && !ledger?.recordLossOfPay)
     throw new ConflictError('errors.attendance.lateLopWayMissing');
   if (due.leaveMilli > 0 && !ledger) throw new ConflictError('errors.attendance.lateLopWayMissing');
-  const reason = `Late arrivals: ${due.arrivalDates.join(', ')}`;
   let leaveAdjustmentId: string | null = null;
-  let lossOfPayId: string | null = null;
   if (due.leaveMilli > 0) {
     leaveAdjustmentId = (
       await ledger!.debitLeave(s, {
         personId: input.personId,
         leaveTypeCode: due.leaveTypeCode!,
         milliDays: due.leaveMilli,
-        reason,
+        reason: `Late arrivals: ${due.arrivalDates.join(', ')}`,
       })
     ).id;
   }
-  if (due.lopMilli > 0) {
-    // The reference makes a repeat of the same deduction add nothing.
-    const before = (await decisionsOf(t, input, person.from)).length;
-    lossOfPayId = (
-      await ledger!.recordLossOfPay!(s, {
-        personId: input.personId,
-        date: due.date,
-        milliDays: due.lopMilli,
-        reason,
-        ref: `attendance.late:${input.personId}:${person.from}:${due.ordinal}:${before}`,
-      })
-    ).id;
-  }
-  await store(s, input, found, {
+  const decisionId = await store(s, input, found, {
     decision: 'confirmed',
     reason: null,
     leaveAdjustmentId,
-    lossOfPayId,
+    lossOfPayId: null,
   });
+  // With no leave part there is no approval to wait for.
+  if (due.lopMilli > 0 && !leaveAdjustmentId)
+    await recordLoss(s, {
+      id: decisionId,
+      personId: input.personId,
+      date: due.date,
+      milliDays: due.lopMilli,
+      dates: due.arrivalDates,
+    });
 }
 
 /** Applies a proposed deduction. Needs `attendance.late.decide` for the person. */
@@ -735,8 +918,11 @@ export interface OpenLateDeduction {
   personId: string;
   date: string;
   ordinal: number;
-  /** Not decided yet, or decided with its leave adjustment still waiting for approval. */
-  kind: 'undecided' | 'awaiting_approval';
+  /**
+   * Not decided yet, decided with its leave adjustment still waiting for approval, or approved
+   * with its loss of pay not recorded yet.
+   */
+  kind: 'undecided' | 'awaiting_approval' | 'awaiting_loss_of_pay';
 }
 
 /**
@@ -757,9 +943,13 @@ export async function openLateDeductions(
         const kind =
           d.status === 'proposed'
             ? 'undecided'
-            : d.status === 'confirmed' && d.leaveStatus === 'pending'
-              ? 'awaiting_approval'
-              : null;
+            : d.status !== 'confirmed'
+              ? null
+              : d.leaveStatus === 'pending'
+                ? 'awaiting_approval'
+                : d.lopMilli > 0 && !d.lopRecorded
+                  ? 'awaiting_loss_of_pay'
+                  : null;
         if (kind)
           out.set(`${person.personId}|${d.date}|${d.ordinal}`, {
             personId: person.personId,

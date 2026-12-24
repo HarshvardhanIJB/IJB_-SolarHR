@@ -73,11 +73,18 @@ export interface LateResult {
  * Each arrival is judged by the rule in force on its own date: whether it counts, whether it is
  * inside the allowance, and, for the arrival that completes a group, how many make a group and what
  * the group costs. So a rule changed inside a month applies from the day it takes effect.
+ *
+ * `spent` lists the dates of arrivals a decision already holds, once for each arrival held. A spent
+ * arrival joins no new group and takes no place in the allowance, so it is never charged again;
+ * where everything counts once the allowance is passed, it still counts towards passing it.
  */
 export function evaluateLateness(
   days: readonly LateDay[],
   rule: LateRule | ((date: string) => LateRule | null),
+  spent: readonly string[] = [],
 ): LateResult {
+  const unclaimed = new Map<string, number>();
+  for (const date of spent) unclaimed.set(date, (unclaimed.get(date) ?? 0) + 1);
   const ruleOn = typeof rule === 'function' ? rule : () => rule;
   const arrivals: LateArrival[] = [];
   const due: LateDeductionDue[] = [];
@@ -85,6 +92,24 @@ export function evaluateLateness(
   const held: LateArrival[] = [];
   const counted: LateArrival[] = [];
   let running = 0;
+  /** Turns the counted arrivals into groups; `by` is the arrival that made them due. */
+  const group = (current: LateRule, by: LateArrival, mark: boolean) => {
+    while (counted.length >= current.every) {
+      const members = counted.splice(0, current.every);
+      if (mark) {
+        by.state = 'triggered';
+        by.deduction = due.length + 1;
+      }
+      due.push({
+        ordinal: due.length + 1,
+        date: by.date,
+        arrivalDates: members.map((a) => a.date),
+        allowanceDates: held.map((a) => a.date),
+        milliDays: current.deductionMilli,
+        leaveTypeCode: current.leaveTypeCode,
+      });
+    }
+  };
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     const current = ruleOn(day.date);
     const events: { kind: LateArrival['kind']; minutes: number; halfDay: string }[] = [];
@@ -95,17 +120,18 @@ export function evaluateLateness(
     for (const event of events) {
       // A corrected day does not count; a day on half-day leave, or already a half day for this
       // very lateness, is not charged twice.
-      const reason: NotCountedReason | null = day.flags.includes('already_deducted')
-        ? 'already_deducted'
-        : day.flags.includes('regularised')
-          ? 'regularised'
-          : day.flags.includes('half_day_leave')
-            ? 'half_day_leave'
-            : day.flags.includes(event.halfDay)
-              ? 'half_day'
-              : !current || current.every <= 0
-                ? 'no_rule'
-                : null;
+      const own: NotCountedReason | null = day.flags.includes('regularised')
+        ? 'regularised'
+        : day.flags.includes('half_day_leave')
+          ? 'half_day_leave'
+          : day.flags.includes(event.halfDay)
+            ? 'half_day'
+            : !current || current.every <= 0
+              ? 'no_rule'
+              : null;
+      const left = unclaimed.get(day.date) ?? 0;
+      if (left > 0) unclaimed.set(day.date, left - 1);
+      const reason: NotCountedReason | null = left > 0 ? 'already_deducted' : own;
       const arrival: LateArrival = {
         date: day.date,
         kind: event.kind,
@@ -115,29 +141,18 @@ export function evaluateLateness(
         deduction: null,
       };
       arrivals.push(arrival);
-      if (reason || !current) continue;
+      const passes = !reason || (!own && current?.counting === 'all_once_exceeded');
+      if (!passes || !current) continue;
       running += 1;
       if (running <= current.allowance) {
-        held.push(arrival);
+        if (!reason) held.push(arrival);
         continue;
       }
       // Counting from the first arrival, those held so far join once the allowance is passed.
       if (current.counting === 'all_once_exceeded') counted.push(...held.splice(0));
-      counted.push(arrival);
+      if (!reason) counted.push(arrival);
       for (const c of counted) if (c.state !== 'triggered') c.state = 'counted';
-      while (counted.length >= current.every) {
-        const group = counted.splice(0, current.every);
-        arrival.state = 'triggered';
-        arrival.deduction = due.length + 1;
-        due.push({
-          ordinal: due.length + 1,
-          date: arrival.date,
-          arrivalDates: group.map((a) => a.date),
-          allowanceDates: held.map((a) => a.date),
-          milliDays: current.deductionMilli,
-          leaveTypeCode: current.leaveTypeCode,
-        });
-      }
+      group(current, arrival, !reason);
     }
   }
   return { arrivals, due };

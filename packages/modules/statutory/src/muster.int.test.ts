@@ -40,6 +40,7 @@ import {
   registerLateLedger,
   requestRegularisation,
   reverseLateDeduction,
+  codeSetOn,
   saveCodeSet,
   setClockOverride,
   teamGrid,
@@ -636,6 +637,19 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         items: [{ personId: fx.persons.director, date: '2026-10-22' }],
       });
       await expect(as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }))).rejects.toThrow();
+      // Someone who may see late arrivals only for their own team learns how many, not who.
+      const executive = await alsoAs(login.lead, 'hr_executive', 'team');
+      try {
+        const seen = await as(executive.actor, (s) =>
+          preCloseChecks(s, { periodId }, { now: NOW }),
+        );
+        expect(seen.checks.find((c) => c.key === 'late_deductions_open')).toMatchObject({
+          count: 1,
+          items: [],
+        });
+      } finally {
+        await executive.end();
+      }
       // Closed without the check, as a period closed before it existed was.
       remove();
       const close = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
@@ -644,6 +658,16 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const after = await check(true);
       expect(after.document.provisional).toBeNull();
       expect((await expected(true)).get(fx.persons.asha)!.paidDays).toBe('29');
+    });
+
+    it('applies a code set from its date only, and takes a new one only for later days', async () => {
+      // The one saved set starts on 1 January: the day before keeps the default codes.
+      expect(await as(hr, (s) => codeSetOn(s, '2025-12-31'))).toBeNull();
+      const save = (effectiveFrom: string) =>
+        as(hr, (s) => saveCodeSet(s, { effectiveFrom, codes: CODES }));
+      await expect(save('2026-01-01')).rejects.toThrow('errors.attendance.versionOrder');
+      // The cycle is closed by now: no new version may rewrite it.
+      await expect(save(TEST_PERIOD.to)).rejects.toThrow('errors.attendance.codesClosed');
     });
 
     it('is made as a restricted Excel file, and queued as a PDF', async () => {
@@ -1003,7 +1027,8 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
           personId: fx.persons.head,
           date: '2026-09-04',
           milliDays: 500,
-          ref: `attendance.late:${fx.persons.head}:2026-09-01:1:0`,
+          // One reference per decision: a repeat of it adds nothing.
+          ref: expect.stringMatching(/^attendance\.late:[0-9a-f-]{36}$/),
         }),
       ]);
     });

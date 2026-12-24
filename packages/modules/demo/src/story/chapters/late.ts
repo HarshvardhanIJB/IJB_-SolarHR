@@ -1,6 +1,11 @@
 import { and, eq, inArray, isNotNull } from '@solarhr/db/orm';
 import { attendanceLateDecisions, people } from '@solarhr/db';
-import { decideLateDeductions, lateReview, type LateChoice } from '@solarhr/module-attendance';
+import {
+  decideLateDeductions,
+  lateReview,
+  settleLateLossOfPay,
+  type LateChoice,
+} from '@solarhr/module-attendance';
 import { ADJUSTMENT_ENTITY, balancesFor, requestAdjustment } from '@solarhr/module-leave';
 import { preCloseChecks } from '@solarhr/module-period-close';
 import { LATE_CLOSE_ITEMS, registerLateCloseItems } from '@solarhr/module-statutory';
@@ -141,4 +146,6 @@ export async function decideLateArrivals(
       ),
     ))
     await ctx.approveAll(ADJUSTMENT_ENTITY, row.id!, [HR_CHECKER, HR, 'admin'], at);
+  // Loss of pay that waited for that approval: the worker's step, run here.
+  await ctx.asSystem(settleLateLossOfPay);
 }

@@ -9,9 +9,8 @@ import {
 } from '@solarhr/db';
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
 import {
-  DEFAULT_DAY_CODES,
   codeForDay,
-  codeSetOn,
+  codesByDate,
   eachDate,
   legendOf,
   loadDirectory,
@@ -88,8 +87,9 @@ export async function musterData(
     : [];
   const figuresOf = new Map(figures.map((x) => [x.personId, x]));
 
-  const set = await codeSetOn(t, to);
-  const codes = set?.codes ?? [...DEFAULT_DAY_CODES];
+  // Each day is written with the codes in force on it; the legend and totals follow the last day's.
+  const codesOn = await codesByDate(t);
+  const codes = [...codesOn(to)];
 
   const taken = ids.length ? await leaveTaken(t, { from, to, personIds: ids }) : null;
   const types = await listLeaveTypes(t, { asOf: to, includeInactive: true });
@@ -250,7 +250,7 @@ export async function musterData(
       // A half day is half worked at most: the other half, unless it is leave, was not; with half a
       // day of leave and nothing worked, the second half was not either.
       else if (record.status === 'half_day') absentBlank += 0.5;
-      return codeForDay(codes, record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
+      return codeForDay(codesOn(date), record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
     });
 
     const exit = exitOf.get(id);

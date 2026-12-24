@@ -113,6 +113,45 @@ describe('late arrivals', () => {
     expect(off.arrivals.slice(4).map((a) => a.reason)).toEqual(['no_rule', 'no_rule', 'no_rule']);
   });
 
+  it('never puts an arrival a decision holds into a second group', () => {
+    const two = { ...rule, allowance: 2, every: 2 };
+    // The 3rd and 4th are held; the 1st has since turned out late, and the 5th and 6th followed.
+    const spent = ['2026-09-03', '2026-09-04'];
+    const open = evaluateLateness(
+      [1, 2, 3, 4, 5, 6].map((d) => late(d)),
+      two,
+      spent,
+    );
+    expect(open.due.map((d) => d.arrivalDates)).toEqual([['2026-09-05', '2026-09-06']]);
+    expect(open.arrivals.map((a) => a.reason)).toEqual([
+      null,
+      null,
+      'already_deducted',
+      'already_deducted',
+      null,
+      null,
+    ]);
+    // Held arrivals take no free place either, and once all are held nothing is left.
+    const again = evaluateLateness(
+      [1, 2, 3, 4, 5, 6].map((d) => late(d)),
+      two,
+      [...spent, '2026-09-05', '2026-09-06'],
+    );
+    expect(again.due).toEqual([]);
+  });
+
+  it('keeps counting held arrivals towards an allowance that brings everything in once passed', () => {
+    const all = { ...rule, allowance: 2, every: 2, counting: 'all_once_exceeded' as const };
+    const open = evaluateLateness(
+      [1, 2, 3, 4].map((d) => late(d)),
+      all,
+      ['2026-09-03', '2026-09-04'],
+    );
+    expect(open.due.map((d) => [d.date, d.arrivalDates])).toEqual([
+      ['2026-09-03', ['2026-09-01', '2026-09-02']],
+    ]);
+  });
+
   it('is off with no group size', () => {
     expect(evaluateLateness(lates(10), { ...rule, every: 0 }).due).toEqual([]);
   });

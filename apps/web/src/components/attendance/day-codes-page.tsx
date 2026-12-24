@@ -17,6 +17,7 @@ import {
   DAY_SITUATIONS,
   DEFAULT_DAY_CODES,
   LEAVE_TYPE_PREFIX,
+  addDays,
   leaveSituation,
   validateDayCodes,
   type BaseSituation,
@@ -80,7 +81,15 @@ export function DayCodesPage() {
     }),
   ];
   const problems = validateDayCodes(codes);
-  const effectiveFrom = from ?? clock.today;
+  // A version that has begun is followed by a later one; one still to come may be saved again.
+  const begun = !!latest && !!clock.today && latest.effectiveFrom <= clock.today;
+  const earliest = latest
+    ? begun
+      ? addDays(latest.effectiveFrom, 1)
+      : latest.effectiveFrom
+    : null;
+  const effectiveFrom =
+    from ?? (earliest && clock.today && earliest > clock.today ? earliest : clock.today);
   const canEdit = access.codeManage;
 
   const row = (situation: string, label: string, optional: boolean, fallbackName = '') => {
@@ -154,7 +163,7 @@ export function DayCodesPage() {
                 <DatePicker
                   value={effectiveFrom}
                   onValueChange={setFrom}
-                  {...(latest ? { min: latest.effectiveFrom } : {})}
+                  {...(earliest ? { min: earliest } : {})}
                 />
               </Field>
               <Button

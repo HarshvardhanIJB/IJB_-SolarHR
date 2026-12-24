@@ -238,6 +238,9 @@ function PersonCard({
         )}
         {d.needsReview.length > 0 && <Badge tone="negative">{t('needsReview')}</Badge>}
       </div>
+      {d.status === 'confirmed' && d.lopMilli > 0 && !d.lopRecorded && (
+        <p className="text-callout text-text-2">{t('lopWaiting')}</p>
+      )}
       {d.needsReview.length > 0 && (
         <ul className="text-callout text-warning-ink" data-testid="deduction-changes">
           {d.needsReview.map((change) => (
@@ -286,16 +289,20 @@ function PersonCard({
           <h3 className="text-headline">{person.personName}</h3>
           <p className="text-caption text-text-2">{person.employeeCode ?? ''}</p>
         </div>
-        <p className="text-callout text-text-2">
-          {t('summary', {
-            count: counted,
-            allowance: person.rule.allowance,
-            every: person.rule.every,
-            days: days(person.rule.deductionMilli),
-          })}
-        </p>
+        {person.rule && (
+          <p className="text-callout text-text-2">
+            {t('summary', {
+              count: counted,
+              allowance: person.rule.allowance,
+              every: person.rule.every,
+              days: days(person.rule.deductionMilli),
+            })}
+          </p>
+        )}
       </div>
-      <p className="mt-2 text-caption text-text-2">{t(`counting.${person.rule.counting}`)}</p>
+      <p className="mt-2 text-caption text-text-2">
+        {person.rule ? t(`counting.${person.rule.counting}`) : t('ruleOff')}
+      </p>
       <ul className="mt-3 divide-y divide-border">
         {person.arrivals.map((a) => (
           <li
