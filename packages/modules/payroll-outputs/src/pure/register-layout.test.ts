@@ -10,7 +10,7 @@ import {
   type PayslipLayout,
   type RegisterLayout,
 } from './layout-model';
-import { cellText, registerTable, registerTableHtml } from './register-layout';
+import { cellText, registerTable, registerTableHtml, sheetsOf } from './register-layout';
 import type { StoredLine } from './register';
 
 const row = (label: string, lines: string[]): LineRow => ({
@@ -216,6 +216,24 @@ describe('a company’s salary register', () => {
       'Total PF',
     ]);
     expect(texts(t, t.rows[0]!).slice(at, at + 3)).toEqual(['1,000', '800', '1,800']);
+  });
+
+  it('splits a wide register into sheets, whose row it is on each, and breaks no word', () => {
+    const t = table();
+    const sheets = sheetsOf(t);
+    expect(sheets.length).toBeGreaterThan(1);
+    const named = sheets.map((s) => s.columns.map((i) => t.columns[i]!.label));
+    for (const labels of named)
+      expect(labels.slice(0, 3)).toEqual(['Sr. No.', 'EMP ID', 'Employee Name']);
+    // Every column is printed once, in order, across the sheets.
+    expect(named.flatMap((labels) => labels.slice(3))).toEqual(COLUMNS.slice(3));
+    // Each sheet fits across a landscape A4 page inside its margins (297 less 36 millimetres).
+    for (const sheet of sheets)
+      expect(sheet.widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(261);
+    const html = registerTableHtml(t);
+    expect(html.match(/<table class="sheet"/g)).toHaveLength(sheets.length);
+    expect(html).not.toContain('anywhere');
+    expect(html).not.toContain('break-all');
   });
 
   it('refuses a summary line that points at no column', () => {

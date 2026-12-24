@@ -22,7 +22,7 @@ import { layoutInForce, proposeLayout } from './document-layouts';
 import { runOutputsSweep } from './outputs';
 import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
 import { exportRegister } from './register';
-import { pdfText } from './pdf-text';
+import { pdfPages, pdfText } from './pdf-text';
 import { boxedExample, columnsExample, type PayslipLayout } from './pure';
 import {
   addDebitAccount,
@@ -47,17 +47,17 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
-// The PDF reader splits small type into single letters, so text is compared without its spaces:
-// a word is found however it was drawn, and a number is not missed for being drawn in pieces.
+const flat = (text: string) => text.replace(/\s+/g, ' ');
+// For what must NOT be on a paper: found even if it were broken over lines or drawn in pieces.
 const squash = (text: string) => text.replace(/\s+/g, '');
 
 /** Each of the words, in this order, somewhere on the page. */
 function inOrder(text: string, words: string[]) {
   let at = 0;
   for (const word of words) {
-    const found = text.indexOf(squash(word), at);
+    const found = text.indexOf(word, at);
     expect(found, `"${word}" after position ${at}`).toBeGreaterThanOrEqual(0);
-    at = found + squash(word).length;
+    at = found + word.length;
   }
 }
 
@@ -67,7 +67,16 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
   let st: Story;
   const renderer = createChromiumPdfRenderer();
   const db = () => t.client.db;
-  const sweep = () => runOutputsSweep(db(), { deps: { renderer, store: store.store } });
+  // Every page handed to the renderer, as it was handed.
+  const drawn: { html: string; landscape?: boolean | undefined }[] = [];
+  const spy = {
+    fontCss: renderer.fontCss,
+    render: (input: Parameters<typeof renderer.render>[0]) => {
+      drawn.push(input);
+      return renderer.render(input);
+    },
+  };
+  const sweep = () => runOutputsSweep(db(), { deps: { renderer: spy, store: store.store } });
   const slipRow = async () => {
     const [row] = await db()
       .select()
@@ -85,7 +94,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const bytes = await as(st, st.employees.asha, (s) =>
       readPayslipFile(s, { slipId: row.id }, { store: store.store }),
     );
-    return squash((await pdfText(bytes)).join(''));
+    return flat((await pdfText(bytes)).join(' '));
   };
   const fullPan = () => {
     const salt = [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
@@ -187,10 +196,10 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       'Leave brought in',
       'Leave carried out',
     ]);
-    expect(text).not.toContain(fullPan());
-    expect(text).not.toContain(squash('Net pay'));
+    expect(squash(text)).not.toContain(fullPan());
+    expect(text).not.toContain('Net pay');
     // The row that takes whatever no other row names is there, so nothing can be lost.
-    expect(text).toContain(squash('Everything else earned'));
+    expect(text).toContain('Everything else earned');
     const [entity] = await db()
       .select({ logo: legalEntities.logoFileKey })
       .from(legalEntities)
@@ -203,13 +212,37 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const pdf = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
     );
-    const text = squash(
-      (await pdfText(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()))).join(''),
-    );
-    expect(text).toContain(squash('Pay sheet for August 2026'));
-    expect(text).toContain(squash('All staff'));
-    expect(text).toContain(squash('People paid'));
-    expect(text).not.toContain(fullPan());
+    // The renderer is told the page is turned on its side, by the flag and by the page rule.
+    const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
+    expect(register.landscape).toBe(true);
+    expect(register.html).toContain('@page { size: A4 landscape;');
+    const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
+    for (const page of pages) {
+      // A4 on its side, in points.
+      expect(Math.round(page.width)).toBe(842);
+      expect(Math.round(page.height)).toBe(595);
+      // Nothing runs off the sheet: the right margin (18 mm) is left.
+      expect(page.right).toBeLessThanOrEqual(page.width - 45);
+    }
+    const lines = pages.flatMap((page) => page.lines);
+    // Each word whole on one line: a column squeezed too narrow would break it.
+    for (const word of [
+      'Pay sheet for August 2026',
+      'All staff',
+      'People paid',
+      'Code',
+      'Name',
+      'Role',
+      'Technician',
+      'Attended',
+      'Gratuity',
+      'WPL004',
+    ])
+      expect(
+        lines.some((line) => line.includes(word)),
+        `"${word}" whole on a line`,
+      ).toBe(true);
+    expect(squash(lines.join(''))).not.toContain(fullPan());
     const excel = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'xlsx' }, { store: store.store }),
     );
@@ -218,7 +251,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
 
   it('reprints the slip as issued after attendance is corrected', async () => {
     const before = await slipText();
-    expect(before).toMatch(/Daysattended\d/);
+    expect(before).toMatch(/Days attended \d/);
     const changed = await db()
       .update(attendanceDailyRecords)
       .set({ status: 'absent' })
@@ -251,7 +284,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await decide(st, st.approver, LAYOUT_ENTITY, id);
     await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
     expect((await sweep()).rendered).toBe(1);
-    expect(await slipText()).not.toContain(fullPan());
+    expect(squash(await slipText())).not.toContain(fullPan());
 
     const own = await as(st, st.employees.asha, (s) =>
       fullPayslip(s, { slipId: row.id }, { store: store.store }),

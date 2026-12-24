@@ -37,6 +37,8 @@ export interface TableColumn {
   shade: boolean;
   total: boolean;
   decimals: 0 | 2;
+  /** Says whose row it is (number, code, name): repeated on every sheet. */
+  identity: boolean;
 }
 
 export interface RegisterTable {
@@ -50,7 +52,7 @@ export interface RegisterTable {
   notes: string[];
 }
 
-interface Spec extends Omit<TableColumn, 'source'> {
+interface Spec extends Omit<TableColumn, 'source' | 'identity'> {
   source: string;
   of: (p: RegisterPerson, index: number) => TableCell;
 }
@@ -61,6 +63,8 @@ const text = (value: string | null | undefined): TableCell => ({
 });
 const amount = (value: bigint | null): TableCell => ({ kind: 'money', value });
 const days = (value: number | null): TableCell => ({ kind: 'days', value });
+
+const IDENTITY_FIELDS: readonly string[] = ['serial', 'employeeCode', 'name'];
 
 /** A day count stored as text ("30.5") in thousandths. */
 const milli = (value: string | undefined): number | null =>
@@ -405,7 +409,13 @@ export function registerTable(
   return {
     title: fillTitle(layout.title, periodFrom),
     days: layout.daysLabel ? `${layout.daysLabel}: ${daysInMonth(periodFrom)}` : '',
-    columns: specs.map(({ of: _of, ...column }) => column),
+    columns: specs.map(({ of: _of, ...column }) => {
+      const source = layout.columns.find((c) => c.key === column.source)?.source;
+      return {
+        ...column,
+        identity: source?.type === 'field' && IDENTITY_FIELDS.includes(source.field),
+      };
+    }),
     rows,
     totals,
     summary,
@@ -420,26 +430,92 @@ export function cellText(cell: TableCell, decimals: 0 | 2): string {
   return cell.kind === 'days' ? daysText(cell.value) : money(cell.value, decimals, false);
 }
 
+/*
+ * A register is wide. Its type never shrinks to fit and no word is ever broken: what does not fit
+ * across one landscape A4 sheet goes to the next sheet, each repeating whose row it is.
+ */
+const PRINTED = {
+  /** Type size, points. */
+  type: 7,
+  /** A generous width for one character at that size, and a cell's padding and rule, millimetres. */
+  character: 1.45,
+  cell: 1.6,
+  /** Across a landscape A4 page inside its margins, with room to spare, millimetres. */
+  sheet: 255,
+  /** A name longer than this wraps between its words. */
+  textRun: 14,
+};
+
+const longestWord = (text: string) => Math.max(0, ...text.split(/\s+/).map((word) => word.length));
+
+/** The width a column needs, in millimetres: its longest word, and figures on one line. */
+function widthOf(table: RegisterTable, index: number): number {
+  const column = table.columns[index]!;
+  const cells = [...table.rows, table.totals].map((r) => cellText(r[index]!, column.decimals));
+  const inCells = cells.map((text) =>
+    column.kind === 'text'
+      ? Math.max(longestWord(text), Math.min(text.length, PRINTED.textRun))
+      : text.length,
+  );
+  return Math.max(longestWord(column.label), ...inCells, 2) * PRINTED.character + PRINTED.cell;
+}
+
+export interface Sheet {
+  /** Indexes into the table's columns, and the width of each in millimetres. */
+  columns: number[];
+  widths: number[];
+}
+
+/** The columns in the sheets they print on, in order. */
+export function sheetsOf(table: RegisterTable): Sheet[] {
+  const widths = table.columns.map((_, i) => widthOf(table, i));
+  const repeated = table.columns.flatMap((c, i) => (c.identity ? [i] : []));
+  const used = (columns: number[]) => columns.reduce((mm, i) => mm + widths[i]!, 0);
+  const sheets: number[][] = [];
+  let current = [...repeated];
+  table.columns.forEach((column, i) => {
+    if (column.identity) return;
+    // A sheet takes at least one column of its own, however wide it is.
+    if (current.length > repeated.length && used(current) + widths[i]! > PRINTED.sheet) {
+      sheets.push(current);
+      current = [...repeated];
+    }
+    current.push(i);
+  });
+  sheets.push(current);
+  return sheets.map((columns) => ({ columns, widths: columns.map((i) => widths[i]!) }));
+}
+
 export function registerTableHtml(table: RegisterTable): string {
-  const many = table.columns.length;
-  // Small type for a wide register: it must fit a page turned on its side.
-  const size = many > 28 ? 5 : many > 20 ? 5.8 : many > 14 ? 6.6 : 7.6;
   const cls = (c: TableColumn) => `${c.kind === 'text' ? '' : 'n'}${c.shade ? ' s' : ''}`.trim();
-  const row = (cells: readonly TableCell[]) =>
-    cells
-      .map((cell, i) => {
+  const row = (cells: readonly TableCell[], columns: readonly number[]) =>
+    columns
+      .map((i) => {
         const column = table.columns[i]!;
-        return `<td class="${cls(column)}">${esc(cellText(cell, column.decimals))}</td>`;
+        return `<td class="${cls(column)}">${esc(cellText(cells[i]!, column.decimals))}</td>`;
       })
       .join('');
+  const sheets = sheetsOf(table);
+  const drawn = sheets
+    .map(({ columns, widths }, at) => {
+      const width = widths.reduce((a, b) => a + b, 0);
+      const part = sheets.length > 1 ? `<p class="part">${at + 1} / ${sheets.length}</p>` : '';
+      return `${part}<table class="sheet" style="width:${width.toFixed(1)}mm"><colgroup>${widths.map((mm) => `<col style="width:${mm.toFixed(1)}mm">`).join('')}</colgroup><thead><tr>${columns.map((i) => `<th class="${cls(table.columns[i]!)}">${esc(table.columns[i]!.label)}</th>`).join('')}</tr></thead>
+<tbody>${table.rows.map((r) => `<tr>${row(r, columns)}</tr>`).join('')}
+<tr class="total">${row(table.totals, columns)}</tr></tbody></table>`;
+    })
+    .join('\n<div class="next"></div>\n');
   return `<style>
-.sr { font-size: ${size}pt; color: #000; }
+.sr { font-size: ${PRINTED.type}pt; color: #000; }
 .sr h1 { font-size: 11pt; text-align: center; margin: 0 0 2px; }
 .sr .days { text-align: center; margin: 0 0 6px; }
-.sr table { width: 100%; border-collapse: collapse; margin: 0 0 10px; }
-.sr th, .sr td { border: 1px solid #555; padding: 1.5px 2px; text-align: left; vertical-align: top; background: none; overflow-wrap: anywhere; }
+.sr .part { text-align: right; margin: 0 0 2px; }
+.sr .next { break-before: page; }
+.sr table { border-collapse: collapse; margin: 0 0 10px; }
+.sr th, .sr td { border: 1px solid #555; padding: 1.5px 2px; text-align: left; vertical-align: top; background: none; overflow-wrap: normal; word-break: normal; }
 .sr th { font-weight: 700; }
-.sr .n { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; white-space: nowrap; }
+.sr .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sr th.n { white-space: normal; }
 .sr .s { background: #E8E8ED; }
 .sr thead { display: table-header-group; }
 .sr tr { break-inside: avoid; }
@@ -450,9 +526,7 @@ export function registerTableHtml(table: RegisterTable): string {
 <div class="sr">
 <h1>${esc(table.title)}</h1>
 ${table.days ? `<p class="days">${esc(table.days)}</p>` : ''}
-<table><thead><tr>${table.columns.map((c) => `<th class="${cls(c)}">${esc(c.label)}</th>`).join('')}</tr></thead>
-<tbody>${table.rows.map((r) => `<tr>${row(r)}</tr>`).join('')}
-<tr class="total">${row(table.totals)}</tr></tbody></table>
+${drawn}
 ${
   table.summary.length
     ? `<table class="summary">${table.summary.map((s) => `<tr><td>${esc(s.label)}</td><td class="n">${esc(cellText(s.value, s.decimals))}</td></tr>`).join('')}</table>`
