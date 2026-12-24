@@ -53,8 +53,12 @@ export function HomePage() {
   }
   if (!query.data) return <PageSkeleton kind="dashboard" label={t('loading')} />;
   const data = query.data;
+  // The same rows as the server groups, typed as they arrive from it.
   const needs = engagement.data
-    ? groupNeeds([...data.needsOrdered, ...engagementRows(engagement.data.work, data.today)])
+    ? (groupNeeds([
+        ...data.needsOrdered,
+        ...engagementRows(engagement.data.work, data.today),
+      ]) as HomeData['needs'])
     : data.needs;
   // A login with none of the module's permissions is refused: there is nothing of it to show.
   const engagementFailed = engagement.isError && engagement.error.data?.code !== 'FORBIDDEN';
