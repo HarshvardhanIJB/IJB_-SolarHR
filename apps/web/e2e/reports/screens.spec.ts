@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Locator } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { HR_STATE, LEAD_STATE, PREFIX } from './env';
@@ -16,12 +17,15 @@ test.afterAll(async () => {
 
 const TEAM = ['Lata Shah', 'Asha Pillai', 'Bala Menon', 'Chetan Iyer'];
 
-async function sound(page: Page, name: string) {
+async function sound(page: Page, name: string, rows?: Locator) {
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await setTheme(page, theme);
     await page.reload();
     await settle(page);
+    // A list's rows fade in one after another, and a slow machine can still be doing so here.
+    // The sweep reads colours as drawn, so wait until the last row is fully shown.
+    if (rows) await expect(rows.last()).toHaveCSS('opacity', '1');
     await expectNoAxeViolations(page, `${name} ${theme}`);
     expect(
       await page.evaluate(
@@ -139,7 +143,8 @@ test.describe('HR', () => {
     // Numbers are masked: the employee code of this group's team, and nothing but the last four of a PAN.
     await expect(inRows(page, `${PREFIX}004`)).toBeVisible();
     await expect(inRows(page, 'XXXXXX').first()).toBeVisible();
-    await sound(page, 'records report');
+    const rows = page.getByTestId('report-table').locator('li, tbody tr').filter({ visible: true });
+    await sound(page, 'records report', rows);
 
     await page.getByTestId('export-pdf').click();
     await expect(page.getByText(/is being made/)).toBeVisible();
