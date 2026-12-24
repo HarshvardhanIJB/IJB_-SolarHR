@@ -58,6 +58,7 @@ import {
   seedPayrollRunForTest,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
+import { seedPayrollOutputs } from '@solarhr/module-payroll-outputs/seed';
 import { seedSettlements } from '@solarhr/module-settlements/seed';
 import { registerLeavePayroll } from './index';
 
@@ -120,6 +121,8 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
     t = await createSeededTestDatabase();
     await seedPayrollRunForTest(t);
     await seedSettlements(t.client.db, t.orgId);
+    // The payslip rights the amount is shown under.
+    await seedPayrollOutputs(t.client.db, t.orgId);
     registerLeaveSeams();
     registerLeavePayroll();
     pin(true);
@@ -176,7 +179,7 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
         {
           from: '2026-01-01',
           to: '2026-09-28',
-          personIds: [team.fx.persons.asha, team.fx.persons.bala, team.fx.persons.chetan],
+          personIds: [team.fx.persons.asha, team.fx.persons.bala, team.fx.persons.dev],
         },
         { now: clock },
       );
@@ -211,10 +214,10 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
     await as(hr, (s) => rejectRequest(s, approval, { comment: 'Not this month' }, { now: clock }));
     expect((await options())[0]!.heldMilli).toBe(2000);
 
-    // The approver sees days; the rupee value is for a reader of the person's payslip.
+    // The rupee value is for a reader of the person's payslip: their own, or both pay rights.
     const [own] = await as(asha, (s) => listEncashments(s));
-    expect(own!.amount).toBeNull();
-    const executive = (
+    expect(own!.amount).not.toBeNull();
+    const executive = await (
       await createCompStaff(t, { name: 'Hema Demo-Lvp', roleKey: 'hr_executive' })
     ).actor();
     const seen = await as(executive, (s) => listEncashments(s));
@@ -284,21 +287,21 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
   });
 
   it('cancels what a leaver was not yet paid and leaves every day to the settlement', async () => {
-    const chetanId = team.fx.persons.chetan;
-    const chetan = await addEmployeeLogin(t, { name: team.fx.names.chetan, personId: chetanId });
-    const approved = await ask(chetan, 1000);
+    const devId = team.fx.persons.dev;
+    const dev = await addEmployeeLogin(t, { name: team.fx.names.dev, personId: devId });
+    const approved = await ask(dev, 1000);
     await decide(hr, approved.id);
-    const waiting = await ask(chetan, 500);
-    const before = await balance(chetanId);
+    const waiting = await ask(dev, 500);
+    const before = await balance(devId);
     await t.client.db
       .update(employments)
       .set({ endDate: '2026-09-20' })
-      .where(eq(employments.personId, chetanId));
+      .where(eq(employments.personId, devId));
     expect((await asSystem((s) => closeLeaversEncashments(s, '2026-09-28'))) >= 2).toBe(true);
     const rows = await t.client.db
       .select()
       .from(leaveEncashments)
-      .where(eq(leaveEncashments.personId, chetanId));
+      .where(eq(leaveEncashments.personId, devId));
     expect(rows.map((r) => [r.id, r.status]).sort()).toEqual(
       [
         [approved.id, 'withdrawn'],
@@ -306,8 +309,8 @@ describe.skipIf(!gate.available)('leave encashment through payroll (database)', 
       ].sort(),
     );
     // Nothing left the balance, and a second look finds nothing to do.
-    expect(await balance(chetanId)).toBe(before);
+    expect(await balance(devId)).toBe(before);
     expect(await asSystem((s) => closeLeaversEncashments(s, '2026-09-28'))).toBe(0);
-    await expect(ask(chetan, 500)).rejects.toThrow();
+    await expect(ask(dev, 500)).rejects.toThrow();
   });
 });

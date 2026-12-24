@@ -1123,6 +1123,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
+      '@solarhr/module-payroll-outputs':
+        specifier: workspace:*
+        version: link:../payroll-outputs
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
