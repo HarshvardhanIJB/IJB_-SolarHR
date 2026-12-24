@@ -450,25 +450,6 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
     });
 
     it('keeps last month once this month is recorded, and whatever has still to fall due', async () => {
-      const months = async () => column(await run(hrB, 'statutory.dues'), 'periodFrom') as string[];
-      expect(await months()).toContain('2026-11-01');
-      const [record] = await t.client.db
-        .insert(statutoryObligations)
-        .values({
-          orgId: t.orgId,
-          legalEntityId: other.entityId,
-          kind: 'pf',
-          periodFrom: '2026-12-01',
-        })
-        .returning({ id: statutoryObligations.id });
-      try {
-        expect(await months()).toContain('2026-11-01');
-      } finally {
-        await t.client.db
-          .delete(statutoryObligations)
-          .where(eq(statutoryObligations.id, record!.id));
-      }
-
       // In May the March quarter's TDS statement (due 31 May) is keyed two months back.
       const may = ist('2027-05-10', '10:00');
       setPayrollRunClockOverride(() => may);
@@ -484,6 +465,19 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       } finally {
         setPayrollRunClockOverride(null);
       }
+
+      const months = async () => column(await run(hrB, 'statutory.dues'), 'periodFrom') as string[];
+      expect(await months()).toContain('2026-11-01');
+      // Last: an obligation once recorded is never deleted.
+      await t.client.db
+        .insert(statutoryObligations)
+        .values({
+          orgId: t.orgId,
+          legalEntityId: other.entityId,
+          kind: 'pf',
+          periodFrom: '2026-12-01',
+        });
+      expect(await months()).toContain('2026-11-01');
     });
 
     it('shows each company its own history of someone who moved between them', async () => {
