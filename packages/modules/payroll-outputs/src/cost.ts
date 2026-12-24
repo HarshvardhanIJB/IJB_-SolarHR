@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, type SQL } from '@solarhr/db/orm';
 import {
   payrollOutputSettings,
   payrollRegisterRows,
@@ -167,25 +167,33 @@ async function rowsFor(s: ScopedSession, runIds: string[], dimension: Dimension)
   return out;
 }
 
+/**
+ * The locked and paid runs, oldest first, whose cost the caller may see: inside their scope for the
+ * run permission and for the cost permission. Every run a report reads comes from here.
+ */
+async function lockedRuns(s: ScopedSession, ...conditions: SQL[]) {
+  return s.list(runsResource, {
+    where: and(
+      await s.where(runsResource, 'payroll.cost.read'),
+      inArray(payrollRuns.status, ['locked', 'paid']),
+      ...conditions,
+    ),
+    orderBy: [asc(payrollRuns.periodFrom)],
+  });
+}
+
 async function lockedRunsIn(
   s: ScopedSession,
   from: string,
   to: string,
   legalEntityId: string | undefined,
 ): Promise<string[]> {
-  const runs = await s.tx
-    .select({ id: payrollRuns.id })
-    .from(payrollRuns)
-    .where(
-      and(
-        eq(payrollRuns.orgId, s.actor.orgId),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        gte(payrollRuns.periodFrom, from),
-        lte(payrollRuns.periodFrom, to),
-        ...(legalEntityId ? [eq(payrollRuns.legalEntityId, legalEntityId)] : []),
-      ),
-    )
-    .orderBy(asc(payrollRuns.periodFrom));
+  const runs = await lockedRuns(
+    s,
+    gte(payrollRuns.periodFrom, from),
+    lte(payrollRuns.periodFrom, to),
+    ...(legalEntityId ? [eq(payrollRuns.legalEntityId, legalEntityId)] : []),
+  );
   return runs.map((r) => r.id);
 }
 
@@ -211,30 +219,19 @@ export async function costReport(s: ScopedSession, input: CostReportInput): Prom
   let scope: CostReport['scope'];
   let prevSpan: { from: string; to: string } | null = null;
   if (input.runId) {
-    const run = await s.get(runsResource, input.runId);
-    if (run.status !== 'locked' && run.status !== 'paid') throw new NotFoundError();
+    const [run] = await lockedRuns(s, eq(payrollRuns.id, input.runId));
+    if (!run) throw new NotFoundError();
     current = [run.id];
     scope = { kind: 'run', runId: run.id, periodFrom: run.periodFrom };
     // The earlier regular run of the same pay group.
-    const [before] = (
-      await s.tx
-        .select({
-          id: payrollRuns.id,
-          periodFrom: payrollRuns.periodFrom,
-          periodTo: payrollRuns.periodTo,
-        })
-        .from(payrollRuns)
-        .where(
-          and(
-            eq(payrollRuns.orgId, s.actor.orgId),
-            eq(payrollRuns.payGroupId, run.payGroupId),
-            eq(payrollRuns.kind, 'regular'),
-            inArray(payrollRuns.status, ['locked', 'paid']),
-            lte(payrollRuns.periodFrom, addMonths(run.periodFrom, -1)),
-          ),
-        )
-        .orderBy(asc(payrollRuns.periodFrom))
-    ).slice(-1);
+    const before = (
+      await lockedRuns(
+        s,
+        eq(payrollRuns.payGroupId, run.payGroupId),
+        eq(payrollRuns.kind, 'regular'),
+        lte(payrollRuns.periodFrom, addMonths(run.periodFrom, -1)),
+      )
+    ).at(-1);
     if (before) {
       previous = [before.id];
       prevSpan = { from: before.periodFrom, to: before.periodTo };
