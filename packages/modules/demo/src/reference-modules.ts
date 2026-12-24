@@ -3,7 +3,9 @@ import { coreReference } from '@solarhr/core/reference-data';
 import { reference as assets } from '@solarhr/module-assets/reference';
 import { reference as attendance } from '@solarhr/module-attendance/reference';
 import { reference as backup } from '@solarhr/module-backup/reference';
+import { reference as benefits } from '@solarhr/module-benefits/reference';
 import { reference as compensation } from '@solarhr/module-compensation/reference';
+import { reference as engagement } from '@solarhr/module-engagement/reference';
 import { reference as expenses } from '@solarhr/module-expenses/reference';
 import { reference as goLive } from '@solarhr/module-go-live/reference';
 import { reference as helpdesk } from '@solarhr/module-helpdesk/reference';
@@ -19,11 +21,14 @@ import { reference as payrollOutputs } from '@solarhr/module-payroll-outputs/ref
 import { reference as payrollRun } from '@solarhr/module-payroll-run/reference';
 import { reference as people } from '@solarhr/module-people/reference';
 import { reference as performance } from '@solarhr/module-performance/reference';
+import { reference as learning } from '@solarhr/module-learning/reference';
 import { reference as periodClose } from '@solarhr/module-period-close/reference';
+import { reference as pettyCash } from '@solarhr/module-petty-cash/reference';
 import { reference as recruitment } from '@solarhr/module-recruitment/reference';
 import { reference as rules } from '@solarhr/module-rules/reference';
 import { reference as settlements } from '@solarhr/module-settlements/reference';
 import { reference as statutory } from '@solarhr/module-statutory/reference';
+import { reference as timesheets } from '@solarhr/module-timesheets/reference';
 import { reference as travel } from '@solarhr/module-travel/reference';
 
 /**
@@ -58,6 +63,11 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-helpdesk', reference: helpdesk },
   { package: '@solarhr/module-backup', reference: backup },
   { package: '@solarhr/module-go-live', reference: goLive },
+  { package: '@solarhr/module-timesheets', reference: timesheets },
+  { package: '@solarhr/module-petty-cash', reference: pettyCash },
+  { package: '@solarhr/module-benefits', reference: benefits },
+  { package: '@solarhr/module-engagement', reference: engagement },
+  { package: '@solarhr/module-learning', reference: learning },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);
