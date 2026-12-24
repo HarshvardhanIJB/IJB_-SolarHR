@@ -723,11 +723,11 @@ describe.skipIf(!gate.available)('hiring analytics (database)', () => {
       `insert into applications (org_id, number, opening_id, requisition_id, department_id,
          legal_entity_id, full_name, phone, source_type_id, consent_purpose, consent_text,
          consent_version, consent_method, consented_at, submitted_at)
-       select $1::uuid, 'APP/BULK/' || n, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'Bulk ' || n || ' Demo',
+       select $1::uuid, 'APP/BULK/' || $9::text || '/' || n, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'Bulk ' || n || ' Demo',
          '+9180' || lpad(n::text, 8, '0'), $6::uuid, 'p', 't', 'v', 'verbal', $7::timestamptz,
          $7::timestamptz
          from generate_series(1, $8::int) n`,
-      [org, r.opening, r.id, r.department, r.entity, source, at(day), count],
+      [org, r.opening, r.id, r.department, r.entity, source, at(day), count, r.id],
     );
     for (const kind of ['new', 'screening']) {
       await q(

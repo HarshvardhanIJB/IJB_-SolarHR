@@ -65,6 +65,8 @@ test('a measure opens its breakdown and the rows behind each number', async ({
   browser,
   viewport,
 }) => {
+  // Five screens, each checked in both themes: more than the usual minute on a busy machine.
+  test.setTimeout(180_000);
   const page = await open(browser, ANALYTICS_HR_STATE, overview(), { viewport });
   await tile(page, /Time to fill/).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Time to fill' })).toBeVisible();

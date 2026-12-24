@@ -353,7 +353,7 @@ describe('source quality', () => {
         applications: [],
         interviews: ['a'],
         offers: [],
-        acceptance: { accepted: ['a'], rate: 1 },
+        acceptance: { accepted: [{ applicationId: 'a', on: '2026-04-20' }], rate: 1 },
       },
     ]);
     expect(sourceQuality(apps, { from: '2027-01-01', to: '2027-01-31' })).toEqual([]);

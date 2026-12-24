@@ -363,7 +363,7 @@ export function listOf(report: HiringReport, pick: string): ReportList | null {
 /** How many rows one page of a list holds. */
 export const LIST_PAGE_SIZE = 50;
 
-export interface RequisitionRow {
+export interface RequisitionListRow {
   requisitionId: string;
   number: string;
   title: string;
@@ -373,7 +373,7 @@ export interface RequisitionRow {
   days: number;
 }
 
-export interface ApplicationRow {
+export interface ApplicationListRow {
   /** Unique in a list: an offer can be listed once for each decision. */
   key: string;
   applicationId: string;
@@ -400,8 +400,8 @@ export interface CostListRow {
 }
 
 export type ListRows =
-  | { type: 'requisitions'; rows: RequisitionRow[] }
-  | { type: 'applications'; rows: ApplicationRow[] }
+  | { type: 'requisitions'; rows: RequisitionListRow[] }
+  | { type: 'applications'; rows: ApplicationListRow[] }
   | { type: 'costs'; rows: CostListRow[] };
 
 export type ListPage = ListRows & { total: number; page: number; pageSize: number };
