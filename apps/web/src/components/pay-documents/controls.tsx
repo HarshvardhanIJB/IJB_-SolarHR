@@ -1,11 +1,6 @@
 'use client';
 
-import type {
-  LeaveMeasure,
-  LineRow,
-  Salutations,
-  WordStyle,
-} from '@solarhr/module-payroll-outputs/pure';
+import type { LeaveMeasure, LineRow, WordStyle } from '@solarhr/module-payroll-outputs/pure';
 import { Button, Card, CardHeader, Checkbox, Field, IconButton, Input, Select } from '@solarhr/ui';
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -409,29 +404,6 @@ export function WordsFields({
   );
 }
 
-export function SalutationFields({
-  value,
-  onChange,
-}: {
-  value: Salutations;
-  onChange: (value: Salutations) => void;
-}) {
-  const t = useTranslations('payDocuments.fields');
-  return (
-    <div className="grid gap-3 sm:grid-cols-3">
-      {(['male', 'female', 'other'] as const).map((key) => (
-        <TextField
-          key={key}
-          label={t(`salutation.${key}`)}
-          value={value[key]}
-          maxLength={12}
-          onChange={(next) => onChange({ ...value, [key]: next })}
-        />
-      ))}
-    </div>
-  );
-}
-
 export interface HeaderField<S extends string> {
   source: S;
   label: string;
@@ -512,4 +484,10 @@ export function HeaderEditor<S extends string>({
   );
 }
 
-export const LEAVE_MEASURE_ORDER: LeaveMeasure[] = ['opening', 'credited', 'consumed', 'closing'];
+export const LEAVE_MEASURE_ORDER: LeaveMeasure[] = [
+  'opening',
+  'credited',
+  'taken',
+  'lapsed',
+  'closing',
+];

@@ -49,7 +49,7 @@ const leave = (
   key: string,
   label: string,
   types: string[],
-  measure: 'opening' | 'consumed' | 'closing',
+  measure: 'opening' | 'taken' | 'closing',
 ) => col(key, label, { type: 'leave', types, measure });
 const lines = (key: string, label: string, codes: string[], split = false) =>
   col(key, label, { type: 'lines', lines: codes, splitByRuleChange: split }, sum);
@@ -68,11 +68,11 @@ const target: RegisterLayout = parseLayout('register', {
     col('designation', 'Designation', { type: 'field', field: 'designation' }),
     leave('opening', 'Opening Leave Balance', ['EL', 'CL', 'CO'], 'opening'),
     leave('cl_open', 'CL Opn Bal', ['CL'], 'opening'),
-    leave('cl_used', 'CL Consumed', ['CL'], 'consumed'),
+    leave('cl_used', 'CL Consumed', ['CL'], 'taken'),
     leave('co', 'Comp Off', ['CO'], 'opening'),
-    leave('co_used', 'Comp Off Consumed', ['CO'], 'consumed'),
+    leave('co_used', 'Comp Off Consumed', ['CO'], 'taken'),
     leave('el_open', 'EL Opn Bal', ['EL'], 'opening'),
-    leave('el_used', 'EL Consumed', ['EL'], 'consumed'),
+    leave('el_used', 'EL Consumed', ['EL'], 'taken'),
     leave('closing', 'Closing Leave Balance', ['EL', 'CL', 'CO'], 'closing'),
     col('present', "Present Day's", { type: 'field', field: 'presentDays' }),
     col('earnings', '', { type: 'earningRows' }, sum),

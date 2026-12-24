@@ -87,11 +87,6 @@
       "rupees_last": "… Rupees Only",
       "bare": "… Only"
     },
-    "salutation": {
-      "male": "Title for men",
-      "female": "Title for women",
-      "other": "Title when not recorded"
-    },
     "headerRow": "Line {n}",
     "shows": "Shows",
     "calledOnPaper": "Called on the paper",
@@ -108,12 +103,13 @@
   "measure": {
     "opening": "Balance at the start",
     "credited": "Added in the month",
-    "consumed": "Taken in the month",
+    "taken": "Taken in the month",
+    "lapsed": "Lapsed or encashed in the month",
     "closing": "Balance at the end"
   },
   "source": {
     "name": "Name",
-    "salutedName": "Name with title",
+    "titledName": "Name with title",
     "employer": "Employer’s legal name",
     "employeeCode": "Employee code",
     "designation": "Designation",
@@ -137,6 +133,7 @@
     "presentDays": "Days present",
     "arrearDays": "Arrear days",
     "weeklyOffs": "Weekly offs",
+    "holidays": "Holidays",
     "address": "Address",
     "reason": "Reason for leaving",
     "service": "Length of service",
@@ -248,6 +245,18 @@
     "signaturesHint": "Up to four lines to sign on, at the foot.",
     "signature": "Signature {n}",
     "addSignature": "Add a signature line"
+  },
+  "rounding": {
+    "title": "Printed rows may not add up to the printed total",
+    "hint": "No amount is changed to make them agree. On sample amounts with paise:",
+    "line": "{total}: rows add to {rows}, the total prints {printed}, a difference of {difference}."
+  },
+  "fullCopy": {
+    "open": "Copy with full numbers",
+    "note": "Drawn now and not kept. Opening it is recorded.",
+    "print": "Print or save as PDF",
+    "close": "Close",
+    "failed": "The full copy could not be made."
   },
   "branding": {
     "title": "Logo and letterhead",

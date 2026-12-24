@@ -22,12 +22,14 @@ export interface SlipLine {
 
 /** Facts a company's layout may print that the product's own slip does not. */
 export interface SlipFacts {
-  gender: string | null;
-  /** Thousandths of a day from attendance; null when attendance holds nothing for the month. */
+  /** The person's title, when one is held. */
+  title: string | null;
+  /** Thousandths of a day, over the attendance period the run used; null when it used none. */
   presentMilli: number | null;
   /** Days of earlier months' loss of pay paid back in this run. */
   arrearMilli: number | null;
   weeklyOffs: number | null;
+  holidays: number | null;
 }
 
 /** A deduction that was only partly taken: what was, what waits for a later month, and why. */

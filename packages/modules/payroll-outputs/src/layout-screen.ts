@@ -1,19 +1,19 @@
-/* eslint-disable solarhr-design/no-raw-design-values -- the preview is a printed page: white paper in either theme. */
-import { and, desc, eq } from '@solarhr/db/orm';
+import { and, desc, eq, inArray } from '@solarhr/db/orm';
 import { payrollOutputs, payrollRuns } from '@solarhr/db';
 import { legalEntitiesResource, type ScopedSession } from '@solarhr/core';
 import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
 import { buildDocumentHtml, entityImages, type LetterEntity } from '@solarhr/core/templates';
 import { listComponents } from '@solarhr/module-compensation';
 import { listLeaveTypes } from '@solarhr/module-leave';
-import { delegated, require_ } from './context';
-import { canPropose, layoutInForce } from './document-layouts';
+import { runsResource } from '@solarhr/module-payroll-run';
+import { can, delegated, require_ } from './context';
+import { canPropose, draftLayout, layoutInForce } from './document-layouts';
 import { figureSourced } from './figure-sources';
+import { previewPage } from './page';
 import { loadRegisterPeople } from './register';
 import {
   assemblePayslip,
   matchCode,
-  parseLayout,
   payslipBody,
   previewLines,
   registerTable,
@@ -85,6 +85,25 @@ export interface LayoutScreenData {
   canProposeForAll: boolean;
 }
 
+/** The latest run with outputs that the caller may read results of, in their own scope. */
+async function latestReadableRun(s: ScopedSession): Promise<string | null> {
+  if (!can(s, 'payroll.run.read') || !can(s, 'payroll.result.read')) return null;
+  const ready = await s.tx
+    .select({ runId: payrollOutputs.runId })
+    .from(payrollOutputs)
+    .where(and(eq(payrollOutputs.orgId, s.actor.orgId), eq(payrollOutputs.status, 'ready')));
+  if (ready.length === 0) return null;
+  const [run] = await s.list(runsResource, {
+    where: inArray(
+      payrollRuns.id,
+      ready.map((r) => r.runId),
+    ),
+    orderBy: [desc(payrollRuns.periodTo)],
+    limit: 1,
+  });
+  return run?.id ?? null;
+}
+
 export async function layoutScreenData(
   s: ScopedSession,
   input: { today: string },
@@ -94,19 +113,13 @@ export async function layoutScreenData(
     'compensation.component.read',
     'leave.type.read',
     'core.entity.read',
-    'payroll.run.read',
   ]);
   const components = await listComponents(reading);
-  const [last] = await s.tx
-    .select({ runId: payrollOutputs.runId })
-    .from(payrollOutputs)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollOutputs.runId))
-    .where(and(eq(payrollOutputs.orgId, s.actor.orgId), eq(payrollOutputs.status, 'ready')))
-    .orderBy(desc(payrollRuns.periodTo))
-    .limit(1);
   const paid = new Map<string, PayLineChoice>();
-  if (last)
-    for (const person of await loadRegisterPeople(s, last.runId))
+  // The wording of paid lines comes only from a run this person may read the results of.
+  const runId = await latestReadableRun(s);
+  if (runId)
+    for (const person of await loadRegisterPeople(s, runId))
       for (const l of person.lines) {
         const code = matchCode(l.code);
         if (!paid.has(code)) paid.set(code, { code, label: l.label, effect: l.effect });
@@ -173,17 +186,6 @@ export async function previewFrame(
   };
 }
 
-/**
- * A page as the screen shows it: white paper with the printed page's margins, whatever the app's
- * theme (the printed file gets its margins from the printer).
- */
-export function previewPage(html: string): string {
-  return html.replace(
-    '</head>',
-    '<style>html{background:#fff}body{padding:16mm 18mm}</style></head>',
-  );
-}
-
 /** A payslip or register layout drawn on invented people, as a page. */
 export async function previewDocument(
   s: ScopedSession,
@@ -205,7 +207,7 @@ export async function previewDocument(
       }),
     );
   if (input.document === 'payslip') {
-    const layout = parseLayout('payslip', input.layout);
+    const layout = draftLayout('payslip', input.layout);
     const slip = assemblePayslip({
       ...sampleSource(previewLines(layout)),
       employer: {
@@ -219,7 +221,7 @@ export async function previewDocument(
       landscape: false,
     };
   }
-  const layout = parseLayout('register', input.layout);
+  const layout = draftLayout('register', input.layout);
   const payslip = await layoutInForce(s, 'payslip', input.legalEntityId, sampleSource().period.to);
   const lines = previewLines(payslip.layout);
   if (layout.design === 'standard') return { html: page(layout.title, ''), landscape: false };

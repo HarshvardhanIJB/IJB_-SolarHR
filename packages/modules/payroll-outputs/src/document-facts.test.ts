@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { leaveFigures } from './document-facts';
 import { pickLayout } from './document-layouts';
+import { leaveFigures } from './leave-source';
 
-const entry = (kind: string, milliDays: number, effectiveOn: string, released = false) => ({
+const entry = (kind: string, milliDays: number, effectiveOn: string, sourceType = kind) => ({
   kind,
+  sourceType,
   milliDays,
   effectiveOn,
-  released,
 });
 
 describe('a month’s leave figures', () => {
-  it('splits the ledger into opening, added, taken and closing', () => {
+  it('splits the ledger into opening, added, taken, lapsed and closing', () => {
     const figures = leaveFigures(
       'EL',
       [
         entry('opening', 10_000, '2026-04-01'),
-        entry('debit', -2_000, '2026-09-10'),
-        entry('credit', 1_500, '2026-10-01'),
-        entry('debit', -2_000, '2026-10-12'),
+        entry('debit', -2_000, '2026-09-10', 'request'),
+        entry('credit', 1_500, '2026-10-01', 'accrual'),
+        entry('debit', -2_000, '2026-10-12', 'request'),
         // Cancelled again: given back, so not counted as taken.
-        entry('adjustment', 1_000, '2026-10-14', true),
-        entry('debit', -500, '2026-11-02'),
+        entry('adjustment', 1_000, '2026-10-14', 'request_release'),
+        entry('expiry', -500, '2026-10-20'),
+        entry('debit', -500, '2026-11-02', 'request'),
       ],
       '2026-10-01',
       '2026-10-31',
@@ -29,10 +30,13 @@ describe('a month’s leave figures', () => {
       code: 'EL',
       opening: 8_000,
       credited: 1_500,
-      consumed: 1_000,
-      closing: 8_500,
+      taken: 1_000,
+      lapsed: 500,
+      closing: 8_000,
     });
-    expect(figures.opening + figures.credited - figures.consumed).toBe(figures.closing);
+    expect(figures.opening + figures.credited - figures.taken - figures.lapsed).toBe(
+      figures.closing,
+    );
   });
 });
 

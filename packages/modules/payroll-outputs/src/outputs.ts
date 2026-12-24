@@ -64,13 +64,11 @@ export async function generateRunOutputs(
       OUTPUT_ERRORS.totalsMismatch,
       mismatches.map((m) => m.field),
     );
+  // Read once, here, and kept on both the register row and the slip.
   const facts = await registerFacts(s, g);
-  await writeRegisterRows(
-    s,
-    runId,
-    g.people.map((p) => ({ ...p, facts: facts.get(p.personId)! })),
-  );
-  const { made: slips } = await createSlips(s, g);
+  const people = g.people.map((p) => ({ ...p, facts: facts.get(p.personId)! }));
+  await writeRegisterRows(s, runId, people);
+  const { made: slips } = await createSlips(s, { ...g, people });
   await makeRegisterFiles(s, runId, deps);
   await s.audit({
     action: 'payroll.outputs.generated',

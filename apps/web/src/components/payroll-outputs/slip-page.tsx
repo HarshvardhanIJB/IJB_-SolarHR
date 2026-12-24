@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { PayslipSheet } from './payslip-sheet';
+import { FullPayslip } from '../pay-documents/full-copy';
 import { saveLink, useErrorText, useMonthLabel } from './hooks';
 
 /** One payslip: on screen, to print, to download. Opening is audited. `back` says where it was opened from. */
@@ -50,6 +51,7 @@ export function SlipPage({
               >
                 {t('download')}
               </Button>
+              {data.fullCopy && <FullPayslip slipId={slipId} />}
               <Button variant="primary" leading={<Printer />} onClick={() => window.print()}>
                 {t('print')}
               </Button>

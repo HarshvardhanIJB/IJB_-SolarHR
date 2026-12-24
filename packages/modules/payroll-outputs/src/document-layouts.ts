@@ -199,6 +199,15 @@ export async function canPropose(s: ScopedSession, legalEntityId: string | null)
   });
 }
 
+/** A layout as drafted on the screen, or the screen's own words for why it cannot be used. */
+export function draftLayout<D extends LayoutDocument>(document: D, value: unknown): LayoutOf<D> {
+  try {
+    return parseLayout(document, value);
+  } catch {
+    throw new ValidationError('errors.payrollOutputs.layoutInvalid');
+  }
+}
+
 /** Proposes a layout; it applies only once someone else approves it. */
 export async function proposeLayout(
   s: ScopedSession,
@@ -213,12 +222,7 @@ export async function proposeLayout(
   if (!s.actor.userId || !(await canPropose(s, input.legalEntityId))) throw new AccessDeniedError();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
     throw new ValidationError('errors.payrollOutputs.layoutDate');
-  let layout: DocumentLayout;
-  try {
-    layout = parseLayout(input.document, input.layout);
-  } catch {
-    throw new ValidationError('errors.payrollOutputs.layoutInvalid');
-  }
+  const layout: DocumentLayout = draftLayout(input.document, input.layout);
   // The entity must be one the caller can see.
   if (input.legalEntityId) await s.get(legalEntitiesResource, input.legalEntityId);
   const waiting = await s.tx
@@ -311,8 +315,8 @@ export function registerLayoutApprovals(): void {
     readPermission: 'payroll.doclayout.read',
     onApproved: (context) => decide(context, 'approved'),
     onRejected: (context) => decide(context, 'rejected'),
-    // A sent-back version cannot be edited, so it is closed and a new one proposed.
-    onSentBack: (context) => decide(context, 'rejected'),
+    // Sent back, it stays waiting: its maker sends it again as it is, or withdraws it (a version is
+    // never edited). No handler, so nothing closes it under an open request.
     onWithdrawn: (context) => decide(context, 'withdrawn'),
   });
 }

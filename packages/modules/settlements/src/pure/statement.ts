@@ -20,8 +20,11 @@ export interface StatementSheetFacts {
   designation: string | null;
   department: string | null;
   location: string | null;
-  gender: string | null;
+  /** The person's title, when one is held. */
+  title: string | null;
   presentMilli: number | null;
+  weeklyOffs: number | null;
+  holidays: number | null;
   /** Balance on the last working day by leave type code, in thousandths of a day. */
   leave: { code: string; milli: number }[];
   noticeRecovery: bigint;

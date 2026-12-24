@@ -131,6 +131,8 @@ export const settlements = pgTable(
     endedEmployment: boolean('ended_employment').notNull().default(false),
     statementState: text('statement_state').notNull().default('none'),
     statementDocumentId: uuid('statement_document_id'),
+    /** The company layout the statement was drawn with; null for the product's own. */
+    statementLayoutId: uuid('statement_layout_id'),
     statementError: text('statement_error'),
     cancelledReason: text('cancelled_reason'),
     ...makers(),

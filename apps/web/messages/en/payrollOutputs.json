@@ -38,6 +38,7 @@
     "notLocked": "The run is not locked yet.",
     "notReady": "This has not been made yet.",
     "layoutUnchanged": "The payslip layout has not changed, so there is nothing to make again.",
+    "nothingInFull": "The layout in use prints no number in full.",
     "notReleased": "A second person must release this file before it can be downloaded.",
     "notWaiting": "This file is not waiting for release.",
     "makerCannotRelease": "The person who made a file cannot release it.",

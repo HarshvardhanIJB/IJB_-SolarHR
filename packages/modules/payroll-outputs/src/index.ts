@@ -7,7 +7,9 @@ export { DEMO_LAYOUTS, DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from './demo-l
 export { gatherRun, figuresOf, type GatheredRun } from './gather';
 export {
   downloadPayslip,
+  fullPayslip,
   listRunPayslips,
+  OWN_REVEAL,
   myLatestPayslip,
   myPayslips,
   openPayslip,
@@ -90,13 +92,13 @@ export {
   layoutScreenData,
   previewDocument,
   previewFrame,
-  previewPage,
   type LayoutScreenData,
   type PayLineChoice,
 } from './layout-screen';
 export {
   canPropose,
   documentLayoutsResource,
+  draftLayout,
   layoutInForce,
   listLayoutVersions,
   pendingLayouts,
@@ -106,7 +108,22 @@ export {
   type LayoutInForce,
   type LayoutVersionView,
 } from './document-layouts';
-export { fullValuesFor, leaveFigures, periodFacts, type PeriodFacts } from './document-facts';
+export {
+  fullValuesFor,
+  periodFacts,
+  type FactsRequest,
+  type MaskedValues,
+  type PeriodFacts,
+} from './document-facts';
+export {
+  leaveFigures,
+  leaveForPeriod,
+  registerLeaveBalanceSource,
+  type LeaveBalanceSource,
+} from './leave-source';
+export { registerTitleSource, titlesFor, type TitleSource } from './title-source';
+export { lockedFacts } from './register';
+export { previewPage, printPage } from './page';
 export {
   figureSourced,
   registerFigureSource,

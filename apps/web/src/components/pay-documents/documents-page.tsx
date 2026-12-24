@@ -8,6 +8,8 @@ import {
   DEFAULT_SETTLEMENT_LAYOUT,
   LAYOUT_DOCUMENTS,
   matchCode,
+  money,
+  roundingGaps,
   rowFor,
   sheetExample,
   type DocumentLayout,
@@ -210,6 +212,43 @@ function errorKey(error: unknown): string {
     : '';
 }
 
+/** Where the rows as printed would not add up to the total as printed. */
+function RoundingWarning({
+  layout,
+  legalEntityId,
+}: {
+  layout: DocumentLayout;
+  legalEntityId: string | null;
+}) {
+  const t = useTranslations('payDocuments.rounding');
+  // A register's earning columns follow the payslip in force.
+  const payslip = trpc.payDocuments.current.useQuery(
+    { document: 'payslip', legalEntityId },
+    { retry: false, enabled: layout.document === 'register' },
+  );
+  const slip = payslip.data?.layout;
+  const gaps = roundingGaps(layout, slip?.document === 'payslip' ? slip : DEFAULT_PAYSLIP_LAYOUT);
+  if (gaps.length === 0) return null;
+  const rupees = (paise: bigint) => money(paise, 2, true);
+  return (
+    <Banner tone="warning" title={t('title')}>
+      {t('hint')}
+      <ul className="mt-1">
+        {gaps.map((g) => (
+          <li key={g.total}>
+            {t('line', {
+              total: g.total,
+              rows: rupees(g.rows),
+              printed: rupees(g.printed),
+              difference: rupees(g.printed > g.rows ? g.printed - g.rows : g.rows - g.printed),
+            })}
+          </li>
+        ))}
+      </ul>
+    </Banner>
+  );
+}
+
 function Preview({
   document,
   legalEntityId,
@@ -240,6 +279,7 @@ function Preview({
       >
         {label}
       </Button>
+      <RoundingWarning layout={layout} legalEntityId={legalEntityId} />
       {preview.data && <PagePreview html={preview.data.html} landscape={preview.data.landscape} />}
     </div>
   );

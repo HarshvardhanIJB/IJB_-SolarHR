@@ -66,6 +66,8 @@ export {
 } from './gratuity';
 export {
   downloadStatement,
+  fullStatement,
+  fullStatementOffered,
   myStatements,
   readStatementFile,
   renderQueuedStatements,

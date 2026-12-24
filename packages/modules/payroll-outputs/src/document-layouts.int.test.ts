@@ -1,5 +1,12 @@
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, auditLog, legalEntities, payrollPayslips, people } from '@solarhr/db';
+import {
+  approvalRequests,
+  attendanceDailyRecords,
+  auditLog,
+  legalEntities,
+  payrollPayslips,
+  people,
+} from '@solarhr/db';
 import { approveRequest, proposeBrandingChange } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -13,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LAYOUT_ENTITY } from './constants';
 import { layoutInForce, proposeLayout } from './document-layouts';
 import { runOutputsSweep } from './outputs';
-import { openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
+import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
 import { exportRegister } from './register';
 import { pdfText } from './pdf-text';
 import { boxedExample, columnsExample, type PayslipLayout } from './pure';
@@ -207,25 +214,73 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(excel.fileName).toBe('salary-register-2026-08.xlsx');
   });
 
-  it('prints an identifier in full only after that change is approved, on the file alone', async () => {
+  it('reprints the slip as issued after attendance is corrected', async () => {
+    const before = await slipText();
+    expect(before).toMatch(/Days attended \d/);
+    const changed = await db()
+      .update(attendanceDailyRecords)
+      .set({ status: 'absent' })
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, st.team.fx.persons.asha),
+          eq(attendanceDailyRecords.status, 'present'),
+        ),
+      )
+      .returning({ id: attendanceDailyRecords.id });
+    expect(changed.length).toBeGreaterThan(0);
+    const row = await slipRow();
+    await db()
+      .update(payrollPayslips)
+      .set({ layoutVersion: 0 })
+      .where(eq(payrollPayslips.id, row.id));
+    await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
+    expect((await sweep()).rendered).toBe(1);
+    expect(await slipText()).toBe(before);
+  });
+
+  it('keeps the stored copy masked and draws full numbers only on request', async () => {
+    const row = await slipRow();
+    // Nothing to draw in full until a second person approves printing something.
+    await expect(
+      as(st, st.employees.asha, (s) => fullPayslip(s, { slipId: row.id }, { store: store.store })),
+    ).rejects.toThrow('errors.payrollOutputs.nothingInFull');
     const layout: PayslipLayout = { ...boxedExample(), fullIdentifiers: ['pan'] };
     const { id } = await propose(layout, 'payslip');
-    const row = await slipRow();
-    // Waiting: the file cannot be made again, and stays masked.
-    await expect(
-      as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id })),
-    ).rejects.toThrow('errors.payrollOutputs.layoutUnchanged');
     await decide(st, st.approver, LAYOUT_ENTITY, id);
     await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
     expect((await sweep()).rendered).toBe(1);
-    expect(await slipText()).toContain(fullPan());
-    const view = await as(st, st.employees.asha, (s) => openPayslip(s, { slipId: row.id }));
-    expect(view.employee.pan).not.toContain(fullPan());
-    const reveals = await db()
-      .select({ metadata: auditLog.metadata })
+    expect(await slipText()).not.toContain(fullPan());
+
+    const own = await as(st, st.employees.asha, (s) =>
+      fullPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    expect(own.html).toContain(fullPan());
+    const payroll = await as(st, st.preparer, (s) =>
+      fullPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    expect(payroll.html).toContain(fullPan());
+
+    // The system administrator may open the payslip and its file, but holds no reveal right.
+    const admin = await (await createCompStaff(t, { name: 'Ari Files', roleKey: 'admin' })).actor();
+    const view = await as(st, admin, (s) => openPayslip(s, { slipId: row.id }));
+    expect(view.fullCopy).toBe(false);
+    const stored = await as(st, admin, (s) =>
+      readPayslipFile(s, { slipId: row.id }, { store: store.store }),
+    );
+    expect(flat((await pdfText(stored)).join(' '))).not.toContain(fullPan());
+    const refused = await as(st, admin, (s) =>
+      fullPayslip(s, { slipId: row.id }, { store: store.store }),
+    ).then(
+      (copy) => copy.html,
+      (error: Error) => error.message,
+    );
+    expect(refused).toMatch(/^errors\.core\.(accessDenied|notFound)$/);
+
+    const audits = await db()
+      .select({ action: auditLog.action, metadata: auditLog.metadata })
       .from(auditLog)
-      .where(and(eq(auditLog.action, 'reveal'), eq(auditLog.entityId, st.team.fx.persons.asha)));
-    expect(JSON.stringify(reveals)).toContain('approved layout');
-    expect(JSON.stringify(reveals)).not.toContain(fullPan());
+      .where(eq(auditLog.entityId, row.id));
+    expect(audits.filter((a) => a.action === 'payroll.payslip.downloaded_in_full')).toHaveLength(2);
+    expect(JSON.stringify(audits)).not.toContain(fullPan());
   });
 });

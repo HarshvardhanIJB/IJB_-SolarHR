@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { payslipBody as before } from './__legacy__/payslip-html-v1';
 import { SAMPLE_LINES, sampleSlip, sampleSource } from './layout-fixtures';
 import { DEFAULT_PAYSLIP_LAYOUT, inWords, money, parseLayout, unmappedCodes } from './layout-model';
+import { roundingGaps } from './rounding';
 import { assemblePayslip, type PayslipData } from './payslip';
 import { payslipBody, slipTitle } from './payslip-html';
 
@@ -28,7 +29,7 @@ function targetLayout(): PayslipLayout {
     frame: 'logo',
     headerHeading: 'Employee Details',
     header: [
-      [{ source: 'salutedName', label: 'Employee Name', empty: '' }],
+      [{ source: 'titledName', label: 'Employee Name', empty: '' }],
       [{ source: 'employer', label: 'Employer Name', empty: '' }],
       two(['employeeCode', 'Employee Code'], ['daysInMonth', 'Days in Month']),
       two(['designation', 'Designation'], ['presentDays', 'Present Days']),
@@ -67,15 +68,14 @@ function targetLayout(): PayslipLayout {
     leave: [
       { label: 'Opening leave Balance', types: ['EL', 'CL', 'CO'], measure: 'opening' },
       { label: 'EL', types: ['EL'], measure: 'opening' },
-      { label: 'Consumed', types: ['EL'], measure: 'consumed' },
+      { label: 'Consumed', types: ['EL'], measure: 'taken' },
       { label: 'CL', types: ['CL'], measure: 'opening' },
-      { label: 'Consumed', types: ['CL'], measure: 'consumed' },
+      { label: 'Consumed', types: ['CL'], measure: 'taken' },
       { label: 'Comp off', types: ['CO'], measure: 'opening' },
-      { label: 'Consumed', types: ['CO'], measure: 'consumed' },
+      { label: 'Consumed', types: ['CO'], measure: 'taken' },
       { label: 'Closing leave Balance', types: ['EL', 'CL', 'CO'], measure: 'closing' },
     ],
     sections: { ytd: false, employer: false, tax: false, notes: false, bank: false },
-    salutations: { male: 'Mr.', female: 'Ms.', other: '' },
   };
 }
 
@@ -136,7 +136,7 @@ describe('a company’s boxed payslip', () => {
       [
         'PAYSLIP: October-2026',
         'Employee Details',
-        'Employee Name: Ms. Sample Person',
+        'Employee Name: Dr. Sample Person',
         'Employer Name: Sample Works Private Limited',
         'Employee Code | S001 | Days in Month | 31',
         'Designation | Site Engineer | Present Days | 24.5',
@@ -229,6 +229,25 @@ describe('a company’s boxed payslip', () => {
     expect(slipTitle({ ...slip, releasedFrom: '2026-10-01' }, layout)).toBe(
       'PAYSLIP: October-2026 (held pay released)',
     );
+  });
+});
+
+describe('rounding', () => {
+  const layout = parseLayout('payslip', targetLayout());
+  it('warns, with the difference, when whole-rupee rows need not add to the printed total', () => {
+    const exact = {
+      ...layout,
+      earnings: layout.earnings.map((r) => ({ ...r, decimals: 2 as const })),
+      deductions: layout.deductions.map((r) => ({ ...r, decimals: 2 as const })),
+      gross: { ...layout.gross, decimals: 2 as const },
+      totalDeductions: { ...layout.totalDeductions, decimals: 2 as const },
+      net: { ...layout.net, decimals: 2 as const },
+    };
+    expect(roundingGaps(exact, exact)).toEqual([]);
+    const gross = roundingGaps(layout, layout).find((g) => g.total === 'Gross Salary (A)')!;
+    // Rows of .40 lose what the total keeps.
+    expect(gross.printed - gross.rows).toBeGreaterThan(0n);
+    expect(gross.printed % 100n).toBe(0n);
   });
 });
 

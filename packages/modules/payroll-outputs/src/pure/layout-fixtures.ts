@@ -93,11 +93,17 @@ export function sampleSource(lines: readonly StoredLine[] = SAMPLE_LINES): Paysl
     before: ytdBefore([]),
     unverifiedRules: [],
     releasedFrom: null,
-    facts: { gender: 'female', presentMilli: 24_500, arrearMilli: 1_000, weeklyOffs: 5 },
+    facts: {
+      title: 'Dr.',
+      presentMilli: 24_500,
+      arrearMilli: 1_000,
+      weeklyOffs: 5,
+      holidays: 2,
+    },
     leave: [
-      { code: 'EL', opening: 12_000, credited: 1_500, consumed: 1_000, closing: 12_500 },
-      { code: 'CL', opening: 4_000, credited: 0, consumed: 500, closing: 3_500 },
-      { code: 'CO', opening: 1_000, credited: 0, consumed: 0, closing: 1_000 },
+      { code: 'EL', opening: 12_000, credited: 1_500, taken: 1_000, lapsed: 0, closing: 12_500 },
+      { code: 'CL', opening: 4_000, credited: 0, taken: 500, lapsed: 0, closing: 3_500 },
+      { code: 'CO', opening: 1_000, credited: 0, taken: 0, lapsed: 0, closing: 1_000 },
     ],
   };
 }
@@ -131,7 +137,7 @@ export function boxedExample(): PayslipLayout {
     frame: 'logo',
     headerHeading: 'Staff details',
     header: [
-      [{ source: 'salutedName', label: 'Name', empty: '' }],
+      [{ source: 'titledName', label: 'Name', empty: '' }],
       [{ source: 'employer', label: 'Company', empty: '' }],
       two(['employeeCode', 'Staff code'], ['daysInMonth', 'Calendar days']),
       two(['designation', 'Role'], ['presentDays', 'Days attended']),
@@ -163,15 +169,14 @@ export function boxedExample(): PayslipLayout {
     leave: [
       { label: 'Leave brought in', types: ['EL', 'CL', 'CO'], measure: 'opening' },
       { label: 'Earned leave', types: ['EL'], measure: 'opening' },
-      { label: 'Used', types: ['EL'], measure: 'consumed' },
+      { label: 'Used', types: ['EL'], measure: 'taken' },
       { label: 'Casual leave', types: ['CL'], measure: 'opening' },
-      { label: 'Used', types: ['CL'], measure: 'consumed' },
+      { label: 'Used', types: ['CL'], measure: 'taken' },
       { label: 'Days off owed', types: ['CO'], measure: 'opening' },
-      { label: 'Used', types: ['CO'], measure: 'consumed' },
+      { label: 'Used', types: ['CO'], measure: 'taken' },
       { label: 'Leave carried out', types: ['EL', 'CL', 'CO'], measure: 'closing' },
     ],
     sections: { ytd: false, employer: false, tax: false, notes: false, bank: false },
-    salutations: { male: 'Mr.', female: 'Ms.', other: '' },
   };
 }
 
@@ -185,7 +190,8 @@ export function previewLines(layout: Pick<PayslipLayout, 'earnings' | 'deduction
       const rule = r.lines[0];
       if (!rule) return [];
       const code = rule.endsWith('*') ? `${rule.slice(0, -1)}sample` : rule;
-      return [line(code, effect, r.label, rupees + i * 100)];
+      // Paise, so that the preview shows what rounding does.
+      return [line(code, effect, r.label, rupees + i * 100 + 0.4)];
     });
   const fill = (effect: StoredLine['effect'], rows: readonly LineRow[], rupees: number) =>
     rows.length ? made(rows, effect, rupees) : SAMPLE_LINES.filter((l) => l.effect === effect);
@@ -227,7 +233,9 @@ export function samplePeople(lines: readonly StoredLine[] = SAMPLE_LINES): Regis
       location: 'Pune',
       presentMilli: 24_500,
       weeklyOffs: 5,
+      holidays: 2,
       arrearMilli: 0,
+      honorific: null,
       leave: [...(leave ?? [])],
       figures: {},
     },
@@ -253,7 +261,7 @@ export function columnsExample(): RegisterLayout {
     key: string,
     label: string,
     types: string[],
-    measure: 'opening' | 'consumed' | 'closing',
+    measure: 'opening' | 'taken' | 'closing',
     shade = false,
   ) => column(key, label, { type: 'leave', types, measure }, { shade });
   const lines = (key: string, label: string, codes: string[], split = false, shade = false) =>
@@ -284,11 +292,11 @@ export function columnsExample(): RegisterLayout {
       field('role', 'Role', 'designation'),
       leave('leave_in', 'Leave brought in', ['EL', 'CL', 'CO'], 'opening', true),
       leave('cl_in', 'Casual', ['CL'], 'opening'),
-      leave('cl_used', 'Casual used', ['CL'], 'consumed'),
+      leave('cl_used', 'Casual used', ['CL'], 'taken'),
       leave('co_in', 'Days off owed', ['CO'], 'opening'),
-      leave('co_used', 'Days off taken', ['CO'], 'consumed'),
+      leave('co_used', 'Days off taken', ['CO'], 'taken'),
       leave('el_in', 'Earned', ['EL'], 'opening'),
-      leave('el_used', 'Earned used', ['EL'], 'consumed'),
+      leave('el_used', 'Earned used', ['EL'], 'taken'),
       leave('leave_out', 'Leave carried out', ['EL', 'CL', 'CO'], 'closing', true),
       field('present', 'Attended', 'presentDays'),
       column('earnings', '', { type: 'earningRows' }, { total: true }),
@@ -367,6 +375,5 @@ export function sheetExample(): SettlementLayout {
     symbol: false,
     words: { show: true, label: 'Amount in words:', style: 'rupees_last' },
     signatures: ['Made by', 'Checked by', 'Received by'],
-    salutations: { male: 'Mr.', female: 'Ms.', other: '' },
   };
 }

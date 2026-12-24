@@ -10,6 +10,7 @@ import {
   downloadPayslip,
   exportJournal,
   exportRegister,
+  fullPayslip,
   generateBankFiles,
   getJournal,
   getOutputSettings,
@@ -82,6 +83,10 @@ const slips = router({
   download: anyOf('payroll.payslip.own', 'payroll.payslip.read')
     .input(z.object({ slipId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => downloadPayslip(s, input))),
+  /** The slip with identifiers in full, as a page to print: drawn now, stored nowhere, audited. */
+  fullCopy: anyOf('payroll.payslip.own', 'payroll.payslip.read')
+    .input(z.object({ slipId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => fullPayslip(s, input))),
   forRun: slipRead
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => listRunPayslips(s, input))),

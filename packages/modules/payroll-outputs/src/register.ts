@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
   payrollOutputFiles,
   payrollOutputs,
@@ -33,6 +33,7 @@ import {
   groupTotals,
   inr,
   monthLabel,
+  parseLayout,
   registerColumns,
   registerState,
   registerTable,
@@ -90,9 +91,18 @@ export async function registerFacts(
 ): Promise<Map<string, RegisterFacts>> {
   const { summary } = g;
   const personIds = g.people.map((p) => p.personId);
-  const input = { personIds, from: summary.periodFrom, to: summary.periodTo };
-  const read = await periodFacts(s, input);
-  const figures = await sourcedFigures(s, { ...input, runId: summary.runId });
+  const input = { from: summary.periodFrom, to: summary.periodTo };
+  const read = await periodFacts(s, {
+    ...input,
+    people: personIds.map((personId) => {
+      const used = g.sheets.get(personId)?.attendance;
+      return {
+        personId,
+        attendance: used?.from && used.to ? { from: used.from, to: used.to } : null,
+      };
+    }),
+  });
+  const figures = await sourcedFigures(s, { ...input, personIds, runId: summary.runId });
   const names = await unitNames(s);
   return new Map(
     personIds.map((personId) => {
@@ -104,8 +114,10 @@ export async function registerFacts(
           title: seat?.title ?? null,
           department: seat ? (names.departments.get(seat.departmentId) ?? null) : null,
           location: seat?.locationId ? (names.locations.get(seat.locationId) ?? null) : null,
+          honorific: facts?.title ?? null,
           presentMilli: facts?.presentMilli ?? null,
           weeklyOffs: facts?.weeklyOffs ?? null,
+          holidays: facts?.holidays ?? null,
           arrearMilli: (g.sheets.get(personId)?.attendance?.reversals ?? []).reduce(
             (sum, r) => sum + r.milli,
             0,
@@ -182,6 +194,34 @@ export async function loadRegisterPeople(
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * What was read for a person when the run of a month was locked (their days present and the like),
+ * or null when no locked run of that month has them. No permission check: the callers do theirs.
+ */
+export async function lockedFacts(
+  s: ScopedSession,
+  input: { personId: string; date: string },
+): Promise<RegisterFacts | null> {
+  const rows = await s.tx
+    .select({ rowEnc: payrollRegisterRows.rowEnc })
+    .from(payrollRegisterRows)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRegisterRows.runId))
+    .where(
+      and(
+        eq(payrollRegisterRows.orgId, s.actor.orgId),
+        eq(payrollRegisterRows.personId, input.personId),
+        lte(payrollRuns.periodFrom, input.date),
+        gte(payrollRuns.periodTo, input.date),
+      ),
+    )
+    .orderBy(desc(payrollRuns.lockedAt));
+  for (const row of rows) {
+    const body = await unsealJson<RowBody>(s, SEAL.row, row.rowEnc);
+    if (body.facts) return body.facts;
+  }
+  return null;
 }
 
 /** Payment reference and status of each person's latest attempt. */
@@ -559,18 +599,32 @@ export async function storeOutputFile(
   return { id: row!.id, documentId: stored.document.id };
 }
 
+/**
+ * What a register file was drawn from: its own layout, and the payslip's where its columns follow
+ * the payslip's earnings. A change to either draws the file again.
+ */
+const drawingKey = (
+  layoutId: string | null,
+  columns: readonly { source: { type: string } }[],
+  payslipId: string | null,
+) =>
+  layoutId && payslipId && columns.some((c) => c.source.type === 'earningRows')
+    ? `${layoutId}+${payslipId}`
+    : layoutId;
+
 /** The register as the company's columns, or null where the product's own register applies. */
 async function companyTable(
   s: ScopedSession,
   run: { id: string; legalEntityId: string; periodFrom: string; periodTo: string },
-): Promise<{ table: RegisterTable | null; layoutId: string | null }> {
+): Promise<{ table: RegisterTable | null; layoutId: string | null; drawnWith: string | null }> {
   const { id, layout } = await layoutInForce(s, 'register', run.legalEntityId, run.periodTo);
-  if (layout.design === 'standard') return { table: null, layoutId: id };
+  if (layout.design === 'standard') return { table: null, layoutId: id, drawnWith: id };
   const payslip = await layoutInForce(s, 'payslip', run.legalEntityId, run.periodTo);
   const people = await loadRegisterPeople(s, run.id);
   return {
     table: registerTable(layout, payslip.layout, people, run.periodFrom),
     layoutId: id,
+    drawnWith: drawingKey(id, layout.columns, payslip.id),
   };
 }
 
@@ -639,7 +693,7 @@ export async function makeRegisterFiles(
   const kinds = new Set(options.redraw ? [] : have.map((h) => h.kind));
   const summary = (rows: number) => ({
     rows,
-    ...(company.layoutId ? { layout: company.layoutId } : {}),
+    ...(company.layoutId ? { layout: company.layoutId, drawnWith: company.drawnWith! } : {}),
   });
   if (!kinds.has('register_xlsx')) {
     const { bytes, rows } = company.table
@@ -722,12 +776,20 @@ export async function registersToDraw(
     .orderBy(asc(payrollOutputFiles.createdAt));
   // Later rows overwrite earlier ones: the latest file of each run.
   const latest = new Map(
-    files.map((f) => [f.runId, (f.summary as { layout?: string }).layout ?? null]),
+    files.map((f) => [f.runId, (f.summary as { drawnWith?: string }).drawnWith ?? null]),
   );
   const layouts = await approvedLayouts(s, 'register');
+  const payslips = await approvedLayouts(s, 'payslip');
   return runs.flatMap((run) => {
     if (!latest.has(run.runId)) return [{ runId: run.runId, redraw: false }];
-    const now = pickLayout(layouts, run.legalEntityId, run.periodTo)?.id ?? null;
+    const register = pickLayout(layouts, run.legalEntityId, run.periodTo);
+    const now = register
+      ? drawingKey(
+          register.id,
+          parseLayout('register', register.layout).columns,
+          pickLayout(payslips, run.legalEntityId, run.periodTo)?.id ?? null,
+        )
+      : null;
     return latest.get(run.runId) === now ? [] : [{ runId: run.runId, redraw: true }];
   });
 }
@@ -750,11 +812,13 @@ export async function exportRegister(
   const run = await s.get(runsResource, input.runId);
   const month = view.run.periodFrom.slice(0, 7);
   let documentId: string;
+  let documentLayoutId: string | null;
   if (input.format === 'xlsx') {
     const company = await companyTable(s, run);
     const { bytes, rows } = company.table
       ? await tableWorkbook(s, company.table)
       : await registerWorkbook(s, view);
+    documentLayoutId = company.layoutId;
     documentId = (
       await storeOutputFile(
         s,
@@ -768,7 +832,12 @@ export async function exportRegister(
           fileName: `salary-register-${month}.xlsx`,
           mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           bytes,
-          summary: { rows },
+          summary: {
+            rows,
+            ...(company.layoutId
+              ? { layout: company.layoutId, drawnWith: company.drawnWith! }
+              : {}),
+          },
         },
         deps,
       )
@@ -788,6 +857,7 @@ export async function exportRegister(
     ).slice(-1);
     if (!file) throw new ConflictError('errors.payrollOutputs.notReady');
     documentId = file.documentId;
+    documentLayoutId = (file.summary as { layout?: string }).layout ?? null;
   }
   const link = await requestDownload(
     delegated(s, [FILE_ACCESS.output, 'documents.document.read', 'documents.sensitive.read']),
@@ -799,7 +869,7 @@ export async function exportRegister(
     action: 'payroll.register.downloaded',
     entityType: AUDIT.register,
     entityId: input.runId,
-    metadata: { format: input.format },
+    metadata: { format: input.format, documentLayoutId },
   });
   return { url: link.url, fileName: link.fileName };
 }

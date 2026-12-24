@@ -82,6 +82,7 @@ const FIELD_KIND: Record<string, TableCell['kind']> = {
   lopDays: 'days',
   weeklyOffs: 'days',
   arrearDays: 'days',
+  holidays: 'days',
 };
 
 function fieldCell(field: string, p: RegisterPerson, index: number, periodFrom: string): TableCell {
@@ -111,6 +112,8 @@ function fieldCell(field: string, p: RegisterPerson, index: number, periodFrom: 
       return days(
         f?.weeklyOffs === undefined || f.weeklyOffs === null ? null : f.weeklyOffs * 1000,
       );
+    case 'holidays':
+      return days(f?.holidays === undefined || f.holidays === null ? null : f.holidays * 1000);
     default:
       return days(f?.arrearMilli ?? null);
   }

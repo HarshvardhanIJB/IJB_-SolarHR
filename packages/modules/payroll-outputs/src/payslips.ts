@@ -47,8 +47,9 @@ import {
   type OutputDeps,
 } from './context';
 import { seatsOf, type GatheredRun } from './gather';
-import { fullValuesFor, periodFacts, type PeriodFacts } from './document-facts';
+import { fullValuesFor } from './document-facts';
 import { layoutInForce } from './document-layouts';
+import { printPage } from './page';
 import { unitNames } from './names';
 import { keepAccessForRelease } from './release-access';
 import {
@@ -165,10 +166,6 @@ export async function createSlips(
     ),
   );
   const unverified = await unverifiedRules(s, summary.runId);
-  // Attendance, weekly offs and leave of the run's month; a release slip reads its own month's.
-  const periodRead = options.release
-    ? new Map<string, PeriodFacts>()
-    : await periodFacts(s, { personIds: ids, from: summary.periodFrom, to: summary.periodTo });
   // Earlier slips for the year to date. A release slip's year is the held month's own (read below),
   // which may be an earlier tax year than this run's, so for those every earlier slip is read.
   const earlierRows =
@@ -201,6 +198,7 @@ export async function createSlips(
     let releasedFromRunId: string | null = null;
     let time = person.time;
     let period = { from: summary.periodFrom, to: summary.periodTo };
+    let heldFacts: RegisterPerson['facts'];
     let job: Job = {
       title: who?.title ?? null,
       department: who?.department ?? null,
@@ -222,6 +220,7 @@ export async function createSlips(
       releasedFromRunId = original.runId;
       period = { from: original.periodFrom, to: original.periodTo };
       kind = 'supplementary';
+      heldFacts = original.facts;
       // The job of the held month, not today's: the slip is that month's.
       job = original.job ?? job;
     }
@@ -235,13 +234,8 @@ export async function createSlips(
       await Promise.all(earlier.map((e) => unsealJson<PayslipData>(s, SEAL.slip, e.row.dataEnc))),
     );
     const sheet = g.sheets.get(person.personId);
-    const facts = options.release
-      ? (await periodFacts(s, { personIds: [person.personId], ...period })).get(person.personId)
-      : periodRead.get(person.personId);
-    // Days of earlier months' loss of pay this run pays back.
-    const arrearMilli = options.release
-      ? null
-      : (sheet?.attendance?.reversals ?? []).reduce((sum, r) => sum + r.milli, 0);
+    // What the run's outputs read when it was locked: a release slip's are the held month's own.
+    const facts = options.release ? heldFacts : person.facts;
     const source: PayslipSource = {
       kind,
       period,
@@ -274,12 +268,13 @@ export async function createSlips(
       ...(facts
         ? {
             facts: {
-              gender: facts.gender,
+              title: facts.honorific,
               presentMilli: facts.presentMilli,
               weeklyOffs: facts.weeklyOffs,
-              arrearMilli,
+              holidays: facts.holidays,
+              arrearMilli: options.release ? null : facts.arrearMilli,
             },
-            leave: facts.leave,
+            ...(facts.leave ? { leave: facts.leave } : {}),
           }
         : {}),
       // WP-39: paid after they left: a payment advice, with their last day and no days.
@@ -374,7 +369,7 @@ async function heldRowOf(
       ),
     );
   if (!row) return null;
-  const body = await unsealJson<Pick<RegisterPerson, 'lines' | 'totals' | 'time'>>(
+  const body = await unsealJson<Pick<RegisterPerson, 'lines' | 'totals' | 'time' | 'facts'>>(
     s,
     SEAL.row,
     row.rowEnc,
@@ -468,16 +463,11 @@ async function renderOne(
     row.legalEntityId,
     row.periodTo,
   );
-  const full = await fullValuesFor(
-    s,
-    row.personId,
-    printedInFull(layout),
-    'Printed in full on the payslip, as the approved layout says',
-  );
   const title = slipTitle(data, layout);
   const html = buildDocumentHtml({
     title,
-    bodyHtml: payslipBody(data, layout, full),
+    // The stored copy is always masked; a full copy is drawn on request and kept nowhere.
+    bodyHtml: payslipBody(data, layout),
     frame: layout.frame,
     entity: head.letter,
     logoDataUri: head.logo,
@@ -523,12 +513,7 @@ async function renderOne(
     action: firstTime ? 'payroll.payslip.generated' : 'payroll.payslip.regenerated',
     entityType: AUDIT.payslip,
     entityId: row.id,
-    metadata: {
-      runId: row.runId,
-      layout: PAYSLIP_LAYOUT_VERSION,
-      documentLayoutId: layoutId,
-      fullIdentifiers: Object.keys(full).sort(),
-    },
+    metadata: { runId: row.runId, layout: PAYSLIP_LAYOUT_VERSION, documentLayoutId: layoutId },
   });
   if (firstTime && row.userId && row.notifiedAt === null) {
     // Released held pay of someone who has left: their sign-in is open long enough to read it.
@@ -565,6 +550,90 @@ export function printedInFull(layout: PayslipLayout): FullIdentifier[] {
   return layout.fullIdentifiers.filter((id) =>
     id === 'bank' ? sources.has('bankAccount') || layout.sections.bank : sources.has(id),
   );
+}
+
+/** The reveals a person's own session is given for the full copy of their own paper. */
+export const OWN_REVEAL = [
+  'people.profile.read',
+  'people.identifier.read',
+  'people.bank.read',
+  'sensitive.pan.reveal',
+  'sensitive.uan.reveal',
+  'sensitive.esic.reveal',
+  'sensitive.bank_account.reveal',
+];
+
+const revealPermissionOf = (id: FullIdentifier) =>
+  `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`;
+
+/** Whether to offer the full copy: the layout prints something in full and this reader may see it. */
+async function mayDrawInFull(s: ScopedSession, row: SlipRow): Promise<boolean> {
+  const { layout } = await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo);
+  const wanted = printedInFull(layout);
+  if (wanted.length === 0) return false;
+  return (await ownSlip(s, row)) || wanted.every((id) => can(s, revealPermissionOf(id)));
+}
+
+/**
+ * The payslip with the identifiers its layout prints in full, drawn now and stored nowhere. For the
+ * person's own slip, or for a payroll reader who may open it and holds the right to reveal every one
+ * of those identifiers; without it the stored copy, masked, is all there is. Each copy is audited,
+ * and so is each value revealed.
+ */
+export async function fullPayslip(
+  s: ScopedSession,
+  input: { slipId: string },
+  deps: { store?: ObjectStore } = {},
+): Promise<{ html: string; title: string }> {
+  const row = await openable(s, input.slipId);
+  if (row.status !== 'ready') throw new ConflictError('errors.payrollOutputs.notReady');
+  const { id: layoutId, layout } = await layoutInForce(
+    s,
+    'payslip',
+    row.legalEntityId,
+    row.periodTo,
+  );
+  const wanted = printedInFull(layout);
+  if (wanted.length === 0) throw new ConflictError('errors.payrollOutputs.nothingInFull');
+  const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
+  const own = await ownSlip(s, row);
+  const full = await fullValuesFor(
+    own ? delegated(s, OWN_REVEAL) : s,
+    row.personId,
+    wanted,
+    {
+      pan: data.employee.pan,
+      uan: data.employee.uan,
+      esic: data.employee.esic,
+      bank: data.bank,
+    },
+    'Full copy of a payslip, as the approved layout allows',
+  );
+  const head = await letterheadOf(s, row.legalEntityId, deps.store ?? getObjectStore());
+  const title = slipTitle(data, layout);
+  const html = printPage(
+    buildDocumentHtml({
+      title,
+      bodyHtml: payslipBody(data, layout, full),
+      frame: layout.frame,
+      entity: head.letter,
+      logoDataUri: head.logo,
+      letterheadDataUri: head.letterhead,
+      fontCss: '',
+    }),
+  );
+  await s.audit({
+    action: 'payroll.payslip.downloaded_in_full',
+    entityType: AUDIT.payslip,
+    entityId: row.id,
+    metadata: {
+      runId: row.runId,
+      own,
+      identifiers: Object.keys(full).sort(),
+      documentLayoutId: layoutId,
+    },
+  });
+  return { html, title };
 }
 
 /** Whether a slip's file was drawn with the code and the company layout that apply to it now. */
@@ -617,6 +686,8 @@ export interface PayslipView {
   afterExit: { exitDate: string } | null;
   layoutCurrent: boolean;
   hasFile: boolean;
+  /** A copy with identifiers in full can be drawn for this reader. */
+  fullCopy: boolean;
   /** Deductions only partly taken this month, with what waits and why. */
   carried: { label: string; taken: string; carried: string; reason: string }[];
 }
@@ -630,7 +701,12 @@ const lineView = (l: PayslipData['earnings'][number]): SlipLineView => ({
   forPeriod: l.forPeriod,
 });
 
-function toView(row: SlipRow, d: PayslipData, layoutCurrent: boolean): PayslipView {
+function toView(
+  row: SlipRow,
+  d: PayslipData,
+  layoutCurrent: boolean,
+  fullCopy: boolean,
+): PayslipView {
   return {
     id: row.id,
     runId: row.runId,
@@ -670,6 +746,7 @@ function toView(row: SlipRow, d: PayslipData, layoutCurrent: boolean): PayslipVi
     })),
     layoutCurrent,
     hasFile: row.documentId !== null,
+    fullCopy,
   };
 }
 
@@ -726,7 +803,7 @@ export async function openPayslip(
     entityId: row.id,
     metadata: { runId: row.runId, own: await ownSlip(s, row) },
   });
-  return toView(row, data, await layoutIsCurrent(s, row));
+  return toView(row, data, await layoutIsCurrent(s, row), await mayDrawInFull(s, row));
 }
 
 /** A short-lived signed link to the PDF (audited here and by the document store). */

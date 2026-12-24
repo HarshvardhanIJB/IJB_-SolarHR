@@ -31,7 +31,10 @@ export interface RegisterFacts {
   location: string | null;
   presentMilli: number | null;
   weeklyOffs: number | null;
+  holidays: number | null;
   arrearMilli: number | null;
+  /** The person's title, when one is held (printed by a payslip of held pay). */
+  honorific: string | null;
   leave: LeaveFigures[] | null;
   /** From registered figure sources (paise); a figure with no source is absent. */
   figures: { gratuityProvision?: bigint; insuranceCost?: bigint };

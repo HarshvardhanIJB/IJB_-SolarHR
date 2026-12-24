@@ -13,7 +13,6 @@ import {
   removed,
   replaced,
   RowsEditor,
-  SalutationFields,
   Section,
   TextField,
   TotalFields,
@@ -67,10 +66,6 @@ export function SettlementEditor({
           value={value.leaveTypes}
           options={setup.leaveTypes.map((l) => ({ value: l.code, label: l.name }))}
           onChange={(leaveTypes) => set({ leaveTypes })}
-        />
-        <SalutationFields
-          value={value.salutations}
-          onChange={(salutations) => set({ salutations })}
         />
       </Section>
       <Section title={t('earningsTitle')} hint={t('rowsHint')}>

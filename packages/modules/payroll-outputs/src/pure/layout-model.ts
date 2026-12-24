@@ -18,7 +18,7 @@ export type FullIdentifier = (typeof FULL_IDENTIFIERS)[number];
 
 export const PAYSLIP_FIELDS = [
   'name',
-  'salutedName',
+  'titledName',
   'employer',
   'employeeCode',
   'designation',
@@ -41,12 +41,13 @@ export const PAYSLIP_FIELDS = [
   'presentDays',
   'arrearDays',
   'weeklyOffs',
+  'holidays',
 ] as const;
 export type PayslipField = (typeof PAYSLIP_FIELDS)[number];
 
 export const SETTLEMENT_FIELDS = [
   'name',
-  'salutedName',
+  'titledName',
   'employer',
   'address',
   'employeeCode',
@@ -60,6 +61,8 @@ export const SETTLEMENT_FIELDS = [
   'notice',
   'noticeRecovery',
   'presentDays',
+  'weeklyOffs',
+  'holidays',
   'leaveBalance',
   'reference',
   'paidOn',
@@ -70,7 +73,7 @@ export const SETTLEMENT_FIELDS = [
 ] as const;
 export type SettlementField = (typeof SETTLEMENT_FIELDS)[number];
 
-export const LEAVE_MEASURES = ['opening', 'credited', 'consumed', 'closing'] as const;
+export const LEAVE_MEASURES = ['opening', 'credited', 'taken', 'lapsed', 'closing'] as const;
 export type LeaveMeasure = (typeof LEAVE_MEASURES)[number];
 
 export const WORD_STYLES = ['rupees_first', 'rupees_last', 'bare'] as const;
@@ -93,6 +96,7 @@ export const REGISTER_FIELDS = [
   'lopDays',
   'weeklyOffs',
   'arrearDays',
+  'holidays',
 ] as const;
 export type RegisterField = (typeof REGISTER_FIELDS)[number];
 
@@ -124,13 +128,6 @@ const words = z.strictObject({
   label: heading,
   style: z.enum(WORD_STYLES),
 });
-const salutations = z.strictObject({
-  male: z.string().trim().max(12),
-  female: z.string().trim().max(12),
-  other: z.string().trim().max(12),
-});
-export type Salutations = z.infer<typeof salutations>;
-
 const headerRows = <const F extends readonly [string, ...string[]]>(fields: F) =>
   z
     .array(
@@ -192,7 +189,6 @@ export const payslipLayoutSchema = z
       notes: z.boolean(),
       bank: z.boolean(),
     }),
-    salutations,
     fullIdentifiers,
   })
   .refine((v) => oneOtherRow(v.earnings) && oneOtherRow(v.deductions), {
@@ -304,7 +300,6 @@ export const settlementLayoutSchema = z
     words,
     signatures: z.array(label).max(4),
     notes: z.boolean(),
-    salutations,
     fullIdentifiers,
   })
   .refine((v) => oneOtherRow(v.earnings) && oneOtherRow(v.deductions), {
@@ -328,8 +323,6 @@ export function parseLayout<D extends LayoutDocument>(document: D, value: unknow
 
 // ---------------------------------------------------------------------------------------------
 // The defaults: the product's own papers, exactly as they were before a company could set one.
-
-const NO_SALUTATION: Salutations = { male: '', female: '', other: '' };
 
 const field = <S extends string>(source: S, text: string) => [{ source, label: text, empty: '' }];
 
@@ -369,7 +362,6 @@ export const DEFAULT_PAYSLIP_LAYOUT: PayslipLayout = {
   words: { show: true, label: '', style: 'rupees_first' },
   leave: [],
   sections: { ytd: true, employer: true, tax: true, notes: true, bank: true },
-  salutations: NO_SALUTATION,
   fullIdentifiers: [],
 };
 
@@ -410,7 +402,6 @@ export const DEFAULT_SETTLEMENT_LAYOUT: SettlementLayout = {
   words: { show: false, label: 'In words', style: 'rupees_first' },
   signatures: [],
   notes: true,
-  salutations: NO_SALUTATION,
   fullIdentifiers: [],
 };
 
@@ -514,15 +505,18 @@ export function unmappedCodes(
 // ---------------------------------------------------------------------------------------------
 // Printing
 
+/** An amount as printed to a precision: whole rupees round half up, away from zero. */
+export function rounded(paise: bigint, places: 0 | 2): bigint {
+  if (places === 2) return paise;
+  const abs = paise < 0n ? -paise : paise;
+  const whole = ((abs + 50n) / 100n) * 100n;
+  return paise < 0n ? -whole : whole;
+}
+
 /** Whole rupees (half up, away from zero) or two decimals, with or without the sign. */
 export function money(paise: bigint, places: 0 | 2, symbol: boolean): string {
-  let text = inr(paise);
-  if (places === 0) {
-    const abs = paise < 0n ? -paise : paise;
-    const whole = ((abs + 50n) / 100n) * 100n;
-    text = inr(paise < 0n ? -whole : whole).slice(0, -3);
-  }
-  return `${symbol ? '₹' : ''}${text}`;
+  const shown = inr(rounded(paise, places));
+  return `${symbol ? '₹' : ''}${places === 0 ? shown.slice(0, -3) : shown}`;
 }
 
 /** The amount in words, to the same precision as the figure beside it. Negative: "Minus …". */
@@ -586,7 +580,9 @@ export interface LeaveFigures {
   code: string;
   opening: number;
   credited: number;
-  consumed: number;
+  taken: number;
+  /** Lapsed or encashed. */
+  lapsed: number;
   closing: number;
 }
 
@@ -598,15 +594,9 @@ export function leaveValue(
   return figures.filter((f) => types.includes(f.code)).reduce((sum, f) => sum + f[measure], 0);
 }
 
-export function salutedName(
-  name: string,
-  gender: string | null | undefined,
-  words_: Salutations,
-): string {
-  const key = gender?.toLowerCase();
-  const title = key === 'male' ? words_.male : key === 'female' ? words_.female : words_.other;
-  return title ? `${title} ${name}` : name;
-}
+/** A name with the person's title before it, where one is held. */
+export const titledName = (name: string, title: string | null | undefined) =>
+  title ? `${title} ${name}` : name;
 
 export const escapeText = (v: string) =>
   v

@@ -3,6 +3,7 @@ export * from './words';
 export * from './layout-model';
 export * from './register-layout';
 export * from './layout-fixtures';
+export * from './rounding';
 export * from './layout';
 export * from './bankfile';
 export * from './register';

@@ -19,6 +19,7 @@ CREATE TABLE "payroll_document_layouts" (
 --> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "payroll_payslips" ADD COLUMN "document_layout_id" uuid;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "statement_layout_id" uuid;--> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "payroll_document_layouts_idx" ON "payroll_document_layouts" USING btree ("org_id","document","status","effective_from");--> statement-breakpoint
@@ -30,12 +31,19 @@ CREATE UNIQUE INDEX payroll_document_layouts_one_pending
   ON payroll_document_layouts (org_id, document, coalesce(legal_entity_id, '00000000-0000-0000-0000-000000000000'::uuid))
   WHERE status = 'pending';
 --> statement-breakpoint
--- A layout is never edited or deleted: only its decision is recorded, once.
+-- A layout starts waiting, is never edited or deleted, and its decision is recorded once, by
+-- someone other than its maker.
 CREATE FUNCTION payroll_document_layouts_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'document layouts are never deleted' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR NEW.decided_by IS NOT NULL OR NEW.created_by IS NULL THEN
+      RAISE EXCEPTION 'a document layout is proposed, then decided' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
   END IF;
   IF (NEW.org_id, NEW.document, NEW.legal_entity_id, NEW.effective_from, NEW.layout, NEW.created_by)
      IS DISTINCT FROM
@@ -45,7 +53,8 @@ BEGIN
   IF OLD.status <> 'pending' AND NEW.status IS DISTINCT FROM OLD.status THEN
     RAISE EXCEPTION 'a decided layout stays decided' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.status = 'approved' AND (NEW.decided_by IS NULL OR NEW.decided_by = NEW.created_by) THEN
+  IF NEW.status = 'approved'
+     AND (NEW.decided_by IS NULL OR NEW.decided_by IS NOT DISTINCT FROM NEW.created_by) THEN
     RAISE EXCEPTION 'a layout is approved by a second person' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -53,7 +62,7 @@ END
 $$;
 --> statement-breakpoint
 CREATE TRIGGER payroll_document_layouts_guard_ck
-  BEFORE UPDATE OR DELETE ON payroll_document_layouts
+  BEFORE INSERT OR UPDATE OR DELETE ON payroll_document_layouts
   FOR EACH ROW EXECUTE FUNCTION payroll_document_layouts_guard();
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON payroll_document_layouts FROM solarhr_app;

@@ -50,7 +50,7 @@ export function boxedPayslipBody(
     .map((row) => {
       const cells = row.map((f) => ({
         label: f.label,
-        value: fieldValue(d, f.source, layout, full) || f.empty,
+        value: fieldValue(d, f.source, full) || f.empty,
       }));
       if (cells.length === 1)
         return `<tr><td colspan="4">${esc(cells[0]!.label)}: ${esc(cells[0]!.value)}</td></tr>`;

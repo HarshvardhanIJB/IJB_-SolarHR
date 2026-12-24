@@ -27,8 +27,14 @@ import {
 } from '@solarhr/core/documents';
 import { getObjectStore } from '@solarhr/core/storage';
 import { buildDocumentHtml, entityImages, type PdfRenderer } from '@solarhr/core/templates';
-import { fullValuesFor, layoutInForce, periodFacts } from '@solarhr/module-payroll-outputs';
-import type { FullValues } from '@solarhr/module-payroll-outputs/pure';
+import {
+  fullValuesFor,
+  layoutInForce,
+  lockedFacts,
+  OWN_REVEAL,
+  printPage,
+  titlesFor,
+} from '@solarhr/module-payroll-outputs';
 import {
   loadSummaries,
   listBankAccounts,
@@ -37,6 +43,7 @@ import {
   readProfile,
 } from '@solarhr/module-people';
 import { lineWords } from '@solarhr/module-payroll-run';
+import type { SettlementLayout } from '@solarhr/module-payroll-outputs/pure';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
@@ -167,12 +174,9 @@ async function sheetFacts(
   const home = addresses.find((a) => a.kind === 'permanent') ?? addresses[0];
   const identifiers = await listIdentifiers(s, row.personId);
   const bank = (await listBankAccounts(s, row.personId)).current;
-  // Days present in the month of leaving, up to the last day.
-  const month = await periodFacts(s, {
-    personIds: [row.personId],
-    from: `${row.lastWorkingDay.slice(0, 7)}-01`,
-    to: row.lastWorkingDay,
-  });
+  // Days of the month of leaving, as they were read when the run of that month was locked.
+  const month = await lockedFacts(s, { personId: row.personId, date: row.lastWorkingDay });
+  const title = (await titlesFor(s, [row.personId])).get(row.personId) ?? null;
   return {
     employer,
     address: home
@@ -181,8 +185,10 @@ async function sheetFacts(
     designation: who?.title ?? null,
     department: who?.department ?? null,
     location: who?.location ?? null,
-    gender: month.get(row.personId)?.gender ?? null,
-    presentMilli: month.get(row.personId)?.presentMilli ?? null,
+    title,
+    presentMilli: month?.presentMilli ?? null,
+    weeklyOffs: month?.weeklyOffs ?? null,
+    holidays: month?.holidays ?? null,
     leave: result.encashment.map((e) => ({
       code: e.code,
       milli: Math.round(Number(e.balanceDays) * 1000),
@@ -299,6 +305,17 @@ export async function runStatementSweep(
   return { rendered, failed };
 }
 
+const letterEntityOf = (entity: typeof legalEntities.$inferSelect | undefined) => ({
+  legalName: entity?.legalName ?? '',
+  tradeName: entity?.tradeName ?? null,
+  cin: entity?.cin ?? null,
+  addressLines: [
+    entity?.addressLine1,
+    entity?.addressLine2,
+    entity ? `${entity.city} ${entity.pincode}` : null,
+  ].filter((l): l is string => Boolean(l)),
+});
+
 async function renderOne(
   s: ScopedSession,
   row: SettlementRow,
@@ -318,36 +335,17 @@ async function renderOne(
     row.legalEntityId,
     row.lastWorkingDay,
   );
-  let full: FullValues = {};
-  if (layout.design === 'sheet') {
+  if (layout.design === 'sheet')
     data.sheet = await sheetFacts(s, row, result, entity?.legalName ?? '');
-    const printed = new Set(layout.header.flat().map((f) => f.source));
-    full = await fullValuesFor(
-      s,
-      row.personId,
-      layout.fullIdentifiers.filter((id) =>
-        id === 'bank' ? printed.has('bankAccount') : printed.has(id),
-      ),
-      'Printed in full on the settlement statement, as the approved layout says',
-    );
-  }
   const images = entity
     ? await entityImages(entity, deps.store ?? getObjectStore())
     : { logo: null, letterhead: null };
   const html = buildDocumentHtml({
     title,
-    bodyHtml: statementDocumentBody(data, layout, full),
+    // The stored copy is always masked; a full copy is drawn on request and kept nowhere.
+    bodyHtml: statementDocumentBody(data, layout),
     frame: layout.frame,
-    entity: {
-      legalName: entity?.legalName ?? '',
-      tradeName: entity?.tradeName ?? null,
-      cin: entity?.cin ?? null,
-      addressLines: [
-        entity?.addressLine1,
-        entity?.addressLine2,
-        entity ? `${entity.city} ${entity.pincode}` : null,
-      ].filter((l): l is string => Boolean(l)),
-    },
+    entity: letterEntityOf(entity),
     logoDataUri: images.logo,
     letterheadDataUri: images.letterhead,
     letterNumber: data.reference,
@@ -374,13 +372,18 @@ async function renderOne(
   );
   await s.tx
     .update(settlements)
-    .set({ statementState: 'ready', statementDocumentId: stored.document.id, statementError: null })
+    .set({
+      statementState: 'ready',
+      statementDocumentId: stored.document.id,
+      statementLayoutId: layoutId,
+      statementError: null,
+    })
     .where(eq(settlements.id, row.id));
   await s.audit({
     action: 'settlements.statement.generated',
     entityType: AUDIT.statement,
     entityId: row.id,
-    metadata: { documentLayoutId: layoutId, fullIdentifiers: Object.keys(full).sort() },
+    metadata: { documentLayoutId: layoutId },
   });
 }
 
@@ -433,7 +436,11 @@ export async function downloadStatement(
     action: 'settlements.statement.downloaded',
     entityType: AUDIT.statement,
     entityId: row.id,
-    metadata: { own: reason === null, ...(reason ? { reason } : {}) },
+    metadata: {
+      own: reason === null,
+      documentLayoutId: row.statementLayoutId,
+      ...(reason ? { reason } : {}),
+    },
   });
   return { url: link.url, fileName: link.fileName };
 }
@@ -461,6 +468,105 @@ export async function readStatementFile(
     metadata: { own: reason === null, ...(reason ? { reason } : {}) },
   });
   return file.bytes;
+}
+
+/** The identifiers a sheet layout prints in full and actually shows. */
+function wantedInFull(layout: SettlementLayout) {
+  if (layout.design !== 'sheet') return [];
+  const printed = new Set(layout.header.flat().map((f) => f.source));
+  return layout.fullIdentifiers.filter((id) =>
+    id === 'bank' ? printed.has('bankAccount') : printed.has(id),
+  );
+}
+
+/** Whether to offer the full copy to this reader: the layout has one and they may see it. */
+export async function fullStatementOffered(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<boolean> {
+  const row = await openable(s, input.id);
+  if (row.statementState !== 'ready') return false;
+  const { layout } = await layoutInForce(s, 'settlement', row.legalEntityId, row.lastWorkingDay);
+  const wanted = wantedInFull(layout);
+  if (wanted.length === 0) return false;
+  const own = row.personUserId !== null && row.personUserId === s.actor.userId;
+  return (
+    own ||
+    wanted.every((id) =>
+      hasPermission(s.actor, `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`),
+    )
+  );
+}
+
+/**
+ * The statement with the identifiers its layout prints in full, drawn now and stored nowhere: for
+ * the person themself, or for payroll who may open it, gives a reason and holds the right to reveal
+ * every one of those identifiers. Audited, as is each value revealed.
+ */
+export async function fullStatement(
+  s: ScopedSession,
+  input: { id: string; reason?: string | undefined },
+  deps: DocumentDeps = {},
+): Promise<{ html: string; title: string }> {
+  const row = await openable(s, input.id);
+  const reason = staffReason(s, row, input.reason);
+  if (row.statementState !== 'ready')
+    throw new ConflictError('errors.settlements.statementNotReady');
+  const { id: layoutId, layout } = await layoutInForce(
+    s,
+    'settlement',
+    row.legalEntityId,
+    row.lastWorkingDay,
+  );
+  const wanted = wantedInFull(layout);
+  if (wanted.length === 0) throw new ConflictError('errors.settlements.nothingInFull');
+  const trusted = trustedSession(s);
+  const result = await resultOf(trusted, row);
+  if (!result) throw new ConflictError('errors.settlements.statementNotReady');
+  const data = await statementData(trusted, row, result);
+  const [entity] = await trusted.tx
+    .select()
+    .from(legalEntities)
+    .where(eq(legalEntities.id, row.legalEntityId));
+  const sheet = await sheetFacts(trusted, row, result, entity?.legalName ?? '');
+  data.sheet = sheet;
+  // The reveal is the reader's own: their permission, their name in the audit.
+  const full = await fullValuesFor(
+    reason === null ? delegated(s, OWN_REVEAL) : s,
+    row.personId,
+    wanted,
+    { pan: sheet.pan, uan: sheet.uan, esic: sheet.esic, bank: sheet.bankAccount },
+    reason ?? 'Full copy of one’s own settlement statement',
+  );
+  const title = `Full and final settlement ${data.reference}`;
+  const images = entity
+    ? await entityImages(entity, deps.store ?? getObjectStore())
+    : { logo: null, letterhead: null };
+  const html = printPage(
+    buildDocumentHtml({
+      title,
+      bodyHtml: statementDocumentBody(data, layout, full),
+      frame: layout.frame,
+      entity: letterEntityOf(entity),
+      logoDataUri: images.logo,
+      letterheadDataUri: images.letterhead,
+      letterNumber: data.reference,
+      issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
+      fontCss: '',
+    }),
+  );
+  await s.audit({
+    action: 'settlements.statement.downloaded_in_full',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+    metadata: {
+      own: reason === null,
+      identifiers: Object.keys(full).sort(),
+      documentLayoutId: layoutId,
+      ...(reason ? { reason } : {}),
+    },
+  });
+  return { html, title };
 }
 
 /** The signed-in person's own statements (paid settlements), for the payslips page. No amount. */

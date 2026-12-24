@@ -1,27 +1,35 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
-import { personDetails } from '@solarhr/db';
-import type { ScopedSession } from '@solarhr/core';
 import { dailyRecords } from '@solarhr/module-attendance';
-import { ledgerLines, listLeaveTypes } from '@solarhr/module-leave';
+import type { ScopedSession } from '@solarhr/core';
 import {
   listBankAccounts,
   listIdentifiers,
   revealBankAccount,
   revealIdentifier,
 } from '@solarhr/module-people';
+import { leaveForPeriod } from './leave-source';
+import { titlesFor } from './title-source';
 import type { FullIdentifier, FullValues, LeaveFigures } from './pure';
 
 /*
- * What a company's layout may print that the run does not hold: attendance days, weekly offs, the
- * month's leave balances and, where an approved layout says so, identifiers in full. Read by the
- * jobs that draw documents, under the system actor; a document keeps what was read when it was made.
+ * What a company's layout may print that the pay run does not hold. It is read once, when a locked
+ * run's outputs are made, and kept with the slip and the register row: a later correction changes
+ * no paper already issued. Days present, weekly offs and holidays are counted over the attendance
+ * period the run was computed on, whose records are closed to correction.
  */
 
 export interface PeriodFacts {
-  gender: string | null;
+  /** The person's title, when one is held. */
+  title: string | null;
   presentMilli: number | null;
   weeklyOffs: number | null;
+  holidays: number | null;
   leave: LeaveFigures[];
+}
+
+export interface FactsRequest {
+  personId: string;
+  /** The attendance period the run used for this person; null when it used none. */
+  attendance: { from: string; to: string } | null;
 }
 
 const PRESENT: Record<string, number> = {
@@ -31,83 +39,63 @@ const PRESENT: Record<string, number> = {
   half_day: 500,
 };
 
-/** A period's figures for one leave type, from its ledger lines. Cancelled leave is given back. */
-export function leaveFigures(
-  code: string,
-  lines: readonly { kind: string; milliDays: number; effectiveOn: string; released: boolean }[],
-  from: string,
-  to: string,
-): LeaveFigures {
-  const out: LeaveFigures = { code, opening: 0, credited: 0, consumed: 0, closing: 0 };
-  for (const l of lines) {
-    if (l.effectiveOn > to) continue;
-    out.closing += l.milliDays;
-    // An opening balance brought in during the month was there at its start.
-    if (l.effectiveOn < from || l.kind === 'opening') out.opening += l.milliDays;
-    else if (l.kind === 'debit' || l.released) out.consumed -= l.milliDays;
-    else out.credited += l.milliDays;
-  }
-  return out;
-}
-
-/** The facts of each person for a month. Needs the reads the system actor has. */
+/**
+ * The facts of each person for a run's month. Leave is the month's own (`from` to `to`). Needs the
+ * reads the system actor has.
+ */
 export async function periodFacts(
   s: ScopedSession,
-  input: { personIds: readonly string[]; from: string; to: string },
+  input: { people: readonly FactsRequest[]; from: string; to: string },
 ): Promise<Map<string, PeriodFacts>> {
-  const ids = [...new Set(input.personIds)];
+  const personIds = [...new Set(input.people.map((p) => p.personId))];
   const out = new Map<string, PeriodFacts>();
-  if (ids.length === 0) return out;
-  const records = await dailyRecords(s, { personIds: ids, from: input.from, to: input.to });
-  const genders = new Map(
-    (
-      await s.tx
-        .select({ personId: personDetails.personId, gender: personDetails.gender })
-        .from(personDetails)
-        .where(and(eq(personDetails.orgId, s.actor.orgId), inArray(personDetails.personId, ids)))
-    ).map((r) => [r.personId, r.gender]),
-  );
-  const types = await listLeaveTypes(s, { asOf: input.to, includeInactive: true });
-  const codes = new Map(types.map((t) => [t.id, t.code]));
-  for (const personId of ids) {
-    const days = records.filter((r) => r.personId === personId);
-    const ledger = await ledgerLines(s, personId);
-    const byType = new Map<string, Parameters<typeof leaveFigures>[1][number][]>();
-    for (const { row, line } of ledger) {
-      const code = codes.get(row.leaveTypeId);
-      if (!code) continue;
-      byType.set(code, [
-        ...(byType.get(code) ?? []),
-        {
-          kind: line.kind,
-          milliDays: line.milliDays,
-          effectiveOn: line.effectiveOn,
-          released: row.sourceType === 'request_release',
-        },
-      ]);
-    }
-    out.set(personId, {
-      gender: genders.get(personId) ?? null,
+  if (personIds.length === 0) return out;
+  const windows = input.people.flatMap((p) => (p.attendance ? [p.attendance] : []));
+  // One read covering everyone's window; each person is counted inside their own.
+  const records = windows.length
+    ? await dailyRecords(s, {
+        personIds,
+        from: windows.map((w) => w.from).sort()[0]!,
+        to: windows
+          .map((w) => w.to)
+          .sort()
+          .at(-1)!,
+      })
+    : [];
+  const leave = await leaveForPeriod(s, { personIds, from: input.from, to: input.to });
+  const titles = await titlesFor(s, personIds);
+  for (const person of input.people) {
+    const window = person.attendance;
+    const days = window
+      ? records.filter(
+          (r) =>
+            r.personId === person.personId && r.workDate >= window.from && r.workDate <= window.to,
+        )
+      : [];
+    out.set(person.personId, {
+      title: titles.get(person.personId) ?? null,
       presentMilli: days.length ? days.reduce((sum, d) => sum + (PRESENT[d.status] ?? 0), 0) : null,
       weeklyOffs: days.length ? days.filter((d) => d.dayType === 'weekly_off').length : null,
-      leave: types.flatMap((t) => {
-        const lines = byType.get(t.code);
-        return lines ? [leaveFigures(t.code, lines, input.from, input.to)] : [];
-      }),
+      holidays: days.length ? days.filter((d) => d.dayType === 'holiday').length : null,
+      leave: leave.get(person.personId) ?? [],
     });
   }
   return out;
 }
 
+/** The masked identifiers a paper was made with: the full value printed is the same record's. */
+export type MaskedValues = Partial<Record<FullIdentifier, string | null | undefined>>;
+
 /**
- * The identifiers an approved layout prints in full, for one person's own document. Each is a
- * reveal with a reason, audited by the people module; what the person has not got is left out.
- * Never Aadhaar.
+ * The identifiers a layout prints in full, for one person's paper being drawn now. Each is a reveal
+ * by the session given, so it needs that session's own permission and is audited by the people
+ * module. The record revealed is the one the paper shows masked. Never Aadhaar.
  */
 export async function fullValuesFor(
   s: ScopedSession,
   personId: string,
   wanted: readonly FullIdentifier[],
+  masked: MaskedValues,
   reason: string,
 ): Promise<FullValues> {
   const out: FullValues = {};
@@ -116,14 +104,18 @@ export async function fullValuesFor(
   if (identifiers.length) {
     const held = await listIdentifiers(s, personId);
     for (const kind of identifiers) {
-      const current = held.kinds[kind].current;
-      if (current) out[kind] = await revealIdentifier(s, personId, current.id, reason);
+      const { current, history } = held.kinds[kind];
+      const record = [current, ...history].find((r) => r && r.masked === masked[kind]);
+      if (record) out[kind] = await revealIdentifier(s, personId, record.id, reason);
     }
   }
   if (wanted.includes('bank')) {
-    const current = (await listBankAccounts(s, personId)).current;
-    if (current)
-      out.bank = `${current.bankName} ${await revealBankAccount(s, personId, current.id, reason)}`;
+    const { current, history } = await listBankAccounts(s, personId);
+    const account = [current, ...history].find(
+      (a) => a && `${a.bankName} ${a.masked}` === masked.bank,
+    );
+    if (account)
+      out.bank = `${account.bankName} ${await revealBankAccount(s, personId, account.id, reason)}`;
   }
   return out;
 }

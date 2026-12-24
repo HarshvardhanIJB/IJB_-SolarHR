@@ -18,7 +18,6 @@ import {
   removed,
   replaced,
   RowsEditor,
-  SalutationFields,
   Section,
   TextField,
   TotalFields,
@@ -124,10 +123,6 @@ export function PayslipEditor({
           rows={value.header}
           sources={PAYSLIP_FIELDS}
           onChange={(header) => set({ header })}
-        />
-        <SalutationFields
-          value={value.salutations}
-          onChange={(salutations) => set({ salutations })}
         />
       </Section>
       <Section title={t('earningsTitle')} hint={t('rowsHint')}>

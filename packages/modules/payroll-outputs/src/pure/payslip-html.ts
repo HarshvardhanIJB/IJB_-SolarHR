@@ -131,7 +131,7 @@ function standardPayslipBody(d: PayslipData, layout: PayslipLayout, full: FullVa
   const { symbol, sections } = layout;
   const factHtml = layout.header
     .flat()
-    .map((f) => [f.label, fieldValue(d, f.source, layout, full) || f.empty] as const)
+    .map((f) => [f.label, fieldValue(d, f.source, full) || f.empty] as const)
     .filter(([, v]) => v !== '')
     .map(([k, v]) => `<div class="f"><span class="k">${esc(k)}</span><span>${esc(v)}</span></div>`)
     .join('');

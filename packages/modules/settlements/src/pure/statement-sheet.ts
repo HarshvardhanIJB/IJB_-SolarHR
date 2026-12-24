@@ -5,7 +5,7 @@ import {
   groupLines,
   inWords,
   money,
-  salutedName,
+  titledName,
   type FullValues,
   type LineRow,
   type SettlementField,
@@ -43,7 +43,7 @@ function value(
   const symbol = layout.symbol;
   const values: Record<SettlementField, () => string | null> = {
     name: () => d.name,
-    salutedName: () => salutedName(d.name, f?.gender, layout.salutations),
+    titledName: () => titledName(d.name, f?.title),
     employer: () => f?.employer ?? null,
     address: () => f?.address ?? null,
     employeeCode: () => d.employeeCode,
@@ -58,6 +58,9 @@ function value(
     noticeRecovery: () => (f ? money(f.noticeRecovery, layout.gross.decimals, symbol) : null),
     presentDays: () =>
       f?.presentMilli === null || f?.presentMilli === undefined ? null : daysText(f.presentMilli),
+    weeklyOffs: () =>
+      f?.weeklyOffs === null || f?.weeklyOffs === undefined ? null : `${f.weeklyOffs}`,
+    holidays: () => (f?.holidays === null || f?.holidays === undefined ? null : `${f.holidays}`),
     leaveBalance: () => {
       const wanted = layout.leaveTypes;
       const rows = f?.leave.filter((l) => !wanted.length || wanted.includes(l.code)) ?? [];
@@ -209,8 +212,10 @@ export function sampleStatement(employer = 'Sample Works Private Limited'): Stat
       designation: 'Site Engineer',
       department: 'Projects',
       location: 'Pune',
-      gender: 'female',
+      title: null,
       presentMilli: 14_000,
+      weeklyOffs: 3,
+      holidays: 1,
       leave: [{ code: 'EL', milli: 12_000 }],
       noticeRecovery: 600_000n,
       pan: 'XXXXXX123X',

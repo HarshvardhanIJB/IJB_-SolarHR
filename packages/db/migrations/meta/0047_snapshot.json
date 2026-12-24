@@ -1,5 +1,5 @@
 {
-  "id": "a807c4d1-8b2e-4159-8789-5eec1fb047fd",
+  "id": "d8a54aee-a0a0-4906-ab8d-243d318395be",
   "prevId": "9fee666a-69af-416c-8c6d-ca9d9a0aa74e",
   "version": "7",
   "dialect": "postgresql",
@@ -48010,6 +48010,12 @@
         },
         "statement_document_id": {
           "name": "statement_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statement_layout_id": {
+          "name": "statement_layout_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

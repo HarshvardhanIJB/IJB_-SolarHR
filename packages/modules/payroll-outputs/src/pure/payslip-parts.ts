@@ -4,12 +4,11 @@ import {
   escapeText as esc,
   groupLines,
   money,
-  salutedName,
+  titledName,
   type FullIdentifier,
   type GroupedRow,
   type LineRow,
   type PayslipField,
-  type PayslipLayout,
 } from './layout-model';
 import { sum } from './money';
 import type { PayslipData, SlipLine } from './payslip';
@@ -49,12 +48,7 @@ export const dayLabel = (iso: string) => {
 export type FullValues = Partial<Record<FullIdentifier, string>>;
 
 /** What a header field prints; null or empty when there is nothing to print. */
-export function fieldValue(
-  d: PayslipData,
-  source: PayslipField,
-  layout: Pick<PayslipLayout, 'salutations'>,
-  full: FullValues,
-): string | null {
+export function fieldValue(d: PayslipData, source: PayslipField, full: FullValues): string | null {
   const e = d.employee;
   const f = d.facts;
   const whole = (n: number | null | undefined) => (n === null || n === undefined ? null : `${n}`);
@@ -62,7 +56,7 @@ export function fieldValue(
     n === null || n === undefined ? null : daysText(n);
   const values: Record<PayslipField, () => string | null> = {
     name: () => e.name,
-    salutedName: () => salutedName(e.name, f?.gender, layout.salutations),
+    titledName: () => titledName(e.name, f?.title),
     employer: () => d.employer.legalName,
     employeeCode: () => e.employeeCode,
     designation: () => e.title,
@@ -85,6 +79,7 @@ export function fieldValue(
     presentDays: () => (d.days ? days(f?.presentMilli) : null),
     arrearDays: () => (d.days ? days(f?.arrearMilli) : null),
     weeklyOffs: () => (d.days ? whole(f?.weeklyOffs) : null),
+    holidays: () => (d.days ? whole(f?.holidays) : null),
   };
   return values[source]();
 }
