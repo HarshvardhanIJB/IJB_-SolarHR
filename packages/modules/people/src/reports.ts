@@ -52,7 +52,7 @@ export interface PeopleHistory {
   stints: Stint[];
   /** The people the directory lists for the viewer. */
   listed: Set<string>;
-  people: Map<string, { name: string; code: string | null }>;
+  people: Map<string, { name: string }>;
   departments: Map<string, string>;
   grades: Map<string, string>;
   entities: Map<string, string>;
@@ -66,12 +66,15 @@ const BASIC = p['people.profile.basic.read'];
 
 type SeatPlace = { entityId: string | null; departmentId: string | null };
 
-/** How much of a seat the viewer's grants open, for one person. */
-async function sightOf(s: ScopedSession): Promise<(personId: string, seat: SeatPlace) => Sight> {
-  const full = grantsFor(s.actor, FULL);
-  const basic = grantsFor(s.actor, BASIC);
+type Covers = (personId: string, seat: SeatPlace) => boolean;
+
+/**
+ * Where one permission reaches, seat by seat: a grant for a company or department covers the seats
+ * of that company or department; a team or own-record grant follows the person.
+ */
+export async function seatCoverage(s: ScopedSession, permission: string): Promise<Covers> {
+  const grants = grantsFor(s.actor, permission);
   const subjects = { self: new Set<string>(), team: new Set<string>() };
-  const grants = [...full, ...basic];
   if (grants.some((g) => g.scopeType === 'self' || g.scopeType === 'team')) {
     const resolver = getSubjectResolver();
     // One after another: both read on the session's one connection.
@@ -90,12 +93,15 @@ async function sightOf(s: ScopedSession): Promise<(personId: string, seat: SeatP
       grant.departmentIds.includes(seat.departmentId)) ||
     ((grant.scopeType === 'self' || grant.scopeType === 'team') &&
       subjects[grant.scopeType].has(personId));
+  return (personId, seat) => grants.some((g) => covers(g, personId, seat));
+}
+
+/** How much of a seat the viewer's grants open, for one person. */
+async function sightOf(s: ScopedSession): Promise<(personId: string, seat: SeatPlace) => Sight> {
+  const full = await seatCoverage(s, FULL);
+  const basic = await seatCoverage(s, BASIC);
   return (personId, seat) =>
-    full.some((g) => covers(g, personId, seat))
-      ? 'full'
-      : basic.some((g) => covers(g, personId, seat))
-        ? 'basic'
-        : null;
+    full(personId, seat) ? 'full' : basic(personId, seat) ? 'basic' : null;
 }
 
 interface EmploymentRow extends Record<string, unknown> {
@@ -134,12 +140,14 @@ function spans(
   from: string,
   to: string | null,
   see: (seat: SeatPlace) => Sight,
+  code: string | null,
 ): SeatSpan[] {
   const overlapping = versions.filter(
     (v) => v.from_date <= (to ?? '9999-12-31') && (v.to_date ?? '9999-12-31') >= from,
   );
   const use = overlapping.length > 0 ? overlapping : versions.slice(0, 1);
   return use.map((v) => ({
+    code,
     see: see({ entityId: v.legal_entity_id, departmentId: v.department_id }),
     from: v.from_date > from ? v.from_date : from,
     departmentId: v.department_id,
@@ -224,7 +232,7 @@ async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
   for (const parts of segments.values()) {
     const live = parts.find((r) => r.continued_by === null);
     if (!live) continue;
-    persons.set(live.person_id, { name: live.full_name, code: live.employee_code });
+    persons.set(live.person_id, { name: live.full_name });
     if (live.date_of_joining) {
       const known = joinedOn.get(live.person_id);
       if (!known || live.date_of_joining < known)
@@ -240,8 +248,12 @@ async function readHistory(s: ScopedSession): Promise<PeopleHistory> {
       // Which kind it was is offboarding's to say, under its own permission.
       exit: closedByExit ? 'unknown' : null,
       seats: parts.flatMap((r) =>
-        spans(versions.get(r.position_id) ?? [], r.start_date, r.end_date, (seat) =>
-          sight(live.person_id, seat),
+        spans(
+          versions.get(r.position_id) ?? [],
+          r.start_date,
+          r.end_date,
+          (seat) => sight(live.person_id, seat),
+          live.employee_code,
         ),
       ),
     });
@@ -359,7 +371,7 @@ export function personCells(history: PeopleHistory, service: Service, on: string
   const name = (map: Map<string, string>, id: string | null | undefined) =>
     id ? (map.get(id) ?? null) : null;
   return {
-    code: person?.code ?? null,
+    code: seat?.code ?? null,
     name: person?.name ?? '',
     title: seat?.title ?? null,
     department: name(history.departments, seat?.departmentId),
@@ -417,7 +429,8 @@ registerReport({
   rows: async ({ s, today, filters }) => {
     const history = await peopleHistory(s);
     const asOf = filters.asOf ?? today;
-    const saysNotice = grantsFor(s.actor, EXITS).some((g) => g.scopeType !== 'self');
+    // Exit access in one company says nothing about another's people.
+    const readsExit = await seatCoverage(s, EXITS);
     const rows: Row[] = [];
     for (const svc of services(history.stints)) {
       if (!inService(svc, asOf)) continue;
@@ -428,8 +441,10 @@ registerReport({
       const listed = history.listed.has(svc.personId);
       const endSeen = svc.end !== null && (listed || seenOn(svc, svc.end) === 'full');
       const leaving = endSeen && svc.end! >= today;
+      const lastSeat = leaving ? seatOn(svc, svc.end!) : null;
+      const saysNotice = lastSeat !== null && readsExit(svc.personId, lastSeat);
       const status =
-        endSeen && svc.end! < today ? 'Exited' : leaving && saysNotice ? 'On notice' : 'In service';
+        endSeen && svc.end! < today ? 'Exited' : saysNotice ? 'On notice' : 'In service';
       if (filters.status === 'on_notice' && status !== 'On notice') continue;
       if (filters.status === 'in_service' && svc.end !== null) continue;
       rows.push({

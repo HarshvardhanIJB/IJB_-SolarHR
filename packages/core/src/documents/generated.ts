@@ -1,7 +1,7 @@
 import { and, eq, isNull } from '@solarhr/db/orm';
 import { documents, documentVersions } from '@solarhr/db';
 import type { ScopedSession } from '../access/scope';
-import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
+import { AccessDeniedError, ConflictError, ValidationError } from '../errors';
 import { getObjectStore } from '../storage';
 import { documentPermissions as p, documentsResource } from './permissions';
 import type { DocumentDeps } from './service';
@@ -9,9 +9,22 @@ import type { DocumentDeps } from './service';
 /*
  * Removing a file a module made for itself and no longer keeps (a report export past its date). The
  * retention purge is for records of the company: it waits for its sweep and a person's confirmation.
- * This is narrower: only content that was generated, only under the owner type the caller names,
- * and never anything a person uploaded or signed.
+ * This is narrower: only content that was generated, only under an owner type its module registered
+ * at start-up as removable, and never anything a person uploaded or signed.
  */
+
+const removable = new Set<string>();
+
+/**
+ * A module says, once at start-up, that the files under this owner type of its own are temporary and
+ * may be removed. A payslip, a letter or a register is a record and is never registered.
+ */
+export function registerRemovableFileOwner(ownerEntityType: string): void {
+  if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(ownerEntityType)) {
+    throw new Error(`Owner type "${ownerEntityType}" must look like module.record`);
+  }
+  removable.add(ownerEntityType);
+}
 
 /**
  * Deletes the stored objects of a generated document and marks its versions and itself purged.
@@ -19,15 +32,15 @@ import type { DocumentDeps } from './service';
  */
 export async function removeGeneratedDocument(
   s: ScopedSession,
-  input: { documentId: string; ownerEntityType: string; reason: string },
+  input: { documentId: string; reason: string },
   deps: DocumentDeps = {},
 ): Promise<{ versions: number }> {
   if (input.reason.trim().length < 5) throw new ValidationError('errors.documents.reasonRequired');
   const document = await s.get(documentsResource, input.documentId);
   if (!(await s.allows(documentsResource, p['documents.document.delete'], document)))
     throw new AccessDeniedError();
-  // Another module's record is not this caller's to remove.
-  if (document.ownerEntityType !== input.ownerEntityType) throw new NotFoundError();
+  if (!removable.has(document.ownerEntityType))
+    throw new ConflictError('errors.documents.notRemovable');
   const versions = await s.tx
     .select()
     .from(documentVersions)

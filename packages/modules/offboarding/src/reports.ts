@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne } from '@solarhr/db/orm';
 import { exitCases, settlements } from '@solarhr/db';
-import { grantsFor, hasPermission, ValidationError, type ScopedSession } from '@solarhr/core';
+import { hasPermission, ValidationError, type ScopedSession } from '@solarhr/core';
 import { registerReport, type Column, type Row } from '@solarhr/module-reports/registry';
 import {
   attrition,
@@ -8,6 +8,7 @@ import {
   comparisonPeriods,
   monthEnd,
   retention,
+  rateOf,
   RETENTION_MONTHS,
   addMonths,
   seatOn,
@@ -28,6 +29,7 @@ import {
   peopleHistory,
   personCells,
   personColumns,
+  seatCoverage,
   unitFilters,
   type PeopleHistory,
 } from '@solarhr/module-people/reports';
@@ -59,10 +61,8 @@ async function load(s: ScopedSession): Promise<{ history: PeopleHistory; all: Se
   const history = await peopleHistory(s);
   const ended = history.stints.filter((st) => st.end !== null).map((st) => st.employmentId);
   const mayRead = hasPermission(s.actor, p['offboarding.case.read']);
-  // A settlement is not scoped like a case, so its reason is told only to a reader of every case.
-  const readsAll = grantsFor(s.actor, p['offboarding.case.read']).some(
-    (g) => g.scopeType === 'all',
-  );
+  // How someone left is told seat by seat: exit access in one company says nothing of another's.
+  const covers = await seatCoverage(s, p['offboarding.case.read']);
   const kinds = new Map<string, ExitKind>();
   const settled = new Map<string, ExitKind>();
   if (ended.length > 0) {
@@ -77,8 +77,7 @@ async function load(s: ScopedSession): Promise<{ history: PeopleHistory; all: Se
           inArray(settlements.employmentId, ended),
         ),
       );
-    for (const row of rows)
-      settled.set(row.employmentId, readsAll ? kindOf(row.reason) : 'unknown');
+    for (const row of rows) settled.set(row.employmentId, kindOf(row.reason));
     if (mayRead) {
       const cases = await s.list(casesResource, {
         where: inArray(exitCases.stage, ['approved', 'left']),
@@ -90,10 +89,12 @@ async function load(s: ScopedSession): Promise<{ history: PeopleHistory; all: Se
     if (st.end === null) return st;
     const fromCase = kinds.get(st.employmentId);
     const fromSettlement = settled.get(st.employmentId);
+    const lastSeat = [...st.seats].reverse().find((seat) => seat.from <= st.end!) ?? st.seats[0];
+    const told = lastSeat !== undefined && covers(st.personId, lastSeat);
     return {
       ...st,
       closedByExit: st.closedByExit || fromCase !== undefined || fromSettlement !== undefined,
-      exit: fromCase ?? fromSettlement ?? st.exit,
+      exit: told ? (fromCase ?? fromSettlement ?? st.exit ?? 'ended') : 'unknown',
     };
   });
   return { history, all: services(stints) };
@@ -291,7 +292,7 @@ const MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 registerReport({
   id: 'attrition.retention',
   title: 'Retention by joining month',
-  note: 'Of the people who joined in each month, those still in service on the day that completes 3, 6 and 12 months. A dash means not everyone who joined that month has reached it yet. A rehire counts as joining again.',
+  note: 'Of the people who joined in each month, those still in service on the day that completes 3, 6 and 12 months. Someone who has moved somewhere you cannot see is counted as neither stayed nor left, and the rate is of those still in view. A dash means not everyone who joined that month has reached it yet. A rehire counts as joining again.',
   group: 'attrition',
   anyOf: readPeople,
   wide: true,
@@ -309,6 +310,7 @@ registerReport({
     { key: 'joined', header: 'Joined', type: 'integer' },
     ...RETENTION_MONTHS.flatMap((mark): Column[] => [
       { key: `at${mark}`, header: `Still here at ${mark} months`, type: 'integer' },
+      { key: `moved${mark}`, header: `Moved out of view by ${mark} months`, type: 'integer' },
       { key: `rate${mark}`, header: `Retention at ${mark} months`, type: 'percent' },
     ]),
   ],
@@ -323,12 +325,12 @@ registerReport({
         ...Object.fromEntries(
           RETENTION_MONTHS.flatMap((mark, i): [string, number | null][] => {
             const kept = cohort.retained[i] ?? null;
+            const moved = kept === null ? null : cohort.moved[i]!;
+            const inView = cohort.joined - (moved ?? 0);
             return [
               [`at${mark}`, kept],
-              [
-                `rate${mark}`,
-                kept === null ? null : Math.round((kept / cohort.joined) * 1000) / 10,
-              ],
+              [`moved${mark}`, moved],
+              [`rate${mark}`, kept === null || inView === 0 ? null : rateOf(kept, inView)],
             ];
           }),
         ),

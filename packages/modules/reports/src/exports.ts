@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, inArray, lt, lte } from '@solarhr/db/orm';
-import { orgs, reportExports, type Database } from '@solarhr/db';
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
+import { documents, orgs, reportExports, type Database } from '@solarhr/db';
 import {
   ConflictError,
   DomainError,
@@ -17,7 +17,6 @@ import {
   type Grant,
 } from '@solarhr/core';
 import {
-  listDocuments,
   removeGeneratedDocument,
   requestDownload,
   storeDocument,
@@ -262,11 +261,51 @@ const OWN_FILES = [
 const removeFile = (s: ScopedSession, documentId: string, deps: DocumentDeps) =>
   removeGeneratedDocument(
     delegated(s, OWN_FILES),
-    { documentId, ownerEntityType: OWNER_TYPE, reason: 'Report file expired' },
+    { documentId, reason: 'Report file no longer kept' },
     deps,
   );
 
-/** The worker's pass: removes expired files, then makes what is waiting. Safe to repeat. */
+/**
+ * Every stored export file that no ready request points at, whatever became of its request: expired,
+ * failed after the file was stored, left by a worker that stopped, or never recorded at all. A pass
+ * that is making a file (running) is left alone.
+ */
+async function removeLeftFiles(db: Database, deps: SweepDeps, result: SweepResult) {
+  const left = await db
+    .select({ documentId: documents.id, orgId: documents.orgId, exportId: documents.ownerEntityId })
+    .from(documents)
+    .leftJoin(reportExports, eq(reportExports.id, documents.ownerEntityId))
+    .where(
+      and(
+        eq(documents.ownerEntityType, OWNER_TYPE),
+        ne(documents.status, 'purged'),
+        or(
+          isNull(reportExports.id),
+          inArray(reportExports.status, ['queued', 'failed', 'expired']),
+          and(eq(reportExports.status, 'ready'), ne(reportExports.documentId, documents.id)),
+        ),
+      ),
+    )
+    .limit(200);
+  for (const file of left) {
+    try {
+      await withScope(db, systemActor(file.orgId), async (s) => {
+        await removeFile(s, file.documentId, deps);
+        await s.audit({
+          action: 'reports.export.removed',
+          entityType: AUDIT_EXPORT,
+          entityId: file.exportId,
+          metadata: { documentId: file.documentId },
+        });
+      });
+    } catch {
+      // Tried again next pass; one file must not hold up everybody's.
+      result.failed += 1;
+    }
+  }
+}
+
+/** The worker's pass: removes files no longer kept, then makes what is waiting. Safe to repeat. */
 export async function runExportSweep(
   db: Database,
   options: { deps?: SweepDeps; now?: Date } = {},
@@ -275,32 +314,13 @@ export async function runExportSweep(
   const now = options.now ?? new Date();
   const result: SweepResult = { made: 0, failed: 0, expired: 0 };
 
+  // A request past its date is closed first; its file is then one nothing points at.
   const old = await db
-    .select()
-    .from(reportExports)
+    .update(reportExports)
+    .set({ status: 'expired' })
     .where(and(eq(reportExports.status, 'ready'), lte(reportExports.expiresAt, now)))
-    .limit(100);
-  for (const row of old) {
-    try {
-      await withScope(db, systemActor(row.orgId), async (s) => {
-        if (row.documentId) await removeFile(s, row.documentId, deps);
-        await s.tx
-          .update(reportExports)
-          .set({ status: 'expired' })
-          .where(eq(reportExports.id, row.id));
-        await s.audit({
-          action: 'reports.export.removed',
-          entityType: AUDIT_EXPORT,
-          entityId: row.id,
-          metadata: { reportId: row.reportId, format: row.format },
-        });
-      });
-      result.expired += 1;
-    } catch {
-      // Left as it was and tried again next pass; one file must not hold up everybody's.
-      result.failed += 1;
-    }
-  }
+    .returning({ id: reportExports.id });
+  result.expired = old.length;
 
   // A worker that stopped half way leaves a claim behind: it is taken again.
   await db
@@ -312,6 +332,8 @@ export async function runExportSweep(
         lt(reportExports.claimedAt, new Date(now.getTime() - STALE_CLAIM_MS)),
       ),
     );
+
+  await removeLeftFiles(db, deps, result);
 
   const waiting = await db
     .select({ row: reportExports, timezone: orgs.timezone })
@@ -379,11 +401,6 @@ async function makeFile(
   } else {
     bytes = await withScope(db, actor, (s) => workbookOf(s, report));
   }
-  // A pass that stopped between storing and recording left a file behind: it goes first.
-  await withScope(db, systemActor(row.orgId), async (s) => {
-    const left = await listDocuments(s, { ownerEntityType: OWNER_TYPE, ownerEntityId: row.id });
-    for (const { document } of left) await removeFile(s, document.id, deps);
-  });
   const documentId = await withScope(db, actor, async (s) => {
     const stored = await storeDocument(
       delegated(s, [FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
@@ -428,8 +445,10 @@ async function makeFile(
       });
     });
   } catch (error) {
-    // Nothing points at the file: it does not stay.
-    await withScope(db, systemActor(row.orgId), (s) => removeFile(s, documentId, deps));
+    // Nothing points at the file: it goes now, or with a later pass if it cannot.
+    await withScope(db, systemActor(row.orgId), (s) => removeFile(s, documentId, deps)).catch(
+      () => undefined,
+    );
     throw error;
   }
 }

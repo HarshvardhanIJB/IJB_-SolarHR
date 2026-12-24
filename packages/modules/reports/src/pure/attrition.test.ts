@@ -134,7 +134,18 @@ describe('what a viewer may see', () => {
     expect(groups.map((g) => [g.key, g.opening, g.closing, g.leavers])).toEqual([['b', 1, 0, 0]]);
     expect([total.opening, total.closing, total.leavers]).toEqual([1, 0, 0]);
     expect(retention(all, '2026-12-24', { from: '2024-01-01', to: '2024-12-31' })).toEqual([
-      { month: '2024-03', joined: 1, retained: [1, 1, 1] },
+      { month: '2024-03', joined: 1, retained: [1, 1, 1], moved: [0, 0, 0] },
+    ]);
+  });
+
+  it('says neither stayed nor left of someone who has moved out of view', () => {
+    // Joined company b in January 2025, in company a since May: this viewer sees b only.
+    const all = services([
+      stint('c', '2025-01-10', '2025-04-30', { seats: [seat('2025-01-10', 'eng', 'b', 'full')] }),
+      stint('c', '2025-05-01', null, { seats: [seat('2025-05-01', 'eng', 'a', null)] }),
+    ]);
+    expect(retention(all, '2026-12-24', { from: '2025-01-01', to: '2025-12-31' })).toEqual([
+      { month: '2025-01', joined: 1, retained: [1, 0, 0], moved: [0, 1, 1] },
     ]);
   });
 
@@ -193,8 +204,8 @@ describe('retention', () => {
       stint('c', '2026-11-02'),
     ]);
     expect(retention(all, '2026-12-24', year)).toEqual([
-      { month: '2026-01', joined: 2, retained: [2, 1, null] },
-      { month: '2026-11', joined: 1, retained: [null, null, null] },
+      { month: '2026-01', joined: 2, retained: [2, 1, null], moved: [0, 0, null] },
+      { month: '2026-11', joined: 1, retained: [null, null, null], moved: [null, null, null] },
     ]);
   });
 });

@@ -4,11 +4,12 @@ import { auditLog, documentVersions } from '@solarhr/db';
 import { withScope, type ScopedSession } from '../access/scope';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
-import { removeGeneratedDocument } from './generated';
+import { registerRemovableFileOwner, removeGeneratedDocument } from './generated';
 import { storeDocument, upsertDocumentType } from './service';
 
 const gate = await databaseTestGate();
 const OWNER = 'test.export';
+registerRemovableFileOwner(OWNER);
 
 describe.skipIf(!gate.available)('removing a generated document', () => {
   let t: SeededTestDatabase;
@@ -33,13 +34,13 @@ describe.skipIf(!gate.available)('removing a generated document', () => {
 
   const as = async <R>(key: string, work: (s: ScopedSession) => Promise<R>) =>
     withScope(t.client.db, await t.actor(key), work);
-  const make = (source: 'generated' | 'upload') =>
+  const make = (source: 'generated' | 'upload', ownerEntityType = OWNER) =>
     as('admin', (s) =>
       storeDocument(
         s,
         {
           typeKey: 'test_export',
-          ownerEntityType: OWNER,
+          ownerEntityType,
           ownerEntityId: t.userId('admin'),
           title: 'A file',
           fileName: 'a.pdf',
@@ -50,13 +51,9 @@ describe.skipIf(!gate.available)('removing a generated document', () => {
         { store: storage.store },
       ),
     );
-  const remove = (who: string, documentId: string, ownerEntityType = OWNER) =>
+  const remove = (who: string, documentId: string) =>
     as(who, (s) =>
-      removeGeneratedDocument(
-        s,
-        { documentId, ownerEntityType, reason: 'Past its date' },
-        { store: storage.store },
-      ),
+      removeGeneratedDocument(s, { documentId, reason: 'Past its date' }, { store: storage.store }),
     );
 
   it('deletes the object, marks it purged and records it', async () => {
@@ -78,17 +75,25 @@ describe.skipIf(!gate.available)('removing a generated document', () => {
     await expect(remove('admin', made.document.id)).resolves.toEqual({ versions: 0 });
   });
 
-  it('refuses what a person uploaded, another owner’s record, and a reader without the right', async () => {
+  it('refuses what a person uploaded, and a reader without the right', async () => {
     const uploaded = await make('upload');
     await expect(remove('admin', uploaded.document.id)).rejects.toMatchObject({
       code: 'errors.documents.notGenerated',
     });
     expect(await storage.store.head(uploaded.version.storageKey)).not.toBeNull();
     const made = await make('generated');
-    await expect(remove('admin', made.document.id, 'other.owner')).rejects.toMatchObject({
-      code: 'errors.core.notFound',
-    });
     await expect(remove('employee', made.document.id)).rejects.toThrow();
     expect(await storage.store.head(made.version.storageKey)).not.toBeNull();
+  });
+
+  it('refuses a record’s owner type, such as a payslip or an offer letter', async () => {
+    // Owner types payroll and offers file under: generated, and never theirs to lose.
+    for (const owner of ['payroll.payslip', 'offers.offer']) {
+      const record = await make('generated', owner);
+      await expect(remove('admin', record.document.id)).rejects.toMatchObject({
+        code: 'errors.documents.notRemovable',
+      });
+      expect(await storage.store.head(record.version.storageKey)).not.toBeNull();
+    }
   });
 });

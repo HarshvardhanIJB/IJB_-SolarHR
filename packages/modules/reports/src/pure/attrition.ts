@@ -44,6 +44,8 @@ export interface SeatSpan {
   entityId: string | null;
   locationId: string | null;
   title: string | null;
+  /** The employee code of the employment that held it: a later one may carry another. */
+  code?: string | null;
 }
 
 /** One employment as recorded. */
@@ -285,8 +287,10 @@ export interface Cohort {
   /** YYYY-MM of joining. */
   month: string;
   joined: number;
-  /** Still in service at each mark; null until everyone in the month has reached it. */
+  /** Still in service at each mark, on a seat in view; null until the whole month has reached it. */
   retained: (number | null)[];
+  /** Where they had got to is out of view at that mark: neither stayed nor left; null as above. */
+  moved: (number | null)[];
 }
 
 export function retention(all: readonly Service[], today: string, months: Period): Cohort[] {
@@ -299,13 +303,25 @@ export function retention(all: readonly Service[], today: string, months: Period
   }
   return [...cohorts]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([month, members]) => ({
-      month,
-      joined: members.length,
-      retained: RETENTION_MONTHS.map((mark) => {
+    .map(([month, members]) => {
+      const marks = RETENTION_MONTHS.map((mark) => {
         const due = (s: Service) => addDays(addMonths(s.start, mark), -1);
-        if (members.some((s) => due(s) > today)) return null;
-        return members.filter((s) => s.end === null || s.end >= due(s)).length;
-      }),
-    }));
+        if (members.some((s) => due(s) > today)) return { kept: null, moved: null };
+        let kept = 0;
+        let moved = 0;
+        for (const s of members) {
+          // The day that says what became of them: the mark, or the day they left before it.
+          const left = s.end !== null && s.end < due(s);
+          if (!seenOn(s, left ? s.end! : due(s))) moved += 1;
+          else if (!left) kept += 1;
+        }
+        return { kept, moved };
+      });
+      return {
+        month,
+        joined: members.length,
+        retained: marks.map((m) => m.kept),
+        moved: marks.map((m) => m.moved),
+      };
+    });
 }

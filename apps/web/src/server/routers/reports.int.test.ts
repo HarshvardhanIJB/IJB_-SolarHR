@@ -18,6 +18,7 @@ import {
   orgs,
   people,
   personIdentifiers,
+  reportExports,
   positions,
   positionVersions,
   roleAssignments,
@@ -171,6 +172,9 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
     // A last day far ahead: the reporting line is read on the real date, whatever DAY is.
     await setSeat(fx.persons.bala, { endDate: '2099-12-31' });
     await setSeat(fx.persons.dev, { endDate: '2026-12-05' });
+    // In B: Bala is on notice as well, and Chetan has left.
+    await setSeat(other.persons.bala, { endDate: '2099-12-31' });
+    await setSeat(other.persons.chetan, { endDate: '2026-11-30' });
     // Tara sat in B's empty seat, then moved to A's.
     const [tara] = await db
       .insert(people)
@@ -326,6 +330,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const mine = await run(lead, 'people.headcount');
       expect(names(mine)).toEqual(teamNamesOf('lead', 'asha', 'bala', 'chetan'));
       expect(all.rows.length).toBeGreaterThan(mine.rows.length);
+      expect(names(all)).toEqual(expect.arrayContaining(teamNamesOf('director', 'head', 'dev')));
       expect(total(await run(hr, 'attrition.rates')).closing).toBe(all.rows.length);
       expect(total(await run(lead, 'attrition.rates')).closing).toBe(4);
 
@@ -344,6 +349,10 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       await expect(run(hrA, 'people.headcount', { entity: base!.id })).rejects.toMatchObject({
         code: 'errors.reports.filter',
       });
+      // The same filter narrows the list for someone who has that company.
+      expect((await run(hr, 'people.headcount', { entity: base!.id })).rows.length).toBeGreaterThan(
+        0,
+      );
       await expect(
         run(lead, 'people.headcount', { personId: fx.persons.dev }),
       ).rejects.toMatchObject({ code: 'errors.reports.filter' });
@@ -368,7 +377,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
 
       expect(column(await run(hrA, 'org.vacancies'), 'seat')).toEqual(['RPT-0008']);
       // B’s seat that Tara left is the one nobody holds.
-      expect(column(await run(hrB, 'org.vacancies'), 'seat')).toEqual(['OTH-0004']);
+      expect(column(await run(hrB, 'org.vacancies'), 'seat')).toEqual(['OTH-0004', 'OTH-0007']);
 
       expect(column(await run(hrA, 'people.documents_expiring'), 'document')).toEqual([
         'RPT wireman permit',
@@ -385,8 +394,14 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       // Overdue however old: the list starts at A’s first filing record, not six months back.
       const overdue = await run(hrA, 'statutory.dues', { window: 'overdue' });
       expect(column(overdue, 'periodFrom')).toContain('2025-04-01');
-      // The months the rule packs cannot date are said to be missing, not dropped in silence.
-      expect(overdue.notice).toContain('no due date');
+      // The months the rule packs cannot date are named, within what is shown.
+      expect(overdue.notice).toContain('Provident fund Jan 2025 to Mar 2025 (3)');
+      expect((await run(hrA, 'statutory.dues', { window: '30' })).notice).toBeNull();
+      // B has neither a locked run nor a filing record: nothing of it is overdue from before.
+      const theirs = await run(hrB, 'statutory.dues');
+      expect(theirs.notice).toBeNull();
+      for (const from of column(theirs, 'periodFrom'))
+        expect(String(from) >= '2026-11-01').toBe(true);
     });
 
     it('shows each company its own history of someone who moved between them', async () => {
@@ -399,6 +414,11 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const then = (actor: Actor) => run(actor, 'people.headcount', { asOf: '2025-06-01' });
       expect(column(await then(hrB), 'name')).toContain(moved);
       expect(column(await then(hrA), 'name')).not.toContain(moved);
+      // Each company is shown the code of its own employment of them.
+      const code = (r: ReportResult) => r.rows.find((x) => x.name === moved)?.code;
+      expect(code(await then(hrB))).toBe('MOV001');
+      expect(code(await joiners(hrB))).toBe('MOV001');
+      expect(code(await run(hrA, 'people.headcount'))).toBe('MOV002');
       // And today only A has them.
       expect(column(await run(hrA, 'people.headcount'), 'name')).toContain(moved);
       expect(column(await run(hrB, 'people.headcount'), 'name')).not.toContain(moved);
@@ -416,6 +436,47 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
 
   describe('what a basic reader is told', () => {
     const row = (r: ReportResult, name: string) => r.rows.find((x) => x.name === name);
+
+    it('judges the right to read exits company by company', async () => {
+      // A director of company A (exit access there) who may also see everyone's basic record.
+      const db = t.client.db;
+      const [role] = await db
+        .insert(roles)
+        .values({ orgId: t.orgId, key: 'plain_reader_rpt', name: 'Plain reader (test)' })
+        .returning({ id: roles.id });
+      await db.insert(rolePermissions).values(
+        ['people.profile.basic.read', 'reports.report.read'].map((permission) => ({
+          orgId: t.orgId,
+          roleId: role!.id,
+          permission,
+        })),
+      );
+      const login = await inEntity('Mira Mixed-Reader', 'director', fx.entityId);
+      await db.insert(roleAssignments).values({
+        orgId: t.orgId,
+        userId: login.userId!,
+        roleId: role!.id,
+        scopeType: 'all',
+        effectiveFrom: '2024-04-01',
+      });
+      const mixed = await loadActor(db, { orgId: t.orgId, userId: login.userId! });
+      // Both teams have the same names: the codes tell the companies apart.
+      const list = await run(mixed, 'people.headcount');
+      const status = (code: string) => list.rows.find((x) => x.code === code)?.status;
+      expect([status('RPT005'), status('OTH005')]).toEqual(['On notice', 'In service']);
+      expect(column(await run(mixed, 'people.headcount', { status: 'on_notice' }), 'code')).toEqual(
+        ['RPT005'],
+      );
+      const left = await run(mixed, 'attrition.movement', { from: '2026-01-01', event: 'left' });
+      const how = (code: string) => left.rows.find((x) => x.code === code)?.how;
+      expect([how('RPT007'), how('OTH006')]).toEqual(['Dismissed or ended', null]);
+      const rates = await run(mixed, 'attrition.rates', { from: '2026-01-01', by: 'entity' });
+      expect(rates.rows.find((x) => x.group === 'OTH')).toMatchObject({
+        leavers: 1,
+        resigned: 0,
+        ended: 0,
+      });
+    });
 
     it('shows the dates their screens show, and nobody as on notice', async () => {
       const list = await run(lead, 'people.headcount');
@@ -756,6 +817,32 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       await as(await t.actor('employee'), (s) => withdrawRequest(s, request.id));
     });
 
+    it('empties a request that failed after its file was stored', async () => {
+      const asked = await as(hr, (s) =>
+        requestExport(s, { id: 'people.headcount', format: 'xlsx' }, { now: NOW, directLimit: 0 }),
+      );
+      if (asked.kind !== 'queued') throw new Error('expected a queued file');
+      await runExportSweep(t.client.db, { deps: { store: objects.store }, now: NOW });
+      const [stored] = await t.client.db
+        .select({ key: documentVersions.storageKey, id: documentVersions.documentId })
+        .from(reportExports)
+        .innerJoin(documentVersions, eq(documentVersions.documentId, reportExports.documentId))
+        .where(eq(reportExports.id, asked.exportId));
+      expect(await objects.store.head(stored!.key)).not.toBeNull();
+      // As if the worker had stopped after storing, and the next pass could not make it again.
+      await t.client.db
+        .update(reportExports)
+        .set({ status: 'failed', documentId: null })
+        .where(eq(reportExports.id, asked.exportId));
+      await runExportSweep(t.client.db, { deps: { store: objects.store }, now: NOW });
+      expect(await objects.store.head(stored!.key)).toBeNull();
+      const [document] = await t.client.db
+        .select({ status: documents.status })
+        .from(documents)
+        .where(eq(documents.id, stored!.id));
+      expect(document!.status).toBe('purged');
+    });
+
     it('keeps one person’s requests from another in the database itself', async () => {
       const seen = async (actor: Actor) =>
         (
@@ -883,6 +970,28 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       return Object.fromEntries(view.tiles.map((tile) => [tile.id, tile.value]));
     };
 
+    it('shows numbers that are each the size or sum of the list they open', async () => {
+      for (const [actor, key] of [
+        [hr, 'hr'],
+        [director, 'director'],
+        [lead, 'manager'],
+        [payroll, 'payroll'],
+        [hrA, 'hr'],
+        [directorA, 'director'],
+      ] as const) {
+        const view = await as(actor, (s) => loadDashboard(s, { key }, { now: NOW }));
+        expect(view.tiles.length).toBeGreaterThan(2);
+        for (const tile of view.tiles) {
+          const report = await run(actor, tile.report, tile.filters);
+          if (tile.id === 'leaversYear') expect(tile.value).toBe(total(report).leavers);
+          else if (tile.id === 'peoplePaid')
+            expect(tile.value).toBe(report.rows.reduce((sum, r) => sum + Number(r.people), 0));
+          else if (tile.type === 'integer')
+            expect([tile.id, tile.value]).toEqual([tile.id, report.rows.length]);
+        }
+      }
+    });
+
     it('shows company A’s HR the figures of company A', async () => {
       expect(await figures(hrA, 'hr')).toEqual({
         headcount: 7,
@@ -999,6 +1108,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
   describe('pay figures', () => {
     let net: bigint;
     let cost: bigint;
+    let paid: number;
     let runEntity: string;
 
     beforeAll(async () => {
@@ -1010,6 +1120,7 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       const summary = await as(story.preparer, (s) => runSummary(s, { runId }));
       net = BigInt(summary.totals.net);
       cost = BigInt(summary.totals.employerCost);
+      paid = summary.totals.people;
       runEntity = story.team.fx.entityId;
     }, 300_000);
 
@@ -1020,6 +1131,16 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
         )?.value;
       expect(await tile(payroll, 'payroll', 'netPay')).toBe(net.toString());
       expect(await tile(director, 'director', 'payrollCost')).toBe(cost.toString());
+      // One run, locked: nothing is open, and there is no earlier month to compare with.
+      expect(await tile(payroll, 'payroll', 'runsOpen')).toBe(0);
+      expect(await tile(payroll, 'payroll', 'peoplePaid')).toBe(paid);
+      expect(await tile(payroll, 'payroll', 'netChange')).toBeNull();
+      const view = await as(payroll, (s) => loadDashboard(s, { key: 'payroll' }, { now: NOW }));
+      for (const x of view.tiles.filter((y) => y.type === 'integer' && y.id !== 'peoplePaid'))
+        expect([x.id, x.value]).toEqual([
+          x.id,
+          (await run(payroll, x.report, x.filters)).rows.length,
+        ]);
     });
 
     it('are limited to the companies a cost grant names, on the default view too', async () => {

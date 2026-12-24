@@ -1,9 +1,11 @@
-import { sql } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
+import { legalEntityRegistrations } from '@solarhr/db';
 import { type ScopedSession } from '@solarhr/core';
 import { registerReport, type Row } from '@solarhr/module-reports/registry';
 import { addMonths, monthStart } from '@solarhr/module-reports/pure';
-import { getCalendar, type Calendar, type CalendarRow } from './calendar';
+import { calendarEntities, getCalendar, type Calendar, type CalendarRow } from './calendar';
 import { statutoryPermissions as p } from './permissions';
+import { obligationsFor } from './pure';
 
 /*
  * The statutory module's report (WP-60): what its compliance calendar holds, as a list.
@@ -26,7 +28,13 @@ const STATUS_WORDS: Record<CalendarRow['status'], string> = {
 };
 const done = (row: CalendarRow) => row.status === 'filed' || row.status === 'paid';
 
-type Dues = Pick<Calendar, 'entities' | 'rows' | 'gaps'>;
+/** A filing the registrations call for that no rule gives a due date: the calendar cannot list it. */
+interface Undated {
+  entityId: string;
+  kind: string;
+  periodFrom: string;
+}
+type Dues = Pick<Calendar, 'entities' | 'rows'> & { undated: Undated[] };
 const cache = new WeakMap<ScopedSession, Promise<Dues>>();
 
 const monthsFrom = (from: string, to: string) =>
@@ -34,30 +42,58 @@ const monthsFrom = (from: string, to: string) =>
   (Number(to.slice(5, 7)) - Number(from.slice(5, 7)));
 
 /**
- * From the first month the system has a locked pay run or a filing record for (at least six months
- * back), to three months ahead. Overdue is overdue however old; months before the company used the
- * system are not made up.
+ * Each company from the first month the system has a locked pay run or a filing record of its own
+ * (one with neither, from last month), to three months ahead. Overdue is overdue however old;
+ * months before a company used the system are not made up.
  */
-async function readCalendar(s: ScopedSession, today: string) {
-  const { rows } = await s.tx.execute<{ first: string | null }>(sql`
-    select least(
-      (select min(period_from) from statutory_obligations where org_id = ${s.actor.orgId}::uuid),
-      (select min(period_from) from payroll_runs
-        where org_id = ${s.actor.orgId}::uuid and status in ('locked', 'paid'))
-    )::text as first`);
-  const recent = addMonths(monthStart(today), -6);
-  const first = rows[0]?.first ? monthStart(rows[0].first) : recent;
+async function readCalendar(s: ScopedSession, today: string): Promise<Dues> {
+  const org = s.actor.orgId;
+  const { rows: firsts } = await s.tx.execute<{ id: string; first: string }>(sql`
+    select legal_entity_id as id, min(period_from)::text as first from (
+      select legal_entity_id, period_from from statutory_obligations where org_id = ${org}::uuid
+      union all
+      select legal_entity_id, period_from from payroll_runs
+       where org_id = ${org}::uuid and status in ('locked', 'paid')
+    ) used group by legal_entity_id`);
+  const firstOf = new Map(firsts.map((r) => [r.id, monthStart(r.first)]));
   const end = addMonths(monthStart(today), 3);
-  const found: Dues = { entities: [], rows: [], gaps: [] };
-  // The calendar gives two years at a time.
-  for (let from = first < recent ? first : recent; from < end; from = addMonths(from, 24)) {
-    const part = await getCalendar(s, {
-      fromMonth: from,
-      months: Math.min(24, monthsFrom(from, end)),
+  const found: Dues = { entities: await calendarEntities(s), rows: [], undated: [] };
+  for (const entity of found.entities) {
+    const first = firstOf.get(entity.id) ?? addMonths(monthStart(today), -1);
+    let gaps = 0;
+    const listed = new Set<string>();
+    // The calendar gives two years at a time.
+    for (let from = first; from < end; from = addMonths(from, 24)) {
+      const part = await getCalendar(s, {
+        legalEntityId: entity.id,
+        fromMonth: from,
+        months: Math.min(24, monthsFrom(from, end)),
+      });
+      gaps += part.gaps.length;
+      for (const row of part.rows)
+        listed.add(`${row.kind}|${row.stateCode ?? ''}|${row.periodFrom}`);
+      found.rows.push(...part.rows);
+    }
+    if (gaps === 0) continue;
+    // What the registrations call for, less what could be dated, is what is not listed.
+    const registrations = await s.tx
+      .select()
+      .from(legalEntityRegistrations)
+      .where(
+        and(
+          eq(legalEntityRegistrations.orgId, org),
+          eq(legalEntityRegistrations.legalEntityId, entity.id),
+        ),
+      );
+    const called = obligationsFor({
+      registrations,
+      due: ({ periodFrom }) => ({ date: periodFrom, versionId: '' }),
+      fromMonth: first,
+      months: monthsFrom(first, end),
     });
-    found.entities = part.entities;
-    found.rows.push(...part.rows);
-    found.gaps.push(...part.gaps);
+    for (const item of called)
+      if (!listed.has(`${item.kind}|${item.stateCode ?? ''}|${item.periodFrom}`))
+        found.undated.push({ entityId: entity.id, kind: item.kind, periodFrom: item.periodFrom });
   }
   found.rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.key.localeCompare(b.key));
   return found;
@@ -69,10 +105,42 @@ function calendar(s: ScopedSession, today: string) {
   return pending;
 }
 
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const monthWords = (date: string) => `${MONTHS[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
+
+/** The undated filings that belong in what is shown, in words; null when none do. */
+function missingWords(
+  undated: readonly Undated[],
+  filters: Readonly<Record<string, string>>,
+  today: string,
+): string | null {
+  const month = monthStart(today);
+  const shown = undated.filter(
+    (u) =>
+      (!filters.entity || u.entityId === filters.entity) &&
+      // Due soon can only be last month's or later; overdue only a month gone by.
+      (filters.window !== '30' || u.periodFrom >= addMonths(month, -1)) &&
+      (filters.window !== 'overdue' || u.periodFrom < month),
+  );
+  if (shown.length === 0) return null;
+  const kinds = [...new Set(shown.map((u) => u.kind))].sort().map((kind) => {
+    const months = shown
+      .filter((u) => u.kind === kind)
+      .map((u) => u.periodFrom)
+      .sort();
+    const span =
+      months[0] === months.at(-1)
+        ? monthWords(months[0]!)
+        : `${monthWords(months[0]!)} to ${monthWords(months.at(-1)!)}`;
+    return `${KIND_WORDS[kind] ?? kind} ${span} (${months.length})`;
+  });
+  return `Not listed, because the rule packs give no due date: ${kinds.join(', ')}.`;
+}
+
 registerReport({
   id: 'statutory.dues',
   title: 'Statutory due dates',
-  note: 'Filings and payments up to three months ahead, from the first month with a locked pay run or a filing record, with the due date the rule packs give. "Overdue" is past its date with no confirmed record.',
+  note: 'Filings and payments up to three months ahead, for each company from its first month with a locked pay run or a filing record, with the due date the rule packs give. "Overdue" is past its date with no confirmed record.',
   group: 'compliance',
   anyOf: [p['statutory.calendar.read']],
   wide: true,
@@ -130,12 +198,6 @@ registerReport({
         status: STATUS_WORDS[r.status],
         owner: r.owner.label,
       }));
-    return {
-      rows,
-      notice:
-        data.gaps.length > 0
-          ? 'The rule packs give no due date for some older filings: the compliance calendar names them, and they are not listed here.'
-          : null,
-    };
+    return { rows, notice: missingWords(data.undated, filters, today) };
   },
 });
