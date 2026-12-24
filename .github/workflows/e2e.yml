@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help petty'
         type: string
         default: all
       pin_now:
@@ -131,6 +131,7 @@ jobs:
             ['home', 'off', 'shell', 'demo'],
             ['goals', 'real'],
             ['help'],
+            ['petty'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -190,6 +191,8 @@ jobs:
             performanceCycles: ['goals'],
             performanceFeedback: ['goals'],
             helpdesk: ['help'],
+            'petty-cash': ['petty'],
+            pettyCash: ['petty'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -494,6 +497,7 @@ jobs:
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               help) projects='help*' only=E2E_HELP_ONLY ;;
+              petty) projects='petty*' only=E2E_PETTY_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;

@@ -33,6 +33,8 @@ export interface NavAccess {
   hasReports: boolean;
   /** The login is linked to a person record. */
   hasPerson: boolean;
+  /** The person holds a petty cash float (read live from the floats). */
+  isCustodian?: boolean;
 }
 
 export interface NavEntryDef {
@@ -49,6 +51,8 @@ export interface NavEntryDef {
   needsPerson?: boolean;
   /** Also shown, whatever `anyOf` says, to a login linked to a person record (a colleague). */
   orPerson?: boolean;
+  /** Also shown to the custodian of a petty cash float, whose grant covers only their own. */
+  orCustodian?: boolean;
   /** Match nested paths as active (default true). */
   matchPrefix?: boolean;
 }
@@ -374,6 +378,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/expenses',
     anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
+  },
+  {
+    id: 'petty-cash',
+    group: 'pay',
+    href: '/staff/petty-cash',
+    wideAnyOf: ['pettycash.float.read'],
+    orCustodian: true,
+    matchPrefix: true,
   },
   {
     id: 'loans',
@@ -799,6 +811,7 @@ export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
   if (entry.orPerson && access.hasPerson) return true;
+  if (entry.orCustodian && access.isCustodian) return true;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];
   if (any.length === 0 && wide.length === 0) return true;

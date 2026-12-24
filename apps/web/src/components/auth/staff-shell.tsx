@@ -86,6 +86,7 @@ const ICONS: Record<string, ReactNode> = {
   calibration: <Scale />,
   'review-cycles': <CalendarRange />,
   expenses: <Receipt />,
+  'petty-cash': <Wallet />,
   'my-loans': <Banknote />,
   loans: <Banknote />,
   'cost-reports': <Gauge />,

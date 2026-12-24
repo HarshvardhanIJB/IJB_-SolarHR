@@ -364,7 +364,7 @@ BEGIN
   ELSIF NEW.source IN ('opening', 'topup') THEN
     SELECT * INTO c FROM petty_cash_changes WHERE id = NEW.change_id;
     IF NOT FOUND OR c.float_id <> f.id OR c.status <> 'approved' OR NEW.type <> 'receipt'
-       OR c.kind <> CASE NEW.source WHEN 'opening' THEN 'open' ELSE 'topup' END
+       OR c.kind <> (CASE NEW.source WHEN 'opening' THEN 'open' ELSE 'topup' END)
        OR c.amount_paise <> NEW.amount_paise THEN
       RAISE EXCEPTION 'petty_cash: no approved change brings this cash'
         USING ERRCODE = 'insufficient_privilege';
@@ -480,7 +480,7 @@ BEGIN
     RAISE EXCEPTION 'petty_cash: a change is never deleted' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status <> CASE NEW.kind WHEN 'handover' THEN 'signing' ELSE 'pending' END
+    IF NEW.status <> (CASE NEW.kind WHEN 'handover' THEN 'signing' ELSE 'pending' END)
        OR NEW.decided_by IS NOT NULL OR NEW.received_at IS NOT NULL
        OR NEW.outgoing_signed_at IS NOT NULL OR NEW.incoming_signed_at IS NOT NULL THEN
       RAISE EXCEPTION 'petty_cash: a change starts undecided' USING ERRCODE = 'insufficient_privilege';

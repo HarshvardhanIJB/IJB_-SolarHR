@@ -373,6 +373,16 @@ export async function postDraft(s: ScopedSession, draftId: string): Promise<Post
   return { status: 'posted', voucherId: voucher.id, label: voucher.label, flags, cashLimit };
 }
 
+/** The income-tax warning before posting: would the day's cash to this payee pass the limit? */
+export async function cashCheck(
+  s: ScopedSession,
+  input: { floatId: string; party: string; date: string; amountPaise: bigint },
+): Promise<CashLimit | null> {
+  const float = await custodianFloat(s, input.floatId);
+  if (!isDate(input.date)) return null;
+  return cashWarning(s, { ...input, legalEntityId: float.legalEntityId });
+}
+
 /** True while a voucher sits on a replenishment that has not been paid out yet. */
 export async function onOpenReplenishment(s: ScopedSession, voucherId: string): Promise<boolean> {
   const rows = await s.tx

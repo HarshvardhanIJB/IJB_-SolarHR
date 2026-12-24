@@ -696,6 +696,9 @@ importers:
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
+      '@solarhr/module-petty-cash':
+        specifier: workspace:*
+        version: link:../petty-cash
       '@solarhr/module-recruitment':
         specifier: workspace:*
         version: link:../recruitment

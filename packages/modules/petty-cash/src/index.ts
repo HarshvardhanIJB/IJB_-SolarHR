@@ -8,6 +8,7 @@ export { setPettyCashClockOverride } from './clock';
 export { orgToday as pettyCashToday, type FloatRow } from './access';
 export {
   billDownload,
+  cashCheck,
   completeBillUpload,
   discardDraft,
   postDraft,
@@ -42,6 +43,28 @@ export { getSettings, proposeSettings, type SettingsInput } from './settings';
 export { cashLimitOn, cashWarning, type CashLimit } from './cash-limit';
 export { openDays, lastClosedDay, type VoucherRow } from './posting';
 export { PETTY_PACKS } from './packs';
+export { floatOptions } from './options';
+export { pettyCashWork, type PettyCashWork, type PettyWorkItem } from './work';
+export {
+  floatDetail,
+  getChange,
+  getDayClose,
+  getDraft,
+  getReplenishment,
+  getVoucher,
+  handoversToSign,
+  listFloats,
+  voucherRegister,
+  type ApprovalView,
+  type ChangeView,
+  type DayCloseView,
+  type DraftView,
+  type FloatView,
+  type RegisterFilter,
+  type ReplenishmentView,
+  type VoucherView,
+} from './views';
+export { exportCashBook, exportRegister, type Workbook } from './export';
 export { registerPettyCashModule };
 
 registerPettyCashModule();
