@@ -134,7 +134,6 @@ export function ReportPage({ id }: { id: string }) {
                 <Field key={filter.key} label={filter.label}>
                   {filter.type === 'date' ? (
                     <DatePicker
-                      aria-label={filter.label}
                       clearable={!filter.required}
                       value={applied[filter.key] ?? null}
                       onValueChange={(d) => setFilter(filter.key, d ?? '')}
@@ -142,7 +141,6 @@ export function ReportPage({ id }: { id: string }) {
                     />
                   ) : filter.type === 'month' ? (
                     <MonthPicker
-                      aria-label={filter.label}
                       clearable={!filter.required}
                       value={applied[filter.key] ?? null}
                       onValueChange={(m) => setFilter(filter.key, m ?? '')}

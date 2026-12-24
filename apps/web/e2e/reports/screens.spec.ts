@@ -62,10 +62,11 @@ test.describe('a manager', () => {
     await expect(page.getByText('Every number opens the list behind it.')).toBeVisible();
     const headcount = page.getByTestId('tile-teamSize');
     await expect(headcount.getByText('Your team, with you', { exact: true })).toBeVisible();
-    await expect(headcount.getByText('4', { exact: true })).toBeVisible();
+    // The figure is written twice: the counting one and the one screen readers get.
+    await expect(headcount.getByText('4', { exact: true }).first()).toBeVisible();
     const joined = page.getByTestId('tile-teamJoiners');
     await expect(joined.getByText('Joined or joining', { exact: true })).toBeVisible();
-    await expect(joined.getByText('1', { exact: true })).toBeVisible();
+    await expect(joined.getByText('1', { exact: true }).first()).toBeVisible();
     await expect(page.getByTestId('tile-waiting').getByText('Waiting for you')).toBeVisible();
     // The manager has no HR or payroll numbers.
     await expect(page.getByTestId('tile-vacancies')).toHaveCount(0);
@@ -108,8 +109,12 @@ test.describe('HR', () => {
       'Pending approvals, all',
       'Records blocking payroll',
     ])
-      await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Headcount by department').first()).toBeVisible();
+      await expect(
+        page.getByText(label, { exact: true }).filter({ visible: true }).first(),
+      ).toBeVisible();
+    await expect(
+      page.getByText('Headcount by department').filter({ visible: true }).first(),
+    ).toBeVisible();
     await expect(
       page.getByText('The hiring funnel joins this page with hiring analytics.'),
     ).toBeVisible();
