@@ -628,6 +628,11 @@ export interface DocumentTarget {
 export interface StoreDocumentInput extends DocumentTarget {
   mediaType: string;
   bytes: Uint8Array;
+  /**
+   * Who made the file. Left out, it is the system's: the document is then closed to versions from
+   * people and consumers are served the system's version (fails closed, so a module that forgets
+   * to say is safe). Only a person's own file is stored with `source: 'upload'`, named explicitly.
+   */
   source?: DocumentVersionRow['source'];
 }
 
@@ -776,7 +781,7 @@ export async function storeDocument(
         mediaType: input.mediaType,
         size: input.bytes.length,
         sha256: sha256Hex(input.bytes),
-        source: input.source ?? 'upload',
+        source: input.source ?? 'generated',
         scanStatus: verdict.status === 'clean' ? 'clean' : 'not_scanned',
       },
       deps,
@@ -940,14 +945,11 @@ export async function requestOwnedUpload(
 /** `storeDocument` for client-driven requests: scope comes from the owner registry, not the input. */
 export async function storeOwnedDocument(
   s: ScopedSession,
-  input: OwnedTarget & {
-    mediaType: string;
-    bytes: Uint8Array;
-    source?: DocumentVersionRow['source'];
-  },
+  input: OwnedTarget & { mediaType: string; bytes: Uint8Array },
   deps: DocumentDeps = {},
 ): Promise<{ document: DocumentRow; version: DocumentVersionRow }> {
-  return storeDocument(s, { ...input, ...(await scopeOfOwned(s, input)) }, deps);
+  // Bytes that came from a person through a client-driven path are the person's own file.
+  return storeDocument(s, { ...input, ...(await scopeOfOwned(s, input)), source: 'upload' }, deps);
 }
 
 export type CompleteUploadResult =

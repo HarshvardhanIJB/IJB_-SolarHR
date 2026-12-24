@@ -555,8 +555,6 @@ export async function signAcknowledgement(
         fileName: `${policy.key}-v${version.versionNo}.pdf`,
         mediaType: 'application/pdf',
         bytes: source.bytes,
-        // The person's copy of a policy is the company's file, not something they uploaded.
-        source: 'generated',
       },
       deps,
     );

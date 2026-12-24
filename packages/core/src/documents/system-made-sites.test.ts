@@ -4,16 +4,16 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 /*
- * Every place the code stores a document by itself (storeDocument, storeOwnedDocument) has to say
- * whether the system made the file: a file the system made passes `source: 'generated'` (or
- * 'signed'), which closes the document to user versions and makes consumers serve the system's
- * version (see system-versions.int.test.ts). A site that does not say so stores a person's own file
- * and has to be listed here with the reason. A new call site that is neither fails this test, so a
- * new module cannot store a system file the person it is about could overwrite without anyone
- * deciding it. The files below are found by reading the source, not by a list kept by hand.
+ * A file stored with no source is the system's (storeDocument fails closed): the document takes no
+ * version from a person and consumers are served the system's version. Only a person's own file is
+ * stored with `source: 'upload'`, named explicitly, and every such site has to be listed here with
+ * the reason. A module that stores a system file needs to do nothing; a module (or a copy-paste)
+ * that claims a file is the person's own fails this test until someone decides it is. The sites
+ * are found by reading the source, not from a list kept by hand.
  *
  * generateDocument, queueRender and signDocument store through core with source 'generated' or
- * 'signed' themselves, so their callers need no entry.
+ * 'signed' themselves. Versions from a person arrive only through requestUpload / completeUpload,
+ * requestOwnedUpload and storeOwnedDocument (which stores 'upload').
  */
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -64,18 +64,18 @@ function callSites(): Site[] {
   return sites;
 }
 
-/** Sites that store a person's own file (or demo and fixture data) and so stay open to their re-uploads. */
-const USER_MADE: Record<string, string> = {
+/** Sites that store a person's own file (or demo and fixture data standing for one), with the reason. */
+const PERSONS_OWN_FILE: Record<string, string> = {
   'apps/web/src/server/resume-upload.ts': 'the candidate’s own resume, re-uploaded by them',
   'packages/modules/demo/src/story/chapters/hiring.ts': 'demo story: invented candidates’ resumes',
   'packages/modules/demo/src/story/chapters/joiners.ts': 'demo story: invented candidates’ resumes',
   'packages/modules/joining/src/fixtures.ts': 'test fixture data (resumes)',
   'packages/modules/joining/src/seed.ts': 'seed data: the joining policy files the HR team uploads',
-  // The definitions themselves and core's own use.
-  'packages/core/src/documents/service.ts': 'storeOwnedDocument passes its caller’s source through',
+  'packages/core/src/documents/service.ts':
+    'storeOwnedDocument: bytes a person sent through a client-driven path',
 };
 
-describe('every document the code stores by itself says who made the file', () => {
+describe('only a person’s own file is stored as theirs', () => {
   const sites = callSites();
 
   it('finds the call sites (the scan itself works)', () => {
@@ -83,19 +83,23 @@ describe('every document the code stores by itself says who made the file', () =
     expect(sites.some((site) => site.file.endsWith('payroll-outputs/src/payslips.ts'))).toBe(true);
   });
 
-  it('has no site that stores a file without saying the system made it, unless it is listed as the person’s own', () => {
+  it('has no site that claims a file is the person’s own unless it is listed with a reason', () => {
     const unexplained = sites
-      .filter((site) => !site.source || !/^'(generated|signed)'$/.test(site.source))
-      .filter((site) => !USER_MADE[site.file])
-      .map((site) => `${site.file} (${site.fn}, source: ${site.source ?? 'not given'})`);
+      .filter((site) => site.source !== null && /upload/.test(site.source))
+      .filter((site) => !PERSONS_OWN_FILE[site.file])
+      .map((site) => `${site.file} (${site.fn}, source: ${site.source})`);
     expect(
       unexplained,
-      'declare source: "generated" or list the file as user-made with a reason',
+      'a system file needs no source; list the file only if it is a person’s own',
     ).toEqual([]);
   });
 
-  it('keeps the list of user-made sites honest: a listed file with no such site is removed', () => {
-    const files = new Set(sites.map((site) => site.file));
-    expect(Object.keys(USER_MADE).filter((file) => !files.has(file))).toEqual([]);
+  it('keeps the list honest: a listed file that no longer stores a person’s own file is removed', () => {
+    const own = new Set(
+      sites
+        .filter((site) => site.source !== null && /upload/.test(site.source))
+        .map((site) => site.file),
+    );
+    expect(Object.keys(PERSONS_OWN_FILE).filter((file) => !own.has(file))).toEqual([]);
   });
 });

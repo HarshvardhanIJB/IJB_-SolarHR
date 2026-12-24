@@ -586,8 +586,6 @@ async function storeReport(
     fileName: report.fileName,
     mediaType: report.mediaType,
     bytes,
-    // The agency's report, filed by staff: the candidate it is about cannot replace it.
-    source: 'generated',
   });
   return { stored: document.id };
 }

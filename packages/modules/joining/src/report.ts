@@ -221,8 +221,6 @@ export async function recordJoiningReport(
       fileName: 'joining-report.pdf',
       mediaType: 'application/pdf',
       bytes,
-      // The report is drawn by the system; the person signs it, they do not replace it.
-      source: 'generated',
     },
     deps,
   );

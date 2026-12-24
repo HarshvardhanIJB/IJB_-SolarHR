@@ -169,6 +169,46 @@ describe.skipIf(!gate.available)('documents made by the system take no versions 
     expect(sha256Hex(served)).toBe(sha256Hex(made.bytes));
     // The attempt itself is refused, with a reason a screen can show.
     expect(attempt).toBeInstanceOf(ConflictError);
+    expect((attempt as ConflictError).code).toBe('errors.documents.systemMade');
+  });
+
+  it('treats a file a module stores with no source named as the system’s (closed by default)', async () => {
+    const bytes = await samplePdf('stored with no source named');
+    // What a module that has never heard of this rule does.
+    const stored = await withScope(db, systemActor(t.orgId), (s) =>
+      storeDocument(
+        s,
+        {
+          typeKey: 'test_system_file',
+          ownerEntityType: 'test.system',
+          ownerEntityId: ownerId,
+          subjectUserId: t.userId('employee'),
+          legalEntityId: t.id('entity:DHE'),
+          title: 'Module file',
+          fileName: 'module.pdf',
+          mediaType: 'application/pdf',
+          bytes,
+        },
+        deps,
+      ),
+    );
+    expect(stored.version.source).toBe('generated');
+    const forged = await samplePdf('forged by the person it is about');
+    const attempt = await errorOf(
+      upload('employee', stored.document.id, 'test_system_file', forged),
+    );
+    expect(attempt).toMatchObject({ code: 'errors.documents.systemMade' });
+    expect(sha256Hex(await serve(stored.document.id))).toBe(sha256Hex(bytes));
+    // The person's own file has to be named as such, and then it takes their versions.
+    const own = await makeBy('upload', 'named as the person’s own');
+    expect(
+      await upload(
+        'employee',
+        own.document.id,
+        'test_system_file',
+        await samplePdf('their new version'),
+      ),
+    ).toMatchObject({ status: 'completed' });
   });
 
   it('refuses the request itself, before any upload URL is issued', async () => {

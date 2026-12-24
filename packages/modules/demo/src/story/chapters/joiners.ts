@@ -1316,6 +1316,8 @@ async function applied(run: Run, openingId: string) {
             const { document } = await storeDocument(
               s,
               {
+                // an invented candidate's own resume: named explicitly, because a file stored with no source is the system's.
+                source: 'upload',
                 typeKey: 'resume',
                 ownerEntityType: RESUME_OWNER_TYPE,
                 ownerEntityId: userId,
