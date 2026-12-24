@@ -337,6 +337,13 @@
       "when": 1798105730502,
       "tag": "0047_timesheets",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798109026489,
+      "tag": "0048_hiring_costs",
+      "breakpoints": true
     }
   ]
 }
