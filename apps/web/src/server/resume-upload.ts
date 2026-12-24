@@ -88,6 +88,8 @@ export async function handleResumeUpload(request: Request): Promise<Response> {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const stored = await withScope(db, actor, (s) =>
       storeDocument(s, {
+        // the candidate's own resume: named explicitly, because a file stored with no source is the system's.
+        source: 'upload',
         typeKey: RESUME_DOCUMENT_TYPE,
         ownerEntityType: RESUME_OWNER_TYPE,
         ownerEntityId: session.userId,
