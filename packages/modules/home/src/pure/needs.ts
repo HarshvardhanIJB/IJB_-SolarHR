@@ -16,6 +16,8 @@ export const NEED_KINDS = [
   'verification',
   'joining_task',
   'acknowledgement',
+  'announcement',
+  'survey',
   'onboarding',
   'probation',
   'expense_verify',

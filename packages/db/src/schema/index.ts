@@ -47,3 +47,4 @@ export * from './company';
 export * from './timesheets';
 export * from './petty-cash';
 export * from './benefits';
+export * from './engagement';

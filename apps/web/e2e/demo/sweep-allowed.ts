@@ -145,6 +145,31 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'A statement is made for a person an approved or paid cycle pays something. The story pays the employee and the interviewer (a referral each, paid) and the site crew; these sign-ins sit on no scheme, so an empty list is the right thing for them to see.',
   },
   {
+    screen: '/staff/recognition/awards',
+    text: 'No nominations yet',
+    who: ['hrexec', 'payroll', 'payrollexec', 'interviewer', 'itsupport', 'officeadmin'],
+    sort: 'b',
+    why: 'The list is the nominations the person made (HR and the administrator see all): the story has the manager, the director and the employee nominate, not these.',
+  },
+  {
+    screen: '/staff/surveys/[id]',
+    text: /^No one, HR and administrators included, can see which answer is yours\./,
+    sort: 'b',
+    why: 'Not an empty list: the promise an anonymous survey makes before its first question, which happens to begin with “No one”.',
+  },
+  {
+    screen: '/staff/surveys/manage/[id]/results',
+    text: 'Results come when the survey closes',
+    sort: 'b',
+    why: 'An anonymous survey that is still open shows nothing by design (the story leaves one open).',
+  },
+  {
+    screen: '/staff/surveys/manage/[id]/results',
+    text: 'No group is large enough to show on its own.',
+    sort: 'b',
+    why: 'Only the demo logins answer the story’s surveys, so no department reaches the smallest group an anonymous result may show: saying so is the right thing to show.',
+  },
+  {
     screen: '/staff/confidential/[id]',
     text: 'No files',
     sort: 'b',

@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets petty benefits'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets petty benefits engage'
         type: string
         default: all
       pin_now:
@@ -135,6 +135,7 @@ jobs:
             ['inc'],
             ['petty'],
             ['benefits'],
+            ['engage'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -200,6 +201,7 @@ jobs:
             timesheets: ['sheets'],
             'petty-cash': ['petty'],
             pettyCash: ['petty'],
+            engagement: ['engage'],
             home: ['home', 'shell'],
             approvals: ['home'],
             team: ['home'],
@@ -217,6 +219,9 @@ jobs:
             help: ['help'],
             confidential: ['help'],
             benefits: ['benefits'],
+            recognition: ['engage'],
+            surveys: ['engage'],
+            announcements: ['engage'],
             account: ['basics'],
           };
           const groupsOf = (name) => ALIAS[name] ?? (ALL.includes(name) ? [name] : ALL);
@@ -511,6 +516,7 @@ jobs:
               inc) projects='inc inc-*' only=E2E_INC_ONLY ;;
               petty) projects='petty*' only=E2E_PETTY_ONLY ;;
               benefits) projects='benefits*' only=E2E_BENEFITS_ONLY ;;
+              engage) projects='engage*' only=E2E_ENGAGE_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;

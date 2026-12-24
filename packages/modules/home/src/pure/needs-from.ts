@@ -555,3 +555,31 @@ export function helpdeskRows(work: HelpdeskWorkFact): NeedRow[] {
     });
   return rows;
 }
+
+/** What recognition, surveys and announcements ask of a person (that module's own read). */
+export interface EngagementFacts {
+  surveys: { id: string; title: string; closesOn: string }[];
+  acknowledgements: { id: string; title: string; dueOn: string | null }[];
+}
+
+export function engagementRows(work: EngagementFacts, today: string): NeedRow[] {
+  return [
+    ...work.acknowledgements.map((a): NeedRow => ({
+      id: `announcement:${a.id}`,
+      kind: 'announcement',
+      count: 1,
+      href: `/staff/announcements/${a.id}`,
+      detail: a.title,
+      dueOn: a.dueOn,
+      overdue: a.dueOn !== null && a.dueOn < today,
+    })),
+    ...work.surveys.map((x): NeedRow => ({
+      id: `survey:${x.id}`,
+      kind: 'survey',
+      count: 1,
+      href: `/staff/surveys/${x.id}`,
+      detail: x.title,
+      dueOn: x.closesOn,
+    })),
+  ];
+}

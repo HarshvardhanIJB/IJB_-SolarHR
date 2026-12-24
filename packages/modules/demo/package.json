@@ -25,6 +25,7 @@
     "@solarhr/module-backup": "workspace:*",
     "@solarhr/module-benefits": "workspace:*",
     "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-engagement": "workspace:*",
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-go-live": "workspace:*",
     "@solarhr/module-helpdesk": "workspace:*",

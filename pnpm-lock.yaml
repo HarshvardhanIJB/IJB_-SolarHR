@@ -71,6 +71,9 @@ importers:
       '@solarhr/module-demo':
         specifier: workspace:*
         version: link:../../packages/modules/demo
+      '@solarhr/module-engagement':
+        specifier: workspace:*
+        version: link:../../packages/modules/engagement
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../../packages/modules/expenses
@@ -246,6 +249,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../../packages/modules/compensation
+      '@solarhr/module-engagement':
+        specifier: workspace:*
+        version: link:../../packages/modules/engagement
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../../packages/modules/expenses
@@ -587,6 +593,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
+      '@solarhr/module-engagement':
+        specifier: workspace:*
+        version: link:../engagement
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../expenses
@@ -669,6 +678,34 @@ importers:
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
+  packages/modules/engagement:
+    dependencies:
+      '@solarhr/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@solarhr/db':
+        specifier: workspace:*
+        version: link:../../db
+      '@solarhr/module-joining':
+        specifier: workspace:*
+        version: link:../joining
+      '@solarhr/module-org':
+        specifier: workspace:*
+        version: link:../org
+      '@solarhr/module-people':
+        specifier: workspace:*
+        version: link:../people
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -813,6 +850,9 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
+      '@solarhr/module-engagement':
+        specifier: workspace:*
+        version: link:../engagement
       '@solarhr/module-expenses':
         specifier: workspace:*
         version: link:../expenses

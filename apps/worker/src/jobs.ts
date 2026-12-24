@@ -36,6 +36,7 @@ import '@solarhr/module-benefits';
 import { registerCompensationJobs } from './compensation-jobs';
 import { registerOffboardingJobs } from './offboarding-jobs';
 import { registerHelpdeskJobs } from './helpdesk-jobs';
+import { registerEngagementJobs } from './engagement-jobs';
 import { registerPerformanceJobs } from './performance-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
@@ -108,6 +109,7 @@ export interface JobDeps {
     performanceReminders?: string;
     backupTick?: string;
     goLiveSweep?: string;
+    engagementHourly?: string;
     helpdeskSweep?: string;
     timesheetReminders?: string;
   } | null;
@@ -339,6 +341,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerPerformanceJobs(boss, { db: deps.db, now, schedules });
   await registerBackupJobs(boss, { db: deps.db, now, schedules });
   await registerGoLiveJobs(boss, { db: deps.db, now, schedules });
+  await registerEngagementJobs(boss, { db: deps.db, now, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {

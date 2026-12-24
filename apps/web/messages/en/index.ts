@@ -11,6 +11,7 @@ import company from './company.json';
 import compensation from './compensation.json';
 import demo from './demo.json';
 import documents from './documents.json';
+import engagement from './engagement.json';
 import expenses from './expenses.json';
 import helpdesk from './helpdesk.json';
 import hiring from './hiring.json';
@@ -58,6 +59,7 @@ const en = {
   compensation,
   demo,
   documents,
+  engagement,
   expenses,
   hiring,
   home,

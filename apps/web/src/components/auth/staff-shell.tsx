@@ -43,6 +43,10 @@ import {
   DoorOpen,
   ListChecks,
   HeartPulse,
+  FileSignature,
+  Heart,
+  Megaphone,
+  MessageCircleQuestion,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -84,6 +88,13 @@ const ICONS: Record<string, ReactNode> = {
   'my-claims': <Receipt />,
   'my-trips': <Plane />,
   'team-trips': <Plane />,
+  recognition: <Heart />,
+  'my-surveys': <MessageCircleQuestion />,
+  announcements: <Megaphone />,
+  'survey-manage': <MessageCircleQuestion />,
+  'announcement-manage': <Megaphone />,
+  'policy-signoffs': <FileSignature />,
+  'recognition-settings': <Heart />,
   'my-goals': <Gauge />,
   'my-review': <ClipboardCheck />,
   'my-feedback': <MessageSquareText />,

@@ -74,6 +74,13 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'my-claims': (c) => c.expenses.claims.mine(),
   'my-trips': (c) => c.travel.trips.mine(),
   'team-trips': (c) => c.travel.trips.list(),
+  recognition: (c) => c.engagement.kudos.feed(),
+  'my-surveys': (c) => c.engagement.surveys.mine(),
+  announcements: (c) => c.engagement.announcements.mine(),
+  'survey-manage': (c) => c.engagement.surveys.list(),
+  'announcement-manage': (c) => c.engagement.announcements.list(),
+  'policy-signoffs': (c) => c.engagement.policies.list(),
+  'recognition-settings': (c) => c.engagement.kudos.values(),
   'my-goals': (c) => c.performance.goals.list({ view: 'mine' }),
   'my-help': (c) => c.helpdesk.cases.mine(),
   'help-queue': (c) => c.helpdesk.cases.queue(),
@@ -153,6 +160,11 @@ const OPEN_BUT_NOT_LISTED = new Set([
   'my-benefits',
   // Loans: the list is shared with the person's own screen (an employee's role reads their own loans only).
   'loans',
+  // Own surveys and announcements: a login with no person record gets an empty list (so no entry).
+  'my-surveys',
+  'announcements',
+  // Company values are read by everyone who gives thanks; only the screen that edits them is HR's.
+  'recognition-settings',
   // Own goals, review, feedback and 1:1 notes: a login with no person record gets nothing to show (so no entry).
   'my-goals',
   'my-review',

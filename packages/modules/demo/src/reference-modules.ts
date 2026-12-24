@@ -5,6 +5,7 @@ import { reference as attendance } from '@solarhr/module-attendance/reference';
 import { reference as backup } from '@solarhr/module-backup/reference';
 import { reference as benefits } from '@solarhr/module-benefits/reference';
 import { reference as compensation } from '@solarhr/module-compensation/reference';
+import { reference as engagement } from '@solarhr/module-engagement/reference';
 import { reference as expenses } from '@solarhr/module-expenses/reference';
 import { reference as goLive } from '@solarhr/module-go-live/reference';
 import { reference as helpdesk } from '@solarhr/module-helpdesk/reference';
@@ -64,6 +65,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-timesheets', reference: timesheets },
   { package: '@solarhr/module-petty-cash', reference: pettyCash },
   { package: '@solarhr/module-benefits', reference: benefits },
+  { package: '@solarhr/module-engagement', reference: engagement },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

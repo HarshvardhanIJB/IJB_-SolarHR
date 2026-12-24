@@ -27,6 +27,8 @@ import { PunchCard } from './punch-card';
 import { PettyCashWaiting } from '../petty-cash/home-card';
 import { formatDays, useHomeErrorText, type HomeData } from './hooks';
 import { RequestStatus } from '../approvals/status';
+import { RecognitionCard } from '../engagement/home-card';
+import { engagementRows, groupNeeds } from '@solarhr/module-home/pure';
 import { kindKey } from '../approvals/kinds';
 import { usePlainTitle } from '../approvals/use-plain-title';
 
@@ -35,8 +37,12 @@ export function HomePage() {
   const t = useTranslations('home.me');
   const errorText = useHomeErrorText();
   const withTimesheet = useNeedsWithTimesheet();
-  const query = trpc.home.get.useQuery(undefined, {
-    refetchInterval: usePollEvery(60_000),
+  const poll = usePollEvery(60_000);
+  const query = trpc.home.get.useQuery(undefined, { refetchInterval: poll, retry: false });
+  // Surveys, announcements and thank-you notes come in a request of their own.
+  const engagement = trpc.engagement.home.useQuery(undefined, {
+    enabled: query.data !== undefined,
+    refetchInterval: poll,
     retry: false,
   });
   if (query.isLoadingError) {
@@ -51,6 +57,17 @@ export function HomePage() {
   }
   if (!query.data) return <PageSkeleton kind="dashboard" label={t('loading')} />;
   const data = query.data;
+  // The same rows as the server groups, typed as they arrive from it.
+  const needs = withTimesheet(
+    engagement.data
+      ? (groupNeeds([
+          ...data.needsOrdered,
+          ...engagementRows(engagement.data.work, data.today),
+        ]) as HomeData['needs'])
+      : data.needs,
+  );
+  // A login with none of the module's permissions is refused: there is nothing of it to show.
+  const engagementFailed = engagement.isError && engagement.error.data?.code !== 'FORBIDDEN';
   return (
     <Page>
       <PageHeader
@@ -62,6 +79,13 @@ export function HomePage() {
         <div className="mb-6">
           <LoadError query={query} title={t('loadFailed')}>
             {errorText(query.error)}
+          </LoadError>
+        </div>
+      )}
+      {engagementFailed && (
+        <div className="mb-6">
+          <LoadError query={engagement} title={t('loadFailed')}>
+            {errorText(engagement.error)}
           </LoadError>
         </div>
       )}
@@ -80,7 +104,7 @@ export function HomePage() {
             </div>
           )}
           <div className="order-3 lg:order-none">
-            <NeedsList needs={withTimesheet(data.needs)} />
+            <NeedsList needs={needs} />
           </div>
           <div className="order-3 empty:hidden lg:order-none">
             <PettyCashWaiting />
@@ -91,6 +115,11 @@ export function HomePage() {
           <div className="order-5 empty:hidden lg:order-none">
             <MyRequests requests={data.requests} />
           </div>
+          {engagement.data?.recognition && (
+            <div className="order-6 lg:order-none">
+              <RecognitionCard recognition={engagement.data.recognition} />
+            </div>
+          )}
         </div>
         <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
           {data.punch && (
