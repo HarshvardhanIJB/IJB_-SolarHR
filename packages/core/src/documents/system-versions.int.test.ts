@@ -1,13 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { documents, documentUploadIntents, documentVersions, type Database } from '@solarhr/db';
+import {
+  documents,
+  documentTypes,
+  documentUploadIntents,
+  documentVersions,
+  type Database,
+} from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
 import { sha256Hex } from '../storage';
 import { systemActor } from '../access/actor';
 import { withScope } from '../access/scope';
 import { ConflictError } from '../errors';
+import { createSigningRequest, signDocument, verifySignedDocument } from '../esign/service';
 import {
   completeUpload,
   readDocument,
@@ -15,6 +22,7 @@ import {
   requestOwnedUpload,
   requestUpload,
   storeDocument,
+  storeOwnedDocument,
   upsertDocumentType,
   type DocumentDeps,
 } from './index';
@@ -36,6 +44,12 @@ const errorOf = (promise: Promise<unknown>) =>
     () => undefined,
     (error: unknown) => error,
   );
+
+class SystemMadeRejection extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
 
 describe.skipIf(!gate.available)('documents made by the system take no versions from users', () => {
   let t: SeededTestDatabase;
@@ -307,5 +321,163 @@ describe.skipIf(!gate.available)('documents made by the system take no versions 
     const [row] = await db.select().from(documents).where(eq(documents.id, licence.document.id));
     expect(row!.expiresOn).toBe('2028-12-01');
     expect(sha256Hex(await serve(licence.document.id))).toBe(sha256Hex(renewed));
+  });
+
+  // Every way a person, or an HR administrator, can reach a document's versions, against a
+  // document the system made (generated) and one that was a person's own and then signed.
+  describe.each([
+    { name: 'a generated file', make: () => makeBy('generated', 'generated original') },
+    {
+      name: 'a person’s own upload that was then signed',
+      make: async () => {
+        const proof = await makeBy('upload', 'own upload', undefined, 'education_certificate');
+        return makeBy('signed', 'own upload, signed', proof.document.id, 'education_certificate');
+      },
+    },
+  ])('$name', ({ make }) => {
+    describe.each(['employee', 'hradmin', 'hrexec'])('tried by %s', (who) => {
+      it.each(['requestOwnedUpload', 'requestUpload', 'storeOwnedDocument', 'completeUpload'])(
+        'through %s: refused, and the module’s own read still returns the system’s file',
+        async (entry) => {
+          const made = await make();
+          const [typeRow] = await db
+            .select({ key: documentTypes.key })
+            .from(documentTypes)
+            .where(eq(documentTypes.id, made.document.documentTypeId));
+          const key = typeRow!.key;
+          const forged = await samplePdf(`forged through ${entry} by ${who}`);
+          const target = {
+            typeKey: key,
+            documentId: made.document.id,
+            ownerEntityType: 'test.system',
+            ownerEntityId: ownerId,
+            title: 'Mine',
+            fileName: 'mine.pdf',
+            mediaType: 'application/pdf',
+          };
+          const attempt = await errorOf(
+            as(who, async (s) => {
+              if (entry === 'requestOwnedUpload')
+                return requestOwnedUpload(s, { ...target, sizeBytes: forged.length }, deps);
+              if (entry === 'requestUpload')
+                return requestUpload(s, { ...target, sizeBytes: forged.length }, deps);
+              if (entry === 'storeOwnedDocument')
+                return storeOwnedDocument(s, { ...target, bytes: forged }, deps);
+              // completeUpload: the URL was issued before the system's version existed.
+              const fresh = await makeBy('upload', 'to be closed later', undefined, key);
+              const ticket = await requestOwnedUpload(
+                s,
+                { ...target, documentId: fresh.document.id, sizeBytes: forged.length },
+                deps,
+              );
+              await makeBy('generated', 'closed by the system', fresh.document.id, key);
+              const [intent] = await db
+                .select()
+                .from(documentUploadIntents)
+                .where(eq(documentUploadIntents.id, ticket.intentId));
+              await storage.store.put(intent!.storageKey, forged, {
+                contentType: 'application/pdf',
+              });
+              const result = await completeUpload(s, ticket.intentId, deps);
+              if (result.status === 'rejected') throw new SystemMadeRejection(result.code);
+              return result;
+            }),
+          );
+          expect(attempt, `${entry} by ${who} was not refused`).toBeDefined();
+          const code = (attempt as { code?: string }).code;
+          expect(code).toBe('errors.documents.systemMade');
+          expect(sha256Hex(await serve(made.document.id))).toBe(sha256Hex(made.bytes));
+        },
+      );
+    });
+  });
+
+  it('after a signature, nothing a person uploads later is served or signed against', async () => {
+    // A document that started as the person's own upload, then signed.
+    const own = await makeBy('upload', 'own upload', undefined, 'education_certificate');
+    const request = await as('hradmin', async (s) =>
+      createSigningRequest(
+        s,
+        {
+          documentId: own.document.id,
+          signers: [{ userId: t.userId('employee'), roleLabel: 'Employee' }],
+          expiresAt: new Date('2026-12-30T00:00:00Z'),
+        },
+        deps,
+      ),
+    );
+    const signed = await as('employee', async (s) =>
+      signDocument(
+        s,
+        {
+          requestId: request.id,
+          method: 'typed',
+          typedName: 'Sameer Demo-Patil',
+          consentAccepted: true,
+        },
+        deps,
+      ),
+    );
+    const signedBytes = await serve(own.document.id);
+    // The person tries again after signing: refused.
+    const forged = await samplePdf('uploaded after signing');
+    expect(
+      await errorOf(
+        as('employee', async (s) =>
+          requestOwnedUpload(
+            s,
+            {
+              typeKey: 'education_certificate',
+              documentId: own.document.id,
+              ownerEntityType: 'test.system',
+              ownerEntityId: ownerId,
+              title: 'Mine',
+              fileName: 'mine.pdf',
+              mediaType: 'application/pdf',
+              sizeBytes: forged.length,
+            },
+            deps,
+          ),
+        ),
+      ),
+    ).toMatchObject({ code: 'errors.documents.systemMade' });
+    // And data from before the rule, a user version above the signed one, is neither served...
+    const versionId = randomUUID();
+    await db.insert(documentVersions).values({
+      id: versionId,
+      orgId: t.orgId,
+      documentId: own.document.id,
+      versionNo: 3,
+      storageKey: `orgs/${t.orgId}/documents/${own.document.id}/${versionId}`,
+      fileName: 'forged.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: forged.length,
+      sha256: sha256Hex(forged),
+      source: 'upload',
+      createdBy: t.userId('employee'),
+    });
+    await db
+      .update(documents)
+      .set({ currentVersionId: versionId })
+      .where(eq(documents.id, own.document.id));
+    expect(sha256Hex(await serve(own.document.id))).toBe(sha256Hex(signedBytes));
+    // ...nor taken as what a new signing request signs against, nor what verification checks.
+    const next = await as('hradmin', async (s) =>
+      createSigningRequest(
+        s,
+        {
+          documentId: own.document.id,
+          signers: [{ userId: t.userId('hradmin'), roleLabel: 'HR' }],
+          expiresAt: new Date('2026-12-31T00:00:00Z'),
+        },
+        deps,
+      ),
+    );
+    expect(next.baseVersionId).toBe(signed.versionId);
+    const check = await as('hradmin', async (s) =>
+      verifySignedDocument(s, { documentId: own.document.id }, deps),
+    );
+    expect(check.checks.filter((c) => !c.ok)).toEqual([]);
+    expect(check.intact).toBe(true);
   });
 });
