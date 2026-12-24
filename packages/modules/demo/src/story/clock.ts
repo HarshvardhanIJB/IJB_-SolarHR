@@ -1,5 +1,6 @@
 import { businessDate } from '@solarhr/core';
 import { setClockOverride } from '@solarhr/module-attendance';
+import { setBenefitsClockOverride } from '@solarhr/module-benefits';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { setExpensesClockOverride } from '@solarhr/module-expenses';
 import { setHelpdeskClockOverride } from '@solarhr/module-helpdesk';
@@ -131,6 +132,7 @@ export class StoryClock {
     setExpensesClockOverride(fn);
     setSettlementsClockOverride(fn);
     setHelpdeskClockOverride(fn);
+    setBenefitsClockOverride(fn);
   }
 }
 

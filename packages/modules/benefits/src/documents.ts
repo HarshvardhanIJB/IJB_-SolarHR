@@ -5,7 +5,14 @@ import {
   documentUploadIntents,
   documents as documentsTable,
 } from '@solarhr/db';
-import { NotFoundError, ValidationError, hasPermission, type ScopedSession } from '@solarhr/core';
+import {
+  NotFoundError,
+  ScopedSession,
+  ValidationError,
+  getFieldCipher,
+  hasPermission,
+  type Grant,
+} from '@solarhr/core';
 import {
   completeUpload,
   registerDocumentOwner,
@@ -34,6 +41,29 @@ export interface UploadInput {
   fileName: string;
   mediaType: string;
   sizeBytes: number;
+}
+
+/**
+ * The caller with the right to file and open documents about themselves, whatever else their role
+ * holds (a director or payroll login has no upload right of its own). Self scope only, so it adds
+ * nothing about anyone else; the types' `benefits.document.read` still applies.
+ */
+function ownPapers(s: ScopedSession): ScopedSession {
+  if (!hasPermission(s.actor, p['benefits.own'])) return s;
+  const grants = ['documents.document.read', 'documents.document.upload'].map(
+    (permission): Grant => ({
+      permission,
+      scopeType: 'self',
+      scopeRef: null,
+      departmentIds: [],
+      roleKey: 'benefits',
+    }),
+  );
+  return new ScopedSession(
+    s.tx,
+    { ...s.actor, grants: [...s.actor.grants, ...grants] },
+    getFieldCipher(),
+  );
 }
 
 async function scopeOf(s: ScopedSession, personId: string) {
@@ -87,7 +117,7 @@ export async function requestProofUpload(
 ) {
   const personId = await subjectPerson(s, input.personId, p['benefits.enrolment.manage']);
   return requestOwnedUpload(
-    s,
+    ownPapers(s),
     {
       typeKey: DOCUMENT_TYPES.proof,
       ownerEntityType: PROOF_OWNER,
@@ -110,7 +140,7 @@ export async function completeProofUpload(
   const intent = await intentOwner(s, intentId);
   if (intent.ownerType !== PROOF_OWNER) throw new NotFoundError();
   await subjectPerson(s, intent.ownerId, p['benefits.enrolment.manage']);
-  const result = await completeUpload(s, intentId, deps);
+  const result = await completeUpload(ownPapers(s), intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
   return { documentId: result.document.id };
 }
@@ -122,7 +152,7 @@ export async function proofDownload(s: ScopedSession, documentId: string, deps: 
     .where(and(eq(documentsTable.orgId, s.actor.orgId), eq(documentsTable.id, documentId)));
   if (!row || row.ownerType !== PROOF_OWNER) throw new NotFoundError();
   await subjectPerson(s, row.ownerId, p['benefits.enrolment.read']);
-  return requestDownload(s, documentId, {}, deps);
+  return requestDownload(ownPapers(s), documentId, {}, deps);
 }
 
 /** The member a card with this number belongs to, on a policy. */
@@ -209,5 +239,5 @@ export async function cardDownload(s: ScopedSession, cardId: string, deps: Docum
     .where(and(eq(benefitCards.orgId, s.actor.orgId), eq(benefitCards.id, cardId)));
   if (!card) throw new NotFoundError();
   await subjectPerson(s, card.personId, p['benefits.enrolment.read']);
-  return requestDownload(s, card.documentId, {}, deps);
+  return requestDownload(ownPapers(s), card.documentId, {}, deps);
 }
