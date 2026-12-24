@@ -233,6 +233,8 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
     return BigInt(n(l.to) - n(l.from) + 1);
   };
   const rentTotal = form.rent.reduce((s, l) => s + (l.monthly ?? 0n) * months(l), 0n);
+  const panAbove = data.rules.landlordPanAbove;
+  const panNeeded = panAbove !== null && rentTotal > BigInt(panAbove);
   const firstMonth = data.year.start.slice(0, 7);
   const lastMonth = data.year.end.slice(0, 7);
   const cities = [...data.rules.cities, 'other'];
@@ -444,7 +446,8 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
                 </Field>
                 <Field
                   label={t('landlordPan')}
-                  optionalLabel={t('optional')}
+                  required={panNeeded && !line.panOnFile}
+                  {...(panNeeded ? {} : { optionalLabel: t('optional') })}
                   hint={[
                     line.panOnFile ? t('landlordPanKept', { masked: line.panOnFile }) : '',
                     data.rules.landlordPanAbove

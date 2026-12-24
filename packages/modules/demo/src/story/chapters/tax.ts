@@ -39,8 +39,15 @@ interface Plan {
 }
 
 const rupees = (value: number) => String(value * 100);
+/** A year of rent in Pune, with an invented landlord's PAN. */
 const PUNE_RENT = (monthly: number) => (year: { start: string; end: string }) => [
-  { from: year.start, to: year.end, city: 'pune', monthlyRent: rupees(monthly) },
+  {
+    from: year.start,
+    to: year.end,
+    city: 'pune',
+    monthlyRent: rupees(monthly),
+    landlordPan: 'ZZZPZ0002Z',
+  },
 ];
 
 const PLANS: Plan[] = [

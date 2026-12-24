@@ -284,7 +284,15 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   it('August, before the cut-off, takes the declared amounts under each regime', async () => {
     await declare(director, 'old', {
       claims: { investments: '15000000', health_self: '2500000' },
-      rent: [{ from: '2026-04-01', to: '2027-03-31', city: 'mumbai', monthlyRent: '3000000' }],
+      rent: [
+        {
+          from: '2026-04-01',
+          to: '2027-03-31',
+          city: 'mumbai',
+          monthlyRent: '3000000',
+          landlordPan: 'ZZZPZ0001Z',
+        },
+      ],
       homeLoanInterest: '20000000',
     });
     await declare(head, 'new', {
@@ -459,7 +467,15 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   it('a declaration changed after the run was computed makes it stale until computed again', async () => {
     await declare(director, 'old', {
       claims: { investments: '15000000', health_self: '2500000' },
-      rent: [{ from: '2026-04-01', to: '2027-03-31', city: 'mumbai', monthlyRent: '3000000' }],
+      rent: [
+        {
+          from: '2026-04-01',
+          to: '2027-03-31',
+          city: 'mumbai',
+          monthlyRent: '3000000',
+          landlordPan: 'ZZZPZ0001Z',
+        },
+      ],
       homeLoanInterest: '20000000',
       parentsSenior: true,
     });

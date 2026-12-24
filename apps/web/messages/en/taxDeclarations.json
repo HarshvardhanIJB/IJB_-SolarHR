@@ -186,7 +186,7 @@
     "landlordName": "Landlord’s name",
     "landlordPan": "Landlord’s PAN",
     "landlordPanKept": "On file: {masked}. Leave empty to keep it.",
-    "landlordPanRule": "Needed when the rent for the year is over {amount}.",
+    "landlordPanRule": "The tax rules ask for the landlord’s PAN when the rent for the year is over {amount}.",
     "homeLoanTitle": "Home loan",
     "homeLoanLabel": "Interest this year on a loan for the home you live in",
     "previousTitle": "An earlier employer this tax year",
