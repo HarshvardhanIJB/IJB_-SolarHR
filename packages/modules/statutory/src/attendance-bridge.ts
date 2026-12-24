@@ -6,6 +6,7 @@ import {
   registerLeaveDetailProvider,
 } from '@solarhr/module-attendance';
 import { ValidationError, type ScopedSession } from '@solarhr/core';
+import * as leave from '@solarhr/module-leave';
 import {
   balancesFor,
   leaveTaken,
@@ -16,6 +17,14 @@ import {
 } from '@solarhr/module-leave';
 import { periodCloseToday, periodOn, trustedSession } from '@solarhr/module-period-close';
 import { delegated } from './context';
+
+/** The leave module's way to lose pay for a day attended. Offered once that module exports it. */
+type RecordPenalty = (
+  s: ScopedSession,
+  input: { personId: string; date: string; milliDays: number; reason: string; ref: string },
+) => Promise<{ id: string }>;
+const recordPenalty = (leave as unknown as { recordPenaltyLossOfPay?: RecordPenalty })
+  .recordPenaltyLossOfPay;
 
 /** Raises a balance adjustment: the person confirming is its maker, and the leave module's own approval decides it. */
 async function adjust(
@@ -41,10 +50,8 @@ async function adjust(
  * day codes), the attendance cycle and its cut-off, and the ways a late-arrival deduction is taken.
  * The callers have already checked the user's right and scope; reads are made as the system.
  *
- * Loss of pay for a day the person attended has no way in yet, so `recordLossOfPay` is not offered: a
- * deduction that needs it cannot be confirmed until the leave module exports
- * `recordPenaltyLossOfPay(s, { personId, date, milliDays, reason, ref })`; add it here, called with
- * `delegated(s, ['leave.lop.manage'])`.
+ * Loss of pay for a day the person attended goes through `recordPenaltyLossOfPay`; until the leave
+ * module exports it, a deduction that needs it cannot be confirmed.
  */
 export function registerAttendanceBridge(): void {
   registerLeaveDetailProvider(async (s, query) => {
@@ -96,6 +103,20 @@ export function registerAttendanceBridge(): void {
         .reduce((sum, a) => sum - a.milliDays, 0);
       return balance.availableMilli - balance.pendingMilli - waiting;
     },
+    ...(recordPenalty
+      ? {
+          async recordLossOfPay(
+            s: ScopedSession,
+            input: Parameters<RecordPenalty>[1],
+          ): Promise<{ id: string }> {
+            const row = await recordPenalty(delegated(s, ['leave.lop.manage', 'leave.lop.read']), {
+              ...input,
+              reason: input.reason.slice(0, 500),
+            });
+            return { id: row.id };
+          },
+        }
+      : {}),
     debitLeave: (s, input) => adjust(s, { ...input, milliDays: -input.milliDays }),
     creditLeave: (s, input) => adjust(s, input),
     async reverseLossOfPay(s, { id, reason }) {

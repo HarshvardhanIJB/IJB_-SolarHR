@@ -97,6 +97,7 @@ export {
 export type { MusterPeriod } from './muster-data';
 export { musterHtml, musterWorkbook } from './muster-render';
 export { registerAttendanceBridge } from './attendance-bridge';
+export { LATE_CLOSE_ITEMS, registerLateCloseItems } from './close-items';
 export { runReminderSweep, type ReminderResult } from './reminders';
 export { loadSources, type SourceLoader, type Sources } from './sources';
 export type { FileDeps } from './context';

@@ -2,6 +2,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
+import { withCloseItems } from './close-items';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -41,7 +42,10 @@ export interface CheckItem {
 }
 
 export interface Check {
-  key: CheckKey;
+  /** One of `CheckKey`, or the key of a registered close item source. */
+  key: CheckKey | (string & {});
+  /** Set by a registered source: where the check's words are. */
+  messageKey?: string;
   blocking: boolean;
   count: number;
   items: CheckItem[];
@@ -180,7 +184,8 @@ export async function runChecks(t: ScopedSession, state: PeriodState): Promise<C
     state,
     state.people.map((x) => x.personId),
   );
-  return evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+  const own = evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+  return withCloseItems(t, state, own);
 }
 
 /** The pre-close checks of a period, in plain terms. Needs `period.period.read`. */

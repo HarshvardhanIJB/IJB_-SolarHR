@@ -4,6 +4,7 @@ import {
   requireFormerPaymentChecks,
   requireSettlementGates,
 } from '@solarhr/module-settlements';
+import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { router } from '../trpc';
 import { access } from './access';
 import { approvals } from './approvals';
@@ -55,6 +56,8 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// A period does not close over an undecided late-arrival deduction.
+registerLateCloseItems();
 
 export const appRouter = router({
   health,

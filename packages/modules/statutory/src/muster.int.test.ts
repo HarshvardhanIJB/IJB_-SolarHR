@@ -57,6 +57,7 @@ import {
   convertRemainingAbsences,
   payableDays,
   periodsFor,
+  preCloseChecks,
   prepareClose,
   previewPayableDays,
   setPeriodCloseClockOverride,
@@ -81,6 +82,7 @@ import {
   musterWorkbook,
   previewMuster,
   registerAttendanceBridge,
+  registerLateCloseItems,
   requestMuster,
   saveMusterLayout,
   saveMusterNote,
@@ -616,6 +618,16 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       for (const who of ['lead', 'head', 'director'] as const)
         await as(login[who], (s) => signOff(s, { periodId }, { now: NOW }));
       await as(hr, (s) => signOff(s, { periodId, groupKey: 'hr' }, { now: NOW }));
+      // The director's late arrivals of the cycle cost a deduction nobody has decided.
+      const remove = registerLateCloseItems();
+      const open = await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }));
+      expect(open.checks.find((c) => c.key === 'late_deductions_open')).toMatchObject({
+        count: 1,
+        items: [{ personId: fx.persons.director, date: '2026-10-22' }],
+      });
+      await expect(as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }))).rejects.toThrow();
+      // Closed without the check, as a period closed before it existed was.
+      remove();
       const close = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
       await approve(admin, close.id);
 
@@ -831,20 +843,9 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       );
       await approve(admin, drain.id);
       await lateOn('head', '2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04');
-      const person = (await review('head'))!;
-      expect(person.deductions[0]).toMatchObject({
-        leaveMilli: 0,
-        lopMilli: 500,
-        blocked: 'lop_way_missing',
-      });
       const input = { personId: fx.persons.head, month: '2026-09', ordinal: 1 };
-      await expect(as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }))).rejects.toThrow(
-        'errors.attendance.lateLopWayMissing',
-      );
-
-      // With the leave module's way in plugged in, the loss of pay is recorded through it.
       const recorded: unknown[] = [];
-      registerLateLedger({
+      const nothingLeft = {
         availableMilli: async () => 0,
         debitLeave: async () => {
           throw new Error('nothing to take');
@@ -852,13 +853,27 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         creditLeave: async () => {
           throw new Error('nothing to give back');
         },
-        debitStatuses: async () => new Map(),
-        recordLossOfPay: async (_s, entry) => {
-          recorded.push(entry);
-          return { id: '00000000-0000-4000-8000-0000000000aa' };
-        },
-      });
+        debitStatuses: async () => new Map<string, string>(),
+      };
       try {
+        // Without a way to record it, the loss of pay cannot be confirmed.
+        registerLateLedger(nothingLeft);
+        expect((await review('head'))!.deductions[0]).toMatchObject({
+          leaveMilli: 0,
+          lopMilli: 500,
+          blocked: 'lop_way_missing',
+        });
+        await expect(as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }))).rejects.toThrow(
+          'errors.attendance.lateLopWayMissing',
+        );
+        // With the leave module's way in plugged in, it is recorded through it.
+        registerLateLedger({
+          ...nothingLeft,
+          recordLossOfPay: async (_s, entry) => {
+            recorded.push(entry);
+            return { id: '00000000-0000-4000-8000-0000000000aa' };
+          },
+        });
         await as(hr, (s) => confirmLateDeduction(s, input, { now: NOW }));
       } finally {
         registerAttendanceBridge();

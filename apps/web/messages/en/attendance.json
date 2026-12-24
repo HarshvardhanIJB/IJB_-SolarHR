@@ -635,6 +635,10 @@
       "policy_changed": "The late-arrival rule for these days has changed since.",
       "day_corrected": "Corrected afterwards: {dates}.",
       "give_back_refused": "The give-back was turned down, so the deduction still stands."
+    },
+    "closeItem": {
+      "title": "Late-arrival deductions",
+      "text": "Deductions not decided yet, or whose leave change still awaits approval. Decide them under Late arrivals."
     }
   }
 }
