@@ -57,6 +57,7 @@ function Waiting() {
         c.expiresOn ? ` · ${tr('validUntil', { date: dayFirst(c.expiresOn) })}` : ''
       }`,
       hasDocument: c.hasDocument,
+      documentId: c.documentId,
       needsFile: c.requiresDocument && !c.hasDocument,
     })),
     ...query.data.skills.map((s) => ({
@@ -67,6 +68,7 @@ function Waiting() {
       title: s.name,
       detail: s.levelName,
       hasDocument: false,
+      documentId: null,
       needsFile: false,
     })),
   ];
@@ -94,7 +96,13 @@ function Waiting() {
                     variant="primary"
                     disabled={row.needsFile}
                     onClick={() =>
-                      decide.mutate({ kind: row.kind, id: row.id, confirm: true, note: '' })
+                      decide.mutate({
+                        kind: row.kind,
+                        id: row.id,
+                        confirm: true,
+                        note: '',
+                        documentId: row.documentId,
+                      })
                     }
                     data-testid="confirm-record"
                   >

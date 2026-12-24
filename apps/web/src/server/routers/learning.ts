@@ -167,7 +167,15 @@ export const learningRouter = router({
       .mutation(({ ctx, input }) => ctx.scope((s) => withdrawRecord(s, input.kind, input.id))),
     proposals: confirmer.query(({ ctx }) => ctx.scope(listProposals)),
     decide: confirmer
-      .input(z.object({ kind: recordKind, id, confirm: z.boolean(), note: text(500) }))
+      .input(
+        z.object({
+          kind: recordKind,
+          id,
+          confirm: z.boolean(),
+          note: text(500),
+          documentId: id.nullable(),
+        }),
+      )
       .mutation(({ ctx, input }) => ctx.scope((s) => decideRecord(s, input))),
     expiry: reader.query(({ ctx }) => ctx.scope(expiryList)),
     matrix: reader

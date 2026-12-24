@@ -314,12 +314,13 @@ export function MyLearningPage() {
       {data.personId && (
         <>
           <CertificationSheet
+            own
             personId={data.personId}
             open={certOpen}
             onOpenChange={setCertOpen}
             onSaved={setAttachTo}
           />
-          <SkillSheet personId={data.personId} open={skillOpen} onOpenChange={setSkillOpen} />
+          <SkillSheet own personId={data.personId} open={skillOpen} onOpenChange={setSkillOpen} />
           <CertificateUploadSheet certificationId={attachTo} onClose={() => setAttachTo(null)} />
         </>
       )}

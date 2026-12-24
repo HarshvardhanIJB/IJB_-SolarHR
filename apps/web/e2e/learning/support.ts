@@ -5,7 +5,6 @@ import {
   addDays,
   addRequirement,
   assignTraining,
-  decideRecord,
   listCertificationTypes,
   listSkills,
   nominate,
@@ -155,7 +154,6 @@ export async function createLearningStory(logins: {
   // The story was set up yesterday, so today's sessions could still be booked.
   setLearningClockOverride(() => new Date(`${addDays(today, -1)}T10:00:00+05:30`));
   const hr = await loadActor(db, { orgId: org, userId: logins.hr });
-  const lead = await loadActor(db, { orgId: org, userId: logins.lead });
   const [grade] = (
     await pool.query<{ id: string }>(`select id from grades where org_id = $1 and code = 'L7'`, [
       org,
@@ -251,17 +249,14 @@ export async function createLearningStory(logins: {
       effectiveFrom: addDays(today, -1),
     });
     const [skill] = await listSkills(s);
-    const proposed = await proposeSkill(s, {
+    await proposeSkill(s, {
       personId: team.persons.asha,
       skillId: skill!.id,
       level: 2,
       note: '',
     });
-    return { heightChecks: heightChecks.id, ladder: ladder.id, sessions, proposed: proposed.id };
+    return { heightChecks: heightChecks.id, ladder: ladder.id, sessions };
   });
-  await withScope(db, lead, (s) =>
-    decideRecord(s, { kind: 'skill', id: made.proposed, confirm: true, note: '' }),
-  );
   setLearningClockOverride(null);
 
   return {

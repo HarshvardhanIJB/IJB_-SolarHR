@@ -12,7 +12,7 @@ import {
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { versionInForce } from '@solarhr/module-org';
 import { AUDIT } from './constants';
-import { audit, orgToday, requirePermission } from './context';
+import { audit, orgToday, requireOrgWide } from './context';
 import { learningPermissions as p } from './permissions';
 
 export type SettingsRow = typeof learningSettings.$inferSelect;
@@ -21,7 +21,7 @@ export type CertificationTypeRow = typeof learningCertificationTypes.$inferSelec
 export type TrainingRow = typeof learningTrainings.$inferSelect;
 export type TrainingCategory = (typeof TRAINING_CATEGORIES)[number];
 
-const manage = (s: ScopedSession) => requirePermission(s, p['learning.catalogue.manage']);
+const manage = (s: ScopedSession) => requireOrgWide(s, p['learning.catalogue.manage']);
 const trimmed = (value: string) => value.trim();
 
 /** A name already taken is said so, not a database error. */

@@ -445,10 +445,12 @@ async function certificates(ctx: StoryContext, tally: Tally): Promise<void> {
       { issuedOn: addDays(expiresOn, -1095), expiresOn },
       by,
     );
-    // A second HR person confirms: never whoever recorded it, never the person it is about.
-    await ctx.as(HR_CHECKER, (s) =>
-      decideRecord(s, { kind: 'certification', id, confirm: true, note: '' }),
-    );
+    // What HR recorded for someone counts once filed; what the person recorded, HR confirms.
+    if (own) {
+      await ctx.as(HR, (s) =>
+        decideRecord(s, { kind: 'certification', id, confirm: true, note: '' }),
+      );
+    }
     tally.add('certificates');
   }
 
@@ -476,6 +478,7 @@ async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
   const seated = await ctx.db
     .select({
       personId: people.id,
+      userId: people.userId,
       department: departments.code,
     })
     .from(employments)
@@ -502,6 +505,7 @@ async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
       ),
     );
   const done = new Set(existing.map((r) => r.personId));
+  const hrUser = await ctx.userId(HR);
   for (const [i, person] of seated.entries()) {
     const id = skillId(SKILL_OF[person.department] ?? OTHER_SKILL);
     if (done.has(person.personId) || !id) continue;
@@ -509,9 +513,12 @@ async function skills(ctx: StoryContext, tally: Tally): Promise<void> {
     const made = await ctx.as(HR, (s) =>
       proposeSkill(s, { personId: person.personId, skillId: id, level: (i % 3) + 1, note: '' }),
     );
-    await ctx.as(HR_CHECKER, (s) =>
-      decideRecord(s, { kind: 'skill', id: made.id, confirm: true, note: '' }),
-    );
+    // HR's own is the one that waits: a second HR person confirms it.
+    if (person.userId === hrUser) {
+      await ctx.as(HR_CHECKER, (s) =>
+        decideRecord(s, { kind: 'skill', id: made.id, confirm: true, note: '' }),
+      );
+    }
     tally.add('skills');
   }
 

@@ -44,15 +44,15 @@ const NONE = {
  */
 type Who = 'own' | 'reader' | 'confirmer' | 'assigner' | 'sessionDesk' | 'setUp';
 const LINE = ['admin', 'hradmin', 'hrexec', 'manager', 'director'];
-const DESK = ['admin', 'hradmin', 'hrexec'];
+const COMPANY = ['admin', 'hradmin'];
 const ROLES = [...LINE, 'interviewer', 'payroll', 'employee'];
 const MAY: Record<Who, string[]> = {
   own: ROLES,
   reader: LINE,
   confirmer: LINE,
   assigner: LINE,
-  sessionDesk: DESK,
-  setUp: DESK,
+  sessionDesk: COMPANY,
+  setUp: COMPANY,
 };
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test below. */

@@ -15,12 +15,12 @@ import {
   AccessDeniedError,
   ConflictError,
   NotFoundError,
+  ScopedSession,
   ValidationError,
-  type ScopedSession,
+  getFieldCipher,
 } from '@solarhr/core';
 import {
   completeUpload,
-  requestDownload,
   requestUpload,
   storeDocument,
   type DocumentDeps,
@@ -31,6 +31,7 @@ import {
   inScope,
   lineOfActor,
   orgToday,
+  originalFile,
   ownPersonOrNull,
   peopleInScope,
   personNames,
@@ -78,6 +79,8 @@ export interface CertificationRecord {
   daysLeft: number | null;
   status: RecordStatus;
   hasDocument: boolean;
+  /** The file in hand, so a confirmation is of what was looked at. */
+  documentId: string | null;
   decisionNote: string;
   canDecide: boolean;
   canWithdraw: boolean;
@@ -105,11 +108,9 @@ async function viewer(s: ScopedSession): Promise<Viewer> {
   };
 }
 
-const decidable = (v: Viewer, row: { status: string; personId: string; proposedBy: string }) =>
-  row.status === 'proposed' &&
-  row.personId !== v.ownPersonId &&
-  row.proposedBy !== v.userId &&
-  v.confirmable.has(row.personId);
+/** Anyone who may confirm over the person may, except the person themself. */
+const decidable = (v: Viewer, row: { status: string; personId: string }) =>
+  row.status === 'proposed' && row.personId !== v.ownPersonId && v.confirmable.has(row.personId);
 
 async function skillRecords(
   s: ScopedSession,
@@ -190,6 +191,7 @@ async function certificationRecords(
     daysLeft: row.expiresOn ? daysBetween(today, row.expiresOn) : null,
     status: row.status as RecordStatus,
     hasDocument: row.documentId !== null,
+    documentId: row.documentId,
     decisionNote: row.decisionNote,
     canDecide: decidable(v, row),
     canWithdraw: row.status === 'proposed' && row.proposedBy === v.userId,
@@ -221,17 +223,23 @@ export async function personRecord(
     own,
     skills: await skillRecords(s, [personId], statuses),
     certifications: await certificationRecords(s, [personId], statuses),
-    canPropose: own || (await inScope(s, personId, p['learning.record.manage'])),
+    canPropose: own || (await inScope(s, personId, p['learning.record.confirm'])),
   };
 }
 
-async function mayProposeFor(s: ScopedSession, personId: string): Promise<void> {
+/**
+ * Who may write a record for a person: the person themself (it then waits for a confirmer), or
+ * somebody who may confirm for them, HR or their manager (they are then the second person and it is
+ * confirmed at once). True when it is the person's own.
+ */
+async function mayRecordFor(s: ScopedSession, personId: string): Promise<boolean> {
   const own = await ownPersonOrNull(s);
   if (own?.personId === personId) {
     requirePermission(s, p['learning.self.use']);
-    return;
+    return true;
   }
-  if (!(await inScope(s, personId, p['learning.record.manage']))) throw new NotFoundError();
+  if (!(await inScope(s, personId, p['learning.record.confirm']))) throw new NotFoundError();
+  return false;
 }
 
 export interface SkillProposal {
@@ -245,7 +253,7 @@ export async function proposeSkill(
   s: ScopedSession,
   input: SkillProposal,
 ): Promise<{ id: string }> {
-  await mayProposeFor(s, input.personId);
+  const own = await mayRecordFor(s, input.personId);
   const [skill] = await s.tx
     .select()
     .from(learningSkills)
@@ -285,6 +293,7 @@ export async function proposeSkill(
     skillId: input.skillId,
     level: input.level,
   });
+  if (!own) await confirmRecorded(s, 'skill', row!.id);
   return row!;
 }
 
@@ -301,7 +310,7 @@ export async function proposeCertification(
   s: ScopedSession,
   input: CertificationProposal,
 ): Promise<{ id: string }> {
-  await mayProposeFor(s, input.personId);
+  const own = await mayRecordFor(s, input.personId);
   const [type] = await s.tx
     .select()
     .from(learningCertificationTypes)
@@ -349,6 +358,8 @@ export async function proposeCertification(
     issuedOn: input.issuedOn,
     expiresOn: input.expiresOn,
   });
+  // With nothing to attach it counts at once; otherwise when the recorder adds the file.
+  if (!own && !type.requiresDocument) await confirmRecorded(s, 'certification', row!.id);
   return row!;
 }
 
@@ -377,6 +388,41 @@ async function ownUpload(s: ScopedSession, id: string) {
   return row;
 }
 
+/**
+ * The caller, able to file the one document checked above: a manager records a certificate for
+ * their report but holds the document permission only for their own. Only ever used after
+ * `ownUpload` (the record's subject or whoever recorded it).
+ */
+const filer = (s: ScopedSession): ScopedSession =>
+  new ScopedSession(
+    s.tx,
+    {
+      ...s.actor,
+      grants: [
+        ...s.actor.grants,
+        {
+          permission: 'documents.document.upload',
+          scopeType: 'all',
+          scopeRef: null,
+          departmentIds: [],
+          roleKey: 'learning.certificate',
+        },
+      ],
+    },
+    getFieldCipher(),
+  );
+
+/** A certificate somebody else recorded counts as soon as its file is there. */
+async function confirmIfRecorded(
+  s: ScopedSession,
+  row: { id: string; personId: string; proposedBy: string },
+): Promise<void> {
+  const own = await ownPersonOrNull(s);
+  if (row.proposedBy !== s.actor.userId || row.personId === own?.personId) return;
+  if (!(await inScope(s, row.personId, p['learning.record.confirm']))) return;
+  await confirmRecorded(s, 'certification', row.id);
+}
+
 export interface FileInput {
   fileName: string;
   mediaType: string;
@@ -397,7 +443,7 @@ export async function requestCertificateUpload(
     .from(learningCertificationTypes)
     .where(eq(learningCertificationTypes.id, row.certificationTypeId));
   return requestUpload(
-    s,
+    filer(s),
     {
       typeKey: CERTIFICATE_DOCUMENT_TYPE,
       ownerEntityType: CERTIFICATION_OWNER,
@@ -435,13 +481,14 @@ export async function completeCertificateUpload(
   if (!intent || intent.ownerId !== row.id || intent.ownerType !== CERTIFICATION_OWNER) {
     throw new NotFoundError();
   }
-  const result = await completeUpload(s, intentId, deps);
+  const result = await completeUpload(filer(s), intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
   await s.tx
     .update(learningPersonCertifications)
     .set({ documentId: result.document.id })
     .where(eq(learningPersonCertifications.id, row.id));
   await audit(s, 'attach', AUDIT.personCertification, row.id, { documentId: result.document.id });
+  await confirmIfRecorded(s, row);
   return { documentId: result.document.id };
 }
 
@@ -462,7 +509,7 @@ export async function storeCertificateFile(
     .from(learningCertificationTypes)
     .where(eq(learningCertificationTypes.id, row.certificationTypeId));
   const { document } = await storeDocument(
-    s,
+    filer(s),
     {
       typeKey: CERTIFICATE_DOCUMENT_TYPE,
       ownerEntityType: CERTIFICATION_OWNER,
@@ -482,6 +529,7 @@ export async function storeCertificateFile(
     .set({ documentId: document.id })
     .where(eq(learningPersonCertifications.id, row.id));
   await audit(s, 'attach', AUDIT.personCertification, row.id, { documentId: document.id });
+  await confirmIfRecorded(s, row);
   return { documentId: document.id };
 }
 
@@ -507,7 +555,7 @@ export async function certificateDownload(
     );
   if (!mine) throw new NotFoundError();
   await audit(s, 'download', AUDIT.personCertification, row.id, { documentId: row.documentId });
-  return requestDownload(trustedSession(s), row.documentId, {}, deps);
+  return originalFile(trustedSession(s), row.documentId, deps);
 }
 
 export type RecordKind = 'skill' | 'certification';
@@ -554,20 +602,21 @@ export interface Decision {
   id: string;
   confirm: boolean;
   note: string;
+  /** For a certificate: the file the confirmer looked at (left out by server code). */
+  documentId?: string | null | undefined;
 }
 
-/** Refuses anyone but a second user who reaches the person, and anything already answered. */
+/** Refuses the person themself, anyone who does not reach them, and anything already answered. */
 async function checkDecision(
   s: ScopedSession,
   input: Decision,
-  row: { personId: string; proposedBy: string; status: string },
+  row: { personId: string; status: string },
 ): Promise<void> {
   await requireInScope(s, row.personId, p['learning.record.confirm']);
   if (row.status !== 'proposed') throw new ConflictError('errors.learning.alreadyDecided');
   const own = await ownPersonOrNull(s);
-  if (row.proposedBy === s.actor.userId || row.personId === own?.personId) {
-    throw new AccessDeniedError('errors.learning.ownRecord');
-  }
+  // Nobody confirms their own, HR included.
+  if (row.personId === own?.personId) throw new AccessDeniedError('errors.learning.ownRecord');
   if (!input.confirm && !input.note.trim()) {
     throw new ValidationError('errors.learning.reasonRequired');
   }
@@ -595,7 +644,7 @@ async function decideSkill(s: ScopedSession, input: Decision) {
     .from(learningSkills)
     .where(eq(learningSkills.id, row.skillId));
   if (input.confirm) {
-    await s.tx
+    const replaced = await s.tx
       .update(learningPersonSkills)
       .set({ status: 'superseded' })
       .where(
@@ -605,7 +654,11 @@ async function decideSkill(s: ScopedSession, input: Decision) {
           eq(learningPersonSkills.skillId, row.skillId),
           eq(learningPersonSkills.status, 'confirmed'),
         ),
-      );
+      )
+      .returning({ id: learningPersonSkills.id });
+    for (const old of replaced) {
+      await audit(s, 'supersede', AUDIT.personSkill, old.id, { by: row.id });
+    }
   }
   await s.tx
     .update(learningPersonSkills)
@@ -635,7 +688,11 @@ async function decideCertification(s: ScopedSession, input: Decision) {
     if (type?.requiresDocument && !row.documentId) {
       throw new ValidationError('errors.learning.documentRequired');
     }
-    await s.tx
+    // The person may swap the file while it waits: only the one looked at is confirmed.
+    if (input.documentId !== undefined && input.documentId !== row.documentId) {
+      throw new ConflictError('errors.learning.fileChanged');
+    }
+    const replaced = await s.tx
       .update(learningPersonCertifications)
       .set({ status: 'superseded' })
       .where(
@@ -645,7 +702,11 @@ async function decideCertification(s: ScopedSession, input: Decision) {
           eq(learningPersonCertifications.certificationTypeId, row.certificationTypeId),
           eq(learningPersonCertifications.status, 'confirmed'),
         ),
-      );
+      )
+      .returning({ id: learningPersonCertifications.id });
+    for (const old of replaced) {
+      await audit(s, 'supersede', AUDIT.personCertification, old.id, { by: row.id });
+    }
   }
   await s.tx
     .update(learningPersonCertifications)
@@ -654,12 +715,12 @@ async function decideCertification(s: ScopedSession, input: Decision) {
   return { personId: row.personId, item: type?.name ?? '' };
 }
 
-/**
- * The second user's answer to a proposal. Never the person it is about and never whoever proposed
- * it. A confirmed record replaces the person's earlier confirmed one of the same skill or type.
- */
-export async function decideRecord(s: ScopedSession, input: Decision): Promise<void> {
-  requirePermission(s, p['learning.record.confirm']);
+/** Applies a confirmation or refusal, writes its audit entry and tells the person. */
+async function applyDecision(
+  s: ScopedSession,
+  input: Decision,
+  metadata: Record<string, unknown> = {},
+): Promise<void> {
   const decided =
     input.kind === 'skill' ? await decideSkill(s, input) : await decideCertification(s, input);
   await audit(
@@ -667,7 +728,7 @@ export async function decideRecord(s: ScopedSession, input: Decision): Promise<v
     input.confirm ? 'confirm' : 'reject',
     input.kind === 'skill' ? AUDIT.personSkill : AUDIT.personCertification,
     input.id,
-    { personId: decided.personId },
+    { personId: decided.personId, ...metadata },
   );
   const [person] = await s.tx
     .select({ userId: people.userId })
@@ -681,6 +742,20 @@ export async function decideRecord(s: ScopedSession, input: Decision): Promise<v
       link: PATHS.mine,
     });
   }
+}
+
+/** What HR or a manager recorded for somebody else: they are the second person. */
+async function confirmRecorded(s: ScopedSession, kind: RecordKind, id: string): Promise<void> {
+  await applyDecision(s, { kind, id, confirm: true, note: '' }, { recordedForAnother: true });
+}
+
+/**
+ * The answer to a record that waits (what a person proposed for themself). Never by the person it
+ * is about. A confirmed record replaces the person's earlier confirmed one of the same skill or type.
+ */
+export async function decideRecord(s: ScopedSession, input: Decision): Promise<void> {
+  requirePermission(s, p['learning.record.confirm']);
+  await applyDecision(s, input);
 }
 
 export interface Proposals {

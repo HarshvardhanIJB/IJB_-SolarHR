@@ -7,6 +7,8 @@ import {
   learningAssignments,
   learningAttempts,
   learningPersonCertifications,
+  learningPersonSkills,
+  people,
   notifications,
 } from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
@@ -15,6 +17,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { completeUpload, requestUpload } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addEmployeeLogin,
@@ -26,8 +29,10 @@ import {
 import {
   addRequirement,
   assignTraining,
+  certificateDownload,
   completeCertificateUpload,
   completeVideoUpload,
+  courseView,
   decideRecord,
   endRule,
   expiryList,
@@ -35,6 +40,7 @@ import {
   giveFeedback,
   learningWork,
   listCertificationTypes,
+  listRules,
   listSkills,
   listTrainings,
   markAttendance,
@@ -91,6 +97,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
   let posh = '';
   let induction = '';
   let ruleId = '';
+  let heightSession = '';
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
     withScope(db(), actor, work);
@@ -192,6 +199,18 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       );
       expect(new Set(rows.map((r) => r.dueOn))).toEqual(new Set(['2026-10-01']));
       expect(await noticesOf(asha, 'learning.notice.assigned')).toBe(1);
+      // Somebody with no seat yet is not given training by hand either: the job would close it.
+      expect(
+        await refusal(
+          as(hr, (s) =>
+            assignTraining(s, {
+              personIds: [team.persons.chetan],
+              trainingId: induction,
+              dueOn: '2026-12-01',
+            }),
+          ),
+        ),
+      ).toBe('errors.learning.noSeat');
     });
 
     it('reaches a joiner on the day they join, due a week later', async () => {
@@ -236,6 +255,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
           seats: 2,
         }),
       );
+      heightSession = session.id;
       await as(asha, (s) => nominate(s, { sessionId: session.id, personIds: [team.persons.asha] }));
       // A colleague cannot book another; a manager books their own people.
       expect(
@@ -314,11 +334,50 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       )!;
       expect(first).toMatchObject({ completedOn: '2026-10-13', cancelledOn: null });
     });
+
+    it('never leaves two rounds open when an old attendance is corrected', async () => {
+      pin('2027-09-20');
+      await as(hr, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.asha],
+          trainingId: height,
+          dueOn: '2027-10-31',
+        }),
+      );
+      await as(lead, (s) =>
+        markAttendance(s, {
+          sessionId: heightSession,
+          marks: [{ personId: team.persons.asha, attendance: 'absent' }],
+        }),
+      );
+      const open = (await rowsOf(height)).filter(
+        (r) => r.personId === team.persons.asha && !r.completedOn && !r.cancelledOn,
+      );
+      expect(open.map((r) => r.cycle)).toEqual([2]);
+    });
   });
 
   describe('certificates and skills', () => {
     let certification = '';
     let heightType = '';
+
+    const attach = async (actor: Actor, certificationId: string) => {
+      const deps = { store: storage.store };
+      const ticket = await as(actor, (s) =>
+        requestCertificateUpload(
+          s,
+          certificationId,
+          { fileName: 'certificate.pdf', mediaType: 'application/pdf', sizeBytes: PDF.length },
+          deps,
+        ),
+      );
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, PDF, { contentType: 'application/pdf' });
+      await as(actor, (s) => completeCertificateUpload(s, certificationId, ticket.intentId, deps));
+    };
 
     it('are proposed by the person and confirmed by somebody else, with the file', async () => {
       pin('2026-11-01');
@@ -366,6 +425,9 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         .where(eq(documentUploadIntents.id, ticket.intentId));
       await storage.store.put(intent!.storageKey, PDF, { contentType: 'application/pdf' });
       await as(asha, (s) => completeCertificateUpload(s, certification, ticket.intentId, deps));
+      expect(
+        await refusal(as(lead, (s) => decideRecord(s, { ...confirm, documentId: null }))),
+      ).toBe('errors.learning.fileChanged');
       await as(lead, (s) => decideRecord(s, confirm));
       const mine = await as(asha, myLearning);
       expect(mine.certifications[0]).toMatchObject({
@@ -375,16 +437,103 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       });
     });
 
-    it('cannot be confirmed by whoever recorded it, and a decided one cannot be rewritten', async () => {
+    it('count at once when HR or the manager records them for someone else', async () => {
       const [skill] = await as(hr, listSkills);
       const made = await as(hr, (s) =>
         proposeSkill(s, { personId: team.persons.bala, skillId: skill!.id, level: 2, note: '' }),
+      );
+      const [row] = await db()
+        .select()
+        .from(learningPersonSkills)
+        .where(eq(learningPersonSkills.id, made.id));
+      expect(row).toMatchObject({ status: 'confirmed', decidedBy: hr.userId });
+      const [entry] = await db()
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, made.id), eq(auditLog.action, 'confirm')));
+      expect(entry!.metadata).toMatchObject({ recordedForAnother: true });
+
+      // The manager records a certificate: it waits only for its file, which they may add.
+      const types = await as(lead, listCertificationTypes);
+      const recorded = await as(lead, (s) =>
+        proposeCertification(s, {
+          personId: team.persons.bala,
+          certificationTypeId: types.find((x) => x.name === 'First aid at work')!.id,
+          issuer: 'Demo Safety Institute',
+          certificateNumber: 'DEMO-FA-002',
+          issuedOn: '2026-02-01',
+          expiresOn: '2030-01-31',
+        }),
+      );
+      const statusOf = async () =>
+        (
+          await db()
+            .select()
+            .from(learningPersonCertifications)
+            .where(eq(learningPersonCertifications.id, recorded.id))
+        )[0]!;
+      expect((await statusOf()).status).toBe('proposed');
+      await attach(lead, recorded.id);
+      expect(await statusOf()).toMatchObject({ status: 'confirmed', decidedBy: lead.userId });
+    });
+
+    it('are never confirmed by the person they are about, HR included', async () => {
+      const [own] = await db()
+        .select({ id: people.id })
+        .from(people)
+        .where(and(eq(people.orgId, t.orgId), eq(people.userId, hr.userId!)));
+      const [skill] = await as(hr, listSkills);
+      const made = await as(hr, (s) =>
+        proposeSkill(s, { personId: own!.id, skillId: skill!.id, level: 3, note: '' }),
       );
       const confirm = { kind: 'skill' as const, id: made.id, confirm: true, note: '' };
       expect(await refusal(as(hr, (s) => decideRecord(s, confirm)))).toBe(
         'errors.learning.ownRecord',
       );
-      await as(lead, (s) => decideRecord(s, confirm));
+      // The database holds the same line.
+      await expect(
+        as(hr, (s) =>
+          s.tx
+            .update(learningPersonSkills)
+            .set({ status: 'confirmed', decidedBy: hr.userId })
+            .where(eq(learningPersonSkills.id, made.id)),
+        ),
+      ).rejects.toThrow();
+      await as(hrExec, (s) => decideRecord(s, confirm));
+    });
+
+    it('keep the file that was confirmed, and a decided record cannot be rewritten', async () => {
+      const [record] = await db()
+        .select()
+        .from(learningPersonCertifications)
+        .where(eq(learningPersonCertifications.id, certification));
+      // The person adds another version through the documents screens.
+      const deps = { store: storage.store };
+      const ticket = await as(asha, (s) =>
+        requestUpload(
+          s,
+          {
+            typeKey: 'learning_certificate',
+            documentId: record!.documentId!,
+            ownerEntityType: 'learning.certification',
+            ownerEntityId: certification,
+            title: 'Swapped',
+            fileName: 'other.pdf',
+            mediaType: 'application/pdf',
+            sizeBytes: PDF.length,
+          },
+          deps,
+        ),
+      );
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, PDF, { contentType: 'application/pdf' });
+      await as(asha, (s) => completeUpload(s, ticket.intentId, deps));
+      const file = await as(lead, (s) => certificateDownload(s, certification, deps));
+      expect(file.version.versionNo).toBe(1);
+
       await expect(
         as(hr, (s) =>
           s.tx
@@ -565,6 +714,29 @@ describe.skipIf(!gate.available)('learning (database)', () => {
     });
   });
 
+  describe('company-wide set-up', () => {
+    it('is closed to a grant that covers one legal entity only', async () => {
+      const scoped: Actor = {
+        ...hr,
+        grants: hr.grants.map((g) => ({ ...g, scopeType: 'entity', scopeRef: team.entityId })),
+      };
+      expect(await refusal(as(scoped, listRules))).toBe('errors.core.accessDenied');
+      expect(
+        await refusal(
+          as(scoped, (s) =>
+            saveCourseItem(s, {
+              trainingId: induction,
+              kind: 'link',
+              title: 'x',
+              url: 'https://example.com/x',
+              sortOrder: 9,
+            }),
+          ),
+        ),
+      ).toBe('errors.core.accessDenied');
+    });
+  });
+
   describe('courses', () => {
     it('take only secure links, and finishing every item completes a training without questions', async () => {
       pin('2027-03-01');
@@ -592,6 +764,19 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(await as(bala, (s) => markItemDone(s, one.id))).toEqual({ completed: false });
       expect(await as(bala, (s) => markItemDone(s, two.id))).toEqual({ completed: true });
       expect(await rowOf('bala', induction)).toMatchObject({ completionKind: 'course' });
+
+      // Assigned again, nothing counts as done until it is done again.
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.bala],
+          trainingId: induction,
+          dueOn: '2027-04-30',
+        }),
+      );
+      const fresh = await as(bala, (s) => courseView(s, induction));
+      expect(fresh.items.map((i) => i.done)).toEqual([false, false]);
+      expect(await as(bala, (s) => markItemDone(s, one.id))).toEqual({ completed: false });
+      expect(await as(bala, (s) => markItemDone(s, two.id))).toEqual({ completed: true });
     });
 
     it('accept an uploaded video only when the file is one, under its own key', async () => {

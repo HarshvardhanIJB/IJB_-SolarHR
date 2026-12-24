@@ -31,6 +31,7 @@ async function claim(
   subjectId: string,
   reminder: Reminder,
   today: string,
+  forDate: string,
 ): Promise<boolean> {
   const made = await s.tx
     .insert(learningReminders)
@@ -40,6 +41,7 @@ async function claim(
         subjectType,
         subjectId,
         threshold,
+        forDate,
         sentOn: today,
       })),
     )
@@ -79,7 +81,8 @@ async function certificateReminders(
     const person = seats.get(row.personId);
     if (!person) continue;
     const reminder = certificateReminder(row.expiresOn!, today, days);
-    if (!reminder || !(await claim(s, 'certification', row.id, reminder, today))) continue;
+    if (!reminder || !(await claim(s, 'certification', row.id, reminder, today, row.expiresOn!)))
+      continue;
     const expired = row.expiresOn! < today;
     const vars = { certificate: row.name, date: row.expiresOn! };
     if (person.userId) {
@@ -133,7 +136,7 @@ async function assignmentReminders(
     const person = seats.get(row.personId);
     if (!person) continue;
     const reminder = assignmentReminder(row.dueOn, today, dueSoonDays, repeatDays);
-    if (!reminder || !(await claim(s, 'assignment', row.id, reminder, today))) continue;
+    if (!reminder || !(await claim(s, 'assignment', row.id, reminder, today, row.dueOn))) continue;
     const overdue = row.dueOn < today;
     const vars = { training: row.name, due: row.dueOn };
     if (person.userId) {

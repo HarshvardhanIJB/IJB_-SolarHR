@@ -1,7 +1,13 @@
 import { and, asc, eq } from '@solarhr/db/orm';
 import { departments, grades, legalEntities, locations, people } from '@solarhr/db';
 import { type ScopedSession } from '@solarhr/core';
-import { peopleInScope, orgToday, ownPersonOrNull, requirePermission } from './context';
+import {
+  peopleInScope,
+  orgToday,
+  ownPersonOrNull,
+  requirePermission,
+  requireOrgWide,
+} from './context';
 import { assignmentsOf, type AssignmentView } from './assignments';
 import { myPlans, type MyPlan } from './courses';
 import { seatOptions, type SeatOption } from './catalogue';
@@ -81,7 +87,7 @@ export async function assignablePeople(s: ScopedSession): Promise<NamedOption[]>
 
 /** Colleagues who can be named as a trainer. */
 export async function trainerOptions(s: ScopedSession): Promise<NamedOption[]> {
-  requirePermission(s, p['learning.session.manage']);
+  requireOrgWide(s, p['learning.session.manage']);
   const rows = await s.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
@@ -100,7 +106,7 @@ export interface SetupOptions {
 
 /** What a rule, a plan or a requirement can name. */
 export async function setupOptions(s: ScopedSession): Promise<SetupOptions> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const org = s.actor.orgId;
   const g = await s.tx
     .select({ id: grades.id, code: grades.code, label: grades.label, rank: grades.rank })

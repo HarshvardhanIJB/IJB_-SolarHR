@@ -33,7 +33,7 @@ CREATE TABLE "learning_assignments" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "learning_assignments_cycle_uq" UNIQUE("org_id","person_id","training_id","cycle"),
-	CONSTRAINT "learning_assignments_source" CHECK ("learning_assignments"."source" in ('rule', 'manual', 'plan')),
+	CONSTRAINT "learning_assignments_source" CHECK ("learning_assignments"."source" in ('rule', 'manual')),
 	CONSTRAINT "learning_assignments_completion" CHECK (("learning_assignments"."completed_on" is null) = ("learning_assignments"."completion_kind" is null) and ("learning_assignments"."completion_kind" is null or "learning_assignments"."completion_kind" in ('session', 'course', 'assessment', 'recorded')))
 );
 --> statement-breakpoint
@@ -44,13 +44,14 @@ CREATE TABLE "learning_attempts" (
 	"assessment_id" uuid NOT NULL,
 	"person_id" uuid NOT NULL,
 	"attempt_no" integer NOT NULL,
+	"assignment_id" uuid,
 	"question_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"answers" jsonb,
 	"score_percent" integer,
 	"passed" boolean,
 	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"submitted_at" timestamp with time zone,
-	"certificate_request_id" uuid,
+	"certificate_document_id" uuid,
 	CONSTRAINT "learning_attempts_uq" UNIQUE("org_id","assessment_id","person_id","attempt_no")
 );
 --> statement-breakpoint
@@ -111,6 +112,7 @@ CREATE TABLE "learning_item_progress" (
 	"org_id" uuid NOT NULL,
 	"person_id" uuid NOT NULL,
 	"item_id" uuid NOT NULL,
+	"assignment_id" uuid,
 	"completed_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "learning_item_progress_uq" UNIQUE("org_id","person_id","item_id")
 );
@@ -153,7 +155,7 @@ CREATE TABLE "learning_person_certifications" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "learning_person_certifications_status" CHECK ("learning_person_certifications"."status" in ('proposed', 'confirmed', 'rejected', 'superseded', 'withdrawn')),
 	CONSTRAINT "learning_person_certifications_dates" CHECK ("learning_person_certifications"."expires_on" is null or "learning_person_certifications"."expires_on" >= "learning_person_certifications"."issued_on"),
-	CONSTRAINT "learning_person_certifications_two_users" CHECK ("learning_person_certifications"."status" <> 'confirmed' or ("learning_person_certifications"."decided_by" is not null and "learning_person_certifications"."decided_by" <> "learning_person_certifications"."proposed_by"))
+	CONSTRAINT "learning_person_certifications_decided" CHECK ("learning_person_certifications"."status" <> 'confirmed' or "learning_person_certifications"."decided_by" is not null)
 );
 --> statement-breakpoint
 ALTER TABLE "learning_person_certifications" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -173,7 +175,7 @@ CREATE TABLE "learning_person_skills" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "learning_person_skills_status" CHECK ("learning_person_skills"."status" in ('proposed', 'confirmed', 'rejected', 'superseded', 'withdrawn')),
 	CONSTRAINT "learning_person_skills_level" CHECK ("learning_person_skills"."level" > 0),
-	CONSTRAINT "learning_person_skills_two_users" CHECK ("learning_person_skills"."status" <> 'confirmed' or ("learning_person_skills"."decided_by" is not null and "learning_person_skills"."decided_by" <> "learning_person_skills"."proposed_by"))
+	CONSTRAINT "learning_person_skills_decided" CHECK ("learning_person_skills"."status" <> 'confirmed' or "learning_person_skills"."decided_by" is not null)
 );
 --> statement-breakpoint
 ALTER TABLE "learning_person_skills" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -227,9 +229,10 @@ CREATE TABLE "learning_reminders" (
 	"subject_type" text NOT NULL,
 	"subject_id" uuid NOT NULL,
 	"threshold" integer NOT NULL,
+	"for_date" date NOT NULL,
 	"sent_on" date NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "learning_reminders_uq" UNIQUE("org_id","subject_type","subject_id","threshold"),
+	CONSTRAINT "learning_reminders_uq" UNIQUE("org_id","subject_type","subject_id","threshold","for_date"),
 	CONSTRAINT "learning_reminders_subject" CHECK ("learning_reminders"."subject_type" in ('certification', 'assignment'))
 );
 --> statement-breakpoint
@@ -262,6 +265,7 @@ CREATE TABLE "learning_rules" (
 	"location_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"legal_entity_ids" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"joiners_only" boolean DEFAULT false NOT NULL,
+	"joiners_from" date NOT NULL,
 	"due_days" integer NOT NULL,
 	"joiner_due_days" integer,
 	"repeat_months" integer,
@@ -353,6 +357,7 @@ ALTER TABLE "learning_assignments" ADD CONSTRAINT "learning_assignments_rule_id_
 ALTER TABLE "learning_attempts" ADD CONSTRAINT "learning_attempts_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_attempts" ADD CONSTRAINT "learning_attempts_assessment_id_learning_assessments_id_fk" FOREIGN KEY ("assessment_id") REFERENCES "public"."learning_assessments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_attempts" ADD CONSTRAINT "learning_attempts_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "learning_attempts" ADD CONSTRAINT "learning_attempts_assignment_id_learning_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."learning_assignments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_certification_types" ADD CONSTRAINT "learning_certification_types_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_course_items" ADD CONSTRAINT "learning_course_items_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_course_items" ADD CONSTRAINT "learning_course_items_training_id_learning_trainings_id_fk" FOREIGN KEY ("training_id") REFERENCES "public"."learning_trainings"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -362,6 +367,7 @@ ALTER TABLE "learning_feedback" ADD CONSTRAINT "learning_feedback_person_id_peop
 ALTER TABLE "learning_item_progress" ADD CONSTRAINT "learning_item_progress_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_item_progress" ADD CONSTRAINT "learning_item_progress_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_item_progress" ADD CONSTRAINT "learning_item_progress_item_id_learning_course_items_id_fk" FOREIGN KEY ("item_id") REFERENCES "public"."learning_course_items"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "learning_item_progress" ADD CONSTRAINT "learning_item_progress_assignment_id_learning_assignments_id_fk" FOREIGN KEY ("assignment_id") REFERENCES "public"."learning_assignments"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_nominations" ADD CONSTRAINT "learning_nominations_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_nominations" ADD CONSTRAINT "learning_nominations_session_id_learning_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."learning_sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "learning_nominations" ADD CONSTRAINT "learning_nominations_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -464,3 +470,21 @@ END $$;
 --> statement-breakpoint
 CREATE TRIGGER learning_attempts_guard BEFORE UPDATE ON learning_attempts
   FOR EACH ROW EXECUTE FUNCTION learning_attempt_guard();
+--> statement-breakpoint
+-- Nobody confirms their own skill or certificate, whatever role they hold.
+CREATE FUNCTION learning_record_not_own() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.status = 'confirmed' AND EXISTS (
+    SELECT 1 FROM people WHERE id = NEW.person_id AND user_id = NEW.decided_by
+  ) THEN
+    RAISE EXCEPTION 'Nobody confirms their own record';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER learning_person_skills_not_own BEFORE INSERT OR UPDATE OF status ON learning_person_skills
+  FOR EACH ROW EXECUTE FUNCTION learning_record_not_own();
+--> statement-breakpoint
+CREATE TRIGGER learning_person_certifications_not_own
+  BEFORE INSERT OR UPDATE OF status ON learning_person_certifications
+  FOR EACH ROW EXECUTE FUNCTION learning_record_not_own();

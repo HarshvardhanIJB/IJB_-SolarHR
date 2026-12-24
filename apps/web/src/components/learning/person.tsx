@@ -109,12 +109,13 @@ export function PersonLearningPage({ personId }: { personId: string }) {
         )}
       </div>
       <CertificationSheet
+        own={data.own}
         personId={personId}
         open={certOpen}
         onOpenChange={setCertOpen}
         onSaved={setAttachTo}
       />
-      <SkillSheet personId={personId} open={skillOpen} onOpenChange={setSkillOpen} />
+      <SkillSheet own={data.own} personId={personId} open={skillOpen} onOpenChange={setSkillOpen} />
       <CertificateUploadSheet certificationId={attachTo} onClose={() => setAttachTo(null)} />
     </Page>
   );

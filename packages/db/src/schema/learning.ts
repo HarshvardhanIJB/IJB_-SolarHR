@@ -19,7 +19,8 @@ import { people, positions } from './org-structure';
 
 /*
  * Learning and skills (WP-52). Catalogues (skills, certification types, trainings) are data HR
- * edits. What a person holds is proposed and then confirmed by a second user. A rule says who must
+ * edits. What a person proposes is confirmed by a second user; what HR or a manager records for
+ * them counts at once. Nobody confirms their own (a trigger in the migration holds that). A rule says who must
  * take a training and by when; the assignment job turns rules into one row per person, training and
  * cycle. An assignment's state (assigned, due, done, overdue) is worked out from its dates and is
  * never stored. Sessions, courses and assessments complete assignments.
@@ -160,8 +161,8 @@ export const learningPersonSkills = pgTable(
     check('learning_person_skills_status', sql`${t.status} in (${list(LEARNING_RECORD_STATUSES)})`),
     check('learning_person_skills_level', sql`${t.level} > 0`),
     check(
-      'learning_person_skills_two_users',
-      sql`${t.status} <> 'confirmed' or (${t.decidedBy} is not null and ${t.decidedBy} <> ${t.proposedBy})`,
+      'learning_person_skills_decided',
+      sql`${t.status} <> 'confirmed' or ${t.decidedBy} is not null`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -206,8 +207,8 @@ export const learningPersonCertifications = pgTable(
       sql`${t.expiresOn} is null or ${t.expiresOn} >= ${t.issuedOn}`,
     ),
     check(
-      'learning_person_certifications_two_users',
-      sql`${t.status} <> 'confirmed' or (${t.decidedBy} is not null and ${t.decidedBy} <> ${t.proposedBy})`,
+      'learning_person_certifications_decided',
+      sql`${t.status} <> 'confirmed' or ${t.decidedBy} is not null`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -298,6 +299,8 @@ export const learningItemProgress = pgTable(
     itemId: uuid('item_id')
       .notNull()
       .references(() => learningCourseItems.id),
+    /** The assignment in hand when it was finished: a repeated training starts afresh. */
+    assignmentId: uuid('assignment_id').references(() => learningAssignments.id),
     completedAt: timestamp('completed_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -324,6 +327,8 @@ export const learningRules = pgTable(
     legalEntityIds: idList('legal_entity_ids'),
     /** Only people who join on or after the rule starts. */
     joinersOnly: boolean('joiners_only').notNull().default(false),
+    /** "Joiners" are people who join from this day: kept when a rule is changed. */
+    joinersFrom: date('joiners_from').notNull(),
     /** Days from assignment to the due date. */
     dueDays: integer('due_days').notNull(),
     /** For someone who joins after the rule starts: days from the joining date (else dueDays). */
@@ -577,11 +582,13 @@ export const learningReminders = pgTable(
     subjectId: uuid('subject_id').notNull(),
     /** Days before the date; 0 the day itself; negative numbers after it. */
     threshold: integer('threshold').notNull(),
+    /** The expiry or due date it was about: a new date is chased again. */
+    forDate: date('for_date').notNull(),
     sentOn: date('sent_on').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('learning_reminders_uq').on(t.orgId, t.subjectType, t.subjectId, t.threshold),
+    unique('learning_reminders_uq').on(t.orgId, t.subjectType, t.subjectId, t.threshold, t.forDate),
     check('learning_reminders_subject', sql`${t.subjectType} in (${list(REMINDER_SUBJECTS)})`),
     orgIsolation(t.orgId),
   ],

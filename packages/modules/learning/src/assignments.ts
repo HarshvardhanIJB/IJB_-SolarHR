@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray, isNull } from '@solarhr/db/orm';
 import {
   departments,
   learningAssessments,
@@ -205,6 +205,8 @@ export async function assignTraining(
   let skipped = 0;
   for (const personId of ids) {
     await requireInScope(s, personId, p['learning.assignment.manage']);
+    // The job closes what is open for someone with no seat, so none is opened for them.
+    if (!seats.has(personId)) throw new ValidationError('errors.learning.noSeat');
     const [latest] = await s.tx
       .select()
       .from(learningAssignments)
@@ -345,8 +347,33 @@ export async function reopenCompletion(
         eq(learningAssignments.completionRef, input.ref),
       ),
     )
-    .returning({ id: learningAssignments.id });
+    .returning({
+      id: learningAssignments.id,
+      trainingId: learningAssignments.trainingId,
+      cycle: learningAssignments.cycle,
+    });
   for (const row of rows) {
     await audit(s, 'reopen', AUDIT.assignment, row.id, { personId: input.personId });
+    // If the next round was already assigned, that one is what is open: never two at once.
+    const [later] = await s.tx
+      .select({ id: learningAssignments.id })
+      .from(learningAssignments)
+      .where(
+        and(
+          eq(learningAssignments.orgId, s.actor.orgId),
+          eq(learningAssignments.personId, input.personId),
+          eq(learningAssignments.trainingId, row.trainingId),
+          gt(learningAssignments.cycle, row.cycle),
+          isNull(learningAssignments.cancelledOn),
+        ),
+      )
+      .limit(1);
+    if (later) {
+      await s.tx
+        .update(learningAssignments)
+        .set({ cancelledOn: await orgToday(s) })
+        .where(eq(learningAssignments.id, row.id));
+      await audit(s, 'cancel', AUDIT.assignment, row.id, { personId: input.personId });
+    }
   }
 }

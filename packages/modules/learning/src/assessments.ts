@@ -18,13 +18,14 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { generateDocument, getPublishedVersion, type PdfRenderer } from '@solarhr/core/templates';
-import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
+import { type DocumentDeps } from '@solarhr/core/documents';
 import { AUDIT, ATTEMPT_OWNER, PASS_DOCUMENT_TYPE, PASS_TEMPLATE_KEY } from './constants';
 import {
   audit,
   orgTimezone,
   inScope,
   orgToday,
+  originalFile,
   ownPerson,
   ownPersonOrNull,
   requireOwnOrInScope,
@@ -32,6 +33,7 @@ import {
   seatedPeople,
   trustedSession,
   type SeatedPerson,
+  requireOrgWide,
 } from './context';
 import { findTraining } from './catalogue';
 import { completeAssignment } from './assignments';
@@ -80,7 +82,7 @@ export async function adminAssessment(
   s: ScopedSession,
   trainingId: string,
 ): Promise<AdminAssessment | null> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const assessment = await findAssessment(s, trainingId);
   if (!assessment) return null;
   const rows = await s.tx
@@ -118,7 +120,7 @@ export interface AssessmentInput {
 }
 
 export async function saveAssessment(s: ScopedSession, input: AssessmentInput): Promise<void> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   await findTraining(s, input.trainingId);
   const { passPercent, attemptsAllowed, active } = input;
   if (
@@ -163,7 +165,7 @@ export async function saveQuestion(
   s: ScopedSession,
   input: QuestionInput,
 ): Promise<{ id: string }> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const assessment = await findAssessment(s, input.trainingId);
   if (!assessment) throw new NotFoundError();
   const text = input.text.trim();
@@ -599,7 +601,7 @@ export async function passCertificate(
     return { status: (await certificateBlocker(s, attempt)) ? 'preparing' : 'unavailable' };
   }
   await audit(s, 'download', AUDIT.attempt, attempt.id);
-  const file = await requestDownload(trustedSession(s), attempt.certificateDocumentId, {}, deps);
+  const file = await originalFile(trustedSession(s), attempt.certificateDocumentId, deps);
   return { status: 'ready', url: file.url, fileName: file.fileName };
 }
 

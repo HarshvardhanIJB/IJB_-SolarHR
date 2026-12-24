@@ -9,13 +9,7 @@ import {
   learningTrainings,
   type COURSE_ITEM_KINDS,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-  hasPermission,
-  type ScopedSession,
-} from '@solarhr/core';
+import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import {
   completeUpload,
   requestDownload,
@@ -39,6 +33,8 @@ import {
   requirePermission,
   seatedPeople,
   trustedSession,
+  requireOrgWide,
+  holdsOrgWide,
 } from './context';
 import { findTraining, listTrainings, type TrainingCategory, type TrainingRow } from './catalogue';
 import { assignmentsOf, completeAssignment, type AssignmentView } from './assignments';
@@ -87,10 +83,12 @@ async function itemsOf(s: ScopedSession, trainingId: string): Promise<ItemRow[]>
     .orderBy(asc(learningCourseItems.sortOrder), asc(learningCourseItems.createdAt));
 }
 
+/** What the person has finished: for an assignment, only what was finished while it was in hand. */
 async function progressOf(
   s: ScopedSession,
   personId: string,
   itemIds: string[],
+  assignmentId: string | null,
 ): Promise<Set<string>> {
   if (itemIds.length === 0) return new Set();
   const rows = await s.tx
@@ -101,9 +99,22 @@ async function progressOf(
         eq(learningItemProgress.orgId, s.actor.orgId),
         eq(learningItemProgress.personId, personId),
         inArray(learningItemProgress.itemId, itemIds),
+        ...(assignmentId ? [eq(learningItemProgress.assignmentId, assignmentId)] : []),
       ),
     );
   return new Set(rows.map((r) => r.itemId));
+}
+
+/** The latest round of the training the person has. */
+async function assignmentInHand(
+  s: ScopedSession,
+  personId: string,
+  trainingId: string,
+): Promise<AssignmentView | null> {
+  const mine = await assignmentsOf(s, [personId]);
+  return (
+    mine.filter((a) => a.trainingId === trainingId).sort((a, b) => b.cycle - a.cycle)[0] ?? null
+  );
 }
 
 async function hasAssessment(s: ScopedSession, trainingId: string): Promise<boolean> {
@@ -156,8 +167,7 @@ export async function catalogue(s: ScopedSession): Promise<CatalogueEntry[]> {
     }));
 }
 
-const canManage = (s: ScopedSession): boolean =>
-  hasPermission(s.actor, p['learning.catalogue.manage']);
+const canManage = (s: ScopedSession): boolean => holdsOrgWide(s, p['learning.catalogue.manage']);
 
 export async function courseView(s: ScopedSession, trainingId: string): Promise<CourseView> {
   requirePermission(s, p['learning.self.use']);
@@ -166,16 +176,15 @@ export async function courseView(s: ScopedSession, trainingId: string): Promise<
   if (!training.active && !manage) throw new NotFoundError();
   const items = await itemsOf(s, trainingId);
   const own = await ownPersonOrNull(s);
+  const assignment = own ? await assignmentInHand(s, own.personId, trainingId) : null;
   const done = own
     ? await progressOf(
         s,
         own.personId,
         items.map((i) => i.id),
+        assignment?.id ?? null,
       )
     : new Set<string>();
-  const mine = own ? await assignmentsOf(s, [own.personId]) : [];
-  const assignment =
-    mine.filter((a) => a.trainingId === trainingId).sort((a, b) => b.cycle - a.cycle)[0] ?? null;
   return {
     training: {
       id: training.id,
@@ -212,7 +221,7 @@ export async function saveCourseItem(
   s: ScopedSession,
   input: CourseItemInput,
 ): Promise<{ id: string }> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   await findTraining(s, input.trainingId);
   const title = input.title.trim();
   if (!title) throw new ValidationError('errors.learning.nameRequired');
@@ -260,7 +269,7 @@ async function findItem(s: ScopedSession, id: string): Promise<ItemRow> {
 }
 
 export async function removeCourseItem(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const item = await findItem(s, id);
   await s.tx
     .update(learningCourseItems)
@@ -282,7 +291,7 @@ export async function requestMaterialUpload(
   file: MaterialFile,
   deps: DocumentDeps = {},
 ) {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
   if (item.kind !== 'document') throw new ValidationError('errors.learning.badItem');
   return requestUpload(
@@ -310,7 +319,7 @@ export async function completeMaterialUpload(
   intentId: string,
   deps: DocumentDeps = {},
 ): Promise<void> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
   const [intent] = await s.tx
     .select({
@@ -358,7 +367,7 @@ export async function requestVideoUpload(
   file: MaterialFile,
   deps: DocumentDeps = {},
 ): Promise<{ key: string; url: string; headers: Record<string, string> }> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
   if (item.kind !== 'video_file') throw new ValidationError('errors.learning.badItem');
   if (!(VIDEO_MEDIA_TYPES as readonly string[]).includes(file.mediaType)) {
@@ -382,7 +391,7 @@ export async function completeVideoUpload(
   input: { key: string; mediaType: string },
   deps: DocumentDeps = {},
 ): Promise<void> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const item = await findItem(s, itemId);
   // Only a key this item was given: nobody can point an item at another file of the store.
   if (item.kind !== 'video_file' || !input.key.startsWith(videoPrefix(s, item.id))) {
@@ -446,15 +455,31 @@ export async function markItemDone(
   const own = await ownPerson(s);
   const item = await findItem(s, itemId);
   if (!item.active) throw new ConflictError('errors.learning.notInCatalogue');
+  const inHand = await assignmentInHand(s, own.personId, item.trainingId);
+  const assignmentId = inHand?.id ?? null;
   await s.tx
     .insert(learningItemProgress)
-    .values({ orgId: s.actor.orgId, personId: own.personId, itemId, completedAt: clockNow() })
-    .onConflictDoNothing();
+    .values({
+      orgId: s.actor.orgId,
+      personId: own.personId,
+      itemId,
+      assignmentId,
+      completedAt: clockNow(),
+    })
+    .onConflictDoUpdate({
+      target: [
+        learningItemProgress.orgId,
+        learningItemProgress.personId,
+        learningItemProgress.itemId,
+      ],
+      set: { assignmentId, completedAt: clockNow() },
+    });
   const items = await itemsOf(s, item.trainingId);
   const done = await progressOf(
     s,
     own.personId,
     items.map((i) => i.id),
+    assignmentId,
   );
   if (done.size < items.length || (await hasAssessment(s, item.trainingId))) {
     return { completed: false };
@@ -479,7 +504,7 @@ export interface PlanView {
 }
 
 export async function listPlans(s: ScopedSession): Promise<PlanView[]> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   return s.tx
     .select()
     .from(learningPlans)
@@ -492,7 +517,7 @@ export interface PlanInput extends Omit<PlanView, 'id'> {
 }
 
 export async function savePlan(s: ScopedSession, input: PlanInput): Promise<{ id: string }> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const { id, ...rest } = input;
   const values = { ...rest, name: rest.name.trim() };
   if (!values.name) throw new ValidationError('errors.learning.nameRequired');

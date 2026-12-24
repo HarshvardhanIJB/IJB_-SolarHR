@@ -87,11 +87,14 @@ export function CertificateUploadSheet({
 
 export function CertificationSheet({
   personId,
+  own,
   open,
   onOpenChange,
   onSaved,
 }: {
   personId: string;
+  /** The person's own record waits to be confirmed; one recorded for another does not. */
+  own: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The new record, so its file can be attached next. */
@@ -110,7 +113,7 @@ export function CertificationSheet({
   const save = trpc.learning.record.proposeCertification.useMutation({
     onSuccess: (made) => {
       void refresh();
-      toast({ tone: 'positive', title: t('proposed') });
+      toast({ tone: 'positive', title: own ? t('proposed') : t('recorded') });
       onOpenChange(false);
       onSaved(made.id);
     },
@@ -147,7 +150,7 @@ export function CertificationSheet({
               disabled={!valid}
               data-testid="certification-save"
             >
-              {t('send')}
+              {own ? t('send') : t('record')}
             </Button>
           </>
         }
@@ -216,7 +219,7 @@ export function CertificationSheet({
               today={today}
             />
           </Field>
-          <Note>{t('confirmHint')}</Note>
+          <Note>{own ? t('confirmHint') : t('recordHint')}</Note>
           {save.isError && <ErrorBanner text={errorText(save.error)} testId="record-error" />}
         </form>
       </SheetContent>
@@ -226,10 +229,13 @@ export function CertificationSheet({
 
 export function SkillSheet({
   personId,
+  own,
   open,
   onOpenChange,
 }: {
   personId: string;
+  /** The person's own record waits to be confirmed; one recorded for another does not. */
+  own: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -244,7 +250,7 @@ export function SkillSheet({
   const save = trpc.learning.record.proposeSkill.useMutation({
     onSuccess: () => {
       void refresh();
-      toast({ tone: 'positive', title: t('proposed') });
+      toast({ tone: 'positive', title: own ? t('proposed') : t('recorded') });
       onOpenChange(false);
     },
   });
@@ -272,7 +278,7 @@ export function SkillSheet({
               disabled={!valid}
               data-testid="skill-save"
             >
-              {t('send')}
+              {own ? t('send') : t('record')}
             </Button>
           </>
         }
@@ -312,7 +318,7 @@ export function SkillSheet({
           <Field label={t('note')}>
             <Textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </Field>
-          <Note>{t('confirmHint')}</Note>
+          <Note>{own ? t('confirmHint') : t('recordHint')}</Note>
           {save.isError && <ErrorBanner text={errorText(save.error)} testId="record-error" />}
         </form>
       </SheetContent>
@@ -355,7 +361,9 @@ export function RejectSheet({
               variant="primary"
               loading={decide.isPending}
               disabled={!note.trim()}
-              onClick={() => target && decide.mutate({ ...target, confirm: false, note })}
+              onClick={() =>
+                target && decide.mutate({ ...target, confirm: false, note, documentId: null })
+              }
               data-testid="reject-save"
             >
               {t('refuse')}

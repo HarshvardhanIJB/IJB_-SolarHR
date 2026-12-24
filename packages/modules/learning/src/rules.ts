@@ -14,7 +14,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { AUDIT, PATHS } from './constants';
-import { audit, orgToday, requirePermission, seatedPeople, send } from './context';
+import { audit, orgToday, seatedPeople, send, requireOrgWide } from './context';
 import { findTraining, readSettings } from './catalogue';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
@@ -28,7 +28,7 @@ export interface RuleView extends Rule {
 }
 
 export async function listRules(s: ScopedSession): Promise<RuleView[]> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const today = await orgToday(s);
   const rows = await s.tx
     .select({ rule: learningRules, trainingName: learningTrainings.name })
@@ -63,7 +63,7 @@ export interface RuleInput {
 const whole = (n: number | null, min: number) => n === null || (Number.isInteger(n) && n >= min);
 
 export async function saveRule(s: ScopedSession, input: RuleInput): Promise<{ id: string }> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const { replaces, ...values } = input;
   const name = values.name.trim();
   if (!name) throw new ValidationError('errors.learning.nameRequired');
@@ -76,10 +76,20 @@ export async function saveRule(s: ScopedSession, input: RuleInput): Promise<{ id
   }
   const training = await findTraining(s, values.trainingId);
   if (!training.active) throw new ValidationError('errors.learning.notInCatalogue');
-  if (replaces) await endRule(s, replaces, addDays(values.effectiveFrom, -1));
+  let joinersFrom = values.effectiveFrom;
+  if (replaces) {
+    const [old] = await s.tx
+      .select()
+      .from(learningRules)
+      .where(and(eq(learningRules.orgId, s.actor.orgId), eq(learningRules.id, replaces)));
+    if (!old) throw new NotFoundError();
+    // Changing a joiners' rule does not turn its earlier joiners into old hands.
+    if (old.joinersOnly && values.joinersOnly) joinersFrom = old.joinersFrom;
+    await endRule(s, replaces, addDays(values.effectiveFrom, -1));
+  }
   const [row] = await s.tx
     .insert(learningRules)
-    .values({ orgId: s.actor.orgId, ...values, name, createdBy: s.actor.userId })
+    .values({ orgId: s.actor.orgId, ...values, name, joinersFrom, createdBy: s.actor.userId })
     .returning({ id: learningRules.id });
   await audit(s, 'create', AUDIT.rule, row!.id, {
     ...values,
@@ -91,7 +101,7 @@ export async function saveRule(s: ScopedSession, input: RuleInput): Promise<{ id
 
 /** Ends a rule after `lastDay` (today when not given). Its open assignments close at the next run. */
 export async function endRule(s: ScopedSession, id: string, lastDay?: string): Promise<void> {
-  requirePermission(s, p['learning.catalogue.manage']);
+  requireOrgWide(s, p['learning.catalogue.manage']);
   const [rule] = await s.tx
     .select()
     .from(learningRules)
@@ -153,6 +163,11 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       .returning({ id: learningAssignments.id });
     if (inserted.length === 0) continue;
     result.created += 1;
+    await audit(s, 'create', AUDIT.assignment, inserted[0]!.id, {
+      personId: row.personId,
+      trainingId: row.trainingId,
+      dueOn: row.dueOn,
+    });
     const userId = seats.get(row.personId)?.userId;
     if (userId) {
       await send(s, {
@@ -168,6 +183,7 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       .update(learningAssignments)
       .set({ cancelledOn: today })
       .where(eq(learningAssignments.id, id));
+    await audit(s, 'cancel', AUDIT.assignment, id, { on: today });
     result.cancelled += 1;
   }
   for (const row of plan.restore) {
@@ -175,6 +191,7 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       .update(learningAssignments)
       .set({ cancelledOn: null, source: 'rule', ruleId: row.ruleId, dueOn: row.dueOn })
       .where(eq(learningAssignments.id, row.id));
+    await audit(s, 'restore', AUDIT.assignment, row.id, { dueOn: row.dueOn });
     result.restored += 1;
   }
   for (const row of plan.repoint) {
@@ -182,10 +199,6 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       .update(learningAssignments)
       .set({ ruleId: row.ruleId })
       .where(eq(learningAssignments.id, row.id));
-  }
-  if (result.created || result.cancelled || result.restored) {
-    // One entry for the run: what changed in numbers (the rows carry their rule and dates).
-    await audit(s, 'sync', AUDIT.assignment, s.actor.orgId, { ...result, asOf: today });
   }
   return result;
 }

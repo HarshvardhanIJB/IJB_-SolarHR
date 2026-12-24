@@ -51,7 +51,6 @@ export async function learningWork(s: ScopedSession): Promise<LearningWork> {
     : [];
   const line = holdsWide(s, p['learning.record.read']) ? [...(await lineOfActor(s))] : [];
   const me = own?.personId ?? '00000000-0000-0000-0000-000000000000';
-  const user = s.actor.userId ?? '00000000-0000-0000-0000-000000000000';
   const result = await s.tx.execute<Row>(sql`
     with settings as (
       select due_soon_days as soon,
@@ -78,13 +77,13 @@ export async function learningWork(s: ScopedSession): Promise<LearningWork> {
       ) as my_certificates,
       (
         select count(*)::int from (
-          select person_id, proposed_by from learning_person_skills
+          select person_id from learning_person_skills
            where org_id = ${org}::uuid and status = 'proposed'
           union all
-          select person_id, proposed_by from learning_person_certifications
+          select person_id from learning_person_certifications
            where org_id = ${org}::uuid and status = 'proposed'
         ) w
-        where w.person_id = any(${uuids(confirms)}) and w.proposed_by <> ${user}::uuid
+        where w.person_id = any(${uuids(confirms)})
       ) as to_confirm,
       (
         select case when count(*) = 0 then null else json_build_object(

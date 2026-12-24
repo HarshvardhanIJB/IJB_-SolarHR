@@ -21,6 +21,7 @@ export interface Rule {
   locationIds: readonly string[];
   legalEntityIds: readonly string[];
   joinersOnly: boolean;
+  joinersFrom: string;
   dueDays: number;
   joinerDueDays: number | null;
   repeatMonths: number | null;
@@ -69,7 +70,7 @@ export function ruleApplies(rule: Rule, m: Member, today: string): boolean {
     matches(rule.positionIds, m.positionId) &&
     matches(rule.locationIds, m.locationId) &&
     matches(rule.legalEntityIds, m.legalEntityId) &&
-    (!rule.joinersOnly || m.serviceStart >= rule.effectiveFrom)
+    (!rule.joinersOnly || m.serviceStart >= rule.joinersFrom)
   );
 }
 

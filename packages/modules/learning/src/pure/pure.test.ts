@@ -15,6 +15,7 @@ const rule = (over: Partial<Rule> = {}): Rule => ({
   locationIds: [],
   legalEntityIds: [],
   joinersOnly: false,
+  joinersFrom: '2026-09-01',
   dueDays: 30,
   joinerDueDays: 7,
   repeatMonths: null,
@@ -109,6 +110,23 @@ describe('the assignment plan', () => {
     expect(plan({ rules: [rule({ gradeIds: ['g1'], locationIds: ['l2'] })] }).create).toEqual([]);
     expect(plan({ rules: [rule({ joinersOnly: true })] }).create).toEqual([]);
     expect(plan({ rules: [rule({ effectiveFrom: '2026-09-02' })] }).create).toEqual([]);
+  });
+  it('keeps its joiners when a joiners-only rule is changed', () => {
+    const changed = rule({
+      id: 'r2',
+      joinersOnly: true,
+      joinersFrom: '2026-09-01',
+      effectiveFrom: '2026-11-01',
+    });
+    const joiner = member({ serviceStart: '2026-10-12' });
+    const open = plan({
+      members: [joiner],
+      rules: [changed],
+      existing: [existing()],
+      today: '2026-11-01',
+    });
+    expect(open.cancel).toEqual([]);
+    expect(open.repoint).toEqual([{ id: 'a1', ruleId: 'r2' }]);
   });
   it('makes one row when two rules ask, with the earlier date', () => {
     const made = plan({ rules: [rule(), rule({ id: 'r2', dueDays: 10 })] }).create;

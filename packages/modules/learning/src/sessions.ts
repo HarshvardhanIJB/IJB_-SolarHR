@@ -14,7 +14,6 @@ import {
   NotFoundError,
   ValidationError,
   businessDate,
-  hasPermission,
   type ScopedSession,
 } from '@solarhr/core';
 import { AUDIT, PATHS } from './constants';
@@ -29,6 +28,8 @@ import {
   personNames,
   requirePermission,
   send,
+  requireOrgWide,
+  holdsOrgWide,
 } from './context';
 import { findTraining } from './catalogue';
 import { completeAssignment, reopenCompletion } from './assignments';
@@ -206,7 +207,7 @@ export async function getSession(s: ScopedSession, id: string): Promise<SessionD
   const row = await findSession(s, id);
   const [session] = await summaries(s, [row]);
   const own = await ownPersonOrNull(s);
-  const desk = hasPermission(s.actor, p['learning.session.manage']);
+  const desk = holdsOrgWide(s, p['learning.session.manage']);
   const trainer = session!.iAmTrainer;
   const reach = await peopleInScope(s, p['learning.assignment.manage']);
   const booked = await s.tx
@@ -295,7 +296,7 @@ export interface SessionInput {
 }
 
 export async function saveSession(s: ScopedSession, input: SessionInput): Promise<{ id: string }> {
-  requirePermission(s, p['learning.session.manage']);
+  requireOrgWide(s, p['learning.session.manage']);
   const training = await findTraining(s, input.trainingId);
   if (!training.active) throw new ValidationError('errors.learning.notInCatalogue');
   const timezone = await orgTimezone(s);
@@ -376,7 +377,7 @@ async function userIdsOf(s: ScopedSession, personIds: string[]): Promise<Map<str
 }
 
 export async function cancelSession(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s, p['learning.session.manage']);
+  requireOrgWide(s, p['learning.session.manage']);
   const row = await findSession(s, id, true);
   if (row.status !== 'scheduled') throw new ConflictError('errors.learning.sessionClosed');
   await s.tx
@@ -510,7 +511,7 @@ export async function markAttendance(
   requirePermission(s, p['learning.self.use']);
   const row = await findSession(s, input.sessionId, true);
   const own = await ownPersonOrNull(s);
-  const desk = hasPermission(s.actor, p['learning.session.manage']);
+  const desk = holdsOrgWide(s, p['learning.session.manage']);
   const trainer = own !== null && row.trainerPersonId === own.personId;
   if (!desk && !trainer) throw new AccessDeniedError();
   if (row.status === 'cancelled') throw new ConflictError('errors.learning.sessionClosed');
@@ -569,6 +570,7 @@ export async function markAttendance(
       .update(learningSessions)
       .set({ status: 'completed' })
       .where(eq(learningSessions.id, row.id));
+    if (row.status !== 'completed') await audit(s, 'complete', AUDIT.session, row.id);
   }
 }
 

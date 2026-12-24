@@ -1,5 +1,5 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { orgs, people } from '@solarhr/db';
+import { documentVersions, orgs, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
@@ -16,6 +16,7 @@ import {
   writeAudit,
   type NotifyInput,
 } from '@solarhr/core';
+import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import { continuousServiceStarts, indexNodes, loadNodes, managerOfNode } from '@solarhr/module-org';
 import { personCondition } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
@@ -80,6 +81,17 @@ export function widestScope(
     best = Math.max(best, scopeOrder.indexOf(grant.scopeType));
   }
   return best < 0 ? null : scopeOrder[best]!;
+}
+
+/**
+ * Catalogues, rules, settings and the sessions desk are the whole company's: a grant for one legal
+ * entity or department does not open them.
+ */
+export const holdsOrgWide = (s: ScopedSession, permission: string): boolean =>
+  widestScope(s, permission) === 'all';
+
+export function requireOrgWide(s: ScopedSession, permission: string): void {
+  if (!holdsOrgWide(s, permission)) throw new AccessDeniedError();
 }
 
 /** True when the permission reaches further than the actor's own record. */
@@ -233,4 +245,23 @@ export async function send(s: ScopedSession, input: NotifyInput): Promise<void> 
     const vars = Object.fromEntries(Object.keys(input.vars).map((key) => [key, '…']));
     await notify(s, { ...input, vars });
   }
+}
+
+/**
+ * A download of the file as this module filed it: its first version. The person a document is about
+ * may add versions through the documents screens; those are not what was confirmed or issued.
+ */
+export async function originalFile(s: ScopedSession, documentId: string, deps: DocumentDeps = {}) {
+  const [first] = await s.tx
+    .select({ id: documentVersions.id })
+    .from(documentVersions)
+    .where(
+      and(
+        eq(documentVersions.orgId, s.actor.orgId),
+        eq(documentVersions.documentId, documentId),
+        eq(documentVersions.versionNo, 1),
+      ),
+    );
+  if (!first) throw new NotFoundError();
+  return requestDownload(s, documentId, { versionId: first.id }, deps);
 }
