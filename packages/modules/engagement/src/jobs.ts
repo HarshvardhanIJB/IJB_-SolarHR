@@ -55,9 +55,10 @@ async function surveys(
   for (const row of rows) {
     const settled = await settleSurvey(s, row, today);
     if (settled.status !== 'open') continue;
-    if (row.status === 'scheduled') {
+    // Opened by this run, or by somebody's answer or reading before it.
+    if (settled.announcedOn === null) {
       run.opened += 1;
-      await announceSurvey(s, settled, everyone);
+      await announceSurvey(s, settled, everyone, today);
       continue;
     }
     if (!due(settled.lastRemindedOn, settled.opensOn, today, every)) continue;

@@ -2,7 +2,7 @@ import { eq } from '@solarhr/db/orm';
 import { engagementSettings, type GradeBand, type TenureBand } from '@solarhr/db';
 import { ValidationError, type ScopedSession } from '@solarhr/core';
 import { z } from 'zod';
-import { requirePermission } from './context';
+import { requireOrgWide } from './context';
 
 /** The smallest group an organisation may set: below this, "anonymous" would not be true. */
 export const MIN_GROUP_FLOOR = 3;
@@ -51,7 +51,7 @@ export const settingsInput = z.strictObject({
 });
 
 export async function getSettings(s: ScopedSession): Promise<EngagementSettings> {
-  requirePermission(s.actor, 'engagement.settings.manage');
+  requireOrgWide(s.actor, 'engagement.settings.manage');
   return loadSettings(s);
 }
 
@@ -60,7 +60,7 @@ export async function saveSettings(
   s: ScopedSession,
   raw: z.input<typeof settingsInput>,
 ): Promise<EngagementSettings> {
-  requirePermission(s.actor, 'engagement.settings.manage');
+  requireOrgWide(s.actor, 'engagement.settings.manage');
   const parsed = settingsInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.engagement.settings');
   const before = await loadSettings(s);

@@ -94,9 +94,22 @@ export async function personNames(s: ScopedSession): Promise<Map<string, string>
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** True when the permission is held for the whole organisation, not one company or department. */
+export function holdsOrgWide(actor: Actor, permission: string): boolean {
+  return grantsFor(actor, permission).some((g) => g.scopeType === 'all');
+}
+
 /**
- * Whom the caller may follow up with `permission`: null means everyone, otherwise the people of
- * their own reporting line (never themselves unless a wider grant says so).
+ * For what concerns the whole organisation (a survey, an announcement, a company value, another
+ * person's note): a grant limited to one company or department is not enough.
+ */
+export function requireOrgWide(actor: Actor, permission: string): void {
+  if (!holdsOrgWide(actor, permission)) throw new AccessDeniedError();
+}
+
+/**
+ * Whom the caller may follow up with `permission`: null means everyone. Otherwise the people inside
+ * the company or department of the grant, and for a team grant their own reporting line.
  */
 export async function followable(
   s: ScopedSession,
@@ -104,9 +117,22 @@ export async function followable(
 ): Promise<Set<string> | null> {
   const grants = grantsFor(s.actor, permission);
   if (grants.length === 0) throw new AccessDeniedError();
-  if (grants.some((g) => g.scopeType !== 'self' && g.scopeType !== 'team')) return null;
-  const line = await getSubjectResolver().team({ db: s.tx, actor: s.actor });
-  return new Set(line);
+  if (holdsOrgWide(s.actor, permission)) return null;
+  const out = new Set<string>();
+  if (grants.some((g) => g.scopeType === 'team')) {
+    for (const id of await getSubjectResolver().team({ db: s.tx, actor: s.actor })) out.add(id);
+  }
+  if (grants.some((g) => g.scopeType === 'entity' || g.scopeType === 'department')) {
+    for (const person of (await peopleOn(s, await orgToday(s))).values()) {
+      const covered = grants.some(
+        (g) =>
+          (g.scopeType === 'entity' && g.scopeRef === person.legalEntityId) ||
+          (g.scopeType === 'department' && g.departmentIds.includes(person.departmentId)),
+      );
+      if (covered) out.add(person.personId);
+    }
+  }
+  return out;
 }
 
 export interface AudienceOptions {

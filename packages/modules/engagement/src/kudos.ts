@@ -6,22 +6,18 @@ import {
   engagementKudos,
   engagementValues,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  NotFoundError,
-  ValidationError,
-  hasPermission,
-  type ScopedSession,
-} from '@solarhr/core';
+import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { z } from 'zod';
 import { now } from './clock';
 import {
+  holdsOrgWide,
   me,
   meOrNull,
   orgDays,
   orgToday,
   peopleOn,
   personNames,
+  requireOrgWide,
   requirePermission,
 } from './context';
 import { LINKS, engagementEvents, tell } from './events';
@@ -53,7 +49,7 @@ export async function listValues(s: ScopedSession): Promise<NamedItem[]> {
     .from(engagementValues)
     .where(eq(engagementValues.orgId, s.actor.orgId))
     .orderBy(asc(engagementValues.sortOrder), asc(engagementValues.name));
-  const all = hasPermission(s.actor, 'engagement.value.manage');
+  const all = holdsOrgWide(s.actor, 'engagement.value.manage');
   return rows
     .filter((r) => all || r.active)
     .map(({ id, name, description, active }) => ({ id, name, description, active }));
@@ -66,7 +62,7 @@ export async function listAwardTypes(s: ScopedSession): Promise<NamedItem[]> {
     .from(engagementAwardTypes)
     .where(eq(engagementAwardTypes.orgId, s.actor.orgId))
     .orderBy(asc(engagementAwardTypes.name));
-  const all = hasPermission(s.actor, 'engagement.value.manage');
+  const all = holdsOrgWide(s.actor, 'engagement.value.manage');
   return rows
     .filter((r) => all || r.active)
     .map(({ id, name, description, active }) => ({ id, name, description, active }));
@@ -85,7 +81,7 @@ async function saveNamed(
   entityType: string,
   raw: z.input<typeof namedItemInput>,
 ): Promise<{ id: string }> {
-  requirePermission(s.actor, 'engagement.value.manage');
+  requireOrgWide(s.actor, 'engagement.value.manage');
   // The two tables share every column this writes.
   const named = table as unknown as typeof engagementAwardTypes;
   const parsed = namedItemInput.safeParse(raw);
@@ -187,7 +183,7 @@ export const hideInput = z.strictObject({
 });
 
 export async function hideKudos(s: ScopedSession, raw: z.input<typeof hideInput>): Promise<void> {
-  requirePermission(s.actor, 'engagement.kudos.moderate');
+  requireOrgWide(s.actor, 'engagement.kudos.moderate');
   const parsed = hideInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.engagement.hideReason');
   const { id, reason } = parsed.data;
@@ -234,7 +230,7 @@ export async function recognitionFeed(
 ): Promise<FeedItem[]> {
   requirePermission(s.actor, 'engagement.kudos.read');
   const limit = Math.min(options.limit ?? 30, 100);
-  const moderator = hasPermission(s.actor, 'engagement.kudos.moderate');
+  const moderator = holdsOrgWide(s.actor, 'engagement.kudos.moderate');
   const names = await personNames(s);
   const dayOf = await orgDays(s);
   const values = new Map(

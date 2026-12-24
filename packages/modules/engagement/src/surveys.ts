@@ -14,26 +14,27 @@ import {
   DomainError,
   NotFoundError,
   ValidationError,
-  hasPermission,
   type ScopedSession,
 } from '@solarhr/core';
 import { z } from 'zod';
 import { audienceInput, peopleIn } from './audience';
 import {
+  holdsOrgWide,
   me,
   orgToday,
   peopleOn,
   personNames,
   placeNames,
+  requireOrgWide,
   requirePermission,
   type Person,
 } from './context';
 import { LINKS, engagementEvents, tell } from './events';
 import { GROUP_ATTRIBUTES, inAudience, storedGroups, type GroupAttribute } from './pure/audience';
 import { addDays, daysBetween, nextOpening, type Repeats } from './pure/dates';
-import { cleanAnswers } from './pure/questions';
+import { MAX_TEXT_QUESTIONS, cleanAnswers } from './pure/questions';
 import { questionResults, type Enps, type QuestionResult, type ResultAnswer } from './pure/results';
-import { addAnonymousAnswer, anonymousAnswers, seal, unseal } from './sealed';
+import { addAnonymousAnswer, anonymousAnswers, answerSize, seal, unseal } from './sealed';
 import { loadSettings } from './settings';
 
 export const AUDIT_SURVEY = 'engagement.survey';
@@ -76,6 +77,9 @@ function parseSurvey(raw: SurveyInput) {
   if (input.closesOn < input.opensOn) throw new ValidationError('errors.engagement.surveyDates');
   if (daysBetween(input.opensOn, input.closesOn) >= SHORTEST_GAP[input.repeats]) {
     throw new ValidationError('errors.engagement.surveyOverlap');
+  }
+  if (input.questions.filter((q) => q.kind === 'text').length > MAX_TEXT_QUESTIONS) {
+    throw new ValidationError('errors.engagement.surveyTexts');
   }
   const seen = new Set<string>();
   const questions: SurveyQuestion[] = input.questions.map((q) => {
@@ -128,7 +132,7 @@ export async function settleSurvey(
 }
 
 export async function createSurvey(s: ScopedSession, raw: SurveyInput): Promise<{ id: string }> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   const input = parseSurvey(raw);
   const settings = await loadSettings(s);
   const id = randomUUID();
@@ -155,7 +159,7 @@ export async function updateSurvey(
   id: string,
   raw: SurveyInput,
 ): Promise<{ id: string }> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   const input = parseSurvey(raw);
   const survey = await surveyById(s, id, true);
   if (survey.status !== 'draft') throw new ConflictError('errors.engagement.surveyPublished');
@@ -166,11 +170,17 @@ export async function updateSurvey(
   return { id };
 }
 
+/** Tells the audience of an open survey, once: recorded on the survey. */
 async function announceSurvey(
   s: ScopedSession,
   survey: SurveyRow,
   everyone: Map<string, Person>,
+  today: string,
 ): Promise<void> {
+  await s.tx
+    .update(engagementSurveys)
+    .set({ announcedOn: today })
+    .where(eq(engagementSurveys.id, survey.id));
   await tell(
     s,
     engagementEvents.surveyOpened,
@@ -185,7 +195,7 @@ export async function publishSurvey(
   s: ScopedSession,
   id: string,
 ): Promise<{ status: 'open' | 'scheduled' }> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   const survey = await surveyById(s, id, true);
   if (survey.status !== 'draft') throw new ConflictError('errors.engagement.surveyPublished');
   const today = await orgToday(s);
@@ -212,13 +222,13 @@ export async function publishSurvey(
       groupAttributes: survey.groupAttributes,
     },
   });
-  if (status === 'open') await announceSurvey(s, published!, everyone);
+  if (status === 'open') await announceSurvey(s, published!, everyone, today);
   return { status };
 }
 
 /** Closes a survey before its date. It cannot be opened again. */
 export async function closeSurvey(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   const survey = await surveyById(s, id, true);
   const today = await orgToday(s);
   if (survey.status === 'draft' || statusOn(survey, today) === 'closed') {
@@ -232,7 +242,7 @@ export async function closeSurvey(s: ScopedSession, id: string): Promise<void> {
 }
 
 export async function stopRepeating(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   const survey = await surveyById(s, id, true);
   await s.tx
     .update(engagementSurveys)
@@ -250,9 +260,17 @@ export async function stopRepeating(s: ScopedSession, id: string): Promise<void>
   });
 }
 
-/** How many have answered, per survey. A number, never a name. */
-async function answeredCounts(s: ScopedSession, ids: string[]): Promise<Map<string, number>> {
+/**
+ * How many have answered, per survey. A number, never a name. A closed survey carries its own: the
+ * list of who answered is deleted as it closes.
+ */
+async function answeredCounts(s: ScopedSession, rows: SurveyRow[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
+  const ids: string[] = [];
+  for (const row of rows) {
+    if (row.answeredCount === null) ids.push(row.id);
+    else out.set(row.id, row.answeredCount);
+  }
   if (ids.length === 0) return out;
   const anonymous = await s.tx
     .select({ surveyId: engagementSurveyParticipations.surveyId, n: sql<number>`count(*)::int` })
@@ -286,8 +304,8 @@ export interface SurveyListItem {
 
 function requireDesk(s: ScopedSession) {
   if (
-    !hasPermission(s.actor, 'engagement.survey.manage') &&
-    !hasPermission(s.actor, 'engagement.survey.results')
+    !holdsOrgWide(s.actor, 'engagement.survey.manage') &&
+    !holdsOrgWide(s.actor, 'engagement.survey.results')
   ) {
     throw new AccessDeniedError();
   }
@@ -301,10 +319,7 @@ export async function listSurveys(s: ScopedSession): Promise<SurveyListItem[]> {
     .from(engagementSurveys)
     .where(eq(engagementSurveys.orgId, s.actor.orgId))
     .orderBy(desc(engagementSurveys.opensOn), asc(engagementSurveys.title));
-  const answered = await answeredCounts(
-    s,
-    rows.map((r) => r.id),
-  );
+  const answered = await answeredCounts(s, rows);
   const everyone = await peopleOn(s, today);
   return rows.map((r) => ({
     id: r.id,
@@ -323,11 +338,14 @@ export async function listSurveys(s: ScopedSession): Promise<SurveyListItem[]> {
 
 /** One survey as its author sees it (the builder). */
 export async function getSurvey(s: ScopedSession, id: string): Promise<SurveyRow> {
-  requirePermission(s.actor, 'engagement.survey.manage');
+  requireOrgWide(s.actor, 'engagement.survey.manage');
   return surveyById(s, id);
 }
 
-/** Who has answered, as person ids: for "answered already" and for reminding the others. */
+/**
+ * Who has answered, as person ids. Used only to refuse a second answer, to say "answered" to that
+ * person, and by the reminder job. No screen, procedure or export returns it, to anybody.
+ */
 export async function answeredBy(s: ScopedSession, survey: SurveyRow): Promise<Set<string>> {
   const rows = survey.anonymous
     ? await s.tx
@@ -485,13 +503,18 @@ export async function submitSurvey(
     if (!answers) throw new ValidationError('errors.engagement.answers');
     const answer: ResultAnswer = { answers, groups: await groupsFor(s, survey, own, everyone) };
     if (survey.anonymous) {
-      await addAnonymousAnswer(s, survey.id, own.personId, answer);
+      await addAnonymousAnswer(s, survey, own.personId, answer);
     } else {
       await s.tx.insert(engagementSurveyNamedResponses).values({
         orgId: s.actor.orgId,
         surveyId: survey.id,
         personId: own.personId,
-        payloadEnc: await seal(s.actor.orgId, survey.id, answer),
+        payloadEnc: await seal(
+          s.actor.orgId,
+          survey.id,
+          { ...answer, key: randomUUID() },
+          answerSize(survey.questions),
+        ),
         answeredOn: today,
       });
     }
@@ -571,7 +594,7 @@ const totalsOnly = (questions: QuestionResult[]): QuestionResult[] =>
   });
 
 export async function surveyResults(s: ScopedSession, id: string): Promise<SurveyResults> {
-  requirePermission(s.actor, 'engagement.survey.results');
+  requireOrgWide(s.actor, 'engagement.survey.results');
   const today = await orgToday(s);
   let survey = await surveyById(s, id, true);
   if (survey.status === 'draft') throw new NotFoundError();
@@ -579,7 +602,7 @@ export async function surveyResults(s: ScopedSession, id: string): Promise<Surve
   survey = await settleSurvey(s, survey, today);
   const figures = await figuresFor(s, survey, today);
   const everyone = await peopleOn(s, today);
-  const answered = (await answeredCounts(s, [survey.id])).get(survey.id) ?? 0;
+  const answered = (await answeredCounts(s, [survey])).get(survey.id) ?? 0;
 
   let previous: SurveyResults['previous'] = null;
   if (survey.occurrence > 1 && figures.state === 'shown') {
@@ -641,7 +664,7 @@ export interface EnpsPoint {
  * first. A named survey is held to the same smallest group here as an anonymous one.
  */
 export async function enpsTrend(s: ScopedSession): Promise<EnpsPoint[]> {
-  requirePermission(s.actor, 'engagement.survey.results');
+  requireOrgWide(s.actor, 'engagement.survey.results');
   const today = await orgToday(s);
   const rows = await s.tx
     .select()
@@ -650,24 +673,29 @@ export async function enpsTrend(s: ScopedSession): Promise<EnpsPoint[]> {
     .orderBy(asc(engagementSurveys.closesOn), asc(engagementSurveys.title));
   const labels = await groupLabels(s);
   const out: EnpsPoint[] = [];
-  for (const survey of rows) {
-    const question = survey.questions.find((q) => q.kind === 'nps');
-    if (!question || statusOn(survey, today) !== 'closed') continue;
+  for (const row of rows) {
+    const question = row.questions.find((q) => q.kind === 'nps');
+    if (!question || statusOn(row, today) !== 'closed') continue;
+    // Closed for good before anything of it is read.
+    const survey = await settleSurvey(s, await surveyById(s, row.id, true), today);
     const { answers } = await answersOf(s, survey);
+    // Over every breakdown the results page uses, not the department alone: two different
+    // suppressions of the same answers could be subtracted from each other.
     const [result] = questionResults(
       [question],
       answers,
-      survey.groupAttributes.includes('department') ? ['department'] : [],
+      survey.groupAttributes,
       survey.minGroupSize,
     );
     if (!result || result.kind === 'text' || !result.shown || !result.total.enps) continue;
+    const departments = result.breakdowns.find((b) => b.attribute === 'department');
     out.push({
       surveyId: survey.id,
       title: survey.title,
       closesOn: survey.closesOn,
       answered: result.total.answered,
       total: result.total.enps,
-      departments: (result.breakdowns[0]?.groups ?? []).map((g) => ({
+      departments: (departments?.groups ?? []).map((g) => ({
         name: labels.department![g.value] ?? '',
         enps: g.figures.enps!,
         answered: g.figures.answered,
@@ -739,7 +767,7 @@ export async function openNextRuns(s: ScopedSession, today: string): Promise<num
       entityId: next.id,
       metadata: { repeatedFrom: latest.id },
     });
-    await announceSurvey(s, next, everyone);
+    await announceSurvey(s, next, everyone, today);
   }
   return opened;
 }

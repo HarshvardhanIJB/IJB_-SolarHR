@@ -147,7 +147,7 @@ export const ALLOWED: readonly Allowed[] = [
   {
     screen: '/staff/recognition/awards',
     text: 'No nominations yet',
-    who: ['payroll', 'payrollexec', 'interviewer', 'itsupport', 'officeadmin'],
+    who: ['hrexec', 'payroll', 'payrollexec', 'interviewer', 'itsupport', 'officeadmin'],
     sort: 'b',
     why: 'The list is the nominations the person made (HR and the administrator see all): the story has the manager, the director and the employee nominate, not these.',
   },

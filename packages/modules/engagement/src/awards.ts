@@ -4,12 +4,19 @@ import {
   ConflictError,
   NotFoundError,
   ValidationError,
-  hasPermission,
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
 import { z } from 'zod';
-import { me, meOrNull, orgToday, peopleOn, personNames, requirePermission } from './context';
+import {
+  holdsOrgWide,
+  me,
+  meOrNull,
+  orgToday,
+  peopleOn,
+  personNames,
+  requirePermission,
+} from './context';
 
 /*
  * Awards: a colleague is nominated, the approval engine decides (never the nominator, never the
@@ -101,7 +108,7 @@ export interface Nomination {
  */
 export async function listNominations(s: ScopedSession): Promise<Nomination[]> {
   requirePermission(s.actor, 'engagement.award.nominate');
-  const desk = hasPermission(s.actor, 'engagement.award.manage');
+  const desk = holdsOrgWide(s.actor, 'engagement.award.manage');
   const everyone = await peopleOn(s, await orgToday(s));
   const own = desk ? null : await me(s, everyone);
   const names = await personNames(s);

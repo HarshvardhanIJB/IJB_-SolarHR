@@ -16,6 +16,8 @@
     "survey": "Check the survey: it needs a title, dates and at least one question.",
     "surveyDates": "The closing date must be today or later, and not before the opening date.",
     "surveyOverlap": "A repeating survey must close before the next one opens.",
+    "surveyTexts": "A survey can ask at most three written questions.",
+    "answersDamaged": "The stored answers of this survey have been tampered with. Tell an administrator.",
     "surveyOptions": "A choice question needs at least two different options.",
     "surveyPublished": "A published survey cannot be changed.",
     "surveyNotOpen": "This survey is not open for you.",

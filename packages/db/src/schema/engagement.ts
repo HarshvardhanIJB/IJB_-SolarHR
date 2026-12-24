@@ -196,8 +196,15 @@ export const engagementSurveys = pgTable(
     opensOn: date('opens_on').notNull(),
     closesOn: date('closes_on').notNull(),
     repeats: text('repeats').notNull().default('none'),
+    /** When the audience was told it was open. */
+    announcedOn: date('announced_on'),
     lastRemindedOn: date('last_reminded_on'),
     closedOn: date('closed_on'),
+    /**
+     * How many had answered when it closed. The database sets it, and deletes the list of who had,
+     * in the same step: after the close nothing says who answered an anonymous survey.
+     */
+    answeredCount: integer('answered_count'),
     ...makers(),
     ...timestamps(),
   },

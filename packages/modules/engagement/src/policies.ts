@@ -17,7 +17,7 @@ import {
   peopleOn,
   personNames,
   placeNames,
-  requirePermission,
+  requireOrgWide,
   type Person,
 } from './context';
 import { addDays } from './pure/dates';
@@ -93,7 +93,7 @@ export async function publishPolicy(
   s: ScopedSession,
   raw: z.input<typeof publishPolicyInput>,
 ): Promise<{ asked: number }> {
-  requirePermission(s.actor, 'engagement.policy.publish');
+  requireOrgWide(s.actor, 'engagement.policy.publish');
   const parsed = publishPolicyInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.engagement.publication');
   const input = parsed.data;
@@ -138,7 +138,7 @@ export async function publishPolicy(
 
 /** No more asking or reminding. What was asked and signed stays. */
 export async function stopPublication(s: ScopedSession, policyKey: string): Promise<void> {
-  requirePermission(s.actor, 'engagement.policy.publish');
+  requireOrgWide(s.actor, 'engagement.policy.publish');
   const [row] = await s.tx
     .update(engagementPolicyPublications)
     .set({ status: 'stopped', updatedBy: s.actor.userId })

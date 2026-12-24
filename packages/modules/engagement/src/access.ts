@@ -1,5 +1,5 @@
-import { hasPermission, type ScopedSession } from '@solarhr/core';
-import { orgToday } from './context';
+import { grantsFor, type ScopedSession } from '@solarhr/core';
+import { holdsOrgWide, orgToday } from './context';
 import type { EngagementPermission } from './permissions';
 
 export interface EngagementAccess {
@@ -13,12 +13,15 @@ export interface EngagementAccess {
   canSetSurveys: boolean;
 }
 
+const hasAny = (s: ScopedSession, permission: EngagementPermission) =>
+  grantsFor(s.actor, permission).length > 0;
+
 /** Which actions the screens offer the caller. The server checks each again when it is taken. */
 export async function engagementAccess(s: ScopedSession): Promise<EngagementAccess> {
-  const has = (permission: EngagementPermission) => hasPermission(s.actor, permission);
+  const has = (permission: EngagementPermission) => holdsOrgWide(s.actor, permission);
   return {
     today: await orgToday(s),
-    canGive: has('engagement.kudos.give'),
+    canGive: hasAny(s, 'engagement.kudos.give'),
     canModerate: has('engagement.kudos.moderate'),
     canReadResults: has('engagement.survey.results'),
     canWriteAnnouncements: has('engagement.announcement.manage'),

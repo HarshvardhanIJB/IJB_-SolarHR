@@ -8,7 +8,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { engagementPermissions, type EngagementPermission } from '@solarhr/module-engagement';
-import { seedEngagementForTest } from '@solarhr/module-engagement/testing';
+import { createCrew, seedEngagementForTest, type Crew } from '@solarhr/module-engagement/testing';
 import { appRouter } from './_app';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 
@@ -137,11 +137,13 @@ const LOGINS = [
 
 describe.skipIf(!gate.available)('engagement router (database)', () => {
   let t: SeededTestDatabase;
+  let crew: Crew;
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await t.client.db.update(orgs).set({ requireStaffMfa: false });
     await seedEngagementForTest(t);
+    crew = await createCrew(t, 'WHO', { one: ['L7', 'L7', 'L7', 'L7', 'L7', 'L7'] });
   }, 300_000);
   afterAll(() => t?.drop());
 
@@ -205,7 +207,7 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
   }, 240_000);
 
   it('gives no desk or moderator power to a login without an HR role', async () => {
-    for (const key of ['payroll', 'interviewer', 'director', 'manager']) {
+    for (const key of ['hrexec', 'payroll', 'interviewer', 'director', 'manager']) {
       const actor = await t.actor(key);
       for (const permission of [
         'engagement.kudos.moderate',
@@ -219,4 +221,62 @@ describe.skipIf(!gate.available)('engagement router (database)', () => {
       }
     }
   });
+
+  it('tells no role who has answered an anonymous survey, while open or closed', async () => {
+    const hr = login('hradmin');
+    const day = (at: number) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(at);
+    const { id } = await hr.surveys.create({
+      ...survey,
+      title: 'Who answered',
+      groupAttributes: ['department'],
+      audience: { ...nobody, departmentIds: [crew.departments.one!] },
+      questions: [{ id: 'q', kind: 'scale', prompt: 'x' }],
+      opensOn: day(Date.now()),
+      closesOn: day(Date.now() + 7 * 86_400_000),
+    });
+    await hr.surveys.publish({ id });
+    const answered = crew.members.one!.slice(0, 3);
+    for (const person of answered) {
+      await as({
+        userId: person.actor.userId!,
+        orgId: t.orgId,
+        userType: 'staff',
+        twoFactorEnabled: true,
+      }).surveys.submit({ surveyId: id, answers: { q: 4 } });
+    }
+    const names = answered.flatMap((p) => [p.personId, p.actor.userId!, p.name]);
+    const reads = async (caller: ReturnType<typeof login>) => {
+      const got: unknown[] = [];
+      for (const read of [
+        () => caller.me(),
+        () => caller.surveys.list(),
+        () => caller.surveys.get({ id }),
+        () => caller.surveys.results({ id }),
+        () => caller.surveys.trend(),
+        () => caller.surveys.mine(),
+        () => caller.surveys.form({ id }),
+        () => caller.surveys.audienceOptions(),
+      ]) {
+        try {
+          got.push(await read());
+        } catch (error) {
+          got.push(String(error));
+        }
+      }
+      return JSON.stringify(got);
+    };
+    const check = async () => {
+      for (const key of LOGINS) {
+        const said = await reads(login(key));
+        for (const name of names) expect(said, `${key} is told ${name}`).not.toContain(name);
+      }
+    };
+    await check();
+    // The number is told, and only the number.
+    expect((await hr.surveys.list()).find((x) => x.id === id)!.answered).toBe(3);
+    await hr.surveys.close({ id });
+    await check();
+    expect((await hr.surveys.results({ id })).answered).toBe(3);
+  }, 180_000);
 });

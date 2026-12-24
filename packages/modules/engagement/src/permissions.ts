@@ -58,7 +58,8 @@ const HR_DESK: Grant[] = [
 export const ROLE_GRANTS: Record<string, Grant[]> = {
   admin: ['engagement.*'],
   hr_admin: [...HR_DESK, 'engagement.settings.manage'],
-  hr_executive: [...HR_DESK],
+  // Often limited to one company: follows who has signed there. What is company-wide is not theirs.
+  hr_executive: [...OWN, 'engagement.announcement.track', 'engagement.policy.track'],
   director: [...LINE],
   hiring_manager: [...LINE],
   interviewer: [...OWN],

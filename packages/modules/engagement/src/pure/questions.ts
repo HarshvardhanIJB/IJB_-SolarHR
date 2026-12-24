@@ -1,6 +1,15 @@
 import type { AnswerValue, ResultQuestion } from './results';
 
 export const TEXT_LIMIT = 1000;
+/** Each text question widens every sealed answer of the survey by three times the text limit. */
+export const MAX_TEXT_QUESTIONS = 3;
+
+/** Without stray control characters or half letters, which take more room than they look. */
+const tidy = (text: string) =>
+  text
+    .trim()
+    .replace(/\p{Cs}/gu, '\uFFFD')
+    .replace(/\p{Cc}/gu, (c) => (c === '\n' || c === '\t' ? c : ' '));
 
 export interface AskedQuestion extends ResultQuestion {
   required: boolean;
@@ -32,7 +41,7 @@ export function cleanAnswers(
     }
     if (q.kind === 'text') {
       if (typeof value !== 'string' || value.trim().length > TEXT_LIMIT) return null;
-      out[q.id] = value.trim();
+      out[q.id] = tidy(value);
     } else if (q.kind === 'multiple') {
       if (!Array.isArray(value) || !value.every((v) => whole(v, 0, q.options.length - 1)))
         return null;

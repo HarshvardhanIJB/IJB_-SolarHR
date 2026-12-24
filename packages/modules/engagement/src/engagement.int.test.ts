@@ -7,6 +7,7 @@ import {
   joiningPolicies,
   joiningPolicyVersions,
   notifications,
+  roleAssignments,
   rolePermissions,
   engagementSurveys,
 } from '@solarhr/db';
@@ -369,6 +370,62 @@ describe.skipIf(!gate.available)('engagement (database)', () => {
       expect(
         await codeOf(as(member('south', 1).actor, (s) => policyReport(s, 'site_safety'))),
       ).toBe('errors.core.accessDenied');
+    });
+  });
+
+  describe('a grant limited to a department', () => {
+    let desk: Actor;
+
+    beforeAll(async () => {
+      pin('2026-11-13');
+      const userId = member('south', 2).actor.userId!;
+      for (const role of ['hr_admin']) {
+        await db()
+          .insert(roleAssignments)
+          .values({
+            orgId: t.orgId,
+            userId,
+            roleId: t.id(`role:${role}`),
+            scopeType: 'department',
+            scopeRef: crew.departments.south!,
+            effectiveFrom: '2024-04-01',
+          });
+      }
+      desk = await loadActor(db(), { orgId: t.orgId, userId });
+    });
+
+    it('follows only that department, and publishes nothing for the whole company', async () => {
+      const { id } = await as(hr, (s) =>
+        createAnnouncement(s, {
+          title: 'Both yards',
+          body: 'For north and south.',
+          audience: { ...only('north'), departmentIds: Object.values(crew.departments) },
+          publishOn: '2026-11-13',
+        }),
+      );
+      await as(hr, (s) => publishAnnouncement(s, id));
+      const report = await as(desk, (s) => announcementReport(s, id));
+      expect(report.rows.map((r) => r.name).sort()).toEqual(
+        crew.members.south!.map((m) => m.name).sort(),
+      );
+      const signoffs = await as(desk, (s) => listPolicies(s));
+      expect(signoffs).toEqual([]);
+      expect(
+        await codeOf(
+          as(desk, (s) =>
+            createSurvey(s, {
+              title: 'x',
+              anonymous: true,
+              questions: [{ kind: 'scale', prompt: 'x' }],
+              opensOn: '2026-11-13',
+              closesOn: '2026-11-14',
+            }),
+          ),
+        ),
+      ).toBe('errors.core.accessDenied');
+      expect(await codeOf(as(desk, (s) => withdrawAnnouncement(s, id)))).toBe(
+        'errors.core.accessDenied',
+      );
     });
   });
 

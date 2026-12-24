@@ -17,6 +17,7 @@ import {
   peopleOn,
   personNames,
   placeNames,
+  requireOrgWide,
   requirePermission,
   type Person,
 } from './context';
@@ -79,7 +80,7 @@ export async function createAnnouncement(
   s: ScopedSession,
   raw: AnnouncementInput,
 ): Promise<{ id: string }> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   const input = parse(raw);
   const [row] = await s.tx
     .insert(engagementAnnouncements)
@@ -104,7 +105,7 @@ export async function updateAnnouncement(
   id: string,
   raw: AnnouncementInput,
 ): Promise<{ id: string }> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   const input = parse(raw);
   const row = await byId(s, id, true);
   if (row.status !== 'draft') throw new ConflictError('errors.engagement.announcementPublished');
@@ -136,7 +137,7 @@ export async function announce(
 }
 
 export async function publishAnnouncement(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   const row = await byId(s, id, true);
   if (row.status !== 'draft') throw new ConflictError('errors.engagement.announcementPublished');
   const today = await orgToday(s);
@@ -165,7 +166,7 @@ export async function publishAnnouncement(s: ScopedSession, id: string): Promise
 }
 
 export async function withdrawAnnouncement(s: ScopedSession, id: string): Promise<void> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   const row = await byId(s, id, true);
   if (row.status !== 'published') throw new ConflictError('errors.engagement.notPublished');
   await s.tx
@@ -182,7 +183,7 @@ export async function withdrawAnnouncement(s: ScopedSession, id: string): Promis
 }
 
 export async function setPinned(s: ScopedSession, id: string, pinned: boolean): Promise<void> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   await byId(s, id, true);
   await s.tx
     .update(engagementAnnouncements)
@@ -373,7 +374,7 @@ export async function listAnnouncements(s: ScopedSession): Promise<AnnouncementL
 
 /** The draft or published announcement as its author sees it. */
 export async function getAnnouncement(s: ScopedSession, id: string): Promise<AnnouncementRow> {
-  requirePermission(s.actor, 'engagement.announcement.manage');
+  requireOrgWide(s.actor, 'engagement.announcement.manage');
   return byId(s, id);
 }
 
@@ -409,7 +410,8 @@ export async function announcementReport(
     ...reads.map((r) => r.personId),
   ]);
   const visible = [...ids].filter((p) => !line || line.has(p));
-  if (line && (visible.length === 0 || row.status !== 'published')) throw new NotFoundError();
+  const notOut = row.status !== 'published' || row.publishOn > today;
+  if (line && (visible.length === 0 || notOut)) throw new NotFoundError();
   const dayOf = await orgDays(s);
   const rows: ReportRow[] = [];
   for (const personId of visible) {

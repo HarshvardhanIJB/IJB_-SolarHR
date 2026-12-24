@@ -7,6 +7,7 @@ import {
   engagementSurveyResponses,
   engagementSurveys,
   notifications,
+  people,
 } from '@solarhr/db';
 import { withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
@@ -31,7 +32,7 @@ import {
   type SurveyInput,
   type SurveyResults,
 } from './index';
-import { unseal } from './sealed';
+import { answerSize, seal, unseal } from './sealed';
 import { createCrew, seedEngagementForTest, type Crew, type CrewMember } from './testing';
 
 /*
@@ -315,7 +316,12 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
       expect(await refusal(call(writers[0]!.person.personId, held + 1))).toContain(
         'already answered',
       );
-      expect(await refusal(call(crew.members.solo![0]!.personId, 1))).toContain('do not add up');
+      // The set it swaps in must be the old one and one more: not one, not the same size, not two more.
+      for (const size of [1, held, held + 2]) {
+        expect(await refusal(call(crew.members.solo![0]!.personId, size))).toContain(
+          'do not add up',
+        );
+      }
       expect(
         await refusal(async (s) => {
           await s.tx.execute(sql`select set_config('app.org_id', ${randomUUID()}, true)`);
@@ -473,6 +479,111 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
     });
   });
 
+  describe('what a look at the tables, or a second figure, might give away', () => {
+    it('seals every answer at one length, whatever was written and in whatever script', async () => {
+      const id = await published(survey(['six']));
+      const [plain, hindi, long, odd] = crew.members.six!;
+      await answer(id, plain!, 3);
+      await answer(id, hindi!, 3, 'काम अच्छा चल रहा है। '.repeat(45));
+      await answer(id, long!, 3, 'x'.repeat(1000));
+      await answer(id, odd!, 3, `\u0001\u0002 half \uD800 letter ${'😀'.repeat(400)}`);
+      const stored = await db()
+        .select()
+        .from(engagementSurveyResponses)
+        .where(eq(engagementSurveyResponses.surveyId, id));
+      expect(stored).toHaveLength(4);
+      expect(new Set(stored.map((r) => r.payloadEnc.length)).size).toBe(1);
+    });
+
+    it('notices an answer copied over another, by whoever can call the writer', async () => {
+      const id = await published(survey(['six']));
+      const [first, second, third] = crew.members.six!;
+      await answer(id, first!, 1);
+      const [row] = await db()
+        .select()
+        .from(engagementSurveyResponses)
+        .where(eq(engagementSurveyResponses.surveyId, id));
+      // The writer only counts: the copy goes in, under a colleague's name.
+      await as(hr, (s) =>
+        s.tx.execute(
+          sql`select engagement_submit_anonymous(${id}::uuid, ${second!.personId}::uuid, array[${row!.payloadEnc}, ${row!.payloadEnc}]::text[])`,
+        ),
+      );
+      expect(await codeOf(answer(id, third!, 5))).toBe('errors.engagement.answersDamaged');
+      await as(hr, (s) => closeSurvey(s, id));
+      expect(await codeOf(as(hr, (s) => surveyResults(s, id)))).toBe(
+        'errors.engagement.answersDamaged',
+      );
+      // Out of the way of the trend, which reads every closed survey.
+      await db().delete(engagementSurveys).where(eq(engagementSurveys.id, id));
+    });
+
+    it('shows the trend no department the results page hides', async () => {
+      // Department "six" sits inside the Team band of seven: the page shows departments and hides
+      // the bands. Were the department alone asked first, the trend could show what the page hides.
+      const id = await published(
+        survey(['six', 'mixed'], { groupAttributes: ['grade_band', 'department'] }),
+      );
+      for (const d of ['six', 'mixed']) {
+        for (const person of crew.members[d]!) await answer(id, person, d === 'six' ? 5 : 1);
+      }
+      const results = await closed(id);
+      const question = results.questions.find((q) => q.id === 'nps')!;
+      if (question.kind === 'text' || !question.shown) throw new Error('not shown');
+      const onPage = question.breakdowns.find((b) => b.attribute === 'department')!.groups;
+      const point = (await as(hr, (s) => enpsTrend(s))).find((x) => x.surveyId === id)!;
+      expect(point.departments.map((d) => d.answered)).toEqual(
+        onPage.map((g) => g.figures.answered),
+      );
+      expect(onPage).toEqual([]);
+    });
+  });
+
+  describe('who has answered', () => {
+    const listOf = (id: string) =>
+      db()
+        .select()
+        .from(engagementSurveyParticipations)
+        .where(eq(engagementSurveyParticipations.surveyId, id));
+    const surveyRow = async (id: string) =>
+      (await db().select().from(engagementSurveys).where(eq(engagementSurveys.id, id)))[0]!;
+    const threeAnswered = async (over: Partial<SurveyInput> = {}) => {
+      const id = await published(survey(['six'], over));
+      for (const person of crew.members.six!.slice(0, 3)) await answer(id, person, 3);
+      return id;
+    };
+
+    it('is deleted when HR closes the survey, and only the number is kept', async () => {
+      const id = await threeAnswered();
+      expect(await listOf(id)).toHaveLength(3);
+      await as(hr, (s) => closeSurvey(s, id));
+      expect(await listOf(id)).toEqual([]);
+      expect((await surveyRow(id)).answeredCount).toBe(3);
+      expect((await as(hr, (s) => listSurveys(s))).find((x) => x.id === id)!.answered).toBe(3);
+      expect((await as(hr, (s) => surveyResults(s, id))).answered).toBe(3);
+      expect(
+        await refusal((s) =>
+          s.tx
+            .update(engagementSurveys)
+            .set({ answeredCount: 9 })
+            .where(eq(engagementSurveys.id, id)),
+        ),
+      ).toContain('cannot be reopened');
+    });
+
+    it('is deleted as well when the date closes the survey', async () => {
+      const id = await threeAnswered({ closesOn: '2026-11-10' });
+      setEngagementClockOverride(() => new Date('2026-11-11T10:00:00+05:30'));
+      try {
+        await as(hr, (s) => surveyResults(s, id));
+      } finally {
+        setEngagementClockOverride(() => clock);
+      }
+      expect(await listOf(id)).toEqual([]);
+      expect((await surveyRow(id)).answeredCount).toBe(3);
+    });
+  });
+
   describe('answering', () => {
     it('takes one answer each, only from the audience', async () => {
       const id = await published(survey(['six']));
@@ -508,5 +619,64 @@ describe.skipIf(!gate.available)('anonymous surveys (database)', () => {
         { name: person.name, answers: { scale: 4, nps: 8, why: 'named words' } },
       ]);
     });
+  });
+
+  // Last: it fills the organisation with people nobody else in this file should meet.
+  describe('a large audience', () => {
+    it('takes the five hundredth answer, and reads the results, well within bounds', async () => {
+      // Three written questions: the widest sealed answer a survey can have.
+      const questions = [
+        { id: 'scale', kind: 'scale' as const, prompt: 'How was your month?' },
+        { id: 'nps', kind: 'nps' as const, prompt: 'Would you recommend us?' },
+        ...['why', 'more', 'else'].map((key) => ({
+          id: key,
+          kind: 'text' as const,
+          prompt: key,
+          options: [],
+          required: false,
+        })),
+      ];
+      const id = await published(survey(['six'], { questions }));
+      const stored = (await as(hr, (x) => getSurvey(x, id))).questions;
+      // 499 earlier answers written as the owner: through the function they would take 499 rewrites.
+      const others = await db()
+        .insert(people)
+        .values(
+          Array.from({ length: 499 }, (_, i) => ({
+            orgId: t.orgId,
+            fullName: `Bulk respondent ${i}`,
+          })),
+        )
+        .returning({ id: people.id });
+      const earlier: string[] = [];
+      for (let i = 0; i < others.length; i += 1) {
+        earlier.push(
+          await seal(
+            t.orgId,
+            id,
+            { key: randomUUID(), answers: { scale: 3, nps: 7 }, groups: { department: null } },
+            answerSize(stored),
+          ),
+        );
+      }
+      await db()
+        .insert(engagementSurveyResponses)
+        .values(earlier.map((payloadEnc) => ({ orgId: t.orgId, surveyId: id, payloadEnc })));
+      await db()
+        .insert(engagementSurveyParticipations)
+        .values(others.map((p) => ({ orgId: t.orgId, surveyId: id, personId: p.id })));
+
+      let started = performance.now();
+      await answer(id, crew.members.six![0]!, 4, 'the five hundredth');
+      const submit = performance.now() - started;
+      started = performance.now();
+      const results = await closed(id);
+      const read = performance.now() - started;
+      console.info(`500 answers: submit ${Math.round(submit)} ms, results ${Math.round(read)} ms`);
+      expect(results.answered).toBe(500);
+      // Generous on purpose: these take well under a few seconds on a laptop.
+      expect(submit).toBeLessThan(15_000);
+      expect(read).toBeLessThan(15_000);
+    }, 120_000);
   });
 });
