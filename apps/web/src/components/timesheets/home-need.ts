@@ -17,7 +17,8 @@ export function useNeedsWithTimesheet() {
   const week = due.data?.dueWeek;
   return (needs: HomeData['needs']): HomeData['needs'] =>
     week
-      ? groupNeeds([
+      ? // The home's rows as they arrived over the wire; grouping only reorders and counts them.
+        (groupNeeds([
           ...needs.now,
           ...needs.today,
           {
@@ -27,6 +28,6 @@ export function useNeedsWithTimesheet() {
             href: '/staff/timesheets',
             params: { week },
           },
-        ])
+        ]) as HomeData['needs'])
       : needs;
 }
