@@ -724,7 +724,6 @@
     "stale": "Something changed since the run was calculated. Calculate again.",
     "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
     "replayDiffers": "The run could not be reproduced exactly, so it was not locked.",
-    "unverifiedRules": "Some rules these figures use are not verified yet. Verify them in the rules studio first.",
     "notVerifying": "The run is not with the verifier.",
     "notApproving": "The run is not with the approver.",
     "notApproved": "The run has not been approved.",
