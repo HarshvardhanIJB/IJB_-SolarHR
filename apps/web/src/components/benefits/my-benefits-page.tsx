@@ -197,11 +197,11 @@ function PolicyCard({
                 <Button size="sm" onClick={() => card.mutate({ cardId: m.cardId! })}>
                   {t('openCard')}
                 </Button>
-              ) : (
+              ) : policy.kind === 'health' ? (
                 <Badge tone="neutral" icon={false}>
                   {t('noCard')}
                 </Badge>
-              )}
+              ) : null}
             </li>
           ))}
         </ul>

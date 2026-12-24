@@ -757,6 +757,24 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'd',
     why: 'New package, not in the story yet: travel, loans, revisions and increments, goals and reviews arrived after the story was written (see the handoff for what a third piece of the story adds).',
   })),
+  // ------------------------------------------------------------------------------ benefits
+  {
+    screen: '/staff/me/benefits',
+    text: 'No claims recorded.',
+    who: [
+      'hradmin',
+      'admin',
+      'payroll',
+      'hrexec',
+      'payrollexec',
+      'director',
+      'interviewer',
+      'itsupport',
+      'officeadmin',
+    ],
+    sort: 'c',
+    why: 'Only the employee and the manager have claimed on their insurance in the story.',
+  },
   // Product faults (own branch): none left; an entry carries `fault` and `branch` while one is open.
 ];
 

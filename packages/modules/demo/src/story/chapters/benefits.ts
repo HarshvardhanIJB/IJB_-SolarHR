@@ -67,9 +67,11 @@ const ENROL: { login: string; family: Family[] }[] = [
   { login: 'payroll', family: [] },
   { login: 'payrollexec', family: [] },
   { login: 'itsupport', family: [] },
-  { login: 'officeadmin', family: [] },
   { login: 'interviewer', family: [] },
+  { login: 'admin', family: [] },
 ];
+/** Enrols after the first list was made, so the next list has an addition to show. */
+const LATE = 'officeadmin';
 
 async function personOf(ctx: StoryContext, login: string): Promise<string | null> {
   if (!(await ctx.hasUser(login))) return null;
@@ -252,6 +254,11 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
       await ctx.as(HR, (s) => createEndorsement(s, policyId));
       tally.add('insurer lists made');
     }
+  });
+
+  await part(tally, `insurance of ${LATE}`, async () => {
+    if (!(await personOf(ctx, LATE))) return;
+    for (const policyId of Object.values(policies)) await enrol(LATE, policyId, []);
   });
 
   ctx.clock.pin(ctx.clock.now);
