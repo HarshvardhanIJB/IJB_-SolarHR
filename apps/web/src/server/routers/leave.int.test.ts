@@ -110,6 +110,40 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.documents.download': (c) => c.leave.documents.download({ requestId: ID, documentId: ID }),
 };
 
+const rest = {
+  leaveTypeId: ID,
+  fromDate: DAY,
+  toDate: DAY,
+  startPortion: 'full' as const,
+  endPortion: 'full' as const,
+};
+Object.assign(calls, {
+  'leave.me.encashOptions': (c: Caller) => c.leave.me.encashOptions(),
+  'leave.me.encash': (c: Caller) => c.leave.me.encash({ leaveTypeId: ID, milliDays: 1000 }),
+  'leave.overrides.options': (c: Caller) => c.leave.overrides.options(),
+  'leave.overrides.preview': (c: Caller) => c.leave.overrides.preview({ ...rest, personId: ID }),
+  'leave.overrides.submit': (c: Caller) =>
+    c.leave.overrides.submit({
+      ...rest,
+      personId: ID,
+      reason: 'Router test',
+      overrideReason: 'Router test of the override',
+    }),
+  'leave.settings.get': (c: Caller) => c.leave.settings.get(),
+  'leave.settings.save': (c: Caller) =>
+    c.leave.settings.save({ yearStartMonth: 1, absenceAlertDays: null }),
+  'leave.settings.bases': (c: Caller) => c.leave.settings.bases(),
+  'leave.settings.saveBase': (c: Caller) =>
+    c.leave.settings.saveBase({ personId: ID, locationId: ID, effectiveFrom: DAY }),
+  'leave.settings.missingPostings': (c: Caller) => c.leave.settings.missingPostings(),
+  'leave.settings.choices': (c: Caller) => c.leave.settings.choices(),
+  'leave.yearEnd.list': (c: Caller) => c.leave.yearEnd.list(),
+  'leave.yearEnd.propose': (c: Caller) => c.leave.yearEnd.propose(),
+  'leave.yearEnd.submit': (c: Caller) => c.leave.yearEnd.submit({ runId: ID }),
+  'leave.encashments.list': (c: Caller) => c.leave.encashments.list(),
+  'leave.absences.list': (c: Caller) => c.leave.absences.list(),
+});
+
 /** Procedures an employee (own leave only) may call; every other one must be refused. */
 const employeeMay = new Set([
   'leave.clock',
@@ -135,6 +169,11 @@ const employeeMay = new Set([
   'leave.documents.requestUpload',
   'leave.documents.complete',
   'leave.documents.download',
+  'leave.me.encashOptions',
+  'leave.me.encash',
+  'leave.settings.get',
+  'leave.settings.bases',
+  'leave.encashments.list',
 ]);
 
 describe.skipIf(!gate.available)('leave router permissions (database)', () => {
@@ -215,6 +254,16 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
       'leave.export.leaveTaken',
       'leave.jobs.accrual',
       'leave.jobs.compOff',
+      'leave.overrides.options',
+      'leave.overrides.preview',
+      'leave.overrides.submit',
+      'leave.settings.save',
+      'leave.settings.saveBase',
+      'leave.settings.missingPostings',
+      'leave.settings.choices',
+      'leave.yearEnd.list',
+      'leave.yearEnd.propose',
+      'leave.yearEnd.submit',
     ]) {
       expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
     }
