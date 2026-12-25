@@ -68,3 +68,54 @@ export async function textDistancesMm(bytes: Uint8Array): Promise<{
   const mm = (points: number) => Math.round((points / MM) * 10) / 10;
   return { leftMm: mm(left), rightMm: mm(right), topMm: mm(top), bottomMm: mm(bottom), items };
 }
+
+/**
+ * Test helper: where the running lines sit on the first page, as the distance from the paper's
+ * edge (millimetres) to the lowest footer glyph, to the top of the header lines, and from each
+ * side to where the footer starts and ends. Text whose baseline lies inside the bottom margin is
+ * the footer; text whose top lies inside the top margin is the header.
+ */
+export async function frameDistancesMm(
+  bytes: Uint8Array,
+  margins: { top: number; bottom: number },
+): Promise<{
+  footer: { bottomMm: number; leftMm: number; rightMm: number; items: number } | null;
+  header: { topMm: number; rightMm: number; items: number } | null;
+}> {
+  const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 });
+  const pdf = await task.promise;
+  const page = await pdf.getPage(1);
+  const { width, height } = page.getViewport({ scale: 1 });
+  const content = await page.getTextContent();
+  const foot = { bottom: height, left: width, right: width, items: 0 };
+  const head = { top: height, right: width, items: 0 };
+  for (const item of content.items) {
+    if (!('str' in item) || item.str.trim() === '') continue;
+    const [, , , , x, y] = item.transform as number[];
+    const toTop = height - (y! + item.height);
+    if (y! < margins.bottom * MM - item.height) {
+      // Glyph bottoms sit a little under the baseline: allow a fifth of the height for descenders.
+      foot.bottom = Math.min(foot.bottom, y! - item.height * 0.2);
+      foot.left = Math.min(foot.left, x!);
+      foot.right = Math.min(foot.right, width - (x! + item.width));
+      foot.items += 1;
+    } else if (toTop < margins.top * MM) {
+      head.top = Math.min(head.top, toTop);
+      head.right = Math.min(head.right, width - (x! + item.width));
+      head.items += 1;
+    }
+  }
+  await task.destroy();
+  const mm = (points: number) => Math.round((points / MM) * 10) / 10;
+  return {
+    footer: foot.items
+      ? {
+          bottomMm: mm(foot.bottom),
+          leftMm: mm(foot.left),
+          rightMm: mm(foot.right),
+          items: foot.items,
+        }
+      : null,
+    header: head.items ? { topMm: mm(head.top), rightMm: mm(head.right), items: head.items } : null,
+  };
+}

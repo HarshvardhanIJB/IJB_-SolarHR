@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildDocumentHtml } from '../templates/layout';
-import { createChromiumPdfRenderer, pdfFrame, pdfMargin, pdfPageOptions } from './chromium';
+import {
+  createChromiumPdfRenderer,
+  PageFrameError,
+  pdfFrame,
+  pdfMargin,
+  pdfPageOptions,
+} from './chromium';
 import { inspectPdf, textDistancesMm } from './test-utils';
 
 describe('the page the renderer prints on', () => {
@@ -41,6 +47,33 @@ describe('the margins and the running header and footer', () => {
       `<span>Doc No: &lt;1&gt;</span><span>Rev No: 2</span><span>${number}</span></div>`,
     );
     expect(frame.footerTemplate).toContain('<span>Muster</span><span></span></div>');
+  });
+});
+
+describe('what a margin must hold for the running lines', () => {
+  const margins = (top: number, bottom: number) => ({
+    marginMm: { top, right: 8, bottom, left: 8 },
+  });
+
+  it('draws the foot only where the bottom margin can hold it 10 mm from the edge', () => {
+    expect(pdfFrame({ footerLeft: 'X', page: margins(16, 24) }).footerTemplate).toContain(
+      '<span>X</span>',
+    );
+    expect(pdfFrame({ footerLeft: 'X', page: margins(16, 14) }).footerTemplate).toContain(
+      '<span>X</span>',
+    );
+    expect(pdfFrame({ footerLeft: 'X', page: margins(16, 12) }).footerTemplate).toBe('<div></div>');
+    const bleed = pdfFrame({ footerLeft: 'X', page: margins(0, 0) });
+    expect(bleed.footerTemplate).toBe('<div></div>');
+    expect(bleed.headerTemplate).toBe('<div></div>');
+  });
+
+  it('refuses header lines the top margin cannot hold, instead of dropping them', () => {
+    const header = { right: ['Doc No: 1', 'Rev No: 2'] };
+    // The muster's 18 mm holds two lines and the page number; 12 mm does not.
+    expect(() => pdfFrame({ page: margins(18, 14), header })).not.toThrow();
+    expect(() => pdfFrame({ page: margins(12, 14), header })).toThrow(PageFrameError);
+    expect(() => pdfFrame({ page: margins(0, 0), header })).toThrow(PageFrameError);
   });
 });
 

@@ -34,11 +34,29 @@ export interface ChromiumPdfRenderer extends PdfRenderer {
   close(): Promise<void>;
 }
 
-/** The footer line sits inside the side margins: its inset follows them. */
-function footerStyle(page?: PageSpec | undefined): string {
+/**
+ * Running lines stay at least this far from the paper's edge (millimetres): many office printers
+ * do not print the outer five or so, and Chromium itself draws them about 6 mm from the edge.
+ */
+export const FRAME_INSET_MM = 10;
+/** The height of one running line (8 px text, tight line height), for what a margin must hold. */
+export const FRAME_LINE_MM = 2.5;
+/** How far Chromium's own placement is moved so the lines clear FRAME_INSET_MM (measured, see the margin tests). */
+const FOOTER_LIFT_MM = 5;
+const HEADER_DROP_MM = 5;
+
+export class PageFrameError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PageFrameError';
+  }
+}
+
+/** The running lines sit inside the side margins: their inset follows them. */
+function frameStyle(page?: PageSpec | undefined, extra = ''): string {
   const { left, right } = pageMargins(page);
   const inset = left === right ? `0 ${left}mm` : `0 ${right}mm 0 ${left}mm`;
-  return `font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: ${inset}; display: flex; justify-content: space-between;`;
+  return `font-family: Arial, Helvetica, sans-serif; font-size: 8px; line-height: ${FRAME_LINE_MM}mm; color: #6E6E73; width: 100%; padding: ${inset}; display: flex; justify-content: space-between;${extra}`;
 }
 
 /** The margins handed to Chromium, from the same source as the page rule. */
@@ -60,9 +78,11 @@ export function pdfMargin(page?: PageSpec | undefined): {
 const PAGE_NUMBER = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
 
 /**
- * The margins and the running header and footer. With no margins and no header lines this is exactly
- * what the renderer always passed: a letter's margins, an empty header, and the page number at the
- * foot.
+ * The margins and the running header and footer. With no header lines this is a letter's margins,
+ * an empty header and the page number at the foot, now at least FRAME_INSET_MM from the edge.
+ * A footer is drawn only where the bottom margin can hold it clear of the edge; with a margin too
+ * small (a few millimetres, or none for full bleed) there is no running foot. Header lines that
+ * the top margin cannot hold are an error, not silently dropped: the caller states a taller margin.
  */
 export function pdfFrame(input: {
   footerLeft?: string | undefined;
@@ -70,12 +90,27 @@ export function pdfFrame(input: {
   header?: Parameters<PdfRenderer['render']>[0]['header'];
 }) {
   const right = input.header?.right ?? [];
-  const style = footerStyle(input.page);
+  const margins = pageMargins(input.page);
+  if (right.length > 0) {
+    const needed = FRAME_INSET_MM + (right.length + 1) * FRAME_LINE_MM;
+    if (margins.top < needed) {
+      throw new PageFrameError(
+        `${right.length} header lines and the page number need a top margin of at least ${needed} mm; the page states ${margins.top} mm`,
+      );
+    }
+  }
+  const footerFits = margins.bottom >= FRAME_INSET_MM + FRAME_LINE_MM;
+  const footerStyleText = frameStyle(
+    input.page,
+    ` padding-bottom: ${FOOTER_LIFT_MM}mm; box-sizing: border-box;`,
+  );
   return {
     headerTemplate: right.length
-      ? `<div style="${style} flex-direction: column; align-items: flex-end;">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
+      ? `<div style="${frameStyle(input.page, ` padding-top: ${HEADER_DROP_MM}mm; box-sizing: border-box; flex-direction: column; align-items: flex-end;`)}">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
       : '<div></div>',
-    footerTemplate: `<div style="${style}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`,
+    footerTemplate: footerFits
+      ? `<div style="${footerStyleText}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`
+      : '<div></div>',
     margin: pdfMargin(input.page),
   };
 }
