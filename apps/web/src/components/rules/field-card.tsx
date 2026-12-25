@@ -60,6 +60,7 @@ export function ProvenanceBlock({ field }: { field: FieldState }) {
                 <span>{s.title}</span>
               )}
               <span className="text-caption text-text-2">
+                {s.section ? `${s.section} · ` : ''}
                 {t(`sourceKind.${s.kind}`)}
                 {s.accessed ? ` · ${t('accessed', { date: formatDate(s.accessed) })}` : ''}
               </span>

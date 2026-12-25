@@ -331,7 +331,8 @@ export async function importPackFile(
       await s.tx
         .update(ruleFieldProvenance)
         .set({
-          sources: (value.sources ?? []) as unknown as object,
+          // A file that names no sources leaves the stored ones.
+          ...(value.sources ? { sources: value.sources as unknown as object } : {}),
           confidence: ['assumed', 'secondary_only', 'primary_confirmed'].includes(value.confidence)
             ? value.confidence
             : 'assumed',

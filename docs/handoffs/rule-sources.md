@@ -2,6 +2,8 @@
 
 **State:** no pack value changed; nothing is `verified`. Citations: `packs/primary.ts`; CA list: `docs/compliance/SIGNOFF.md`.
 **Existing sites:** reference change `rules:change:0001-primary-citations` updates provenance rows only (untouched seed versions with identical values), audited; no migration. `version.source` on approved versions stays frozen, so it is stale there by design.
+**Counts (516 field rows):** 297 confirmed, 34 differ, 40 not found (still secondary-only, value unchanged), 145 assumed. The 70 regime-selector rows are unread.
+**Rules screen:** a saved source keeps the stored citation (never blanked); the card shows the section.
 **Confirm (no difference):** the product tests the ESI ceiling on Code wages (`esi.ts` covered; `payroll/src/wiring.ts`), not gross, as s.2(88) reads.
 
 ## For the CA: pack value -> primary text (nothing changed)
@@ -19,6 +21,5 @@
 
 ## Not found
 PF admin 0.5%, minimum ₹500, EDLI 0.5%; ₹20 lakh gratuity and ₹25 lakh leave notifications; OSH spread-over; 1962 Rules (2025-26 HRA, child, car, forms, TDS dates); TN LWF order; RJ/DL no-PT and RJ no-LWF; current minimum wages; commencement S.O. 5319-5322(E); EPFO's September 2026 split.
-
 ## Could not check
-State texts are India Code or department copies and may lag amendments. Scanned or page-image documents were read on screen.
+State texts may lag amendments; page-image documents were read on screen; the rules screen was not looked at in a browser.

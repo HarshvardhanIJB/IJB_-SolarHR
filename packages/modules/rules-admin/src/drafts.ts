@@ -339,6 +339,52 @@ export interface SourceInput {
   title: string;
   url?: string | undefined;
   kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
+  accessed?: string | undefined;
+  issuer?: string | undefined;
+  number?: string | undefined;
+  date?: string | undefined;
+  section?: string | undefined;
+}
+
+type StoredSource = FieldProvenance['sources'][number];
+
+/** What a save may leave out of a source it sends again, and must not blank. */
+const KEPT_WHEN_ABSENT = ['url', 'accessed', 'issuer', 'number', 'date', 'section'] as const;
+
+/**
+ * The sources to store: those sent, each keeping the citation details already stored for the same
+ * source (same id, link or title). While the value is still the one the citations were recorded
+ * for (`keepCited`), a cited source the save does not mention stays too.
+ */
+function mergeSources(
+  stored: readonly StoredSource[],
+  sent: readonly SourceInput[],
+  keepCited: boolean,
+): StoredSource[] {
+  const matched = new Set<StoredSource>();
+  const next = sent.map((src, i) => {
+    const old = stored.find(
+      (s) =>
+        !matched.has(s) &&
+        ((!!src.id && s.id === src.id) ||
+          (!!src.url && s.url === src.url) ||
+          s.title === src.title),
+    );
+    if (old) matched.add(old);
+    const merged: Record<string, string> = {
+      id: src.id ?? old?.id ?? `entered_${i + 1}`,
+      title: src.title.slice(0, 300),
+      // A cited source stays what it was: the screen sends every typed source as secondary.
+      kind: old?.section ? old.kind : (src.kind ?? old?.kind ?? 'secondary'),
+    };
+    for (const key of KEPT_WHEN_ABSENT) {
+      const value = src[key] || old?.[key];
+      if (value) merged[key] = key === 'url' ? value.slice(0, 500) : value;
+    }
+    return merged as unknown as StoredSource;
+  });
+  if (keepCited) next.push(...stored.filter((s) => s.section && !matched.has(s)));
+  return next.slice(0, 10);
 }
 
 export interface DraftPatch {
@@ -446,15 +492,29 @@ async function applyProvenance(
   row: VersionRow,
   provenance: NonNullable<DraftPatch['provenance']>,
 ): Promise<void> {
+  const rowsOf = (versionId: string) =>
+    s.tx
+      .select()
+      .from(ruleFieldProvenance)
+      .where(
+        and(
+          eq(ruleFieldProvenance.orgId, s.actor.orgId),
+          eq(ruleFieldProvenance.versionId, versionId),
+        ),
+      );
+  const stored = new Map((await rowsOf(row.id)).map((r) => [r.field, r]));
+  const base = new Map(
+    (row.basedOnId ? await rowsOf(row.basedOnId) : []).map((r) => [r.field, r.valueHash]),
+  );
   for (const [field, update] of Object.entries(provenance)) {
     const set: Partial<typeof ruleFieldProvenance.$inferInsert> = { updatedAt: new Date() };
+    const current = stored.get(field);
     if (update.sources)
-      set.sources = update.sources.map((src, i) => ({
-        id: src.id ?? `entered_${i + 1}`,
-        title: src.title.slice(0, 300),
-        ...(src.url ? { url: src.url.slice(0, 500) } : {}),
-        kind: src.kind ?? 'secondary',
-      }));
+      set.sources = mergeSources(
+        (current?.sources ?? []) as StoredSource[],
+        update.sources,
+        !!current && current.valueHash === base.get(field),
+      );
     if (update.confidence) set.confidence = update.confidence;
     if (update.note !== undefined) set.note = update.note ? update.note.slice(0, 1000) : null;
     await s.tx

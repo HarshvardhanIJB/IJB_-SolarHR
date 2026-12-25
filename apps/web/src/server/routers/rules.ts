@@ -106,6 +106,12 @@ const patch = z.object({
               title: z.string().min(1).max(300),
               url: z.string().max(500).optional(),
               kind: z.enum(['primary', 'secondary', 'catalogue']).optional(),
+              accessed: date.optional(),
+              // The citation of a government source. Left out, what is stored is kept.
+              issuer: z.string().max(200).optional(),
+              number: z.string().max(120).optional(),
+              date: date.optional(),
+              section: z.string().max(200).optional(),
             }),
           )
           .max(10)
