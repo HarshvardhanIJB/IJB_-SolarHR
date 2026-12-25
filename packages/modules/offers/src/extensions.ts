@@ -17,6 +17,7 @@ import {
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
+import { openBreakdown } from './compute';
 import { requirePermission, requireStaff, sessionToday } from './context';
 import { notifyQuietly, offerEvents } from './notify';
 import {
@@ -26,8 +27,9 @@ import {
   offersPermissions as p,
 } from './permissions';
 import { getSettings } from './proposals';
+import { figureFacts, versionFigures } from './source';
 import { addDays, isIsoDate, validUntilOf } from './state';
-import { addEvent, currentVersion, loadOfferRow } from './views';
+import { addEvent, currentVersion, loadOfferRow, openPay } from './views';
 
 /*
  * A longer validity for an offer that has been sent: asked with a reason, decided by the offer's
@@ -85,6 +87,21 @@ export async function requestExtension(
   if (input.validUntil > latest) throw new ValidationError('errors.offers.extension.tooLong');
   if (input.validUntil > version.joiningDate)
     throw new ValidationError('errors.offers.extension.afterJoining');
+  // The approved words are printed again as they are: a date typed into them must still be true.
+  const figures = await versionFigures(
+    s,
+    version,
+    figureFacts({
+      annualPayPaise: await openPay(s.actor.orgId, version.annualPayEnc),
+      breakdown: await openBreakdown(s.actor.orgId, version.breakdownEnc),
+      joiningDate: version.joiningDate,
+      validUntil: input.validUntil,
+      probationMonths: version.probationMonths,
+      noticeDays: version.noticeDays,
+    }),
+  );
+  if (figures.some((f) => f.verdict === 'refused'))
+    throw new ValidationError('errors.offers.extension.wordingDate');
 
   const open = await s.tx
     .select({ id: offerExtensions.id, status: offerExtensions.status })
@@ -224,6 +241,9 @@ defineApprovalEntity({
     const { extension, offer, version } = await context(c);
     if (extension.status !== 'pending') throw new ConflictError('errors.offers.notPending');
     if (offer.state !== 'sent') throw new ConflictError('errors.offers.notOpen');
+    // One that ran out while it waited is not brought back to life.
+    if (validUntilOf(version) < (await sessionToday(c.trusted)))
+      throw new ConflictError('errors.offers.expired');
     await c.trusted.tx
       .update(offerExtensions)
       .set({ status: 'approved' })

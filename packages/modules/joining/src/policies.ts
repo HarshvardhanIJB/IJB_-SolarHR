@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from '@solarhr/db/orm';
 import {
   joinings,
   joiningAcknowledgements,
@@ -952,11 +952,14 @@ export async function runUndertakingSweep(
   const pending = await db
     .select({ id: joiningAcknowledgements.id, orgId: joiningAcknowledgements.orgId })
     .from(joiningAcknowledgements)
+    .leftJoin(joinings, eq(joinings.id, joiningAcknowledgements.joiningId))
     .where(
       and(
         eq(joiningAcknowledgements.status, 'requested'),
         isNotNull(joiningAcknowledgements.renderRequestedBy),
         isNull(joiningAcknowledgements.copyDocumentId),
+        // Nothing is made for, or sent to, someone who did not join.
+        or(isNull(joinings.id), ne(joinings.status, 'did_not_join')),
       ),
     )
     .limit(50);

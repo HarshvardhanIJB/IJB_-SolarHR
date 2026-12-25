@@ -25,7 +25,7 @@ import {
   createStaffWithRole,
   type TestStaff,
 } from '@solarhr/module-recruitment/testing';
-import { issueAppointmentLetter } from '@solarhr/module-offers';
+import { issueAppointmentLetter, withdrawOffer } from '@solarhr/module-offers';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import {
@@ -1181,6 +1181,13 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         [j.offerId],
       );
     const before = await openTasks();
+    // A copy of an undertaking asked for, not yet made when the person fails to turn up.
+    const undertaking = (await as(hr, (s) => getJoiningView(s, j.joiningId))).policies.find(
+      (x) => x.kind === 'undertaking' && x.status !== 'signed',
+    )!;
+    await asCandidate('absent', (s) =>
+      prepareUndertaking(s, { ackId: undertaking.id, disclosure: 'Nothing to disclose.' }),
+    );
     const mark = () => as(hr, (s) => markDidNotJoin(s, j.joiningId, { reason: 'Did not report.' }));
     const undo = (who: TestStaff) =>
       as(who, (s) => undoMarkDidNotJoin(s, j.joiningId, { reason: 'Marked the wrong person.' }));
@@ -1191,7 +1198,20 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         [j.joiningId, day],
       );
 
+    // Not while a withdrawal of the accepted offer is waiting.
+    const { approvalRequestId } = await as(hr, (s) =>
+      withdrawOffer(s, j.offerId, { reason: 'The seat is being reviewed.' }),
+    );
+    expect(await code(mark())).toBe('errors.offers.withdrawalPending');
+    await as(approver, (s) => rejectRequest(s, approvalRequestId!, { comment: 'The seat stays.' }));
+
     await mark();
+    await runUndertakingSweep(t.client.db, { renderer, ...deps() });
+    expect(
+      await one(`select status, signing_request_id from joining_acknowledgements where id = $1`, [
+        undertaking.id,
+      ]),
+    ).toEqual({ status: 'requested', signing_request_id: null });
     expect(await offer()).toMatchObject({ state: 'did_not_join', did_not_join_by: hr.id });
     expect(
       await q(`select status from appointment_letters where offer_id = $1`, [j.offerId]),

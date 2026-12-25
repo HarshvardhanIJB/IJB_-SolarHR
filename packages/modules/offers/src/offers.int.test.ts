@@ -52,6 +52,7 @@ import {
   offerForSigningRequest,
   offerStatutoryCover,
   offerTermsFor,
+  processAppointmentLetter,
   recordDidNotJoin,
   registerOfferAcceptedHook,
   requestExtension,
@@ -271,6 +272,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         'extend',
         'noshow',
         'after',
+        'dated',
       ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`)),
     );
   });
@@ -1174,7 +1176,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ]);
     expect(read.figures.map((f) => f.verdict)).toEqual(['flagged', 'flagged']);
     expect(read.html).toContain('one-time joining bonus');
-    expect(await codeOf(as(reader, (s) => getOfferWording(s, wordingOffer)))).toBeDefined();
+    expect(await codeOf(as(reader, (s) => getOfferWording(s, wordingOffer)))).toBe(
+      'errors.core.accessDenied',
+    );
     // Submitted words cannot be changed, by the service or around it.
     expect(await codeOf(as(maker, (s) => saveWording(s, id, { blocks: [] })))).toBe(
       'errors.offers.notDraft',
@@ -1300,18 +1304,40 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     );
     expect(await codeOf(ask(maker, VALID))).toBe('errors.offers.extension.notLater');
     expect(await codeOf(ask(maker, addDays(TODAY, 31)))).toBe('errors.offers.extension.tooLong');
+    const limit = (maxValidityDays: number) =>
+      as('hradmin', (s) =>
+        updateOfferSettings(s, { validityDays: 7, maxValidityDays, reminderDays: [3, 1] }),
+      );
+    await limit(60);
+    expect(await codeOf(ask(maker, addDays(JOIN, 1)))).toBe('errors.offers.extension.afterJoining');
+    await limit(30);
+    // One that has run out is not lengthened, whether or not the sweep has seen it yet.
+    const { id: versionId } = await versionRow(offerId);
+    const until = (day: string) =>
+      tampered(`update offer_versions set valid_until = $2 where id = $1`, [versionId, day]);
+    await until(addDays(TODAY, -1));
+    expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.expired');
+    await until(VALID);
 
     const before = await as(maker, (s) => getOfferById(s, offerId));
     const seen = await getMyOffer(t.client.db, await asCandidate('extend'), offerId);
-    const asked = await ask(maker, addDays(TODAY, 18));
+    // Asked by someone who holds the approver's role: they still cannot decide it themselves.
+    const asked = await ask(approver, addDays(TODAY, 18));
     expect(await codeOf(ask(maker, addDays(TODAY, 19)))).toBe(
       'errors.offers.extension.alreadyAsked',
     );
-    expect(
-      await codeOf(as(maker, (s) => approveRequest(s, asked.approvalRequestId))),
-    ).toBeDefined();
-    await approveFully(asked.approvalRequestId);
-    // Still sent and still readable while the worker prints.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.approvals.makerChecker',
+    );
+    // Approved too late for the old date: refused, and nothing moves.
+    await until(addDays(TODAY, -1));
+    expect(await codeOf(as('hradmin', (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.offers.expired',
+    );
+    await until(VALID);
+    await as('hradmin', (s) => approveRequest(s, asked.approvalRequestId));
+    // Still sent and still readable while the worker prints, even once the old date has passed.
+    await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) });
     expect((await getMyOffer(t.client.db, await asCandidate('extend'), offerId)).state).toBe(
       'sent',
     );
@@ -1346,6 +1372,29 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     await accept('extend', offerId, { letterRef: after.letterRef });
   });
 
+  it('will not lengthen a letter whose typed words name the old date', async () => {
+    const id = apps.dated!.id;
+    await as(maker, (s) => saveProposal(s, id, input()));
+    const [y, m, d] = VALID.split('-');
+    expect((await save(id, await blocksWith(id, `Please accept by ${d}/${m}/${y}.`))).saved).toBe(
+      true,
+    );
+    const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, id));
+    await approveFully(approvalRequestId);
+    expect((await sweep()).failed).toBe(0);
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    expect(
+      await codeOf(
+        as(maker, (s) =>
+          requestExtension(s, offerId, {
+            validUntil: addDays(TODAY, 18),
+            reason: 'Waiting for a relieving letter.',
+          }),
+        ),
+      ),
+    ).toBe('errors.offers.extension.wordingDate');
+  });
+
   // ── did not join ───────────────────────────────────────────────────────────────────────────────
 
   it('closes a no-show without printing anything more, and the requisition can offer again', async () => {
@@ -1363,6 +1412,17 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const done = await as(maker, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }));
     expect(done).toEqual({ offerId, appointmentsCancelled: 1 });
     expect((await sweep()).ready).toBe(0);
+    // Even one left queued is not printed: the worker looks at the offer itself.
+    const [letter] = await q<{ id: string }>(
+      `update appointment_letters set status = 'queued' where offer_id = $1 returning id`,
+      [offerId],
+    );
+    expect(await processAppointmentLetter(t.client.db, letter!.id, { renderer, ...deps() })).toBe(
+      'skipped',
+    );
+    expect(
+      await q(`select status, document_id from appointment_letters where id = $1`, [letter!.id]),
+    ).toEqual([{ status: 'cancelled', document_id: null }]);
     const view = await as(maker, (s) => getOfferById(s, offerId));
     expect(view.state).toBe('did_not_join');
     expect(view.didNotJoin).toMatchObject({ on: TODAY, reason: 'Did not report.' });

@@ -122,7 +122,13 @@ export async function processExtension(
         .select({ status: offerExtensions.status })
         .from(offerExtensions)
         .where(eq(offerExtensions.id, mine.id));
-      if (locked?.state !== 'sent' || still?.status !== 'rendering' || !offer.candidateUserId)
+      // A newer version may have been approved and sent meanwhile: its request is left alone.
+      if (
+        locked?.state !== 'sent' ||
+        locked.currentVersionNo !== version.versionNo ||
+        still?.status !== 'rendering' ||
+        !offer.candidateUserId
+      )
         throw new ConflictError('errors.offers.notOpen');
       const [org] = await s.tx
         .select({ tz: orgs.timezone, name: orgs.name })

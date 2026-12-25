@@ -477,11 +477,11 @@ export async function undoMarkDidNotJoin(
           .returning({ id: joiningTasks.id })
       : [];
   await reopenCase(delegated(s, ['onboarding.case.manage']), row.caseId, reason);
+  // The offer adds itself to this list on its own history, when there was one to reopen.
   const reopened = [
     'the joining',
     `${tasks.length} task${tasks.length === 1 ? '' : 's'}`,
     'the onboarding case',
-    'the accepted offer',
   ];
   await undoDidNotJoin(delegated(s, ['offers.offer.manage']), row.applicationId, {
     reason,

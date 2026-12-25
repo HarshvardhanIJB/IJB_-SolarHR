@@ -128,10 +128,12 @@ export async function runJoiningReminders(
         try {
           await s.tx.transaction(async (inner) => {
             const t = sub(s, inner);
-            if (!(await claim(t, 'acknowledgement', ack.id, lead))) return;
             const [joining] = ack.joiningId
               ? await inner.select().from(joinings).where(eq(joinings.id, ack.joiningId))
               : [];
+            // Not claimed either, so an undone mark is reminded again.
+            if (joining?.status === 'did_not_join') return;
+            if (!(await claim(t, 'acknowledgement', ack.id, lead))) return;
             const userId =
               joining?.candidateUserId && joining.status === 'preparing'
                 ? joining.candidateUserId

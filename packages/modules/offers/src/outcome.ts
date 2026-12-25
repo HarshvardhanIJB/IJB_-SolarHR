@@ -118,14 +118,15 @@ export async function undoDidNotJoin(
       updatedBy: userId,
     })
     .where(eq(offers.id, offer.id));
+  const reopened = [...input.reopened, 'the accepted offer'];
   const names = await userNames(s.tx, s.actor.orgId, [offer.didNotJoinBy, userId]);
   const markedByName = (offer.didNotJoinBy && names.get(offer.didNotJoinBy)) || null;
   await addEvent(s, {
     offerId: offer.id,
     versionId: offer.acceptedVersionId,
     kind: 'did_not_join_undone',
-    note: `${input.reason} Reopened: ${input.reopened.join(', ')}.`,
-    detail: { reopened: input.reopened, markedBy: markedByName },
+    note: `${input.reason} Reopened: ${reopened.join(', ')}.`,
+    detail: { reopened, markedBy: markedByName },
   });
   await s.audit({
     action: 'offers.offer.did_not_join_undo',
@@ -138,7 +139,7 @@ export async function undoDidNotJoin(
       markedByName,
       undoneBy: userId,
       undoneByName: names.get(userId) ?? null,
-      reopened: input.reopened,
+      reopened,
     },
   });
 }

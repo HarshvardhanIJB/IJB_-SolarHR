@@ -82,7 +82,8 @@
       "notLater": "Choose a date after the one the offer has now.",
       "tooLong": "That is longer than the company allows an offer to stay open.",
       "afterJoining": "The offer must be open on or before the joining date.",
-      "alreadyAsked": "A longer validity is already waiting."
+      "alreadyAsked": "A longer validity is already waiting.",
+      "wordingDate": "The letter's own wording names the old date. Make a new version instead."
     },
     "wording": {
       "fixed_parts": "The table of pay and dates, the signature and the annexure must stay, in their order.",
