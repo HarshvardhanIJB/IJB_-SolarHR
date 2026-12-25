@@ -507,7 +507,8 @@
       "revision_requested": "Change requested",
       "expired": "Expired",
       "withdrawal_pending": "Accepted",
-      "withdrawn": "Withdrawn"
+      "withdrawn": "Withdrawn",
+      "did_not_join": "Closed"
     },
     "extendedTitle": "The date to reply has changed",
     "extendedBody": "You can now reply until {until} (it was {was}). The letter was issued again with the new date, and the earlier signing link is replaced by this page."
@@ -576,7 +577,7 @@
     "validityDays": "Days an offer stays open",
     "validityHint": "Filled in on a new proposal.",
     "maxValidityDays": "Longest any offer may stay open (days)",
-    "maxHint": "Optional. At most 90.",
+    "maxHint": "Optional. At most 90. A longer validity asked later is held to it too, from the day the offer was sent.",
     "cancel": "Cancel",
     "save": "Save",
     "saved": "Settings saved"

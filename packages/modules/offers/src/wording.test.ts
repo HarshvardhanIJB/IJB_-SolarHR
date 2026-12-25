@@ -133,6 +133,14 @@ describe('figures typed into the letter', () => {
     expect(read(text)).toEqual([['money', 'flagged', 'pay']]);
   });
 
+  it.each([
+    'Your CTC of ₹18,00,000 per annum includes gratuity and insurance.',
+    'Your CTC including all allowances is ₹18,00,000.',
+    'Your annual salary:\n₹18,00,000',
+  ])('is not put off by another word or a line break: %s', (text) => {
+    expect(read(text)).toContainEqual(['money', 'refused', 'pay']);
+  });
+
   it('refuses the right amount under the wrong period', () => {
     expect(read('Your salary is ₹7,00,000 per month.')).toEqual([['money', 'refused', 'pay']]);
   });

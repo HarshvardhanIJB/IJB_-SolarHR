@@ -150,10 +150,6 @@ const sameDate = (typed: DateParts, iso: string) => {
 };
 
 const NAMES = {
-  pay: /\b(salary|ctc|cost to company|compensation|remuneration|emoluments|package|lpa)\b|\b(annual|monthly|fixed|gross|net|your|take[- ]home)\s+(fixed\s+)?pay\b|per annum|\bp\.\s?a\./i,
-  /** Another payment: not the pay, even when the sentence says "per annum". */
-  otherMoney:
-    /\b(bonus|allowances?|reimburs\w*|relocation|incentives?|advance|bond|deposit|recover\w*|penalt\w*|insurance|gratuity)\b/i,
   joining:
     /\b(join|joins|joined|joining|report(ing)? (for|to)|commenc\w*|start(ing)? date|date of appointment)\b/i,
   validity: /\b(valid|validity|accept\w*|sign|signed|lapses?|expir\w*|respond|reply|revert)\b/i,
@@ -161,6 +157,27 @@ const NAMES = {
   probation: /\bprobation\w*/i,
   extension: /\bexten(d|ded|sion)\b/i,
 };
+
+// Words that name the pay, and words that name another payment. The nearest one before a figure
+// says which it is, so "your CTC of ... includes gratuity" is still the pay.
+const PAY_WORDS =
+  /\b(salary|ctc|cost to company|compensation|remuneration|emoluments|package|lpa)\b|\b(annual|monthly|fixed|gross|net|your|take[- ]home)\s+(fixed\s+)?pay\b|per annum|\bp\.\s?a\./gi;
+const OTHER_WORDS =
+  /\b(bonus|allowances?|reimburs\w*|relocation|incentives?|advance|bond|deposit|recover\w*|penalt\w*|insurance|gratuity)\b/gi;
+/** "including all allowances": what the pay takes in, unless an amount of its own follows. */
+const INCLUDED =
+  /\b(?:includ(?:es|ing)|inclusive of)\s+(?:(?:all|any|the|and|our|your|of|allowances?|gratuity|insurance|benefits?|bonus(?:es)?|incentives?|reimbursements?|provident fund)\b[\s,]*)+(?!\s*(?:of|at|worth)?\s*(?:₹|rs\.?|inr|\d))/gi;
+
+function speaksOfPay(sentence: string, at: number, length: number): boolean {
+  const text = sentence.replace(INCLUDED, (part) => ' '.repeat(part.length));
+  const words = [
+    ...[...text.matchAll(PAY_WORDS)].map((w) => ({ at: w.index, pay: true })),
+    ...[...text.matchAll(OTHER_WORDS)].map((w) => ({ at: w.index, pay: false })),
+  ];
+  const before = words.filter((w) => w.at < at).sort((a, b) => b.at - a.at)[0];
+  const after = words.filter((w) => w.at >= at + length).sort((a, b) => a.at - b.at)[0];
+  return (before ?? after)?.pay ?? false;
+}
 
 const PERCENT = /\b\d+(?:\.\d+)?\s*(?:%|per\s?cent\b)/gi;
 const DURATION = new RegExp(
@@ -179,10 +196,20 @@ const WORD_MONEY = new RegExp(
 const PER_MONTH = /^\s*(?:\/-)?\s*(per month|a month|monthly|p\.\s?m\b|pm\b|\/\s?month)/i;
 const PER_YEAR = /^\s*(?:\/-)?\s*(per annum|per year|a year|annually|p\.\s?a\b|\/\s?(year|annum))/i;
 
+/** A line that ends mid-thought (no stop, no figure yet) runs on into the next. */
+const lines = (paragraph: string) =>
+  paragraph.split(/\n+/).reduce<string[]>((out, line) => {
+    const last = out.at(-1);
+    if (last !== undefined && !/[.!?;]\s*$/.test(last) && !/[\d₹]/.test(last))
+      out[out.length - 1] = `${last} ${line}`;
+    else out.push(line);
+    return out;
+  }, []);
+
 /** Sentences; an abbreviation before a figure ("Rs. 50,000", "p.m.") does not end one. */
 const sentences = (paragraph: string) =>
-  paragraph
-    .split(/\n+|(?<=[.!?;])(?<!\b(?:rs|p|a|m|no)\.)\s+(?=[A-Z"(₹])/i)
+  lines(paragraph)
+    .flatMap((line) => line.split(/(?<=[.!?;])(?<!\b(?:rs|p|a|m|no)\.)\s+(?=[A-Z"(₹])/i))
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -254,7 +281,6 @@ function scanSentence(sentence: string, facts: FigureFacts): Figure[] {
     blank(match.index, match[0].length);
   }
 
-  const pay = NAMES.pay.test(sentence) && !NAMES.otherMoney.test(sentence);
   const money = (at: number, text: string, paise: bigint, yearly: boolean) => {
     const after = sentence.slice(at + text.length);
     const period = PER_MONTH.test(after)
@@ -268,6 +294,7 @@ function scanSentence(sentence: string, facts: FigureFacts): Figure[] {
       ...(period === 'year' ? [] : facts.monthlyPaise),
       ...(period === 'month' ? [] : facts.annualPaise),
     ];
+    const pay = speaksOfPay(sentence, at, text.length);
     // Within a rupee: a twelfth of a year's pay rarely comes out even.
     const agrees = expected.some((v) => v - paise < 100n && paise - v < 100n);
     add('money', text, pay ? 'pay' : null, pay ? agrees : null);
@@ -310,4 +337,16 @@ export function scanFigures(paragraphs: readonly string[], facts: FigureFacts): 
     ),
   );
   return found.sort((a, b) => Number(a.verdict === 'flagged') - Number(b.verdict === 'flagged'));
+}
+
+/** True when the words hold this date, in any of the forms the scan reads. */
+export function namesDate(paragraphs: readonly string[], iso: string): boolean {
+  return paragraphs.some((paragraph) =>
+    DATE_PATTERNS.some(([pattern, parts]) =>
+      [...paragraph.matchAll(pattern)].some((match) => {
+        const typed = parts(match as unknown as RegExpExecArray);
+        return typed.day !== null && sameDate(typed, iso);
+      }),
+    ),
+  );
 }

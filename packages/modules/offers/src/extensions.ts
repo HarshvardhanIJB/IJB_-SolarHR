@@ -14,11 +14,12 @@ import {
   defineApprovalEntity,
   submitForApproval,
   ValidationError,
+  withdrawRequestAsSystem,
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
-import { openBreakdown } from './compute';
-import { requirePermission, requireStaff, sessionToday } from './context';
+import { orgToday, requirePermission, requireStaff, sessionToday, trustedSession } from './context';
+import { namesDate } from './figures';
 import { notifyQuietly, offerEvents } from './notify';
 import {
   AUDIT,
@@ -27,9 +28,10 @@ import {
   offersPermissions as p,
 } from './permissions';
 import { getSettings } from './proposals';
-import { figureFacts, versionFigures } from './source';
+import { openWording } from './source';
 import { addDays, isIsoDate, validUntilOf } from './state';
-import { addEvent, currentVersion, loadOfferRow, openPay } from './views';
+import { addEvent, currentVersion, loadOfferRow } from './views';
+import { paragraphsOf } from './wording';
 
 /*
  * A longer validity for an offer that has been sent: asked with a reason, decided by the offer's
@@ -50,9 +52,12 @@ export const extensionInput = z.strictObject({
 });
 export type ExtensionInput = z.input<typeof extensionInput>;
 
-/** Ends whatever extension is waiting: the offer it would lengthen has moved on. */
+/**
+ * Ends whatever extension is waiting: the offer it would lengthen has moved on. A request still with
+ * an approver is taken out of their inbox too.
+ */
 export async function closeExtensions(s: ScopedSession, offerId: string): Promise<void> {
-  await s.tx
+  const closed = await s.tx
     .update(offerExtensions)
     .set({ status: 'cancelled' })
     .where(
@@ -61,7 +66,29 @@ export async function closeExtensions(s: ScopedSession, offerId: string): Promis
         eq(offerExtensions.offerId, offerId),
         inArray(offerExtensions.status, ['pending', 'approved', 'failed']),
       ),
+    )
+    .returning({ id: offerExtensions.id });
+  if (closed.length === 0) return;
+  const waiting = await s.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, OFFER_EXTENSION_APPROVAL),
+        inArray(
+          approvalRequests.entityId,
+          closed.map((e) => e.id),
+        ),
+        inArray(approvalRequests.status, ['pending', 'sent_back']),
+      ),
     );
+  for (const request of waiting) {
+    await withdrawRequestAsSystem(trustedSession(s), request.id, {
+      comment: 'The offer it would lengthen is no longer open for that.',
+      causedBy: { entityType: AUDIT.extension, entityId: request.entityId },
+    });
+  }
 }
 
 export async function requestExtension(
@@ -82,25 +109,16 @@ export async function requestExtension(
   const from = validUntilOf(version);
   if (from < today) throw new ConflictError('errors.offers.expired');
   const settings = await getSettings(s);
-  const latest = addDays(today, settings?.maxValidityDays ?? EXTENSION_LIMIT_DAYS);
+  // The maximum is for the whole time the offer is open, counted from the day it was sent.
+  const sentOn = version.sentAt ? await orgToday(s.tx, s.actor.orgId, version.sentAt) : today;
+  const latest = addDays(sentOn, settings?.maxValidityDays ?? EXTENSION_LIMIT_DAYS);
   if (input.validUntil <= from) throw new ValidationError('errors.offers.extension.notLater');
   if (input.validUntil > latest) throw new ValidationError('errors.offers.extension.tooLong');
   if (input.validUntil > version.joiningDate)
     throw new ValidationError('errors.offers.extension.afterJoining');
-  // The approved words are printed again as they are: a date typed into them must still be true.
-  const figures = await versionFigures(
-    s,
-    version,
-    figureFacts({
-      annualPayPaise: await openPay(s.actor.orgId, version.annualPayEnc),
-      breakdown: await openBreakdown(s.actor.orgId, version.breakdownEnc),
-      joiningDate: version.joiningDate,
-      validUntil: input.validUntil,
-      probationMonths: version.probationMonths,
-      noticeDays: version.noticeDays,
-    }),
-  );
-  if (figures.some((f) => f.verdict === 'refused'))
+  // The approved words are printed again as they are: the old date typed into them would stay.
+  const words = await openWording(s.actor.orgId, version.wordingEnc);
+  if (words !== null && namesDate(paragraphsOf(words), from))
     throw new ValidationError('errors.offers.extension.wordingDate');
 
   const open = await s.tx
@@ -237,6 +255,8 @@ defineApprovalEntity({
   subject: 'none',
   noSubjectReason:
     'candidates are not people records until conversion; internal applicants are an open item',
+  // Closed by the system when the offer is answered, withdrawn or runs out.
+  systemWithdrawable: true,
   onApproved: async (c) => {
     const { extension, offer, version } = await context(c);
     if (extension.status !== 'pending') throw new ConflictError('errors.offers.notPending');

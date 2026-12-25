@@ -53,6 +53,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const [ink, setInk] = useState(false);
   const [text, setText] = useState('');
   const pad = useRef<SignaturePadHandle>(null);
+  // The letter last opened here: that is the one a signature is for.
+  const [openedRef, setOpenedRef] = useState<string | null>(null);
 
   const done = () => {
     setDialog(null);
@@ -86,7 +88,10 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
     onError: fail,
   });
   const letter = trpc.offers.candidate.letter.useMutation({
-    onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+    onSuccess: (r) => {
+      setOpenedRef(r.letterRef);
+      window.open(r.url, '_blank', 'noopener');
+    },
     onError: fail,
   });
 
@@ -122,8 +127,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       offerId,
       method,
       consentAccepted: true,
-      // The letter read here: a reissued one is not signed unread.
-      ...(o.letterRef ? { letterRef: o.letterRef } : {}),
+      // The letter opened here, or else the one on screen: a reissued one is not signed unread.
+      letterRef: openedRef ?? o.letterRef,
       ...(method === 'typed'
         ? { typedName: typed.trim() }
         : { drawnPng: pad.current?.toPngBase64() ?? '' }),

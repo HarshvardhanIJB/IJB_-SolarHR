@@ -587,6 +587,16 @@ export async function processAppointmentLetter(
         },
         deps,
       );
+      // Rendering takes a while: the person may have been marked meanwhile. Look again, locked.
+      const [still] = await s.tx
+        .select({ state: offers.state })
+        .from(offers)
+        .where(eq(offers.id, offer.id))
+        .for('update');
+      if (still?.state !== 'accepted') {
+        held = still?.state === 'withdrawal_pending' ? 'queued' : 'cancelled';
+        throw new ConflictError('errors.offers.notAccepted');
+      }
       await s.tx
         .update(appointmentLetters)
         .set({ status: 'ready', documentId: generated.documentId })
@@ -600,6 +610,14 @@ export async function processAppointmentLetter(
     });
     return held ? 'skipped' : 'ready';
   } catch (error) {
+    // Rolled back because the offer moved on while it was being printed.
+    if (held) {
+      await db
+        .update(appointmentLetters)
+        .set({ status: held })
+        .where(eq(appointmentLetters.id, claimed.id));
+      return 'skipped';
+    }
     const giveUp = error instanceof DomainError || claimed.attempts >= LETTER_MAX_ATTEMPTS;
     await db
       .update(appointmentLetters)

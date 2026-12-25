@@ -58,6 +58,7 @@ import {
   requestExtension,
   requestOfferRevision,
   requeueLetter,
+  resetWording,
   revealOffer,
   runLetterSweep,
   runOfferSweep,
@@ -273,6 +274,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         'noshow',
         'after',
         'dated',
+        'answered',
+        'racing',
       ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`)),
     );
   });
@@ -1149,6 +1152,19 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(await codeOf(save(id, await blocksWith(id, 'Ask for {{currentPay}}.')))).toBe(
       'errors.templates.undeclaredField',
     );
+    // The template's subject names the position too, but it is not printed: the body must.
+    const unnamed = blocks
+      .filter((b) => !(b.kind === 'text' && b.subject))
+      .map((b) =>
+        b.kind === 'text' ? { ...b, text: b.text.replace('**{{positionTitle}}**', 'a role') } : b,
+      );
+    expect(await codeOf(save(id, unnamed))).toBe('errors.templates.unusedField');
+    // Moving a paragraph past the table is a change, though the words are the same.
+    const table = blocks.findIndex((b) => b.kind === 'fixed');
+    const moved = [...blocks];
+    [moved[table], moved[table + 1]] = [moved[table + 1]!, moved[table]!];
+    expect(await save(id, moved)).toMatchObject({ saved: true, edited: true });
+    await as(maker, (s) => resetWording(s, id));
 
     const saved = await save(id, await blocksWith(id, BONUS));
     expect(saved).toMatchObject({ saved: true, edited: true });
@@ -1157,7 +1173,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(String(row.wording_enc)).not.toContain('bonus');
     expect(row.wording_by).toBe(maker.id);
     const audit = await q(`select metadata from audit_log where action = 'offers.version.reword'`);
-    expect(audit).toHaveLength(1);
+    expect(audit.length).toBeGreaterThan(0);
     expect(JSON.stringify(audit)).not.toContain('bonus');
     // Only someone who builds offers rewords them.
     expect(await codeOf(as(reader, (s) => loadWording(s, id)))).toBe('errors.core.accessDenied');
@@ -1376,9 +1392,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const id = apps.dated!.id;
     await as(maker, (s) => saveProposal(s, id, input()));
     const [y, m, d] = VALID.split('-');
-    expect((await save(id, await blocksWith(id, `Please accept by ${d}/${m}/${y}.`))).saved).toBe(
-      true,
-    );
+    // Said without "accept" or "sign", so only the date itself gives it away.
+    const dated = `We would like to hear from you before ${d}/${m}/${y}.`;
+    expect((await save(id, await blocksWith(id, dated))).saved).toBe(true);
     const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, id));
     await approveFully(approvalRequestId);
     expect((await sweep()).failed).toBe(0);
@@ -1393,6 +1409,30 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         ),
       ),
     ).toBe('errors.offers.extension.wordingDate');
+  });
+
+  it('takes a waiting extension out of the approver’s inbox when the offer is answered', async () => {
+    const offerId = await approvedOffer('answered');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    const opened = await getMyOfferLetter(
+      t.client.db,
+      await asCandidate('answered'),
+      offerId,
+      deps(),
+    );
+    await accept('answered', offerId, { letterRef: opened.letterRef });
+    expect(
+      await q(`select status from approval_requests where id = $1`, [asked.approvalRequestId]),
+    ).toEqual([{ status: 'withdrawn' }]);
+    expect(await q(`select status from offer_extensions where offer_id = $1`, [offerId])).toEqual([
+      { status: 'cancelled' },
+    ]);
   });
 
   // ── did not join ───────────────────────────────────────────────────────────────────────────────
@@ -1438,5 +1478,29 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(requisition!.state).toBe('approved');
     const again = await as(maker, (s) => saveProposal(s, apps.after!.id, input()));
     expect(again.problems).toEqual([]);
+  });
+
+  it('prints no appointment letter for someone marked while it was being drawn', async () => {
+    const offerId = await approvedOffer('racing');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    await accept('racing', offerId);
+    const id = apps.racing!.id;
+    const { id: letterId } = await as('hradmin', (s) =>
+      issueAppointmentLetter(s, { applicationId: id }),
+    );
+    // The mark lands between the worker's first look at the offer and its write.
+    const slow = {
+      fontCss: renderer.fontCss,
+      render: async (page: Parameters<ChromiumPdfRenderer['render']>[0]) => {
+        await as(maker, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }));
+        return renderer.render(page);
+      },
+    };
+    expect(
+      await processAppointmentLetter(t.client.db, letterId, { renderer: slow, ...deps() }),
+    ).toBe('skipped');
+    expect(
+      await q(`select status, document_id from appointment_letters where id = $1`, [letterId]),
+    ).toEqual([{ status: 'cancelled', document_id: null }]);
   });
 });

@@ -231,7 +231,7 @@ export async function getMyOfferLetter(
   actor: Actor,
   offerId: string,
   deps: DocumentDeps = {},
-): Promise<{ url: string; fileName: string }> {
+): Promise<{ url: string; fileName: string; letterRef: string }> {
   const userId = requireCandidate(actor);
   return withScope(db, actor, async (s) => {
     const offer = await myOfferRow(s, userId, offerId);
@@ -239,7 +239,9 @@ export async function getMyOfferLetter(
       ? await versionById(s, offer.acceptedVersionId)
       : await currentVersion(s, offer);
     if (!version.signingRequestId) throw new NotFoundError();
-    return requestSigningDownload(s, version.signingRequestId, deps);
+    const download = await requestSigningDownload(s, version.signingRequestId, deps);
+    // Sent back on accepting, so a letter issued again since it was opened is not signed unread.
+    return { ...download, letterRef: version.signingRequestId };
   });
 }
 

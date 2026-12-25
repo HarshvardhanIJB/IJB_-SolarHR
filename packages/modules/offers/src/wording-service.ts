@@ -13,7 +13,9 @@ import {
   buildDocumentHtml,
   mergeTemplate,
   parseFields,
+  TemplateError,
   validateTemplateDefinition,
+  validateTemplateHtml,
 } from '@solarhr/core/templates';
 import { loadApplication, requirePermission, requireStaff, userNames } from './context';
 import type { Figure } from './figures';
@@ -208,11 +210,20 @@ export async function saveWording(
     bodyHtml: assembled.html,
     fields: parseFields(template.version.fields),
   });
+  // Every field the standard letter prints must still be in the body: the check above also counts
+  // the template's subject line, which is not printed.
+  const kept = new Set(validateTemplateHtml(assembled.html).placeholders);
+  const lost = validateTemplateHtml(template.version.bodyHtml).placeholders.filter(
+    (key) => !kept.has(key),
+  );
+  if (lost.length > 0) throw new TemplateError('errors.templates.unusedField', lost);
 
-  const standard = paragraphsOf(template.version.bodyHtml);
-  const paragraphs = paragraphsOf(assembled.html);
-  const unchanged =
-    paragraphs.length === standard.length && paragraphs.every((t, i) => t === standard[i]);
+  // The same blocks in the same places: a paragraph moved past the table is a change too.
+  const shape = (html: string) =>
+    JSON.stringify(
+      splitBody(html).map((b) => (b.kind === 'text' ? [b.text, Boolean(b.subject)] : b.ref)),
+    );
+  const unchanged = shape(assembled.html) === shape(template.version.bodyHtml);
   const orgId = s.actor.orgId;
   const next = {
     ...version,
