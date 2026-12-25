@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   AccessDeniedError,
   approveRequest,
+  searchRequests,
   ConflictError,
   NotFoundError,
   rejectRequest,
@@ -19,6 +20,7 @@ import {
   upsertDocumentType,
   type DocumentDeps,
 } from '@solarhr/core/documents';
+import { randomUUID } from 'node:crypto';
 import { samplePdf } from '../../../core/src/documents/test-files';
 import {
   createSigningRequest,
@@ -33,18 +35,25 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { seedOffboardingForTest } from '@solarhr/module-offboarding/testing';
+import { addStaffUser } from '@solarhr/module-people/testing';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   documents,
   documentVersions,
   legalHolds,
+  employments,
+  exitCases,
   people,
   rolePermissions,
   vaultExports,
 } from '@solarhr/db';
 import {
+  casesOfPerson,
   downloadExport,
+  fileEvidencePdf,
+  fileSignatures,
   getPersonFile,
   getSignaturePolicy,
   getVaultOverview,
@@ -121,11 +130,49 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
     return row!.status;
   };
 
+  /** A row as if its parents existed: foreign keys off, in this throwaway database only. */
+  const forced = async (text: string, params: unknown[]) => {
+    const client = await t.client.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`set local session_replication_role = 'replica'`);
+      await client.query(text, params);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+  };
+  const indexOfExport = async (exportId: string) => {
+    const [row] = await t.client.db
+      .select()
+      .from(vaultExports)
+      .where(eq(vaultExports.id, exportId));
+    const [version] = await t.client.db
+      .select({ key: documentVersions.storageKey })
+      .from(documentVersions)
+      .where(eq(documentVersions.documentId, row!.parts![0]!.documentId));
+    const zip = await JSZip.loadAsync((await storage.store.get(version!.key))!);
+    return JSON.parse(await zip.file('index.json')!.async('string')) as {
+      files: { documentId: string; note: string | null; signatures: string[] }[];
+      withheld: { title: string }[];
+    };
+  };
+  const numberedType = () =>
+    as('hradmin', (s) =>
+      upsertDocumentType(s, {
+        key: 'vault_test_numbers',
+        name: 'Test record with numbers',
+        allowedMediaTypes: ['application/pdf'],
+        maxSizeBytes: 1024 * 1024,
+      }),
+    );
+
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     storage = await createTestObjectStore();
     deps = { store: storage.store };
     await seedVault(t.client.db, t.orgId);
+    await seedOffboardingForTest(t);
   });
   afterAll(async () => {
     await storage?.cleanup();
@@ -213,7 +260,130 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
         ),
       );
       expect(refused).toBeInstanceOf(MustBeKeptError);
+      expect((refused as MustBeKeptError).documentIds).toEqual([second.document.id]);
       expect(await storage.store.head(first.version.storageKey)).not.toBeNull();
+    });
+
+    it('keeps a document of a kind nobody mapped while any hold on a person stands', async () => {
+      const made = await as('hradmin', async (s) =>
+        storeDocument(
+          s,
+          {
+            typeKey: 'education_certificate',
+            ownerEntityType: 'test.unmapped',
+            ownerEntityId: randomUUID(),
+            title: 'Of nobody knows whom',
+            fileName: 'unmapped.pdf',
+            mediaType: 'application/pdf',
+            bytes: await samplePdf('Unmapped'),
+            source: 'upload',
+          },
+          deps,
+        ),
+      );
+      await as('hradmin', (s) =>
+        placeHold(s, {
+          targetKind: 'person',
+          targetId: t.id('person:POS-0012'),
+          reason: 'Any matter about a person',
+        }),
+      );
+      await t.client.db
+        .update(documents)
+        .set({ status: 'purge_due' })
+        .where(eq(documents.id, made.document.id));
+      const refused = await errorOf(
+        as('hradmin', (s) =>
+          confirmPurge(s, { documentIds: [made.document.id], reason: 'Retention over' }, deps),
+        ),
+      );
+      expect((refused as MustBeKeptError).code).toBe('errors.documents.keptUnmapped');
+    });
+
+    it('offers only cases the caller could open, and keeps their parties out of a release', async () => {
+      const person = t.id('person:POS-0011');
+      const second = await addStaffUser(t, {
+        name: 'Second Demo-Admin',
+        role: 'hr_admin',
+        scope: 'all',
+        personId: null,
+      });
+      const [job] = await t.client.db
+        .select({ id: employments.id })
+        .from(employments)
+        .where(eq(employments.personId, person));
+      const [exit] = await t.client.db
+        .insert(exitCases)
+        .values({
+          orgId: t.orgId,
+          personId: person,
+          employmentId: job!.id,
+          reason: 'resignation',
+          origin: 'hr',
+          stage: 'pending',
+          raisedOn: '2026-12-01',
+          raisedBy: second.userId!,
+          noticeStart: '2026-12-01',
+          proposedLastDay: '2027-01-31',
+          legalEntityId: t.id('entity:DHE'),
+        })
+        .returning();
+      const seen = await as('hradmin', (s) => casesOfPerson(s, person));
+      expect(seen.map((one) => one.id)).toContain(exit!.id);
+      expect(await as('hradmin', async (s) => casesOfPerson(s, await personOf('hradmin')))).toEqual(
+        [],
+      );
+      const actor = await t.actor('hradmin');
+      const without = await run(
+        { ...actor, grants: actor.grants.filter((g) => !g.permission.startsWith('offboarding.')) },
+        (s) => casesOfPerson(s, person),
+      );
+      expect(without.map((one) => one.id)).not.toContain(exit!.id);
+
+      const { holdId } = await as('hradmin', (s) =>
+        placeHold(s, { targetKind: 'exit_case', targetId: exit!.id, reason: 'A dispute' }),
+      );
+      const asked = await errorOf(
+        run(second, (s) => requestHoldRelease(s, { holdId, reason: 'I would like it gone' })),
+      );
+      expect((asked as ValidationError).code).toBe('errors.vault.partyToCase');
+    });
+
+    it('hides a release from every person the held document is about', async () => {
+      // About two people: whose file it is, and whose login it is filed under.
+      const made = await as('hradmin', async (s) =>
+        storeDocument(
+          s,
+          {
+            typeKey: 'education_certificate',
+            ownerEntityType: 'people.person',
+            ownerEntityId: t.id('person:POS-0008'),
+            subjectUserId: t.userId('director'),
+            title: 'About two people',
+            fileName: 'two.pdf',
+            mediaType: 'application/pdf',
+            bytes: await samplePdf('Two people'),
+            source: 'upload',
+          },
+          deps,
+        ),
+      );
+      const { holdId } = await as('hradmin', (s) =>
+        placeHold(s, {
+          targetKind: 'document',
+          targetId: made.document.id,
+          reason: 'A matter between them',
+        }),
+      );
+      const { approvalRequestId } = await as('hradmin', (s) =>
+        requestHoldRelease(s, { holdId, reason: 'It was settled' }),
+      );
+      const found = async (key: string) =>
+        (await as(key, (s) => searchRequests(s, { entityType: 'vault.hold_release' }))).map(
+          (request) => request.id,
+        );
+      expect(await found('hradmin')).toContain(approvalRequestId);
+      expect(await found('director')).not.toContain(approvalRequestId);
     });
 
     it('is never placed on oneself, and the person held never sees it', async () => {
@@ -481,6 +651,94 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(new Set(made!.manifest!.files.map((f) => f.part)).size).toBe(made!.parts!.length);
     });
 
+    it('is the list as asked: masked leaves numbered files out, removed ones are marked', async () => {
+      await numberedType();
+      const person = t.id('person:POS-0008');
+      const kept = await file(person, { title: 'Kept certificate' });
+      const removed = await file(person, { title: 'Removed certificate' });
+      await as('hradmin', (s) => deleteDocument(s, removed.document.id, 'Filed twice by mistake'));
+      const numbered = await file(person, { typeKey: 'vault_test_numbers', title: 'With numbers' });
+
+      const masked = await askPerson(person);
+      const [listed] = (await as('hradmin', (s) => listExports(s))).filter(
+        (one) => one.id === masked.exportId,
+      );
+      expect(listed!.withheld).toBeGreaterThanOrEqual(1);
+      // Filed after the request: not what the second user is approving.
+      const late = await file(person, { title: 'Added later' });
+      await approve('director', masked.approvalRequestId);
+      await runVaultSweep(t.client.db, { deps });
+      const index = await indexOfExport(masked.exportId);
+      const ids = index.files.map((one) => one.documentId);
+      expect(ids).toContain(kept.document.id);
+      expect(ids).not.toContain(numbered.document.id);
+      expect(ids).not.toContain(late.document.id);
+      expect(index.withheld.map((one) => one.title)).toContain('With numbers');
+      expect(index.files.find((one) => one.documentId === removed.document.id)!.note).toContain(
+        'removed',
+      );
+
+      const full = await askPerson(person, true);
+      await approve('director', full.approvalRequestId);
+      await runVaultSweep(t.client.db, { deps });
+      expect((await indexOfExport(full.exportId)).files.map((one) => one.documentId)).toContain(
+        numbered.document.id,
+      );
+    });
+
+    it('shows a kit form signed on paper as signed, with its evidence', async () => {
+      const person = t.id('person:POS-0005');
+      const caseId = randomUUID();
+      await forced(
+        `insert into onboarding_cases (id, org_id, application_id, offer_id, candidate_id, person_id,
+           position_id, grade_id, department_id, joining_date, due_date, facts)
+         values ($1, $2, $3, $3, $3, $4, $3, $3, $3, '2026-12-01', '2026-12-01', '{}')`,
+        [caseId, t.orgId, randomUUID(), person],
+      );
+      const made = await as('hradmin', async (s) =>
+        storeDocument(
+          s,
+          {
+            typeKey: 'education_certificate',
+            ownerEntityType: 'onboarding.case',
+            ownerEntityId: caseId,
+            title: 'F08 nomination',
+            fileName: 'scan.pdf',
+            mediaType: 'application/pdf',
+            bytes: await samplePdf('Scan'),
+            source: 'upload',
+          },
+          deps,
+        ),
+      );
+      await forced(
+        `insert into onboarding_kit_renders (org_id, case_id, form_code, purpose, data_hash, title,
+           render_state, document_id, sign_state, signed_at, signed_name, recorded_by)
+         values ($1, $2, 'F08', 'paper', 'x', 'F08 nomination', 'ready', $3, 'paper', now(),
+           'Sameer Demo-Patil', $4)`,
+        [t.orgId, caseId, made.document.id, t.userId('hradmin')],
+      );
+      const view = await as('hradmin', (s) => getPersonFile(s, person));
+      const item = view.groups
+        .find((group) => group.key === 'joining')!
+        .items.find((one) => one.documentId === made.document.id)!;
+      expect(item).toMatchObject({ signed: true, onPaper: true });
+      const ids = { personId: person, documentId: made.document.id };
+      expect((await as('hradmin', (s) => fileSignatures(s, ids))).map((one) => one.method)).toEqual(
+        ['paper'],
+      );
+      const page = await as('hradmin', (s) => fileEvidencePdf(s, { ...ids, index: 0 }));
+      expect(page.bytes.length).toBeGreaterThan(500);
+
+      const asked = await askPerson(person, true);
+      await approve('director', asked.approvalRequestId);
+      await runVaultSweep(t.client.db, { deps });
+      const listed = (await indexOfExport(asked.exportId)).files.find(
+        (one) => one.documentId === made.document.id,
+      )!;
+      expect(listed.signatures.join()).toContain('on paper');
+    });
+
     it('cannot be asked for by the person it is about', async () => {
       expect(await errorOf(askPerson(await personOf('hradmin')))).toBeInstanceOf(ValidationError);
     });
@@ -587,7 +845,7 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
             legalEntityId: entity,
             fromMonth: '2026-12',
             toMonth: '2026-12',
-            inFull: false,
+            inFull: true,
             reason: 'Inspector’s visit',
           }),
         );
@@ -616,6 +874,59 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(withRight.manifest!.files).toHaveLength(1);
       expect(withRight.manifest!.files[0]!.sha256).toBe(stored.version.sha256);
       expect(withRight.manifest!.omitted).toEqual({});
+
+      // A challan proof is read with the requester's own rights, nothing added.
+      await as('hradmin', (s) =>
+        upsertDocumentType(s, {
+          key: 'vault_test_proof',
+          name: 'Test challan proof',
+          allowedMediaTypes: ['application/pdf'],
+          maxSizeBytes: 1024 * 1024,
+          sensitive: true,
+          readPermission: 'statutory.filing.read',
+        }),
+      );
+      const proof = await as('hradmin', async (s) =>
+        storeDocument(
+          s,
+          {
+            typeKey: 'vault_test_proof',
+            ownerEntityType: 'statutory.obligation',
+            ownerEntityId: randomUUID(),
+            legalEntityId: entity,
+            title: 'Challan receipt',
+            fileName: 'challan.pdf',
+            mediaType: 'application/pdf',
+            bytes: await samplePdf('Challan'),
+          },
+          deps,
+        ),
+      );
+      await forced(
+        `insert into statutory_challans (org_id, obligation_id, legal_entity_id, kind, event_date,
+           reference_no, proof_document_id, recorded_by)
+         values ($1, $2, $3, 'filed', '2026-12-10', 'TEST-REF', $4, $5)`,
+        [t.orgId, randomUUID(), entity, proof.document.id, t.userId('hradmin')],
+      );
+      await t.client.db
+        .insert(rolePermissions)
+        .values({
+          orgId: t.orgId,
+          roleId: t.id('role:hr_admin'),
+          permission: 'statutory.filing.read',
+        })
+        .onConflictDoNothing();
+      const sensitive = and(
+        eq(rolePermissions.roleId, t.id('role:hr_admin')),
+        eq(rolePermissions.permission, 'documents.sensitive.read'),
+      );
+      const [held] = await t.client.db.select().from(rolePermissions).where(sensitive);
+      await t.client.db.delete(rolePermissions).where(sensitive);
+      try {
+        expect((await build()).manifest!.omitted).toMatchObject({ challans: 1 });
+      } finally {
+        await t.client.db.insert(rolePermissions).values(held!);
+      }
     });
   });
 
