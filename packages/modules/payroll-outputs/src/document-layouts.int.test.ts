@@ -29,6 +29,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LAYOUT_ENTITY } from './constants';
+import { previewFrame } from './layout-screen';
 import {
   layoutInForce,
   listLayoutVersions,
@@ -461,6 +462,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(reprint.html).toContain('@page { size: A4 landscape; margin: 16mm 18mm 24mm 18mm; }');
     const sheets = reprint.html.match(/<table class="sheet"/g)!.length;
     expect(sheets).toBeGreaterThan(1);
+    // The mark heads every sheet and the summary, so no page passes for the register as issued.
+    expect(reprint.html.match(/<th class="mark"/g)!.length).toBe(sheets + 1);
     const pages = await pdfPages(
       await renderer.render({ html: reprint.html, page: { size: 'A4', orientation: 'landscape' } }),
     );
@@ -475,6 +478,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(lines.filter((line) => line.includes('Code') && line.includes('Name'))).toHaveLength(
       sheets,
     );
+    // Every printed page says it is a reprint, the last one included.
+    for (const page of [...pages, pages.at(-1)!])
+      expect(page.lines.join(' ')).toContain('Reprint: not the register as issued.');
   });
 
   it('prints the letterhead on the register and the slip where their layouts ask for it', async () => {
@@ -673,6 +679,11 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect((await own()).html).toContain(fullPan());
     await approve([], { from: today });
     await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
+
+    // And a later company-wide "on" does not widen an entity whose own layout prints none.
+    await approve([], { entity: st.team.fx.entityId });
+    await approve(['pan'], {});
+    await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
     expect(fullPanDrawn()).toBe(false);
   });
 
@@ -700,6 +711,23 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await expect(
       as(st, other, (s) => requireReadableEntity(s, st.team.fx.entityId)),
     ).rejects.toThrow();
+
+    // With no entity chosen, a preview carries the reader's own, not whichever comes first.
+    const own = await (
+      await createCompStaff(t, {
+        name: 'Tara Teamwide',
+        roleKey: 'payroll',
+        scope: { entity: st.prefix },
+      })
+    ).actor();
+    const [team] = await db()
+      .select({ name: legalEntities.legalName })
+      .from(legalEntities)
+      .where(eq(legalEntities.id, st.team.fx.entityId));
+    const headed = async (actor: Actor) =>
+      (await as(st, actor, (s) => previewFrame(s, null, store.store))).entity.legalName;
+    expect(await headed(own)).toBe(team!.name);
+    expect(await headed(other)).not.toBe(team!.name);
   });
 
   it('keeps a decision as it was made: who decided, and when, cannot be rewritten', async () => {
@@ -712,6 +740,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       { decidedBy: st.preparer.userId! },
       { decidedAt: new Date('2020-01-01') },
       { status: 'rejected' },
+      { note: 'Said afterwards' },
+      { createdAt: new Date('2020-01-01') },
     ]) {
       const said = await db()
         .update(payrollDocumentLayouts)
@@ -721,7 +751,24 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
           () => 'NOT REFUSED',
           (e: Error & { cause?: { message?: string } }) => `${e.message} ${e.cause?.message}`,
         );
-      expect(said, JSON.stringify(change)).toMatch(/stays decided/);
+      expect(said, JSON.stringify(change)).toMatch(/stays decided|cannot be edited/);
     }
+    // And a proposal cannot arrive with its decision already made.
+    const arrived = await db()
+      .insert(payrollDocumentLayouts)
+      .values({
+        orgId: t.orgId,
+        document: 'payslip',
+        legalEntityId: null,
+        effectiveFrom: '2026-08-01',
+        layout: {},
+        createdBy: st.preparer.userId!,
+        decidedAt: new Date(),
+      })
+      .then(
+        () => 'NOT REFUSED',
+        (e: Error & { cause?: { message?: string } }) => `${e.message} ${e.cause?.message}`,
+      );
+    expect(arrived).toMatch(/proposed, then decided/);
   });
 });

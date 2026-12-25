@@ -14,6 +14,7 @@ import {
   type PayslipLayout,
   type RegisterFigure,
   type RegisterLayout,
+  inWords,
   marginsOf,
 } from './layout-model';
 import { textEms } from './glyphs';
@@ -53,6 +54,8 @@ export interface RegisterTable {
   totals: TableCell[];
   summary: { label: string; value: TableCell; decimals: 0 | 2 }[];
   notes: string[];
+  /** Said under the totals when the columns do not show what the run pays; null when they do. */
+  closing: string | null;
   paper: Pick<RegisterLayout, 'page' | 'typeSize' | 'fit' | 'marginMm' | 'pageLines'>;
   /** How core draws the top of the page. */
   frame: 'letterhead' | 'logo_name';
@@ -350,6 +353,25 @@ const sumCells = (column: Spec | TableColumn, cells: readonly TableCell[]): Tabl
   return text('');
 };
 
+/**
+ * A register never stays silent about money that moves differently from its columns: with pay held
+ * or released by the run, or anything paid that is not the net, a layout without the columns for it
+ * gets the totals in a closing line, whatever it says itself.
+ */
+function closingLine(layout: RegisterLayout, people: readonly RegisterPerson[]): string | null {
+  const held = sum(people.map((p) => p.heldNet));
+  const released = sum(people.map((p) => p.releasedNet));
+  const paid = sum(people.map((p) => p.payNet));
+  const net = sum(people.map((p) => p.totals.net));
+  const shows = (total: 'released' | 'paid') =>
+    layout.columns.some((c) => c.source.type === 'total' && c.source.total === total);
+  const differs = held > 0n || released > 0n || paid !== net;
+  if (!differs || (shows('paid') && (released === 0n || shows('released')))) return null;
+  const said = (label: string, paise: bigint) =>
+    `${label} ${money(paise, 2, true)} (${inWords(paise, 'rupees_first', 2)})`;
+  return `${[said('Held this month', held), said('Released this month', released), said('Paid by this run', paid)].join('. ')}.`;
+}
+
 export function registerTable(
   layout: RegisterLayout,
   payslip: PayslipLayout,
@@ -416,6 +438,7 @@ export function registerTable(
     );
 
   return {
+    closing: closingLine(layout, people),
     title: fillTitle(layout.title, periodFrom),
     days: layout.daysLabel ? `${layout.daysLabel}: ${daysInMonth(periodFrom)}` : '',
     columns: specs.map(({ of: _of, ...column }) => {
@@ -570,7 +593,13 @@ function summaryRows(summary: RegisterTable['summary']): string {
   return rows.join('');
 }
 
-export function registerTableHtml(table: RegisterTable): string {
+/**
+ * The register as a page. `mark` (a reprint's) heads every sheet and the summary, repeating on
+ * each printed page, and closes the document.
+ */
+export function registerTableHtml(table: RegisterTable, mark?: string): string {
+  const marked = (columns: number) =>
+    mark ? `<tr><th class="mark" colspan="${columns}">${esc(mark)}</th></tr>` : '';
   const cls = (c: TableColumn) => `${c.kind === 'text' ? '' : 'n'}${c.shade ? ' s' : ''}`.trim();
   const row = (cells: readonly TableCell[], columns: readonly number[]) =>
     columns
@@ -585,7 +614,7 @@ export function registerTableHtml(table: RegisterTable): string {
       const width = widths.reduce((a, b) => a + b, 0);
       const part =
         plan.sheets.length > 1 ? `<p class="part">${at + 1} / ${plan.sheets.length}</p>` : '';
-      return `${part}<table class="sheet" style="width:${width.toFixed(1)}mm"><colgroup>${widths.map((mm) => `<col style="width:${mm.toFixed(1)}mm">`).join('')}</colgroup><thead><tr>${columns.map((i) => `<th class="${cls(table.columns[i]!)}">${esc(table.columns[i]!.label)}</th>`).join('')}</tr></thead>
+      return `${part}<table class="sheet" style="width:${width.toFixed(1)}mm"><colgroup>${widths.map((mm) => `<col style="width:${mm.toFixed(1)}mm">`).join('')}</colgroup><thead>${marked(columns.length)}<tr>${columns.map((i) => `<th class="${cls(table.columns[i]!)}">${esc(table.columns[i]!.label)}</th>`).join('')}</tr></thead>
 <tbody>${table.rows.map((r) => `<tr>${row(r, columns)}</tr>`).join('')}
 <tr class="total">${row(table.totals, columns)}</tr></tbody></table>`;
     })
@@ -616,12 +645,15 @@ export function registerTableHtml(table: RegisterTable): string {
 .sr tr.total td { font-weight: 700; white-space: nowrap; }
 .sr .summary { width: auto; min-width: 45%; break-inside: avoid; }
 .sr .note { margin: 0 0 3px; }
+.sr .closing { font-weight: 700; margin: 0 0 6px; }
 </style>
 <div class="sr">
 <h1>${esc(table.title)}</h1>
 ${table.days ? `<p class="days">${esc(table.days)}</p>` : ''}
 ${drawn}
-${table.summary.length ? `<table class="summary">${summaryRows(table.summary)}</table>` : ''}
+${table.closing ? `<p class="closing">${esc(table.closing)}</p>` : ''}
+${table.summary.length ? `<table class="summary"><thead>${marked(8)}</thead><tbody>${summaryRows(table.summary)}</tbody></table>` : ''}
 ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}
+${mark ? `<p class="closing">${esc(mark)}</p>` : ''}
 </div>`;
 }

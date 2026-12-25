@@ -131,6 +131,7 @@ export async function companyWorkbook(table: RegisterTable, head: WorkbookHead):
     table.totals.map((cell, i) => written(cell, table.columns[i]!.decimals)),
     true,
   );
+  if (table.closing) sheet.addRow([neutralizeCell(table.closing)]).font = { bold: true };
   // As wide as the longest thing under a heading, the heading itself wrapping.
   table.columns.forEach((column, i) => {
     const lengths = [...table.rows, table.totals].map(

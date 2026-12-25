@@ -258,7 +258,7 @@
     "people": "Number of employees",
     "addSummary": "Add a summary line",
     "untiedTitle": "This register will not tie to the bank file",
-    "untied": "It has no column for what the run pays. A run that releases held pay, or holds somebody’s, then pays a different total. Add a column for “Paid by this run”."
+    "untied": "It has no column for what the run pays. When a run releases held pay, or holds somebody’s, the totals are printed in a closing line under the register. A column for “Paid by this run” shows it person by person."
   },
   "settlement": {
     "standardTitle": "Standard statement",

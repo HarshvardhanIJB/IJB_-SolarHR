@@ -12,7 +12,7 @@ import {
   type RegisterLayout,
 } from './layout-model';
 import { cellText, paperOf, printPlan, registerTable, registerTableHtml } from './register-layout';
-import { tiesToPayments } from './layout-model';
+import { money, tiesToPayments } from './layout-model';
 import { oneSheetType } from './sheet-fit';
 import type { StoredLine } from './register';
 
@@ -301,6 +301,42 @@ describe('a company’s salary register', () => {
     ]);
     const paid = people.reduce((sum, p) => sum + p.payNet, 0n);
     expect(last(t.totals)).toEqual(['1,000', cellText({ kind: 'money', value: paid }, 0)]);
+  });
+
+  it('never stays silent about pay held or released, whatever the layout shows', () => {
+    const people = samplePeople(plain).map((p, i) => ({
+      ...p,
+      releasedNet: i === 0 ? 100_000n : 0n,
+      heldNet: i === 1 ? p.totals.net : 0n,
+      payNet: i === 1 ? 0n : p.totals.net + (i === 0 ? 100_000n : 0n),
+    }));
+    const said = table(people).closing!;
+    const paid = people.reduce((sum, p) => sum + p.payNet, 0n);
+    for (const words of [
+      `Held this month ${money(people[1]!.heldNet, 2, true)}`,
+      'Released this month ₹1,000.00 (Rupees One Thousand Only)',
+      `Paid by this run ${money(paid, 2, true)}`,
+    ])
+      expect(said).toContain(words);
+    expect(registerTableHtml(table(people))).toContain('<p class="closing">');
+    // With columns for both, the columns say it.
+    const tied = parseDocumentLayout('register', {
+      ...target,
+      columns: [
+        ...target.columns,
+        col('released', 'Held pay freed', { type: 'total', total: 'released' }, sum),
+        col('paid', 'Sent to bank', { type: 'total', total: 'paid' }, sum),
+      ],
+    });
+    expect(table(people, tied).closing).toBeNull();
+    // Nothing held or released, and the net is what is paid: nothing more to say.
+    const ordinary = samplePeople(plain).map((p) => ({
+      ...p,
+      releasedNet: 0n,
+      heldNet: 0n,
+      payNet: p.totals.net,
+    }));
+    expect(table(ordinary).closing).toBeNull();
   });
 
   it('refuses a summary line that points at no column', () => {

@@ -8,6 +8,7 @@ import {
 } from '@solarhr/module-payroll-outputs/pure';
 import { Banner, Checkbox } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import {
   AddButton,
   Checks,
@@ -26,6 +27,7 @@ import {
   type Setup,
   PageSection,
 } from './controls';
+import { RowList } from './row-list';
 
 /** Which identifiers print in full, off unless a company turns one on. */
 export function IdentifierSection({
@@ -57,10 +59,13 @@ export function PayslipEditor({
   value,
   setup,
   onChange,
+  actions,
 }: {
   value: PayslipLayout;
   setup: Setup;
   onChange: (value: PayslipLayout) => void;
+  /** The screen's preview and send, placed after the heading so the lists do not stand before them. */
+  actions: ReactNode;
 }) {
   const t = useTranslations('payDocuments.payslip');
   const tf = useTranslations('payDocuments.fields');
@@ -134,6 +139,7 @@ export function PayslipEditor({
         <Section title={t('sectionsTitle')} hint={t('sectionsHint')}>
           {sectionChecks}
         </Section>
+        {actions}
         {pageSections}
         {identifiers}
       </>
@@ -176,6 +182,7 @@ export function PayslipEditor({
           />
         </div>
       </Section>
+      {actions}
       <Section title={t('headerTitle')} hint={t('headerHint')}>
         <HeaderEditor
           rows={value.header}
@@ -241,13 +248,18 @@ export function PayslipEditor({
             </Banner>
           </div>
         )}
-        <ol className="flex flex-col gap-3" data-testid="leave-columns">
-          {value.leave.map((column, i) => {
+        <RowList
+          testId="leave-columns"
+          items={value.leave}
+          keyOf={(_, i) => String(i)}
+          title={(column, i) => column.label || tf('columnNumber', { n: i + 1 })}
+        >
+          {(column, i, goTo) => {
             const patch = (next: Partial<typeof column>) =>
               set({ leave: replaced(value.leave, i, { ...column, ...next }) });
             const name = column.label || tf('columnNumber', { n: i + 1 });
             return (
-              <li key={i} className="rounded-card border border-border p-3">
+              <>
                 <div className="flex items-end gap-2">
                   <div className="min-w-0 flex-1">
                     <TextField
@@ -260,8 +272,14 @@ export function PayslipEditor({
                     name={name}
                     index={i}
                     count={value.leave.length}
-                    onMove={(by) => set({ leave: moved(value.leave, i, by) })}
-                    onRemove={() => set({ leave: removed(value.leave, i) })}
+                    onMove={(by) => {
+                      set({ leave: moved(value.leave, i, by) });
+                      goTo(i + by);
+                    }}
+                    onRemove={() => {
+                      set({ leave: removed(value.leave, i) });
+                      goTo(i - 1);
+                    }}
                   />
                 </div>
                 <div className="mt-3 flex flex-col gap-3">
@@ -278,10 +296,10 @@ export function PayslipEditor({
                     onChange={(measure) => patch({ measure })}
                   />
                 </div>
-              </li>
+              </>
             );
-          })}
-        </ol>
+          }}
+        </RowList>
         <AddButton
           onClick={() =>
             set({

@@ -3,6 +3,7 @@ import { and, eq, like, ne, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   departments,
+  documentVersions,
   employmentDetails,
   employments,
   orgs,
@@ -554,9 +555,36 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         as(st, st.preparer, (s) => reopenSettlement(s, { id: settlementId, reason: '' })),
       ),
     ).toMatch(/reasonRequired/);
-    const reopened = await as(st, st.preparer, (s) =>
-      reopenSettlement(s, { id: settlementId, reason: 'Attendance corrected after approval.' }),
-    );
+    // The race: the settlement is reopened while the statement is being drawn again. The drawing
+    // finishes afterwards and must write nothing.
+    const stored = async () =>
+      (await db().select().from(settlements).where(eq(settlements.id, settlementId)))[0]!;
+    const versions = async () =>
+      (
+        await db()
+          .select({ id: documentVersions.id })
+          .from(documentVersions)
+          .where(eq(documentVersions.documentId, (await stored()).statementDocumentId!))
+      ).length;
+    const drawnBefore = await versions();
+    await as(st, st.preparer, (s) => requestStatement(s, { id: settlementId }));
+    let reopenedMidway: Awaited<ReturnType<typeof reopenSettlement>> | undefined;
+    const interrupted = {
+      fontCss: '',
+      render: async () => {
+        reopenedMidway = await as(st, st.preparer, (s) =>
+          reopenSettlement(s, { id: settlementId, reason: 'Attendance corrected after approval.' }),
+        );
+        return fakeRenderer.render();
+      },
+    };
+    expect(
+      await renderQueuedStatements(db(), t.orgId, { renderer: interrupted, store: store.store }),
+    ).toEqual({ rendered: 0, failed: 0 });
+    const reopened = reopenedMidway!;
+    expect(await versions()).toBe(drawnBefore);
+    // The statement issued before is left as it was, and nothing is queued any more.
+    expect((await stored()).statementState).toBe('ready');
     expect(reopened.status).toBe('draft');
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();
@@ -951,6 +979,10 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       await drawnOf('another approval');
       expect(
         await refusal(as(st, chetan, (s) => fullStatement(s, { id }, { store: store.store }))),
+      ).toMatch(/statementNotReady/);
+      // Nor the stored file: it shows other figures than the ones approved.
+      expect(
+        await refusal(as(st, chetan, (s) => downloadStatement(s, { id }, { store: store.store }))),
       ).toMatch(/statementNotReady/);
       await drawnOf(row!.statementDigest);
 

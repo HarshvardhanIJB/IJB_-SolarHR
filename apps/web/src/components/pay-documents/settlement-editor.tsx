@@ -3,6 +3,7 @@
 import { SETTLEMENT_FIELDS, type SettlementLayout } from '@solarhr/module-payroll-outputs/pure';
 import { Checkbox } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import {
   AddButton,
   Checks,
@@ -26,19 +27,25 @@ export function SettlementEditor({
   value,
   setup,
   onChange,
+  actions,
 }: {
   value: SettlementLayout;
   setup: Setup;
   onChange: (value: SettlementLayout) => void;
+  /** The screen's preview and send, placed after the heading so the lists do not stand before them. */
+  actions: ReactNode;
 }) {
   const t = useTranslations('payDocuments.settlement');
   const tf = useTranslations('payDocuments.fields');
   const set = (patch: Partial<SettlementLayout>) => onChange({ ...value, ...patch });
   if (value.design === 'standard')
     return (
-      <Section title={t('standardTitle')}>
-        <p className="text-body text-text-2">{t('standardText')}</p>
-      </Section>
+      <>
+        <Section title={t('standardTitle')}>
+          <p className="text-body text-text-2">{t('standardText')}</p>
+        </Section>
+        {actions}
+      </>
     );
   return (
     <>
@@ -56,6 +63,7 @@ export function SettlementEditor({
           />
         </div>
       </Section>
+      {actions}
       <Section title={t('headerTitle')} hint={t('headerHint')}>
         <HeaderEditor
           rows={value.header}

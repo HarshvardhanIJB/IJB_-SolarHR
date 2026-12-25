@@ -14,6 +14,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import type { RouterOutputs } from '../org/hooks';
+import { RowList } from './row-list';
 
 /*
  * The pieces the three layout editors share. Every list is edited with buttons, so it works by
@@ -283,13 +284,17 @@ export function RowsEditor({
   const t = useTranslations('payDocuments.fields');
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
-      <ol className="flex flex-col gap-3">
-        {rows.map((row, i) => {
+      <RowList
+        items={rows}
+        keyOf={(_, i) => String(i)}
+        title={(row, i) => row.label || t('rowNumber', { n: i + 1 })}
+      >
+        {(row, i, goTo) => {
           const set = (patch: Partial<LineRow>) =>
             onChange(replaced(rows, i, { ...row, ...patch }));
           const name = row.label || t('rowNumber', { n: i + 1 });
           return (
-            <li key={i} className="rounded-card border border-border p-3" data-testid="row">
+            <>
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <TextField
@@ -302,8 +307,14 @@ export function RowsEditor({
                   name={name}
                   index={i}
                   count={rows.length}
-                  onMove={(by) => onChange(moved(rows, i, by))}
-                  onRemove={() => onChange(removed(rows, i))}
+                  onMove={(by) => {
+                    onChange(moved(rows, i, by));
+                    goTo(i + by);
+                  }}
+                  onRemove={() => {
+                    onChange(removed(rows, i));
+                    goTo(i - 1);
+                  }}
                 />
               </div>
               <div className="mt-3 flex flex-col gap-3">
@@ -341,10 +352,10 @@ export function RowsEditor({
                   }
                 />
               </div>
-            </li>
+            </>
           );
-        })}
-      </ol>
+        }}
+      </RowList>
       <AddButton onClick={() => onChange([...rows, blankRow('')])}>{addLabel}</AddButton>
     </div>
   );
@@ -434,17 +445,27 @@ export function HeaderEditor<S extends string>({
   const blank = (): HeaderField<S> => ({ source: sources[0]!, label: '', empty: '' });
   return (
     <div className="flex flex-col gap-3" data-testid="header-rows">
-      <ol className="flex flex-col gap-3">
-        {rows.map((row, i) => (
-          <li key={i} className="rounded-card border border-border p-3">
+      <RowList
+        items={rows}
+        keyOf={(_, i) => String(i)}
+        title={(row) => row.map((f) => f.label || tSource(f.source as never)).join(' · ')}
+      >
+        {(row, i, goTo) => (
+          <>
             <div className="flex items-center justify-between gap-2">
               <p className="text-callout text-text-2">{t('headerRow', { n: i + 1 })}</p>
               <EntryActions
                 name={t('headerRow', { n: i + 1 })}
                 index={i}
                 count={rows.length}
-                onMove={(by) => onChange(moved(rows, i, by))}
-                onRemove={() => onChange(removed(rows, i))}
+                onMove={(by) => {
+                  onChange(moved(rows, i, by));
+                  goTo(i + by);
+                }}
+                onRemove={() => {
+                  onChange(removed(rows, i));
+                  goTo(i - 1);
+                }}
               />
             </div>
             <div className="mt-2 grid gap-4 md:grid-cols-2">
@@ -484,9 +505,9 @@ export function HeaderEditor<S extends string>({
             >
               {row.length === 1 ? t('addSecond') : t('removeSecond')}
             </Button>
-          </li>
-        ))}
-      </ol>
+          </>
+        )}
+      </RowList>
       <AddButton onClick={() => onChange([...rows, [blank()]])}>{t('addHeaderRow')}</AddButton>
     </div>
   );

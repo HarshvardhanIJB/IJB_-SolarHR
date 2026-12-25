@@ -12,6 +12,7 @@ import {
 } from '@solarhr/module-payroll-outputs/pure';
 import { Banner, Checkbox } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import {
   AddButton,
   Checks,
@@ -28,6 +29,7 @@ import {
   TextField,
   type Setup,
 } from './controls';
+import { RowList } from './row-list';
 
 const TYPE_SIZES = [MIN_TYPE_PT, 6.5, 7, 7.5, 8, 9];
 
@@ -66,10 +68,13 @@ export function RegisterEditor({
   value,
   setup,
   onChange,
+  actions,
 }: {
   value: RegisterLayout;
   setup: Setup;
   onChange: (value: RegisterLayout) => void;
+  /** The screen's preview and send, placed after the heading so the lists do not stand before them. */
+  actions: ReactNode;
 }) {
   const t = useTranslations('payDocuments.register');
   const tf = useTranslations('payDocuments.fields');
@@ -78,9 +83,12 @@ export function RegisterEditor({
   const set = (patch: Partial<RegisterLayout>) => onChange({ ...value, ...patch });
   if (value.design === 'standard')
     return (
-      <Section title={t('standardTitle')}>
-        <p className="text-body text-text-2">{t('standardText')}</p>
-      </Section>
+      <>
+        <Section title={t('standardTitle')}>
+          <p className="text-body text-text-2">{t('standardText')}</p>
+        </Section>
+        {actions}
+      </>
     );
   // A column taken away leaves no summary line pointing at it.
   const setColumns = (columns: LayoutColumn[]) =>
@@ -153,6 +161,7 @@ export function RegisterEditor({
           />
         </div>
       </Section>
+      {actions}
       {!tiesToPayments(value) && (
         <div data-testid="register-untied">
           <Banner tone="warning" title={t('untiedTitle')}>
@@ -166,14 +175,19 @@ export function RegisterEditor({
             {t('noSource', { figures: missing.join(', ') })}
           </Banner>
         )}
-        <ol className="flex flex-col gap-3" data-testid="columns">
-          {value.columns.map((column, i) => {
+        <RowList
+          testId="columns"
+          items={value.columns}
+          keyOf={(column) => column.key}
+          title={(column, i) => `${i + 1}. ${columnName(column)}`}
+        >
+          {(column, i, goTo) => {
             const patch = (next: Partial<LayoutColumn>) =>
               setColumns(replaced(value.columns, i, { ...column, ...next }));
             const name = columnName(column);
             const source = column.source;
             return (
-              <li key={column.key} className="rounded-card border border-border p-3">
+              <>
                 <div className="flex items-end gap-2">
                   <div className="min-w-0 flex-1">
                     <TextField
@@ -186,8 +200,14 @@ export function RegisterEditor({
                     name={name}
                     index={i}
                     count={value.columns.length}
-                    onMove={(by) => setColumns(moved(value.columns, i, by))}
-                    onRemove={() => setColumns(removed(value.columns, i))}
+                    onMove={(by) => {
+                      setColumns(moved(value.columns, i, by));
+                      goTo(i + by);
+                    }}
+                    onRemove={() => {
+                      setColumns(removed(value.columns, i));
+                      goTo(i - 1);
+                    }}
                   />
                 </div>
                 <div className="mt-3 flex flex-col gap-3">
@@ -288,10 +308,10 @@ export function RegisterEditor({
                     </div>
                   </div>
                 </div>
-              </li>
+              </>
             );
-          })}
-        </ol>
+          }}
+        </RowList>
         <AddButton
           onClick={() =>
             setColumns([
@@ -316,9 +336,14 @@ export function RegisterEditor({
           value={value.summaryHeading}
           onChange={(summaryHeading) => set({ summaryHeading })}
         />
-        <ol className="flex flex-col gap-3" data-testid="summary">
-          {value.summary.map((item, i) => (
-            <li key={i} className="flex flex-wrap items-end gap-2">
+        <RowList
+          testId="summary"
+          items={value.summary}
+          keyOf={(_, i) => String(i)}
+          title={(item, i) => item.label || t('summaryLabel', { n: i + 1 })}
+        >
+          {(item, i, goTo) => (
+            <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-40 flex-1">
                 <TextField
                   label={t('summaryLabel', { n: i + 1 })}
@@ -352,12 +377,18 @@ export function RegisterEditor({
                 name={item.label || t('summaryLabel', { n: i + 1 })}
                 index={i}
                 count={value.summary.length}
-                onMove={(by) => set({ summary: moved(value.summary, i, by) })}
-                onRemove={() => set({ summary: removed(value.summary, i) })}
+                onMove={(by) => {
+                  set({ summary: moved(value.summary, i, by) });
+                  goTo(i + by);
+                }}
+                onRemove={() => {
+                  set({ summary: removed(value.summary, i) });
+                  goTo(i - 1);
+                }}
               />
-            </li>
-          ))}
-        </ol>
+            </div>
+          )}
+        </RowList>
         <AddButton
           onClick={() =>
             set({ summary: [...value.summary, { label: '', value: { type: 'people' } }] })

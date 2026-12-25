@@ -275,11 +275,11 @@ export async function renderQueuedStatements(
     let failed = 0;
     for (const row of rows) {
       try {
-        await s.tx.transaction(async (inner) => {
+        const stored = await s.tx.transaction(async (inner) => {
           const session = new ScopedSession(inner, s.actor, getFieldCipher());
-          await renderOne(session, row, deps);
+          return renderOne(session, row, deps);
         });
-        rendered += 1;
+        if (stored) rendered += 1;
       } catch (error) {
         if (process.env.SETTLEMENTS_DEBUG) console.error(error);
         failed += 1;
@@ -323,11 +323,31 @@ const letterEntityOf = (entity: typeof legalEntities.$inferSelect | undefined) =
   ].filter((l): l is string => Boolean(l)),
 });
 
+/** A statement is of approved figures only. */
+const approvedFigures = (row: SettlementRow) =>
+  (row.status === 'approved' || row.status === 'paid') && row.approvedDigest !== null;
+
+/**
+ * A queued drawing that no longer has approved figures to draw: the statement issued before it, if
+ * any, is left as it was.
+ */
+async function dropDrawing(s: ScopedSession, row: SettlementRow): Promise<void> {
+  await s.tx
+    .update(settlements)
+    .set({ statementState: row.statementDocumentId ? 'ready' : 'none' })
+    .where(and(eq(settlements.id, row.id), eq(settlements.statementState, 'queued')));
+}
+
+/** Draws and stores one queued statement; false where nothing was stored. */
 async function renderOne(
   s: ScopedSession,
   row: SettlementRow,
   deps: DocumentDeps & { renderer: PdfRenderer },
-): Promise<void> {
+): Promise<boolean> {
+  if (!approvedFigures(row)) {
+    await dropDrawing(s, row);
+    return false;
+  }
   const result = await resultOf(s, row);
   if (!result) throw new Error('no result');
   const data = await statementData(s, row, result);
@@ -366,11 +386,23 @@ async function renderOne(
     ...pageOf(layout),
     ...headerOf(layout),
   });
+  // The settlement may have been reopened while this was drawn: lock it and ask again before
+  // anything is stored. Approved again with other figures, it stays queued and is drawn afresh.
+  const [now] = await s.tx
+    .select()
+    .from(settlements)
+    .where(eq(settlements.id, row.id))
+    .for('update');
+  if (!now || !approvedFigures(now)) {
+    if (now) await dropDrawing(s, now);
+    return false;
+  }
+  if (now.approvedDigest !== row.approvedDigest) return false;
   const stored = await storeDocument(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
     {
       typeKey: STATEMENT_DOC_TYPE,
-      documentId: row.statementDocumentId ?? undefined,
+      documentId: now.statementDocumentId ?? undefined,
       ownerEntityType: AUDIT.settlement,
       ownerEntityId: row.id,
       subjectUserId: row.personUserId,
@@ -399,6 +431,7 @@ async function renderOne(
     entityId: row.id,
     metadata: { documentLayoutId: layoutId },
   });
+  return true;
 }
 
 /**
@@ -448,6 +481,12 @@ function staffReason(own: boolean, reason?: string) {
   return text;
 }
 
+/** Drawn of figures since approved differently: not to be served as the settlement's statement. */
+const superseded = (row: SettlementRow) =>
+  row.approvedDigest !== null &&
+  row.statementDigest !== null &&
+  row.statementDigest !== row.approvedDigest;
+
 export async function downloadStatement(
   s: ScopedSession,
   input: { id: string; reason?: string | undefined },
@@ -455,7 +494,7 @@ export async function downloadStatement(
 ): Promise<{ url: string; fileName: string }> {
   const { row, own } = await openable(s, input.id);
   const reason = staffReason(own, input.reason);
-  if (!row.statementDocumentId || row.statementState !== 'ready')
+  if (!row.statementDocumentId || row.statementState !== 'ready' || superseded(row))
     throw new ConflictError('errors.settlements.statementNotReady');
   const link = await requestDownload(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
@@ -484,7 +523,7 @@ export async function readStatementFile(
 ): Promise<Buffer> {
   const { row, own } = await openable(s, input.id);
   const reason = staffReason(own, input.reason);
-  if (!row.statementDocumentId || row.statementState !== 'ready')
+  if (!row.statementDocumentId || row.statementState !== 'ready' || superseded(row))
     throw new ConflictError('errors.settlements.statementNotReady');
   const file = await readDocument(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),

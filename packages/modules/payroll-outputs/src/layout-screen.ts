@@ -7,7 +7,13 @@ import { listComponents } from '@solarhr/module-compensation';
 import { listLeaveTypes } from '@solarhr/module-leave';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { can, delegated, require_ } from './context';
-import { canPropose, draftLayout, layoutInForce, requireReadableEntity } from './document-layouts';
+import {
+  canPropose,
+  draftLayout,
+  layoutInForce,
+  requireReadableEntity,
+  mayReadEntity,
+} from './document-layouts';
 import { figureSourced } from './figure-sources';
 import { previewPage } from './page';
 import { loadRegisterPeople } from './register';
@@ -167,9 +173,14 @@ export async function previewFrame(
   store: ObjectStore = getObjectStore(),
 ): Promise<{ entity: LetterEntity; logo: string | null; letterhead: string | null }> {
   const reading = delegated(s, ['core.entity.read']);
-  const entity = legalEntityId
-    ? await reading.get(legalEntitiesResource, legalEntityId)
-    : (await reading.list(legalEntitiesResource, { limit: 1 }))[0];
+  // With none chosen, the first entity the reader may read: never another's name or logo.
+  let entity = legalEntityId ? await reading.get(legalEntitiesResource, legalEntityId) : undefined;
+  if (!legalEntityId)
+    for (const candidate of await reading.list(legalEntitiesResource, {}))
+      if (await mayReadEntity(s, candidate.id)) {
+        entity = candidate;
+        break;
+      }
   if (!entity)
     return {
       entity: { legalName: 'Sample Works Private Limited', addressLines: ['1 Sample Road'] },

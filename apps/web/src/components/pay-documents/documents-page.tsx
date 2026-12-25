@@ -370,50 +370,9 @@ function Draft({
     : setup.canProposeForAll;
   const own = layout.design !== 'standard';
   const missed = unnamed(layout, setup);
-
-  return (
-    <div className="flex flex-col gap-6">
-      {failed}
-      <Card>
-        <CardHeader
-          title={t('designTitle')}
-          subtitle={current.data.id ? t('inForceOwn') : t('inForceStandard')}
-        />
-        <SegmentedControl
-          aria-label={t('designTitle')}
-          value={own ? 'own' : 'standard'}
-          onValueChange={(v) => {
-            if (v === 'own')
-              setEdited(
-                current.data.layout.design === OWN_DESIGN[document]
-                  ? current.data.layout
-                  : startOf(document, true),
-              );
-            else setEdited(startOf(document, false));
-          }}
-          options={[
-            { value: 'standard', label: t('design.standard') },
-            { value: 'own', label: t('design.own') },
-          ]}
-        />
-      </Card>
-
-      {layout.document === 'payslip' && (
-        <PayslipEditor value={layout} setup={setup} onChange={setEdited} />
-      )}
-      {layout.document === 'register' && (
-        <RegisterEditor value={layout} setup={setup} onChange={setEdited} />
-      )}
-      {layout.document === 'settlement' && (
-        <SettlementEditor value={layout} setup={setup} onChange={setEdited} />
-      )}
-
-      {missed.length > 0 && (
-        <Banner tone="warning" title={t('unnamedTitle')}>
-          {t('unnamed', { lines: missed.map(lineLabel).join(', ') })}
-        </Banner>
-      )}
-
+  // What a person needs most: preview and send, a few stops from the heading fields.
+  const actions = (
+    <>
       <Card>
         <CardHeader title={t('preview.title')} subtitle={t('preview.hint')} />
         <Preview
@@ -462,6 +421,51 @@ function Draft({
             </div>
           )}
         </Card>
+      )}
+    </>
+  );
+
+  return (
+    <div className="flex flex-col gap-6">
+      {failed}
+      <Card>
+        <CardHeader
+          title={t('designTitle')}
+          subtitle={current.data.id ? t('inForceOwn') : t('inForceStandard')}
+        />
+        <SegmentedControl
+          aria-label={t('designTitle')}
+          value={own ? 'own' : 'standard'}
+          onValueChange={(v) => {
+            if (v === 'own')
+              setEdited(
+                current.data.layout.design === OWN_DESIGN[document]
+                  ? current.data.layout
+                  : startOf(document, true),
+              );
+            else setEdited(startOf(document, false));
+          }}
+          options={[
+            { value: 'standard', label: t('design.standard') },
+            { value: 'own', label: t('design.own') },
+          ]}
+        />
+      </Card>
+
+      {layout.document === 'payslip' && (
+        <PayslipEditor value={layout} setup={setup} onChange={setEdited} actions={actions} />
+      )}
+      {layout.document === 'register' && (
+        <RegisterEditor value={layout} setup={setup} onChange={setEdited} actions={actions} />
+      )}
+      {layout.document === 'settlement' && (
+        <SettlementEditor value={layout} setup={setup} onChange={setEdited} actions={actions} />
+      )}
+
+      {missed.length > 0 && (
+        <Banner tone="warning" title={t('unnamedTitle')}>
+          {t('unnamed', { lines: missed.map(lineLabel).join(', ') })}
+        </Banner>
       )}
 
       {versions.data && versions.data.length > 0 && (

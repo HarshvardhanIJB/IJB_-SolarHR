@@ -41,14 +41,17 @@ BEGIN
     RAISE EXCEPTION 'document layouts are never deleted' USING ERRCODE = 'insufficient_privilege';
   END IF;
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status <> 'pending' OR NEW.decided_by IS NOT NULL OR NEW.created_by IS NULL THEN
+    IF NEW.status <> 'pending' OR NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL
+       OR NEW.created_by IS NULL THEN
       RAISE EXCEPTION 'a document layout is proposed, then decided' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
   END IF;
-  IF (NEW.org_id, NEW.document, NEW.legal_entity_id, NEW.effective_from, NEW.layout, NEW.created_by)
+  IF (NEW.id, NEW.org_id, NEW.document, NEW.legal_entity_id, NEW.effective_from, NEW.layout,
+      NEW.note, NEW.created_by, NEW.created_at)
      IS DISTINCT FROM
-     (OLD.org_id, OLD.document, OLD.legal_entity_id, OLD.effective_from, OLD.layout, OLD.created_by) THEN
+     (OLD.id, OLD.org_id, OLD.document, OLD.legal_entity_id, OLD.effective_from, OLD.layout,
+      OLD.note, OLD.created_by, OLD.created_at) THEN
     RAISE EXCEPTION 'a document layout cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
   IF OLD.status <> 'pending'

@@ -300,8 +300,11 @@ export function columnsExample(): RegisterLayout {
       { type: 'lines', lines: codes, splitByRuleChange: split },
       { total: true, shade },
     );
-  const total = (key: string, label: string, of: 'gross' | 'deductions' | 'net') =>
-    column(key, label, { type: 'total', total: of }, { total: true });
+  const total = (
+    key: string,
+    label: string,
+    of: 'gross' | 'deductions' | 'net' | 'released' | 'paid',
+  ) => column(key, label, { type: 'total', total: of }, { total: true });
   const figure = (
     key: string,
     label: string,
@@ -339,6 +342,8 @@ export function columnsExample(): RegisterLayout {
       lines('tds', 'Tax at source', ['tds']),
       total('deductions', 'Taken', 'deductions'),
       total('net', 'In hand', 'net'),
+      total('released', 'Held pay released', 'released'),
+      total('paid', 'Paid by this run', 'paid'),
       lines('pf_company', 'PF by company', employerPf, false, true),
       figure('gratuity', 'Gratuity set aside', 'gratuityProvision'),
       figure('insurance', 'Insurance', 'insuranceCost'),

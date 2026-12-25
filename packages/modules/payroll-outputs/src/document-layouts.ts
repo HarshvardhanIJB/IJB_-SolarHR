@@ -137,10 +137,11 @@ export async function layoutForRun<D extends LayoutDocument>(
 }
 
 /**
- * Which identifiers a paper may print in full is a permission, not part of how it looks: it follows
- * the newest approved decision that covers the entity today, whatever month the paper is for. So
- * turning it off reaches every earlier month, and a later company-wide "off" beats an entity's own
- * earlier "on".
+ * Which identifiers a paper may print in full is a permission, not part of how it looks: it is asked
+ * of today, whatever month the paper is for, and both must say yes. The layout in force for the
+ * entity today must print them, so no company-wide approval widens an entity that has its own; and
+ * the newest approved decision covering the entity must print them too, so a later company-wide
+ * "off" reaches an entity's earlier "on".
  */
 export async function identifiersPermitted(
   s: ScopedSession,
@@ -148,14 +149,19 @@ export async function identifiersPermitted(
   legalEntityId: string,
 ): Promise<FullIdentifier[]> {
   const today = await payrollRunToday(s, payrollRunNow());
+  const approved = await approvedLayouts(s, document);
   const order = (r: Row) => `${r.decidedAt?.toISOString() ?? ''}|${r.createdAt.toISOString()}`;
-  const newest = (await approvedLayouts(s, document))
+  const newest = approved
     .filter(
       (r) =>
         r.effectiveFrom <= today && (r.legalEntityId === null || r.legalEntityId === legalEntityId),
     )
     .reduce<Row | null>((best, r) => (!best || order(r) > order(best) ? r : best), null);
-  return newest ? [...parseDocumentLayout(document, newest.layout).fullIdentifiers] : [];
+  const inForce = pickLayout(approved, legalEntityId, today);
+  if (!newest || !inForce) return [];
+  const printed = (r: Row) => parseDocumentLayout(document, r.layout).fullIdentifiers;
+  const allowed = printed(newest);
+  return printed(inForce).filter((identifier) => allowed.includes(identifier));
 }
 
 /**
@@ -188,20 +194,20 @@ export interface LayoutVersionView {
   layout: DocumentLayout;
 }
 
+/** Whether the reader may read an entity's layouts, and so see its name and pictures. */
+export const mayReadEntity = (s: ScopedSession, legalEntityId: string): Promise<boolean> =>
+  s.allows(documentLayoutsResource, p['payroll.doclayout.read'], {
+    orgId: s.actor.orgId,
+    legalEntityId,
+  });
+
 /** Refuses a reader another entity's layout, or a page drawn with its name and pictures. */
 export async function requireReadableEntity(
   s: ScopedSession,
   legalEntityId: string | null,
 ): Promise<void> {
   require_(s, 'payroll.doclayout.read');
-  if (
-    legalEntityId &&
-    !(await s.allows(documentLayoutsResource, p['payroll.doclayout.read'], {
-      orgId: s.actor.orgId,
-      legalEntityId,
-    }))
-  )
-    throw new AccessDeniedError();
+  if (legalEntityId && !(await mayReadEntity(s, legalEntityId))) throw new AccessDeniedError();
 }
 
 /** The rows of entities this reader may read; a company-wide layout applies to every entity. */

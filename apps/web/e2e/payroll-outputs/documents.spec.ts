@@ -52,17 +52,59 @@ async function scan(page: Page, name: string) {
   await expectNoAxeViolations(page, name);
 }
 
-/**
- * Tab, and nothing else, until the control has the focus. The register's editor has some thirty
- * columns, each with its own controls, between its heading and the preview: hence the high limit.
- */
+/** Tab, and nothing else, until the control has the focus. */
 async function tabOnto(page: Page, control: Locator) {
   await expect(control).toBeVisible();
-  for (let i = 0; i < 900; i += 1) {
+  for (let i = 0; i < 200; i += 1) {
     if (await control.evaluate((el) => el === document.activeElement)) return;
     await page.keyboard.press('Tab');
   }
   throw new Error('Tab did not reach the control');
+}
+
+/** How many times Tab is pressed to get from where the focus is to the control. */
+async function stopsTo(page: Page, control: Locator, limit = 25) {
+  for (let pressed = 1; pressed <= limit; pressed += 1) {
+    await page.keyboard.press('Tab');
+    if (await control.evaluate((el) => el === document.activeElement)) return pressed;
+  }
+  throw new Error(`Not reached within ${limit} stops`);
+}
+
+/**
+ * Every row of a list, by keyboard alone: arrows move between rows, Enter goes into a row's
+ * controls, Escape comes back; and one Tab leaves the whole list.
+ */
+async function everyRow(page: Page, testId: string) {
+  const list = page.getByTestId(testId);
+  const rows = list.locator('[data-row-header]');
+  const total = await rows.count();
+  expect(total, `${testId}: rows`).toBeGreaterThan(0);
+  await rows.first().focus();
+  for (let i = 0; i < total; i += 1) {
+    await expect(rows.nth(i)).toBeFocused();
+    await page.keyboard.press('Enter');
+    const inside = () =>
+      list.evaluate((el) =>
+        Boolean(
+          document.activeElement?.closest('[data-row-panel]') &&
+          el.contains(document.activeElement),
+        ),
+      );
+    await expect
+      .poll(inside, { message: `${testId}: row ${i + 1} opens into its controls` })
+      .toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(rows.nth(i)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.keyboard.press('Tab');
+  // The list itself (the rows), not the button that adds to it.
+  const stillInRows = () =>
+    list.evaluate((el) =>
+      (el.tagName === 'OL' ? el : el.querySelector('ol')!).contains(document.activeElement),
+    );
+  await expect.poll(stillInRows, { message: `${testId}: one Tab leaves the list` }).toBe(false);
 }
 
 test('a company’s own payslip is set out and previewed', async ({ browser, baseURL, viewport }) => {
@@ -239,6 +281,8 @@ test('what is typed on the screen is what each document draws', async ({
 
 test('the screen works from the keyboard', async ({ browser, baseURL, viewport }) => {
   test.skip((viewport?.width ?? 1440) < 500, 'a keyboard goes with the desk');
+  // Some seventy rows are opened and closed in turn.
+  test.setTimeout(180_000);
   const maker = await session(browser, baseURL!, MAKER_STATE);
   const { page } = maker;
   await open(page, SCREEN);
@@ -257,9 +301,29 @@ test('the screen works from the keyboard', async ({ browser, baseURL, viewport }
   await tabOnto(page, heading);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Keyed pay sheet');
-  await tabOnto(page, page.getByRole('button', { name: 'Show preview' }));
+  // Preview and send sit between the heading fields and the lists: a few stops, not hundreds.
+  const show = page.getByRole('button', { name: 'Show preview' });
+  const stops: Record<string, number> = { register: await stopsTo(page, show) };
   await page.keyboard.press('Enter');
   await expect(paper(page)).toContainText('Keyed pay sheet');
+  await everyRow(page, 'columns');
+  await everyRow(page, 'summary');
+
+  for (const [document, headingLabel, lists] of [
+    [
+      'Payslip',
+      'Payslip heading',
+      ['header-rows', 'earning-rows', 'deduction-rows', 'leave-columns'],
+    ],
+    ['Settlement', 'Statement heading', ['header-rows', 'earning-rows', 'deduction-rows']],
+  ] as const) {
+    await page.getByRole('radio', { name: document, exact: true }).click();
+    await page.getByRole('radio', { name: 'Our own', exact: true }).click();
+    await page.getByLabel(headingLabel, { exact: true }).focus();
+    stops[document.toLowerCase()] = await stopsTo(page, show);
+    for (const list of lists) await everyRow(page, list);
+  }
+  console.info(`[keyboard] stops from the heading to Show preview: ${JSON.stringify(stops)}`);
   await maker.context.close();
 });
 
@@ -279,6 +343,24 @@ test('the screen and its preview in the dark theme', async ({ browser, baseURL, 
     'rgb(255, 255, 255)',
   );
   await noSideScroll(page);
+  // What only the real frame can fail on: it has a name, and the keyboard gets past it.
+  const frame = page.locator('[data-testid="preview"] iframe');
+  await expect(frame).toHaveAttribute('title', /\S/);
+  await page.getByRole('button', { name: 'Show preview' }).focus();
+  let past = false;
+  for (let i = 0; i < 12 && !past; i += 1) {
+    await page.keyboard.press('Tab');
+    past = await frame.evaluate((el) => {
+      const at = document.activeElement;
+      return (
+        at !== null &&
+        at !== el &&
+        at !== document.body &&
+        Boolean(el.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING)
+      );
+    });
+  }
+  expect(past, 'focus gets past the preview').toBe(true);
   await scan(page, 'layout screen and preview, dark');
   await maker.context.close();
 });

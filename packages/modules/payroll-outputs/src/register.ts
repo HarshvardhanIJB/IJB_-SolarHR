@@ -743,6 +743,21 @@ export async function registersToDraw(s: ScopedSession): Promise<string[]> {
   return ready.map((r) => r.runId).filter((id) => !has.has(id));
 }
 
+/** Repeated on every sheet of a reprint, so no page of it passes for the register as issued. */
+const REPRINT_MARK = 'Reprint: not the register as issued.';
+
+/** The product's own register with the mark in each table's header, which repeats on each page. */
+const markedStandard = (html: string, mark: string) =>
+  `${html
+    .replace(
+      '<table><tr><th>Code</th>',
+      `<table><thead><tr><th colspan="8">${esc(mark)}</th></tr></thead><tr><th>Code</th>`,
+    )
+    .replace(
+      '<h2>By department</h2><table><tr>',
+      `<h2>By department</h2><table><thead><tr><th colspan="5">${esc(mark)}</th></tr></thead><tr>`,
+    )}<p><strong>${esc(mark)}</strong></p>`;
+
 /**
  * The register of a locked run drawn again in the layout that applies now, as a page to print. It
  * says on its face that it is a reprint; the register as issued is kept and is still what downloads.
@@ -764,7 +779,11 @@ export async function reprintRegister(
   const html = previewPage(
     buildDocumentHtml({
       title: `${title} (reprint)`,
-      bodyHtml: `<p style="font-weight:700;margin:0 0 6px">${esc(notice)}</p>${company.table ? registerTableHtml(company.table) : registerHtml(view)}`,
+      bodyHtml: `<p style="font-weight:700;margin:0 0 6px">${esc(notice)}</p>${
+        company.table
+          ? registerTableHtml(company.table, REPRINT_MARK)
+          : markedStandard(registerHtml(view), REPRINT_MARK)
+      }`,
       ...(company.table ? { frame: company.table.frame, page: paperOf(company.table) } : {}),
       entity: head.letter,
       logoDataUri: head.logo,
