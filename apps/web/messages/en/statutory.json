@@ -519,6 +519,7 @@
     "cancel": "Cancel",
     "files": "Musters made",
     "noFiles": "No muster has been made yet.",
+    "withheld": "{count, plural, one {# file is not shown: it holds} other {# files are not shown: they hold}} days paid out for people whose leave encashment you may not see.",
     "fileLine": "{from} to {to}, {format}",
     "fileMeta": "{name}, {date}, {rows, plural, one {# person} other {# people}}",
     "fileStatus": {

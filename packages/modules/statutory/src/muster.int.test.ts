@@ -12,13 +12,13 @@ import {
   leaveLossOfPay,
   leaveAdjustments,
   roleAssignments,
+  rolePermissions,
   roles,
   statutoryMusterFiles,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
-  grantsFor,
   approveRequest,
   loadActor,
   systemActor,
@@ -307,11 +307,23 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       to: sheet.to,
       personIds: sheet.people.map((x) => x.personId),
     };
-    const [approved, statements] = await as(
+    const [approved, statements, types] = await as(
       hr,
-      async (s) => [await leaveTaken(s, query), await periodBalances(s, query)] as const,
+      async (s) =>
+        [
+          await leaveTaken(s, query),
+          await periodBalances(s, query),
+          await listLeaveTypes(s, { asOf: sheet.to }),
+        ] as const,
     );
-    const tracked = ['CL', 'SL', 'EL'];
+    // Every type that keeps a balance: those that accrue, comp off, rotation, and any the ledger
+    // already has lines for.
+    const tracked = [
+      ...types
+        .filter((x) => x.version?.accrues || ['comp_off', 'rotation'].includes(x.category))
+        .map((x) => x.code),
+      ...statements.filter((x) => x.typeCode !== 'LOP').map((x) => x.typeCode),
+    ];
     const want: Record<string, number> = {};
     for (const d of approved.days)
       if (tracked.includes(d.typeCode))
@@ -324,8 +336,11 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
     );
     expect(got).toEqual(want);
   };
-  /** For every person and type, "leave used" is that type's days in the same sheet's grid. */
-  const usedIsShown = (sheet: MusterData) => {
+  /**
+   * For every person and type with a balance, "leave used" is that type's days on the sheet's own
+   * grid, plus what late arrivals took from it in the cycle. Types without one are not counted.
+   */
+  const usedIsShown = (sheet: MusterData, late: Record<string, Record<string, number>> = {}) => {
     const full: Record<string, string> = { SH: 'CL', ML: 'SL', AL: 'EL', NP: 'LOP', OL: 'BL' };
     for (const person of sheet.people) {
       const shown: Record<string, number> = {};
@@ -334,7 +349,11 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       // The fixture's one half day of leave is Asha's casual leave.
       const halves = person.days.filter((d) => d === 'HD').length;
       if (halves) shown['CL'] = (shown['CL'] ?? 0) + 500 * halves;
-      expect(person.taken, person.name).toEqual(shown);
+      expect(Object.keys(person.taken), person.name).toEqual(Object.keys(person.opening));
+      for (const code of Object.keys(person.opening))
+        expect(person.taken[code], `${person.name} ${code}`).toBe(
+          (shown[code] ?? 0) + (late[person.personId]?.[code] ?? 0),
+        );
     }
   };
   const preview = () =>
@@ -737,8 +756,8 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       addsUp(whole);
       usedIsShown(whole);
       await debited(whole);
-      // Bereavement leave keeps no balance, and is used all the same: the weekend it counted shows
-      // as leave, so the grid and the column say the same four days.
+      // Leave without a balance (bereavement, unpaid) shows on the grid and is not "used". The
+      // weekend the bereavement leave counted shows as leave.
       const dev = whole.people.find((p) => p.personId === fx.persons.dev)!;
       expect(SANDWICH.map((d) => dev.days[whole.dates.indexOf(d)])).toEqual([
         'OL',
@@ -746,12 +765,38 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         'OL',
         'OL',
       ]);
-      expect(dev.taken).toEqual({ BL: 4000 });
-      expect(dev.opening).not.toHaveProperty('BL');
-      // Before those days have come, approved leave already shows and counts.
+      expect(dev.taken).not.toHaveProperty('BL');
+      const bala = whole.people.find((p) => p.personId === fx.persons.bala)!;
+      expect(bala.days[whole.dates.indexOf(LWP_DAY)]).toBe('NP');
+      expect(bala.taken).not.toHaveProperty('LOP');
+      // Before those days have come, approved leave already shows.
       const early = await rowsOf(periodId, ist('2026-10-05', '10:00'));
       usedIsShown(early);
-      expect(early.people.find((p) => p.personId === fx.persons.dev)!.taken).toEqual({ BL: 4000 });
+      const ahead = early.people.find((p) => p.personId === fx.persons.dev)!;
+      expect(ahead.days[early.dates.indexOf(SANDWICH[0]!)]).toBe('OL');
+
+      // A layout whose leave columns name no types adds up the same way: unpaid and bereavement
+      // days are in no balance column.
+      const unnamed: MusterLayout = {
+        ...LAYOUT,
+        columns: [
+          column('serial', 'No.'),
+          column('employee_code', 'Staff code'),
+          column('leave_opening', 'S'),
+          column('leave_credited', 'C'),
+          column('leave_taken', 'U'),
+          column('leave_encashment', 'P'),
+          column('leave_other', 'O'),
+          column('leave_closing', 'E'),
+        ],
+      };
+      const plain = await render(
+        await as(hr, (s) => previewMuster(s, { ...request(), definition: unnamed }, { now: NOW })),
+      );
+      for (const code of ['MUS001', 'MUS004', 'MUS005', 'MUS007']) {
+        const at = (heading: string) => Number(plain.value(code, heading));
+        expect(at('S') + at('C') - at('U') - at('P') + at('O'), code).toBe(at('E'));
+      }
     });
 
     it('adds up across a leave year’s end, on a cycle from the 26th to the 25th', async () => {
@@ -881,23 +926,46 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       );
       expect(pdf.status).toBe('queued');
 
-      // Without leave's right to see encashment the column is blank, and a file that shows it is
-      // neither listed nor handed out.
-      const theirs = grantsFor(hr, 'leave.encashment.read');
-      const without = { ...hr, grants: hr.grants.filter((g) => !theirs.includes(g)) };
-      const blank = await render(
-        await as(without, (s) =>
-          previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }),
-        ),
-      );
-      expect(blank.value('MUS001', 'Days cashed')).toBe('');
+      // A login that may make musters and see only its own days paid out.
+      const [role] = await db()
+        .insert(roles)
+        .values({ orgId: t.orgId, key: 'muster_only', name: 'Muster only' })
+        .returning({ id: roles.id });
+      await db()
+        .insert(rolePermissions)
+        .values({ orgId: t.orgId, roleId: role!.id, permission: 'statutory.muster.read' });
       const list = (actor: Actor) =>
         as(actor, (s) => listMusterFiles(s, { legalEntityId: fx.entityId }));
-      expect(await list(hr)).toHaveLength(2);
-      expect(await list(without)).toEqual([]);
-      await expect(
-        as(without, (s) => downloadMuster(s, { fileId: excel.id }, deps)),
-      ).rejects.toBeInstanceOf(NotFoundError);
+      const own = await alsoAs(login.lead, 'muster_only', 'all');
+      try {
+        const sheet = await render(
+          await as(own.actor, (s) =>
+            previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }),
+          ),
+        );
+        expect(sheet.value('MUS003', 'Days cashed')).toBe('0');
+        expect(sheet.value('MUS001', 'Days cashed')).toBe('');
+        // HR's two files show others' days paid out: kept back, and said to be.
+        expect(await list(own.actor)).toEqual({ files: [], withheld: 2 });
+        await expect(
+          as(own.actor, (s) => downloadMuster(s, { fileId: excel.id }, deps)),
+        ).rejects.toBeInstanceOf(NotFoundError);
+        // What they made themselves they can always find and open.
+        const mine = await as(own.actor, (s) =>
+          requestMuster(s, { ...request(), layoutKey: 'company', format: 'xlsx' }, deps, {
+            now: NOW,
+          }),
+        );
+        const listed = await list(own.actor);
+        expect(listed.files.map((f) => f.id)).toEqual([mine.id]);
+        expect(listed.withheld).toBe(2);
+        await expect(
+          as(own.actor, (s) => downloadMuster(s, { fileId: mine.id }, deps)),
+        ).resolves.toMatchObject({ fileName: expect.any(String) });
+      } finally {
+        await own.end();
+      }
+      expect((await list(hr)).withheld).toBe(0);
 
       await expect(
         as(login.asha, (s) => previewMuster(s, { ...request(), layoutKey: 'company' })),
@@ -1032,9 +1100,12 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         const sheet = await render(view);
         expect(sheet.rows.flat()).not.toContain(fx.names.dev);
         // The file made of everyone is neither listed nor opened.
-        expect(await as(scoped.actor, (s) => listMusterFiles(s, request()))).toEqual([]);
+        expect(await as(scoped.actor, (s) => listMusterFiles(s, request()))).toEqual({
+          files: [],
+          withheld: 0,
+        });
         await expect(
-          as(scoped.actor, (s) => downloadMuster(s, { fileId: everyone.at(-1)!.id }, deps)),
+          as(scoped.actor, (s) => downloadMuster(s, { fileId: everyone.files.at(-1)!.id }, deps)),
         ).rejects.toBeInstanceOf(NotFoundError);
         const own = await as(scoped.actor, (s) =>
           requestMuster(s, { ...request(), layoutKey: 'company', format: 'xlsx' }, deps, {
@@ -1043,7 +1114,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         );
         expect(own.rows).toBe(codes.length);
         const listed = await as(scoped.actor, (s) => listMusterFiles(s, request()));
-        expect(listed.map((f) => f.id)).toEqual([own.id]);
+        expect(listed.files.map((f) => f.id)).toEqual([own.id]);
         await expect(
           as(scoped.actor, (s) =>
             saveMusterNote(s, {
@@ -1153,10 +1224,42 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       );
       const sheet = await rowsOf(next!.id);
       const bala = sheet.people.find((p) => p.personId === fx.persons.bala)!;
-      expect(bala.taken).toEqual({ CL: 500 });
+      expect(bala.taken['CL']).toBe(500);
       expect(bala.other['CL']).toBe(0);
       addsUp(sheet);
+      usedIsShown(sheet, { [fx.persons.bala]: { CL: 500 } });
       await debited(sheet);
+
+      // Given back in a later cycle: there it is a change to the balance, and nothing is "used".
+      await as(hr, (s) =>
+        reverseLateDeduction(
+          s,
+          {
+            personId: fx.persons.bala,
+            month: '2026-09',
+            ordinal: 1,
+            reason: 'Given back, for the test.',
+          },
+          { now: NOW },
+        ),
+      );
+      const [given] = await db()
+        .select()
+        .from(attendanceLateDecisions)
+        .where(eq(attendanceLateDecisions.personId, fx.persons.bala));
+      const later = ist('2026-12-01', '10:00');
+      pin(() => later);
+      await approve(admin, given!.reversalAdjustmentId!, later);
+      pin(() => NOW);
+      const [december] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: '2026-12-01', to: '2026-12-01' }),
+      );
+      const after = await rowsOf(december!.id, later);
+      const back = after.people.find((p) => p.personId === fx.persons.bala)!;
+      expect(back.taken['CL']).toBe(0);
+      expect(back.other['CL']).toBe(500);
+      addsUp(after);
+      usedIsShown(after);
       await expect(
         as(login.lead, (s) =>
           confirmLateDeduction(

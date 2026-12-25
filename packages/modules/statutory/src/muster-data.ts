@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, or } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
   attendanceLateDecisions,
   departments,
@@ -68,9 +68,22 @@ const BALANCE_SOURCES = new Set<string>([
   'leave_closing',
 ]);
 
-/** Leave's statement of one person's balances over the cycle, by leave type. */
-type Balances = Record<'opening' | 'credited' | 'encashed' | 'closing', Record<string, number>>;
-const emptyBalances = (): Balances => ({ opening: {}, credited: {}, encashed: {}, closing: {} });
+/**
+ * One person's balances over the cycle, by leave type: only types that keep a balance. Each column
+ * is the ledger's own lines of its kind.
+ */
+type Balances = Record<
+  'opening' | 'credited' | 'taken' | 'encashed' | 'other' | 'closing',
+  Record<string, number>
+>;
+const emptyBalances = (): Balances => ({
+  opening: {},
+  credited: {},
+  taken: {},
+  encashed: {},
+  other: {},
+  closing: {},
+});
 
 export async function musterData(
   s: ScopedSession,
@@ -241,11 +254,15 @@ export async function musterData(
     if (!mine || unpaidTypes.has(row.typeCode)) continue;
     mine.opening[row.typeCode] = row.openingMilli;
     mine.credited[row.typeCode] = row.creditedMilli;
+    mine.taken[row.typeCode] = row.takenMilli;
     mine.encashed[row.typeCode] = row.encashedMilli;
+    // Lapses, manual changes and give-backs, signed.
+    mine.other[row.typeCode] = row.adjustedMilli - row.lapsedMilli;
     mine.closing[row.typeCode] = row.closingMilli;
   }
-  // A late arrival taken from a balance is leave used. Its debit, and a give-back, count in the
-  // cycle the ledger dates them in.
+  // A late arrival's debit reaches the ledger as a change to the balance: it is leave used, not an
+  // other change. A give-back stays a change, in the cycle the ledger dates it in, so "used" is
+  // never less than nothing.
   const penalties = statements.length
     ? await t.tx
         .select({
@@ -259,10 +276,7 @@ export async function musterData(
           and(
             eq(leaveLedgerEntries.orgId, attendanceLateDecisions.orgId),
             eq(leaveLedgerEntries.sourceType, 'adjustment'),
-            or(
-              eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.leaveAdjustmentId),
-              eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.reversalAdjustmentId),
-            ),
+            eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.leaveAdjustmentId),
           ),
         )
         .where(
@@ -274,6 +288,13 @@ export async function musterData(
           ),
         )
     : [];
+  for (const x of penalties) {
+    const mine = balances.get(x.personId);
+    if (!mine || !x.typeCode || !(x.typeCode in mine.opening)) continue;
+    // The debit is a negative change.
+    mine.taken[x.typeCode] = mine.taken[x.typeCode]! - x.milli;
+    mine.other[x.typeCode] = mine.other[x.typeCode]! - x.milli;
+  }
   const people: MusterPerson[] = [];
   for (const person of seen) {
     const id = person.personId;
@@ -333,26 +354,9 @@ export async function musterData(
     const place = seat?.locationId ? places.get(seat.locationId) : undefined;
 
     let unpaid = 0;
-    const used: Record<string, number> = {};
-    for (const d of taken?.days ?? []) {
-      if (d.personId !== id) continue;
-      if (!d.paid) unpaid += d.milliDays / 1000;
-      if (employedOn(d.date)) used[d.typeCode] = (used[d.typeCode] ?? 0) + d.milliDays;
-    }
-    for (const x of penalties)
-      if (x.personId === id && x.typeCode) used[x.typeCode] = (used[x.typeCode] ?? 0) - x.milli;
+    for (const d of taken?.days ?? [])
+      if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
     const balance = balances.get(id) ?? emptyBalances();
-    // What moved a balance that the other columns do not say.
-    const other = Object.fromEntries(
-      Object.keys(balance.opening).map((code) => [
-        code,
-        balance.closing[code]! -
-          balance.opening[code]! -
-          balance.credited[code]! +
-          (used[code] ?? 0) +
-          balance.encashed[code]!,
-      ]),
-    );
 
     const notes: Record<string, string> = {};
     for (const n of noteRows) {
@@ -382,8 +386,6 @@ export async function musterData(
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
       ...balance,
       encashed: input.encashmentFor?.has(id) ? balance.encashed : null,
-      taken: used,
-      other,
       notes,
     });
   }

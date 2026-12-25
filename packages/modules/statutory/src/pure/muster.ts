@@ -196,7 +196,7 @@ export interface MusterPerson {
   /** Thousandths of a day by leave type code. */
   opening: Record<string, number>;
   credited: Record<string, number>;
-  /** Leave used: every type the grid shows, balance or none, and what late arrivals took. */
+  /** Leave used from a balance: leave taken and what late arrivals took. Types with a balance. */
   taken: Record<string, number>;
   /** Days paid instead of taken that left the balance in the cycle; null: the reader may not see. */
   encashed: Record<string, number> | null;
