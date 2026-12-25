@@ -96,6 +96,7 @@ import {
   createJdTemplate,
   createOpening,
   createRequisition,
+  createTrackingLink,
   DECISION_ENTITY,
   getRequisition,
   listJdTemplates,
@@ -205,6 +206,8 @@ interface Joiner {
   leaveOpen: boolean;
   /** The joiner whose confirmation falls due soon (the chapter says when it does if the day moved). */
   confirmationDue: boolean;
+  /** A tracking link HR shared for the opening, on a job board (added while the opening is open). */
+  sharedLink?: string;
 }
 
 const JOINERS: Joiner[] = [
@@ -304,6 +307,8 @@ const JOINERS: Joiner[] = [
     emergency: { fullName: 'Mahendra Demo-Saini', relation: 'Father', phone: '9000040013' },
     leaveOpen: true,
     confirmationDue: false,
+    // The first opening in the list an owner opens.
+    sharedLink: 'Job board listing',
   },
   {
     key: 'j2',
@@ -1222,6 +1227,11 @@ async function openingFor(run: Run): Promise<string> {
           }),
         );
         await ctx.as(HR, (s) => publishOpening(s, openingId));
+        const label = joiner.sharedLink;
+        if (label)
+          await ctx.as(HR, (s) =>
+            createTrackingLink(s, { openingId, sourceTypeKey: 'job_board', label }),
+          );
       }),
     );
     tally.add('openings published');

@@ -28,7 +28,13 @@ import {
   proposePayAssignment,
   salaryBand,
 } from '@solarhr/module-compensation';
-import { createPerson, proposeChange, startEmployment } from '@solarhr/module-org';
+import {
+  createPerson,
+  getJobDescription,
+  proposeChange,
+  saveJobDescription,
+  startEmployment,
+} from '@solarhr/module-org';
 import {
   issueEmployeeCode,
   proposeBankAccount,
@@ -630,6 +636,27 @@ async function fillSeeded(ctx: StoryContext, tally: Tally): Promise<void> {
   }
 }
 
+/** The top seat is the first position an owner opens: it says what the job is (the core seed has none). */
+async function describeTopSeat(ctx: StoryContext) {
+  const [seat] = await ctx.db
+    .select({ id: positions.id })
+    .from(positions)
+    .where(and(eq(positions.orgId, ctx.orgId), eq(positions.code, 'POS-0001')));
+  if (!seat) return;
+  const { current } = await ctx.as(HR, (s) => getJobDescription(s, seat.id));
+  if (current) return;
+  await ctx.as(HR, (s) =>
+    saveJobDescription(s, seat.id, {
+      summary: 'Leads the company: strategy, the major projects and the leadership team.',
+      responsibilities: [
+        'Set the yearly plan and budget with the leadership team',
+        'Own the relationship with the largest customers and lenders',
+        'Hold each function head to the safety and delivery targets',
+      ],
+    }),
+  );
+}
+
 export const peopleChapter: Chapter = {
   key: 'people',
   statementBudget: 15_340,
@@ -655,6 +682,7 @@ export const peopleChapter: Chapter = {
     }
     ctx.shared.set('cast', persons);
     await fillSeeded(ctx, tally);
+    await describeTopSeat(ctx);
     const current = await ctx.db
       .select({ id: employments.id })
       .from(employments)
