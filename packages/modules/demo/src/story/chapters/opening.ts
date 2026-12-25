@@ -104,8 +104,8 @@ async function bring(
     if (!view.taxYear || !row?.employeeCode) return null;
     // Figures brought in (or waiting) on an earlier release are not added twice. A statement is no
     // figure: these replace it, as the person's second version.
-    const record = await personRecord(s, person.personId);
-    if (record.versions.some((v) => v.kind === 'figures' && v.taxYear === view.taxYear))
+    const onFile = await personRecord(s, person.personId);
+    if (onFile.versions.some((v) => v.kind === 'figures' && v.taxYear === view.taxYear))
       return null;
     const year = await openingTaxYear(s);
     if (!year) return null;
