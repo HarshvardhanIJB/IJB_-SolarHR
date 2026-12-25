@@ -83,6 +83,8 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
   let store: TestObjectStore;
   let st: Story;
   let chetanId: string;
+  let balaId: string;
+  let brought: string[];
   let settlementId: string;
   const db = () => t.client.db;
 
@@ -94,6 +96,9 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     // The product has locked no run yet: September is the first month it could pay.
     st = await startStory(t, { prefix: 'FNB' });
     chetanId = st.team.fx.persons.chetan;
+    // Bala stays: their September was paid by the old system too, with their overtime in it.
+    balaId = st.team.fx.persons.bala;
+    brought = [chetanId, balaId];
     const entity = st.team.fx.entityId;
     const figures: ApprovedCover = {
       id: '00000000-0000-4000-8000-000000000001',
@@ -101,6 +106,8 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
       kind: 'figures',
       months: ['2026-04', '2026-05', '2026-06', '2026-07', AUGUST.month, SEPTEMBER.month],
     };
+    const stays: ApprovedCover = { ...figures, id: '00000000-0000-4000-8000-000000000003' };
+    const coverOf = (id: string) => (id === chetanId ? figures : id === balaId ? stays : null);
     // Everyone else is stated to have had nothing before September.
     const nothing: ApprovedCover = {
       id: '00000000-0000-4000-8000-000000000002',
@@ -110,31 +117,38 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     };
     registerOpeningPaySource({
       coverage: async (_s, query) =>
-        new Map(query.personIds.map((id) => [id, [id === chetanId ? figures : nothing]] as const)),
+        new Map(query.personIds.map((id) => [id, [coverOf(id) ?? nothing]] as const)),
       months: async (_s, query) =>
         new Map(
           query.versionIds
-            .filter((id) => id === figures.id)
+            .filter((id) => id === figures.id || id === stays.id)
             .map((id) => [id, [AUGUST, SEPTEMBER]] as const),
         ),
       monthsBetween: async (_s, query) =>
-        (!query.personIds || query.personIds.includes(chetanId)) &&
-        query.from.slice(0, 7) <= SEPTEMBER.month &&
-        query.to.slice(0, 7) >= SEPTEMBER.month
-          ? [{ personId: chetanId, legalEntityId: entity, versionId: figures.id, month: SEPTEMBER }]
-          : [],
+        brought
+          .filter((id) => !query.personIds || query.personIds.includes(id))
+          .flatMap((personId) =>
+            [AUGUST, SEPTEMBER]
+              .filter((m) => query.from.slice(0, 7) <= m.month && query.to.slice(0, 7) >= m.month)
+              .map((m) => ({
+                personId,
+                legalEntityId: entity,
+                versionId: coverOf(personId)!.id,
+                month: m,
+              })),
+          ),
     });
     // A loan's instalment falls due each month: the old system took September's from the pay.
     registerPayrollInputSource({
       key: 'loans',
       label: 'Loans',
       load: async () =>
-        new Map([
-          [
-            chetanId,
+        new Map(
+          brought.map((id) => [
+            id,
             [{ code: 'i1', label: 'Instalment', kind: 'recovery' as const, amount: 5_000_00n }],
-          ],
-        ]),
+          ]),
+        ),
     });
     pinAllClocks(at('2026-09-20'));
     await creditLeave(st, chetanId, 'EL', 6000, '2026-09-01', 'brought-in-el');
@@ -195,11 +209,11 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
     await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
     pinAllClocks(at('2026-09-28'));
-    // Overtime he worked in September, already inside what the old system paid.
+    // Overtime Bala worked in September, already inside what the old system paid.
     st.periods.sep = await closeAttendancePeriod(st.t, st.team, {
       from: '2026-08-26',
       to: '2026-09-25',
-      overtime: [{ person: 'chetan', date: '2026-09-08', out: '19:30' }],
+      overtime: [{ person: 'bala', date: '2026-09-08', out: '19:30' }],
       now: at('2026-09-28'),
     });
     await addBank(
@@ -214,9 +228,8 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     await as(st, st.preparer, (s) => queueCompute(s, { runId: run.id }, { now: at('2026-09-28') }));
     expect((await runComputeSweep(db(), { now: at('2026-09-28') })).failed).toBe(0);
     const checks = await as(st, st.preparer, (s) => runChecks(s, { runId: run.id }));
-    expect(
-      checks.checks.find((c) => c.key === 'opening_pay_month_paid')?.items.map((i) => i.personId),
-    ).toEqual([chetanId]);
+    const monthPaid = checks.checks.find((c) => c.key === 'opening_pay_month_paid');
+    expect(monthPaid?.items.map((i) => i.personId).toSorted()).toEqual(brought.toSorted());
     await as(st, st.preparer, (s) => sendRun(s, { runId: run.id }));
     const variance = await as(st, st.verifier, (s) => getVariance(s, { runId: run.id }));
     const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
@@ -227,9 +240,12 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     // The lock holds the run's figures against the approved settlement: they match.
     await as(st, st.preparer, (s) => lockRun(s, { runId: run.id }));
     const locked = await as(st, st.preparer, (s) => runPeopleLocked(s, { runId: run.id }));
-    const codes = locked.find((p) => p.personId === chetanId)!.lines.map((l) => l.code);
+    const row = (id: string) => locked.find((p) => p.personId === id)!;
     // Neither the overtime nor the instalment is paid or taken a second time.
-    expect(codes.filter((c) => /overtime|src\.loans/.test(c))).toEqual([]);
+    for (const id of brought)
+      expect(row(id).lines.filter((l) => /overtime|src\.loans/.test(l.code))).toEqual([]);
+    // The one who stays is paid nothing at all for the month.
+    expect(row(balaId).totals.gross).toBe('0');
     await as(st, st.verifier, (s) =>
       recordPayment(
         s,
