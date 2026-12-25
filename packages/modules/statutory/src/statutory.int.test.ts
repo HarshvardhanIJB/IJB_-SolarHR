@@ -17,6 +17,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { inspectPdf } from '@solarhr/core/testing/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { requestDownload } from '@solarhr/core/documents';
 import { proposeIdentifier } from '@solarhr/module-people';
@@ -942,6 +943,40 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
         downloadRegister(s, { fileId: queued.id }, deps()),
       );
       expect((await fetchBytes(pdf.url)).subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    it('draws a register on the page its template declares: a landscape register prints landscape', async () => {
+      const [wage] = (await as(st, st.preparer, (s) => listRegisterTemplates(s))).filter(
+        (x) => x.kind === 'wage',
+      );
+      // The wage register is declared landscape: wide tables need the width.
+      expect(wage!.definition.orientation).toBe('landscape');
+      const asked: unknown[] = [];
+      const watching = {
+        fontCss: renderer.fontCss,
+        render: (input: Parameters<typeof renderer.render>[0]) => {
+          asked.push(input.page ?? null);
+          return renderer.render(input);
+        },
+      };
+      const queued = await as(st, st.preparer, (s) =>
+        requestRegister(
+          s,
+          { legalEntityId: entity(), month: '2026-08-01', kind: 'wage', format: 'pdf' },
+          deps(),
+        ),
+      );
+      await runRegisterSweep(db(), { deps: { ...deps(), renderer: watching } });
+      // The renderer is told the page (A4 landscape), and the PDF's first page is wider than tall.
+      expect(asked).toEqual([{ size: 'A4', orientation: 'landscape' }]);
+      const link = await as(st, st.preparer, (s) =>
+        downloadRegister(s, { fileId: queued.id }, deps()),
+      );
+      const { firstPageSize } = await inspectPdf(await fetchBytes(link.url));
+      expect(firstPageSize.width).toBeGreaterThan(firstPageSize.height);
+      // A4 landscape, to the point Chromium rounds to.
+      expect(Math.abs(firstPageSize.width - 842)).toBeLessThanOrEqual(2);
+      expect(Math.abs(firstPageSize.height - 595)).toBeLessThanOrEqual(2);
     });
 
     it('adds a state’s format as a data change, and never edits a version', async () => {

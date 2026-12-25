@@ -1,6 +1,7 @@
 import { chromium, type Browser } from 'playwright-core';
 import { escapeHtml } from '../templates/html';
 import type { PdfRenderer } from '../templates/generate';
+import { resolvePage, type PageSpec } from '../templates/layout';
 import { offlineFontCss } from './fonts';
 
 /*
@@ -15,6 +16,18 @@ export class RemoteResourceError extends Error {
     super('Rendering attempted to load a remote resource');
     this.name = 'RemoteResourceError';
   }
+}
+
+/**
+ * What the renderer tells Chromium about the page. A4 portrait (the default) is exactly the call
+ * the renderer always made: `format: 'A4'` and no `landscape` key.
+ */
+export function pdfPageOptions(page?: PageSpec | undefined): {
+  format: 'A4' | 'A3';
+  landscape?: true;
+} {
+  const { size, orientation } = resolvePage(page);
+  return { format: size, ...(orientation === 'landscape' ? { landscape: true as const } : {}) };
 }
 
 export interface ChromiumPdfRenderer extends PdfRenderer {
@@ -44,10 +57,10 @@ export function createChromiumPdfRenderer(
 
   return {
     fontCss: offlineFontCss(),
-    async render({ html, footerLeft }) {
+    async render({ html, footerLeft, page }) {
       active += 1;
       try {
-        return await renderOnce({ html, footerLeft });
+        return await renderOnce({ html, footerLeft, page });
       } finally {
         active -= 1;
         if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
@@ -59,9 +72,11 @@ export function createChromiumPdfRenderer(
   async function renderOnce({
     html,
     footerLeft,
+    page: pageSpec,
   }: {
     html: string;
     footerLeft?: string | undefined;
+    page?: PageSpec | undefined;
   }) {
     const instance = await launch();
     const context = await instance.newContext({
@@ -79,7 +94,8 @@ export function createChromiumPdfRenderer(
       });
       await page.setContent(html, { waitUntil: 'load' });
       const pdf = await page.pdf({
-        format: 'A4',
+        // A4 portrait unless the caller states another page: the call is then exactly what it was.
+        ...pdfPageOptions(pageSpec),
         printBackground: true,
         displayHeaderFooter: true,
         headerTemplate: '<div></div>',
