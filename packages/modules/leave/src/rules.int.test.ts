@@ -614,23 +614,26 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
   });
 
   it('decides a balance adjustment that was sent back and resubmitted', async () => {
-    pin(() => now);
+    // In the new leave year: the story has already closed 2026 by here.
+    const january = ist('2027-01-05', '10:00');
+    pin(() => january);
     const before = await h.balanceOf(lakshmiId, 'CL');
     const leaveTypeId = await h.typeId('CL');
     const asked = await h.as(kavita, (s) =>
       requestAdjustment(
         s,
         { personId: lakshmiId, leaveTypeId, milliDays: 1000, reason: 'Correction of a credit' },
-        { now },
+        { now: january },
       ),
     );
     const approval = await h.approvalOf(asked.id);
     await h.as(second, (s) =>
-      sendBackRequest(s, approval.id, { comment: 'Which month?' }, { now }),
+      sendBackRequest(s, approval.id, { comment: 'Which month?' }, { now: january }),
     );
-    await h.as(kavita, (s) => resubmitRequest(s, approval.id, {}, { now }));
-    await h.approve(second, asked.id, now);
+    await h.as(kavita, (s) => resubmitRequest(s, approval.id, {}, { now: january }));
+    await h.approve(second, asked.id, january);
     expect(await h.balanceOf(lakshmiId, 'CL')).toBe(before + 1000);
+    pin(() => now);
   });
 
   it('takes leave without pay through two approvals once paid leave is used up', async () => {
@@ -977,6 +980,18 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     await relink(kavita.userId!, were[0]);
     await relink(second.userId!, were[1]);
   });
+
+  /** The status on the record itself, read past every scope. */
+  const statusOf = async (table: 'run' | 'encashment' | 'change' | 'start', id: string) => {
+    const name = {
+      run: 'leave_year_end_runs',
+      encashment: 'leave_encashments',
+      change: 'leave_type_changes',
+      start: 'leave_year_starts',
+    }[table];
+    const found = await t.client.pool.query(`select status from ${name} where id = $1`, [id]);
+    return (found.rows[0] as { status: string }).status;
+  };
 
   it('decides what was sent back and resubmitted', async () => {
     const january = ist('2027-01-05', '10:00');

@@ -359,6 +359,14 @@ export async function requestAdjustment(
   if (!type) throw new ValidationError('errors.leave.unknownType');
   if (type.category === 'unpaid') throw new ValidationError('errors.leave.noBalanceForType');
   const today = await orgToday(s, at);
+  const { yearStarts } = await readLeaveSettings(t);
+  const year =
+    input.leaveYear === 'previous'
+      ? previousLeaveYear(today, yearStarts)
+      : leaveYearOf(today, yearStarts);
+  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) {
+    throw new ConflictError('errors.leave.yearClosed');
+  }
   if (input.milliDays < 0) {
     const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
     const held = await heldEncashmentMilli(t, input.personId, input.leaveTypeId);
@@ -370,14 +378,6 @@ export async function requestAdjustment(
     input.personId,
     today,
   );
-  const { yearStarts } = await readLeaveSettings(t);
-  const year =
-    input.leaveYear === 'previous'
-      ? previousLeaveYear(today, yearStarts)
-      : leaveYearOf(today, yearStarts);
-  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) {
-    throw new ConflictError('errors.leave.yearClosed');
-  }
   const row = await s.create(adjustmentsResource, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
