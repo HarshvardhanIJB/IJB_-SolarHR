@@ -17,6 +17,7 @@ function yearSeen(settings: Record<string, string>): number {
     {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Only what is listed: the case decides NODE_ENV, which Next's types otherwise insist on.
       env: {
         PATH: process.env['PATH'] ?? '',
         E2E_PIN_NOW_MS: String(Date.UTC(PINNED_YEAR, 5, 15)),
@@ -24,7 +25,7 @@ function yearSeen(settings: Record<string, string>): number {
         // The browser half of the file is for Playwright workers.
         E2E_PIN_BROWSER: 'off',
         ...settings,
-      },
+      } as NodeJS.ProcessEnv,
     },
   );
   return Number(out);
