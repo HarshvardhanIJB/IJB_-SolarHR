@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../auth/fixtures';
-import { HR_STATE } from './env';
+import { EMPLOYEE_STATE, HR_STATE } from './env';
 import { skipToContent } from '../shared/skip-link';
 
 test.use({ storageState: HR_STATE });
@@ -107,4 +107,17 @@ test('keyboard: open a person’s file, ask for an export and leave the hold dia
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('the records vault without the right to see files', () => {
+  test.use({ storageState: EMPLOYEE_STATE });
+
+  test('is refused in words when opened by its address, with no entry in the menu', async ({
+    page,
+  }) => {
+    await page.goto('/staff/vault');
+    await expect(page.getByText("You don't have access to this")).toBeVisible();
+    await expect(page.getByTestId('vault-find')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Records vault' })).toHaveCount(0);
+  });
 });

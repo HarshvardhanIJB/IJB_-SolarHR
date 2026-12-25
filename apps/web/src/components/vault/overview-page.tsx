@@ -34,6 +34,15 @@ export function VaultOverviewPage() {
     { query },
     { retry: false, enabled: query.trim().length >= 2 },
   );
+  // Opened by address without the right to see files: the refusal in words, and nothing to use.
+  if (overview.isError && !overview.data) {
+    return (
+      <Page>
+        <PageHeader title={t('title')} />
+        <LoadError query={overview} />
+      </Page>
+    );
+  }
   return (
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
@@ -77,7 +86,6 @@ export function VaultOverviewPage() {
           </ul>
         </Card>
       )}
-      {overview.isError && <LoadError query={overview} />}
       {overview.isLoading && <Skeleton className="h-64 w-full" rounded="card" />}
       {overview.data?.noChecklist && (
         <Banner
