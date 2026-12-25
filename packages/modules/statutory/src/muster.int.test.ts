@@ -1713,6 +1713,18 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       expect(bala.other['CL']).toBe(-1000);
       addsUp(sheet);
       usedIsShown(sheet, { [fx.persons.bala]: { CL: 500 } });
+      // And the sheet itself says why, so that HR acts on it.
+      const view = await as(hr, async (s) =>
+        previewMuster(
+          s,
+          { ...request(), periodId: await nextCycle(), layoutKey: 'company' },
+          { now: NOW },
+        ),
+      );
+      const note = `${fx.names.bala}: approved leave dated outside the days employed is not counted as used.`;
+      expect(view.document.notes).toEqual([expect.stringContaining(note)]);
+      const printed = await render(view);
+      expect(printed.above.flat()).toContain(view.document.notes![0]);
     });
   });
 });

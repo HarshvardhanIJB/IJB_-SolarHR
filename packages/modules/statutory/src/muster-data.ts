@@ -362,9 +362,11 @@ export async function musterData(
       if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
     const balance = balances.get(id) ?? emptyBalances();
     // Approved leave dated outside the employment has no cell on the grid, so it is not "used":
-    // what it took from a balance shows as an other change, for HR to see and cancel.
+    // what it took from a balance shows as an other change, and the sheet says so.
+    let outsideEmployment = 0;
     for (const d of taken?.days ?? []) {
       if (d.personId !== id || employedOn(d.date) || !(d.typeCode in balance.opening)) continue;
+      outsideEmployment += d.milliDays;
       balance.taken[d.typeCode] = balance.taken[d.typeCode]! - d.milliDays;
       balance.other[d.typeCode] = balance.other[d.typeCode]! - d.milliDays;
     }
@@ -397,6 +399,7 @@ export async function musterData(
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
       ...balance,
       encashed: input.encashmentFor?.has(id) ? balance.encashed : null,
+      outsideEmployment,
       notes,
     });
   }
