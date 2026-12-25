@@ -354,22 +354,31 @@ const sumCells = (column: Spec | TableColumn, cells: readonly TableCell[]): Tabl
 };
 
 /**
- * A register never stays silent about money that moves differently from its columns: with pay held
- * or released by the run, or anything paid that is not the net, a layout without the columns for it
- * gets the totals in a closing line, whatever it says itself.
+ * A register never stays silent about money that moves differently from its columns, and always
+ * prints a total of the run: with pay held or released, or anything paid that is not the net, a
+ * layout that does not total the columns for it gets the figures in a closing line, whatever it says
+ * itself. So does one that totals neither the net nor what is paid.
  */
 function closingLine(layout: RegisterLayout, people: readonly RegisterPerson[]): string | null {
   const held = sum(people.map((p) => p.heldNet));
   const released = sum(people.map((p) => p.releasedNet));
   const paid = sum(people.map((p) => p.payNet));
   const net = sum(people.map((p) => p.totals.net));
-  const shows = (total: 'released' | 'paid') =>
-    layout.columns.some((c) => c.source.type === 'total' && c.source.total === total);
+  // A column whose total is switched off says nothing about the run.
+  const totalled = (total: 'net' | 'released' | 'paid') =>
+    layout.columns.some((c) => c.total && c.source.type === 'total' && c.source.total === total);
   const differs = held > 0n || released > 0n || paid !== net;
-  if (!differs || (shows('paid') && (released === 0n || shows('released')))) return null;
+  const columnsSayIt = differs
+    ? totalled('paid') && (released === 0n || totalled('released'))
+    : totalled('net') || totalled('paid');
+  if (columnsSayIt) return null;
   const said = (label: string, paise: bigint) =>
     `${label} ${money(paise, 2, true)} (${inWords(paise, 'rupees_first', 2)})`;
-  return `${[said('Held this month', held), said('Released this month', released), said('Paid by this run', paid)].join('. ')}.`;
+  const figures = [
+    ...(differs ? [said('Held this month', held), said('Released this month', released)] : []),
+    said('Paid by this run', paid),
+  ];
+  return `${figures.join('. ')}. Paid by this run includes cash and cheque: it is not the bank file’s total.`;
 }
 
 export function registerTable(

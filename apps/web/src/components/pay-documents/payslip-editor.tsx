@@ -209,6 +209,7 @@ export function PayslipEditor({
           onChange={(earnings) => set({ earnings })}
           addLabel={t('addEarning')}
           testId="earning-rows"
+          label={t('earningsTitle')}
         />
       </Section>
       <Section title={t('deductionsTitle')} hint={t('rowsHint')}>
@@ -223,6 +224,7 @@ export function PayslipEditor({
           onChange={(deductions) => set({ deductions })}
           addLabel={t('addDeduction')}
           testId="deduction-rows"
+          label={t('deductionsTitle')}
         />
       </Section>
       <Section title={t('totalsTitle')}>
@@ -250,11 +252,31 @@ export function PayslipEditor({
         )}
         <RowList
           testId="leave-columns"
+          label={t('leaveTitle')}
           items={value.leave}
           keyOf={(_, i) => String(i)}
           title={(column, i) => column.label || tf('columnNumber', { n: i + 1 })}
+          incomplete={(column) => !column.label.trim()}
+          add={
+            <AddButton
+              onClick={() =>
+                set({
+                  leave: [
+                    ...value.leave,
+                    {
+                      label: '',
+                      types: setup.leaveTypes.slice(0, 1).map((l) => l.code),
+                      measure: 'opening',
+                    },
+                  ],
+                })
+              }
+            >
+              {tf('addColumn')}
+            </AddButton>
+          }
         >
-          {(column, i, goTo) => {
+          {(column, i, moves) => {
             const patch = (next: Partial<typeof column>) =>
               set({ leave: replaced(value.leave, i, { ...column, ...next }) });
             const name = column.label || tf('columnNumber', { n: i + 1 });
@@ -274,11 +296,11 @@ export function PayslipEditor({
                     count={value.leave.length}
                     onMove={(by) => {
                       set({ leave: moved(value.leave, i, by) });
-                      goTo(i + by);
+                      moves.moved(by);
                     }}
                     onRemove={() => {
                       set({ leave: removed(value.leave, i) });
-                      goTo(i - 1);
+                      moves.removed();
                     }}
                   />
                 </div>
@@ -300,22 +322,6 @@ export function PayslipEditor({
             );
           }}
         </RowList>
-        <AddButton
-          onClick={() =>
-            set({
-              leave: [
-                ...value.leave,
-                {
-                  label: '',
-                  types: setup.leaveTypes.slice(0, 1).map((l) => l.code),
-                  measure: 'opening',
-                },
-              ],
-            })
-          }
-        >
-          {tf('addColumn')}
-        </AddButton>
       </Section>
       <Section title={t('sectionsTitle')}>{sectionChecks}</Section>
       {pageSections}

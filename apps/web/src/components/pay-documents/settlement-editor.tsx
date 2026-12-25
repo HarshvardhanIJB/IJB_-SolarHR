@@ -96,6 +96,7 @@ export function SettlementEditor({
           onChange={(earnings) => set({ earnings })}
           addLabel={t('addEarning')}
           testId="earning-rows"
+          label={t('earningsTitle')}
         />
       </Section>
       <Section title={t('deductionsTitle')} hint={t('rowsHint')}>
@@ -110,6 +111,7 @@ export function SettlementEditor({
           onChange={(deductions) => set({ deductions })}
           addLabel={t('addDeduction')}
           testId="deduction-rows"
+          label={t('deductionsTitle')}
         />
       </Section>
       <Section title={t('totalsTitle')}>

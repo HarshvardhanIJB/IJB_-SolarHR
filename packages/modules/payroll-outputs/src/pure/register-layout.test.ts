@@ -318,6 +318,8 @@ describe('a company’s salary register', () => {
       `Paid by this run ${money(paid, 2, true)}`,
     ])
       expect(said).toContain(words);
+    // Nobody is to read the figure as the bank file's.
+    expect(said).toContain('includes cash and cheque');
     expect(registerTableHtml(table(people))).toContain('<p class="closing">');
     // With columns for both, the columns say it.
     const tied = parseDocumentLayout('register', {
@@ -329,6 +331,12 @@ describe('a company’s salary register', () => {
       ],
     });
     expect(table(people, tied).closing).toBeNull();
+    // A column with its total switched off prints no total, so the line still does.
+    const silent = parseDocumentLayout('register', {
+      ...tied,
+      columns: tied.columns.map((c) => (c.key === 'paid' ? { ...c, total: false } : c)),
+    });
+    expect(table(people, silent).closing).toContain(`Paid by this run ${money(paid, 2, true)}`);
     // Nothing held or released, and the net is what is paid: nothing more to say.
     const ordinary = samplePeople(plain).map((p) => ({
       ...p,
@@ -337,6 +345,14 @@ describe('a company’s salary register', () => {
       payNet: p.totals.net,
     }));
     expect(table(ordinary).closing).toBeNull();
+    // Unless no column totals the net or the pay: some total of the run is always printed.
+    const untotalled = parseDocumentLayout('register', {
+      ...target,
+      columns: target.columns.map((c) => (c.source.type === 'total' ? { ...c, total: false } : c)),
+    });
+    const only = table(ordinary, untotalled).closing!;
+    expect(only).toContain('Paid by this run ₹');
+    expect(only).not.toContain('Held this month');
   });
 
   it('refuses a summary line that points at no column', () => {

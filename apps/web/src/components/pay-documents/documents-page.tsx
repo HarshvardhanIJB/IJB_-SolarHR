@@ -370,9 +370,15 @@ function Draft({
     : setup.canProposeForAll;
   const own = layout.design !== 'standard';
   const missed = unnamed(layout, setup);
-  // What a person needs most: preview and send, a few stops from the heading fields.
+  // What a person needs most: preview and send, a few stops from the heading fields. What they
+  // should know before sending stands above them.
   const actions = (
     <>
+      {missed.length > 0 && (
+        <Banner tone="warning" title={t('unnamedTitle')}>
+          {t('unnamed', { lines: missed.map(lineLabel).join(', ') })}
+        </Banner>
+      )}
       <Card>
         <CardHeader title={t('preview.title')} subtitle={t('preview.hint')} />
         <Preview
@@ -460,12 +466,6 @@ function Draft({
       )}
       {layout.document === 'settlement' && (
         <SettlementEditor value={layout} setup={setup} onChange={setEdited} actions={actions} />
-      )}
-
-      {missed.length > 0 && (
-        <Banner tone="warning" title={t('unnamedTitle')}>
-          {t('unnamed', { lines: missed.map(lineLabel).join(', ') })}
-        </Banner>
       )}
 
       {versions.data && versions.data.length > 0 && (

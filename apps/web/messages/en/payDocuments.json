@@ -57,7 +57,10 @@
   "list": {
     "up": "Move {name} up",
     "down": "Move {name} down",
-    "remove": "Remove {name}"
+    "remove": "Remove {name}",
+    "hint": "Arrow keys move between rows. Enter opens a row and Escape closes it.",
+    "rowOf": "{name}, row {n} of {total}",
+    "incomplete": "Needs a heading"
   },
   "fields": {
     "frame": "Top of the page",
@@ -99,6 +102,7 @@
     "addSecond": "Put a second field on this line",
     "removeSecond": "One field on this line",
     "addHeaderRow": "Add a line",
+    "headerList": "Lines of the heading box",
     "columnNumber": "Column {n}",
     "columnLabel": "Column {n} heading",
     "leaveTypesOf": "Leave types in {name}",

@@ -73,6 +73,7 @@ export function EntryActions({
   return (
     <div className="flex shrink-0 gap-1">
       <IconButton
+        data-entry="up"
         size="sm"
         variant="ghost"
         label={t('up', { name })}
@@ -81,6 +82,7 @@ export function EntryActions({
         onClick={() => onMove(-1)}
       />
       <IconButton
+        data-entry="down"
         size="sm"
         variant="ghost"
         label={t('down', { name })}
@@ -273,8 +275,10 @@ export function RowsEditor({
   choices,
   onChange,
   addLabel,
+  label,
   testId,
 }: {
+  label: string;
   rows: readonly LineRow[];
   choices: readonly LineChoice[];
   onChange: (rows: LineRow[]) => void;
@@ -285,11 +289,14 @@ export function RowsEditor({
   return (
     <div className="flex flex-col gap-3" data-testid={testId}>
       <RowList
+        label={label}
         items={rows}
         keyOf={(_, i) => String(i)}
         title={(row, i) => row.label || t('rowNumber', { n: i + 1 })}
+        incomplete={(row) => !row.label.trim()}
+        add={<AddButton onClick={() => onChange([...rows, blankRow('')])}>{addLabel}</AddButton>}
       >
-        {(row, i, goTo) => {
+        {(row, i, moves) => {
           const set = (patch: Partial<LineRow>) =>
             onChange(replaced(rows, i, { ...row, ...patch }));
           const name = row.label || t('rowNumber', { n: i + 1 });
@@ -309,11 +316,11 @@ export function RowsEditor({
                   count={rows.length}
                   onMove={(by) => {
                     onChange(moved(rows, i, by));
-                    goTo(i + by);
+                    moves.moved(by);
                   }}
                   onRemove={() => {
                     onChange(removed(rows, i));
-                    goTo(i - 1);
+                    moves.removed();
                   }}
                 />
               </div>
@@ -356,7 +363,6 @@ export function RowsEditor({
           );
         }}
       </RowList>
-      <AddButton onClick={() => onChange([...rows, blankRow('')])}>{addLabel}</AddButton>
     </div>
   );
 }
@@ -446,11 +452,15 @@ export function HeaderEditor<S extends string>({
   return (
     <div className="flex flex-col gap-3" data-testid="header-rows">
       <RowList
+        label={t('headerList')}
         items={rows}
         keyOf={(_, i) => String(i)}
         title={(row) => row.map((f) => f.label || tSource(f.source as never)).join(' · ')}
+        add={
+          <AddButton onClick={() => onChange([...rows, [blank()]])}>{t('addHeaderRow')}</AddButton>
+        }
       >
-        {(row, i, goTo) => (
+        {(row, i, moves) => (
           <>
             <div className="flex items-center justify-between gap-2">
               <p className="text-callout text-text-2">{t('headerRow', { n: i + 1 })}</p>
@@ -460,11 +470,11 @@ export function HeaderEditor<S extends string>({
                 count={rows.length}
                 onMove={(by) => {
                   onChange(moved(rows, i, by));
-                  goTo(i + by);
+                  moves.moved(by);
                 }}
                 onRemove={() => {
                   onChange(removed(rows, i));
-                  goTo(i - 1);
+                  moves.removed();
                 }}
               />
             </div>
@@ -508,7 +518,6 @@ export function HeaderEditor<S extends string>({
           </>
         )}
       </RowList>
-      <AddButton onClick={() => onChange([...rows, [blank()]])}>{t('addHeaderRow')}</AddButton>
     </div>
   );
 }

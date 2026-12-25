@@ -107,6 +107,76 @@ async function everyRow(page: Page, testId: string) {
   await expect.poll(stillInRows, { message: `${testId}: one Tab leaves the list` }).toBe(false);
 }
 
+/** Whether the focus is inside the element. */
+const holdsFocus = (area: Locator) => area.evaluate((el) => el.contains(document.activeElement));
+
+/**
+ * Inside a row, by Tab: its controls are reached one after another, the last Tab leaves the row, and
+ * moving it keeps it open with the focus on the button just pressed.
+ */
+async function withinARow(page: Page, testId: string) {
+  const list = page.getByTestId(testId);
+  const headers = list.locator('[data-row-header]');
+  const panel = list.locator('[data-row-panel]');
+  await headers.first().focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => holdsFocus(panel)).toBe(true);
+  const reached: string[] = [];
+  while (reached.length < 80 && (await holdsFocus(panel))) {
+    reached.push(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? 'field'),
+    );
+    await page.keyboard.press('Tab');
+  }
+  expect(await holdsFocus(panel), `${testId}: Tab leaves the row`).toBe(false);
+  expect(reached.length, `${testId}: controls reached`).toBeGreaterThan(3);
+  expect(reached.join('|')).toMatch(/Remove /);
+
+  // Down twice on one button, then back up on the other: the row is never opened again.
+  await panel.locator('[data-entry="down"]').focus();
+  for (const row of [1, 2]) {
+    await page.keyboard.press('Enter');
+    await expect(headers.nth(row)).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.locator('[data-entry="down"]')).toBeFocused();
+  }
+  await panel.locator('[data-entry="up"]').focus();
+  for (const row of [1, 0]) {
+    await page.keyboard.press('Enter');
+    await expect(headers.nth(row)).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => holdsFocus(panel), { message: `${testId}: focus after up` }).toBe(true);
+  }
+  await headers.first().focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(panel).toHaveCount(0);
+}
+
+/** A new row takes the focus; removing every row ends on the button that adds one. */
+async function addAndRemove(page: Page, testId: string, addName: string) {
+  const list = page.getByTestId(testId);
+  const headers = list.locator('[data-row-header]');
+  const panel = list.locator('[data-row-panel]');
+  const before = await headers.count();
+  const add = page.getByRole('button', { name: addName, exact: true });
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(headers).toHaveCount(before + 1);
+  await expect(headers.last()).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => holdsFocus(panel), { message: `${testId}: the new row` }).toBe(true);
+  for (let left = before + 1; left > 0; left -= 1) {
+    if ((await panel.count()) === 0) {
+      await headers.nth(left - 1).focus();
+      await page.keyboard.press('Enter');
+    }
+    await panel
+      .getByRole('button', { name: /^Remove / })
+      .first()
+      .focus();
+    await page.keyboard.press('Enter');
+    await expect(headers).toHaveCount(left - 1);
+  }
+  await expect(add).toBeFocused();
+}
+
 test('a company’s own payslip is set out and previewed', async ({ browser, baseURL, viewport }) => {
   const phone = (viewport?.width ?? 1440) < 500;
   const maker = await session(browser, baseURL!, MAKER_STATE, viewport!);
@@ -281,7 +351,7 @@ test('what is typed on the screen is what each document draws', async ({
 
 test('the screen works from the keyboard', async ({ browser, baseURL, viewport }) => {
   test.skip((viewport?.width ?? 1440) < 500, 'a keyboard goes with the desk');
-  // Some seventy rows are opened and closed in turn.
+  // Some seventy rows are opened and closed in turn, and a few worked through.
   test.setTimeout(180_000);
   const maker = await session(browser, baseURL!, MAKER_STATE);
   const { page } = maker;
@@ -308,6 +378,7 @@ test('the screen works from the keyboard', async ({ browser, baseURL, viewport }
   await expect(paper(page)).toContainText('Keyed pay sheet');
   await everyRow(page, 'columns');
   await everyRow(page, 'summary');
+  await withinARow(page, 'columns');
 
   for (const [document, headingLabel, lists] of [
     [
@@ -322,6 +393,7 @@ test('the screen works from the keyboard', async ({ browser, baseURL, viewport }
     await page.getByLabel(headingLabel, { exact: true }).focus();
     stops[document.toLowerCase()] = await stopsTo(page, show);
     for (const list of lists) await everyRow(page, list);
+    if (document === 'Payslip') await addAndRemove(page, 'leave-columns', 'Add a column');
   }
   // Written as a GitHub notice, so the counts can be read from the run without its log.
   console.log(`::notice title=Tab stops to Show preview::${JSON.stringify(stops)}`);

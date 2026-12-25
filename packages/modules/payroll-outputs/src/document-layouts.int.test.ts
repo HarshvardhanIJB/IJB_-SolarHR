@@ -45,6 +45,7 @@ import ExcelJS from 'exceljs';
 import {
   boxedExample,
   columnsExample,
+  defaultLayout,
   MIN_TYPE_PT,
   type PayslipLayout,
   type RegisterLayout,
@@ -655,7 +656,12 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const today = await as(st, st.preparer, (s) => payrollRunToday(s, payrollRunNow()));
     const approve = async (fullIdentifiers: 'pan'[], over: { from?: string; entity?: string }) => {
       const { id } = await propose({ ...boxedExample(), fullIdentifiers }, 'payslip', over);
+      const [request] = await db()
+        .select({ title: approvalRequests.title })
+        .from(approvalRequests)
+        .where(eq(approvalRequests.entityId, id));
       await decide(st, st.approver, LAYOUT_ENTITY, id);
+      return request!.title;
     };
 
     // On for the slip's own months, then off from today: the August slip follows today's answer.
@@ -677,7 +683,10 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     // An entity's own "on" does not outlive a later company-wide "off".
     await approve(['pan'], { entity: st.team.fx.entityId });
     expect((await own()).html).toContain(fullPan());
-    await approve([], { from: today });
+    // The approver is told, since the entity has a layout of its own.
+    expect(await approve([], { from: today })).toBe(
+      'Change the payslip layout, ending full pan for entities with a layout of their own',
+    );
     await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
 
     // And a later company-wide "on" does not widen an entity whose own layout prints none.
@@ -728,6 +737,23 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       (await as(st, actor, (s) => previewFrame(s, null, store.store))).entity.legalName;
     expect(await headed(own)).toBe(team!.name);
     expect(await headed(other)).not.toBe(team!.name);
+  });
+
+  it('marks a reprint of the standard register on every page too', async () => {
+    // August's register was issued in the company's columns; the standard one now applies.
+    const { id } = await propose(defaultLayout('register'), 'register');
+    await decide(st, st.approver, LAYOUT_ENTITY, id);
+    const reprint = await as(st, st.preparer, (s) =>
+      reprintRegister(s, { runId: st.runs.aug! }, { store: store.store }),
+    );
+    expect(reprint.html).not.toContain('<table class="sheet"');
+    // In the header of both tables, which repeats on each page, and once at the end.
+    expect(
+      reprint.html.match(/<thead><tr><th colspan="\d">Reprint: not the register/g),
+    ).toHaveLength(2);
+    const pages = await pdfPages(await renderer.render({ html: reprint.html }));
+    for (const page of [...pages, pages.at(-1)!])
+      expect(page.lines.join(' ')).toContain('Reprint: not the register as issued.');
   });
 
   it('keeps a decision as it was made: who decided, and when, cannot be rewritten', async () => {

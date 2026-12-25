@@ -177,11 +177,31 @@ export function RegisterEditor({
         )}
         <RowList
           testId="columns"
+          label={t('columnsTitle')}
           items={value.columns}
           keyOf={(column) => column.key}
-          title={(column, i) => `${i + 1}. ${columnName(column)}`}
+          title={(column) => columnName(column)}
+          add={
+            <AddButton
+              onClick={() =>
+                setColumns([
+                  ...value.columns,
+                  {
+                    key: freeKey(value.columns),
+                    label: '',
+                    source: sourceOf('field', setup),
+                    shade: false,
+                    total: false,
+                    decimals: 2,
+                  },
+                ])
+              }
+            >
+              {tf('addColumn')}
+            </AddButton>
+          }
         >
-          {(column, i, goTo) => {
+          {(column, i, moves) => {
             const patch = (next: Partial<LayoutColumn>) =>
               setColumns(replaced(value.columns, i, { ...column, ...next }));
             const name = columnName(column);
@@ -202,11 +222,11 @@ export function RegisterEditor({
                     count={value.columns.length}
                     onMove={(by) => {
                       setColumns(moved(value.columns, i, by));
-                      goTo(i + by);
+                      moves.moved(by);
                     }}
                     onRemove={() => {
                       setColumns(removed(value.columns, i));
-                      goTo(i - 1);
+                      moves.removed();
                     }}
                   />
                 </div>
@@ -312,23 +332,6 @@ export function RegisterEditor({
             );
           }}
         </RowList>
-        <AddButton
-          onClick={() =>
-            setColumns([
-              ...value.columns,
-              {
-                key: freeKey(value.columns),
-                label: '',
-                source: sourceOf('field', setup),
-                shade: false,
-                total: false,
-                decimals: 2,
-              },
-            ])
-          }
-        >
-          {tf('addColumn')}
-        </AddButton>
       </Section>
       <Section title={t('summaryTitle')} hint={t('summaryHint')}>
         <TextField
@@ -338,11 +341,22 @@ export function RegisterEditor({
         />
         <RowList
           testId="summary"
+          label={t('summaryTitle')}
           items={value.summary}
           keyOf={(_, i) => String(i)}
           title={(item, i) => item.label || t('summaryLabel', { n: i + 1 })}
+          incomplete={(item) => !item.label.trim()}
+          add={
+            <AddButton
+              onClick={() =>
+                set({ summary: [...value.summary, { label: '', value: { type: 'people' } }] })
+              }
+            >
+              {t('addSummary')}
+            </AddButton>
+          }
         >
-          {(item, i, goTo) => (
+          {(item, i, moves) => (
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-40 flex-1">
                 <TextField
@@ -379,23 +393,16 @@ export function RegisterEditor({
                 count={value.summary.length}
                 onMove={(by) => {
                   set({ summary: moved(value.summary, i, by) });
-                  goTo(i + by);
+                  moves.moved(by);
                 }}
                 onRemove={() => {
                   set({ summary: removed(value.summary, i) });
-                  goTo(i - 1);
+                  moves.removed();
                 }}
               />
             </div>
           )}
         </RowList>
-        <AddButton
-          onClick={() =>
-            set({ summary: [...value.summary, { label: '', value: { type: 'people' } }] })
-          }
-        >
-          {t('addSummary')}
-        </AddButton>
       </Section>
       <PageSection value={value} onChange={set} />
     </>

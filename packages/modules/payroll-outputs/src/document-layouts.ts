@@ -315,6 +315,18 @@ const WORDS: Record<LayoutDocument, string> = {
 const identifiersOf = (layout: DocumentLayout): string[] =>
   layout.document === 'register' ? [] : [...layout.fullIdentifiers].sort();
 
+/** What entities with a layout of their own may print in full today. */
+async function permittedToEntities(
+  s: ScopedSession,
+  document: 'payslip' | 'settlement',
+): Promise<FullIdentifier[]> {
+  const rows = await approvedLayouts(s, document);
+  const found = new Set<FullIdentifier>();
+  for (const id of new Set(rows.flatMap((r) => (r.legalEntityId ? [r.legalEntityId] : []))))
+    for (const identifier of await identifiersPermitted(s, document, id)) found.add(identifier);
+  return [...found].sort();
+}
+
 /** May this person propose a layout for this entity (or, with none, for the whole company)? */
 export async function canPropose(s: ScopedSession, legalEntityId: string | null): Promise<boolean> {
   return s.allows(documentLayoutsResource, p['payroll.doclayout.manage'], {
@@ -379,14 +391,24 @@ export async function proposeLayout(
     })
     .returning();
   const full = identifiersOf(layout);
+  // A company-wide change that prints less also ends the "on" of an entity with a layout of its own
+  // (`identifiersPermitted`), which the approver would not guess: the title says so.
+  const ends =
+    input.legalEntityId === null && layout.document !== 'register'
+      ? (await permittedToEntities(s, layout.document)).filter((id) => !full.includes(id))
+      : [];
   await submitForApproval(s, {
     entityType: LAYOUT_ENTITY,
     entityId: row!.id,
     makerId: s.actor.userId,
     // Named whenever the proposal prints them: approving it is what permits it, whatever its date.
-    title: full.length
-      ? `Change the ${WORDS[input.document]} layout, printing ${full.join(', ')} in full`
-      : `Change the ${WORDS[input.document]} layout`,
+    title: [
+      `Change the ${WORDS[input.document]} layout`,
+      ...(full.length ? [`printing ${full.join(', ')} in full`] : []),
+      ...(ends.length
+        ? [`ending full ${ends.join(', ')} for entities with a layout of their own`]
+        : []),
+    ].join(', '),
     facts: input.legalEntityId ? { legalEntityId: input.legalEntityId } : {},
   });
   await s.audit({
