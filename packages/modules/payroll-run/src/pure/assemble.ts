@@ -212,6 +212,21 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
   return { input: corrected, result: row.result, pin: row.result.pin };
 }
 
+/**
+ * A one-off row (off-cycle, supplementary one-off) pays only what was put on it. Every employed day
+ * is loss of pay, but a component paid in full whatever the days (a flat allowance) would still be
+ * paid, a second time in the month. So the structure is passed with every paid component prorated:
+ * none pays, while the full-month figures (the tax projection, full-month tests) stay as they are.
+ */
+function payingNothing(version: SalaryVersion): SalaryVersion {
+  return {
+    ...version,
+    components: version.components.map((c) =>
+      c.pay ? { ...c, pay: { ...c.pay, prorate: true } } : c,
+    ),
+  };
+}
+
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;
   const notes: AssemblyNotes = {
@@ -435,7 +450,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       joiningDate: args.joiningDate,
       ...(args.exitDate ? { exitDate: args.exitDate } : {}),
     },
-    salary: afterExit ? [] : args.salary,
+    salary: afterExit ? [] : args.mode === 'one_off' ? args.salary.map(payingNothing) : args.salary,
     statutory,
     time: {
       lopDays: lopText,

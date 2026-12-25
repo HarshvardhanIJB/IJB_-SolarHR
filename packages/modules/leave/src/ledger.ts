@@ -18,7 +18,8 @@ import {
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
-import { AUDIT, ADJUSTMENT_ENTITY } from './constants';
+import { AUDIT, ADJUSTMENT_ENTITY, WAITING_STATUSES } from './constants';
+import { heldEncashmentMilli } from './encashment';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, requireVisiblePerson, trustedSession } from './person';
@@ -27,11 +28,17 @@ import { adjustmentsResource, ledgerResource } from './resources';
 import {
   availableMilli,
   creditRemainders,
+  leaveYearOf,
+  previousLeaveYear,
   sumBalance,
   type CreditRemainder,
   type ExplanationStep,
   type LedgerLine,
+  type YearStart,
 } from './pure';
+import { reopen } from './reopen';
+import { readLeaveSettings } from './settings';
+import { isYearClosed, takenByOpenYearEnd } from './year-end';
 
 /*
  * The balance ledger (LVE-03). Entries are only ever added (a trigger refuses edits and deletes); a
@@ -169,21 +176,24 @@ export async function balancesFor(
   const seat = directory.seatOf(input.personId, input.asOf);
   const book = await policyBook(t);
   const all = await ledgerLines(t, input.personId);
-  const pending = await t.tx
-    .select({
-      typeId: leaveRequests.leaveTypeId,
-      milli: sql<number>`sum(${leaveRequests.milliDays})::int`,
-    })
-    .from(leaveRequests)
-    .where(
-      and(
-        eq(leaveRequests.orgId, s.actor.orgId),
-        eq(leaveRequests.personId, input.personId),
-        eq(leaveRequests.status, 'pending'),
-      ),
-    )
-    .groupBy(leaveRequests.leaveTypeId);
-  const year = input.asOf.slice(0, 4);
+  // What waits for approval and the leave year's changes in one statement: the busiest screens ask
+  // for balances, and their number of queries is budgeted.
+  const read = await t.tx.execute<{
+    pending: { typeId: string; milli: number }[];
+    starts: YearStart[];
+  }>(sql`
+    select
+      coalesce((select json_agg(json_build_object('typeId', p.leave_type_id, 'milli', p.milli))
+        from (select leave_type_id, sum(milli_days)::int as milli from leave_requests
+               where org_id = ${s.actor.orgId}::uuid and person_id = ${input.personId}::uuid
+                 and status in ('pending', 'sent_back')
+               group by leave_type_id) p), '[]'::json) as pending,
+      coalesce((select json_agg(json_build_object('from', y.effective_from, 'month', y.start_month)
+                  order by y.effective_from)
+        from leave_year_starts y
+       where y.org_id = ${s.actor.orgId}::uuid and y.status = 'approved'), '[]'::json) as starts`);
+  const pending = read.rows[0]?.pending ?? [];
+  const year = leaveYearOf(input.asOf, read.rows[0]?.starts ?? []);
   const out: BalanceView[] = [];
   for (const type of types) {
     const version = type.version;
@@ -200,7 +210,9 @@ export async function balancesFor(
       : 'employmentType';
     if (!reason && !policy) reason = 'noPolicy';
     if (!reason && policy && !policy.eligible) reason = 'policy';
-    const inYear = mine.filter((x) => x.row.effectiveOn.startsWith(year));
+    const inYear = mine.filter(
+      (x) => x.row.effectiveOn >= year.from && x.row.effectiveOn <= year.to,
+    );
     out.push({
       leaveTypeId: type.id,
       code: type.code,
@@ -214,6 +226,7 @@ export async function balancesFor(
         lines.length > 0 ||
         version.accrues ||
         type.category === 'comp_off' ||
+        type.category === 'rotation' ||
         (policy?.balanceCheck ?? false),
       eligible: reason === null,
       ineligibleReason: reason,
@@ -224,7 +237,7 @@ export async function balancesFor(
         .filter((x) => x.row.kind === 'credit')
         .reduce((sum, x) => sum + x.row.milliDays, 0),
       takenYearMilli: -inYear
-        .filter((x) => x.row.kind === 'debit')
+        .filter((x) => x.row.kind === 'debit' && x.row.sourceType !== 'encashment')
         .reduce((sum, x) => sum + x.row.milliDays, 0),
       expiring: creditRemainders(lines)
         .filter((c) => c.remainingMilli > 0 && c.expiresOn >= input.asOf)
@@ -317,6 +330,65 @@ export interface AdjustmentRequest {
   /** Thousandths of a day, positive or negative. */
   milliDays: number;
   reason: string;
+  /** Which leave year it corrects; the current one unless said. */
+  leaveYear?: 'current' | 'previous' | undefined;
+}
+
+/**
+ * A correction that takes days away leaves the balance at nothing or more once everything already
+ * spoken for has gone: days held to be paid and, where last year is still to be closed, what that
+ * close will remove (counting this correction, if it is of that year) and the leave waiting.
+ */
+async function assertNotBelowZero(
+  t: ScopedSession,
+  input: {
+    personId: string;
+    leaveTypeId: string;
+    milliDays: number;
+    leaveYearFrom: string | null;
+    gradeCode: string | null;
+    today: string;
+  },
+): Promise<void> {
+  if (input.milliDays >= 0) return;
+  const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
+  let left =
+    availableMilli(lines, input.today) -
+    (await heldEncashmentMilli(t, input.personId, input.leaveTypeId)) +
+    input.milliDays;
+  const [type] = await t.tx
+    .select({ code: leaveTypes.code })
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, t.actor.orgId), eq(leaveTypes.id, input.leaveTypeId)));
+  const policy = readLeavePolicy(await policyBook(t), {
+    gradeCode: input.gradeCode,
+    typeCode: type!.code,
+    date: input.today,
+  });
+  const last = previousLeaveYear(input.today, (await readLeaveSettings(t)).yearStarts);
+  const taken = await takenByOpenYearEnd(t, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    capMilli: policy?.capMilli ?? 0,
+    from: input.today,
+    oldYearMilli:
+      input.leaveYearFrom !== null && input.leaveYearFrom <= last.from ? input.milliDays : 0,
+  });
+  if (taken !== null) {
+    const waiting = await t.tx
+      .select({ milli: leaveRequests.milliDays })
+      .from(leaveRequests)
+      .where(
+        and(
+          eq(leaveRequests.orgId, t.actor.orgId),
+          eq(leaveRequests.personId, input.personId),
+          eq(leaveRequests.leaveTypeId, input.leaveTypeId),
+          inArray(leaveRequests.status, [...WAITING_STATUSES]),
+        ),
+      );
+    left -= taken + waiting.reduce((sum, r) => sum + r.milli, 0);
+  }
+  if (left < 0) throw new ConflictError('errors.leave.adjustmentBelowZero');
 }
 
 /** Asks for a manual change to a balance. Needs `leave.adjustment.request`; another person approves. */
@@ -345,20 +417,31 @@ export async function requestAdjustment(
   if (!type) throw new ValidationError('errors.leave.unknownType');
   if (type.category === 'unpaid') throw new ValidationError('errors.leave.noBalanceForType');
   const today = await orgToday(s, at);
-  if (input.milliDays < 0) {
-    const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
-    if (availableMilli(lines, today) + input.milliDays < 0) {
-      throw new ConflictError('errors.leave.adjustmentBelowZero');
-    }
+  const { yearStarts } = await readLeaveSettings(t);
+  const year =
+    input.leaveYear === 'previous'
+      ? previousLeaveYear(today, yearStarts)
+      : leaveYearOf(today, yearStarts);
+  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) {
+    throw new ConflictError('errors.leave.yearClosed');
   }
   const seat = (await loadDirectory(t, [input.personId], today, today)).seatOf(
     input.personId,
     today,
   );
+  await assertNotBelowZero(t, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    milliDays: input.milliDays,
+    leaveYearFrom: year.from,
+    gradeCode: seat?.gradeCode ?? null,
+    today,
+  });
   const row = await s.create(adjustmentsResource, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
     milliDays: input.milliDays,
+    leaveYearFrom: year.from,
     reason,
     legalEntityId: seat?.legalEntityId ?? null,
     departmentId: seat?.departmentId ?? null,
@@ -403,11 +486,11 @@ export async function listAdjustments(
   return decorate(s, rows, ADJUSTMENT_ENTITY);
 }
 
-/** Adds the person's name, the type's name and the approval request to open to rows of one approval entity. */
+/** Adds the person's name, the type's name and the approval request to open to rows. */
 async function decorate<R extends { id: string; personId: string; leaveTypeId: string }>(
   s: ScopedSession,
   rows: R[],
-  entityType: string,
+  entityType: string | readonly string[],
 ): Promise<(R & { personName: string; typeName: string; approvalRequestId: string | null })[]> {
   if (rows.length === 0) return [];
   const t = trustedSession(s);
@@ -435,7 +518,10 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
     .where(
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
-        eq(approvalRequests.entityType, entityType),
+        inArray(
+          approvalRequests.entityType,
+          typeof entityType === 'string' ? [entityType] : [...entityType],
+        ),
         inArray(
           approvalRequests.entityId,
           rows.map((r) => r.id),
@@ -456,6 +542,15 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
 
 export { decorate as decorateWithApproval };
 
+/** An adjustment sent back and resubmitted is pending again before it is decided. */
+async function reopenAdjustment(t: ScopedSession, id: string): Promise<void> {
+  const [row] = await t.tx
+    .select({ status: leaveAdjustments.status })
+    .from(leaveAdjustments)
+    .where(and(eq(leaveAdjustments.orgId, t.actor.orgId), eq(leaveAdjustments.id, id)));
+  if (row) await reopen(row, () => t.update(adjustmentsResource, id, { status: 'pending' }));
+}
+
 /** Declares the adjustment approval entity once, at import. */
 export function registerAdjustmentApproval(): void {
   defineApprovalEntity({
@@ -463,6 +558,7 @@ export function registerAdjustmentApproval(): void {
     subject: 'person',
     readPermission: p['leave.adjustment.read'],
     onApproved: async ({ session, trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       const [row] = await trusted.tx
         .select()
         .from(leaveAdjustments)
@@ -474,14 +570,25 @@ export function registerAdjustmentApproval(): void {
         );
       if (!row) throw new ValidationError('errors.leave.notFound');
       const today = await orgToday(trusted);
-      if (row.milliDays < 0) {
-        const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map(
-          (x) => x.line,
-        );
-        if (availableMilli(lines, today) + row.milliDays < 0) {
-          throw new ConflictError('errors.leave.adjustmentBelowZero');
-        }
+      // Closed while this waited: the year end can no longer count it where it says.
+      if (
+        row.leaveYearFrom &&
+        (await isYearClosed(trusted, row.personId, row.leaveTypeId, row.leaveYearFrom))
+      ) {
+        throw new ConflictError('errors.leave.yearClosed');
       }
+      const seat = (await loadDirectory(trusted, [row.personId], today, today)).seatOf(
+        row.personId,
+        today,
+      );
+      await assertNotBelowZero(trusted, {
+        personId: row.personId,
+        leaveTypeId: row.leaveTypeId,
+        milliDays: row.milliDays,
+        leaveYearFrom: row.leaveYearFrom,
+        gradeCode: seat?.gradeCode ?? null,
+        today,
+      });
       await trusted.update(adjustmentsResource, row.id, {
         status: 'approved',
         decidedAt: new Date(),
@@ -504,12 +611,14 @@ export function registerAdjustmentApproval(): void {
       });
     },
     onRejected: async ({ trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       await trusted.update(adjustmentsResource, request.entityId, {
         status: 'rejected',
         decidedAt: new Date(),
       });
     },
     onSentBack: async ({ trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       await trusted.update(adjustmentsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {

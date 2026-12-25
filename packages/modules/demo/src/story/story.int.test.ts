@@ -29,6 +29,7 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
+import { MOST_TO_PEOPLE, ratiosOf, ratioText, secondsOf } from './release-on';
 import { runStory } from './story';
 
 /*
@@ -238,25 +239,24 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.out).not.toContain('DEMO STORY');
   });
 
-  it('the first run of the story takes at most three minutes', () => {
+  // The seconds are printed only: they depend on the machine. What each chapter may ask of the
+  // database is in story-dates.int.test.ts.
+  it('pay and time take no more than five times as long as people in the first run', () => {
     const line = storyLines(first).find((l) => /chapters done in [\d.]+ s/.test(l)) ?? '';
     const seconds = Number(/done in ([\d.]+) s/.exec(line)?.[1] ?? NaN);
-    const slowest = storyLines(first)
-      .flatMap((l) => {
-        const m = /^Demo story: (\w+): .*\(([\d.]+) s\)$/.exec(l);
-        return m ? [{ key: m[1]!, seconds: Number(m[2]) }] : [];
-      })
-      .sort((a, b) => b.seconds - a.seconds)
-      .map((c) => `${c.key} ${c.seconds}`)
+    const slowest = [...secondsOf(first.out)]
+      .sort((a, b) => b[1] - a[1])
+      .map(([key, took]) => `${key} ${took}`)
       .join(', ');
     const steps = storyLines(first)
       .filter((l) => l.startsWith('Demo story: steps of '))
       .map((l) => l.slice('Demo story: steps of '.length));
     // A GitHub notice: readable on the run without its log.
     console.info(
-      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${steps.join('; ')}`,
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${ratioText(first.out)}; ${steps.join('; ')}`,
     );
-    expect(seconds, slowest).toBeLessThanOrEqual(180);
+    for (const { key, ratio } of ratiosOf(first.out))
+      expect(ratio, `${key} to people; ${slowest}`).toBeLessThanOrEqual(MOST_TO_PEOPLE);
   });
 
   it('fills every area the demo used to leave empty', async () => {
@@ -428,14 +428,13 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
   });
 
   it('shows the late-arrival rule on four planned cases and no others', async () => {
-    // With no casual leave left the day would be loss of pay, which the leave module cannot record
-    // yet. When `recordPenaltyLossOfPay` is here, only this changes: confirmed, lop_milli 500, no reason.
+    // With no casual leave left the half day is loss of pay, which the leave module records.
     const noLeaveLeft = {
-      decision: 'dismissed',
+      decision: 'confirmed',
       leave_milli: 0,
-      lop_milli: 0,
+      lop_milli: 500,
       leave_debit: null,
-      reason: 'Waived: no casual leave is left, so this would be loss of pay.',
+      reason: null,
     };
     const decisions = await one(
       `select p.full_name as name, d.decision, d.leave_milli, d.lop_milli, d.reason,

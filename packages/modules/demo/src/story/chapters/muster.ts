@@ -138,6 +138,7 @@ export async function saveDemoCodes(ctx: StoryContext, tally: Tally): Promise<vo
 
 export const musterChapter: Chapter = {
   key: 'muster',
+  statementBudget: 320,
   dependsOn: ['people', 'time'],
   order: ['muster layouts saved', 'musters made'],
   async run(ctx, tally) {

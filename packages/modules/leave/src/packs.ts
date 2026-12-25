@@ -1,5 +1,5 @@
 import type { PackDefinition } from '@solarhr/rules';
-import { GRADE_DIMENSION, POLICY_PACK, TYPE_DIMENSION } from './constants';
+import { GRADE_DIMENSION, MATERNITY_PACK, POLICY_PACK, TYPE_DIMENSION } from './constants';
 
 /*
  * The company leave policy as a rule pack. Every field is a lookup keyed by grade and leave type, so
@@ -60,7 +60,30 @@ export const leavePolicyPack: PackDefinition = {
   ],
 };
 
-export const LEAVE_PACKS: readonly PackDefinition[] = [leavePolicyPack];
+const figure = (name: string, label: string) => ({
+  name,
+  kind: 'count' as const,
+  label,
+});
+
+export const leaveMaternityPack: PackDefinition = {
+  key: MATERNITY_PACK,
+  label: 'Maternity leave (statutory)',
+  description:
+    'Lengths and notice the law sets for maternity leave. These are statutory figures, not company choices; check them with your lawyer before relying on them.',
+  regimeAware: false,
+  fields: [
+    figure('full_weeks', 'Weeks of leave for a birth'),
+    figure(
+      'reduced_weeks',
+      'Weeks in the cases the law lists (such as two or more surviving children)',
+    ),
+    figure('miscarriage_weeks', 'Weeks after a miscarriage'),
+    figure('notice_weeks', 'Weeks of notice before the leave starts'),
+  ],
+};
+
+export const LEAVE_PACKS: readonly PackDefinition[] = [leavePolicyPack, leaveMaternityPack];
 
 /** Field names, for the reader and the seed. */
 export const POLICY_FIELDS = leavePolicyPack.fields.map((f) => f.name);

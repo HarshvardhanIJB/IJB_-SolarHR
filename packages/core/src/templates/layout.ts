@@ -15,7 +15,12 @@ const marginMm = z.number().min(0).max(60);
 export const pageSpecSchema = z.strictObject({
   size: z.enum(['A4', 'A3']).optional(),
   orientation: z.enum(['portrait', 'landscape']).optional(),
-  /** Margins in millimetres, all four together; all zero prints to the edge (full bleed). */
+  /**
+   * Margins in millimetres, all four together; all zero prints to the edge (full bleed). The
+   * running foot line (and the page number in it) needs a bottom margin of at least 12.5 mm to sit
+   * 10 mm clear of the paper's edge: under that, no foot line is printed, and a render that asks
+   * for page numbers is refused. Header lines need 10 mm plus 2.5 mm per line and the page number.
+   */
   marginMm: z
     .strictObject({ top: marginMm, right: marginMm, bottom: marginMm, left: marginMm })
     .optional(),

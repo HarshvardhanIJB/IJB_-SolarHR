@@ -21,6 +21,7 @@ import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { ApplySheet, type ApplyPreset } from './apply-sheet';
+import { EncashSection } from './encash-section';
 import { ExplainStep } from './explain';
 import {
   CATEGORY_TINT,
@@ -87,7 +88,9 @@ export function MyLeave() {
   const current = rows.filter(
     (r) =>
       ['pending', 'sent_back'].includes(r.status) ||
-      (r.status === 'approved' && r.phase !== 'past'),
+      (r.status === 'approved' && r.phase !== 'past') ||
+      // A paper still owed keeps the request at the top until it is filed.
+      r.fitnessDue !== null,
   );
   const history = rows.filter((r) => !current.includes(r));
   const optionalLeft = (holidays.data ?? []).filter((h) => h.kind === 'optional');
@@ -286,6 +289,7 @@ export function MyLeave() {
         </div>
       )}
 
+      {access.encash && !noPerson && <EncashSection />}
       {applying && balances.data && (
         <ApplySheet
           types={balances.data.balances}
@@ -340,9 +344,15 @@ function RequestList({
                       {t('daysValue', { days: toDays(r.milliDays) })}
                     </span>
                   </span>
-                  <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
-                    {t(`states.${r.status as 'pending'}`)}
-                  </Badge>
+                  {r.fitnessDue ? (
+                    <Badge tone={r.fitnessDue.overdue ? 'negative' : 'warning'} icon={false}>
+                      {t('fitnessOwed')}
+                    </Badge>
+                  ) : (
+                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
+                      {t(`states.${r.status as 'pending'}`)}
+                    </Badge>
+                  )}
                 </button>
               </li>
             );

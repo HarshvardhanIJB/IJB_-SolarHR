@@ -125,9 +125,13 @@ export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
   return d.afterExit ? 'Payment advice' : 'Payslip';
 }
 
-/** Added where a layout prints smaller: the rows close up too. */
+/**
+ * Added where a layout prints smaller: the rows close up too. At that size Linux Chromium, which the
+ * worker runs on, rounds each letter to whole pixels and, with the headings' spacing, prints a gap
+ * inside a word ("PAI D"): glyphs are placed exactly and the capitals are spaced less.
+ */
 const fitStyle = (scale: number) =>
-  `<style>.slip{zoom:${scale}}.slip th,.slip td{padding-top:2px;padding-bottom:2px}.slip .facts div.f{padding:1px 0}.slip .hero{padding:8px 14px;margin-bottom:8px}.slip .facts,.slip .cols,.slip .apart,.slip .tax{margin-bottom:8px}</style>`;
+  `<style>.slip{zoom:${scale}}.slip{text-rendering:geometricPrecision}.slip h2,.slip .cols tr.group td{letter-spacing:.02em}.slip th,.slip td{padding-top:2px;padding-bottom:2px}.slip .facts div.f{padding:1px 0}.slip .hero{padding:8px 14px;margin-bottom:8px}.slip .facts,.slip .cols,.slip .apart,.slip .tax{margin-bottom:8px}</style>`;
 
 /** The product's own design: net pay large, earnings and deductions in two columns. */
 function standardPayslipBody(d: PayslipData, layout: PayslipLayout, full: FullValues): string {

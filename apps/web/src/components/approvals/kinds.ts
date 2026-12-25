@@ -65,6 +65,38 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'leave',
     screen: to('/staff/leave/holidays'),
   },
+  'leave.request_two_step': {
+    key: 'leave_request_two_step',
+    module: 'leave',
+    screen: to('/staff/leave/requests'),
+  },
+  'leave.override': { key: 'leave_override', module: 'leave', screen: to('/staff/leave/requests') },
+  'leave.override_two_step': {
+    key: 'leave_override_two_step',
+    module: 'leave',
+    screen: to('/staff/leave/requests'),
+  },
+  'leave.posting': {
+    key: 'leave_posting',
+    module: 'leave',
+    screen: to('/staff/leave/settings'),
+  },
+  'leave.type_change': {
+    key: 'leave_type_change',
+    module: 'leave',
+    screen: to('/staff/leave/types'),
+  },
+  'leave.year_start': {
+    key: 'leave_year_start',
+    module: 'leave',
+    screen: to('/staff/leave/settings'),
+  },
+  'leave.year_end': { key: 'leave_year_end', module: 'leave', screen: to('/staff/leave/year-end') },
+  'leave.encashment': {
+    key: 'leave_encashment',
+    module: 'leave',
+    screen: to('/staff/leave/year-end'),
+  },
   'attendance.regularisation': {
     key: 'attendance_regularisation',
     module: 'attendance',

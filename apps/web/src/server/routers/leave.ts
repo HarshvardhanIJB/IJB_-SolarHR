@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { grades, leaveTypes, legalEntities, locations } from '@solarhr/db';
+import {
+  grades,
+  leaveTypes,
+  legalEntities,
+  locations,
+  payrollAdjustmentTypes,
+  people,
+} from '@solarhr/db';
 import { and, eq, isNull } from '@solarhr/db/orm';
 import {
   applyForLeave,
@@ -36,7 +43,6 @@ import {
   runAccrual,
   runCompOffExpiry,
   saveHolidays,
-  saveLeaveType,
   setLeaveClockOverride,
   startCalendarChange,
   statutoryShortfalls,
@@ -46,12 +52,36 @@ import {
   trustedSession,
   whoIsOut,
   ledgerFor,
+  endPosting,
+  listAbsenceAlerts,
+  listEncashments,
+  listPostings,
+  listTypeChanges,
+  listYearEndWaiting,
+  listYearEnds,
+  listYearStarts,
+  myEncashOptions,
+  overrideLeave,
+  overrideOptions,
+  previewOverride,
+  proposeLeaveYearStart,
+  proposeYearEnd,
+  readLeaveSettings,
+  requestEncashment,
+  saveLeaveSettings,
+  saveOrSubmitLeaveType,
+  savePosting,
+  submitYearEnd,
+  withdrawSentBackLeave,
+  typeRulesSchema,
+  visiblePeopleIds,
   HOLIDAY_KINDS,
   HOLIDAY_SCOPES,
   LEAVE_CATEGORIES,
   PORTIONS,
   LEAVE_REQUEST_STATUSES,
 } from '@solarhr/module-leave';
+import { registerLeavePayroll } from '@solarhr/module-leave-pay';
 import { permissionProcedure, router } from '../trpc';
 
 /*
@@ -60,6 +90,9 @@ import { permissionProcedure, router } from '../trpc';
  * may point LEAVE_TEST_CLOCK_FILE at a file holding an instant (ignored in production), so the story
  * can be told on fixed days.
  */
+
+// How days paid instead of taken are valued, and their line on a pay run.
+registerLeavePayroll();
 
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -97,6 +130,14 @@ const application = z.object({
   startPortion: portion,
   endPortion: portion,
   reason: z.string().max(600),
+  eventDate: date.nullish(),
+  relation: z.string().max(60).nullish(),
+  caseCode: z.string().max(20).nullish(),
+  toldAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
+    .nullish(),
+  toldNote: z.string().max(200).nullish(),
 });
 
 const me = router({
@@ -152,6 +193,118 @@ const me = router({
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => requestEarlyEnd(s, input, { now: serverNow() })),
     ),
+  encashOptions: permissionProcedure('leave.encashment.request').query(({ ctx }) =>
+    ctx.scope((s) => myEncashOptions(s, { now: serverNow() })),
+  ),
+  encash: permissionProcedure('leave.encashment.request')
+    .input(z.object({ leaveTypeId: id, milliDays: z.number().int() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => requestEncashment(s, input, { now: serverNow() })),
+    ),
+});
+
+const overrideProcedure = permissionProcedure('leave.request.override');
+const overrides = router({
+  options: overrideProcedure.query(({ ctx }) => ctx.scope((s) => overrideOptions(s))),
+  preview: overrideProcedure
+    .input(application.omit({ reason: true }).extend({ personId: id }))
+    .query(({ ctx, input }) =>
+      ctx.scope((s) => previewOverride(s, { ...input, reason: 'preview' }, { now: serverNow() })),
+    ),
+  submit: overrideProcedure
+    .input(application.extend({ personId: id, overrideReason: z.string().max(600) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => overrideLeave(s, input, { now: serverNow() }))),
+});
+
+const settingsManage = permissionProcedure('leave.settings.manage');
+const settings = router({
+  get: typeRead.query(({ ctx }) =>
+    ctx.scope(async (s) => ({
+      ...(await readLeaveSettings(s)),
+      today: await orgToday(s, serverNow()),
+    })),
+  ),
+  save: settingsManage
+    .input(
+      z.object({
+        absenceAlertDays: z.number().int().min(1).max(90).nullable().optional(),
+        postingBackdateDays: z.number().int().min(0).max(365).nullable().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),
+  yearStarts: typeRead.query(({ ctx }) => ctx.scope((s) => listYearStarts(s))),
+  proposeYearStart: settingsManage
+    .input(z.object({ startMonth: z.number().int().min(1).max(12), effectiveFrom: date }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => proposeLeaveYearStart(s, input, { now: serverNow() })),
+    ),
+  postings: balanceRead.query(({ ctx }) => ctx.scope((s) => listPostings(s, { now: serverNow() }))),
+  savePosting: settingsManage
+    .input(
+      z.object({
+        personId: id,
+        siteLocationId: id,
+        baseLocationId: id,
+        fromDate: date,
+        toDate: date.nullable(),
+        reason: z.string().max(500).nullable().optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => savePosting(s, input, { now: serverNow() }))),
+  endPosting: settingsManage
+    .input(z.object({ id, toDate: date }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => endPosting(s, input))),
+  choices: settingsManage.query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const t = trustedSession(s);
+      const places = await t.tx
+        .select({ id: locations.id, name: locations.name })
+        .from(locations)
+        .where(and(eq(locations.orgId, s.actor.orgId), isNull(locations.closedOn)));
+      const staff = await t.tx
+        .select({ id: people.id, name: people.fullName })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
+        .orderBy(people.fullName);
+      const seen = new Set(
+        await visiblePeopleIds(
+          s,
+          staff.map((x) => x.id),
+          'leave.balance.read',
+        ),
+      );
+      return { locations: places, people: staff.filter((x) => seen.has(x.id)) };
+    }),
+  ),
+});
+
+const yearEnd = router({
+  list: permissionProcedure('leave.year_end.read').query(({ ctx }) =>
+    ctx.scope((s) => listYearEnds(s)),
+  ),
+  propose: permissionProcedure('leave.year_end.manage').mutation(({ ctx }) =>
+    ctx.scope((s) => proposeYearEnd(s, { now: serverNow() })),
+  ),
+  waiting: permissionProcedure('leave.year_end.read').query(({ ctx }) =>
+    ctx.scope((s) => listYearEndWaiting(s, { now: serverNow() })),
+  ),
+  submit: permissionProcedure('leave.year_end.manage')
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => submitYearEnd(s, input.runId, { now: serverNow() })),
+    ),
+});
+
+const encashments = router({
+  list: permissionProcedure('leave.encashment.read').query(({ ctx }) =>
+    ctx.scope((s) => listEncashments(s)),
+  ),
+});
+
+const absences = router({
+  list: permissionProcedure('leave.lop.read').query(({ ctx }) =>
+    ctx.scope((s) => listAbsenceAlerts(s)),
+  ),
 });
 
 const requests = router({
@@ -175,6 +328,12 @@ const requests = router({
           ...(input.personId ? { personId: input.personId } : {}),
         }),
       ),
+    ),
+  // HR's way out for a request sent back and left there; its own person uses `me.cancel`.
+  withdrawSentBack: permissionProcedure('leave.request.override')
+    .input(z.object({ requestId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => withdrawSentBackLeave(s, input, { now: serverNow() })),
     ),
 });
 
@@ -203,6 +362,7 @@ const typeInput = z.object({
   eligibleEmploymentTypes: z
     .array(z.enum(['permanent', 'fixed_term', 'probation', 'trainee', 'consultant']))
     .max(8),
+  rules: typeRulesSchema.optional(),
 });
 
 const types = router({
@@ -221,7 +381,27 @@ const types = router({
     .query(({ ctx, input }) => ctx.scope((s) => leaveTypeHistory(s, input.id))),
   save: permissionProcedure('leave.type.manage')
     .input(typeInput)
-    .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveType(s, input))),
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => saveOrSubmitLeaveType(s, input, { now: serverNow() })),
+    ),
+  changes: typeRead.query(({ ctx }) => ctx.scope((s) => listTypeChanges(s))),
+  /** The payroll catalogue entries that can pay an encashment. */
+  payComponents: permissionProcedure('leave.type.manage').query(({ ctx }) =>
+    ctx.scope(async (s) => {
+      const t = trustedSession(s);
+      return t.tx
+        .select({ key: payrollAdjustmentTypes.key, label: payrollAdjustmentTypes.label })
+        .from(payrollAdjustmentTypes)
+        .where(
+          and(
+            eq(payrollAdjustmentTypes.orgId, s.actor.orgId),
+            eq(payrollAdjustmentTypes.kind, 'earning'),
+            eq(payrollAdjustmentTypes.active, true),
+          ),
+        )
+        .orderBy(payrollAdjustmentTypes.label);
+    }),
+  ),
 });
 
 const calendars = router({
@@ -354,6 +534,7 @@ const adjustments = router({
         leaveTypeId: id,
         milliDays: z.number().int(),
         reason: z.string().max(600),
+        leaveYear: z.enum(['current', 'previous']).optional(),
       }),
     )
     .mutation(({ ctx, input }) =>
@@ -444,6 +625,7 @@ const documents = router({
     .input(
       z.object({
         requestId: id,
+        kind: z.enum(['medical', 'fitness']).optional(),
         title: z.string().trim().min(1).max(120),
         fileName: z.string().trim().min(1).max(200),
         mediaType: z.string().max(100),
@@ -492,4 +674,9 @@ export const leave = router({
   export: exportRoutes,
   jobs,
   documents,
+  overrides,
+  settings,
+  yearEnd,
+  encashments,
+  absences,
 });

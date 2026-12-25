@@ -862,6 +862,38 @@
         "name": "Access change",
         "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
       },
+      "leave_request_two_step": {
+        "name": "Leave with two approvals",
+        "needs": "{count, plural, one {# leave request with two approvals} other {# leave requests with two approvals}} to decide"
+      },
+      "leave_override": {
+        "name": "Leave outside the rules",
+        "needs": "{count, plural, one {# leave request outside the rules} other {# leave requests outside the rules}} to decide"
+      },
+      "leave_override_two_step": {
+        "name": "Leave outside the rules with two approvals",
+        "needs": "{count, plural, one {# leave request outside the rules with two approvals} other {# leave requests outside the rules with two approvals}} to decide"
+      },
+      "leave_posting": {
+        "name": "Posting away from base",
+        "needs": "{count, plural, one {# posting away from base} other {# postings away from base}} to decide"
+      },
+      "leave_year_end": {
+        "name": "Leave year end",
+        "needs": "{count, plural, one {# leave year end} other {# leave year ends}} to decide"
+      },
+      "leave_encashment": {
+        "name": "Leave paid instead of taken",
+        "needs": "{count, plural, one {# request to pay leave} other {# requests to pay leave}} to decide"
+      },
+      "leave_type_change": {
+        "name": "Leave type rules",
+        "needs": "{count, plural, one {# change to leave rules} other {# changes to leave rules}} to decide"
+      },
+      "leave_year_start": {
+        "name": "Leave year change",
+        "needs": "{count, plural, one {# leave year change} other {# leave year changes}} to decide"
+      },
       "timesheets_week": {
         "name": "Timesheet",
         "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"

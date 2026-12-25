@@ -393,8 +393,9 @@ async function advance(
     target === 'draft' ? v.month === 'current' && index === 3 : v.month === index,
   );
   if (run.status === 'draft') {
+    const draft = { id: run.id, legalEntityId: group.legalEntityId };
     if (kind === 'regular')
-      await variety(ctx, tally, { id: run.id, legalEntityId: group.legalEntityId }, plans, at);
+      await tally.timed('holds and awards', () => variety(ctx, tally, draft, plans, at));
     if (target === 'draft') return 'done';
     const others = await decideWaiting(ctx, run.id, at);
     if (others > 0) {
@@ -417,7 +418,7 @@ async function advance(
     }
     if (kind === 'regular') {
       await completeLateRecords(ctx, tally);
-      const unpaid = await unpaidPeople(ctx, run.id);
+      const unpaid = await tally.timed('people checked', () => unpaidPeople(ctx, draft.id));
       if (unpaid.length > 0) {
         tally.note(
           `the ${group.code} run of ${month} waits: ${unpaid.length} people cannot be paid yet (${unpaid.slice(0, 3).join(', ')}${unpaid.length > 3 ? ', …' : ''})`,
@@ -440,7 +441,9 @@ async function advance(
     // After the period check: a settlement approved while the attendance is still open would no longer
     // match what the run computes once it closes.
     if (kind === 'regular') {
-      await settleLeavers(ctx, tally, group.legalEntityId, month, at);
+      await tally.timed('settlements', () =>
+        settleLeavers(ctx, tally, group.legalEntityId, month, at),
+      );
       const open = await openSettlements(ctx, run, group.legalEntityId, month);
       if (open > 0) {
         tally.note(
@@ -449,8 +452,10 @@ async function advance(
         return 'waits';
       }
     }
-    await ctx.as(PREPARER, (s) => queueCompute(s, { runId: run!.id }, { now: at }));
-    const swept = await runComputeSweep(ctx.db, { now: at });
+    const swept = await tally.timed('compute', async () => {
+      await ctx.as(PREPARER, (s) => queueCompute(s, { runId: draft.id }, { now: at }));
+      return runComputeSweep(ctx.db, { now: at });
+    });
     const computed = (await find())!;
     const blockedByRules = async () =>
       (await ctx.as(PREPARER, (s) => runChecks(s, { runId: computed.id }))).checks.some(
@@ -458,7 +463,23 @@ async function advance(
           c.key === 'engine_blocked' &&
           c.items.some((i) => RULE_GAPS.some((code) => (i.detail ?? '').includes(code))),
       );
-    if (swept.failed > 0 || computed.computeState === 'failed' || (await blockedByRules())) {
+    // Sending checks the run itself, and refuses one with anything blocking: only then is it asked
+    // whether the rule packs are the reason.
+    const refused = async () => {
+      try {
+        await tally.timed('send', () =>
+          ctx.as(PREPARER, (s) => sendRunForVerification(s, { runId: computed.id })),
+        );
+        return false;
+      } catch (error) {
+        const blocking =
+          (error as { code?: string }).code === 'errors.payrollRun.blockingChecks' &&
+          (await blockedByRules());
+        if (!blocking) throw error;
+        return true;
+      }
+    };
+    if (swept.failed > 0 || computed.computeState === 'failed' || (await refused())) {
       if (
         computed.computeState === 'failed' &&
         !(await blockedByRules()) &&
@@ -472,34 +493,37 @@ async function advance(
       tally.note(`the ${group.code} run of ${month} waits for rule packs that cover it`);
       return 'waits';
     }
-    await ctx.as(PREPARER, (s) => sendRunForVerification(s, { runId: run!.id }));
     run = (await find())!;
   }
   if (run.status === 'verifying') {
-    const variance = await ctx.as(CHECKER, (s) => getVariance(s, { runId: run!.id }));
-    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
-    if (flagged.length > 0)
-      await ctx.as(CHECKER, (s) => markReviewed(s, { runId: run!.id, personIds: flagged }));
-    await ctx.as(CHECKER, (s) => verifyRun(s, { runId: run!.id }));
+    await tally.timed('verify', async () => {
+      const variance = await ctx.as(CHECKER, (s) => getVariance(s, { runId: run!.id }));
+      const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+      if (flagged.length > 0)
+        await ctx.as(CHECKER, (s) => markReviewed(s, { runId: run!.id, personIds: flagged }));
+      await ctx.as(CHECKER, (s) => verifyRun(s, { runId: run!.id }));
+    });
     run = (await find())!;
   }
   if (run.status === 'approving') {
-    await ctx.as(APPROVER, (s) => approveRun(s, { runId: run!.id }));
+    await tally.timed('approve', () => ctx.as(APPROVER, (s) => approveRun(s, { runId: run!.id })));
     run = (await find())!;
   }
   if (run.status === 'approved') {
     if (kind === 'regular')
       await part(tally, `gratuity provision for ${group.code} ${month}`, async () => {
-        await ctx.as(PREPARER, (s) =>
-          computeAccrual(s, { legalEntityId: group.legalEntityId, month: `${month}-01` }),
+        await tally.timed('gratuity provision', () =>
+          ctx.as(PREPARER, (s) =>
+            computeAccrual(s, { legalEntityId: group.legalEntityId, month: `${month}-01` }),
+          ),
         );
         tally.add('gratuity provisions');
       });
-    await ctx.as(PREPARER, (s) => lockRun(s, { runId: run!.id }));
+    await tally.timed('lock', () => ctx.as(PREPARER, (s) => lockRun(s, { runId: run!.id })));
     tally.add('runs locked');
     run = (await find())!;
     // Payslips, register and journal: what the worker's outputs job does (the PDFs wait for the worker).
-    await runOutputsSweep(ctx.db, { now: at });
+    await tally.timed('outputs', () => runOutputsSweep(ctx.db, { now: at }));
     await part(tally, `settlement statement for ${month}`, async () => {
       const rows = await leaverSettlements(ctx, group.legalEntityId, month);
       for (const row of rows.filter((r) => r.state === 'none'))
@@ -520,13 +544,15 @@ async function advance(
       if (files.length > 0) return;
       // One file made by each payroll person, so each has one waiting for the other to release.
       const maker = group.code.startsWith('DHP') ? CHECKER : PREPARER;
-      const result = await ctx.as(maker, (s) =>
-        generateBankFiles(s, {
-          runId: run!.id,
-          layoutId: layout.id,
-          debitAccountId: account.id,
-          valueDate: payDate,
-        }),
+      const result = await tally.timed('bank files', () =>
+        ctx.as(maker, (s) =>
+          generateBankFiles(s, {
+            runId: run!.id,
+            layoutId: layout.id,
+            debitAccountId: account.id,
+            valueDate: payDate,
+          }),
+        ),
       );
       if (result.ok) tally.add('bank files waiting');
     });
@@ -541,13 +567,15 @@ async function advance(
       debitAccounts(s, { runId: run!.id, onDate: payDate }),
     );
     if (!layout || !account) throw new Error(`no bank layout or debit account for ${group.code}`);
-    const result = await ctx.as(PREPARER, (s) =>
-      generateBankFiles(s, {
-        runId: run!.id,
-        layoutId: layout.id,
-        debitAccountId: account.id,
-        valueDate: payDate,
-      }),
+    const result = await tally.timed('bank files', () =>
+      ctx.as(PREPARER, (s) =>
+        generateBankFiles(s, {
+          runId: run!.id,
+          layoutId: layout.id,
+          debitAccountId: account.id,
+          valueDate: payDate,
+        }),
+      ),
     );
     if (!result.ok && result.reason !== 'nothing_to_pay')
       throw new Error(`bank file for ${group.code} ${month}: ${result.reason}`);
@@ -556,7 +584,9 @@ async function advance(
     for (const file of waiting.filter((f) => f.status === 'generated')) {
       // Released by the payroll person who did not make it.
       try {
-        await ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id }));
+        await tally.timed('bank files', () =>
+          ctx.as(CHECKER, (s) => releaseBankFile(s, { fileId: file.id })),
+        );
       } catch (error) {
         // Only the engine's "you made it" refusal moves the release to the other payroll person.
         const code = String((error as { code?: string }).code ?? '');
@@ -575,17 +605,19 @@ async function advance(
         'Reference,Status,Reason,Date,Bank reference',
         ...unpaid.map((p) => `${p.reference},SUCCESS,,${day},`),
       ].join('\n');
-      await ctx.as(CHECKER, (s) =>
-        importPaymentResponse(
-          s,
-          { runId: run!.id, layoutId: layout.id, text, commit: true },
-          { now: paidAt },
+      await tally.timed('payments', () =>
+        ctx.as(CHECKER, (s) =>
+          importPaymentResponse(
+            s,
+            { runId: run!.id, layoutId: layout.id, text, commit: true },
+            { now: paidAt },
+          ),
         ),
       );
     }
     tally.add('runs paid');
     // What the worker does once a run is paid: the payslips of salaries released in it are made.
-    await runOutputsSweep(ctx.db, { now: paidAt });
+    await tally.timed('outputs', () => runOutputsSweep(ctx.db, { now: paidAt }));
   }
   return 'done';
 }
@@ -598,6 +630,7 @@ async function advance(
 
 export const payChapter: Chapter = {
   key: 'pay',
+  statementBudget: 13_710,
   dependsOn: ['people', 'time'],
   order: ['runs paid', 'runs locked', 'runs made', 'runs kept'],
   run: payMonths,

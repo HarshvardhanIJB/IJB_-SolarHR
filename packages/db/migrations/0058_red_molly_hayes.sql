@@ -24,8 +24,7 @@ ALTER TABLE "settlements" ADD COLUMN "statement_digest" text;--> statement-break
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "payroll_document_layouts_idx" ON "payroll_document_layouts" USING btree ("org_id","document","status","effective_from");--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "payroll_document_layouts" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("payroll_document_layouts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("payroll_document_layouts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
---> statement-breakpoint
+CREATE POLICY "org_isolation" ON "payroll_document_layouts" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("payroll_document_layouts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("payroll_document_layouts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- HAND-WRITTEN (pay-document-layouts): keep this block when the migration is renumbered.
 -- One proposal at a time for a document and legal entity.
 CREATE UNIQUE INDEX payroll_document_layouts_one_pending

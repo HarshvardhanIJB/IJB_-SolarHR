@@ -539,9 +539,13 @@ async function outToday(ctx: StoryContext, tally: Tally, holidays: Set<string>, 
     );
     if (!balance?.eligible) continue;
     if (balance.availableMilli - balance.pendingMilli - 2_000 < OUT_RESERVE_MILLI) continue;
-    await part(tally, `leave of the ${plan.who} on ${from}`, () =>
-      takeLeave(ctx, tally, plan, balance.leaveTypeId, { from, to }, { applied, decided }),
-    );
+    try {
+      await takeLeave(ctx, tally, plan, balance.leaveTypeId, { from, to }, { applied, decided });
+    } catch (error) {
+      // A rule of the company refuses this one (too close to another leave, say): the next is asked.
+      if (String((error as { code?: string }).code).startsWith('errors.leave.')) continue;
+      tally.skip(`leave of the ${plan.who} on ${from} (${(error as Error).message.slice(0, 160)})`);
+    }
     return;
   }
   tally.note('nobody is out today: the team keeps its last two days of each kind of leave');
@@ -826,7 +830,8 @@ async function punchDays(
       const what = special.days.get(key);
       if (what === 'absent' || leave.has(key)) continue;
       if (!isWorkingDay(date, holidays) && what !== 'sunday') continue;
-      const h = hashOf(key);
+      // Picked by name, not by id: ids are new in every database, and the story is to be the same in all.
+      const h = hashOf(`${person.fullName}:${date}`);
       // An ordinary day starts inside the shortest grace of any grade. Besides the planned cases, a
       // late morning falls only on two days of a month, which the allowance covers.
       const late =
@@ -1226,6 +1231,7 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
+  statementBudget: 24_710,
   dependsOn: ['people', 'exits'],
   order: [
     'day codes saved',

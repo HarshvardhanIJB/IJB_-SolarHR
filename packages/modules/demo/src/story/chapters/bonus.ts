@@ -21,6 +21,7 @@ import { HR, part, type Chapter } from './shared';
 
 export const bonusChapter: Chapter = {
   key: 'bonus',
+  statementBudget: 10,
   dependsOn: ['people', 'time'],
   order: ['bonus runs approved', 'bonus runs kept'],
   async run(ctx, tally) {

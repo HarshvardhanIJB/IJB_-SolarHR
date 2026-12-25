@@ -2170,6 +2170,7 @@ async function storyline(first: Run) {
 
 export const joinersChapter: Chapter = {
   key: 'joiners',
+  statementBudget: 19_190,
   dependsOn: ['people'],
   order: ['joiners converted', 'candidates applied', 'offers accepted'],
   async run(ctx, tally) {

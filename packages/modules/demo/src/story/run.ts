@@ -2,6 +2,7 @@ import '../../../../../scripts/assert-node.mjs';
 import { findOrgIdBySlug, getEnv, isDemoDatabase } from '@solarhr/core';
 import { createDb } from '@solarhr/db';
 import pg from 'pg';
+import { countStatements } from './statements';
 import { runStory } from './story';
 
 /*
@@ -27,6 +28,7 @@ if (process.env['DEMO_STORY'] === 'false') {
   process.exit(0);
 }
 
+const statements = process.env['DEMO_STORY_STATEMENTS'] === 'true' ? countStatements() : undefined;
 const client = createDb(env.DATABASE_URL, { max: 2 });
 // One story at a time: a session-level advisory lock on a connection of its own, held to the end.
 const lock = new pg.Client({ connectionString: env.DATABASE_URL });
@@ -47,6 +49,7 @@ try {
     await findOrgIdBySlug(client.db, env.AUTH_ORG_SLUG);
     const result = await runStory(client.db, {
       orgSlug: env.AUTH_ORG_SLUG,
+      ...(statements ? { statements } : {}),
       warn: (line, error) => {
         console.warn(line);
         if (error && process.env['DEMO_STORY_DEBUG'] === 'true') console.warn(error);
