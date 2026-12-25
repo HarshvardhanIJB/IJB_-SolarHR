@@ -27,6 +27,8 @@ export interface ChapterResult {
   line: string;
   skipped: string[];
   ms: number;
+  /** Statements sent to the database, when they are counted (StoryOptions.statements). */
+  statements?: number;
 }
 
 export interface StoryResult {
@@ -42,6 +44,8 @@ export interface StoryOptions {
   today?: string;
   /** Only these chapters (and nothing they depend on is run for them). Tests. */
   only?: string[];
+  /** Reads a running count of database statements; each chapter's share is then logged (tests). */
+  statements?: () => number;
   log?: (line: string) => void;
   warn?: (line: string, error?: unknown) => void;
 }
@@ -85,6 +89,7 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
       continue;
     }
     const tally = new Tally();
+    const sent = options.statements?.() ?? 0;
     try {
       await chapter.run(ctx, tally);
       const line = tally.line(chapter.order);
@@ -117,11 +122,16 @@ export async function runStory(db: Database, options: StoryOptions): Promise<Sto
         ms: Date.now() - t0,
       });
     } finally {
+      if (options.statements) results.at(-1)!.statements = options.statements() - sent;
       clock.pin(null);
       resetStoryTime();
       ctx.forgetActors();
     }
   }
+  if (options.statements)
+    log(
+      `Demo story: statements: ${results.map((r) => `${r.key} ${r.statements ?? 0}`).join(', ')}`,
+    );
   log(`Demo story: clock: ${realClockIsOn() ? 'the real clock is back' : 'STILL SHIFTED'}`);
   return { today: clock.today, chapters: results, ms: Date.now() - started };
 }

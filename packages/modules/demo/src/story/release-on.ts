@@ -40,9 +40,41 @@ export function releaseOn(url: string, day: string): { status: number | null; ou
       NODE_ENV: 'development',
       DEMO_STORY_TODAY: day,
       DEMO_STORY_RENDER: 'true',
+      DEMO_STORY_STATEMENTS: 'true',
     },
     timeout: 900_000,
     maxBuffer: 64 * 1024 * 1024,
   });
   return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
+}
+
+/** The database statements each chapter sent, from a release's output (only `releaseOn` counts them). */
+export function statementsOf(out: string): Map<string, number> {
+  const line = /^Demo story: statements: (.*)$/m.exec(out)?.[1] ?? '';
+  return new Map(
+    [...line.matchAll(/(\w+) (\d+)/g)].map((m) => [m[1]!, Number(m[2])] as [string, number]),
+  );
+}
+
+/** The seconds each chapter took, from a release's output. */
+export function secondsOf(out: string): Map<string, number> {
+  return new Map(
+    [...out.matchAll(/^Demo story: (\w+): .*\(([\d.]+) s\)$/gm)].map(
+      (m) => [m[1]!, Number(m[2])] as [string, number],
+    ),
+  );
+}
+
+/**
+ * How long `pay` and `time` took against `people` in the same run: a slow machine slows all three, so
+ * the ratios hold (3.0 to 3.7 and 1.9 to 2.3 while the whole story ranged from 84 to 154 s). Printed,
+ * not asserted.
+ */
+export function ratiosOf(out: string): string {
+  const seconds = secondsOf(out);
+  const people = seconds.get('people');
+  if (!people) return 'no time for people';
+  return ['pay', 'time']
+    .map((key) => `${key} to people ${((seconds.get(key) ?? 0) / people).toFixed(2)}`)
+    .join(', ');
 }

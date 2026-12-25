@@ -4,7 +4,7 @@ import { getEnv } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
 import { addDays, monthOf, weekday } from './clock';
-import { releaseOn } from './release-on';
+import { ratiosOf, releaseOn, statementsOf } from './release-on';
 import { periodPlan } from './timeline';
 
 /*
@@ -118,13 +118,22 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
     t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
     for (const today of RELEASES) {
       runs.push({ today, ...releaseOn(t.url, today) });
-      if (today === RELEASES[0])
+      if (today === RELEASES[0]) {
+        // Printed before anything is checked, so a failing run shows it too. A GitHub notice: readable
+        // on the run without its log. The first release of a fixed day, so the counts can be compared
+        // from run to run.
+        const { out } = runs[0]!;
+        const counts = [...statementsOf(out)].sort((a, b) => b[1] - a[1]);
+        console.info(
+          `\n::notice title=Demo story statements on ${today}::${counts.reduce((sum, [, n]) => sum + n, 0)} (${counts.map(([key, n]) => `${key} ${n}`).join(', ')}); ${ratiosOf(out)}`,
+        );
         openTasks = await rows(
           `select k.key, p.full_name as joiner
              from joining_tasks k join joinings j on j.id = k.joining_id
              join people p on p.id = j.person_id join users u on u.id = k.assignee_user_id
             where k.status = 'open' and u.email = 'manager@demo.solarhr.test'`,
         );
+      }
     }
   }, 2_700_000);
   afterAll(() => t?.drop());

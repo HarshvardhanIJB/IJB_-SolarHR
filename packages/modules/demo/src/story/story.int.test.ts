@@ -24,6 +24,7 @@ import {
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
+import { ratiosOf } from './release-on';
 import { runStory } from './story';
 
 /*
@@ -249,7 +250,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       .map((l) => l.slice('Demo story: steps of '.length));
     // A GitHub notice: readable on the run without its log.
     console.info(
-      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${steps.join('; ')}`,
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${ratiosOf(first.out)}; ${steps.join('; ')}`,
     );
     expect(seconds, slowest).toBeLessThanOrEqual(180);
   });
