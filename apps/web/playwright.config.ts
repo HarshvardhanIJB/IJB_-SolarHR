@@ -74,11 +74,11 @@ if (process.env.E2E_PIN_NOW) {
     process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${preload}`.trim();
 }
 
-// On GitHub the `demo` group opens a built app (`next build` once for the run, in demo mode, then
-// `next start`) instead of a dev server, which compiles every screen when it is first opened: on a loaded
-// runner the first sign-in page alone passed the 15 seconds the tests wait. E2E_BUILT_APP=true is set
-// only by .github/workflows/e2e.yml, for that group. Unset (the laptop, every other group), nothing here
-// changes.
+// On GitHub the `demo` group and the demo sweep open a built app (`next build` once for the run, in demo
+// mode, then `next start`) instead of a dev server, which compiles every screen when it is first opened:
+// on a loaded runner the first sign-in page alone passed the 15 seconds the tests wait. E2E_BUILT_APP=true
+// is set only by .github/workflows/e2e.yml, for those two. Unset (the laptop, every other group), nothing
+// here changes.
 // A production server has no default settings: it stops at start-up, naming what is missing. The demo
 // database is seeded by the release step as a development process, so the built server needs the very
 // values that step used, or it could not read what the seed encrypted. They are the development defaults
