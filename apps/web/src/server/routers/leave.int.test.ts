@@ -151,6 +151,7 @@ Object.assign(calls, {
   'leave.types.payComponents': (c: Caller) => c.leave.types.payComponents(),
   'leave.settings.choices': (c: Caller) => c.leave.settings.choices(),
   'leave.yearEnd.list': (c: Caller) => c.leave.yearEnd.list(),
+  'leave.yearEnd.waiting': (c: Caller) => c.leave.yearEnd.waiting(),
   'leave.yearEnd.propose': (c: Caller) => c.leave.yearEnd.propose(),
   'leave.yearEnd.submit': (c: Caller) => c.leave.yearEnd.submit({ runId: ID }),
   'leave.encashments.list': (c: Caller) => c.leave.encashments.list(),
@@ -287,6 +288,7 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
       'leave.types.payComponents',
       'leave.settings.choices',
       'leave.yearEnd.list',
+      'leave.yearEnd.waiting',
       'leave.yearEnd.propose',
       'leave.yearEnd.submit',
     ]) {

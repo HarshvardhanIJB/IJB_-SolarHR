@@ -8,6 +8,9 @@ import {
   leaveEncashments,
   leaveLedgerEntries,
   leaveRotationPostings,
+  leaveCancellations,
+  leaveRequests,
+  leaveTypeVersions,
   leaveYearEndLines,
   leaveYearEndRuns,
   locations,
@@ -60,6 +63,7 @@ import {
   runRotationGrants,
   savePosting,
   listAbsenceAlerts,
+  listYearEndWaiting,
   listYearEnds,
   overrideLeave,
   overrideOptions,
@@ -1411,37 +1415,113 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     await expect(correct()).rejects.toThrow('errors.leave.yearClosed');
   });
 
-  it('waits to close a balance while days asked last year to be paid are undecided', async () => {
+  const linesOfType = async (typeId: string, at: Date) => {
+    await withScope(t.client.db, systemActor(t.orgId), (s) => proposeYearEnd(s, { now: at }));
+    return t.client.db
+      .select()
+      .from(leaveYearEndLines)
+      .where(eq(leaveYearEndLines.leaveTypeId, typeId));
+  };
+  const waitingFor = async (name: string, at: Date) =>
+    (await h.as(kavita, (s) => listYearEndWaiting(s, { now: at })))
+      .filter((w) => w.typeName === name)
+      .map((w) => [w.personId, w.reason]);
+
+  it('closes no balance while days asked last year to be paid are undecided, then applies the rule', async () => {
     const december = ist('2026-12-20', '10:00');
     pin(() => december);
     registerEncashmentValuer(async () => ({ amount: 10_000n, versionIds: [] }));
     const typeId = await yearEndType('TE', {
-      yearEnd: { mode: 'lapse' },
+      yearEnd: { mode: 'carry', capDays: 5, excess: 'lapse' },
       encashment: { onRequest: true, maxDaysPerYear: 8, keepDays: 0 },
       payComponent: 'leave_paid',
     });
-    await entry(sameerId, typeId, 10_000, '2026-06-01');
-    const asked = await h.as(sameer, (s) =>
-      requestEncashment(s, { leaveTypeId: typeId, milliDays: 2000 }, { now: december }),
-    );
+    const asked: string[] = [];
+    for (const [actor, personId] of [
+      [sameer, sameerId],
+      [lakshmi, lakshmiId],
+    ] as const) {
+      await entry(personId, typeId, 10_000, '2026-06-01');
+      const request = await h.as(actor, (s) =>
+        requestEncashment(s, { leaveTypeId: typeId, milliDays: 2000 }, { now: december }),
+      );
+      asked.push(request.id);
+      await entry(personId, typeId, 2000, '2027-01-01');
+    }
     const january = ist('2027-01-05', '10:00');
     pin(() => january);
-    const linesNow = async () => {
-      await withScope(t.client.db, systemActor(t.orgId), (s) =>
-        proposeYearEnd(s, { now: january }),
-      );
-      return t.client.db
-        .select()
-        .from(leaveYearEndLines)
-        .where(eq(leaveYearEndLines.leaveTypeId, typeId));
-    };
-    expect(await linesNow()).toEqual([]);
-    const approval = await h.approvalOf(asked.id);
+    // Neither balance is in the proposal, and the screen names both.
+    expect(await linesOfType(typeId, january)).toEqual([]);
+    expect((await waitingFor('Year-end TE', january)).sort()).toEqual(
+      [
+        [sameerId, 'payment'],
+        [lakshmiId, 'payment'],
+      ].sort(),
+    );
+    // One is refused after the close would have been, the other agreed.
+    const approval = await h.approvalOf(asked[0]!);
     await h.as(second, (s) =>
       rejectRequest(s, approval.id, { comment: 'Not this year.' }, { now: january }),
     );
-    expect(await linesNow()).toMatchObject([{ lapseMilli: 10_000 }]);
+    await h.approve(second, asked[1]!, january);
+    expect(await waitingFor('Year-end TE', january)).toEqual([]);
+    const lines = await linesOfType(typeId, january);
+    const of = (personId: string) => lines.find((l) => l.personId === personId);
+    expect(of(sameerId)).toMatchObject({
+      closingMilli: 10_000,
+      carryMilli: 5000,
+      lapseMilli: 5000,
+    });
+    expect(of(lakshmiId)).toMatchObject({ closingMilli: 8000, carryMilli: 5000, lapseMilli: 3000 });
+    const runId = of(sameerId)!.runId;
+    await h.as(kavita, (s) => submitYearEnd(s, runId, { now: january }));
+    await h.approve(second, runId, january);
+    expect(await h.balanceOf(sameerId, 'TE')).toBe(7000);
+    expect(await h.balanceOf(lakshmiId, 'TE')).toBe(9000);
+    expect(await heldOf(lakshmiId, typeId)).toBe(2000);
     registerEncashmentValuer(null);
+  });
+
+  it('closes no balance while a request to end leave of last year early is undecided', async () => {
+    const january = ist('2027-01-05', '10:00');
+    pin(() => january);
+    const typeId = await yearEndType('TF', { yearEnd: { mode: 'lapse' } });
+    await entry(lakshmiId, typeId, 10_000, '2026-06-01');
+    const [version] = await t.client.db
+      .select({ id: leaveTypeVersions.id })
+      .from(leaveTypeVersions)
+      .where(eq(leaveTypeVersions.leaveTypeId, typeId));
+    const [request] = await t.client.db
+      .insert(leaveRequests)
+      .values({
+        orgId: t.orgId,
+        personId: lakshmiId,
+        leaveTypeId: typeId,
+        leaveTypeVersionId: version!.id,
+        fromDate: '2026-12-28',
+        toDate: '2026-12-31',
+        milliDays: 4000,
+        reason: 'Away',
+        status: 'approved',
+      })
+      .returning({ id: leaveRequests.id });
+    const [early] = await t.client.db
+      .insert(leaveCancellations)
+      .values({
+        orgId: t.orgId,
+        requestId: request!.id,
+        personId: lakshmiId,
+        cancelFrom: '2026-12-30',
+        reason: 'Back early',
+      })
+      .returning({ id: leaveCancellations.id });
+    expect(await linesOfType(typeId, january)).toEqual([]);
+    expect(await waitingFor('Year-end TF', january)).toEqual([[lakshmiId, 'earlyEnd']]);
+    await t.client.db
+      .update(leaveCancellations)
+      .set({ status: 'rejected' })
+      .where(eq(leaveCancellations.id, early!.id));
+    expect(await linesOfType(typeId, january)).toMatchObject([{ lapseMilli: 10_000 }]);
   });
 
   it('lets no signed-in person do what only the pay run may', async () => {

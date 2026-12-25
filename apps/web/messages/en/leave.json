@@ -754,6 +754,14 @@
     },
     "line": "Had {closing}; carries {carry}, lapses {lapse}, paid {encash}",
     "kept": "Not changed by this approval. An approver’s own balance is sent on to another approver; one that moved, or has something still waiting, is proposed again the next night or with Prepare.",
+    "waitingTitle": "Not closed yet",
+    "waitingText": "Something of the old year is still to be decided, so these balances stay as they are. Once decided, each is proposed the next night or with Prepare.",
+    "waitingLine": "{name} · {type}: {reason}",
+    "waitingReasons": {
+      "leave": "leave asked last year is waiting",
+      "payment": "days asked last year to be paid are waiting",
+      "earlyEnd": "a request to end leave of last year early is waiting"
+    },
     "paidTitle": "Leave paid instead of taken",
     "paidEmpty": "Nothing has been asked for.",
     "paidLine": "{name} · {type} · {days, plural, =1 {# day} other {# days}}",

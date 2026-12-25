@@ -57,6 +57,7 @@ import {
   listEncashments,
   listPostings,
   listTypeChanges,
+  listYearEndWaiting,
   listYearEnds,
   listYearStarts,
   myEncashOptions,
@@ -282,6 +283,9 @@ const yearEnd = router({
   ),
   propose: permissionProcedure('leave.year_end.manage').mutation(({ ctx }) =>
     ctx.scope((s) => proposeYearEnd(s, { now: serverNow() })),
+  ),
+  waiting: permissionProcedure('leave.year_end.read').query(({ ctx }) =>
+    ctx.scope((s) => listYearEndWaiting(s, { now: serverNow() })),
   ),
   submit: permissionProcedure('leave.year_end.manage')
     .input(z.object({ runId: id }))

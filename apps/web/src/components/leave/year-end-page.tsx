@@ -29,6 +29,7 @@ export function YearEndPage() {
   const errorText = useErrorText();
   const access = useAccess();
   const utils = trpc.useUtils();
+  const waiting = trpc.leave.yearEnd.waiting.useQuery(undefined, { retry: false });
   const runs = trpc.leave.yearEnd.list.useQuery(undefined, {
     enabled: access.yearEnd,
     retry: false,
@@ -91,6 +92,29 @@ export function YearEndPage() {
       {runs.isLoading && <SkeletonText lines={6} />}
       {runs.data?.length === 0 && (
         <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyText')} />
+      )}
+      {waiting.isError && <Banner tone="warning" title={errorText(waiting.error)} />}
+      {(waiting.data?.length ?? 0) > 0 && (
+        <section aria-labelledby="year-end-waiting" className="mb-8" data-testid="year-end-waiting">
+          <h2 id="year-end-waiting" className="text-headline">
+            {t('waitingTitle')}
+          </h2>
+          <p className="mb-3 text-callout text-text-2">{t('waitingText')}</p>
+          <ul className="flex flex-col divide-y divide-border">
+            {(waiting.data ?? []).map((row) => (
+              <li
+                key={`${row.personId}|${row.typeName}|${row.reason}`}
+                className="py-2 text-callout"
+              >
+                {t('waitingLine', {
+                  name: row.personName,
+                  type: row.typeName,
+                  reason: t(`waitingReasons.${row.reason}`),
+                })}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <div className="flex flex-col gap-6">
         {(runs.data ?? []).map((item) => (

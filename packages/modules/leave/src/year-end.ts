@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, lte } from '@solarhr/db/orm';
 import {
   approvalRequests,
   leaveAdjustments,
+  leaveCancellations,
   leaveEncashments,
   leaveLedgerEntries,
   leaveRequests,
@@ -17,6 +18,7 @@ import {
   ValidationError,
   defineApprovalEntity,
   grantsFor,
+  hasPermission,
   submitForApproval,
   withdrawRequest,
   type ScopedSession,
@@ -31,7 +33,7 @@ import { ledgerLines, postLedgerEntry, type LedgerRow } from './ledger';
 import { notifyHr } from './notify-hr';
 import { leavePermissions as p } from './permissions';
 import { reopen } from './reopen';
-import { orgToday, trustedSession } from './person';
+import { orgToday, trustedSession, visiblePeopleIds } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { yearEndRunsResource, yearEndLinesResource } from './resources';
 import { readLeaveSettings } from './settings';
@@ -136,31 +138,77 @@ async function waitingMilli(
   return rows.reduce((sum, r) => sum + r.milli, 0);
 }
 
+/** What of the old year still waits for its decision. */
+export type Undecided = 'leave' | 'payment' | 'earlyEnd';
+
+interface UndecidedBalance {
+  personId: string;
+  leaveTypeId: string;
+  reason: Undecided;
+}
+
 /**
- * Whether anything of the old year still waits for its decision: leave asked then, or days asked
- * then to be paid. Either may yet be refused, and what it holds would have to lapse or carry.
+ * The balances with something of the old year still to be decided: leave asked then, days asked then
+ * to be paid, or a request to end leave of that year early. Each may move days of the old year
+ * whichever way it goes, so none of these balances is closed until it is decided. Nothing escapes the
+ * year-end rule by being refused, or agreed, after the close.
  */
+async function undecidedBalances(
+  t: ScopedSession,
+  year: LeaveYear,
+  only?: { personId: string; leaveTypeId: string },
+): Promise<UndecidedBalance[]> {
+  const leave = await t.tx
+    .select({ personId: leaveRequests.personId, leaveTypeId: leaveRequests.leaveTypeId })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        only ? eq(leaveRequests.personId, only.personId) : undefined,
+        only ? eq(leaveRequests.leaveTypeId, only.leaveTypeId) : undefined,
+        inArray(leaveRequests.status, [...WAITING_STATUSES]),
+        lte(leaveRequests.fromDate, year.to),
+      ),
+    );
+  const payment = await t.tx
+    .select({ personId: leaveEncashments.personId, leaveTypeId: leaveEncashments.leaveTypeId })
+    .from(leaveEncashments)
+    .where(
+      and(
+        eq(leaveEncashments.orgId, t.actor.orgId),
+        only ? eq(leaveEncashments.personId, only.personId) : undefined,
+        only ? eq(leaveEncashments.leaveTypeId, only.leaveTypeId) : undefined,
+        inArray(leaveEncashments.status, [...WAITING_STATUSES]),
+        lte(leaveEncashments.yearFrom, year.from),
+      ),
+    );
+  const earlyEnd = await t.tx
+    .select({ personId: leaveRequests.personId, leaveTypeId: leaveRequests.leaveTypeId })
+    .from(leaveCancellations)
+    .innerJoin(leaveRequests, eq(leaveRequests.id, leaveCancellations.requestId))
+    .where(
+      and(
+        eq(leaveCancellations.orgId, t.actor.orgId),
+        only ? eq(leaveRequests.personId, only.personId) : undefined,
+        only ? eq(leaveRequests.leaveTypeId, only.leaveTypeId) : undefined,
+        inArray(leaveCancellations.status, [...WAITING_STATUSES]),
+        lte(leaveRequests.fromDate, year.to),
+      ),
+    );
+  return [
+    ...leave.map((x) => ({ ...x, reason: 'leave' as const })),
+    ...payment.map((x) => ({ ...x, reason: 'payment' as const })),
+    ...earlyEnd.map((x) => ({ ...x, reason: 'earlyEnd' as const })),
+  ];
+}
+
 async function isUndecided(
   t: ScopedSession,
   personId: string,
   leaveTypeId: string,
   year: LeaveYear,
 ): Promise<boolean> {
-  if ((await waitingMilli(t, personId, leaveTypeId, year.to)) > 0) return true;
-  const [asked] = await t.tx
-    .select({ id: leaveEncashments.id })
-    .from(leaveEncashments)
-    .where(
-      and(
-        eq(leaveEncashments.orgId, t.actor.orgId),
-        eq(leaveEncashments.personId, personId),
-        eq(leaveEncashments.leaveTypeId, leaveTypeId),
-        inArray(leaveEncashments.status, [...WAITING_STATUSES]),
-        lte(leaveEncashments.yearFrom, year.from),
-      ),
-    )
-    .limit(1);
-  return !!asked;
+  return (await undecidedBalances(t, year, { personId, leaveTypeId })).length > 0;
 }
 
 async function amountsFor(
@@ -448,6 +496,59 @@ export async function submitYearEnd(
       facts: {},
     },
     { now: options.now ?? clockNow() },
+  );
+}
+
+export interface YearEndWaiting {
+  personId: string;
+  personName: string;
+  typeName: string;
+  reason: Undecided;
+}
+
+/**
+ * The balances the last year's close leaves alone for now, and what each waits for. Needs
+ * `leave.year_end.read`; only people the reader may see.
+ */
+export async function listYearEndWaiting(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<YearEndWaiting[]> {
+  if (!hasPermission(s.actor, p['leave.year_end.read'])) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const today = await orgToday(s, options.now ?? clockNow());
+  const year = previousLeaveYear(today, (await readLeaveSettings(t)).yearStarts);
+  const types = new Map(
+    (await listLeaveTypes(t, { asOf: year.to }))
+      .filter((x) => readTypeRules(x.version?.rules).yearEnd)
+      .map((x) => [x.id, x.name]),
+  );
+  const found = (await undecidedBalances(t, year)).filter((x) => types.has(x.leaveTypeId));
+  if (found.length === 0) return [];
+  const seen = await visiblePeopleIds(
+    s,
+    [...new Set(found.map((x) => x.personId))],
+    p['leave.year_end.read'],
+  );
+  const names = await t.tx
+    .select({ id: people.id, name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, seen)));
+  const nameOf = new Map(names.map((x) => [x.id, x.name]));
+  const out = new Map<string, YearEndWaiting>();
+  for (const item of found) {
+    const personName = nameOf.get(item.personId);
+    if (personName === undefined) continue;
+    if (await isYearClosed(t, item.personId, item.leaveTypeId, year.from)) continue;
+    out.set(`${item.personId}|${item.leaveTypeId}|${item.reason}`, {
+      personId: item.personId,
+      personName,
+      typeName: types.get(item.leaveTypeId)!,
+      reason: item.reason,
+    });
+  }
+  return [...out.values()].sort(
+    (a, b) => a.personName.localeCompare(b.personName) || a.typeName.localeCompare(b.typeName),
   );
 }
 
