@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   payrollOutputFiles,
   payrollOutputs,
@@ -195,34 +195,6 @@ export async function loadRegisterPeople(
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * What was read for a person when the run of a month was locked (their days present and the like),
- * or null when no locked run of that month has them. No permission check: the callers do theirs.
- */
-export async function lockedFacts(
-  s: ScopedSession,
-  input: { personId: string; date: string },
-): Promise<RegisterFacts | null> {
-  const rows = await s.tx
-    .select({ rowEnc: payrollRegisterRows.rowEnc })
-    .from(payrollRegisterRows)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRegisterRows.runId))
-    .where(
-      and(
-        eq(payrollRegisterRows.orgId, s.actor.orgId),
-        eq(payrollRegisterRows.personId, input.personId),
-        lte(payrollRuns.periodFrom, input.date),
-        gte(payrollRuns.periodTo, input.date),
-      ),
-    )
-    .orderBy(desc(payrollRuns.lockedAt));
-  for (const row of rows) {
-    const body = await unsealJson<RowBody>(s, SEAL.row, row.rowEnc);
-    if (body.facts) return body.facts;
-  }
-  return null;
 }
 
 /** Payment reference and status of each person's latest attempt. */

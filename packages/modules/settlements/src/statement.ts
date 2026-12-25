@@ -31,7 +31,6 @@ import {
   fullValuesFor,
   layoutById,
   layoutInForce,
-  lockedFacts,
   OWN_REVEAL,
   printPage,
   titlesFor,
@@ -175,8 +174,10 @@ async function sheetFacts(
   const home = addresses.find((a) => a.kind === 'permanent') ?? addresses[0];
   const identifiers = await listIdentifiers(s, row.personId);
   const bank = (await listBankAccounts(s, row.personId)).current;
-  // Days of the month of leaving, as they were read when the run of that month was locked.
-  const month = await lockedFacts(s, { personId: row.personId, date: row.lastWorkingDay });
+  // The days the settlement itself worked the final pay period on, so the sheet and the money agree.
+  const time = result.engine.facts.time;
+  const milli = (days: string | undefined) =>
+    days === undefined ? null : Math.round(Number(days) * 1000);
   const title = (await titlesFor(s, [row.personId])).get(row.personId) ?? null;
   return {
     employer,
@@ -187,9 +188,8 @@ async function sheetFacts(
     department: who?.department ?? null,
     location: who?.location ?? null,
     title,
-    presentMilli: month?.presentMilli ?? null,
-    weeklyOffs: month?.weeklyOffs ?? null,
-    holidays: month?.holidays ?? null,
+    finalDaysMilli: milli(time?.employedDays),
+    paidDaysMilli: milli(time?.payableDays),
     leave: result.encashment.map((e) => ({
       code: e.code,
       milli: Math.round(Number(e.balanceDays) * 1000),

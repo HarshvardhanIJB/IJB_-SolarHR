@@ -42,7 +42,7 @@ const target = parseDocumentLayout('settlement', {
     one('address', 'Address'),
     two(['joiningDate', 'Date of Joining'], ['designation', 'Designation']),
     two(['leavingDate', 'Date of Leaving'], ['employeeCode', 'Employee ID']),
-    two(['reason', 'Reason'], ['presentDays', 'Present days']),
+    two(['reason', 'Reason'], ['paidDays', 'Present days']),
     two(['noticeRecovery', 'Notice period recovery'], ['leaveBalance', 'Leave balance (EL)']),
   ],
   leaveTypes: ['EL'],

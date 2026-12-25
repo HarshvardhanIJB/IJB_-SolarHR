@@ -60,9 +60,9 @@ export const SETTLEMENT_FIELDS = [
   'service',
   'notice',
   'noticeRecovery',
-  'presentDays',
-  'weeklyOffs',
-  'holidays',
+  // The settlement's own figures for the final pay period, the ones its money was worked on.
+  'finalPeriodDays',
+  'paidDays',
   'leaveBalance',
   'reference',
   'paidOn',

@@ -378,7 +378,7 @@ export function sheetExample(): SettlementLayout {
       [{ source: 'address', label: 'Home address', empty: 'Not recorded' }],
       two(['joiningDate', 'Joined'], ['designation', 'Role']),
       two(['leavingDate', 'Left'], ['employeeCode', 'Staff code']),
-      two(['reason', 'Why'], ['presentDays', 'Days attended in last month']),
+      two(['reason', 'Why'], ['paidDays', 'Days paid in the last month']),
       two(['noticeRecovery', 'Notice recovered'], ['leaveBalance', 'Earned leave left']),
     ],
     leaveTypes: ['EL'],

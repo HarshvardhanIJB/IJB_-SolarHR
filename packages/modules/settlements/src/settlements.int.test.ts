@@ -825,11 +825,21 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         approveRequest(s, sent.approvalRequestId, { comment: null }, { now: st.clock }),
       );
 
-      const bytes = await drawIn(sheetExample());
+      const sheet = sheetExample();
+      const bytes = await drawIn({
+        ...sheet,
+        header: [
+          ...sheet.header,
+          [{ source: 'finalPeriodDays', label: 'Days in the final period', empty: '' }],
+        ],
+      });
       const { result } = await as(st, st.preparer, (s) =>
         getSettlementFigures(s, { id: settlementId, reason: 'Checking the sheet' }),
       );
       const net = result!.totals.gross - result!.totals.deductions;
+      // The days the settlement itself worked the last month on, never a count of its own.
+      const time = result!.engine.facts.time!;
+      expect(Number(time.payableDays)).toBeGreaterThan(0);
       inOrder(flat(await pdfText(bytes)), [
         'SETTLEMENT ON LEAVING',
         'Name',
@@ -840,9 +850,10 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         '18 Sep 2026',
         'Staff code',
         'Why',
-        'Days attended in last month',
+        `Days paid in the last month ${Number(time.payableDays)}`,
         'Notice recovered',
         'Earned leave left',
+        `Days in the final period ${Number(time.employedDays)}`,
         'Owed to you',
         'Owed by you',
         'Basic pay',

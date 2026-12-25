@@ -132,6 +132,7 @@
     "daysInMonth": "Days in the month",
     "employedDays": "Days employed",
     "paidDays": "Days paid",
+    "finalPeriodDays": "Days in the final period",
     "paidOfEmployed": "Days paid of days employed",
     "lopDays": "Loss of pay days",
     "presentDays": "Days present",

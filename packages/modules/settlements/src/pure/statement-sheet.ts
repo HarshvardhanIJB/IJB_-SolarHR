@@ -56,11 +56,8 @@ function value(
     service: () => d.service,
     notice: () => d.notice,
     noticeRecovery: () => (f ? money(f.noticeRecovery, layout.gross.decimals, symbol) : null),
-    presentDays: () =>
-      f?.presentMilli === null || f?.presentMilli === undefined ? null : daysText(f.presentMilli),
-    weeklyOffs: () =>
-      f?.weeklyOffs === null || f?.weeklyOffs === undefined ? null : `${f.weeklyOffs}`,
-    holidays: () => (f?.holidays === null || f?.holidays === undefined ? null : `${f.holidays}`),
+    finalPeriodDays: () => (f?.finalDaysMilli == null ? null : daysText(f.finalDaysMilli)),
+    paidDays: () => (f?.paidDaysMilli == null ? null : daysText(f.paidDaysMilli)),
     leaveBalance: () => {
       const wanted = layout.leaveTypes;
       const rows = f?.leave.filter((l) => !wanted.length || wanted.includes(l.code)) ?? [];
@@ -213,9 +210,8 @@ export function sampleStatement(employer = 'Sample Works Private Limited'): Stat
       department: 'Projects',
       location: 'Pune',
       title: null,
-      presentMilli: 14_000,
-      weeklyOffs: 3,
-      holidays: 1,
+      finalDaysMilli: 18_000,
+      paidDaysMilli: 14_000,
       leave: [{ code: 'EL', milli: 12_000 }],
       noticeRecovery: 600_000n,
       pan: 'XXXXXX123X',
