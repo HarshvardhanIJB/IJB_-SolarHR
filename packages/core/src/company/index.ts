@@ -10,3 +10,4 @@ export {
 export * from './service';
 export * from './limits';
 export * from './document-types';
+export * from './overtime-setting';

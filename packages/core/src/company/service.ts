@@ -41,6 +41,7 @@ import {
 } from './closed';
 import { applyDocumentTypeChange } from './document-types';
 import { applyLimit, findLimitSlot, planLimit, type LimitProposal } from './limits';
+import { applyOvertimeSetting } from './overtime-setting';
 import {
   asText,
   bankChanges,
@@ -366,6 +367,9 @@ async function canManageChange(s: ScopedSession, row: CompanyChangeRow): Promise
       return hasPermission(s.actor, 'approvals.workflow.manage');
     case 'document_type':
       return hasPermission(s.actor, 'documents.type.manage');
+    // A setting is the whole company's: the set-up right for every legal entity.
+    case 'setting':
+      return s.allows(legalEntitiesResource, p['core.entity.manage'], { orgId });
   }
 }
 
@@ -1204,6 +1208,10 @@ async function applyChange(
     const written = await applyLimit(trusted, tx, { slot: slot.key, value, by });
     entityId = written.workflowId;
     summary = { slot: slot.key, version: written.version };
+  } else if (change.subject === 'setting') {
+    entityType = 'core.org';
+    entityId = orgId;
+    summary = await applyOvertimeSetting(trusted, payload);
   } else if (change.subject === 'document_type') {
     entityType = 'documents.document_type';
     const written = await applyDocumentTypeChange(trusted, change, payload);

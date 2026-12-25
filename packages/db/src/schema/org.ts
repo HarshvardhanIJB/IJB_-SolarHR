@@ -32,6 +32,12 @@ export const orgs = pgTable(
      */
     requireVerifiedRules: boolean('require_verified_rules').notNull().default(false),
     /**
+     * The company pays no overtime (it gives comp off): no overtime is worked out, approved or paid,
+     * and its screen is switched off. Changes only under a company change approved by a second user
+     * (the guard is in the migration).
+     */
+    overtimeNotUsed: boolean('overtime_not_used').notNull().default(false),
+    /**
      * When a second person first held the administrator role, by any route. Set by a trigger on
      * role_assignments (migration 0041) and never cleared: while it is empty, the only administrator
      * may appoint one more alone ("first administrator, once").
