@@ -566,7 +566,9 @@ jobs:
         if: failure()
         run: |
           if [ -f "$RUNNER_TEMP/step.log" ]; then
-            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            # One browser warning, repeated by the dev server for every page, used to fill all 45 lines.
+            text="$({ grep -v 'You have Reduced Motion enabled' "$RUNNER_TEMP/step.log" || true; } |
+              tail -n 45 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
             text="${text//'%'/'%25'}"
             text="${text//$'\r'/'%0D'}"
             text="${text//$'\n'/'%0A'}"
