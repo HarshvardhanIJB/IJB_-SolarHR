@@ -1575,8 +1575,6 @@ export async function reopenSettlement(
       recoveredOn: null,
       recoveryReference: null,
       recoveryRecordedBy: null,
-      // A statement drawn of the figures being reopened is no longer the settlement's.
-      statementState: 'none',
     },
     'reopened',
     reason,

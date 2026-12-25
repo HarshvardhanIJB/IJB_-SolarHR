@@ -137,6 +137,11 @@ test('an employee sees the company’s payslip on screen, and Print prints that 
     await expect(shown).toContainText('Staff details');
     await expect(shown).toContainText('In hand (A less B)');
     await expect(page.getByTestId('payslip-sheet')).toHaveCount(0);
+    // Set in the PDF's own typeface, carried in the page: it breaks its lines as the file does.
+    await expect(page.locator('[data-testid="payslip-paper"] iframe')).toHaveAttribute(
+      'srcdoc',
+      /@font-face/,
+    );
     await noSideScroll(page);
 
     // Which window is asked to print, and what it holds.

@@ -389,6 +389,7 @@ async function renderOne(
       statementState: 'ready',
       statementDocumentId: stored.document.id,
       statementLayoutId: layoutId,
+      statementDigest: row.approvedDigest,
       statementError: null,
     })
     .where(eq(settlements.id, row.id));
@@ -500,6 +501,11 @@ export async function readStatementFile(
   return file.bytes;
 }
 
+/** Said on a full copy: it is drawn now, under today's letterhead and record. */
+const TODAYS_LETTERHEAD =
+  // eslint-disable-next-line solarhr-design/no-raw-design-values -- printed paper has no theme.
+  '<p style="font-size:8pt;color:#6E6E73;margin:8px 0 0">Printed now: the logo, company address and personal details shown are today’s.</p>';
+
 /** The identifiers a sheet layout prints in full and actually shows. */
 function wantedInFull(layout: SettlementLayout) {
   if (layout.design !== 'sheet') return [];
@@ -521,9 +527,16 @@ async function fullCopyPaper(s: ScopedSession, row: SettlementRow) {
   return { id, layout, wanted: wantedInFull(layout) };
 }
 
-/** A statement of the figures as they stand: drawn, and the settlement still approved or paid. */
+/**
+ * The stored statement is of the settlement as approved now: drawn, the settlement approved or paid,
+ * and drawn of this approval's figures. A full copy is offered for nothing else, so it is never a
+ * draft recalculation, nor figures the stored statement does not show.
+ */
 const hasStatement = (row: SettlementRow) =>
-  row.statementState === 'ready' && (row.status === 'approved' || row.status === 'paid');
+  row.statementState === 'ready' &&
+  (row.status === 'approved' || row.status === 'paid') &&
+  row.approvedDigest !== null &&
+  row.statementDigest === row.approvedDigest;
 
 /** Whether to offer the full copy to this reader: the layout has one and they may see it. */
 export async function fullStatementOffered(
@@ -591,7 +604,7 @@ export async function fullStatement(
   const html = previewPage(
     buildDocumentHtml({
       title,
-      bodyHtml: statementDocumentBody(data, layout, full),
+      bodyHtml: statementDocumentBody(data, layout, full) + TODAYS_LETTERHEAD,
       frame: layout.frame,
       ...pageOf(layout),
       entity: letterEntityOf(entity),

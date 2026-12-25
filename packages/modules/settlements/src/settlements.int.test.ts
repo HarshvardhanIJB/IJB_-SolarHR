@@ -561,14 +561,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();
     expect(reopened.approvedDigest).toBeNull();
-    expect(reopened.statementState).toBe('none');
-    expect(
-      await refusal(
-        as(st, st.preparer, (s) =>
-          downloadStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
-        ),
-      ),
-    ).toMatch(/statementNotReady/);
+    // The statement drawn before is no longer of the figures: no full copy of a draft.
     expect(
       await refusal(
         as(st, st.preparer, (s) =>
@@ -576,6 +569,9 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         ),
       ),
     ).toMatch(/statementNotReady/);
+    expect(await as(st, st.preparer, (s) => fullStatementOffered(s, { id: settlementId }))).toBe(
+      false,
+    );
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(view.trail.map((e) => e.action)).toContain('reopened');
     // The usual three different people again.
@@ -924,6 +920,8 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       expect(await as(st, chetan, (s) => fullStatementOffered(s, { id }))).toBe(true);
       const own = await as(st, chetan, (s) => fullStatement(s, { id }, { store: store.store }));
       expect(own.html).toMatch(PAN);
+      expect(own.html).toContain("font-family: 'Inter'");
+      expect(own.html).toContain('personal details shown are today’s');
       const payroll = await as(st, st.preparer, (s) =>
         fullStatement(s, { id, reason: 'The bank asked for it' }, { store: store.store }),
       );
@@ -944,6 +942,17 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
           as(st, st.employees.asha, (s) => fullStatement(s, { id }, { store: store.store })),
         ),
       ).toMatch(/AccessDenied|accessDenied|NotFound|notFound|errors\.core/i);
+
+      // A statement drawn of another approval's figures gets no full copy until it is drawn again.
+      const drawnOf = (statementDigest: string | null) =>
+        db().update(settlements).set({ statementDigest }).where(eq(settlements.id, id));
+      const [row] = await db().select().from(settlements).where(eq(settlements.id, id));
+      expect(row!.statementDigest).toBe(row!.approvedDigest);
+      await drawnOf('another approval');
+      expect(
+        await refusal(as(st, chetan, (s) => fullStatement(s, { id }, { store: store.store }))),
+      ).toMatch(/statementNotReady/);
+      await drawnOf(row!.statementDigest);
 
       const audits = await db()
         .select()

@@ -558,6 +558,11 @@ export function printedInFull(layout: PayslipLayout): FullIdentifier[] {
   );
 }
 
+/** Said on a full copy: its figures are the stored ones, its letterhead is today's. */
+const TODAYS_LETTERHEAD =
+  // eslint-disable-next-line solarhr-design/no-raw-design-values -- printed paper has no theme.
+  '<p style="font-size:8pt;color:#6E6E73;margin:8px 0 0">Printed now: the logo and company address shown are today’s.</p>';
+
 /** The reveals a person's own session is given for the full copy of their own paper. */
 export const OWN_REVEAL = [
   'people.profile.read',
@@ -637,7 +642,7 @@ export async function fullPayslip(
   const html = previewPage(
     buildDocumentHtml({
       title,
-      bodyHtml: payslipBody(data, layout, full),
+      bodyHtml: payslipBody(data, layout, full) + TODAYS_LETTERHEAD,
       frame: layout.frame,
       ...pageOf(layout),
       entity: head.letter,

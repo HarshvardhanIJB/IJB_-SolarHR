@@ -758,7 +758,7 @@ export async function reprintRegister(
   const company = await companyTable(s, run, 'now');
   const unrecorded = (await loadRegisterPeople(s, run.id)).some((p) => !p.facts);
   const today = await payrollRunToday(s, payrollRunNow());
-  const notice = `Reprint, drawn on ${dayLabel(today)} in a layout approved after this run was locked. It is not the register as issued.${unrecorded ? ' Details this run did not record print blank.' : ''}`;
+  const notice = `Reprint, drawn on ${dayLabel(today)} in a layout approved after this run was locked. It is not the register as issued. The logo and company address are today’s.${unrecorded ? ' Details this run did not record print blank.' : ''}`;
   const title = company.table?.title ?? `Salary register ${monthLabel(view.run.periodFrom)}`;
   const head = await letterheadOf(s, run.legalEntityId, deps.store ?? getObjectStore());
   const html = previewPage(

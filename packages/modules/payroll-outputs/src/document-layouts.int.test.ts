@@ -570,6 +570,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       fullPayslip(s, { slipId: row.id }, { store: store.store }),
     );
     expect(own.html).toContain(fullPan());
+    // Set in the PDF's typeface, and plain about what on it is today's.
+    expect(own.html).toContain("font-family: 'Inter'");
+    expect(own.html).toContain('the logo and company address shown are today’s');
     const payroll = await as(st, st.preparer, (s) =>
       fullPayslip(s, { slipId: row.id }, { store: store.store }),
     );

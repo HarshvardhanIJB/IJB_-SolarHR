@@ -20,6 +20,7 @@ CREATE TABLE "payroll_document_layouts" (
 ALTER TABLE "payroll_document_layouts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "payroll_payslips" ADD COLUMN "document_layout_id" uuid;--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "statement_layout_id" uuid;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "statement_digest" text;--> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payroll_document_layouts" ADD CONSTRAINT "payroll_document_layouts_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "payroll_document_layouts_idx" ON "payroll_document_layouts" USING btree ("org_id","document","status","effective_from");--> statement-breakpoint
