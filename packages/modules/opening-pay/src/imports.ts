@@ -16,7 +16,7 @@ import {
   readWorkbook,
   validateTable,
 } from '@solarhr/core/excel';
-import { entitySpans, type OpeningMonth } from '@solarhr/module-payroll-run';
+import { entitySpans, openRunMonths, type OpeningMonth } from '@solarhr/module-payroll-run';
 import { BATCH_AUDIT, BATCH_ENTITY } from './constants';
 import { currentYear, peopleInScope, requireFigures, taxYearOn, type TaxYear } from './context';
 import { sealMonths, unsealMonths } from './data';
@@ -342,6 +342,10 @@ export async function recordNoEarlierPay(
     throw new ConflictError('errors.openingPay.alreadyWaiting');
 
   const locked = await firstLockedMonths(s, ids, year.taxYear);
+  // A month an unlocked run is still to pay someone for is not stated: "paid nothing" would work a
+  // later month's tax without that pay. It is left to the run, and where that leaves nothing new to
+  // state for someone, the whole statement is refused.
+  const running = await openRunMonths(s, ids, year.taxYear);
   const approved = await approvedVersions(s, ids, year.taxYear.label);
   const before = input.before && input.before < year.month ? input.before : year.runMonth;
   const statements: { personId: string; legalEntityId: string; months: string[] }[] = [];
@@ -349,12 +353,22 @@ export async function recordNoEarlierPay(
   let holder = false;
   for (const personId of ids) {
     const months = new Map<string, string[]>();
+    let leftToRun = false;
     for (let month = year.taxYear.start.slice(0, 7); month < before; month = nextMonth(month))
       for (const entity of entitiesIn(spans.get(personId) ?? [], month)) {
         const paidFrom = locked.get(`${personId}:${entity}`);
         if (paidFrom !== undefined && month >= paidFrom) continue;
+        if (running.has(`${personId}:${month}`)) {
+          leftToRun = true;
+          continue;
+        }
         months.set(entity, [...(months.get(entity) ?? []), month]);
       }
+    const anyNew = [...months].some(([entity, list]) => {
+      const had = approved.get(`${personId}:${entity}`)?.months ?? [];
+      return list.some((month) => !had.includes(month));
+    });
+    if (leftToRun && !anyNew) throw new ConflictError('errors.openingPay.openRun');
     if (months.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
     for (const [legalEntityId, list] of months) {
       const old = approved.get(`${personId}:${legalEntityId}`);

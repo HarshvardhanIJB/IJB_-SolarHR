@@ -52,6 +52,27 @@ describe('earlier months of a tax year', () => {
     });
   });
 
+  it('asks a mover for nothing where the new company’s run paid the month they moved in', () => {
+    const spans = [all('2024-01-01', '2026-06-14'), all('2026-06-15', null, 'south')];
+    const firstPaid = new Map([
+      ['north', '2026-04'],
+      ['south', '2026-06'],
+    ]);
+    expect(standing({ spans, firstPaid })).toEqual({ state: 'complete', missing: [] });
+  });
+
+  it('blocks a mover where it did not, until that month is stated for the new company', () => {
+    const spans = [all('2024-01-01', '2026-06-14'), all('2026-06-15', null, 'south')];
+    const firstPaid = new Map([['north', '2026-04']]);
+    expect(standing({ spans, firstPaid })).toEqual({ state: 'missing', missing: ['2026-06'] });
+    const nothing: OpeningCover = {
+      legalEntityId: 'south',
+      kind: 'no_earlier_pay',
+      months: ['2026-06'],
+    };
+    expect(standing({ spans, firstPaid, covers: [nothing] }).state).toBe('complete');
+  });
+
   it('is met by figures for each month, or by a statement, and not by part of them', () => {
     expect(standing({ covers: [figures(['2026-04', '2026-05', '2026-06'])] }).state).toBe(
       'complete',

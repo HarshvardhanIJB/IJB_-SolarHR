@@ -67,11 +67,8 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
       });
       if (problem && !(carried && problem === 'locked'))
         throw new ConflictError('errors.openingPay.stale');
-      if (
-        r.kind === 'figures' &&
-        !old?.months.includes(month) &&
-        open.has(`${r.personId}:${month}`)
-      )
+      // Figures or a statement: a run made since would pay this month.
+      if (!old?.months.includes(month) && open.has(`${r.personId}:${month}`))
         throw new ConflictError('errors.openingPay.openRun');
     }
   }

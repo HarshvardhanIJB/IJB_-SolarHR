@@ -23,7 +23,7 @@
     "withheld": "You may not read the pay brought in for earlier months.",
     "file": "The file could not be read. Use the template and save it as an Excel workbook (.xlsx).",
     "ownStatement": "Nobody states their own pay. Take yourself out and another payroll user states yours; nothing was sent for anyone.",
-    "openRun": "One of these months now has an open pay run for that person. Finish the run or take them out of it, then bring the file in again."
+    "openRun": "One of these months has an open pay run for that person. Lock or cancel the run, or take them out of it, then bring the file in or record the statement again."
   },
   "state": {
     "missing": "Missing",
