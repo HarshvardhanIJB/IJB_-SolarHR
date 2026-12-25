@@ -1,12 +1,30 @@
-import { and, asc, eq, lt, sql } from '@solarhr/db/orm';
-import { onboardingCases, onboardingKitRenders, type Database } from '@solarhr/db';
-import { DomainError, getFieldCipher, NotFoundError, systemActor, withScope } from '@solarhr/core';
+import { and, asc, eq, isNull, lt, sql } from '@solarhr/db/orm';
+import {
+  legalEntities,
+  onboardingCases,
+  onboardingKitForms,
+  onboardingKitRenders,
+  onboardingKits,
+  type Database,
+} from '@solarhr/db';
+import {
+  DomainError,
+  getFieldCipher,
+  NotFoundError,
+  systemActor,
+  withScope,
+  type ScopedSession,
+} from '@solarhr/core';
 import { storeDocument } from '@solarhr/core/documents';
 import { createSigningRequest } from '@solarhr/core/esign';
 import type { FormDeps, FormOutcome } from '../forms-service';
 import { CASE_OWNER_TYPE, DOCUMENT_TYPES } from '../permissions';
 import { loadSettings } from '../settings';
-import { FONT_PLACEHOLDER, KIT_PURPOSE_HTML } from './service';
+import { sessionToday } from '../context';
+import { loadKit, type LoadedKit } from './definitions';
+import { measureCover, measureForm } from './fit';
+import type { Branding } from './render';
+import { brandingOf, FONT_PLACEHOLDER, KIT_PURPOSE_HTML } from './service';
 
 /*
  * The worker's part of the kit: the PDF of each page queued for printing or signing. The claim is
@@ -106,6 +124,93 @@ export async function processKitRender(
   }
 }
 
+/**
+ * Counts the pages of each form that states how many it fills and has not been counted since it last
+ * changed. Measured with the tallest header the company has: a letterhead, where one is set.
+ */
+export async function runFitSweep(
+  db: Database,
+  deps: FormDeps,
+  options: { limit?: number } = {},
+): Promise<number> {
+  const limit = options.limit ?? 5;
+  const forms = await db
+    .select()
+    .from(onboardingKitForms)
+    .where(
+      and(
+        isNull(onboardingKitForms.fit),
+        isNull(onboardingKitForms.effectiveTo),
+        sql`${onboardingKitForms.definition} -> 'layout' ->> 'pages' is not null`,
+      ),
+    )
+    .limit(limit);
+  const covers = await db
+    .select()
+    .from(onboardingKits)
+    .where(
+      and(
+        isNull(onboardingKits.fit),
+        isNull(onboardingKits.effectiveTo),
+        sql`${onboardingKits.definition} -> 'cover' -> 'layout' ->> 'pages' is not null`,
+      ),
+    )
+    .limit(limit);
+  let measured = 0;
+  const count = async (
+    orgId: string,
+    work: (kit: LoadedKit, header: Branding, s: ScopedSession) => Promise<void>,
+  ) => {
+    try {
+      await withScope(db, systemActor(orgId), async (s) => {
+        const kit = await loadKit(s.tx, orgId, await sessionToday(s));
+        const entities = await s.tx
+          .select()
+          .from(legalEntities)
+          .where(eq(legalEntities.orgId, orgId));
+        const tallest = entities.find((e) => e.letterheadFileKey) ?? entities[0];
+        if (!kit || !tallest) return;
+        await work(kit, await brandingOf(tallest, deps), s);
+        measured += 1;
+      });
+    } catch (error) {
+      console.warn(`[onboarding] page count failed: ${(error as Error).name}`);
+    }
+  };
+  for (const row of forms) {
+    await count(row.orgId, async (kit, header, s) => {
+      const form = kit.forms.find((f) => f.code === row.code);
+      if (!form) return;
+      const fit = await measureForm(deps.renderer, kit.kit, header, form);
+      // Saved again while being counted: the new one is counted on the next pass.
+      await s.tx
+        .update(onboardingKitForms)
+        .set({ fit })
+        .where(
+          and(
+            eq(onboardingKitForms.id, row.id),
+            sql`${onboardingKitForms.definition} = ${JSON.stringify(row.definition)}::jsonb`,
+          ),
+        );
+    });
+  }
+  for (const row of covers) {
+    await count(row.orgId, async (kit, header, s) => {
+      const fit = await measureCover(deps.renderer, kit.kit, header, kit.forms);
+      await s.tx
+        .update(onboardingKits)
+        .set({ fit })
+        .where(
+          and(
+            eq(onboardingKits.id, row.id),
+            sql`${onboardingKits.definition} = ${JSON.stringify(row.definition)}::jsonb`,
+          ),
+        );
+    });
+  }
+  return measured;
+}
+
 /** Makes every queued page, oldest first. A page left "rendering" by a crashed worker is retried. */
 export async function runKitSweep(
   db: Database,
@@ -133,6 +238,7 @@ export async function runKitSweep(
     )
     .orderBy(asc(onboardingKitRenders.updatedAt))
     .limit(options.limit ?? 20);
+  await runFitSweep(db, deps);
   const result = { ready: 0, failed: 0 };
   for (const { id } of queued) {
     const outcome = await processKitRender(db, id, deps);

@@ -3,6 +3,7 @@ export * from './answers';
 export * from './validate';
 export * from './status';
 export * from './views';
+export { countPages, fits, measureCover, measureForm, type FormFit } from './fit';
 export {
   exportKit,
   importKit,

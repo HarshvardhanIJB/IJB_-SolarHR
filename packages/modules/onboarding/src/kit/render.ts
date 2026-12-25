@@ -11,7 +11,10 @@ import {
   type FieldRef,
   type FixedRow,
   type FormDefinition,
+  ROW_HEIGHT,
+  TYPE_SIZE,
   type KitDefinition,
+  type PageLayout,
   type Party,
   type SignatureSlot,
 } from './model';
@@ -452,56 +455,59 @@ ${fontCss}
 @page { size: A4; margin: ${Object.values(PAGE_MARGIN).join(' ')}; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+:root { --type: ${TYPE_SIZE.standard}pt; --row: ${ROW_HEIGHT.standard}mm; }
 body { margin: 0; color: #1D1D1F; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
-  font-size: 9.5pt; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  font-size: var(--type); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.form { font-size: var(--type); }
 .form + .form, .form.break { break-before: page; }
 table { border-collapse: collapse; width: 100%; }
 table.sheet > thead > tr > td, table.sheet > tbody > tr > td { padding: 0; border: 0; }
 .head { display: flex; justify-content: space-between; gap: 12px; border-bottom: 2px solid #1D1D1F;
-  padding-bottom: 6px; margin-bottom: 8px; }
+  padding-bottom: 4px; margin-bottom: 6px; }
 .head .brand { display: flex; gap: 10px; align-items: flex-start; }
-.head img.logo { height: 36px; width: auto; }
-.head img.letterhead { max-width: 100%; max-height: 80px; }
-.head .name { font-size: 12.5pt; font-weight: 600; }
-.head .small { font-size: 7.5pt; color: #55555A; }
-.head .code { text-align: right; font-size: 8.5pt; white-space: nowrap; }
-.head .code b { font-size: 10.5pt; }
-h1 { font-size: 13pt; font-weight: 600; margin: 0; }
-.subtitle { color: #55555A; margin-bottom: 8px; }
-h2 { font-size: 10.5pt; font-weight: 600; margin: 10px 0 4px; break-after: avoid; }
-p { margin: 0 0 7px; orphans: 3; widows: 3; }
-p.note { border: 1px solid #C7C7CC; padding: 6px 8px; display: flow-root; }
-table.fields, table.grid { margin: 0 0 9px; }
-table.grid th, table.grid td, table.fields td { border: 1px solid #C7C7CC; padding: 4px 6px;
-  text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.head img.logo { height: 32px; width: auto; }
+.head img.letterhead { max-width: 100%; max-height: 72px; }
+.head .name { font-size: 1.3em; font-weight: 600; }
+.head .small { font-size: 0.8em; line-height: 1.2; color: #55555A; }
+.head .code { text-align: right; font-size: 0.9em; line-height: 1.2; white-space: nowrap; }
+.head .code b { font-size: 1.2em; }
+h1 { font-size: 1.35em; font-weight: 600; margin: 0; }
+.subtitle { color: #55555A; margin-bottom: 0.5em; }
+h2 { font-size: 1.1em; font-weight: 600; margin: 0.6em 0 0.25em; break-after: avoid; }
+p { margin: 0 0 0.45em; orphans: 3; widows: 3; }
+p.note { border: 1px solid #C7C7CC; padding: 3px 6px; display: flow-root; }
+table.fields, table.grid { margin: 0 0 0.55em; }
+table.grid th, table.grid td, table.fields td { border: 1px solid #C7C7CC;
+  padding: calc(var(--row) * 0.08) 4px; height: var(--row);
+  text-align: left; vertical-align: middle; overflow-wrap: break-word; }
 table.grid th { background: #F2F2F4; font-weight: 600; }
-table.grid td { height: 22px; }
 table.grid tr, table.fields tr { break-inside: avoid; }
 table.grid td.center { text-align: center; }
-table.fields td.label { color: #55555A; width: 22%; }
+table.fields td.label { color: #55555A; width: 18%; }
 table.fields.c1 td.label { width: 34%; }
 .label { color: #55555A; }
-.blank { display: inline-block; min-width: 90px; border-bottom: 1px solid #8E8E93; height: 1em; }
+.blank { display: inline-block; min-width: 70px; border-bottom: 1px solid #8E8E93; height: 1em; }
 .filled { font-weight: 600; }
-.ticks { margin: 0 0 7px; }
-.tick { display: inline-block; margin-right: 10px; }
-.box { display: inline-block; width: 11px; height: 11px; border: 1px solid #1D1D1F; font-size: 8pt;
-  line-height: 9px; text-align: center; vertical-align: -1px; }
-.photo { float: right; width: 30mm; height: 38mm; border: 1px solid #8E8E93; margin: 0 0 6px 10px;
-  display: flex; align-items: center; justify-content: center; text-align: center; font-size: 8pt;
+.ticks { margin: 0 0 0.45em; }
+.tick { display: inline-block; margin-right: 10px; white-space: nowrap; }
+.box { display: inline-block; width: 1.1em; height: 1.1em; border: 1px solid #1D1D1F;
+  font-size: 0.85em; line-height: 1em; text-align: center; vertical-align: -0.15em; }
+.photo { float: right; width: 28mm; height: 34mm; border: 1px solid #8E8E93; margin: 0 0 4px 8px;
+  display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.85em;
   color: #55555A; padding: 4px; }
-ol.strike { margin: 0 0 7px; padding-left: 0; list-style: none; }
-.signatures { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; break-inside: avoid;
+ol.strike { margin: 0 0 0.45em; padding-left: 0; list-style: none; }
+.signatures { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 0.8em; break-inside: avoid;
   clear: both; }
 .slot { flex: 1 1 28%; min-width: 45mm; }
 .slot-title { font-weight: 600; }
-.statement { font-size: 8.5pt; color: #55555A; }
-.sign-space { height: 40px; border-bottom: 1px solid #1D1D1F; display: flex; align-items: flex-end;
-  font-size: 8pt; color: #55555A; margin-bottom: 3px; }
-.signed { min-height: 40px; border-bottom: 1px solid #1D1D1F; font-size: 8.5pt; margin-bottom: 3px; }
-.line { margin-top: 3px; }
-.tail { break-inside: avoid; }
-.stamp { margin: 4px 0 0; font-size: 7.5pt; color: #55555A; clear: both; }
+.statement { font-size: 0.9em; color: #55555A; }
+.sign-space { height: calc(var(--row) * 1.6); border-bottom: 1px solid #1D1D1F; display: flex;
+  align-items: flex-end; font-size: 0.85em; color: #55555A; margin-bottom: 2px; }
+.signed { min-height: calc(var(--row) * 1.6); border-bottom: 1px solid #1D1D1F; font-size: 0.9em;
+  margin-bottom: 2px; }
+.line { display: inline-block; margin: 1px 10px 0 0; }
+.keep { break-inside: avoid; }
+.stamp { margin: 3px 0 0; font-size: 0.8em; color: #55555A; clear: both; }
 `;
 
 function header(ctx: RenderContext, form: FormDefinition | null): string {
@@ -534,8 +540,39 @@ function header(ctx: RenderContext, form: FormDefinition | null): string {
   return `<div class="head">${brand}${code}</div>`;
 }
 
-const sheet = (head: string, body: string) =>
-  `<section class="form"><table class="sheet"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table></section>`;
+/** The form's own type size and row height, for everything on its pages. */
+const densityOf = (layout: PageLayout | undefined) =>
+  layout?.typeSize || layout?.rowHeight
+    ? ` style="--type: ${Number(layout.typeSize ?? TYPE_SIZE.standard)}pt; --row: ${Number(layout.rowHeight ?? ROW_HEIGHT.standard)}mm"`
+    : '';
+
+/**
+ * The blocks as they print. A signature box never goes to a new page without the text it signs: it
+ * is kept with the block before it, and the code line with whatever ends the form.
+ */
+function bodyOf(blocks: readonly Block[], draw: (block: Block) => string, end: string): string {
+  const chunks: { html: string[]; signed: boolean }[] = [];
+  for (const block of blocks) {
+    const last = chunks.at(-1);
+    if (block.kind === 'signatures' && last) {
+      last.html.push(draw(block));
+      last.signed = true;
+    } else {
+      chunks.push({ html: [draw(block)], signed: block.kind === 'signatures' });
+    }
+  }
+  chunks.at(-1)?.html.push(end);
+  return chunks
+    .map((chunk, i) =>
+      chunk.signed || i === chunks.length - 1
+        ? `<div class="keep">${chunk.html.join('\n')}</div>`
+        : chunk.html.join('\n'),
+    )
+    .join('\n');
+}
+
+const sheet = (head: string, body: string, layout?: PageLayout) =>
+  `<section class="form"${densityOf(layout)}><table class="sheet"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table></section>`;
 
 const titleBlock = (title: string, subtitle: string | undefined) =>
   `<h1>${escapeHtml(title)}</h1><div class="subtitle">${escapeHtml(subtitle ?? '')}</div>`;
@@ -556,13 +593,16 @@ function formSection(ctx: RenderContext, item: RenderForm): string {
     inFull: item.inFull ?? NOTHING,
   };
   const drawn = item.referenceOnly ? { ...item, marks: {} } : item;
-  const blocks = item.form.blocks.map((b) => renderBlock(scope, b, drawn));
-  const last = blocks.pop() ?? '';
-  const body = blocks.join('\n');
+  const body = bodyOf(
+    item.form.blocks,
+    (block) => renderBlock(scope, block, drawn),
+    stampLine(item.form, item.stamp),
+  );
   const notice = item.referenceOnly ? `<p class="note">${REFERENCE_COPY}</p>` : '';
   return sheet(
     header(ctx, item.form),
-    `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}<div class="tail">${last}${stampLine(item.form, item.stamp)}</div>`,
+    `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}`,
+    item.form.layout,
   );
 }
 
@@ -574,6 +614,7 @@ function coverSection(ctx: RenderContext, cover: CoverInput): string {
   return sheet(
     header(ctx, null),
     `${titleBlock(ctx.kit.cover.title, ctx.kit.cover.subtitle)}${body}`,
+    ctx.kit.cover.layout,
   );
 }
 
@@ -722,9 +763,11 @@ export function renderPartHtml(
   const who = [textOf(scope, 'person.fullName', false), textOf(scope, 'job.employeeCode', false)]
     .filter(Boolean)
     .join(' · ');
-  const body = partBlocks(input.form, input.party, ctx.kit.answers, atExit)
-    .map((b) => renderBlock(scope, b, { marks: input.marks }))
-    .join('\n');
+  const body = bodyOf(
+    partBlocks(input.form, input.party, ctx.kit.answers, atExit),
+    (block) => renderBlock(scope, block, { marks: input.marks }),
+    stampLine(input.form, input.stamp),
+  );
   const reference = input.joinerReference
     ? `<p class="note">The joiner signed this form under reference ${escapeHtml(input.joinerReference)}.</p>`
     : '';
@@ -733,7 +776,8 @@ export function renderPartHtml(
     `${input.form.code} ${input.form.title}`,
     sheet(
       header(ctx, input.form),
-      `${titleBlock(input.form.title, input.form.subtitle)}<p class="filled">${escapeHtml(who)}</p>${reference}${body}${stampLine(input.form, input.stamp)}`,
+      `${titleBlock(input.form.title, input.form.subtitle)}<p class="filled">${escapeHtml(who)}</p>${reference}${body}`,
+      input.form.layout,
     ),
   );
 }

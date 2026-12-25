@@ -25,6 +25,7 @@ import {
   type FormDefinition,
   type KitDefinition,
   type KitProblem,
+  type PageLayout,
   type Rule,
 } from '@solarhr/module-onboarding/client';
 import { trpc } from '../../trpc/client';
@@ -45,7 +46,12 @@ type Configuration = KitOutputs['forms']['get'];
 
 export function KitDesignerPage() {
   const t = useT('kit.designer');
-  const query = trpc.joiningKit.forms.get.useQuery(undefined, { retry: false });
+  const query = trpc.joiningKit.forms.get.useQuery(undefined, {
+    retry: false,
+    // The worker counts a changed form's pages within a minute; the list asks until it has.
+    refetchInterval: (q) =>
+      Object.values(q.state.data?.fits ?? {}).includes('checking') ? 15_000 : false,
+  });
   if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? ''))
     return <NoAccess />;
   return (
@@ -66,6 +72,78 @@ export function KitDesignerPage() {
         <Designer config={query.data} />
       )}
     </Page>
+  );
+}
+
+/** Whether a form fills the pages its company says, or what stands in the way. */
+function FitNote({ code, fit }: { code: string; fit: Configuration['fits'][string] | undefined }) {
+  const t = useT('kit.designer.fit');
+  if (!fit) return null;
+  const testId = `fit-${code || 'cover'}`;
+  if (fit === 'checking')
+    return (
+      <span className="block w-full text-caption text-text-2" data-testid={testId}>
+        {t('checking')}
+      </span>
+    );
+  if (fit.pages <= fit.stated)
+    return (
+      <span className="block w-full text-caption text-text-2" data-testid={testId}>
+        {t('fits', { pages: fit.pages })}
+      </span>
+    );
+  return (
+    <div className="w-full" data-testid={testId}>
+      <Banner
+        tone="warning"
+        title={
+          fit.fitsAt
+            ? t('smaller', {
+                pages: fit.pages,
+                stated: fit.stated,
+                type: fit.fitsAt.typeSize,
+                row: fit.fitsAt.rowHeight,
+              })
+            : t('never', { pages: fit.pages, stated: fit.stated })
+        }
+      />
+    </div>
+  );
+}
+
+/** How densely a form prints and how many pages it is meant to fill. */
+function LayoutFields({
+  layout,
+  onChange,
+}: {
+  layout: PageLayout | undefined;
+  onChange: (next: PageLayout) => void;
+}) {
+  const t = useT('kit.designer.layout');
+  const pick = (key: keyof PageLayout, value: string) => {
+    const next = { ...layout };
+    if (value === '') delete next[key];
+    else next[key] = Number(value);
+    onChange(next);
+  };
+  const choices = (values: readonly number[], unit: (n: number) => string) => [
+    { value: 'standard', label: t('standard') },
+    ...values.map((n) => ({ value: String(n), label: unit(n) })),
+  ];
+  const field = (key: keyof PageLayout, values: readonly number[], unit: (n: number) => string) => (
+    <Pick
+      label={t(key)}
+      value={layout?.[key] === undefined ? 'standard' : String(layout[key])}
+      onChange={(v) => pick(key, v === 'standard' ? '' : v)}
+      options={choices(values, unit)}
+    />
+  );
+  return (
+    <div className="grid gap-4 sm:grid-cols-3">
+      {field('pages', [1, 2, 3, 4, 5, 6], (n) => t('pagesOf', { count: n }))}
+      {field('typeSize', [7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11], (n) => t('points', { size: n }))}
+      {field('rowHeight', [4.5, 5, 5.5, 5.8, 6.5, 7, 8, 9], (n) => t('millimetres', { size: n }))}
+    </div>
   );
 }
 
@@ -209,6 +287,7 @@ function FormList({
                 {form.code} · {form.applicability}
               </span>
             </span>
+            <FitNote code={form.code} fit={config.fits[form.code]} />
             {form.standsFor && <Badge tone="accent">{t(`statutory.${form.standsFor}`)}</Badge>}
             {config.reveals[form.code]?.waiting && (
               <Badge tone="warning">{t('revealWaiting')}</Badge>
@@ -477,6 +556,7 @@ function FormEditor({
             ]}
           />
         </div>
+        <LayoutFields layout={form.layout} onChange={(layout) => patch({ layout })} />
         <p className="text-callout font-medium">{t('rules')}</p>
         <Entries<Rule>
           items={form.appliesWhen ?? []}
@@ -521,6 +601,7 @@ function CoverCard({ config, edit }: { config: Configuration; edit: () => void }
       <p className="text-callout text-text-2">
         {t('questionCount', { count: config.kit.answers.length })}
       </p>
+      <FitNote code="" fit={config.fits['']} />
       <Button
         variant="secondary"
         className="self-start"
@@ -658,6 +739,10 @@ function CoverEditor({ config, close }: { config: Configuration; close: () => vo
           label={t('formSubtitle')}
           value={kit.cover.subtitle ?? ''}
           onChange={(v) => patch({ cover: { ...kit.cover, subtitle: v } })}
+        />
+        <LayoutFields
+          layout={kit.cover.layout}
+          onChange={(layout) => patch({ cover: { ...kit.cover, layout } })}
         />
       </Card>
       <Card className="flex flex-col gap-4">

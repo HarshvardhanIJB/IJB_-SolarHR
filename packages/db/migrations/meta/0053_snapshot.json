@@ -1,5 +1,5 @@
 {
-  "id": "4318477c-8a42-43b3-a8be-606055b88b15",
+  "id": "c0d9fca7-eb76-4d5d-9d44-c5579efb0442",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -31937,6 +31937,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "fit": {
+          "name": "fit",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sort_order": {
           "name": "sort_order",
           "type": "integer",
@@ -32746,6 +32752,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "fit": {
+          "name": "fit",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "effective_from": {
           "name": "effective_from",

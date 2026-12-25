@@ -91,6 +91,14 @@ async function branding(access: CaseAccess, deps: DocumentDeps): Promise<Brandin
         )
     : [];
   if (!row) throw new ConflictError('errors.onboarding.noLegalEntity');
+  return brandingOf(row, deps);
+}
+
+/** A company's name, address, logo and letterhead as a page prints them. */
+export async function brandingOf(
+  row: typeof legalEntities.$inferSelect,
+  deps: DocumentDeps,
+): Promise<Branding> {
   const image = async (key: string | null) => {
     if (!key) return null;
     const bytes = await (deps.store ?? getObjectStore()).get(key).catch(() => null);

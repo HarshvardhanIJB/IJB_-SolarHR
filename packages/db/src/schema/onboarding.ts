@@ -512,6 +512,8 @@ export const onboardingKits = pgTable(
     orgId: orgRef(),
     /** Cover sheet, header and footer wording, the company's own questions. */
     definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    /** What the worker found when it counted the cover's pages; null until it has, or after a change. */
+    fit: jsonb('fit').$type<{ stated: number; pages: number; fitsAt: unknown }>(),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),
     ...makers(),
@@ -533,6 +535,8 @@ export const onboardingKitForms = pgTable(
     code: text('code').notNull(),
     title: text('title').notNull(),
     definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    /** What the worker found when it counted the form's pages; null until it has, or after a change. */
+    fit: jsonb('fit').$type<{ stated: number; pages: number; fitsAt: unknown }>(),
     sortOrder: integer('sort_order').notNull().default(0),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),

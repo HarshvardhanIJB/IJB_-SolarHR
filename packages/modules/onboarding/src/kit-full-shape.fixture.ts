@@ -119,15 +119,19 @@ const text = (body: string, note = false): Block => ({
   ...(note ? { note } : {}),
 });
 type Field = [answer: string, label: string, full?: 'full'];
+/** Two to a row, as the paper has them; an address takes the whole row. */
 const fields = (...rows: Field[]): Block => ({
   kind: 'fields',
-  columns: 1,
+  columns: 2,
   fields: rows.map(([answer, label, full]) => ({
     answer,
     label,
     ...(full ? { full: true } : {}),
+    ...(/^address\.(current|permanent)$/.test(answer) ? { wide: true } : {}),
   })),
 });
+/** What the paper fills, at a setting its type and rows read well at. */
+const PAPER = (pages = 1) => ({ pages, typeSize: 9, rowHeight: 5 });
 type Option = [label: string, ...values: string[]];
 const options = (rows: Option[]) => rows.map(([label, ...values]) => ({ label, values }));
 const ticks = (label: string, answer: string, rows: Option[]): Block => ({
@@ -192,6 +196,7 @@ const form = (
   departmentLabel: 'PEOPLE DESK',
   applicability: 'Everyone',
   blocks,
+  layout: PAPER(),
   ...extra,
 });
 
@@ -317,113 +322,118 @@ const report = form(2, 'Report for duty', [
   ),
 ]);
 
-const personal = form(3, 'Personal particulars', [
-  { kind: 'photo', label: 'Photograph here' },
-  text('Give name and birth date as your identity papers have them.', true),
-  heading('1. Identity'),
-  fields(
-    ['person.fullName', 'Name as on identity card'],
-    ['job.employeeCode', 'Number (office)'],
-    ['person.fatherName', 'Father'],
-    ['person.motherName', 'Mother'],
-    ['person.spouseName', 'Spouse'],
-    ['person.dateOfBirth', 'Born on'],
-  ),
-  ticks('Gender', 'person.gender', GENDER),
-  ticks('Marital state', 'person.maritalStatus', MARITAL),
-  fields(
-    ['person.dateOfMarriage', 'Married on'],
-    ['person.bloodGroup', 'Blood group'],
-    ['person.nationality', 'Nationality'],
-    ['identity.pan', 'Tax card number', 'full'],
-    ['identity.aadhaar', 'Identity number', 'full'],
-    ['identity.licence', 'Driving licence'],
-    ['identity.licenceExpiry', 'Licence valid to'],
-    ['identity.passport', 'Passport'],
-    ['identity.passportExpiry', 'Passport valid to'],
-    ['identity.uan', 'Fund account number', 'full'],
-    ['identity.esic', 'State insurance number', 'full'],
-    ['person.mobile', 'First mobile'],
-    ['person.email', 'Own email'],
-  ),
-  heading('2. Homes'),
-  fields(['address.current', 'Present home'], ['address.currentPincode', 'Present PIN']),
-  ticks('Permanent home is the present one', 'address.sameAsCurrent', YES_NO),
-  fields(['address.permanent', 'Permanent home'], ['address.permanentPincode', 'Permanent PIN']),
-  heading('3. Emergency'),
-  table(
-    [
-      of('Person', 'name'),
-      of('Relation', 'relation'),
-      of('Phone', 'phone'),
-      asked('Town', 'contactCity'),
-    ],
-    { source: 'emergency', minRows: 2, numbered: true },
-  ),
-  heading('4. Family and dependants'),
-  table(
-    [
-      of('Full name', 'name'),
-      of('Relation', 'relation'),
-      of('Born', 'dateOfBirth'),
-      asked('Gender', 'familyGender'),
-      of('Dependent', 'dependent'),
-    ],
-    { source: 'family', minRows: 4, numbered: true },
-  ),
-  heading('5. Qualifications'),
-  table(
-    [
-      col('Level'),
-      of('Course or trade', 'qualification'),
-      of('Institution', 'institution'),
-      of('Year', 'year'),
-      of('Marks', 'result'),
-    ],
-    {
-      source: 'education',
-      rows: [
-        ['school', 'Tenth standard', 'secondary'],
-        ['senior', 'Twelfth or trade', 'higher_secondary'],
-        ['degree', 'First degree', 'graduate'],
-        ['higher', 'Higher degree', 'post_graduate'],
-        ['other', 'Trade certificates', 'other'],
-      ].map(([key, cell, level]) => ({
-        key: key!,
-        cells: [cell!],
-        match: { field: 'level', values: [level!] },
-      })),
-    },
-  ),
-  heading('6. Earlier posts, latest first'),
-  table(
-    [
-      of('Employer', 'employer'),
-      of('Last post', 'designation'),
-      of('From', 'from'),
-      of('To', 'to'),
-      asked('Yearly pay', 'lastPay'),
-      of('Why left', 'reason'),
-    ],
-    { source: 'experience', minRows: 3 },
-  ),
-  heading('7. Health and record'),
-  ticks('Allergy, long illness or giddiness', 'health.hasConditions', [
-    ['None', 'no'],
-    ['Some', 'yes'],
-  ]),
-  fields(['health.details', 'Which illness']),
-  ticks('Past legal or disciplinary matter', 'legal.hasRecord', [
-    ['None', 'no'],
-    ['Some', 'yes'],
-  ]),
-  fields(['legal.details', 'Which matter']),
-  text('These particulars are true and complete; a false one may end my employment.'),
-  signatures(
-    sign('joiner', 'joiner', 'Employee', ['name', 'place', 'date']),
-    sign('hr', 'hr', 'Record checked and entered by'),
-  ),
-]);
+const personal = form(
+  3,
+  'Personal particulars',
+  [
+    { kind: 'photo', label: 'Photograph here' },
+    text('Give name and birth date as your identity papers have them.', true),
+    heading('1. Identity'),
+    fields(
+      ['person.fullName', 'Name as on identity card'],
+      ['job.employeeCode', 'Number (office)'],
+      ['person.fatherName', 'Father'],
+      ['person.motherName', 'Mother'],
+      ['person.spouseName', 'Spouse'],
+      ['person.dateOfBirth', 'Born on'],
+    ),
+    ticks('Gender', 'person.gender', GENDER),
+    ticks('Marital state', 'person.maritalStatus', MARITAL),
+    fields(
+      ['person.dateOfMarriage', 'Married on'],
+      ['person.bloodGroup', 'Blood group'],
+      ['person.nationality', 'Nationality'],
+      ['identity.pan', 'Tax card number', 'full'],
+      ['identity.aadhaar', 'Identity number', 'full'],
+      ['identity.licence', 'Driving licence'],
+      ['identity.licenceExpiry', 'Licence valid to'],
+      ['identity.passport', 'Passport'],
+      ['identity.passportExpiry', 'Passport valid to'],
+      ['identity.uan', 'Fund account number', 'full'],
+      ['identity.esic', 'State insurance number', 'full'],
+      ['person.mobile', 'First mobile'],
+      ['person.email', 'Own email'],
+    ),
+    heading('2. Homes'),
+    fields(['address.current', 'Present home'], ['address.currentPincode', 'Present PIN']),
+    ticks('Permanent home is the present one', 'address.sameAsCurrent', YES_NO),
+    fields(['address.permanent', 'Permanent home'], ['address.permanentPincode', 'Permanent PIN']),
+    heading('3. Emergency'),
+    table(
+      [
+        of('Person', 'name'),
+        of('Relation', 'relation'),
+        of('Phone', 'phone'),
+        asked('Town', 'contactCity'),
+      ],
+      { source: 'emergency', minRows: 2, numbered: true },
+    ),
+    heading('4. Family and dependants'),
+    table(
+      [
+        of('Full name', 'name'),
+        of('Relation', 'relation'),
+        of('Born', 'dateOfBirth'),
+        asked('Gender', 'familyGender'),
+        of('Dependent', 'dependent'),
+      ],
+      { source: 'family', minRows: 4, numbered: true },
+    ),
+    heading('5. Qualifications'),
+    table(
+      [
+        col('Level'),
+        of('Course or trade', 'qualification'),
+        of('Institution', 'institution'),
+        of('Year', 'year'),
+        of('Marks', 'result'),
+      ],
+      {
+        source: 'education',
+        rows: [
+          ['school', 'Tenth standard', 'secondary'],
+          ['senior', 'Twelfth or trade', 'higher_secondary'],
+          ['degree', 'First degree', 'graduate'],
+          ['higher', 'Higher degree', 'post_graduate'],
+          ['other', 'Trade certificates', 'other'],
+        ].map(([key, cell, level]) => ({
+          key: key!,
+          cells: [cell!],
+          match: { field: 'level', values: [level!] },
+        })),
+      },
+    ),
+    heading('6. Earlier posts, latest first'),
+    table(
+      [
+        of('Employer', 'employer'),
+        of('Last post', 'designation'),
+        of('From', 'from'),
+        of('To', 'to'),
+        asked('Yearly pay', 'lastPay'),
+        of('Why left', 'reason'),
+      ],
+      { source: 'experience', minRows: 3 },
+    ),
+    heading('7. Health and record'),
+    ticks('Allergy, long illness or giddiness', 'health.hasConditions', [
+      ['None', 'no'],
+      ['Some', 'yes'],
+    ]),
+    fields(['health.details', 'Which illness']),
+    ticks('Past legal or disciplinary matter', 'legal.hasRecord', [
+      ['None', 'no'],
+      ['Some', 'yes'],
+    ]),
+    fields(['legal.details', 'Which matter']),
+    text('These particulars are true and complete; a false one may end my employment.'),
+    signatures(
+      sign('joiner', 'joiner', 'Employee', ['name', 'place', 'date']),
+      sign('hr', 'hr', 'Record checked and entered by'),
+    ),
+  ],
+  { layout: PAPER(2) },
+);
 
 const bank = form(4, 'Salary account mandate', [
   text('Attach a cancelled cheque or passbook page showing name, account and branch code.', true),
@@ -1077,6 +1087,7 @@ export const fullShapeKit = (): KitFile =>
       cover: {
         title: 'Joining pack',
         subtitle: 'New starter sheet, completed by the people desk',
+        layout: PAPER(),
         blocks: [
           text('Complete every form that applies. Attach copies and bring the originals.', true),
           fields(

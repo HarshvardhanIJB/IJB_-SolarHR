@@ -1332,6 +1332,21 @@
       "slotParty": "Who signs",
       "slotHow": "How",
       "atExit": "Signed when the person leaves",
+      "fit": {
+        "checking": "Checking the page count",
+        "fits": "Prints on {pages, plural, one {# page} other {# pages}}",
+        "smaller": "Prints on {pages, plural, one {# page} other {# pages}}, meant for {stated}. It fits at {type} pt type and {row} mm rows.",
+        "never": "Prints on {pages, plural, one {# page} other {# pages}}, meant for {stated}, even at the smallest setting. Shorten the form or allow more pages."
+      },
+      "layout": {
+        "pages": "Pages it fills",
+        "typeSize": "Type size",
+        "rowHeight": "Row height",
+        "standard": "Standard",
+        "pagesOf": "{count, plural, one {# page} other {# pages}}",
+        "points": "{size} pt",
+        "millimetres": "{size} mm"
+      },
       "statement": "Wording above the signature",
       "addSlot": "Add a signature box",
       "slotNumber": "Box {number}",

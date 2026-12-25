@@ -56,12 +56,14 @@ import {
   getMySignedForm,
   importKit,
   listMyKitParts,
+  measureForm,
   prepareCaseSignature,
   prepareMyPartSignature,
   prepareMySignature,
   previewMyKit,
   printCaseKit,
   printMyKit,
+  readKitConfiguration,
   registerKitSource,
   registerLeavingPeople,
   requestCaseKitScan,
@@ -79,6 +81,7 @@ import {
   verifyCaseForm,
   type KitView,
 } from './index';
+import { signatureSlots } from './kit/model';
 import { printDate, REFERENCE_COPY } from './kit/render';
 import { fullShapeKit } from './kit-full-shape.fixture';
 import { seedOnboardingForTest } from './testing';
@@ -1992,6 +1995,101 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         (word) => !whole.some((line) => line.includes(plain(word))),
       );
       expect(broken).toEqual([]);
+    }, 600_000);
+
+    const statedPages = (code: string) =>
+      fullShapeKit().forms.find((f) => f.code === code)!.layout!.pages!;
+
+    it('fills the pages the paper fills: one a form, two for the particulars, sixteen in all', async () => {
+      const over: string[] = [];
+      for (const who of NEW) {
+        for (const form of applies(who)) {
+          const pages = (await printed(who, form)).length;
+          if (pages !== statedPages(form))
+            over.push(`${who} ${form}: ${pages} pages, the paper has ${statedPages(form)}`);
+        }
+      }
+      expect(over).toEqual([]);
+      // The cover, fourteen forms and the second page of the particulars.
+      expect((await printed('yard', null)).length).toBe(16);
+      expect((await printed('clerk', null)).length).toBe(15);
+    }, 600_000);
+
+    it('never puts a signature box on a page without the text it signs', async () => {
+      const boxes = fullShapeKit()
+        .forms.flatMap((f) => signatureSlots(f))
+        .flatMap((slot) => [slot.title, slot.statement ?? '']);
+      // Longest first, so a title inside another is not left in pieces.
+      const furniture = [
+        ...boxes,
+        'Signature',
+        'Employee code:',
+        'Designation:',
+        'Name:',
+        'Date:',
+        'Place:',
+      ]
+        .filter(Boolean)
+        .map(squash)
+        .sort((a, b) => b.length - a.length);
+      for (const who of NEW) {
+        const { renderId } = await printMyKit(t.client.db, await cand(who), null, deps());
+        await sweep();
+        const [row] = await q<{ document_id: string }>(
+          `select document_id from onboarding_kit_renders where id = $1`,
+          [renderId],
+        );
+        const pages = await layout(await bytesOfDocument(row!.document_id));
+        pages.forEach((page, i) => {
+          // Between the running header and the footer.
+          let body = squash(
+            page.items
+              .filter((item) => item.y > 75 && item.y < page.height - 130)
+              .map((item) => item.text)
+              .join(''),
+          ).replace(/TQ-\d\d·revision3·answersfingerprint[0-9A-F]+/g, '');
+          for (const piece of furniture) body = body.split(piece).join('');
+          expect(body.length, `${who} page ${i + 1}: only signature boxes`).toBeGreaterThan(20);
+        });
+      }
+    }, 600_000);
+
+    it('tells the designer whether each form fits its pages, and at what setting if not', async () => {
+      // A pass counts a handful of forms; the kit has fourteen and a cover.
+      for (let pass = 0; pass < 4; pass += 1) await sweep();
+      const configuration = await as(approver, (s) => readKitConfiguration(s));
+      const found = Object.entries(configuration.fits);
+      expect(found).toHaveLength(15);
+      expect(
+        found.filter(([, fit]) => fit === 'checking' || fit.pages > fit.stated),
+        'forms that do not fit, or were not counted',
+      ).toEqual([]);
+
+      const header = { entity: { legalName: 'Invented Works', addressLines: [] } };
+      const { kit } = fullShapeKit();
+      const paragraphs = (count: number) => ({
+        code: 'TQ-99',
+        title: 'Long wording',
+        applicability: 'Everyone',
+        layout: { pages: 1 },
+        blocks: Array.from({ length: count }, (_, i) => ({
+          kind: 'text' as const,
+          text: `${i + 1}. A sentence of the company’s wording, long enough to fill one line.`,
+        })),
+      });
+      // Far too much for one page at any setting a person can read.
+      const never = await measureForm(renderer, kit, header, paragraphs(60));
+      expect(never).toMatchObject({ stated: 1, fitsAt: null });
+      expect(never!.pages).toBeGreaterThan(1);
+      // Somewhere between one and sixty lines there is a length that only a smaller type holds.
+      let smaller = null;
+      for (let count = 34; count <= 56 && !smaller; count += 2) {
+        const fit = await measureForm(renderer, kit, header, paragraphs(count));
+        if (fit!.pages > 1) smaller = fit!.fitsAt;
+      }
+      expect(smaller).not.toBeNull();
+      expect(smaller!.typeSize).toBeGreaterThanOrEqual(7.5);
+      expect(smaller!.rowHeight).toBeGreaterThanOrEqual(4.5);
     }, 600_000);
 
     it('takes the return line from the stores once the person is leaving, and not before', async () => {

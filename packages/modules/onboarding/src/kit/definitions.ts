@@ -11,6 +11,7 @@ import {
   type KitDefinition,
   type KitFile,
 } from './model';
+import type { FormFit } from './fit';
 import { proposeReveals, revealStandings, type RevealStanding } from './reveals';
 import { kitProblems, type KitProblem } from './validate';
 
@@ -81,6 +82,38 @@ export interface KitConfiguration {
   problems: KitProblem[];
   /** Per form code: the numbers approved to print in full, and those waiting for a second person. */
   reveals: Record<string, RevealStanding>;
+  /**
+   * Per form code (the cover sheet under `''`), for those that state a page count: what the worker
+   * found, or `checking` until it has.
+   */
+  fits: Record<string, FormFit | 'checking'>;
+}
+
+/** The page counts of the kit as it stands. */
+async function readFits(
+  s: ScopedSession,
+  loaded: LoadedKit,
+): Promise<Record<string, FormFit | 'checking'>> {
+  const orgId = s.actor.orgId;
+  const forms = await s.tx
+    .select({ code: onboardingKitForms.code, fit: onboardingKitForms.fit })
+    .from(onboardingKitForms)
+    .where(and(eq(onboardingKitForms.orgId, orgId), isNull(onboardingKitForms.effectiveTo)));
+  const [kit] = await s.tx
+    .select({ fit: onboardingKits.fit })
+    .from(onboardingKits)
+    .where(and(eq(onboardingKits.orgId, orgId), isNull(onboardingKits.effectiveTo)));
+  const found = new Map<string, unknown>([
+    ...forms.map((f) => [f.code, f.fit] as const),
+    ['', kit?.fit],
+  ]);
+  const stated = [
+    ...loaded.forms.filter((f) => f.layout?.pages).map((f) => f.code),
+    ...(loaded.kit.cover.layout?.pages ? [''] : []),
+  ];
+  return Object.fromEntries(
+    stated.map((code) => [code, (found.get(code) as FormFit | null | undefined) ?? 'checking']),
+  );
 }
 
 export async function readKitConfiguration(s: ScopedSession): Promise<KitConfiguration> {
@@ -92,6 +125,7 @@ export async function readKitConfiguration(s: ScopedSession): Promise<KitConfigu
     forms: loaded?.forms ?? [],
     problems: loaded ? kitProblems(loaded.kit, loaded.forms) : [],
     reveals: Object.fromEntries(await revealStandings(s.tx, s.actor.orgId)),
+    fits: loaded ? await readFits(s, loaded) : {},
   };
 }
 
@@ -118,8 +152,9 @@ async function writeKit(s: ScopedSession, definition: KitDefinition, today: stri
   if (open && open.effectiveFrom >= today) {
     await s.tx
       .update(onboardingKits)
-      .set({ definition, updatedBy: s.actor.userId })
+      .set({ definition, fit: null, updatedBy: s.actor.userId })
       .where(eq(onboardingKits.id, open.id));
+    await forgetFits(s);
     return;
   }
   if (open) {
@@ -135,6 +170,17 @@ async function writeKit(s: ScopedSession, definition: KitDefinition, today: stri
     createdBy: s.actor.userId,
     updatedBy: s.actor.userId,
   });
+  await forgetFits(s);
+}
+
+/** The header and footer are on every page: a change to them asks for every form to be counted again. */
+async function forgetFits(s: ScopedSession) {
+  await s.tx
+    .update(onboardingKitForms)
+    .set({ fit: null })
+    .where(
+      and(eq(onboardingKitForms.orgId, s.actor.orgId), isNull(onboardingKitForms.effectiveTo)),
+    );
 }
 
 async function openForm(s: ScopedSession, code: string) {
@@ -163,6 +209,7 @@ async function writeForm(
   const values = {
     title: form.title,
     definition: form,
+    fit: null,
     sortOrder: sortOrder ?? open?.sortOrder ?? (await nextOrder(s)),
     updatedBy: s.actor.userId,
   };

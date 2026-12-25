@@ -218,6 +218,19 @@ export const formCode = z
   .trim()
   .regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,29}$/);
 
+/**
+ * How densely a form prints, and how many pages it is meant to fill: the company's choice. Below the
+ * floors a form can neither be read nor written on, so no setting goes under them.
+ */
+export const TYPE_SIZE = { floor: 7.5, standard: 9.5, ceiling: 11 } as const; // points
+export const ROW_HEIGHT = { floor: 4.5, standard: 5.8, ceiling: 9 } as const; // millimetres
+export const pageLayout = z.strictObject({
+  pages: z.number().int().min(1).max(6).optional(),
+  typeSize: z.number().min(TYPE_SIZE.floor).max(TYPE_SIZE.ceiling).optional(),
+  rowHeight: z.number().min(ROW_HEIGHT.floor).max(ROW_HEIGHT.ceiling).optional(),
+});
+export type PageLayout = z.infer<typeof pageLayout>;
+
 export const formDefinition = z.strictObject({
   code: formCode,
   title: short(200),
@@ -235,6 +248,7 @@ export const formDefinition = z.strictObject({
     .enum(['pf_declaration', 'pf_nomination', 'gratuity_nomination', 'esi_declaration'])
     .optional(),
   blocks: z.array(blockSchema).min(1).max(60),
+  layout: pageLayout.optional(),
 });
 export type FormDefinition = z.infer<typeof formDefinition>;
 
@@ -249,6 +263,7 @@ export const kitDefinition = z.strictObject({
     title: short(200),
     subtitle: wording(300).optional(),
     blocks: z.array(blockSchema).max(30),
+    layout: pageLayout.optional(),
   }),
   /** The questions the company's forms ask that the record does not hold. */
   answers: z.array(answerDef).max(150),
