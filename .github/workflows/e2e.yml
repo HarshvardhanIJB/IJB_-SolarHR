@@ -366,7 +366,7 @@ jobs:
 
   # The app the demo sweep opens, built once for the run. Demo mode must be known when the app is built
   # (a demo build renders every page per request), exactly as Dockerfile.web builds the hosted demo site.
-  # Packed with tar because the build holds links that an artifact would not keep.
+  # Packed with tar, which keeps any links and file modes in the build as they are.
   build:
     name: Build the app for the demo sweep
     needs: plan
@@ -559,18 +559,6 @@ jobs:
             echo '| Group | Result | Seconds | Counts |'
             echo '| --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
-          # PROVING RUN ONLY (removed in the next commit): free memory and the five largest processes,
-          # every 15 seconds.
-          (
-            while true; do
-              printf '%(%H:%M:%S)T avail=%sMB' -1 "$(free -m | awk '/^Mem/ {print $7}')"
-              ps -eo rss=,pid=,etimes=,args= --sort=-rss | head -5 |
-                awk '{printf " | %dMB pid=%s age=%ss %s %s %s", $1/1024, $2, $3, $4, $5, $6}'
-              echo
-              sleep 15
-            done
-          ) > "$RUNNER_TEMP/mem.log" 2>&1 &
-          sampler=$!
           status=0
           for group in $E2E_GROUPS; do
             only=''
@@ -646,64 +634,7 @@ jobs:
             echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
           done
           if [ -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/failed.log" "$RUNNER_TEMP/step.log"; fi
-          kill "$sampler" 2> /dev/null || true
-          cp "$RUNNER_TEMP/step.log" "$RUNNER_TEMP/tests.log"
           exit $status
-      # PROVING RUN ONLY (removed in the next commit): memory and the sweep's own lines, as annotations.
-      - name: Proving run, memory and slowest screens
-        if: always()
-        run: |
-          L="$RUNNER_TEMP/tests.log"
-          M="$RUNNER_TEMP/mem.log"
-          touch "$L" "$M"
-          note() {
-            local text
-            text="$(printf '%s' "$2" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-260 | head -c 3500)"
-            text="${text//'%'/'%25'}"
-            text="${text//$'\r'/'%0D'}"
-            text="${text//$'\n'/'%0A'}"
-            echo "::notice title=DIAG $1::$text"
-          }
-          note peak "least free: $(sed -E 's/.*avail=([0-9]+)MB.*/\1/' "$M" | sort -n | head -1) MB. Largest next-server: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s next-server[^|]*' "$M" | sort -n | tail -1). Largest process of all: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s [^|]*' "$M" | sort -n | tail -1)"
-          note sweep "$(grep -h -E '^[a-z]+: ([0-9]+ screens opened|slowest )' "$L" | sort -u | head -12)"
-          note date "Runner's real clock when the lane ended: $(date -u +%Y-%m-%dT%H:%M:%SZ). $(grep -h 'pinned date' "$L" | sort -u | head -4)"
-      # PROVING RUN ONLY (removed in the next commit): every line the allow-list does not name, by
-      # sign-in, in pieces a notice can hold.
-      - name: Proving run, the lines the allow-list does not name
-        if: always()
-        run: |
-          L="$RUNNER_TEMP/tests.log"
-          touch "$L"
-          cd "$RUNNER_TEMP"
-          sed 's/\x1b\[[0-9;]*m//g' "$L" | awk '
-            /^[[:space:]]*Error: [a-z]+: [0-9]+ screens opened; not allowed \([0-9]+\):[[:space:]]*$/ {
-              who = $2; sub(":", "", who); on = 1; next
-            }
-            on && /^[[:space:]]*$/ { on = 0; next }
-            on {
-              line = $0; sub(/^[[:space:]]+/, "", line); key = who " | " substr(line, 1, 420)
-              if (!(key in seen)) { seen[key] = 1; print key }
-            }
-          ' > lines.txt || true
-          # Pieces of at most 3,300 characters, whole lines only.
-          rm -f lines-part-*
-          awk -v max=3300 '
-            size + length($0) + 1 > max && size > 0 { part += 1; size = 0 }
-            { print > sprintf("lines-part-%02d", part + 1); size += length($0) + 1 }
-          ' lines.txt
-          pieces=$(find . -maxdepth 1 -name 'lines-part-*' | grep -c '' || true)
-          echo "::notice title=DIAG found::$(grep -c '' lines.txt || true) line(s) in $pieces piece(s). By sign-in: $(cut -d' ' -f1 lines.txt | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
-          shown=0
-          for piece in lines-part-*; do
-            [ -f "$piece" ] || continue
-            shown=$((shown + 1))
-            if [ "$shown" -gt 9 ]; then break; fi
-            text="$(cat "$piece")"
-            text="${text//'%'/'%25'}"
-            text="${text//$'\r'/'%0D'}"
-            text="${text//$'\n'/'%0A'}"
-            echo "::notice title=DIAG lines $shown of $pieces::$text"
-          done
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
       # put on the run page (and in the annotations API), so a session can read why without the log.
       - name: Why it failed (last lines of the failed step)
