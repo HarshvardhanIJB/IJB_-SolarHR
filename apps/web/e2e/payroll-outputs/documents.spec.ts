@@ -223,6 +223,7 @@ test('the screen works from the keyboard', async ({ browser, baseURL, viewport }
   await expect(radio('Register')).toBeChecked();
   await tabOnto(page, radio('Standard'));
   await page.keyboard.press('ArrowRight');
+  await expect(radio('Our own')).toBeFocused();
   await page.keyboard.press('Space');
   await expect(radio('Our own')).toBeChecked();
   const heading = page.getByLabel('Register heading', { exact: true });
@@ -242,6 +243,9 @@ test('the screen and its preview in the dark theme', async ({ browser, baseURL, 
   await open(page, SCREEN);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('radio', { name: 'Our own' }).click();
+  await expect(page.getByTestId('header-rows')).toBeVisible();
+  // Scanned before the preview opens: its frame runs no script, so the scan cannot enter it.
+  await expectNoAxeViolations(page, 'layout screen, dark');
   await page.getByRole('button', { name: 'Show preview' }).click();
   await expect(paper(page)).toContainText('Staff details');
   // The paper stays white in a dark app: it is what prints.
@@ -250,7 +254,6 @@ test('the screen and its preview in the dark theme', async ({ browser, baseURL, 
     'rgb(255, 255, 255)',
   );
   await noSideScroll(page);
-  await expectNoAxeViolations(page, 'layout screen, dark');
   await maker.context.close();
 });
 
