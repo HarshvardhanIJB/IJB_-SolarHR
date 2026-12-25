@@ -2570,6 +2570,42 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Opening pay and tax figures. `openpay-setup` makes its own legal entity (WPO) and team, two payroll
+    // people, an HR administrator and a draft October run; `openpay` (1440 px) and then `openpay-phone`
+    // (360 px) each meet the block, import a file with errors and one without, approve it and record a
+    // statement for people of their own. `openpay-cleanup` removes everything. E2E_OPENPAY_ONLY=true
+    // skips the other packages' projects before it.
+    {
+      name: 'openpay-setup',
+      testMatch: /\/openpay\/setup\.spec\.ts/,
+      teardown: 'openpay-cleanup',
+      dependencies: process.env.E2E_OPENPAY_ONLY ? [] : ['tax-phone'],
+    },
+    { name: 'openpay-cleanup', testMatch: /\/openpay\/cleanup\.spec\.ts/ },
+    {
+      name: 'openpay',
+      testMatch: /\/openpay\/flow\.spec\.ts/,
+      dependencies: ['openpay-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'openpay-phone',
+      testMatch: /\/openpay\/flow\.spec\.ts/,
+      dependencies: ['openpay'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // A real site from empty: the setup screen, then every navigation entry (own server; see above).
     {
       name: 'real-site',

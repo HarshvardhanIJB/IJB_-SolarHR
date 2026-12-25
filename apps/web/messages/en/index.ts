@@ -26,6 +26,7 @@ import backup from './backup.json';
 import incentives from './incentives.json';
 import loans from './loans.json';
 import taxDeclarations from './taxDeclarations.json';
+import openingPay from './openingPay.json';
 import goLive from './goLive.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
@@ -80,6 +81,7 @@ const en = {
   incentives,
   loans,
   taxDeclarations,
+  openingPay,
   goLive,
   movements,
   offboarding,

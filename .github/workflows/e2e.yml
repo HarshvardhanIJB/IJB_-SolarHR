@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets petty benefits engage learn analytics reports muster'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help openpay sheets petty benefits engage learn analytics reports muster'
         type: string
         default: all
       pin_now:
@@ -148,6 +148,7 @@ jobs:
             ['analytics'],
             ['reports'],
             ['tax'],
+            ['openpay'],
             ['muster'],
           ];
           const ALL = LANES.flat();
@@ -203,6 +204,8 @@ jobs:
             incentives: ['inc'],
             'tax-declarations': ['tax'],
             taxDeclarations: ['tax'],
+            'opening-pay': ['openpay'],
+            openingPay: ['openpay'],
             travel: ['trv'],
             settlements: ['fnf'],
             assets: ['ast'],
@@ -611,6 +614,7 @@ jobs:
               analytics) projects='analytics*' only=E2E_ANALYTICS_ONLY ;;
               reports) projects='reports*' only=E2E_REPORTS_ONLY ;;
               tax) projects='tax*' only=E2E_TAX_ONLY ;;
+              openpay) projects='openpay*' only=E2E_OPENPAY_ONLY ;;
               muster) projects='muster*' only=E2E_MUSTER_ONLY ;;
               # The built app (apps/web/playwright.config.ts), unless the run is at a pinned date: the
               # pinned date is not let into a production server.

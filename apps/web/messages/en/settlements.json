@@ -24,7 +24,8 @@
       "label": "Which settlements",
       "open": "In progress",
       "all": "All"
-    }
+    },
+    "noPayRun": "No pay run can pay this"
   },
   "start": {
     "title": "Start a final settlement",
@@ -83,7 +84,8 @@
     "approve": "Next: an HR administrator approves it.",
     "pay": "Next: the payroll run of the leaving month pays it.",
     "held": "On hold: nobody acts until the hold is lifted.",
-    "none": "Nothing waits on anyone."
+    "none": "Nothing waits on anyone.",
+    "noPayRun": "No pay run here can pay this settlement"
   },
   "detail": {
     "title": "Final settlement",
@@ -107,7 +109,9 @@
     "heldTitle": "Payment on hold",
     "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay.",
     "warningsTitle": "Worth a look",
-    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run."
+    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
+    "noPayRunTitle": "No pay run here can pay this settlement",
+    "noPayRunText": "The last working month has no pay run for this person’s pay group, and none can be made: the group’s settings do not reach that month. It stays listed as unpaid. A payment made outside a pay run cannot be recorded here."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -130,6 +134,8 @@
     "NO_CONTRIBUTION_SETTINGS": "The person's provident fund and other contribution settings are missing.",
     "MISSING_BIRTH_DATE": "The person's date of birth is missing.",
     "DECLARATION_WITHHELD": "You may not read this person's tax declaration, so the tax cannot be worked out. Ask payroll to work out this settlement.",
+    "OPENING_PAY_MISSING": "Pay and tax of earlier months of this tax year have not been brought in, so the tax cannot be worked out. Ask payroll to add them under Opening pay.",
+    "OPENING_PAY_WITHHELD": "You may not read the pay brought in for earlier months, so the tax cannot be worked out. Ask payroll to work out this settlement.",
     "FINAL_MONTH_LOCKED": "The leaving month was already paid in full by a locked payroll run: this settlement cannot be paid through payroll.",
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
@@ -279,7 +285,9 @@
       "recoveries": "Recoveries",
       "employer": "Company contributions (not paid to the person)",
       "held": "Pay held earlier"
-    }
+    },
+    "leftOut": "Not taken for the leaving month",
+    "leftOutText": "The month was brought in from before this product paid, so these were left out. Payroll adds as a recovery whatever the earlier payroll tool did not take."
   },
   "parts": {
     "title": "Parts of the settlement",
@@ -593,6 +601,7 @@
   },
   "warning": {
     "MINIMUM_WAGE_UNKNOWN": "A minimum wage should count in the bonus ceiling but no current order is in the rules: the bonus uses the calculation ceiling alone. Enter the order in the rules studio.",
+    "MONTHLY_DEDUCTIONS_LEFT_OUT": "Loan instalments or premiums were not taken, because the leaving month was brought in. Open the figures to see them by name and amount. Add as a recovery whatever the earlier payroll tool did not take.",
     "other": "Something needs a look."
   }
 }

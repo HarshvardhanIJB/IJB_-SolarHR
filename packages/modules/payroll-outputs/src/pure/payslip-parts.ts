@@ -173,10 +173,14 @@ export function rulesHtml(d: PayslipData, form: 'list' | 'count'): string {
 }
 
 /** What a slip must say where it applies: why it is unusual, and what is not yet verified. */
-function mustSay(d: PayslipData, rules: 'list' | 'count' | null): string {
+function mustSay(d: PayslipData, rules: 'list' | 'count' | null, ytd: boolean): string {
   return [
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
+      : '',
+    // Said where the year-to-date columns are printed: they begin with the payslips made here.
+    ytd && d.earlierPayElsewhere
+      ? `<p>Year to date counts the payslips made here: pay of earlier months of this tax year is not in those columns.${d.tax ? ' The income tax summary does include it.' : ''}</p>`
       : '',
     d.afterExit
       ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
@@ -185,8 +189,8 @@ function mustSay(d: PayslipData, rules: 'list' | 'count' | null): string {
   ].join('');
 }
 
-export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null): string {
-  return `${mustSay(d, rules)}<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`;
+export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null, ytd = true): string {
+  return `${mustSay(d, rules, ytd)}<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`;
 }
 
 /**
@@ -200,7 +204,9 @@ export function slipNotes(
   const under = layout.rulesNote?.at === 'under_net';
   const form = layout.rulesNote?.as ?? 'list';
   const among = under ? null : form;
-  const said = layout.sections.notes ? notesHtml(d, among) : mustSay(d, among);
+  const said = layout.sections.notes
+    ? notesHtml(d, among, layout.sections.ytd)
+    : mustSay(d, among, layout.sections.ytd);
   const rules = under ? rulesHtml(d, form) : '';
   return {
     underNet: rules ? `<div class="notes">${rules}</div>` : '',

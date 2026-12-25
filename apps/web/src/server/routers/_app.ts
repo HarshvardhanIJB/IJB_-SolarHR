@@ -34,6 +34,7 @@ import { backupRouter } from './backup';
 import { incentivesRouter } from './incentives';
 import { loansRouter } from './loans';
 import { taxDeclarationsRouter } from './tax-declarations';
+import { openingPayRouter } from './opening-pay';
 import { goLiveRouter } from './go-live';
 import { me } from './me';
 import { movementsRouter } from './movements';
@@ -114,6 +115,7 @@ export const appRouter = router({
   benefits,
   loans: loansRouter,
   taxDeclarations: taxDeclarationsRouter,
+  openingPay: openingPayRouter,
   goLive: goLiveRouter,
   settlements,
   demo,

@@ -197,6 +197,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: to('/staff/tax/verify'),
   },
+  // It decides the tax of the coming pay runs: decided on the import's own screen, with the totals.
+  'opening_pay.batch': {
+    key: 'opening_pay_batch',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/opening/batches/${id}`,
+  },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',

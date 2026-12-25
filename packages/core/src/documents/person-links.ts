@@ -36,6 +36,8 @@ export const PERSON_DOCUMENT_OWNERS = [
 /** Owner types whose documents are the company's own: about many people, or about none. */
 export const COMPANY_DOCUMENT_OWNERS = [
   'assets.asset',
+  // A legal entity's letterhead and seal.
+  'core.legal_entity',
   'joining.policy',
   'learning.course_item',
   'payroll.bank_file',

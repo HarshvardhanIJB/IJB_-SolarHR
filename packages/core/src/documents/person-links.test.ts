@@ -51,6 +51,11 @@ function constantsOf(files: readonly string[]): Map<string, string> {
   return found;
 }
 
+/** Owner types written as something other than a string constant. */
+const NAMED_ELSEWHERE: Record<string, string> = {
+  'legalEntitiesResource.type': 'core.legal_entity',
+};
+
 /** A value handed on from somewhere else, or a schema: it names no new owner type. */
 const PASSED_ON =
   /^(input|target|requested|existing|document|documents|claimed|row|request|values|intent|documentUploadIntents|z|string|text|options|owner|data)\b/;
@@ -71,7 +76,7 @@ function filedUnder(): { types: Set<string>; unknown: string[] } {
       for (const [, expression] of uses) {
         const value = expression!.startsWith("'")
           ? expression!.slice(1, -1)
-          : (local.get(expression!) ?? everywhere.get(expression!));
+          : (NAMED_ELSEWHERE[expression!] ?? local.get(expression!) ?? everywhere.get(expression!));
         if (value) types.add(value);
         else if (!PASSED_ON.test(expression!) && expression !== 'ownerEntityType') {
           unknown.push(`${file.slice(root.length)}: ${expression}`);

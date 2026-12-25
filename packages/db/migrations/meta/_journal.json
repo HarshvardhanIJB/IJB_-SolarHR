@@ -421,6 +421,20 @@
       "when": 1798192168195,
       "tag": "0059_joining_kit",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798195011405,
+      "tag": "0060_opening_pay",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798205314017,
+      "tag": "0061_records_vault",
+      "breakpoints": true
     }
   ]
 }

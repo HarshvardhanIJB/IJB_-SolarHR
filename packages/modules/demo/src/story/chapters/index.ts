@@ -9,6 +9,7 @@ import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { joiningKitChapter } from './joining-kit';
+import { openingChapter, openingFiguresChapter } from './opening';
 import { learningChapter } from './learning';
 import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
@@ -47,6 +48,8 @@ export const CHAPTERS: Chapter[] = [
   exitsChapter,
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
+  // Before anything computes pay: the story starts part-way through a tax year.
+  openingChapter,
   // Before pay, so the runs take the share of the insurance it enrols people in.
   benefitsChapter,
   timeChapter,
@@ -67,6 +70,8 @@ export const CHAPTERS: Chapter[] = [
   // After time: the company's day codes and this cycle's muster.
   musterChapter,
   bonusChapter,
+  // After pay and bonus: these figures change no run already made.
+  openingFiguresChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,
