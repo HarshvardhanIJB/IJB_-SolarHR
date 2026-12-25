@@ -1,7 +1,7 @@
 import { chromium, type Browser } from 'playwright-core';
 import { escapeHtml } from '../templates/html';
 import type { PdfRenderer } from '../templates/generate';
-import { PAGE_MARGIN_MM, resolvePage, type PageSpec } from '../templates/layout';
+import { pageMargins, resolvePage, type PageSpec } from '../templates/layout';
 import { offlineFontCss } from './fonts';
 
 /*
@@ -34,8 +34,28 @@ export interface ChromiumPdfRenderer extends PdfRenderer {
   close(): Promise<void>;
 }
 
-const FOOTER_STYLE =
-  'font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: 0 18mm; display: flex; justify-content: space-between;';
+/** The footer line sits inside the side margins: its inset follows them. */
+function footerStyle(page?: PageSpec | undefined): string {
+  const { left, right } = pageMargins(page);
+  const inset = left === right ? `0 ${left}mm` : `0 ${right}mm 0 ${left}mm`;
+  return `font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: ${inset}; display: flex; justify-content: space-between;`;
+}
+
+/** The margins handed to Chromium, from the same source as the page rule. */
+export function pdfMargin(page?: PageSpec | undefined): {
+  top: string;
+  right: string;
+  bottom: string;
+  left: string;
+} {
+  const m = pageMargins(page);
+  return {
+    top: `${m.top}mm`,
+    right: `${m.right}mm`,
+    bottom: `${m.bottom}mm`,
+    left: `${m.left}mm`,
+  };
+}
 
 const PAGE_NUMBER = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
 
@@ -50,18 +70,13 @@ export function pdfFrame(input: {
   header?: Parameters<PdfRenderer['render']>[0]['header'];
 }) {
   const right = input.header?.right ?? [];
-  const margin = input.page?.marginMm ?? PAGE_MARGIN_MM;
+  const style = footerStyle(input.page);
   return {
     headerTemplate: right.length
-      ? `<div style="${FOOTER_STYLE} flex-direction: column; align-items: flex-end;">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
+      ? `<div style="${style} flex-direction: column; align-items: flex-end;">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
       : '<div></div>',
-    footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`,
-    margin: {
-      top: `${margin.top}mm`,
-      right: `${margin.right}mm`,
-      bottom: `${margin.bottom}mm`,
-      left: `${margin.left}mm`,
-    },
+    footerTemplate: `<div style="${style}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`,
+    margin: pdfMargin(input.page),
   };
 }
 
