@@ -417,8 +417,8 @@ export async function runFormSweep(
     if (outcome === 'failed') result.failed += 1;
   }
   // Nobody who has lost a part is left holding a page to sign.
-  await releaseLostParts(db);
+  const parts = await releaseLostParts(db);
   // The same pass makes the pages of the company's own joining forms.
   const kit = await runKitSweep(db, deps, { limit });
-  return { ready: result.ready + kit.ready, failed: result.failed + kit.failed };
+  return { ready: result.ready + kit.ready, failed: result.failed + kit.failed + parts.failed };
 }

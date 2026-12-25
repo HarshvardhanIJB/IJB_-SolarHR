@@ -155,6 +155,10 @@ function refuse(problems: KitProblem[]): void {
 const dayBefore = (iso: string) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
+/** Types whose answer can hold a number somebody typed. */
+const isWritten = (type: AnswerDef['type']) =>
+  ['text', 'multiline', 'number', 'money'].includes(type);
+
 /**
  * The kit as it is stored: a question that was sealed, or looks it, stays sealed until a second
  * person approves opening it, whatever the screen or a file says.
@@ -168,10 +172,11 @@ function sealed(previous: KitDefinition | undefined, incoming: KitDefinition) {
   const asked: AnswerDef[] = [];
   const answers = incoming.answers.map((answer): AnswerDef => {
     const before = previous?.answers.find((a) => a.key === answer.key);
-    const written = ['text', 'multiline', 'number', 'money'].includes(answer.type);
+    const written = isWritten(answer.type);
     if (answer.secret === 'none') {
-      // The stored definition says "not sealed" only once a second person has agreed to it.
-      if (before?.secret === 'none') return answer;
+      // The stored definition says "not sealed" only once a second person has agreed to it: on a
+      // question that was not written it was never asked of anybody.
+      if (before?.secret === 'none' && isWritten(before.type)) return answer;
       if (!written && !seals[answer.key]) return answer;
     } else {
       const own = sealedAs(answer);

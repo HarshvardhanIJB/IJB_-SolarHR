@@ -6,6 +6,7 @@ import { requestDownload, storeDocument } from '@solarhr/core/documents';
 import { signDocument } from '@solarhr/core/esign';
 import {
   approveRequest,
+  sendBackRequest,
   businessDate,
   getFieldCipher,
   systemActor,
@@ -56,6 +57,7 @@ import {
   getMySignedForm,
   importKit,
   listMyKitParts,
+  releaseLostParts,
   shapeKinds,
   prepareMyForm,
   signKitRequest,
@@ -2414,7 +2416,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       const caseId = await caseIdOf('clerk');
       await saveMyKitAnswers(t.client.db, await cand('clerk'), {
         'own.previousTan': 'PNEX12345K',
-        'own.landlord': '50100234567',
+        'own.landlord': 'A/c 50100234567',
       });
       const preview = await as(hr, (s) => previewCaseKit(s, caseId, TQ(10), deps()));
       // A declared tax number, money, and an account number under a question that does not say so.
@@ -2541,6 +2543,14 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       ]);
       // Unticking takes back what was still waiting.
       await change(['pf_nomination', 'esi_declaration']);
+      const [open] = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = 'layout:esi_declaration' and q.status = 'pending'`,
+      );
+      // Sent back to its maker, it is still open; unticking takes that back too.
+      await as(hr2, (s) =>
+        sendBackRequest(s, open!.id, { comment: 'Which printout was checked?' }),
+      );
       await change(['pf_nomination']);
       expect(
         await q(
@@ -2620,7 +2630,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
 
     it('shows a signer what they themselves entered on the sheet they sign', async () => {
       const caseId = await caseIdOf('clerk');
-      await as(hr, (s) => saveCaseKitAnswers(s, caseId, { 'own.verifierName': '50100234567' }));
+      await as(hr, (s) => saveCaseKitAnswers(s, caseId, { 'own.verifierName': 'a/c 50100234567' }));
       const { renderId } = await as(hr, (s) =>
         prepareCaseSignature(s, caseId, TQ(1), 'hr', deps()),
       );
@@ -2668,7 +2678,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     it('keeps the shape check on a question declared not sealed until a second person agrees', async () => {
       const actor = await cand('clerk');
       const caseId = await caseIdOf('clerk');
-      await saveMyKitAnswers(t.client.db, actor, { 'own.landlord': '50100234567' });
+      await saveMyKitAnswers(t.client.db, actor, { 'own.landlord': 'A/c 50100234567' });
       const file = fullShapeKit();
       file.kit.answers.find((a) => a.key === 'landlord')!.secret = 'none';
       await as(approver, (s) => importKit(s, file));
@@ -2683,20 +2693,109 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect(await shown()).toContain('50100234567');
     }, 180_000);
 
-    it('finds a sealed number however it is written', () => {
-      const found = (value: string) => shapeKinds('text', value).sort();
+    it('seals what identifies itself, and prints a company’s other long numbers', () => {
+      const found = (value: string, label = 'Reference', type: 'text' | 'multiline' = 'text') =>
+        shapeKinds({ type, label }, value).sort();
+      const card = aadhaar(7);
+      const spaced = `${card.slice(0, 4)} ${card.slice(4, 8)} ${card.slice(8)}`;
       expect(found('A/c 50100234567')).toEqual(['bank_account']);
-      expect(found('1234.5678.9012')).toEqual(['aadhaar']);
-      expect(found('50100234567 and 1234 5678 9012')).toEqual(['aadhaar', 'bank_account']);
+      expect(found('5010 0234 567', 'Account for refunds')).toEqual(['bank_account']);
+      expect(found('50100234567 at DEMO0001234')).toEqual(['bank_account']);
+      expect(found('DEMO0001234')).toEqual(['bank_account']);
+      expect(found(card)).toEqual(['aadhaar']);
+      expect(found(spaced.replaceAll(' ', '.'))).toEqual(['aadhaar']);
+      expect(found(`given: ${spaced}, seen`, 'Note', 'multiline')).toEqual(['aadhaar']);
+      expect(found(`acct 50100234567 and ${spaced}`)).toEqual(['aadhaar', 'bank_account']);
+      expect(found('ABCDE1234F')).toEqual(['pan']);
       expect(found('card ABCDE 1234 F')).toEqual(['pan']);
       for (const plain of [
+        'TQ/HR/2026/00123',
+        'EMP-000123456789',
+        'MH12 20110012345',
+        '91 98765 43210',
         '+91 98765 43210',
+        '020 2612 3456',
+        'Flat 12, Sector 4, Pune 411045',
         '98765 43210, 91234 56780',
         '01/07/2026 - 31/03/2027',
-        'Flat 12, Sector 4, Pune 411045',
+        '1234 5678 9012',
+        '50100234567',
       ])
         expect(found(plain), plain).toEqual([]);
+      // A telephone, a date or a count is never sealed for its shape, whatever it looks like.
+      for (const type of ['phone', 'date', 'number'] as const)
+        expect(shapeKinds({ type, label: 'Account' }, card), type).toEqual([]);
     });
+
+    it('asks again when a question declared open as a choice becomes a written one', async () => {
+      const kitWith = (type: 'choice' | 'text') => {
+        const file = fullShapeKit();
+        file.kit.answers.push({
+          key: 'refNote',
+          label: 'Reference note',
+          type,
+          by: 'joiner',
+          secret: 'none',
+          ...(type === 'choice' ? { options: [{ value: 'a', label: 'A' }] } : {}),
+        });
+        return file;
+      };
+      const waiting = () =>
+        q(
+          `select 1 from onboarding_kit_reveals
+            where form_code = 'answer:refNote' and status = 'pending'`,
+        );
+      await as(approver, (s) => importKit(s, kitWith('choice')));
+      expect(await waiting()).toEqual([]);
+      await as(approver, (s) => importKit(s, kitWith('text')));
+      expect(await waiting()).toHaveLength(1);
+      const stored = await as(approver, (s) => readKitConfiguration(s));
+      expect(stored.kit.answers.find((a) => a.key === 'refNote')!.secret).toBeUndefined();
+      await as(approver, (s) => importKit(s, fullShapeKit()));
+    }, 180_000);
+
+    it('goes on past a page it cannot take back', async () => {
+      const pages: { renderId: string; requestId: string }[] = [];
+      const signers: string[] = [];
+      for (const [who, name] of [
+        ['clerk', 'Rai Demo-Safety'],
+        ['yard', 'Ola Demo-Safety'],
+      ] as const) {
+        const signer = await createStaffWithRole(t, { name, roleKey: 'hr_admin' });
+        const caseId = await caseIdOf(who);
+        const { renderId } = await as(signer, (s) =>
+          prepareMyPartSignature(s, caseId, TQ(14), 'safety', 'safety', deps()),
+        );
+        await sweep();
+        pages.push({ renderId, requestId: await requestOf(renderId) });
+        signers.push(signer.id);
+      }
+      // Both lose the part only now: a sweep in between would have taken the first page back.
+      await q(`delete from role_assignments where user_id = any($1)`, [signers]);
+      const statusOf = async (requestId: string) =>
+        (
+          await q<{ status: string }>(`select status from signing_requests where id = $1`, [
+            requestId,
+          ])
+        )[0]!.status;
+      await q(
+        `create function refuse_release() returns trigger language plpgsql
+           as $$ begin raise exception 'this row cannot change'; end $$`,
+      );
+      await q(
+        `create trigger refuse_release before update on onboarding_kit_renders for each row
+           when (old.id = '${pages[0]!.renderId}') execute function refuse_release()`,
+      );
+      try {
+        expect(await releaseLostParts(t.client.db)).toEqual({ released: 1, failed: 1 });
+        expect(await statusOf(pages[0]!.requestId)).toBe('pending');
+        expect(await statusOf(pages[1]!.requestId)).toBe('cancelled');
+      } finally {
+        await q(`drop trigger refuse_release on onboarding_kit_renders`);
+        await q(`drop function refuse_release()`);
+      }
+      expect(await releaseLostParts(t.client.db)).toEqual({ released: 1, failed: 0 });
+    }, 180_000);
 
     const declaration = async (
       kind: 'gratuity_nomination' | 'pf_declaration' | 'pf_nomination',

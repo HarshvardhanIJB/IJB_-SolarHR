@@ -42,7 +42,6 @@ import {
   answerInfo,
   ownKey,
   sealedAs,
-  shapeKinds,
   type AnswerInfo,
   type PrintableInFull,
   type Sealing,
@@ -57,6 +56,7 @@ import {
   type Party,
 } from './model';
 import { loadKit } from './definitions';
+import { shapeKinds } from './shapes';
 import { loadCaseKit, type CaseKit, type FormStanding } from './load';
 import { changedSince, fingerprintOf, printedOf, shortFingerprint } from './printed';
 import {
@@ -187,7 +187,7 @@ function rightsFor(
   if (!def) return undefined;
   const named = sealedAs(def);
   if (named) return OF_KIND[named];
-  const found = written.flatMap((value) => shapeKinds(def.type, value));
+  const found = written.flatMap((value) => shapeKinds(def, value));
   const kinds = found.length > 0 ? found : (['pan', 'aadhaar', 'bank_account'] as const);
   return [...new Set(kinds.flatMap((kind) => OF_KIND[kind]))];
 }

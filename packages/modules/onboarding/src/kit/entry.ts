@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNull, ne, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, ne, or } from '@solarhr/db/orm';
 import {
   employments,
   onboardingCases,
@@ -703,7 +703,9 @@ export async function signKitRequest(
  * Takes back the pages waiting for an office signer or a witness who no longer holds the part, with
  * their signing requests. Nothing announces a changed role or seat, so the worker looks.
  */
-export async function releaseLostParts(db: Database): Promise<number> {
+export async function releaseLostParts(
+  db: Database,
+): Promise<{ released: number; failed: number }> {
   const waiting = await db
     .select({ page: onboardingKitRenders, row: onboardingCases })
     .from(onboardingKitRenders)
@@ -717,30 +719,46 @@ export async function releaseLostParts(db: Database): Promise<number> {
         eq(onboardingKitRenders.superseded, false),
         eq(signingRequests.status, 'pending'),
       ),
-    );
-  let released = 0;
+    )
+    .orderBy(asc(onboardingKitRenders.createdAt));
+  const result = { released: 0, failed: 0 };
   for (const { page, row } of waiting) {
-    const actor = await loadActor(db, { orgId: row.orgId, userId: page.signerUserId! });
+    // A row that cannot be dealt with is noted and left: the sweep that follows makes every
+    // organisation's pages, and must be reached.
     try {
-      if (!actor.active) throw new NotFoundError();
-      await withScope(db, actor, (s) => assertHoldsPart(s, row, page));
-      continue;
+      if (await releaseIfLost(db, page, row)) result.released += 1;
     } catch (error) {
-      if (!(error instanceof NotFoundError || error instanceof AccessDeniedError)) throw error;
+      result.failed += 1;
+      console.warn(`[onboarding] kit page ${page.id} not released: ${(error as Error).name}`);
     }
-    await withScope(db, systemActor(row.orgId), async (s) => {
-      await s.tx
-        .update(onboardingKitRenders)
-        .set({ superseded: true })
-        .where(eq(onboardingKitRenders.id, page.id));
-      await cancelSigningRequest(s, {
-        requestId: page.signingRequestId!,
-        reason: 'The signer no longer holds this part.',
-      });
-    });
-    released += 1;
   }
-  return released;
+  return result;
+}
+
+async function releaseIfLost(
+  db: Database,
+  page: typeof onboardingKitRenders.$inferSelect,
+  row: CaseRow,
+): Promise<boolean> {
+  const actor = await loadActor(db, { orgId: row.orgId, userId: page.signerUserId! });
+  try {
+    if (!actor.active) throw new NotFoundError();
+    await withScope(db, actor, (s) => assertHoldsPart(s, row, page));
+    return false;
+  } catch (error) {
+    if (!(error instanceof NotFoundError || error instanceof AccessDeniedError)) throw error;
+  }
+  await withScope(db, systemActor(row.orgId), async (s) => {
+    await s.tx
+      .update(onboardingKitRenders)
+      .set({ superseded: true })
+      .where(eq(onboardingKitRenders.id, page.id));
+    await cancelSigningRequest(s, {
+      requestId: page.signingRequestId!,
+      reason: 'The signer no longer holds this part.',
+    });
+  });
+  return true;
 }
 
 /** Signs a page waiting for the signed-in staff member (HR's box, or another signer's part). */

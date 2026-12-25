@@ -281,7 +281,8 @@ export async function withdrawConfirmations(
           eq(approvalRequests.orgId, s.actor.orgId),
           eq(approvalRequests.entityType, KIT_REVEAL_ENTITY),
           eq(approvalRequests.entityId, row.id),
-          eq(approvalRequests.status, 'pending'),
+          // One sent back to its maker is still open, and would still confirm if sent again.
+          inArray(approvalRequests.status, ['pending', 'sent_back']),
         ),
       );
     if (!request) continue;

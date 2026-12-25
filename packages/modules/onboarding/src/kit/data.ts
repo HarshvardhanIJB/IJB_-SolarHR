@@ -30,7 +30,8 @@ import { DRAFT_PURPOSE, TAX_HEADS_PURPOSE, TAX_PREVIOUS_PURPOSE } from '../permi
 import { sessionToday, trustedSession, type CaseAccess } from '../context';
 import { formNotes } from '../form-state';
 import { taxHeadsAsOf } from '../settings';
-import { sealedAs, shapeSealed } from './answers';
+import { sealedAs } from './answers';
+import { shapeSealed } from './shapes';
 import type { AnswerDef } from './model';
 import { shareText } from '../nominations';
 import type { Party } from './model';
@@ -639,7 +640,7 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
       const def = defs.get(key.split('#')[0]!);
       // By its question, or else by what was written (an account number under an odd name).
       const secret =
-        def && (sealedAs(def) ?? (def.secret === 'none' ? null : shapeSealed(def.type, value)));
+        def && (sealedAs(def) ?? (def.secret === 'none' ? null : shapeSealed(def, value)));
       if (secret && value) data.masked[key] = secret === 'amount' ? '••••' : mask(last4Of(value));
     }
   }

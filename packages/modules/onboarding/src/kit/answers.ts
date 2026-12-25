@@ -270,50 +270,6 @@ export function looksSealed(def: Pick<AnswerDef, 'key' | 'label' | 'type'>): Sea
   return has('tax', 'gst') && has('number', 'no', 'num', 'id') ? 'pan' : null;
 }
 
-/** Ways a date or an international phone number is written: digits that are not a sealed number. */
-const NOT_A_NUMBER =
-  /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\+\d{1,3}[ -]?\d{5}[ -]?\d{5}\b/g;
-/** A PAN, TAN or GSTIN, run together or spaced in capitals. */
-const CARD_NUMBERS = [
-  /\b[A-Z]{5}[ ./-]?\d{4}[ ./-]?[A-Z]\b/,
-  /\b[A-Z]{4}[ ./-]?\d{5}[ ./-]?[A-Z]\b/,
-  /\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]{3}\b/,
-];
-/** Ten digits are a mobile number. */
-const byLength = (digits: string): Sealing | null =>
-  digits.length === 12
-    ? 'aadhaar'
-    : /^(\d{9}|\d{11}|\d{13,18})$/.test(digits)
-      ? 'bank_account'
-      : null;
-
-/**
- * What the numbers in a written value look like, whatever its question is called and however they
- * are separated, inside a sentence or several to a field.
- */
-export function shapeKinds(type: string, value: string): Sealing[] {
-  if (!WRITTEN.includes(type)) return [];
-  const kinds = new Set<Sealing>();
-  const text = value.replace(NOT_A_NUMBER, ' | ');
-  if (
-    CARD_NUMBERS.some((pattern) => pattern.test(text)) ||
-    CARD_NUMBERS.some((pattern) => pattern.test(value.replace(/[^A-Za-z0-9]/g, '').toUpperCase()))
-  )
-    kinds.add('pan');
-  if (/(?<!\d)\d{4}[ .-]\d{4}[ .-]\d{4}(?!\d)/.test(text)) kinds.add('aadhaar');
-  // Each run of digits on its own, and each written in groups with something between them.
-  const runs = text.match(/\d+/g) ?? [];
-  const grouped = text.split(/[,;|\n]|[A-Za-z]+/).map((part) => part.replace(/\D/g, ''));
-  for (const digits of [...runs, ...grouped]) {
-    const kind = byLength(digits);
-    if (kind) kinds.add(kind);
-  }
-  return [...kinds];
-}
-
-export const shapeSealed = (type: string, value: string): Sealing | null =>
-  shapeKinds(type, value)[0] ?? null;
-
 /**
  * What a company's own answer is sealed as, if it is. Sealed is the default for anything that looks
  * like money or a number of the kind the record seals; `none` is in force only once a second person

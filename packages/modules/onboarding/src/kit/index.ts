@@ -19,6 +19,7 @@ export {
   type LoadedKit,
 } from './definitions';
 export * from './entry';
+export * from './shapes';
 export { demoKitDefinition, demoKitFile, demoKitForms } from './demo-kit';
 export { processKitRender, runKitSweep } from './renders';
 export {
