@@ -4,6 +4,7 @@ import {
   openingTaxYear,
   openingWorkbook,
   overview,
+  personRecord,
   recordNoEarlierPay,
   salaryOnRecord,
   submitBatch,
@@ -100,8 +101,11 @@ async function bring(
   const made = await ctx.as(PREPARER, async (s) => {
     const view = await overview(s);
     const row = view.people.find((p) => p.personId === person.personId);
-    // Already brought in (or waiting) on an earlier release, or nothing to show it for.
-    if (!view.taxYear || !row?.employeeCode || row.months.length > 0 || row.state === 'waiting')
+    if (!view.taxYear || !row?.employeeCode) return null;
+    // Figures brought in (or waiting) on an earlier release are not added twice. A statement is no
+    // figure: these replace it, as the person's second version.
+    const record = await personRecord(s, person.personId);
+    if (record.versions.some((v) => v.kind === 'figures' && v.taxYear === view.taxYear))
       return null;
     const year = await openingTaxYear(s);
     if (!year) return null;
