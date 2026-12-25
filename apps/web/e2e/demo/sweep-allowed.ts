@@ -780,13 +780,6 @@ export const ALLOWED: readonly Allowed[] = [
     why: 'Leave is applied for by the person: the story records someone out on each release day only.',
   },
   {
-    screen: '/staff/attendance/overtime',
-    text: /^Overtime (for this period )?has not been worked out yet$/,
-    stale: true,
-    sort: 'd',
-    why: 'The screen opens on the newest ended period (chooseDefaultPeriod), which began after the release: HR works its overtime out by hand, and the story did so for the periods up to the release.',
-  },
-  {
     screen: '/staff/attendance/holiday-work',
     text: 'No claims',
     stale: true,

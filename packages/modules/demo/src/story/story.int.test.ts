@@ -90,7 +90,6 @@ const STORY_TABLES = [
   'statutory_register_files',
   'allowance_exceptions',
   'approval_delegations',
-  'period_close_overtime',
   'requisitions',
   'job_openings',
   'leave_loss_of_pay',
@@ -120,8 +119,6 @@ const TIME_TABLES = new Set([
   'leave_requests',
   // The director's coming week away, made again once it has passed.
   'approval_delegations',
-  // The overtime of each open period, worked out once it has days.
-  'period_close_overtime',
   // One unexplained absence a month, recorded as loss of pay.
   'leave_loss_of_pay',
 ]);
@@ -256,10 +253,7 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
 
   it('fills every area the demo used to leave empty', async () => {
     const c = await counts();
-    // Early in a month or a period these may still be empty (no day of it is behind today yet).
-    const early = new Set(['period_close_overtime']);
-    for (const table of STORY_TABLES)
-      if (!early.has(table)) expect(c[table], table).toBeGreaterThan(0);
+    for (const table of STORY_TABLES) expect(c[table], table).toBeGreaterThan(0);
     const [people] = await one<{ n: number }>(
       `select count(distinct person_id)::int as n from employments where end_date is null and continued_by_employment_id is null`,
     );
@@ -338,18 +332,20 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(widestGap(old), days.join(' ')).toBeLessThanOrEqual(15);
   });
 
-  it('the last ended period has its overtime worked out', async () => {
-    const [worked] = await one<{ n: number }>(
-      `select count(*)::int as n from period_close_overtime o
-         join period_close_periods p on p.id = o.period_id where p.to_date < current_date`,
-    );
-    // What explains an empty result: the time chapter's line and the long days recorded.
-    const [long] = await one<{ n: number }>(
-      `select count(*)::int as n from attendance_daily_records
-        where worked_minutes > expected_minutes and expected_minutes > 0`,
-    );
+  it('the company has switched overtime off, and extra hours earned comp off instead', async () => {
+    const [org] = await one<{ off: boolean }>(`select overtime_not_used as off from orgs`);
     const time = storyLines(first).filter((l) => l.startsWith('Demo story: time:'));
-    expect(worked!.n, `${time.join('\n')}\nlong days: ${long!.n}`).toBeGreaterThan(0);
+    expect(org!.off, time.join('\n')).toBe(true);
+    const [overtime] = await one<{ n: number }>(
+      `select count(*)::int as n from period_close_overtime`,
+    );
+    expect(overtime!.n).toBe(0);
+    // A Sunday worked in each of two months, each approved and credited.
+    const [earned] = await one<{ n: number }>(
+      `select count(*)::int as n from leave_ledger_entries
+        where source = 'comp_off' and kind = 'credit'`,
+    );
+    expect(earned!.n, time.join('\n')).toBeGreaterThanOrEqual(2);
   });
 
   it('every person is visibly invented', async () => {

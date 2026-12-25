@@ -1,3 +1,4 @@
+import { getOvertimeSetting, proposeOvertimeSetting } from '@solarhr/core';
 import { and, eq, gte, inArray, isNull, like, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
@@ -42,7 +43,6 @@ import {
 } from '@solarhr/module-leave';
 import {
   CLOSE_ENTITY,
-  computePeriodOvertime,
   convertRemainingAbsences,
   OVERTIME_ENTITY,
   lineOverview,
@@ -609,42 +609,29 @@ const overtimeWaits = sql`exists (select 1 from approval_requests r
     and r.entity_id = ${periodCloseOvertime.id} and r.status = 'pending')`;
 
 /**
- * Overtime of the period holding `day` in each company, worked out by HR for the story's people
- * (only HR may for everyone: a manager only for their own team), once a period, from the story's
- * punches. Each period that ends is worked out before it is checked and closed; the open one, its
- * days so far.
+ * The demo company gives comp off and pays no overtime: HR proposes switching it off and the
+ * administrator approves. Where an earlier demo still has overtime open, it stays on until the
+ * story has decided it and a pay run has paid it; a later release switches it off.
  */
-async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: string, at: Date) {
-  for (const entity of line.entities) {
-    // Read through the product (it makes the period's row on first use, as a screen would).
-    const periods = await ctx.as(HR, (s) =>
-      periodsFor(s, { legalEntityId: entity.id, from: day, to: day }),
-    );
-    const period = periods.find((p) => p.status === 'open');
-    if (!period) continue;
-    const [worked] = await ctx.db
-      .select({ id: periodCloseOvertime.id })
-      .from(periodCloseOvertime)
-      .where(eq(periodCloseOvertime.periodId, period.id))
-      .limit(1);
-    if (worked) continue;
-    const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
-    ctx.clock.pin(at);
-    const summary = await ctx.as(HR, (s) =>
-      computePeriodOvertime(s, { periodId: period.id, personIds: [...storyIds] }, { now: at }),
-    );
-    tally.add('overtime worked out', summary.created);
-    // HR sent it, so the reporting manager (or, without one in the demo, a second HR person) decides
-    // it: the engine leaves the submitter out. An unapproved line would hold the period's close.
-    const rows = await ctx.db
-      .select({ id: periodCloseOvertime.id })
-      .from(periodCloseOvertime)
-      .where(and(eq(periodCloseOvertime.periodId, period.id), overtimeWaits));
-    for (const row of rows) {
-      await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
-      tally.add('overtime approved');
-    }
+async function switchOvertimeOff(ctx: StoryContext, tally: Tally) {
+  const setting = await ctx.as(HR, (s) => getOvertimeSetting(s));
+  if (setting.notUsed) return;
+  if (!setting.pending && setting.open.length > 0) {
+    tally.note('overtime stays on until what is open in it is decided and paid');
+    return;
   }
+  const requestId =
+    setting.pending?.approvalRequestId ??
+    (
+      await ctx.as(HR, (s) =>
+        proposeOvertimeSetting(s, {
+          notUsed: true,
+          reason: 'The company gives comp off for extra hours.',
+        }),
+      )
+    ).approvalRequestId;
+  await ctx.approve(requestId, 'admin', ctx.clock.now);
+  tally.add('overtime switched off');
 }
 
 /** Who misses a day without notice this month: one of the cast by turn, on the 3rd working day. */
@@ -838,7 +825,7 @@ async function punchDays(
         what === 'late' ||
         (!LATE_NAMES.has(person.fullName) && /-(06|20)$/.test(date) && h % 3 === 0);
       const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 15);
-      // Now and then a long day (a deadline or a site visit running late): the overtime screens show it.
+      // Now and then a long day (a deadline or a site visit running late).
       const long = h % 9 === 0;
       const outAt = what === 'sunday' ? 930 : long ? 1230 + (h % 30) : 1080 + (h % 45);
       const kind =
@@ -1245,6 +1232,7 @@ export const timeChapter: Chapter = {
   ],
   async run(ctx, tally) {
     registerLeaveSeams();
+    await part(tally, 'switching overtime off', () => switchOvertimeOff(ctx, tally));
     const line = await timeline(ctx);
     await ensureCalendars(ctx, tally, line);
     await saveDemoCodes(ctx, tally);
@@ -1317,7 +1305,8 @@ export const timeChapter: Chapter = {
           plan.kind === 'missed_punch' ? 'in_only' : 'absent',
         );
       }
-      if (index === 1) {
+      // A Sunday worked in two of the months: comp off, the newer one still to be taken.
+      if (index === 1 || index === 2) {
         const sameer = places.personOf.get('employee');
         const sunday = eachDay(`${month}-01`, `${month}-07`).find((d) => weekday(d) === 0);
         if (sameer && sunday) special.days.set(`${sameer}:${sunday}`, 'sunday');
@@ -1346,7 +1335,7 @@ export const timeChapter: Chapter = {
         );
       }
       // The Sunday worked: the manager approves the claim; the leave job credits the comp-off.
-      if (index === 1) {
+      if (index === 1 || index === 2) {
         const claimAt = ctx.clock.at(addDays(`${month}-07`, 1), '12:00');
         const sameer = places.personOf.get('employee');
         const [claim] = sameer
@@ -1373,10 +1362,6 @@ export const timeChapter: Chapter = {
       const plan = periodPlan(month, line.startDay, ctx.today, (d) => isWorkingDay(d, holidays));
       if (plan.overtimeOn && !closingWaits) {
         const at = notAfterNow(ctx, ctx.clock.at(plan.overtimeOn, '10:00'));
-        // The period's overtime, worked out by HR once it has ended, before it is checked.
-        await tally.timed('overtime', () =>
-          part(tally, `the overtime of ${month}`, () => overtimeOf(ctx, tally, line, to, at)),
-        );
         // Checked and closed from the third day after its end (a release on the 26th or 27th leaves
         // the period that just ended open, as HR would).
         if (!plan.closeOn) continue;
@@ -1409,11 +1394,6 @@ export const timeChapter: Chapter = {
       }
     }
     await outToday(ctx, tally, holidays, places);
-    await tally.timed('overtime', () =>
-      part(tally, 'the overtime of the open period', () =>
-        overtimeOf(ctx, tally, line, ctx.clock.yesterday, ctx.clock.now),
-      ),
-    );
     ctx.clock.pin(ctx.clock.now);
     await runCompOffJob(ctx.db, { now: ctx.clock.now });
   },

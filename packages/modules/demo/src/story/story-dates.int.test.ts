@@ -63,15 +63,14 @@ for (const today of DATES)
       ).toEqual([]);
     });
 
-    it('each company has worked out the period that just ended, and closed those due', async () => {
+    it('each company has closed the periods due', async () => {
       const entities = await rows<{ id: string; code: string }>(
         `select id, code from legal_entities where code in ('DHE', 'DHP')`,
       );
       expect(entities.length).toBe(2);
       for (const entity of entities) {
-        const ended = await rows<{ to: string; status: string; worked: boolean }>(
-          `select p.to_date::text as to, p.status,
-                exists (select 1 from period_close_overtime_runs r where r.period_id = p.id) as worked
+        const ended = await rows<{ to: string; status: string }>(
+          `select p.to_date::text as to, p.status
            from period_close_periods p
           where p.legal_entity_id = '${entity.id}' and p.to_date < '${today}'::date
             and p.to_date >= '${addDays(today, -70)}'::date
@@ -83,7 +82,6 @@ for (const today of DATES)
           newest!.to >= addDays(today, -31),
           `${entity.code}: newest ended ${newest!.to}`,
         ).toBe(true);
-        expect(newest!.worked, `${entity.code} ${newest!.to}: overtime not worked out`).toBe(true);
         for (const p of ended)
           if (periodPlan(monthOf(p.to), 26, today, working).closeOn)
             expect(p.status, `${entity.code} period to ${p.to}`).toBe('closed');
