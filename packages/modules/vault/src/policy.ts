@@ -9,7 +9,7 @@ import { and, eq } from '@solarhr/db/orm';
 import { signaturePolicyChanges, users } from '@solarhr/db';
 import { z } from 'zod';
 import { POLICY_ENTITY } from './constants';
-import { can, need, userOf } from './context';
+import { can, need, needOrgWide, userOf } from './context';
 
 /*
  * Which signature methods the company counts. One user proposes, another approves. Offers, letters
@@ -26,7 +26,13 @@ export type PolicyInput = z.infer<typeof policyInput>;
 
 export interface PolicyView {
   current: SignaturePolicy;
-  pending: (SignaturePolicy & { reason: string; proposedBy: string }) | null;
+  pending:
+    | (SignaturePolicy & {
+        reason: string;
+        proposedBy: string;
+        approvalRequestId: string | null;
+      })
+    | null;
   mayPropose: boolean;
 }
 
@@ -39,6 +45,7 @@ export async function getSignaturePolicy(s: ScopedSession): Promise<PolicyView> 
       paper: signaturePolicyChanges.paperAccepted,
       reason: signaturePolicyChanges.reason,
       proposedBy: users.name,
+      approvalRequestId: signaturePolicyChanges.approvalRequestId,
     })
     .from(signaturePolicyChanges)
     .innerJoin(users, eq(users.id, signaturePolicyChanges.createdBy))
@@ -59,7 +66,7 @@ export async function proposeSignaturePolicy(
   s: ScopedSession,
   raw: PolicyInput,
 ): Promise<{ changeId: string; approvalRequestId: string }> {
-  need(s, 'vault.policy.manage');
+  needOrgWide(s, 'vault.policy.manage');
   const me = userOf(s);
   const input = policyInput.parse(raw);
   if (!input.typed && !input.drawn) throw new ValidationError('errors.vault.needOnlineMethod');

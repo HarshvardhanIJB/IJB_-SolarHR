@@ -7,7 +7,7 @@ import { personCondition } from '@solarhr/module-people';
 import { activeChecklist } from './checklist';
 import { collect, type HeldDocument } from './collect';
 import { checkFile, gapsIn, recordsOf, type CheckLine } from './completeness';
-import { FILE_GROUPS, type EmploymentKind, type FileGroup } from './constants';
+import { FILE_AUDIT, FILE_GROUPS, type EmploymentKind, type FileGroup } from './constants';
 import { orgToday, seatsOf } from './context';
 import { evidenceOf } from './evidence';
 import { groupOf } from './groups';
@@ -128,7 +128,8 @@ export async function getPersonFile(
   });
   await s.audit({
     action: 'vault.file.view',
-    entityType: 'people.person',
+    // Its own kind of record: it does not mix into the employee's activity list.
+    entityType: FILE_AUDIT,
     entityId: personId,
     metadata: { listed: visible.size },
   });

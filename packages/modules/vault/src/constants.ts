@@ -6,6 +6,7 @@ export const EXPORT_ENTITY = 'vault.export';
 /** Audit entity types of the records that are not approval entities. */
 export const HOLD_AUDIT = 'vault.hold';
 export const CHECKLIST_AUDIT = 'vault.checklist_item';
+export const FILE_AUDIT = 'vault.person_file';
 
 export const EXPORT_DOCUMENT_TYPE = 'vault_export';
 /** Held by no role, so the generic document routes never open a bundle. */

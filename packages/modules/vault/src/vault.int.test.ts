@@ -33,7 +33,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   documents,
@@ -190,6 +190,30 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(hold!.releasedBy).toBe(t.userId('director'));
       await runRetentionSweep(t.client.db);
       expect(await statusOf(swept.document.id)).toBe('purge_due');
+    });
+
+    it('checks a whole purge batch before removing any file', async () => {
+      const first = await file(t.id('person:POS-0012'), { from: '2000-01-01', title: 'Free' });
+      const second = await file(t.id('person:POS-0012'), { from: '2000-01-01', title: 'Kept' });
+      await runRetentionSweep(t.client.db);
+      await as('hradmin', (s) =>
+        placeHold(s, {
+          targetKind: 'document',
+          targetId: second.document.id,
+          reason: 'Asked for by counsel',
+        }),
+      );
+      const refused = await errorOf(
+        as('hradmin', (s) =>
+          confirmPurge(
+            s,
+            { documentIds: [first.document.id, second.document.id], reason: 'Retention over' },
+            deps,
+          ),
+        ),
+      );
+      expect(refused).toBeInstanceOf(MustBeKeptError);
+      expect(await storage.store.head(first.version.storageKey)).not.toBeNull();
     });
 
     it('is never placed on oneself, and the person held never sees it', async () => {
@@ -457,6 +481,10 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(new Set(made!.manifest!.files.map((f) => f.part)).size).toBe(made!.parts!.length);
     });
 
+    it('cannot be asked for by the person it is about', async () => {
+      expect(await errorOf(askPerson(await personOf('hradmin')))).toBeInstanceOf(ValidationError);
+    });
+
     it('takes the named permissions, and hides an export from the person it is about', async () => {
       const director = await personOf('director');
       const { approvalRequestId, exportId } = await askPerson(director);
@@ -549,6 +577,7 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
         format: 'pdf',
         status: 'ready',
         documentId: stored.document.id,
+        fileSha256: stored.version.sha256,
         madeBy: t.userId('hradmin'),
       });
       const ask = () =>
@@ -576,20 +605,13 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(without.manifest!.files).toEqual([]);
       expect(without.manifest!.omitted).toEqual({ registers: 1 });
 
-      const [role] = await t.client.db
-        .select({ roleId: rolePermissions.roleId })
-        .from(rolePermissions)
-        .where(
-          and(
-            eq(rolePermissions.roleId, t.id('role:hr_admin')),
-            inArray(rolePermissions.permission, ['vault.export.request']),
-          ),
-        );
-      await t.client.db.insert(rolePermissions).values({
-        orgId: t.orgId,
-        roleId: role!.roleId,
-        permission: 'statutory.register.read',
-      });
+      // What the statutory module asks before handing a register over.
+      for (const permission of ['statutory.register.read', 'statutory.calendar.read']) {
+        await t.client.db
+          .insert(rolePermissions)
+          .values({ orgId: t.orgId, roleId: t.id('role:hr_admin'), permission })
+          .onConflictDoNothing();
+      }
       const withRight = await build();
       expect(withRight.manifest!.files).toHaveLength(1);
       expect(withRight.manifest!.files[0]!.sha256).toBe(stored.version.sha256);

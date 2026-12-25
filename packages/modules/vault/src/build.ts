@@ -14,7 +14,7 @@ import {
   type DocumentDeps,
 } from '@solarhr/core/documents';
 import { buildEvidencePdf, type SignatureEvidence } from '@solarhr/core/esign';
-import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
 import {
   documents,
   documentTypes,
@@ -33,6 +33,7 @@ import {
   type Database,
   type VaultExportPart,
 } from '@solarhr/db';
+import { downloadFile, downloadMuster, downloadRegister } from '@solarhr/module-statutory';
 import {
   listBankAccounts,
   listIdentifiers,
@@ -49,9 +50,9 @@ import {
   EXPORT_OWNER_TYPE,
   EXPORT_PART_BYTES,
 } from './constants';
-import { delegated, need } from './context';
+import { coversEntity, delegated, need } from './context';
 import { evidenceOf, nameOf } from './evidence';
-import { coversEntity, rightsOf, type ExportRow } from './exports';
+import { rightsOf, type ExportRow } from './exports';
 import { groupOf } from './groups';
 import { visiblePerson } from './person-file';
 import { mayOpen, openerOf } from './sources';
@@ -140,7 +141,7 @@ async function gatherPerson(
         isNull(employments.continuedByEmploymentId),
       ),
     )
-    .orderBy(asc(employments.startDate))
+    .orderBy(desc(employments.startDate))
     .limit(1);
   const summary: [string, string][] = [
     ['Name', person.name],
@@ -232,9 +233,14 @@ async function gatherPerson(
 
 interface PeriodRecord {
   documentId: string;
-  /** The source module's own right to read it. */
-  permission: string;
   group: 'registers' | 'returns' | 'challans' | 'pay_register';
+  /**
+   * The source module's own gate: its permission, scope and file checks. It throws where the
+   * requester may not have the file, and the record is then counted as left out.
+   */
+  allowed: (s: ScopedSession, deps: DocumentDeps) => Promise<unknown>;
+  /** The file's own right, added for the read once the module has said yes. */
+  delegate: boolean;
 }
 
 async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRecord[]> {
@@ -244,7 +250,7 @@ async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRe
   const to = row.periodTo!;
   const out: PeriodRecord[] = [];
   const registers = await s.tx
-    .select({ documentId: statutoryRegisterFiles.documentId })
+    .select({ id: statutoryRegisterFiles.id, documentId: statutoryRegisterFiles.documentId })
     .from(statutoryRegisterFiles)
     .where(
       and(
@@ -259,12 +265,13 @@ async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRe
   for (const r of registers) {
     out.push({
       documentId: r.documentId!,
-      permission: 'statutory.register.read',
       group: 'registers',
+      delegate: true,
+      allowed: (session, deps) => downloadRegister(session, { fileId: r.id }, deps),
     });
   }
   const musters = await s.tx
-    .select({ documentId: statutoryMusterFiles.documentId })
+    .select({ id: statutoryMusterFiles.id, documentId: statutoryMusterFiles.documentId })
     .from(statutoryMusterFiles)
     .where(
       and(
@@ -279,12 +286,13 @@ async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRe
   for (const r of musters) {
     out.push({
       documentId: r.documentId!,
-      permission: 'statutory.muster.read',
       group: 'registers',
+      delegate: true,
+      allowed: (session, deps) => downloadMuster(session, { fileId: r.id }, deps),
     });
   }
   const returns = await s.tx
-    .select({ documentId: statutoryFilingFiles.documentId })
+    .select({ id: statutoryFilingFiles.id, documentId: statutoryFilingFiles.documentId })
     .from(statutoryFilingFiles)
     .innerJoin(statutoryFilings, eq(statutoryFilings.id, statutoryFilingFiles.filingId))
     .where(
@@ -300,8 +308,10 @@ async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRe
   for (const r of returns) {
     out.push({
       documentId: r.documentId,
-      permission: 'statutory.filing.download',
       group: 'returns',
+      delegate: true,
+      // The statutory module checks the file against its filing before handing it over.
+      allowed: (session, deps) => downloadFile(session, { fileId: r.id }, deps),
     });
   }
   const challans = await s.tx
@@ -318,33 +328,52 @@ async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRe
     )
     .orderBy(asc(statutoryChallans.recordedAt));
   for (const r of challans) {
-    if (r.documentId) {
-      out.push({
-        documentId: r.documentId,
-        permission: 'statutory.filing.read',
-        group: 'challans',
-      });
-    }
+    if (!r.documentId) continue;
+    out.push({
+      documentId: r.documentId,
+      group: 'challans',
+      // A proof is opened by the document store's own rule, under the requester's own right.
+      delegate: false,
+      allowed: async (session) => {
+        if (!coversEntity(session, 'statutory.filing.read', entity)) throw new AccessDeniedError();
+      },
+    });
   }
   const pay = await s.tx
-    .select({ documentId: payrollOutputFiles.documentId })
+    .select({
+      documentId: payrollOutputFiles.documentId,
+      runId: payrollOutputFiles.runId,
+      kind: payrollOutputFiles.kind,
+    })
     .from(payrollOutputFiles)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollOutputFiles.runId))
     .where(
       and(
         eq(payrollOutputFiles.orgId, orgId),
-        eq(payrollOutputFiles.kind, 'register'),
+        inArray(payrollOutputFiles.kind, ['register_xlsx', 'register_pdf']),
         eq(payrollRuns.legalEntityId, entity),
         lte(payrollRuns.periodFrom, to),
         gte(payrollRuns.periodTo, from),
       ),
     )
     .orderBy(asc(payrollOutputFiles.createdAt));
-  for (const r of pay) {
+  // A register made again replaces the one before: the last of each format per run.
+  const latest = new Map(pay.map((r) => [`${r.runId}:${r.kind}`, r.documentId]));
+  for (const documentId of latest.values()) {
     out.push({
-      documentId: r.documentId,
-      permission: 'payroll.register.read',
+      documentId,
       group: 'pay_register',
+      delegate: true,
+      // The payroll module's rule for its register: both rights, and the run in scope.
+      allowed: async (session) => {
+        for (const permission of [
+          'payroll.register.read',
+          'payroll.result.read',
+          'payroll.run.read',
+        ]) {
+          if (!coversEntity(session, permission, entity)) throw new AccessDeniedError();
+        }
+      },
     });
   }
   return out;
@@ -369,14 +398,17 @@ async function gatherPeriod(
       .innerJoin(documentTypes, eq(documentTypes.id, documents.documentTypeId))
       .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, record.documentId)));
     if (!found || found.document.status === 'purged') continue;
-    if (!coversEntity(s, record.permission, row.legalEntityId!)) {
+    try {
+      await record.allowed(s, deps);
+    } catch (error) {
+      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
       omitted[record.group] = (omitted[record.group] ?? 0) + 1;
       continue;
     }
     const access = delegated(s, [
       'documents.document.read',
       'documents.sensitive.read',
-      ...(found.type.readPermission ? [found.type.readPermission] : []),
+      ...(record.delegate && found.type.readPermission ? [found.type.readPermission] : []),
     ]);
     const file = await readDocument(access, record.documentId, {}, deps);
     files.push({
@@ -490,17 +522,13 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
     return { gathered: found, info: header };
   });
   const bundle = await makeBundle(info, gathered.files, deps.partBytes ?? EXPORT_PART_BYTES);
-  const stored: VaultExportPart[] = await withScope(db, actor, async (s) => {
-    const writer = delegated(s, [
-      'documents.document.upload',
-      'documents.sensitive.read',
-      EXPORT_FILE_ACCESS,
-    ]);
-    const parts: VaultExportPart[] = [];
-    for (const part of bundle.parts) {
-      const fileName = `export-${day(now)}-part-${part.part}-of-${bundle.parts.length}.zip`;
-      const saved = await storeDocument(
-        writer,
+  const stored: VaultExportPart[] = [];
+  for (const part of bundle.parts) {
+    const fileName = `export-${day(now)}-part-${part.part}-of-${bundle.parts.length}.zip`;
+    // One transaction a part: a later failure leaves rows the sweep finds, never a bare object.
+    const saved = await withScope(db, actor, (s) =>
+      storeDocument(
+        delegated(s, ['documents.document.upload', 'documents.sensitive.read', EXPORT_FILE_ACCESS]),
         {
           typeKey: EXPORT_DOCUMENT_TYPE,
           ownerEntityType: EXPORT_OWNER_TYPE,
@@ -512,16 +540,15 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
           source: 'generated',
         },
         deps,
-      );
-      parts.push({
-        documentId: saved.document.id,
-        fileName,
-        sha256: saved.version.sha256,
-        sizeBytes: saved.version.sizeBytes,
-      });
-    }
-    return parts;
-  });
+      ),
+    );
+    stored.push({
+      documentId: saved.document.id,
+      fileName,
+      sha256: saved.version.sha256,
+      sizeBytes: saved.version.sizeBytes,
+    });
+  }
   await withScope(db, actor, async (s) => {
     const recorded = await s.tx
       .update(vaultExports)
@@ -560,6 +587,17 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
   });
 }
 
+const auditStatus = (
+  db: Database,
+  orgId: string,
+  exportId: string,
+  action: string,
+  metadata: Record<string, string>,
+) =>
+  withScope(db, systemActor(orgId), async (s) => {
+    await s.audit({ action, entityType: EXPORT_ENTITY, entityId: exportId, metadata });
+  });
+
 /** The worker's pass: closes what has expired, removes its files, makes what is approved. */
 export async function runVaultSweep(
   db: Database,
@@ -572,8 +610,11 @@ export async function runVaultSweep(
     .update(vaultExports)
     .set({ status: 'expired' })
     .where(and(eq(vaultExports.status, 'ready'), lte(vaultExports.expiresAt, now)))
-    .returning({ id: vaultExports.id });
+    .returning({ id: vaultExports.id, orgId: vaultExports.orgId });
   result.expired = old.length;
+  for (const gone of old) {
+    await auditStatus(db, gone.orgId, gone.id, 'vault.export.expired', {});
+  }
   // A worker that stopped half way leaves a claim behind: it is taken again.
   await db
     .update(vaultExports)
@@ -604,13 +645,12 @@ export async function runVaultSweep(
       result.made += 1;
     } catch (error) {
       if (error instanceof Superseded) continue;
+      const errorCode = error instanceof DomainError ? error.code : 'errors.vault.failed';
       await db
         .update(vaultExports)
-        .set({
-          status: 'failed',
-          errorCode: error instanceof DomainError ? error.code : 'errors.vault.failed',
-        })
+        .set({ status: 'failed', errorCode })
         .where(stillMine(row.id, now));
+      await auditStatus(db, row.orgId, row.id, 'vault.export.failed', { errorCode });
       result.failed += 1;
     }
   }

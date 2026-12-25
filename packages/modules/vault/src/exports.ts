@@ -1,7 +1,6 @@
 import {
   AccessDeniedError,
   ConflictError,
-  grantsFor,
   NotFoundError,
   submitForApproval,
   ValidationError,
@@ -15,7 +14,7 @@ import { legalEntities, people, users, vaultExports } from '@solarhr/db';
 import { personCondition } from '@solarhr/module-people';
 import { z } from 'zod';
 import { EXPORT_ENTITY, EXPORT_FILE_ACCESS } from './constants';
-import { can, delegated, myPersonIds, need, userOf } from './context';
+import { can, coversEntity, delegated, inScope, myPersonIds, need, userOf } from './context';
 
 /*
  * Asking for a bundle, the second user's decision, and fetching it. Every export is approved. The
@@ -53,12 +52,6 @@ export function rightsOf(actor: Actor): string {
   return sha256Hex(Buffer.from(lines.join('\n')));
 }
 
-export function coversEntity(s: ScopedSession, permission: string, entityId: string): boolean {
-  return grantsFor(s.actor, permission).some(
-    (g) => g.scopeType === 'all' || (g.scopeType === 'entity' && g.scopeRef === entityId),
-  );
-}
-
 const lastDay = (ym: string) => {
   const [year, m] = ym.split('-').map(Number) as [number, number];
   return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
@@ -89,6 +82,10 @@ export async function requestExport(
       .from(people)
       .where(and(await personCondition(s, 'vault.export.request'), eq(people.id, input.personId)));
     if (!person) throw new NotFoundError();
+    // The person a bundle is about neither sees it nor gets it, so they cannot ask for it.
+    if ((await myPersonIds(s)).includes(person.id)) {
+      throw new ValidationError('errors.vault.exportOwnFile');
+    }
     values = {
       orgId: s.actor.orgId,
       kind: 'person',
@@ -100,7 +97,7 @@ export async function requestExport(
     };
   } else {
     const [entity] = await s.tx
-      .select({ id: legalEntities.id, name: legalEntities.name })
+      .select({ id: legalEntities.id, name: legalEntities.legalName })
       .from(legalEntities)
       .where(
         and(eq(legalEntities.orgId, s.actor.orgId), eq(legalEntities.id, input.legalEntityId)),
@@ -160,7 +157,18 @@ export async function decideExport(
   status: 'approved' | 'rejected' | 'withdrawn',
   now: Date = new Date(),
 ): Promise<void> {
-  if (status === 'approved') need(session, 'vault.export.approve');
+  if (status === 'approved') {
+    need(session, 'vault.export.approve');
+    const [asked] = await trusted.tx
+      .select({ personId: vaultExports.personId, legalEntityId: vaultExports.legalEntityId })
+      .from(vaultExports)
+      .where(and(eq(vaultExports.orgId, trusted.actor.orgId), eq(vaultExports.id, exportId)));
+    const about = {
+      personIds: asked?.personId ? [asked.personId] : [],
+      legalEntityId: asked?.legalEntityId ?? null,
+    };
+    if (!(await inScope(session, 'vault.export.approve', about))) throw new AccessDeniedError();
+  }
   const [row] = await trusted.tx
     .update(vaultExports)
     .set({ status, decidedBy: session.actor.userId, decidedAt: now })
@@ -225,33 +233,42 @@ export async function listExports(
     .orderBy(desc(vaultExports.createdAt))
     .limit(200);
   const now = options.now ?? new Date();
-  return rows
-    .filter(({ row }) => !row.personId || !mine.includes(row.personId))
-    .map(({ row, requestedByName }) => {
-      const gone = row.status === 'ready' && row.expiresAt !== null && row.expiresAt <= now;
-      return {
-        id: row.id,
-        kind: row.kind as 'person' | 'period',
-        label: row.label,
-        reason: row.reason,
-        inFull: row.inFull,
-        status: gone ? 'expired' : row.status,
-        requestedByName,
-        mine: row.requestedBy === me,
-        createdAt: row.createdAt,
-        expiresAt: row.expiresAt,
-        errorCode: row.errorCode,
-        approvalRequestId: row.approvalRequestId,
-        parts: (row.parts ?? []).map((part, i) => ({
-          part: i + 1,
-          fileName: part.fileName,
-          sha256: part.sha256,
-          sizeBytes: part.sizeBytes,
-        })),
-        files: row.manifest?.files.length ?? 0,
-        omitted: row.manifest?.omitted ?? {},
-      };
-    });
+  const shown: typeof rows = [];
+  for (const one of rows) {
+    const { row } = one;
+    if (row.personId && mine.includes(row.personId)) continue;
+    const about = {
+      personIds: row.personId ? [row.personId] : [],
+      legalEntityId: row.legalEntityId,
+    };
+    if (row.requestedBy !== me && !(await inScope(s, 'vault.export.approve', about))) continue;
+    shown.push(one);
+  }
+  return shown.map(({ row, requestedByName }) => {
+    const gone = row.status === 'ready' && row.expiresAt !== null && row.expiresAt <= now;
+    return {
+      id: row.id,
+      kind: row.kind as 'person' | 'period',
+      label: row.label,
+      reason: row.reason,
+      inFull: row.inFull,
+      status: gone ? 'expired' : row.status,
+      requestedByName,
+      mine: row.requestedBy === me,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      errorCode: row.errorCode,
+      approvalRequestId: row.approvalRequestId,
+      parts: (row.parts ?? []).map((part, i) => ({
+        part: i + 1,
+        fileName: part.fileName,
+        sha256: part.sha256,
+        sizeBytes: part.sizeBytes,
+      })),
+      files: row.manifest?.files.length ?? 0,
+      omitted: row.manifest?.omitted ?? {},
+    };
+  });
 }
 
 /** A short-lived link to one part, for whoever asked for it and nobody else. Audited. */

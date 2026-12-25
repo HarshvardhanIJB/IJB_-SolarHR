@@ -3,6 +3,7 @@ import { approvalRequests, people } from '@solarhr/db';
 import type { AnyPgColumn } from '@solarhr/db/pg-core';
 import type { ScopedSession } from '../access/scope';
 import {
+  entityTypesAlwaysHiddenFromSubject,
   entityTypesHiddenFromSubject,
   findApprovalEntity,
   type ApprovalRequestRow,
@@ -42,14 +43,18 @@ export function notSubjectOfRequest(user: AnyPgColumn | SQL): SQL {
   return sql`(${approvalRequests.subjectId} is null or (${approvalRequests.subjectId} <> ${user} and not exists (select 1 from ${people} where ${people.orgId} = ${approvalRequests.orgId} and ${people.id} = ${approvalRequests.subjectId} and ${people.userId} = ${user})))`;
 }
 
-/** A request of a `hiddenFromSubject` type, not approved, that `user` is the subject of and did not make. */
+/**
+ * A request of a `hiddenFromSubject` type that `user` is the subject of and did not make: while it
+ * is not approved, or ever for a type hidden `'always'`.
+ */
 export async function hiddenFromViewer(
   s: ScopedSession,
   request: ApprovalRequestRow,
   user: string,
 ): Promise<boolean> {
-  if (!findApprovalEntity(request.entityType)?.hiddenFromSubject) return false;
-  if (request.status === 'approved') return false;
+  const hidden = findApprovalEntity(request.entityType)?.hiddenFromSubject;
+  if (!hidden) return false;
+  if (request.status === 'approved' && hidden !== 'always') return false;
   if (request.makerId === user || request.submittedBy === user) return false;
   return (await subjectUserIds(s, request)).has(user);
 }
@@ -61,10 +66,18 @@ export async function hiddenFromViewer(
 export function notHiddenFromSubject(user: string): SQL {
   const hidden = entityTypesHiddenFromSubject();
   if (hidden.length === 0) return sql`true`;
-  return sql`(${approvalRequests.entityType} not in (${sql.join(
-    hidden.map((type) => sql`${type}`),
-    sql`, `,
-  )}) or ${approvalRequests.status} = 'approved'
+  const list = (types: readonly string[]) =>
+    sql.join(
+      types.map((type) => sql`${type}`),
+      sql`, `,
+    );
+  const always = entityTypesAlwaysHiddenFromSubject();
+  // An approved request shows again, unless its type says never.
+  const approved =
+    always.length === 0
+      ? sql`${approvalRequests.status} = 'approved'`
+      : sql`(${approvalRequests.status} = 'approved' and ${approvalRequests.entityType} not in (${list(always)}))`;
+  return sql`(${approvalRequests.entityType} not in (${list(hidden)}) or ${approved}
      or ${approvalRequests.makerId} = ${user}::uuid or ${approvalRequests.submittedBy} = ${user}::uuid
      or ${notSubjectOfRequest(sql`${user}::uuid`)})`;
 }

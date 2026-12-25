@@ -1,4 +1,6 @@
 import { defineApprovalEntity } from '@solarhr/core';
+import { eq } from '@solarhr/db/orm';
+import { legalHolds } from '@solarhr/db';
 import { registerRemovableFileOwner } from '@solarhr/core/documents';
 import { EXPORT_ENTITY, EXPORT_OWNER_TYPE, POLICY_ENTITY, RELEASE_ENTITY } from './constants';
 import { decideExport } from './exports';
@@ -25,11 +27,19 @@ export function registerVaultModule(): void {
     onWithdrawn: ({ trusted, request }) =>
       decidePolicyChange(trusted, request.entityId, 'withdrawn', null),
   });
-  // The person a hold or an export is about neither sees the request nor decides it.
+  // The person a hold or an export is about neither sees the request nor decides it, ever.
   defineApprovalEntity({
     entityType: RELEASE_ENTITY,
     subject: 'optional',
-    hiddenFromSubject: true,
+    hiddenFromSubject: 'always',
+    // A hold on one document can be about more than one person: all of them are its subjects.
+    currentSubjects: async (s, request) => {
+      const [hold] = await s.tx
+        .select({ personIds: legalHolds.personIds })
+        .from(legalHolds)
+        .where(eq(legalHolds.id, request.entityId));
+      return hold?.personIds ?? [];
+    },
     readPermission: 'vault.hold.release',
     onApproved: ({ session, trusted, request }) =>
       approveHoldRelease(session, trusted, request.entityId),
@@ -39,7 +49,7 @@ export function registerVaultModule(): void {
   defineApprovalEntity({
     entityType: EXPORT_ENTITY,
     subject: 'optional',
-    hiddenFromSubject: true,
+    hiddenFromSubject: 'always',
     readPermission: 'vault.export.approve',
     onApproved: ({ session, trusted, request }) =>
       decideExport(session, trusted, request.entityId, 'approved'),

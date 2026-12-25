@@ -105,7 +105,7 @@ export const vaultRouter = router({
     list: seeExports.query(({ ctx }) => ctx.scope((s) => listExports(s))),
     entities: take.query(({ ctx }) =>
       ctx.scope(async (s) =>
-        (await listEntities(s)).map((entity) => ({ id: entity.id, name: entity.name })),
+        (await listEntities(s)).map((entity) => ({ id: entity.id, name: entity.legalName })),
       ),
     ),
     request: take

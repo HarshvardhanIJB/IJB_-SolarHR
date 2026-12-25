@@ -86,10 +86,10 @@ export async function getVaultOverview(
   const seesHolds = can(s, 'vault.hold.place') || can(s, 'vault.hold.release');
   const holds = seesHolds ? await listHolds(s) : [];
   const names = await s.tx
-    .select({ id: legalEntities.id, name: legalEntities.name })
+    .select({ id: legalEntities.id, name: legalEntities.legalName })
     .from(legalEntities)
     .where(eq(legalEntities.orgId, s.actor.orgId))
-    .orderBy(asc(legalEntities.name));
+    .orderBy(asc(legalEntities.legalName));
 
   const entities = new Map<string | null, EntityOverview>();
   const entityFor = (id: string | null) => {

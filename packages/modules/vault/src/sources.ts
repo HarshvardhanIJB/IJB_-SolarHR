@@ -1,4 +1,4 @@
-import { AccessDeniedError, type ScopedSession } from '@solarhr/core';
+import { AccessDeniedError, defineResource, type ScopedSession } from '@solarhr/core';
 import {
   documentsResource,
   readDocument,
@@ -8,12 +8,12 @@ import {
   type DocumentTypeRow,
 } from '@solarhr/core/documents';
 import { eq, and } from '@solarhr/db/orm';
-import { people, taxProofs } from '@solarhr/db';
+import { payrollPayslips, people, settlements, taxProofs } from '@solarhr/db';
 import { personCondition } from '@solarhr/module-people';
 import { downloadPayslip, readPayslipFile } from '@solarhr/module-payroll-outputs';
 import { downloadStatement, readStatementFile } from '@solarhr/module-settlements';
 import { openProof, PROOF_ACCESS } from '@solarhr/module-tax-declarations';
-import { can, delegated } from './context';
+import { can, coversEntity, delegated } from './context';
 
 /*
  * Who may open one held document. A module that keeps its files closed to the generic document
@@ -47,10 +47,24 @@ interface Opener {
   needsReason: boolean;
 }
 
+/** The payroll module's own rule: the three rights, and the run's legal entity in scope. */
+async function seesSlip(s: ScopedSession, held: Held): Promise<boolean> {
+  if (!can(s, 'payroll.payslip.read') || !can(s, 'payroll.result.read')) return false;
+  const [slip] = await s.tx
+    .select({ legalEntityId: payrollPayslips.legalEntityId })
+    .from(payrollPayslips)
+    .where(
+      and(
+        eq(payrollPayslips.orgId, s.actor.orgId),
+        eq(payrollPayslips.id, held.document.ownerEntityId),
+      ),
+    );
+  return !!slip && coversEntity(s, 'payroll.run.read', slip.legalEntityId);
+}
+
 const payslip: Opener = {
   needsReason: false,
-  mayOpen: async (s) =>
-    can(s, 'payroll.payslip.read') && can(s, 'payroll.run.read') && can(s, 'payroll.result.read'),
+  mayOpen: (s, _personId, held) => seesSlip(s, held),
   link: (s, held, _reason, deps) =>
     downloadPayslip(s, { slipId: held.document.ownerEntityId }, deps),
   read: async (s, held, _reason, deps) => ({
@@ -59,9 +73,36 @@ const payslip: Opener = {
   }),
 };
 
+/** How the settlements module places a settlement in a viewer's scope. */
+const settlementScope = defineResource({
+  type: 'vault.settlement_scope',
+  table: settlements,
+  permissions: {
+    read: 'settlements.settlement.figures',
+    create: 'settlements.settlement.figures',
+    update: 'settlements.settlement.figures',
+    delete: 'settlements.settlement.figures',
+  },
+  scope: {
+    entity: settlements.legalEntityId,
+    department: settlements.departmentId,
+    subject: settlements.personId,
+  },
+});
+
+async function seesStatement(s: ScopedSession, held: Held): Promise<boolean> {
+  const [row] = await s.tx
+    .select()
+    .from(settlements)
+    .where(
+      and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, held.document.ownerEntityId)),
+    );
+  return !!row && (await s.allows(settlementScope, 'settlements.settlement.figures', row));
+}
+
 const statement: Opener = {
   needsReason: true,
-  mayOpen: async (s) => can(s, 'settlements.settlement.figures'),
+  mayOpen: (s, _personId, held) => seesStatement(s, held),
   link: (s, held, reason, deps) =>
     downloadStatement(s, { id: held.document.ownerEntityId, reason }, deps),
   read: async (s, held, reason, deps) => ({

@@ -21,6 +21,7 @@
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-people": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
+    "@solarhr/module-statutory": "workspace:*",
     "@solarhr/module-tax-declarations": "workspace:*",
     "jszip": "3.10.2",
     "zod": "4.6.7"

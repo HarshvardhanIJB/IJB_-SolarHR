@@ -53,8 +53,7 @@ export async function collect(s: ScopedSession, personIds: readonly string[]): P
   if (personIds.length === 0) return { documents: [], items: [], forms: [] };
   const orgId = s.actor.orgId;
   const links = await s.tx.execute<{ person_id: string; document_id: string }>(sql`
-    select distinct person_id, document_id from document_persons
-     where org_id = ${orgId}::uuid and person_id in (${uuidList(personIds)})`);
+    select person_id, document_id from person_documents(array[${uuidList(personIds)}])`);
   const documentIds = [...new Set(links.rows.map((row) => row.document_id))];
   const rows =
     documentIds.length === 0

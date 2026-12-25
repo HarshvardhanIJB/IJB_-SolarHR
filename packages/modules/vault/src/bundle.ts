@@ -48,11 +48,14 @@ export function pathNamer(): (folder: string, name: string) => string {
       text
         .replace(/[^\p{L}\p{M}\p{N} ._()-]+/gu, '_')
         .replace(/\s+/g, ' ')
-        .replace(/^[. ]+/, '')
-        .slice(0, 100) || 'file';
+        .replace(/^[. ]+/, '') || 'file';
     const at = clean(name);
     const dot = at.lastIndexOf('.');
-    const [stem, ext] = dot > 0 ? [at.slice(0, dot), at.slice(dot)] : [at, ''];
+    // Only a short tail counts as the extension; the title before it is what gets cut.
+    const [whole, ext] =
+      dot > 0 && at.length - dot <= 6 ? [at.slice(0, dot), at.slice(dot)] : [at, ''];
+    const version = / v\d+$/.exec(whole)?.[0] ?? '';
+    const stem = whole.slice(0, whole.length - version.length).slice(0, 90) + version;
     let path = `${clean(folder)}/${stem}${ext}`;
     for (let n = 2; used.has(path.toLowerCase()); n += 1) {
       path = `${clean(folder)}/${stem} (${n})${ext}`;

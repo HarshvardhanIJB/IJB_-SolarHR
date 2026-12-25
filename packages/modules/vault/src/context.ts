@@ -2,18 +2,56 @@ import {
   AccessDeniedError,
   businessDate,
   getFieldCipher,
+  grantsFor,
   hasPermission,
   ScopedSession,
   type Grant,
 } from '@solarhr/core';
-import { eq, sql } from '@solarhr/db/orm';
-import { orgs } from '@solarhr/db';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { orgs, people } from '@solarhr/db';
+import { personCondition } from '@solarhr/module-people';
 import type { EmploymentKind } from './constants';
 
 export const can = (s: ScopedSession, permission: string) => hasPermission(s.actor, permission);
 
 export function need(s: ScopedSession, permission: string): void {
   if (!can(s, permission)) throw new AccessDeniedError();
+}
+
+/** Held for the whole organisation: what a company-wide setting takes. */
+export function needOrgWide(s: ScopedSession, permission: string): void {
+  if (!grantsFor(s.actor, permission).some((g) => g.scopeType === 'all')) {
+    throw new AccessDeniedError();
+  }
+}
+
+/** Whether a grant of `permission` covers a legal entity (all, or that entity). */
+export function coversEntity(s: ScopedSession, permission: string, entityId: string): boolean {
+  return grantsFor(s.actor, permission).some(
+    (g) => g.scopeType === 'all' || (g.scopeType === 'entity' && g.scopeRef === entityId),
+  );
+}
+
+/**
+ * Whether `permission` reaches a record about these people, or, for one about nobody, of this
+ * legal entity. A record with neither takes an organisation-wide grant.
+ */
+export async function inScope(
+  s: ScopedSession,
+  permission: string,
+  about: { personIds: readonly string[]; legalEntityId: string | null },
+): Promise<boolean> {
+  const grants = grantsFor(s.actor, permission);
+  if (grants.length === 0) return false;
+  if (grants.some((g) => g.scopeType === 'all')) return true;
+  if (about.personIds.length === 0) {
+    return about.legalEntityId !== null && coversEntity(s, permission, about.legalEntityId);
+  }
+  const reached = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(await personCondition(s, permission), inArray(people.id, [...about.personIds])));
+  return reached.length > 0;
 }
 
 /** The signed-in user. The vault has no actions of a job's own that need one to be absent. */

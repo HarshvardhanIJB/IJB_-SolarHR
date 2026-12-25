@@ -8,10 +8,19 @@ import {
 } from '@solarhr/core';
 import { lockForHold } from '@solarhr/core/documents';
 import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
-import { documents, exitCases, legalHolds, onboardingCases, people, users } from '@solarhr/db';
+import {
+  documents,
+  documentTypes,
+  exitCases,
+  legalHolds,
+  onboardingCases,
+  people,
+  users,
+} from '@solarhr/db';
 import { z } from 'zod';
 import { HOLD_AUDIT, RELEASE_ENTITY } from './constants';
-import { can, myPersonIds, need, orgToday, seatsOf, userOf } from './context';
+import { can, inScope, myPersonIds, need, orgToday, seatsOf, userOf } from './context';
+import { mayOpen } from './sources';
 
 /*
  * Legal holds. Placing one takes the named permission and a reason, and nobody places one on
@@ -67,17 +76,23 @@ async function resolveTarget(s: ScopedSession, kind: HoldTarget, id: string): Pr
     };
   }
   if (kind === 'document') {
+    // The label is the kind of document, never its title: hold lists are read by people who may
+    // not open it. The title is added for those who may (see `titlesFor`).
     const [document] = await s.tx
-      .select({ title: documents.title, legalEntityId: documents.legalEntityId })
+      .select({ typeName: documentTypes.name, legalEntityId: documents.legalEntityId })
       .from(documents)
+      .innerJoin(documentTypes, eq(documentTypes.id, documents.documentTypeId))
       .where(and(eq(documents.orgId, orgId), eq(documents.id, id)));
     if (!document) throw new NotFoundError();
-    const about = await s.tx.execute<{ person_id: string }>(sql`
-      select distinct person_id from document_persons
-       where org_id = ${orgId}::uuid and document_id = ${id}::uuid`);
+    const about = await s.tx.execute<{ person_id: string }>(
+      sql`select document_person_ids(${id}::uuid) as person_id`,
+    );
+    const personIds = about.rows.map((row) => row.person_id);
+    const names: string[] = [];
+    for (const personId of personIds) names.push(await personName(s, personId));
     return {
-      label: document.title,
-      personIds: about.rows.map((row) => row.person_id),
+      label: names.length > 0 ? `${document.typeName} of ${names.join(', ')}` : document.typeName,
+      personIds,
       legalEntityId: document.legalEntityId,
       partyUserIds: [],
     };
@@ -127,6 +142,8 @@ export async function placeHold(s: ScopedSession, raw: HoldInput): Promise<{ hol
   if (target.personIds.some((id) => mine.includes(id)) || target.partyUserIds.includes(me)) {
     throw new ValidationError('errors.vault.holdOnYourself');
   }
+  // Outside the placer's scope is "not found", like the record itself.
+  if (!(await inScope(s, 'vault.hold.place', target))) throw new NotFoundError();
   const [row] = await s.tx
     .insert(legalHolds)
     .values({
@@ -167,6 +184,32 @@ export interface HoldView {
 
 const maySee = (s: ScopedSession) => can(s, 'vault.hold.place') || can(s, 'vault.hold.release');
 
+type HoldRow = typeof legalHolds.$inferSelect;
+
+async function reaches(s: ScopedSession, row: HoldRow): Promise<boolean> {
+  return (
+    (await inScope(s, 'vault.hold.place', row)) || (await inScope(s, 'vault.hold.release', row))
+  );
+}
+
+/** Titles of held documents, only for those this viewer may open. */
+async function titlesFor(s: ScopedSession, rows: readonly HoldRow[]): Promise<Map<string, string>> {
+  const titles = new Map<string, string>();
+  for (const row of rows) {
+    if (row.targetKind !== 'document') continue;
+    const [held] = await s.tx
+      .select({ document: documents, type: documentTypes })
+      .from(documents)
+      .innerJoin(documentTypes, eq(documentTypes.id, documents.documentTypeId))
+      .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, row.targetId)));
+    // A module's own rule asks about a person; with none, the org id matches no one.
+    if (held && (await mayOpen(s, row.personIds[0] ?? s.actor.orgId, held))) {
+      titles.set(row.id, held.document.title);
+    }
+  }
+  return titles;
+}
+
 /** Holds, newest first; never one about the viewer. */
 export async function listHolds(
   s: ScopedSession,
@@ -184,7 +227,12 @@ export async function listHolds(
       ),
     )
     .orderBy(desc(legalHolds.placedAt), desc(legalHolds.id));
-  const shown = rows.filter((row) => !row.personIds.some((id) => mine.includes(id)));
+  const shown: HoldRow[] = [];
+  for (const row of rows) {
+    if (row.personIds.some((id) => mine.includes(id))) continue;
+    if (await reaches(s, row)) shown.push(row);
+  }
+  const titles = await titlesFor(s, shown);
   const userIds = shown.flatMap((row) => [row.placedBy, row.releasedBy ?? row.placedBy]);
   const names = new Map(
     userIds.length === 0
@@ -200,7 +248,7 @@ export async function listHolds(
     id: row.id,
     targetKind: row.targetKind as HoldTarget,
     targetId: row.targetId,
-    label: row.label,
+    label: titles.has(row.id) ? `${row.label}: ${titles.get(row.id)}` : row.label,
     reason: row.reason,
     legalEntityId: row.legalEntityId,
     placedByName: names.get(row.placedBy) ?? '',
@@ -222,6 +270,7 @@ async function lockHold(s: ScopedSession, holdId: string) {
   const mine = await myPersonIds(s);
   // The person a hold is about does not learn that it exists.
   if (!row || row.personIds.some((id) => mine.includes(id))) throw new NotFoundError();
+  if (!(await reaches(s, row))) throw new NotFoundError();
   return row;
 }
 
@@ -233,6 +282,7 @@ export async function requestHoldRelease(
   const me = userOf(s);
   const input = releaseInput.parse(raw);
   const hold = await lockHold(s, input.holdId);
+  if (!(await inScope(s, 'vault.hold.place', hold))) throw new NotFoundError();
   if (hold.releasedAt) throw new ConflictError('errors.vault.holdReleased');
   if (hold.releaseStatus === 'pending') throw new ConflictError('errors.vault.releaseOpen');
   await s.tx
@@ -278,6 +328,7 @@ export async function approveHoldRelease(
   need(session, 'vault.hold.release');
   const me = userOf(session);
   const hold = await lockHold(session, holdId);
+  if (!(await inScope(session, 'vault.hold.release', hold))) throw new AccessDeniedError();
   if (hold.releasedAt || hold.releaseStatus !== 'pending') {
     throw new ConflictError('errors.vault.alreadyDecided');
   }

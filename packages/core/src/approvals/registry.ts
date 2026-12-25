@@ -87,8 +87,10 @@ export interface ApprovalEntityDef {
    * they made or submitted it. Off by default. Once approved, the reads apply as for any request;
    * a rejected or withdrawn one stays hidden.
    * For requests whose very existence must not reach their subject early (a termination).
+   * `'always'` hides an approved one too (a legal hold, an export of a person's file: the person
+   * must not learn of it afterwards either).
    */
-  hiddenFromSubject?: boolean;
+  hiddenFromSubject?: boolean | 'always';
   /**
    * Module code may close an open request of this type that its maker did not take back, as the
    * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
@@ -150,6 +152,13 @@ export function listApprovalEntities(): string[] {
 /** Entity types whose open requests are hidden from their subject (`hiddenFromSubject`). */
 export function entityTypesHiddenFromSubject(): string[] {
   return [...entities.values()].filter((def) => def.hiddenFromSubject).map((def) => def.entityType);
+}
+
+/** Those of them that stay hidden once approved. */
+export function entityTypesAlwaysHiddenFromSubject(): string[] {
+  return [...entities.values()]
+    .filter((def) => def.hiddenFromSubject === 'always')
+    .map((def) => def.entityType);
 }
 
 /** Entity types whose subject can change after submission (they declare `currentSubjects`). */

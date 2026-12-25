@@ -19,6 +19,7 @@ import { CHECK_SOURCE_KINDS, EMPLOYMENT_TYPES } from '@solarhr/module-vault/clie
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { ApprovalPanel } from '../org/approval-panel';
 import { useCan } from '../org/hooks';
 import { useNs } from '../records/shared';
 import { useVaultFail, VaultLinks } from './shared';
@@ -83,6 +84,15 @@ function Policy() {
         <Banner tone="info" title={t('waiting', { methods: words(pending) })} className="mb-3">
           {t('waitingBy', { name: pending.proposedBy, reason: pending.reason })}
         </Banner>
+      )}
+      {pending?.approvalRequestId && (
+        <div className="mb-3">
+          <ApprovalPanel
+            requestId={pending.approvalRequestId}
+            onDecided={() => void utils.vault.invalidate()}
+            allowSendBack={false}
+          />
+        </div>
       )}
       {mayPropose && !pending && (
         <div className="flex flex-col gap-4">

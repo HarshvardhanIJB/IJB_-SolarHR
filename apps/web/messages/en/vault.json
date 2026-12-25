@@ -231,6 +231,7 @@
     "documents_purged": "That file has been purged.",
     "settlements_revealReason": "Give a reason of 3 to 200 characters.",
     "payrollOutputs_notReady": "That payslip is not ready yet.",
-    "settlements_statementNotReady": "That statement is not ready yet."
+    "settlements_statementNotReady": "That statement is not ready yet.",
+    "vault_exportOwnFile": "You cannot export your own file here. Ask a colleague to."
   }
 }

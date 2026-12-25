@@ -1181,12 +1181,17 @@ export async function confirmPurge(
   if (input.reason.trim().length < 5) throw new ValidationError('errors.documents.reasonRequired');
   if (input.documentIds.length === 0) return { purged: 0 };
   const store = storeOf(deps);
-  let purged = 0;
+  // Every document is checked before the first object is removed: a stored file cannot be put
+  // back when a later one of the batch turns out to be held or not due.
+  const batch: DocumentRow[] = [];
   for (const documentId of new Set(input.documentIds)) {
     const document = await lockWith(s, documentId, p['documents.retention.purge']);
     if (document.status !== 'purge_due') throw new ConflictError('errors.documents.notDueForPurge');
-    // Before any object is removed: nothing under a legal hold is purged.
     await assertNotHeld(s, document.id);
+    batch.push(document);
+  }
+  let purged = 0;
+  for (const document of batch) {
     const versions = await versionsOf(s, document.id);
     for (const version of versions) {
       if (version.purgedAt) continue;

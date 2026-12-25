@@ -10,7 +10,7 @@ import {
   type CheckSourceKind,
   type EmploymentKind,
 } from './constants';
-import { can, need } from './context';
+import { can, need, needOrgWide } from './context';
 
 /*
  * The checklist a company defines per kind of employee: which documents, joining papers and
@@ -87,7 +87,7 @@ export async function saveChecklistItem(
   s: ScopedSession,
   raw: ChecklistItemInput,
 ): Promise<ChecklistItemRow> {
-  need(s, 'vault.checklist.manage');
+  needOrgWide(s, 'vault.checklist.manage');
   const input = checklistItemInput.parse(raw);
   const known = await checklistSources(s);
   if (!known.some((src) => src.kind === input.sourceKind && src.key === input.sourceKey)) {
@@ -131,7 +131,7 @@ export async function saveChecklistItem(
 }
 
 export async function removeChecklistItem(s: ScopedSession, id: string): Promise<void> {
-  need(s, 'vault.checklist.manage');
+  needOrgWide(s, 'vault.checklist.manage');
   const [row] = await s.tx
     .select()
     .from(fileChecklistItems)

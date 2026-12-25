@@ -83,6 +83,11 @@ describe('export bundles', () => {
     expect(name('identity', 'प्रमाण पत्र.pdf')).toBe('identity/प्रमाण पत्र.pdf');
   });
 
+  it('keeps the version and the extension of a long title', () => {
+    const path = pathNamer()('pay', `${'a'.repeat(200)} v3.pdf`);
+    expect(path).toBe(`pay/${'a'.repeat(90)} v3.pdf`);
+  });
+
   it('never lets a cell start a formula', () => {
     expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
     expect(csvCell('plain')).toBe('plain');
