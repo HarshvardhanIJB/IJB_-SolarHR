@@ -106,6 +106,30 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     expect((await ceiling(draft.id)).sources).toEqual(kept);
   });
 
+  it('takes the citation off a changed value, and says what was cited before', async () => {
+    const draft = await hr().create({
+      mode: 'new_effective',
+      baseVersionId,
+      effectiveFrom: '2029-04-01',
+      changeNote: 'Test',
+    });
+    const cited = (await ceiling(draft.id)).sources[0]!;
+    await hr().save({
+      id: draft.id,
+      patch: { values: { wage_ceiling: { kind: 'money', paise: '3000000' } } },
+    });
+    const changed = await ceiling(draft.id);
+    expect(changed.confidence).toBe('assumed');
+    expect(changed.sources).toEqual([]);
+    for (const part of [cited.issuer, cited.number, cited.date])
+      expect(changed.note).toContain(part);
+
+    // A field whose value did not change keeps its citation.
+    const other = (await hr().get({ id: draft.id })).fields.find((f) => f.field === 'eps_rate')!;
+    expect(other.confidence).toBe('primary_confirmed');
+    expect(other.sources[0]!.section).toBeTruthy();
+  });
+
   it('does not carry a citation over to a changed value whose source is given', async () => {
     const draft = await hr().create({
       mode: 'new_effective',
@@ -120,6 +144,9 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
         provenance: { wage_ceiling: { sources: [{ title: 'A later notification' }] } },
       },
     });
-    expect((await ceiling(draft.id)).sources.map((s) => s.title)).toEqual(['A later notification']);
+    const changed = await ceiling(draft.id);
+    expect(changed.sources.map((s) => s.title)).toEqual(['A later notification']);
+    expect(changed.confidence).toBe('assumed');
+    expect(changed.note).toContain('Previously cited');
   });
 });

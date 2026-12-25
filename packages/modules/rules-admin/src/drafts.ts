@@ -40,6 +40,8 @@ import {
   rowToVersion,
   ruleRepository,
   type VersionRow,
+  isCited,
+  PREVIOUSLY_CITED,
 } from './repository';
 
 export { ENTITY_TYPE };
@@ -375,7 +377,7 @@ function mergeSources(
       id: src.id ?? old?.id ?? `entered_${i + 1}`,
       title: src.title.slice(0, 300),
       // A cited source stays what it was: the screen sends every typed source as secondary.
-      kind: old?.section ? old.kind : (src.kind ?? old?.kind ?? 'secondary'),
+      kind: old && isCited(old) ? old.kind : (src.kind ?? old?.kind ?? 'secondary'),
     };
     for (const key of KEPT_WHEN_ABSENT) {
       const value = src[key] || old?.[key];
@@ -383,7 +385,7 @@ function mergeSources(
     }
     return merged as unknown as StoredSource;
   });
-  if (keepCited) next.push(...stored.filter((s) => s.section && !matched.has(s)));
+  if (keepCited) next.push(...stored.filter((s) => isCited(s) && !matched.has(s)));
   return next.slice(0, 10);
 }
 
@@ -516,7 +518,11 @@ async function applyProvenance(
         !!current && current.valueHash === base.get(field),
       );
     if (update.confidence) set.confidence = update.confidence;
-    if (update.note !== undefined) set.note = update.note ? update.note.slice(0, 1000) : null;
+    if (update.note !== undefined) {
+      // The record of what was cited before a value changed stays beside a new note.
+      const previous = current?.note?.startsWith(PREVIOUSLY_CITED) ? current.note : null;
+      set.note = [update.note, previous].filter(Boolean).join(' ').slice(0, 1000) || null;
+    }
     await s.tx
       .update(ruleFieldProvenance)
       .set(set)

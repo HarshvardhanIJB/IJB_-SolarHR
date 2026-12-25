@@ -533,9 +533,23 @@ export async function getVersionRowByKey(
   return row;
 }
 
+/** A source that cites a document: it vouches for the value it was recorded for, no other. */
+export const isCited = (s: { issuer?: string; number?: string; section?: string }): boolean =>
+  !!(s.issuer || s.number || s.section);
+
+export const PREVIOUSLY_CITED = 'Previously cited for the old value:';
+
+type CitedSource = { issuer?: string; number?: string; date?: string; section?: string };
+
+const previouslyCited = (sources: readonly CitedSource[]): string =>
+  `${PREVIOUSLY_CITED} ${sources
+    .map((s) => [s.issuer, s.number, s.date, s.section].filter(Boolean).join(', '))
+    .join('; ')}.`.slice(0, 1000);
+
 /**
  * Makes the provenance rows of a draft match its values: a row for every field, and a changed
- * value starts unverified again, entered by the actor.
+ * value starts again, unverified and assumed, entered by the actor. Cited sources come off it (a
+ * citation for the old figure under a new one is worse than none); the note keeps what they were.
  */
 export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise<void> {
   const values = row.values as Record<string, FieldValue>;
@@ -560,10 +574,19 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
         valueHash: hash,
       });
     } else if (current.valueHash !== hash) {
+      const sources = (current.sources ?? []) as CitedSource[];
+      const cited = sources.filter(isCited);
       await s.tx
         .update(ruleFieldProvenance)
         .set({
           valueHash: hash,
+          confidence: 'assumed',
+          ...(cited.length > 0
+            ? {
+                sources: sources.filter((x) => !isCited(x)) as unknown as object,
+                note: previouslyCited(cited),
+              }
+            : {}),
           verification: 'unverified',
           verifiedBy: null,
           verifiedAt: null,
