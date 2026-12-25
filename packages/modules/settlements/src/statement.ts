@@ -29,6 +29,7 @@ import { getObjectStore } from '@solarhr/core/storage';
 import { buildDocumentHtml, entityImages, type PdfRenderer } from '@solarhr/core/templates';
 import {
   fullValuesFor,
+  layoutById,
   layoutInForce,
   lockedFacts,
   OWN_REVEAL,
@@ -43,7 +44,7 @@ import {
   readProfile,
 } from '@solarhr/module-people';
 import { lineWords } from '@solarhr/module-payroll-run';
-import type { SettlementLayout } from '@solarhr/module-payroll-outputs/pure';
+import { defaultLayout, type SettlementLayout } from '@solarhr/module-payroll-outputs/pure';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
@@ -479,6 +480,23 @@ function wantedInFull(layout: SettlementLayout) {
   );
 }
 
+/**
+ * The paper of a full copy: the one the stored statement was drawn as, printing in full what the
+ * layout in force now says to. Turning the setting off takes effect at once.
+ */
+async function fullCopyPaper(s: ScopedSession, row: SettlementRow) {
+  const { layout: now } = await layoutInForce(
+    s,
+    'settlement',
+    row.legalEntityId,
+    row.lastWorkingDay,
+  );
+  const id = row.statementLayoutId;
+  const drawn = id ? await layoutById(s, 'settlement', id) : defaultLayout('settlement');
+  const layout: SettlementLayout = { ...drawn, fullIdentifiers: now.fullIdentifiers };
+  return { id, layout, wanted: wantedInFull(layout) };
+}
+
 /** Whether to offer the full copy to this reader: the layout has one and they may see it. */
 export async function fullStatementOffered(
   s: ScopedSession,
@@ -486,8 +504,7 @@ export async function fullStatementOffered(
 ): Promise<boolean> {
   const row = await openable(s, input.id);
   if (row.statementState !== 'ready') return false;
-  const { layout } = await layoutInForce(s, 'settlement', row.legalEntityId, row.lastWorkingDay);
-  const wanted = wantedInFull(layout);
+  const { wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) return false;
   const own = row.personUserId !== null && row.personUserId === s.actor.userId;
   return (
@@ -512,14 +529,17 @@ export async function fullStatement(
   const reason = staffReason(s, row, input.reason);
   if (row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
-  const { id: layoutId, layout } = await layoutInForce(
-    s,
-    'settlement',
-    row.legalEntityId,
-    row.lastWorkingDay,
-  );
-  const wanted = wantedInFull(layout);
+  const { id: layoutId, layout, wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) throw new ConflictError('errors.settlements.nothingInFull');
+  // Anyone but the person themself holds the right to reveal every number the paper prints in
+  // full, whether or not one is on file.
+  if (
+    reason !== null &&
+    !wanted.every((id) =>
+      hasPermission(s.actor, `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`),
+    )
+  )
+    throw new AccessDeniedError();
   const trusted = trustedSession(s);
   const result = await resultOf(trusted, row);
   if (!result) throw new ConflictError('errors.settlements.statementNotReady');
@@ -560,6 +580,8 @@ export async function fullStatement(
     entityType: AUDIT.statement,
     entityId: row.id,
     metadata: {
+      // Who opened it is the entry's actor; this is whose it is.
+      personId: row.personId,
       own: reason === null,
       identifiers: Object.keys(full).sort(),
       documentLayoutId: layoutId,

@@ -9,6 +9,8 @@ import { eq } from '@solarhr/db/orm';
 import { legalEntities, orgs } from '@solarhr/db';
 import { boxedExample } from '@solarhr/module-payroll-outputs/pure';
 import { seedPayrollOutputs } from '@solarhr/module-payroll-outputs/seed';
+import { POST } from '../../app/api/trpc/[trpc]/route';
+import { UNCACHED_PROCEDURES } from '../no-store';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -152,5 +154,25 @@ describe.skipIf(!gate.available)('pay document procedures (database)', { timeout
       .from(legalEntities)
       .where(eq(legalEntities.id, entityId()));
     expect(entity!.key).toBeTruthy();
+  });
+
+  it('lets no browser or proxy keep a paper with identifiers in full', async () => {
+    // Signed out: the answer is a refusal, and it carries the same header as the paper would.
+    const sent = async (path: string) =>
+      (
+        await POST(
+          new Request(`http://localhost/api/trpc/${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          }),
+        )
+      ).headers.get('cache-control');
+    for (const path of UNCACHED_PROCEDURES) {
+      // The names are the router's own, so a renamed procedure cannot lose its header unseen.
+      expect(Object.keys(appRouter._def.procedures)).toContain(path);
+      expect(await sent(path), path).toBe('no-store');
+    }
+    expect(await sent('payrollOutputs.slips.download')).toBeNull();
   });
 });

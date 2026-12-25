@@ -914,6 +914,14 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
           ),
         );
       expect(audits).toHaveLength(2);
+      // Who opened it, and whose it is.
+      expect(audits.map((a) => a.actorUserId).sort()).toEqual(
+        [chetan.userId, st.preparer.userId].sort(),
+      );
+      expect(audits.map((a) => (a.metadata as { personId?: string }).personId)).toEqual([
+        chetanId,
+        chetanId,
+      ]);
       expect(JSON.stringify(audits.map((a) => a.metadata))).not.toMatch(PAN);
     });
   });

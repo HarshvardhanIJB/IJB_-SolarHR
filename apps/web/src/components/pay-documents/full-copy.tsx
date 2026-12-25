@@ -57,6 +57,8 @@ function CopyDialog({
 export function FullPayslip({ slipId }: { slipId: string }) {
   const t = useTranslations('payDocuments.fullCopy');
   const copy = trpc.payrollOutputs.slips.fullCopy.useMutation({
+    // Held only while it is on screen.
+    gcTime: 0,
     onError: () => toast({ title: t('failed'), tone: 'negative' }),
   });
   return (
@@ -79,6 +81,7 @@ export function FullStatement({ id, reason }: { id: string; reason?: string | nu
   const t = useTranslations('payDocuments.fullCopy');
   const offered = trpc.settlements.statement.fullCopyOffered.useQuery({ id }, { retry: false });
   const copy = trpc.settlements.statement.fullCopy.useMutation({
+    gcTime: 0,
     onError: () => toast({ title: t('failed'), tone: 'negative' }),
   });
   if (!offered.data) return null;

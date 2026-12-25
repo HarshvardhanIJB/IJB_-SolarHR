@@ -460,11 +460,47 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     expect(refused).toMatch(/^errors\.core\.(accessDenied|notFound)$/);
 
-    const audits = await db()
-      .select({ action: auditLog.action, metadata: auditLog.metadata })
-      .from(auditLog)
-      .where(eq(auditLog.entityId, row.id));
-    expect(audits.filter((a) => a.action === 'payroll.payslip.downloaded_in_full')).toHaveLength(2);
-    expect(JSON.stringify(audits)).not.toContain(fullPan());
+    const inFull = async () =>
+      (
+        await db()
+          .select({
+            action: auditLog.action,
+            actor: auditLog.actorUserId,
+            metadata: auditLog.metadata,
+          })
+          .from(auditLog)
+          .where(eq(auditLog.entityId, row.id))
+      ).filter((a) => a.action === 'payroll.payslip.downloaded_in_full');
+    // Each opening is an entry that says who opened it and whose it is.
+    const whose = st.team.fx.persons.asha;
+    const opened = await inFull();
+    expect(opened.map((a) => a.actor).sort()).toEqual(
+      [st.employees.asha.userId, st.preparer.userId].sort(),
+    );
+    expect(opened.map((a) => (a.metadata as { personId?: string }).personId)).toEqual([
+      whose,
+      whose,
+    ]);
+    expect(JSON.stringify(opened)).not.toContain(fullPan());
+
+    // The page is the paper the stored file was drawn as: a later layout does not change it
+    // until the file is drawn again.
+    const renamed: PayslipLayout = { ...layout, title: 'A LATER HEADING' };
+    const next = await propose(renamed, 'payslip');
+    await decide(st, st.approver, LAYOUT_ENTITY, next.id);
+    const still = await as(st, st.employees.asha, (s) =>
+      fullPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    expect(still.html).not.toContain('A LATER HEADING');
+    expect(still.title).toBe(own.title);
+    expect(still.html).toContain(fullPan());
+    expect(await inFull()).toHaveLength(3);
+
+    // Turning the setting off takes effect at once, on the old file too.
+    const off = await propose({ ...renamed, fullIdentifiers: [] }, 'payslip');
+    await decide(st, st.approver, LAYOUT_ENTITY, off.id);
+    await expect(
+      as(st, st.employees.asha, (s) => fullPayslip(s, { slipId: row.id }, { store: store.store })),
+    ).rejects.toThrow('errors.payrollOutputs.nothingInFull');
   });
 });

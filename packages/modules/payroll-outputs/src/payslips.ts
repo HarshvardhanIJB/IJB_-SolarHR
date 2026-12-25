@@ -58,6 +58,7 @@ import {
   carriedOf,
   dayLabel,
   monthLabel,
+  defaultLayout,
   payslipBody,
   selectEarlier,
   slipFileName,
@@ -566,10 +567,31 @@ export const OWN_REVEAL = [
 const revealPermissionOf = (id: FullIdentifier) =>
   `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`;
 
-/** Whether to offer the full copy: the layout prints something in full and this reader may see it. */
+/** The layout a slip is shown in: the one its stored file was drawn with, else the one in force. */
+async function layoutDrawnWith(
+  s: ScopedSession,
+  row: SlipRow,
+): Promise<{ id: string | null; layout: PayslipLayout }> {
+  if (!row.documentId) return layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo);
+  const id = row.documentLayoutId;
+  return { id, layout: id ? await layoutById(s, 'payslip', id) : defaultLayout('payslip') };
+}
+
+/**
+ * The paper of a full copy: the one the stored file was drawn as (same fields, order, labels and
+ * totals), printing in full what the layout in force now says to. Turning the setting off takes
+ * effect at once.
+ */
+async function fullCopyPaper(s: ScopedSession, row: SlipRow) {
+  const drawn = await layoutDrawnWith(s, row);
+  const { layout: now } = await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo);
+  const layout: PayslipLayout = { ...drawn.layout, fullIdentifiers: now.fullIdentifiers };
+  return { id: drawn.id, layout, wanted: printedInFull(layout) };
+}
+
+/** Whether to offer the full copy: something prints in full and this reader may see it. */
 async function mayDrawInFull(s: ScopedSession, row: SlipRow): Promise<boolean> {
-  const { layout } = await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo);
-  const wanted = printedInFull(layout);
+  const { wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) return false;
   return (await ownSlip(s, row)) || wanted.every((id) => can(s, revealPermissionOf(id)));
 }
@@ -587,16 +609,13 @@ export async function fullPayslip(
 ): Promise<{ html: string; title: string }> {
   const row = await openable(s, input.slipId);
   if (row.status !== 'ready') throw new ConflictError('errors.payrollOutputs.notReady');
-  const { id: layoutId, layout } = await layoutInForce(
-    s,
-    'payslip',
-    row.legalEntityId,
-    row.periodTo,
-  );
-  const wanted = printedInFull(layout);
+  const { id: layoutId, layout, wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) throw new ConflictError('errors.payrollOutputs.nothingInFull');
   const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
   const own = await ownSlip(s, row);
+  // Anyone but the person themself holds the right to reveal every number the paper prints in
+  // full, whether or not one is on file.
+  if (!own) for (const id of wanted) require_(s, revealPermissionOf(id));
   const full = await fullValuesFor(
     own ? delegated(s, OWN_REVEAL) : s,
     row.personId,
@@ -628,6 +647,8 @@ export async function fullPayslip(
     entityId: row.id,
     metadata: {
       runId: row.runId,
+      // Who opened it is the entry's actor; this is whose it is.
+      personId: row.personId,
       own,
       identifiers: Object.keys(full).sort(),
       documentLayoutId: layoutId,
@@ -646,11 +667,8 @@ async function companyPage(
   data: PayslipData,
   store?: ObjectStore,
 ): Promise<string | null> {
-  const id = row.documentId
-    ? row.documentLayoutId
-    : (await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo)).id;
+  const { id, layout } = await layoutDrawnWith(s, row);
   if (!id) return null;
-  const layout = await layoutById(s, 'payslip', id);
   const head = await letterheadOf(s, row.legalEntityId, store ?? getObjectStore());
   return printPage(
     buildDocumentHtml({

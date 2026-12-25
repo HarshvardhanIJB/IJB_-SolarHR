@@ -99,6 +99,7 @@ export {
   canPropose,
   documentLayoutsResource,
   draftLayout,
+  layoutById,
   layoutInForce,
   listLayoutVersions,
   pendingLayouts,
