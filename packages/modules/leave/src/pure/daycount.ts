@@ -18,6 +18,10 @@ export interface CountedDay {
   skipped: SkipReason | null;
   /** The holiday's name for a skipped holiday. */
   label: string | null;
+  /** A day off that counts because leave encloses it (the sandwich rule). */
+  sandwiched?: SkipReason;
+  /** The neighbouring request that, with this one, encloses the day. */
+  bridge?: string;
 }
 
 export interface DayCountRules {

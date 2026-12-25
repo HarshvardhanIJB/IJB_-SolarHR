@@ -14,7 +14,12 @@ import {
   requestUpload,
   type DocumentDeps,
 } from '@solarhr/core/documents';
-import { AUDIT, REQUEST_OWNER_TYPE, SUPPORTING_DOCUMENT_TYPE } from './constants';
+import {
+  AUDIT,
+  FITNESS_DOCUMENT_TYPE,
+  REQUEST_OWNER_TYPE,
+  SUPPORTING_DOCUMENT_TYPE,
+} from './constants';
 import { ownPerson, trustedSession } from './person';
 import { requestsResource } from './resources';
 
@@ -29,7 +34,11 @@ export interface LeaveUploadInput {
   fileName: string;
   mediaType: string;
   sizeBytes: number;
+  /** The fitness certificate is filed apart from the medical one and anything else. */
+  kind?: LeaveDocumentKind | undefined;
 }
+
+export type LeaveDocumentKind = 'medical' | 'fitness';
 
 /** Step 1 of a browser upload for the signed-in person's own request: checks, then a signed PUT URL. */
 export async function requestLeaveUpload(
@@ -44,10 +53,13 @@ export async function requestLeaveUpload(
   if (!['pending', 'approved', 'sent_back'].includes(request.status)) {
     throw new ValidationError('errors.leave.requestClosed');
   }
+  if (input.kind === 'fitness' && request.details.fitnessWithinDays === undefined) {
+    throw new ValidationError('errors.leave.noFitnessAsked');
+  }
   const ticket = await requestUpload(
     s,
     {
-      typeKey: SUPPORTING_DOCUMENT_TYPE,
+      typeKey: input.kind === 'fitness' ? FITNESS_DOCUMENT_TYPE : SUPPORTING_DOCUMENT_TYPE,
       ownerEntityType: REQUEST_OWNER_TYPE,
       ownerEntityId: request.id,
       subjectUserId: request.personId,
@@ -106,6 +118,7 @@ export interface LeaveDocumentView {
   id: string;
   title: string;
   uploadedAt: string;
+  kind: LeaveDocumentKind;
 }
 
 /** Documents attached to a request the caller may see. */
@@ -119,10 +132,11 @@ export async function listLeaveDocuments(
     ownerEntityType: REQUEST_OWNER_TYPE,
     ownerEntityId: request.id,
   });
-  return rows.map(({ document }) => ({
+  return rows.map(({ document, typeKey }) => ({
     id: document.id,
     title: document.title,
     uploadedAt: document.createdAt.toISOString(),
+    kind: typeKey === FITNESS_DOCUMENT_TYPE ? ('fitness' as const) : ('medical' as const),
   }));
 }
 

@@ -1,5 +1,6 @@
-import { addDays, daysBetween, maxDate, minDate, monthEnd, monthStart } from './dates';
+import { addDays, daysBetween, eachDate, maxDate, minDate, monthEnd, monthStart } from './dates';
 import type { ExplanationStep } from './types';
+import { leaveYearOf, type YearStarts } from './year';
 
 /*
  * Leave accrual as a pure function: no database, no clock, no rule lookups. The caller resolves the
@@ -31,17 +32,30 @@ export interface AccrualPeriod {
   months: number;
 }
 
-/** The calendar period (month, quarter or year) that contains a date. */
-export function periodOf(frequency: Frequency, date: string): AccrualPeriod {
-  const month = Number(date.slice(5, 7));
-  const year = date.slice(0, 4);
+/** The period (month, or quarter or year of the leave year) that contains a date. */
+export function periodOf(
+  frequency: Frequency,
+  date: string,
+  starts: YearStarts = 1,
+): AccrualPeriod {
   if (frequency === 'monthly') return { from: monthStart(date), to: monthEnd(date), months: 1 };
+  const year = leaveYearOf(date, starts);
+  // A year cut short by a change of first month has shorter periods, credited for their months only.
+  const months = (from: string, to: string) =>
+    Number(to.slice(0, 4)) * 12 +
+    Number(to.slice(5, 7)) -
+    (Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7))) +
+    1;
   if (frequency === 'quarterly') {
-    const first = Math.floor((month - 1) / 3) * 3 + 1;
-    const from = `${year}-${String(first).padStart(2, '0')}-01`;
-    return { from, to: monthEnd(`${year}-${String(first + 2).padStart(2, '0')}-01`), months: 3 };
+    let from = year.from;
+    let to = minDate(monthEnd(addDays(from, 75)), year.to);
+    while (to < date) {
+      from = addDays(to, 1);
+      to = minDate(monthEnd(addDays(from, 75)), year.to);
+    }
+    return { from, to, months: months(from, to) };
   }
-  return { from: `${year}-01-01`, to: `${year}-12-31`, months: 12 };
+  return { from: year.from, to: year.to, months: months(year.from, year.to) };
 }
 
 /** Every period of a frequency that starts between two dates (both included). */
@@ -49,13 +63,14 @@ export function periodsStartingBetween(
   frequency: Frequency,
   from: string,
   to: string,
+  starts: YearStarts = 1,
 ): AccrualPeriod[] {
   const out: AccrualPeriod[] = [];
-  let cursor = periodOf(frequency, from);
-  if (cursor.from < from) cursor = periodOf(frequency, addDays(cursor.to, 1));
+  let cursor = periodOf(frequency, from, starts);
+  if (cursor.from < from) cursor = periodOf(frequency, addDays(cursor.to, 1), starts);
   while (cursor.from <= to) {
     out.push(cursor);
-    cursor = periodOf(frequency, addDays(cursor.to, 1));
+    cursor = periodOf(frequency, addDays(cursor.to, 1), starts);
   }
   return out;
 }
@@ -86,6 +101,8 @@ export interface AccrualInput {
   segments: readonly PolicySegment[];
   /** The balance before this credit, for the cap. */
   balanceMilli: number;
+  /** Days on which accrual is stopped (long leave without pay). */
+  paused?: ReadonlySet<string>;
 }
 
 export interface AccrualResult {
@@ -103,7 +120,8 @@ function roundTo(num: bigint, den: bigint, step: number, mode: 'nearest' | 'down
   return Number(q) * step;
 }
 
-function applyRounding(num: bigint, den: bigint, rounding: Rounding): number {
+/** `num / den` thousandths of a day, rounded as the policy says. */
+export function applyRounding(num: bigint, den: bigint, rounding: Rounding): number {
   switch (rounding) {
     case 'none':
       return roundTo(num, den, 1, 'nearest');
@@ -168,7 +186,19 @@ export function accrueForPeriod(input: AccrualInput): AccrualResult {
       waitingUntil = waitingUntil && waitingUntil > eligibleFrom ? waitingUntil : eligibleFrom;
     const start = maxDate(maxDate(from, employedFrom), eligibleFrom);
     const end = minDate(to, employedTo);
-    const eligibleDays = start <= end ? daysBetween(start, end) + 1 : 0;
+    const inRange = start <= end ? daysBetween(start, end) + 1 : 0;
+    const stopped =
+      inRange > 0 && input.paused
+        ? eachDate(start, end).filter((d) => input.paused!.has(d)).length
+        : 0;
+    if (stopped > 0) {
+      explanation.push({
+        code: 'accrual.paused',
+        params: { from: start, to: end, days: stopped },
+        versionIds: segment.versionIds,
+      });
+    }
+    const eligibleDays = inRange - stopped;
     const segmentDays = daysBetween(from, to) + 1;
     if (segment.proration === 'full_period_only' && eligibleDays < segmentDays) {
       explanation.push({

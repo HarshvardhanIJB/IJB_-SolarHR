@@ -1,6 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import { leaveLossOfPay, leaveRequests, leaveTypeVersions, leaveTypes, people } from '@solarhr/db';
-import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { assertPeriodOpen, dailyRecords, loadDirectory } from '@solarhr/module-attendance';
 import { AUDIT } from './constants';
 import { leavePermissions as p } from './permissions';
@@ -29,6 +34,114 @@ function checkRange(from: string, to: string): void {
   }
 }
 
+/** Two writers for one person's date wait for each other, so neither passes the one-day limit. */
+async function lockLossOfPay(t: ScopedSession, personId: string): Promise<void> {
+  await t.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:lop:' + personId}, 0))`,
+  );
+}
+
+/**
+ * What a date can still lose once unpaid leave of `milli` is approved for it: a date never loses more
+ * than one day of pay, so the leave records only what tops the date up to it. A penalty or converted
+ * absence already there stays as it is, and stays when the leave is cancelled.
+ */
+async function roomOn(
+  t: ScopedSession,
+  input: { personId: string; date: string; milli: number },
+): Promise<number> {
+  const rows = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.personId, input.personId),
+        eq(leaveLossOfPay.workDate, input.date),
+      ),
+    );
+  const taken = rows.reduce((sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays), 0);
+  return Math.max(0, Math.min(input.milli, MILLI_PER_DAY - taken));
+}
+
+/**
+ * A penalty or converted absence gone, the unpaid leave approved for that date records what it was
+ * cut by. Dated with the reversal, so the two meet in the same period.
+ */
+async function restoreUnpaidLeave(
+  t: ScopedSession,
+  gone: LossOfPayRow,
+  input: { effectiveOn: string; createdBy: string | null },
+): Promise<void> {
+  const requests = await t.tx
+    .select({ r: leaveRequests })
+    .from(leaveRequests)
+    .innerJoin(leaveTypeVersions, eq(leaveTypeVersions.id, leaveRequests.leaveTypeVersionId))
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, gone.personId),
+        eq(leaveRequests.status, 'approved'),
+        eq(leaveTypeVersions.paid, false),
+        lte(leaveRequests.fromDate, gone.workDate),
+        gte(leaveRequests.toDate, gone.workDate),
+      ),
+    );
+  for (const { r } of requests) {
+    if (r.effectiveTo !== null && gone.workDate > r.effectiveTo) continue;
+    const day = r.breakdown.find((d) => d.date === gone.workDate);
+    if (!day || day.milliDays <= 0) continue;
+    const own = await t.tx
+      .select()
+      .from(leaveLossOfPay)
+      .where(
+        and(
+          eq(leaveLossOfPay.orgId, t.actor.orgId),
+          eq(leaveLossOfPay.requestId, r.id),
+          eq(leaveLossOfPay.workDate, gone.workDate),
+        ),
+      );
+    const recorded = own.reduce(
+      (sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays),
+      0,
+    );
+    const milliDays = await roomOn(t, {
+      personId: gone.personId,
+      date: gone.workDate,
+      milli: day.milliDays - recorded,
+    });
+    if (milliDays <= 0) continue;
+    const [row] = await t.tx
+      .insert(leaveLossOfPay)
+      .values({
+        orgId: t.actor.orgId,
+        personId: gone.personId,
+        kind: 'entry',
+        source: 'unpaid_leave',
+        workDate: gone.workDate,
+        milliDays,
+        effectiveOn: input.effectiveOn,
+        requestId: r.id,
+        ref: `topup:${gone.id}:${r.id}`,
+        legalEntityId: r.legalEntityId,
+        departmentId: r.departmentId,
+        createdBy: input.createdBy,
+      })
+      .returning({ id: leaveLossOfPay.id });
+    await t.audit({
+      action: 'leave.loss_of_pay.entry',
+      entityType: AUDIT.lossOfPay,
+      entityId: row!.id,
+      after: {
+        personId: gone.personId,
+        workDate: gone.workDate,
+        milliDays,
+        source: 'unpaid_leave',
+      },
+    });
+  }
+}
+
 /** One entry per counted day of an approved unpaid request. A repeated call adds nothing. */
 export async function recordLeaveLossOfPay(
   t: ScopedSession,
@@ -42,8 +155,27 @@ export async function recordLeaveLossOfPay(
   createdBy: string | null,
 ): Promise<number> {
   const days = request.breakdown.filter((d) => d.milliDays > 0);
+  await lockLossOfPay(t, request.personId);
+  const mine = await t.tx
+    .select({ date: leaveLossOfPay.workDate })
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.requestId, request.id),
+        eq(leaveLossOfPay.kind, 'entry'),
+      ),
+    );
+  const recorded = new Set(mine.map((x) => x.date));
   let added = 0;
   for (const day of days) {
+    if (recorded.has(day.date)) continue;
+    const milliDays = await roomOn(t, {
+      personId: request.personId,
+      date: day.date,
+      milli: day.milliDays,
+    });
+    if (milliDays === 0) continue;
     const inserted = await t.tx
       .insert(leaveLossOfPay)
       .values({
@@ -52,7 +184,7 @@ export async function recordLeaveLossOfPay(
         kind: 'entry',
         source: 'unpaid_leave',
         workDate: day.date,
-        milliDays: day.milliDays,
+        milliDays,
         effectiveOn: day.date,
         requestId: request.id,
         legalEntityId: request.legalEntityId,
@@ -70,7 +202,7 @@ export async function recordLeaveLossOfPay(
         after: {
           personId: request.personId,
           workDate: day.date,
-          milliDays: day.milliDays,
+          milliDays,
           source: 'unpaid_leave',
         },
       });
@@ -99,6 +231,37 @@ export async function reverseRequestLossOfPay(
         eq(leaveLossOfPay.requestId, input.requestId),
         eq(leaveLossOfPay.kind, 'entry'),
         gte(leaveLossOfPay.workDate, input.fromDate),
+      ),
+    );
+  let reversed = 0;
+  for (const entry of entries) {
+    if (await insertReversal(t, entry, input.effectiveOn, input.createdBy, input.reason))
+      reversed += 1;
+  }
+  return reversed;
+}
+
+/** Reverses the loss-of-pay entries of a request on the named dates, dated `effectiveOn`. */
+export async function reverseLossOfPayDays(
+  t: ScopedSession,
+  input: {
+    requestId: string;
+    dates: readonly string[];
+    effectiveOn: string;
+    createdBy: string | null;
+    reason: string;
+  },
+): Promise<number> {
+  if (input.dates.length === 0) return 0;
+  const entries = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.requestId, input.requestId),
+        eq(leaveLossOfPay.kind, 'entry'),
+        inArray(leaveLossOfPay.workDate, [...input.dates]),
       ),
     );
   let reversed = 0;
@@ -160,6 +323,7 @@ export async function convertAbsenceToLossOfPay(
   const today = await orgToday(s, options.now);
   if (input.date > today) throw new ValidationError('errors.leave.badDate');
   await assertPeriodOpen(t, { personId: input.personId, date: input.date });
+  await lockLossOfPay(t, input.personId);
   const [record] = await dailyRecords(t, {
     personIds: [input.personId],
     from: input.date,
@@ -217,6 +381,105 @@ export async function convertAbsenceToLossOfPay(
 }
 
 /**
+ * Loss of pay as a penalty, for a day the person may well have worked (late arrivals when there is no
+ * casual leave left to take). `ref` is the caller's own reference: a repeat with it returns the entry
+ * already made and adds nothing. Needs `leave.lop.manage`; never for oneself; the day's period must be
+ * open; a day never loses more than one day of pay. Reversed like any other entry.
+ */
+export async function recordPenaltyLossOfPay(
+  s: ScopedSession,
+  input: { personId: string; date: string; milliDays: number; reason: string; ref: string },
+  options: { now?: Date } = {},
+): Promise<LossOfPayRow> {
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 500)
+    throw new ValidationError('errors.leave.reasonLength');
+  if (!isDate(input.date)) throw new ValidationError('errors.leave.badDate');
+  if (!Number.isInteger(input.milliDays) || input.milliDays <= 0 || input.milliDays > MILLI_PER_DAY)
+    throw new ValidationError('errors.leave.badPenaltyDays');
+  const ref = input.ref.trim();
+  if (ref.length === 0 || ref.length > 200) throw new ValidationError('errors.leave.badRef');
+  await requireVisiblePerson(s, input.personId, p['leave.lop.manage']);
+  const t = trustedSession(s);
+  const [person] = await t.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
+  if (s.actor.userId && person?.userId === s.actor.userId) throw new AccessDeniedError();
+  await lockLossOfPay(t, input.personId);
+  const [made] = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, s.actor.orgId),
+        eq(leaveLossOfPay.ref, ref),
+        eq(leaveLossOfPay.kind, 'entry'),
+      ),
+    );
+  if (made) {
+    if (made.personId !== input.personId || made.workDate !== input.date) {
+      throw new ConflictError('errors.leave.badRef');
+    }
+    return made;
+  }
+  const today = await orgToday(s, options.now);
+  if (input.date > today) throw new ValidationError('errors.leave.badDate');
+  await assertPeriodOpen(t, { personId: input.personId, date: input.date });
+  const existing = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, s.actor.orgId),
+        eq(leaveLossOfPay.personId, input.personId),
+        eq(leaveLossOfPay.workDate, input.date),
+      ),
+    );
+  const net = existing.reduce(
+    (sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays),
+    0,
+  );
+  if (net + input.milliDays > MILLI_PER_DAY) {
+    throw new ConflictError('errors.leave.alreadyLossOfPay');
+  }
+  const seat = (await loadDirectory(t, [input.personId], input.date, input.date)).seatOf(
+    input.personId,
+    input.date,
+  );
+  const [row] = await t.tx
+    .insert(leaveLossOfPay)
+    .values({
+      orgId: s.actor.orgId,
+      personId: input.personId,
+      kind: 'entry',
+      source: 'penalty',
+      workDate: input.date,
+      milliDays: input.milliDays,
+      effectiveOn: input.date,
+      reason,
+      ref,
+      legalEntityId: seat?.legalEntityId ?? null,
+      departmentId: seat?.departmentId ?? null,
+      createdBy: s.actor.userId,
+    })
+    .returning();
+  await s.audit({
+    action: 'leave.loss_of_pay.entry',
+    entityType: AUDIT.lossOfPay,
+    entityId: row!.id,
+    after: {
+      personId: input.personId,
+      workDate: input.date,
+      milliDays: input.milliDays,
+      source: 'penalty',
+      ref,
+    },
+  });
+  return row!;
+}
+
+/**
  * Reverses one entry. The reversal counts today (the organisation's date), so it lands in an open
  * period even when the original day is in a closed one. Needs `leave.lop.manage`.
  */
@@ -239,8 +502,12 @@ export async function reverseLossOfPay(
   if (already) throw new ConflictError('errors.leave.alreadyReversed');
   const today = await orgToday(s, options.now);
   await assertPeriodOpen(t, { personId: entry.personId, date: today });
+  await lockLossOfPay(t, entry.personId);
   const inserted = await insertReversal(t, entry, today, s.actor.userId, reason);
   if (!inserted) throw new ConflictError('errors.leave.alreadyReversed');
+  if (entry.source !== 'unpaid_leave') {
+    await restoreUnpaidLeave(t, entry, { effectiveOn: today, createdBy: s.actor.userId });
+  }
   const [row] = await t.tx
     .select()
     .from(leaveLossOfPay)

@@ -804,6 +804,12 @@ export async function resubmitRequest(
     comment: input.comment ?? null,
     status: { before: 'sent_back', after: 'pending' },
   });
+  await runHandler(
+    s,
+    getApprovalEntity(updated!.entityType).onResubmitted,
+    updated!,
+    input.comment ?? null,
+  );
   const workflow = await loadWorkflow(s, request.workflowId);
   await materializeRound(s, updated!, workflow, facts, at);
   return advance(s, updated!, workflow, at);

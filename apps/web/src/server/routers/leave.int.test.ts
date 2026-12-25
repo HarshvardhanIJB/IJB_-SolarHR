@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
-import { orgs } from '@solarhr/db';
+import { and, eq, isNull } from '@solarhr/db/orm';
+import { orgs, people, roleAssignments } from '@solarhr/db';
 import {
   databaseTestGate,
   createSeededTestDatabase,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
+import { addEmployeeLogin, grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
 import { runAccrual } from '@solarhr/module-leave';
 import { withScope } from '@solarhr/core';
+import { listPayrollInputSources } from '@solarhr/module-payroll-run';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 
@@ -49,6 +52,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.me.earlyEnd': (c) =>
     c.leave.me.earlyEnd({ requestId: ID, cancelFrom: DAY, reason: 'Router test' }),
   'leave.requests.list': (c) => c.leave.requests.list(),
+  'leave.requests.withdrawSentBack': (c) => c.leave.requests.withdrawSentBack({ requestId: ID }),
   'leave.team.calendar': (c) => c.leave.team.calendar({ from: DAY, to: '2026-11-30' }),
   'leave.team.whoIsOut': (c) => c.leave.team.whoIsOut({ date: DAY }),
   'leave.types.list': (c) => c.leave.types.list(),
@@ -110,6 +114,51 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.documents.download': (c) => c.leave.documents.download({ requestId: ID, documentId: ID }),
 };
 
+const rest = {
+  leaveTypeId: ID,
+  fromDate: DAY,
+  toDate: DAY,
+  startPortion: 'full' as const,
+  endPortion: 'full' as const,
+};
+Object.assign(calls, {
+  'leave.me.encashOptions': (c: Caller) => c.leave.me.encashOptions(),
+  'leave.me.encash': (c: Caller) => c.leave.me.encash({ leaveTypeId: ID, milliDays: 1000 }),
+  'leave.overrides.options': (c: Caller) => c.leave.overrides.options(),
+  'leave.overrides.preview': (c: Caller) => c.leave.overrides.preview({ ...rest, personId: ID }),
+  'leave.overrides.submit': (c: Caller) =>
+    c.leave.overrides.submit({
+      ...rest,
+      personId: ID,
+      reason: 'Router test',
+      overrideReason: 'Router test of the override',
+    }),
+  'leave.settings.get': (c: Caller) => c.leave.settings.get(),
+  'leave.settings.save': (c: Caller) => c.leave.settings.save({ absenceAlertDays: null }),
+  'leave.settings.yearStarts': (c: Caller) => c.leave.settings.yearStarts(),
+  'leave.settings.proposeYearStart': (c: Caller) =>
+    c.leave.settings.proposeYearStart({ startMonth: 4, effectiveFrom: '2031-04-01' }),
+  'leave.settings.postings': (c: Caller) => c.leave.settings.postings(),
+  'leave.settings.savePosting': (c: Caller) =>
+    c.leave.settings.savePosting({
+      personId: ID,
+      siteLocationId: ID,
+      baseLocationId: '00000000-0000-4000-8000-000000000002',
+      fromDate: DAY,
+      toDate: null,
+    }),
+  'leave.settings.endPosting': (c: Caller) => c.leave.settings.endPosting({ id: ID, toDate: DAY }),
+  'leave.types.changes': (c: Caller) => c.leave.types.changes(),
+  'leave.types.payComponents': (c: Caller) => c.leave.types.payComponents(),
+  'leave.settings.choices': (c: Caller) => c.leave.settings.choices(),
+  'leave.yearEnd.list': (c: Caller) => c.leave.yearEnd.list(),
+  'leave.yearEnd.waiting': (c: Caller) => c.leave.yearEnd.waiting(),
+  'leave.yearEnd.propose': (c: Caller) => c.leave.yearEnd.propose(),
+  'leave.yearEnd.submit': (c: Caller) => c.leave.yearEnd.submit({ runId: ID }),
+  'leave.encashments.list': (c: Caller) => c.leave.encashments.list(),
+  'leave.absences.list': (c: Caller) => c.leave.absences.list(),
+});
+
 /** Procedures an employee (own leave only) may call; every other one must be refused. */
 const employeeMay = new Set([
   'leave.clock',
@@ -135,7 +184,22 @@ const employeeMay = new Set([
   'leave.documents.requestUpload',
   'leave.documents.complete',
   'leave.documents.download',
+  'leave.me.encashOptions',
+  'leave.me.encash',
+  'leave.settings.get',
+  'leave.settings.yearStarts',
+  'leave.settings.postings',
+  'leave.types.changes',
+  'leave.encashments.list',
 ]);
+
+// The web application computes and locks pay runs: loading its router has to register the pay line.
+describe('web start-up', () => {
+  it('registers the pay line of an encashment', () => {
+    expect(appRouter._def.procedures).toBeDefined();
+    expect(listPayrollInputSources().map((source) => source.key)).toContain('leave');
+  });
+});
 
 describe.skipIf(!gate.available)('leave router permissions (database)', () => {
   let t: SeededTestDatabase;
@@ -215,9 +279,52 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
       'leave.export.leaveTaken',
       'leave.jobs.accrual',
       'leave.jobs.compOff',
+      'leave.requests.withdrawSentBack',
+      'leave.overrides.options',
+      'leave.overrides.preview',
+      'leave.overrides.submit',
+      'leave.settings.save',
+      'leave.settings.proposeYearStart',
+      'leave.settings.savePosting',
+      'leave.settings.endPosting',
+      'leave.types.payComponents',
+      'leave.settings.choices',
+      'leave.yearEnd.list',
+      'leave.yearEnd.waiting',
+      'leave.yearEnd.propose',
+      'leave.yearEnd.submit',
     ]) {
       expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
     }
+  });
+
+  it('offers HR of one department only its people, and no year end of the company', async () => {
+    const everyone = await as('hradmin').leave.settings.choices();
+    const [unlinked] = await t.client.db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.orgId, t.orgId), isNull(people.userId)))
+      .limit(1);
+    const narrow = await addEmployeeLogin(t, {
+      name: 'Department Demo-Admin',
+      personId: unlinked!.id,
+      roleKey: 'hr_admin',
+    });
+    await t.client.db
+      .update(roleAssignments)
+      .set({ scopeType: 'department', scopeRef: randomUUID() })
+      .where(eq(roleAssignments.userId, narrow.userId!));
+    const caller = createCaller(
+      contextFor({
+        userId: narrow.userId!,
+        orgId: t.orgId,
+        userType: 'staff',
+        twoFactorEnabled: true,
+      }),
+    );
+    const offered = await caller.leave.settings.choices();
+    expect(offered.people.length).toBeLessThan(everyone.people.length);
+    expect(await code(caller.leave.yearEnd.propose())).toBe('FORBIDDEN');
   });
 
   it('lets HR read the screens’ procedures, an employee see their own balances and a manager only their team’s', async () => {

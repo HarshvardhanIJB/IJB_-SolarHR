@@ -29,6 +29,8 @@ export function LeaveSectionNav() {
       show: access.balancesWide || access.adjustments,
     },
     { id: 'lop', href: '/staff/leave/loss-of-pay', exact: false, show: access.lop },
+    { id: 'yearEnd', href: '/staff/leave/year-end', exact: false, show: access.yearEnd },
+    { id: 'settings', href: '/staff/leave/settings', exact: false, show: access.settings },
   ].filter((item) => item.show);
   return (
     <nav
