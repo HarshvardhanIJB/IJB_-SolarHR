@@ -13,6 +13,7 @@ import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
   approveRun,
+  cancelRun,
   createPayGroup,
   createRun,
   excludePerson,
@@ -136,6 +137,12 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
     preparer = await staff('Prema Preparer Demo-Open');
     verifier = await staff('Vikram Verifier Demo-Open');
     await closeAttendancePeriod(t, team, { from: '2026-03-26', to: '2026-04-25', now: clock });
+    clock = at('2026-05-27');
+    await closeAttendancePeriod(t, team, { from: '2026-04-26', to: '2026-05-25', now: clock });
+    // May's run first: a pay group cannot make a month's run while an earlier one is open.
+    mayRun = await newRun('2026-05');
+    await compute(mayRun);
+    clock = at('2026-04-27');
     aprRun = await newRun('2026-04');
   }, 600_000);
   afterAll(async () => {
@@ -162,8 +169,6 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
 
   it('holds May until April locks, then works May’s tax with April’s pay in it', async () => {
     clock = at('2026-05-27');
-    await closeAttendancePeriod(t, team, { from: '2026-04-26', to: '2026-05-25', now: clock });
-    mayRun = await newRun('2026-05');
     await compute(mayRun);
     expect(await missing(mayRun)).toContain(team.fx.names.director);
     await expect(state('director')).rejects.toThrow(REFUSED);
@@ -190,8 +195,8 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
 
   it('takes a month a locked run left them out of, and leaves out the one still open', async () => {
     clock = at('2026-06-02');
-    // April locked and paid, May open: nothing new to state for the director.
-    await expect(state('director')).rejects.toThrow(REFUSED);
+    // April locked and paid: from then the months are the product's own, for the director.
+    await expect(state('director')).rejects.toThrow('errors.openingPay.nothingToState');
     // Dev was left out of April; May's run is still to pay them.
     const made = await state('dev');
     expect(await stated('dev')).toEqual([['2026-04']]);
@@ -200,18 +205,19 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
 
   it('refuses at approval too, where a run for the month has been made since', async () => {
     clock = at('2026-07-02');
-    // June has no run yet, so it can be stated; May's still has one.
+    // With May's run cancelled, May can be stated; a new run is made before it is approved.
+    await as(preparer, (s) => cancelRun(s, { runId: mayRun }));
     const made = await state('dev');
-    await newRun('2026-06');
+    mayRun = await newRun('2026-05');
     await expect(approve(made.approvalRequestId)).rejects.toThrow(REFUSED);
   });
 
   it('counts someone who moved mid-month into the new company’s run alone', async () => {
     const paying = async () =>
       (await as(preparer, (s) => openRunMonths(s, [personId('bala')], YEAR))).get(
-        `${personId('bala')}:2026-06`,
+        `${personId('bala')}:2026-05`,
       );
-    // June's run of the old company has them until the move is recorded.
+    // May's run of the old company has them until the move is recorded.
     expect(await paying()).toBe('OPM monthly payroll');
     const { rows } = await db().execute<{ other: string }>(
       sql`select id as other from legal_entities
@@ -220,7 +226,7 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
     const other = rows[0]!.other;
     await db().execute(sql`alter table position_versions disable trigger user`);
     const { rows: seats } = await db().execute<{ id: string }>(
-      sql`update position_versions set effective_to = '2026-06-14'
+      sql`update position_versions set effective_to = '2026-05-14'
           where effective_to is null and position_id in (select position_id from employments
             where person_id = ${personId('bala')}::uuid)
           returning id`,
@@ -228,12 +234,15 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
     await db().execute(
       sql`insert into position_versions
           select (jsonb_populate_record(v, jsonb_build_object('id', gen_random_uuid(),
-              'effective_from', '2026-06-15', 'effective_to', null,
+              'effective_from', '2026-05-15', 'effective_to', null,
               'legal_entity_id', ${other}::uuid))).*
           from position_versions v where v.id = ${seats[0]!.id}::uuid`,
     );
     await db().execute(sql`alter table position_versions enable trigger user`);
-    // Out of the old company's June, and in nobody's until the new one has a run.
+    // A run already made keeps them listed. Made again, the old company's May is without them, and
+    // May is in nobody's run until the new company has one.
+    await as(preparer, (s) => cancelRun(s, { runId: mayRun }));
+    mayRun = await newRun('2026-05');
     expect(await paying()).toBeUndefined();
     const group = await as(team.hr, (s) =>
       createPayGroup(s, {
@@ -247,7 +256,7 @@ describe.skipIf(!gate.available)('a month an open run is still to pay (database)
         },
       }),
     );
-    await newRun('2026-06', group.id);
+    await newRun('2026-05', group.id);
     expect(await paying()).toBe('OPM other company payroll');
   });
 });
