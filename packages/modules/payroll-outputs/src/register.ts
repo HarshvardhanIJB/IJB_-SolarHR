@@ -15,7 +15,7 @@ import {
 } from '@solarhr/core/excel';
 import { requestDownload, storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { buildDocumentHtml } from '@solarhr/core/templates';
-import { getObjectStore } from '@solarhr/core/storage';
+import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
 import { getRun, runsResource } from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
 import { periodFacts } from './document-facts';
@@ -25,9 +25,9 @@ import type { GatheredRun } from './gather';
 import { can, delegated, require_, sealJson, T, unsealJson, type OutputDeps } from './context';
 import { unitNames, type UnitNames } from './names';
 import { letterheadOf } from './payslips';
+import { companyWorkbook } from './register-workbook';
 import {
   amountsOf,
-  cellText,
   columnTotals,
   dayLabel,
   groupTotals,
@@ -629,46 +629,15 @@ async function companyTable(
   };
 }
 
-/** The company's register as a spreadsheet: the same columns, totals and summary as the PDF. */
-export async function tableWorkbook(
+/** The company's register as a spreadsheet, under the legal entity's own picture and name. */
+async function tableWorkbook(
   s: ScopedSession,
+  legalEntityId: string,
   table: RegisterTable,
+  store: ObjectStore | undefined,
 ): Promise<{ bytes: Buffer; rows: number }> {
-  const taken = new Set<string>();
-  const columns: ColumnDef[] = table.columns.map((c, i) => {
-    let header = c.label || ' ';
-    for (let n = 2; taken.has(header.toLowerCase()); n += 1) header = `${c.label} (${n})`;
-    taken.add(header.toLowerCase());
-    return c.kind === 'money'
-      ? { key: `c${i}`, header, type: 'money', example: 0 }
-      : { key: `c${i}`, header, type: 'text', example: '', allowFormulaChars: true };
-  });
-  const asRow = (cells: RegisterTable['totals']): Record<string, CellValue> =>
-    Object.fromEntries(
-      cells.map((cell, i) => [
-        `c${i}`,
-        // Money goes as paise; a column with a total label in a money column does not occur.
-        table.columns[i]!.kind === 'money' && cell.kind === 'money'
-          ? (cell.value ?? undefined)
-          : cellText(cell, table.columns[i]!.decimals),
-      ]),
-    );
-  const rows = [...table.rows.map(asRow), asRow(table.totals), {}];
-  for (const item of table.summary)
-    rows.push({ c0: item.label, c1: cellText(item.value, item.decimals) });
-  for (const note of table.notes) rows.push({ c0: note });
-  const spec: ImportSpec = {
-    key: 'payroll.register',
-    version: 1,
-    title: table.title,
-    sheetName: 'Register',
-    columns,
-    permissions: { import: 'payroll.register.read', export: 'payroll.register.read' },
-    commit: async () => undefined,
-    exportRows: async () => rows,
-  };
-  const { bytes } = await exportToBuffer(spec, { s, now: new Date() }, { reveal: true });
-  return { bytes, rows: table.rows.length };
+  const head = await letterheadOf(s, legalEntityId, store ?? getObjectStore());
+  return { bytes: await companyWorkbook(table, head), rows: table.rows.length };
 }
 
 /** Makes the register's Excel and PDF at lock (the PDF only where a renderer is given). */
@@ -698,7 +667,7 @@ export async function makeRegisterFiles(
   });
   if (!kinds.has('register_xlsx')) {
     const { bytes, rows } = company.table
-      ? await tableWorkbook(s, company.table)
+      ? await tableWorkbook(s, run.legalEntityId, company.table, deps.store)
       : await registerWorkbook(s, view);
     await storeOutputFile(
       s,
@@ -817,7 +786,7 @@ export async function exportRegister(
   if (input.format === 'xlsx') {
     const company = await companyTable(s, run);
     const { bytes, rows } = company.table
-      ? await tableWorkbook(s, company.table)
+      ? await tableWorkbook(s, run.legalEntityId, company.table, deps.store)
       : await registerWorkbook(s, view);
     documentLayoutId = company.layoutId;
     documentId = (

@@ -23,6 +23,7 @@ import { runOutputsSweep } from './outputs';
 import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
 import { exportRegister } from './register';
 import { pdfImages, pdfPages, pdfText, testPng } from './pdf-text';
+import ExcelJS from 'exceljs';
 import { boxedExample, columnsExample, type PayslipLayout, type RegisterLayout } from './pure';
 import {
   addDebitAccount,
@@ -286,6 +287,61 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       exportRegister(s, { runId: st.runs.aug!, format: 'xlsx' }, { store: store.store }),
     );
     expect(excel.fileName).toBe('salary-register-2026-08.xlsx');
+
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load((await fetched(excel.url)) as never);
+    const sheet = book.getWorksheet('Register')!;
+    const textOf = (row: number, column: number) => {
+      const value = sheet.getRow(row).getCell(column).value;
+      return value === null || value === undefined ? '' : String(value);
+    };
+    const all = Array.from({ length: sheet.rowCount }, (_, i) => i + 1);
+    const rowOf = (first: string) => all.find((n) => textOf(n, 1) === first)!;
+    // The logo at the top, then the name, the month and the days in it.
+    expect(sheet.getImages()).toHaveLength(1);
+    expect(sheet.getImages()[0]!.range.tl.nativeRow).toBe(0);
+    const [entity] = await db()
+      .select({ name: legalEntities.legalName })
+      .from(legalEntities)
+      .where(eq(legalEntities.id, st.team.fx.entityId));
+    const name = rowOf(entity!.name);
+    expect(textOf(name + 1, 1)).toBe('Pay sheet for August 2026');
+    expect(textOf(name + 2, 1)).toMatch(/31$/);
+    // The headings in the layout's order, under them a row a person, then the totals.
+    const table = columnsExample();
+    const headings = name + 4;
+    const labels = (sheet.getRow(headings).values as unknown[]).slice(1).map(String);
+    expect(labels).toEqual(
+      expect.arrayContaining(['Code', 'Name', 'Role', 'Attended', 'Gratuity set aside']),
+    );
+    expect(labels.indexOf('Code')).toBeLessThan(labels.indexOf('Name'));
+    const totals = all.find((n) => n > headings && textOf(n, 1) === table.totalsLabel)!;
+    const people = all.filter((n) => n > headings && n < totals);
+    expect(people).toHaveLength(6);
+    expect(sheet.getRow(totals).getCell(1).font?.bold).toBe(true);
+    // A money column (net pay) adds up to its total, to the paisa.
+    const net = labels.indexOf('In hand') + 1;
+    expect(net).toBeGreaterThan(0);
+    const paise = (text: string) => BigInt(text.replace('.', ''));
+    expect(paise(textOf(totals, net))).toBe(
+      people.reduce((sum, n) => sum + paise(textOf(n, net)), 0n),
+    );
+    // The groups the PDF shades are filled here too, and no other column.
+    const filled = labels.map(
+      (_, i) => (sheet.getRow(headings).getCell(i + 1).fill as { pattern?: string })?.pattern,
+    );
+    expect(filled.filter((p) => p === 'solid').length).toBeGreaterThan(0);
+    expect(filled.filter((p) => p !== 'solid').length).toBeGreaterThan(0);
+    // The summary box under the table: each label, with its figure beside it.
+    for (const item of table.summary) {
+      const row = rowOf(item.label);
+      expect(row, item.label).toBeGreaterThan(totals);
+      const cells = (sheet.getRow(row).values as unknown[]).slice(2).map(String);
+      expect(
+        cells.some((c) => /^-?\d/.test(c)),
+        `a figure beside ${item.label}`,
+      ).toBe(true);
+    }
   });
 
   it('carries the register onto A4 sheets, and refuses one sheet it cannot be read on', async () => {
