@@ -20,12 +20,14 @@ import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { DocumentUpload, type DocumentTypeInfo, type DocumentUploadAdapter } from '../documents';
 import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
-import { DecisionButtons, useDecidable } from './decision';
+import { DecisionButtons, useDecidable, useDecidableRequests } from './decision';
+import { Refusals } from './rule-fields';
 import {
   STATUS_TONE,
   formatDay,
   formatDayRow,
   toDays,
+  useAccess,
   useErrorText,
   useFocusReturn,
   type RequestRow,
@@ -43,6 +45,12 @@ const SUPPORTING_TYPE: DocumentTypeInfo = {
   consentGiven: true,
   allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png'],
   maxSizeBytes: 5 * 1024 * 1024,
+};
+
+const FITNESS_TYPE: DocumentTypeInfo = {
+  ...SUPPORTING_TYPE,
+  key: 'leave_fitness_certificate',
+  name: 'Fitness certificate on return',
 };
 
 /**
@@ -65,9 +73,11 @@ export function RequestSheet({
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const returnFocus = useFocusReturn();
-  const decidableRequests = useDecidable('leave.request');
+  const decidableRequests = useDecidableRequests();
   const decidableCancellations = useDecidable('leave.cancellation');
   const cancel = trpc.leave.me.cancel.useMutation();
+  const withdrawSentBack = trpc.leave.requests.withdrawSentBack.useMutation();
+  const access = useAccess();
   const extend = trpc.leave.me.extend.useMutation();
   const earlyEnd = trpc.leave.me.earlyEnd.useMutation();
   const docs = trpc.leave.documents.list.useQuery({ requestId: request.id }, { retry: false });
@@ -75,6 +85,7 @@ export function RequestSheet({
   const completeUpload = trpc.leave.documents.complete.useMutation();
   const download = trpc.leave.documents.download.useMutation();
   const [mode, setMode] = useState<'none' | 'extend' | 'early' | 'upload'>('none');
+  const [kind, setKind] = useState<'medical' | 'fitness'>('medical');
   const today = useOrgToday();
   const [toDate, setToDate] = useState('');
   const [cancelFrom, setCancelFrom] = useState('');
@@ -100,6 +111,7 @@ export function RequestSheet({
       request: async (input) => {
         const ticket = await requestUpload.mutateAsync({
           requestId: request.id,
+          kind,
           title: input.title,
           fileName: input.fileName,
           mediaType: input.mediaType,
@@ -109,7 +121,7 @@ export function RequestSheet({
       },
       complete: (intentId) => completeUpload.mutateAsync({ requestId: request.id, intentId }),
     }),
-    [request.id, requestUpload, completeUpload],
+    [request.id, kind, requestUpload, completeUpload],
   );
 
   const run = async (work: () => Promise<unknown>, done: string) => {
@@ -125,7 +137,10 @@ export function RequestSheet({
     }
   };
 
-  const canWithdraw = own && (request.status === 'pending' || request.status === 'sent_back');
+  // HR may also withdraw a request that was sent back: it holds its days until somebody does.
+  const canWithdraw = own
+    ? request.status === 'pending' || request.status === 'sent_back'
+    : access.override && request.status === 'sent_back';
   const canCancel = own && request.status === 'approved' && request.phase === 'upcoming';
   const canEndEarly =
     own &&
@@ -136,8 +151,13 @@ export function RequestSheet({
     own &&
     (request.status === 'approved' || request.status === 'pending') &&
     request.phase !== 'past';
+  const fitnessAsked =
+    request.status === 'approved' && request.details.fitnessWithinDays !== undefined;
+  const fitnessFiled = (docs.data ?? []).some((doc) => doc.kind === 'fitness');
   const needsDocument =
     request.documentRequired && request.documentCount === 0 && request.status === 'pending';
+  // Where the company allows days for it, the warning names the date.
+  const dated = (request.details.medicalWithinDays ?? 0) > 0 ? request.medicalDue : null;
   const mayUpload = own && ['pending', 'approved', 'sent_back'].includes(request.status);
 
   return (
@@ -167,7 +187,26 @@ export function RequestSheet({
               </Badge>
             )}
           </div>
-          {needsDocument && <Banner tone="warning" title={t('documentNeeded')} />}
+          {dated ? (
+            <Banner
+              tone="warning"
+              title={t(dated.overdue ? 'medicalOverdue' : 'medicalDue', {
+                date: formatDay(dated.by, locale, 'full'),
+              })}
+            />
+          ) : (
+            (needsDocument || request.medicalDue) && (
+              <Banner tone="warning" title={t('documentNeeded')} />
+            )
+          )}
+          {request.fitnessDue && !fitnessFiled && (
+            <Banner
+              tone={request.fitnessDue.overdue ? 'negative' : 'warning'}
+              title={t(request.fitnessDue.overdue ? 'fitnessOverdue' : 'fitnessDue', {
+                date: formatDay(request.fitnessDue.by, locale, 'full'),
+              })}
+            />
+          )}
 
           <DescriptionList
             columns={2}
@@ -177,6 +216,43 @@ export function RequestSheet({
               { label: t('reason'), value: request.reason },
             ]}
           />
+
+          {request.details.override && (
+            <section aria-labelledby="request-override" data-testid="request-override">
+              <h3 id="request-override" className="mb-2 text-headline">
+                {t('overrideTitle')}
+              </h3>
+              <p className="text-callout">{request.details.override.reason}</p>
+              <Refusals problems={request.details.override.problems} />
+            </section>
+          )}
+
+          {(request.details.eventDate || request.details.relation || request.details.toldAt) && (
+            <DescriptionList
+              columns={2}
+              items={[
+                ...(request.details.relation
+                  ? [{ label: t('relation'), value: request.details.relation }]
+                  : []),
+                ...(request.details.eventDate
+                  ? [
+                      {
+                        label: t('eventDate'),
+                        value: formatDay(request.details.eventDate, locale, 'full'),
+                      },
+                    ]
+                  : []),
+                ...(request.details.toldAt
+                  ? [
+                      {
+                        label: t('toldAt'),
+                        value: `${formatDay(request.details.toldAt.slice(0, 10), locale, 'full')}, ${request.details.toldAt.slice(11)}${request.details.toldNote ? ` · ${request.details.toldNote}` : ''}`,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
 
           <section aria-labelledby="request-days">
             <h3 id="request-days" className="mb-2 text-headline">
@@ -195,7 +271,11 @@ export function RequestSheet({
                     {formatDayRow(day.date, locale)}
                     {closedOn(request.personId, day.date) && <ClosedBadge />}
                   </span>
-                  {day.skipped ? (
+                  {day.sandwiched ? (
+                    <Badge tone="warning" icon={false}>
+                      {tc('sandwiched')}
+                    </Badge>
+                  ) : day.skipped ? (
                     <Badge tone="neutral" icon={false}>
                       {day.skipped === 'holiday'
                         ? tc('skippedHoliday', { name: day.label ?? '' })
@@ -232,6 +312,11 @@ export function RequestSheet({
                     <span className="flex min-w-0 items-center gap-2">
                       <Paperclip aria-hidden="true" className="size-4 shrink-0 text-text-2" />
                       <span className="truncate">{doc.title}</span>
+                      {doc.kind === 'fitness' && (
+                        <Badge tone="neutral" icon={false}>
+                          {t('fitness')}
+                        </Badge>
+                      )}
                     </span>
                     <Button
                       size="sm"
@@ -257,15 +342,35 @@ export function RequestSheet({
               </ul>
             )}
             {mayUpload && mode !== 'upload' && (
-              <Button className="mt-3" leading={<Paperclip />} onClick={() => setMode('upload')}>
-                {t('addDocument')}
-              </Button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  leading={<Paperclip />}
+                  onClick={() => {
+                    setKind('medical');
+                    setMode('upload');
+                  }}
+                >
+                  {t('addDocument')}
+                </Button>
+                {fitnessAsked && !fitnessFiled && (
+                  <Button
+                    leading={<Paperclip />}
+                    data-testid="add-fitness"
+                    onClick={() => {
+                      setKind('fitness');
+                      setMode('upload');
+                    }}
+                  >
+                    {t('addFitness')}
+                  </Button>
+                )}
+              </div>
             )}
             {mode === 'upload' && (
               <div className="mt-3">
                 <DocumentUpload
-                  types={[SUPPORTING_TYPE]}
-                  lockedTypeKey={SUPPORTING_TYPE.key}
+                  types={[kind === 'fitness' ? FITNESS_TYPE : SUPPORTING_TYPE]}
+                  lockedTypeKey={(kind === 'fitness' ? FITNESS_TYPE : SUPPORTING_TYPE).key}
                   adapter={uploadAdapter}
                   errorText={errorText}
                   onUploaded={() => {
@@ -391,9 +496,15 @@ export function RequestSheet({
             {canWithdraw && (
               <Button
                 leading={<Undo2 />}
-                loading={cancel.isPending}
+                loading={cancel.isPending || withdrawSentBack.isPending}
                 onClick={() =>
-                  run(() => cancel.mutateAsync({ requestId: request.id }), t('withdrawn'))
+                  run(
+                    () =>
+                      own
+                        ? cancel.mutateAsync({ requestId: request.id })
+                        : withdrawSentBack.mutateAsync({ requestId: request.id }),
+                    t('withdrawn'),
+                  )
                 }
                 data-testid="withdraw-leave"
               >

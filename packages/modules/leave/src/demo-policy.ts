@@ -184,6 +184,14 @@ export function demoPolicyVersion(
     ),
     default: defaultValue,
   });
+  /** Rows for a type the demo adds later (leave by days worked), which is credited by the quarter. */
+  const quarterly = (of: Table): Table => ({
+    ...of,
+    rows: [
+      ...of.rows,
+      ...grades.map(({ code }): Row => ({ keys: [code, 'WD'], value: 'quarterly' })),
+    ],
+  });
   const yearly = new Set(['optional_holiday']);
   const checked = new Set(['earned', 'casual', 'sick', 'comp_off', 'optional_holiday']);
   const longest: Record<string, string> = {
@@ -204,10 +212,12 @@ export function demoPolicyVersion(
     values: {
       eligible: table('boolean', () => 'true', 'true'),
       annual_days: table('count', (n, t) => annual(t.category, n), '0'),
-      accrual_frequency: table(
-        'text',
-        (_n, t) => (t.accrues && !yearly.has(t.category) ? 'monthly' : 'yearly'),
-        'monthly',
+      accrual_frequency: quarterly(
+        table(
+          'text',
+          (_n, t) => (t.accrues && !yearly.has(t.category) ? 'monthly' : 'yearly'),
+          'monthly',
+        ),
       ),
       proration: table(
         'text',

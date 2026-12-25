@@ -84,6 +84,12 @@ export function useAccess() {
       lop: has('leave.lop.read'),
       lopManage: has('leave.lop.manage'),
       accrualRun: has('leave.accrual.run'),
+      override: has('leave.request.override'),
+      settings: has('leave.settings.manage'),
+      yearEnd: has('leave.year_end.read'),
+      yearEndManage: has('leave.year_end.manage'),
+      encash: has('leave.encashment.request'),
+      encashments: has('leave.encashment.read'),
     };
   }, [me.data, me.isSuccess]);
 }
@@ -108,6 +114,7 @@ export const CATEGORY_TINT: Record<string, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8> = {
   paternity: 5,
   bereavement: 7,
   optional_holiday: 6,
+  rotation: 2,
   custom: 2,
 };
 

@@ -40,6 +40,7 @@
     "@solarhr/module-movements": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-leave-pay": "workspace:*",
     "@solarhr/module-recruitment": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
     "@solarhr/module-timesheets": "workspace:*",
