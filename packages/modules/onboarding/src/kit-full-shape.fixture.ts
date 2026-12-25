@@ -131,7 +131,18 @@ const fields = (...rows: Field[]): Block => ({
   })),
 });
 /** What the paper fills, at a setting its type and rows read well at. */
-const PAPER = (pages = 1) => ({ pages, typeSize: 9, rowHeight: 5 });
+const PAPER = (pages = 1, typeSize = 9, rowHeight = 5) => ({ pages, typeSize, rowHeight });
+/**
+ * The forms whose wording needs a tighter setting to stay on the paper's one page: for each, the
+ * roomiest setting tried at which it does (7.5 pt and 4.5 mm are the floors).
+ */
+const TIGHT: Record<number, [typeSize: number, rowHeight: number]> = {
+  6: [7.5, 4.5],
+  8: [8.5, 5],
+  10: [7.5, 4.5],
+  13: [8, 4.8],
+  14: [7.5, 4.5],
+};
 type Option = [label: string, ...values: string[]];
 const options = (rows: Option[]) => rows.map(([label, ...values]) => ({ label, values }));
 const ticks = (label: string, answer: string, rows: Option[]): Block => ({
@@ -214,7 +225,7 @@ const form = (
   departmentLabel: 'PEOPLE DESK',
   applicability: 'Everyone',
   blocks,
-  layout: PAPER(),
+  layout: PAPER(1, ...(TIGHT[n] ?? [])),
   ...extra,
 });
 

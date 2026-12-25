@@ -87,6 +87,12 @@ const words = (refs: readonly string[], answers: readonly AnswerDef[]) =>
     )
     .join(', ');
 
+/** The approval's title names what is asked; a long list is counted, the request shows it all. */
+function titleOf(code: string, named: string, count: number): string {
+  const title = `Joining form ${code}: print ${named} in full`;
+  return title.length <= 200 ? title : `Joining form ${code}: print ${count} sealed values in full`;
+}
+
 /** Called with the forms just saved, on the saver's own session (their permission was checked). */
 export async function proposeReveals(
   s: ScopedSession,
@@ -148,7 +154,7 @@ export async function proposeReveals(
       entityType: KIT_REVEAL_ENTITY,
       entityId: row!.id,
       makerId: s.actor.userId!,
-      title: `Joining form ${form.code}: print ${words(added, answers)} in full`,
+      title: titleOf(form.code, words(added, answers), added.length),
       facts: {},
     });
     await s.audit({

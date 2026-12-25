@@ -283,6 +283,8 @@ export interface FormSource {
 }
 
 const base = (src: FormSource): MergeData => ({
+  // A draft until the caller, who knows the company's settings, says it is confirmed.
+  draftNotice: DRAFT_NOTICE,
   memberName: src.person.fullName,
   relativeName: dash(src.person.relativeName),
   relativeRelation: dash(src.person.relativeRelation),

@@ -906,9 +906,11 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     const open = (who: TestStaff, form: string) =>
       as(who, (s) => getCaseSignedForm(s, caseId, form, deps()));
     const refused = 'errors.core.accessDenied';
-    // Identity numbers.
+    // Identity numbers, and on the same sheet the last pay at each earlier employer: money the
+    // company asked for, guarded like the record's own, so identity rights alone do not open it.
     expect(await codeOf(open(bare, F03))).toBe(refused);
-    expect((await open(ids, F03)).state).toBe('ready');
+    expect(await codeOf(open(ids, F03))).toBe(refused);
+    expect((await open(pay, F03)).state).toBe('ready');
     // The bank account.
     expect(await codeOf(open(ids, F04))).toBe(refused);
     expect(await codeOf(open(pay, F04))).toBe(refused);
@@ -922,7 +924,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     const seen = (await as(ids, (s) => getCaseKit(s, caseId))) as KitView;
     expect(formOf(seen, F04).copyClosed).toBe(true);
     expect(formOf(seen, F04).slots.find((s) => s.id === 'joiner')!.signedBy).not.toBeNull();
-    expect(formOf(seen, F03).copyClosed).toBe(false);
+    expect(formOf(seen, F03).copyClosed).toBe(true);
     // And a print of theirs hides the value, carries no signature and says so.
     const hidden = await as(ids, (s) => printCaseKit(s, caseId, F04, deps()));
     await sweep();
@@ -2217,11 +2219,11 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           ),
         ),
       ).toBe('errors.onboarding.kit.verifiedCopy');
-      // Once the tick is taken back an upload is taken, and displaces neither online signature.
+      // Once the tick is taken back an upload is taken, for their own box: HR's stays as signed.
       await as(hr2, (s) => verifyCaseForm(s, caseId, TQ(12), false));
       await scanOf('clerk', TQ(12));
       expect(await slotsOf(TQ(12))).toEqual([
-        ['joiner', 'signed'],
+        ['joiner', 'paper'],
         ['hr', 'signed'],
       ]);
     }, 180_000);

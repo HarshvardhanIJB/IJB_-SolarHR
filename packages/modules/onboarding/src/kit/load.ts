@@ -216,17 +216,8 @@ export async function loadCaseKit(
                 // A sheet scanned at joining has a blank return line: nobody has signed it yet.
                 (!slot.atExit || 'exit.assetsReturned' in r.printed),
             );
-      const stillGood = (r: RenderRow) => changesOf(r, 'joiner', true).length === 0;
+      const scan = usable.find((r) => changesOf(r, 'joiner', true).length === 0);
       const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1);
-      // A signature made online and still good is not displaced by the joiner's own upload.
-      const signedOnline =
-        online !== undefined &&
-        (online.signState !== 'unsigned' ||
-          requestOf.get(online.signingRequestId ?? '')?.status === 'completed') &&
-        changesOf(online, slot.party, true, Boolean(slot.atExit)).length === 0;
-      const scan =
-        usable.find((r) => r === filed && stillGood(r)) ??
-        (signedOnline ? undefined : usable.find(stillGood));
       const render = scan ?? online ?? usable[0] ?? null;
 
       let slotState: SlotState = 'open';

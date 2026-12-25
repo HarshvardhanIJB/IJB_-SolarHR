@@ -48,6 +48,7 @@ import {
   type KitDefinition,
   type Party,
 } from './model';
+import { loadKit } from './definitions';
 import { loadCaseKit, type CaseKit, type FormStanding } from './load';
 import { changedSince, fingerprintOf, printedOf, shortFingerprint } from './printed';
 import {
