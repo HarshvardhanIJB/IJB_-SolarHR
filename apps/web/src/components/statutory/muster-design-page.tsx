@@ -417,7 +417,9 @@ export function MusterDesignPage() {
                     </Field>
                   )}
                   {(c.source === 'leave_opening' ||
+                    c.source === 'leave_credited' ||
                     c.source === 'leave_taken' ||
+                    c.source === 'leave_encashment' ||
                     c.source === 'leave_closing') && (
                     <Field label={t('leaveTypes')} hint={t('leaveTypesHint')}>
                       <Input

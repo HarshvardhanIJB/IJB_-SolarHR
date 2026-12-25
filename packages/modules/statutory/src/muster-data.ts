@@ -17,7 +17,7 @@ import {
   loadDirectory,
   type LeaveDayDetail,
 } from '@solarhr/module-attendance';
-import { leaveTaken, listLeaveTypes } from '@solarhr/module-leave';
+import { leaveTaken, listLeaveTypes, periodBalances } from '@solarhr/module-leave';
 import {
   getPeriod,
   loadPeriodState,
@@ -27,7 +27,6 @@ import {
   previewPayableDays,
   trustedSession,
 } from '@solarhr/module-period-close';
-import { periodBalances } from './leave-balances';
 import type { MusterData, MusterLayout, MusterPerson, MusterStatus } from './pure';
 
 export type { Database };
@@ -35,7 +34,7 @@ export type { Database };
 /*
  * The rows of a company muster, read from what the other modules store: everyone the caller may see
  * who was employed in the attendance cycle (whether or not a pay run exists), their daily records shown in the company's
- * codes, their leave balances from the ledger, and the payable days and loss of pay exactly as
+ * codes, their leave as the leave module states it, and the payable days and loss of pay exactly as
  * period close has them (worked out now while the period is open, its stored snapshot once closed).
  * The caller says whom they may see; only those people are read into the muster, so nothing in it
  * (no row, no count) comes from anyone else. The reads themselves are the system's.
@@ -57,6 +56,23 @@ export interface MusterPeriod {
   to: string;
   status: string;
 }
+
+const BALANCE_SOURCES = new Set<string>([
+  'leave_opening',
+  'leave_credited',
+  'leave_taken',
+  'leave_encashment',
+  'leave_closing',
+]);
+
+type Balances = Pick<MusterPerson, 'opening' | 'credited' | 'taken' | 'encashed' | 'closing'>;
+const emptyBalances = (): Balances => ({
+  opening: {},
+  credited: {},
+  taken: {},
+  encashed: {},
+  closing: {},
+});
 
 export async function musterData(
   s: ScopedSession,
@@ -108,16 +124,6 @@ export async function musterData(
       },
     ]);
   }
-
-  // Balances are read only for the columns that show them: each is a person's ledger.
-  const balanceColumns = input.layout.columns.filter(
-    (c) => c.source === 'leave_opening' || c.source === 'leave_closing',
-  );
-  const everyType = balanceColumns.some((c) => !c.leaveTypes?.length);
-  const wantedCodes = new Set(balanceColumns.flatMap((c) => c.leaveTypes ?? []));
-  const balanceTypes = balanceColumns.length
-    ? types.filter((x) => x.category !== 'unpaid' && (everyType || wantedCodes.has(x.code)))
-    : [];
 
   const directory = await loadDirectory(t, ids, from, to);
   const places = new Map(
@@ -222,12 +228,23 @@ export async function musterData(
     return group?.managerPersonId ? (state.names.get(group.managerPersonId) ?? '') : '';
   };
 
-  const balances = await periodBalances(t, {
-    personIds: balanceTypes.length ? ids : [],
-    types: balanceTypes,
-    from,
-    to,
-  });
+  // The leave columns are leave's own statement of the cycle, so no two screens differ. It is read
+  // only when a column shows it. Unpaid leave holds no balance: it has its own column.
+  const unpaidTypes = new Set(types.filter((x) => x.category === 'unpaid').map((x) => x.code));
+  const statements =
+    ids.length && input.layout.columns.some((c) => BALANCE_SOURCES.has(c.source))
+      ? await periodBalances(t, { personIds: ids, from, to })
+      : [];
+  const balances = new Map<string, Balances>(ids.map((id) => [id, emptyBalances()]));
+  for (const row of statements) {
+    const mine = balances.get(row.personId);
+    if (!mine || unpaidTypes.has(row.typeCode)) continue;
+    mine.opening[row.typeCode] = row.openingMilli;
+    mine.credited[row.typeCode] = row.creditedMilli;
+    mine.taken[row.typeCode] = row.takenMilli;
+    mine.encashed[row.typeCode] = row.encashedMilli;
+    mine.closing[row.typeCode] = row.closingMilli;
+  }
   const people: MusterPerson[] = [];
   for (const person of seen) {
     const id = person.personId;
@@ -272,13 +289,9 @@ export async function musterData(
       directory.seatOf(id, seatDate) ?? directory.seatOf(id, joined > from ? joined : from);
     const place = seat?.locationId ? places.get(seat.locationId) : undefined;
 
-    const takenBy: Record<string, number> = {};
     let unpaid = 0;
-    for (const d of taken?.days ?? []) {
-      if (d.personId !== id) continue;
-      takenBy[d.typeCode] = (takenBy[d.typeCode] ?? 0) + d.milliDays;
-      if (!d.paid) unpaid += d.milliDays / 1000;
-    }
+    for (const d of taken?.days ?? [])
+      if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
 
     const notes: Record<string, string> = {};
     for (const n of noteRows) {
@@ -306,9 +319,7 @@ export async function musterData(
       payrollDays: figure ? figure.milli.daysEmployed / 1000 : 0,
       lopDays: figure ? figure.milli.lop / 1000 : 0,
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
-      opening: balances.get(id)?.opening ?? {},
-      taken: takenBy,
-      closing: balances.get(id)?.closing ?? {},
+      ...(balances.get(id) ?? emptyBalances()),
       notes,
     });
   }
