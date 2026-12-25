@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildDocumentHtml } from '../templates/layout';
-import { createChromiumPdfRenderer, pdfFrame, pdfPageOptions } from './chromium';
-import { inspectPdf } from './test-utils';
+import { createChromiumPdfRenderer, pdfFrame, pdfMargin, pdfPageOptions } from './chromium';
+import { inspectPdf, textDistancesMm } from './test-utils';
 
 describe('the page the renderer prints on', () => {
   it('calls Chromium exactly as before for the default page', () => {
@@ -44,6 +44,18 @@ describe('the margins and the running header and footer', () => {
   });
 });
 
+describe('the margins the renderer hands to Chromium', () => {
+  it('are the old call for the default, and follow what a page states', () => {
+    expect(pdfMargin()).toEqual({ top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' });
+    expect(pdfMargin({ marginMm: { top: 5, right: 6, bottom: 7, left: 8 } })).toEqual({
+      top: '5mm',
+      right: '6mm',
+      bottom: '7mm',
+      left: '8mm',
+    });
+  });
+});
+
 describe('the PDF page box (headless Chromium)', () => {
   const renderer = createChromiumPdfRenderer();
   afterAll(() => renderer.close());
@@ -82,5 +94,34 @@ describe('the PDF page box (headless Chromium)', () => {
     // Chromium rounds the paper to a point or so; the shape is what matters.
     expect(Math.abs(box.width - width)).toBeLessThanOrEqual(2);
     expect(Math.abs(box.height - height)).toBeLessThanOrEqual(2);
+  });
+
+  it('keeps the text inside the margins a page states, and to the edge only when they are zero', async () => {
+    const drawText = async (page: Parameters<typeof buildDocumentHtml>[0]['page']) => {
+      const text = '<p>' + 'A line of text that fills the width of the page. '.repeat(40) + '</p>';
+      const html = buildDocumentHtml({
+        title: 'Margins',
+        bodyHtml: text,
+        entity: {
+          legalName: 'Demo Helios Engineering Private Limited',
+          addressLines: ['1 Test Road'],
+        },
+        fontCss: renderer.fontCss,
+        page,
+      });
+      return textDistancesMm(await renderer.render({ html, footerLeft: 'Margins', page }));
+    };
+    const stated = await drawText({ marginMm: { top: 30, right: 25, bottom: 30, left: 35 } });
+    expect(stated.leftMm).toBeGreaterThanOrEqual(34);
+    expect(stated.leftMm).toBeLessThan(40);
+    expect(stated.rightMm).toBeGreaterThanOrEqual(24);
+    expect(stated.topMm).toBeGreaterThanOrEqual(29);
+    const standard = await drawText(undefined);
+    expect(standard.leftMm).toBeGreaterThanOrEqual(17);
+    expect(standard.leftMm).toBeLessThan(21);
+    expect(standard.topMm).toBeGreaterThanOrEqual(15);
+    const bleed = await drawText({ marginMm: { top: 0, right: 0, bottom: 0, left: 0 } });
+    expect(bleed.leftMm).toBeLessThan(2);
+    expect(bleed.topMm).toBeLessThan(2);
   });
 });

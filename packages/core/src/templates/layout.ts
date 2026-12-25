@@ -11,10 +11,11 @@ import { escapeHtml } from './html';
 const marginMm = z.number().min(0).max(60);
 
 /** Paper sizes the renderer prints. */
+
 export const pageSpecSchema = z.strictObject({
   size: z.enum(['A4', 'A3']).optional(),
   orientation: z.enum(['portrait', 'landscape']).optional(),
-  /** The renderer's margins, where a sheet needs others than a letter's. */
+  /** Margins in millimetres, all four together; all zero prints to the edge (full bleed). */
   marginMm: z
     .strictObject({ top: marginMm, right: marginMm, bottom: marginMm, left: marginMm })
     .optional(),
@@ -32,10 +33,32 @@ export function resolvePage(page?: PageSpec | undefined): {
   return { size: page?.size ?? 'A4', orientation: page?.orientation ?? 'portrait' };
 }
 
-/** The CSS page rule. A4 portrait is exactly the rule the layout always had. */
+export interface PageMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/**
+ * The margins a document prints with, in millimetres: the ones it states, else the default. The
+ * only place margins are decided: the CSS page rule and the renderer's call both read it, so they
+ * cannot disagree (a page rule that said 0 once overrode the renderer's margins and every
+ * document printed edge to edge).
+ */
+export function pageMargins(page?: PageSpec | undefined): PageMargins {
+  return { ...(page?.marginMm ?? PAGE_MARGIN_MM) };
+}
+
+/** The CSS page rule, with the same margins the renderer is given. */
 export function pageRule(page?: PageSpec | undefined): string {
   const { size, orientation } = resolvePage(page);
-  return `@page { size: ${size}${orientation === 'landscape' ? ' landscape' : ''}; margin: 0; }`;
+  const m = pageMargins(page);
+  const margin =
+    m.top === 0 && m.right === 0 && m.bottom === 0 && m.left === 0
+      ? '0'
+      : `${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm`;
+  return `@page { size: ${size}${orientation === 'landscape' ? ' landscape' : ''}; margin: ${margin}; }`;
 }
 
 export interface LetterEntity {
