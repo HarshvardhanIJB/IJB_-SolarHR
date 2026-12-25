@@ -189,9 +189,37 @@ export function LossOfPayPage() {
           )
         }
       />
+      <AbsenceAlerts />
       {converting && <ConvertDialog today={today} onClose={() => setConverting(false)} />}
       {reversing && <ReverseDialog row={reversing} onClose={() => setReversing(null)} />}
     </>
+  );
+}
+
+/** Spells of absence without leave that HR has been told about. */
+function AbsenceAlerts() {
+  const t = useTranslations('leave.lop');
+  const locale = useLocale();
+  const list = trpc.leave.absences.list.useQuery(undefined, { retry: false });
+  if ((list.data ?? []).length === 0) return null;
+  return (
+    <section aria-labelledby="absences" className="mt-8" data-testid="absences">
+      <h2 id="absences" className="mb-3 text-headline">
+        {t('absencesTitle')}
+      </h2>
+      <ul className="flex flex-col divide-y divide-border">
+        {(list.data ?? []).map((a) => (
+          <li key={a.id} className="py-2 text-callout">
+            {t('absenceLine', {
+              name: a.personName,
+              from: formatDay(a.fromDate, locale, 'full'),
+              to: formatDay(a.toDate, locale, 'full'),
+              days: a.workingDays,
+            })}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -857,7 +857,7 @@ export default defineConfig({
       // Own project: it changes the data the screen checks read, so it runs after them.
       name: 'leave-flow',
       testMatch: /leave\/flow\.spec\.ts/,
-      dependencies: ['leave', 'leave-phone'],
+      dependencies: ['leave-rules-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -875,6 +875,37 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    // The company's leave rules on screen (a refusal, a type's rules, the year end), at both widths;
+    // one after the other, because each proposes the same leave year. They run between the screen
+    // checks and the story: they need this package's people, whom the keyboard path removes at its end.
+    {
+      name: 'leave-rules',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave', 'leave-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-rules-phone',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave-rules'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         locale: 'en-GB',
         actionTimeout: 20_000,

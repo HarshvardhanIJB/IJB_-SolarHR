@@ -423,14 +423,13 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
   });
 
   it('shows the late-arrival rule on four planned cases and no others', async () => {
-    // With no casual leave left the day would be loss of pay, which the leave module cannot record
-    // yet. When `recordPenaltyLossOfPay` is here, only this changes: confirmed, lop_milli 500, no reason.
+    // With no casual leave left the half day is loss of pay, which the leave module records.
     const noLeaveLeft = {
-      decision: 'dismissed',
+      decision: 'confirmed',
       leave_milli: 0,
-      lop_milli: 0,
+      lop_milli: 500,
       leave_debit: null,
-      reason: 'Waived: no casual leave is left, so this would be loss of pay.',
+      reason: null,
     };
     const decisions = await one(
       `select p.full_name as name, d.decision, d.leave_milli, d.lop_milli, d.reason,

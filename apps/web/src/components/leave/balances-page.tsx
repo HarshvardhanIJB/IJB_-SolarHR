@@ -128,6 +128,7 @@ function OverviewTab() {
 
 function AdjustmentsTab() {
   const t = useTranslations('leave.balances.adjust');
+  const locale = useLocale();
   const tr = useTranslations('leave.request.states');
   const td = useTranslations('leave.decision');
   const errorText = useErrorText();
@@ -156,7 +157,19 @@ function AdjustmentsTab() {
       helper.accessor('reason', {
         header: t('reason'),
         enableSorting: false,
-        cell: (c) => <span className="line-clamp-2 max-w-80">{c.getValue()}</span>,
+        cell: (c) => {
+          const from = c.row.original.leaveYearFrom;
+          return (
+            <span className="flex max-w-80 flex-col">
+              <span className="line-clamp-2">{c.getValue()}</span>
+              {from && (
+                <span className="text-text-2">
+                  {t('forYear', { date: formatDay(from, locale, 'full') })}
+                </span>
+              )}
+            </span>
+          );
+        },
         meta: { label: t('reason') },
       }),
       helper.accessor('status', {
@@ -191,7 +204,7 @@ function AdjustmentsTab() {
       }),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, tr, decidable, list.refetch],
+    [t, tr, locale, decidable, list.refetch],
   );
   void td;
   return (
@@ -251,6 +264,7 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
   const [personId, setPersonId] = useState<string | null>(null);
   const [typeId, setTypeId] = useState('');
   const [days, setDays] = useState('');
+  const [leaveYear, setLeaveYear] = useState<'current' | 'previous'>('current');
   const [reason, setReason] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const milli = parseDays(days);
@@ -279,6 +293,7 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
                     leaveTypeId: typeId,
                     milliDays: milli!,
                     reason,
+                    leaveYear,
                   });
                   await Promise.all([utils.leave.invalidate(), utils.approvals.invalidate()]);
                   toast({ tone: 'positive', title: t('sent') });
@@ -318,6 +333,17 @@ function AdjustmentDialog({ onClose }: { onClose: () => void }) {
               onValueChange={setTypeId}
               placeholder={t('pickType')}
               options={options.map((x) => ({ value: x.id, label: x.name }))}
+            />
+          </Field>
+          <Field label={t('leaveYear')} hint={t('leaveYearHint')}>
+            <Select
+              aria-label={t('leaveYear')}
+              value={leaveYear}
+              onValueChange={(v) => setLeaveYear(v as 'current' | 'previous')}
+              options={[
+                { value: 'current', label: t('yearCurrent') },
+                { value: 'previous', label: t('yearPrevious') },
+              ]}
             />
           </Field>
           <Field label={t('days')} hint={t('daysHint')}>

@@ -9,6 +9,7 @@ import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { learningChapter } from './learning';
+import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
@@ -69,6 +70,8 @@ export const CHAPTERS: Chapter[] = [
   learningChapter,
   // Independent: the one list of the reports screens that no other chapter gives a row.
   reportsChapter,
+  // After the story's own leave and pay: the company's leave rules, invented.
+  leaveRulesChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

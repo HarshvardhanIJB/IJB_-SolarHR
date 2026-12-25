@@ -18,14 +18,16 @@ import {
   createDataTableColumns,
   toast,
 } from '@solarhr/ui';
-import { LEAVE_CATEGORIES } from '@solarhr/module-leave/client';
+import { LEAVE_CATEGORIES, readTypeRules, type TypeRules } from '@solarhr/module-leave/client';
 import { Plus } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
-import { useAccess, useErrorText, type LeaveTypeRow } from './hooks';
+import { DecisionButtons, useDecidable } from './decision';
+import { formatDay, useAccess, useErrorText, type LeaveTypeRow } from './hooks';
 import { LeaveSectionNav } from './section-nav';
+import { TypeRulesForm } from './type-rules-form';
 import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<LeaveTypeRow>();
@@ -127,6 +129,7 @@ export function TypesPage() {
           <>
             <LeaveSectionNav />
             {list.isError && <LoadError query={list} title={errorText(list.error)} />}
+            <PendingChanges />
           </>
         }
         table={
@@ -171,6 +174,7 @@ export function TypesPage() {
       />
       {editing && (
         <TypeSheet
+          types={rows}
           type={editing === 'new' ? null : editing}
           canEdit={access.typeManage}
           onClose={() => setEditing(null)}
@@ -180,11 +184,47 @@ export function TypesPage() {
   );
 }
 
+/** Rule changes that move balances or money, waiting for a second person. */
+function PendingChanges() {
+  const t = useTranslations('leave.types');
+  const locale = useLocale();
+  const utils = trpc.useUtils();
+  const changes = trpc.leave.types.changes.useQuery(undefined, { retry: false });
+  const decidable = useDecidable('leave.type_change');
+  if ((changes.data ?? []).length === 0) return null;
+  return (
+    <ul className="mb-4 flex flex-col gap-2" data-testid="type-changes">
+      {(changes.data ?? []).map((change) => (
+        <li
+          key={change.id}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border p-3 text-callout"
+        >
+          <span>
+            {t('pendingChange', {
+              name: change.typeName,
+              date: formatDay(change.effectiveFrom, locale, 'full'),
+            })}
+          </span>
+          {change.approvalRequestId && decidable.has(change.approvalRequestId) && (
+            <DecisionButtons
+              requestId={change.approvalRequestId}
+              subject={change.typeName}
+              onDone={() => void utils.leave.invalidate()}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function TypeSheet({
+  types,
   type,
   canEdit,
   onClose,
 }: {
+  types: LeaveTypeRow[];
   type: LeaveTypeRow | null;
   canEdit: boolean;
   onClose: () => void;
@@ -216,12 +256,13 @@ function TypeSheet({
     (v?.eligibleGender as 'female' | 'male' | null) ?? 'any',
   );
   const [kinds, setKinds] = useState<string[]>(v?.eligibleEmploymentTypes ?? []);
+  const [rules, setRules] = useState<TypeRules>(() => readTypeRules(v?.rules));
   const [failure, setFailure] = useState<string | null>(null);
 
   const send = async () => {
     setFailure(null);
     try {
-      await save.mutateAsync({
+      const result = await save.mutateAsync({
         ...(type ? { id: type.id } : {}),
         code,
         name,
@@ -234,9 +275,13 @@ function TypeSheet({
         accrues,
         eligibleGender: gender === 'any' ? null : gender,
         eligibleEmploymentTypes: kinds as (typeof EMPLOYMENT_TYPES)[number][],
+        rules,
       });
       await utils.leave.invalidate();
-      toast({ tone: 'positive', title: t('saved') });
+      toast({
+        tone: 'positive',
+        title: result.pending ? t('sentForApproval') : t('saved'),
+      });
       onClose();
     } catch (error) {
       setFailure(errorText(error));
@@ -376,6 +421,15 @@ function TypeSheet({
               />
             ))}
           </fieldset>
+          <TypeRulesForm
+            value={rules}
+            onChange={setRules}
+            category={category}
+            otherTypes={types
+              .filter((x) => x.id !== type?.id && x.active)
+              .map((x) => ({ code: x.code, name: x.name }))}
+            disabled={!canEdit}
+          />
         </form>
       </SheetContent>
     </Sheet>

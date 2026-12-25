@@ -1,5 +1,12 @@
 import {
+  leaveAbsenceAlerts,
   leaveAdjustments,
+  leaveEncashments,
+  leaveRotationPostings,
+  leaveTypeChanges,
+  leaveYearStarts,
+  leaveYearEndLines,
+  leaveYearEndRuns,
   leaveCancellations,
   leaveHolidayCalendarVersions,
   leaveHolidayCalendars,
@@ -165,5 +172,108 @@ export const lossOfPayResource = defineResource({
     entity: leaveLossOfPay.legalEntityId,
     department: leaveLossOfPay.departmentId,
     subject: leaveLossOfPay.personId,
+  },
+});
+
+export const postingsResource = defineResource({
+  type: AUDIT.settings,
+  table: leaveRotationPostings,
+  permissions: {
+    read: p['leave.balance.read'],
+    create: p['leave.settings.manage'],
+    update: p['leave.settings.manage'],
+    delete: p['leave.settings.manage'],
+  },
+  scope: {
+    entity: leaveRotationPostings.legalEntityId,
+    department: leaveRotationPostings.departmentId,
+    subject: leaveRotationPostings.personId,
+  },
+});
+
+export const yearStartsResource = defineResource({
+  type: AUDIT.settings,
+  table: leaveYearStarts,
+  permissions: {
+    read: p['leave.type.read'],
+    create: p['leave.settings.manage'],
+    update: p['leave.settings.manage'],
+    delete: p['leave.settings.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
+});
+
+export const typeChangesResource = defineResource({
+  type: AUDIT.type,
+  table: leaveTypeChanges,
+  permissions: {
+    read: p['leave.type.read'],
+    create: p['leave.type.manage'],
+    update: p['leave.type.manage'],
+    delete: p['leave.type.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
+});
+
+export const yearEndRunsResource = defineResource({
+  type: AUDIT.yearEnd,
+  table: leaveYearEndRuns,
+  permissions: {
+    read: p['leave.year_end.read'],
+    create: p['leave.year_end.manage'],
+    update: p['leave.year_end.manage'],
+    delete: p['leave.year_end.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
+});
+
+export const yearEndLinesResource = defineResource({
+  type: AUDIT.yearEnd,
+  table: leaveYearEndLines,
+  permissions: {
+    read: p['leave.year_end.read'],
+    create: p['leave.year_end.manage'],
+    update: p['leave.year_end.manage'],
+    delete: p['leave.year_end.manage'],
+  },
+  scope: {
+    entity: leaveYearEndLines.legalEntityId,
+    department: leaveYearEndLines.departmentId,
+    subject: leaveYearEndLines.personId,
+  },
+});
+
+export const encashmentsResource = defineResource({
+  type: AUDIT.encashment,
+  table: leaveEncashments,
+  permissions: {
+    read: p['leave.encashment.read'],
+    create: p['leave.encashment.request'],
+    update: p['leave.encashment.request'],
+    delete: p['leave.encashment.request'],
+  },
+  scope: {
+    entity: leaveEncashments.legalEntityId,
+    department: leaveEncashments.departmentId,
+    subject: leaveEncashments.personId,
+  },
+});
+
+export const absenceAlertsResource = defineResource({
+  type: AUDIT.absence,
+  table: leaveAbsenceAlerts,
+  permissions: {
+    read: p['leave.lop.read'],
+    create: p['leave.lop.manage'],
+    update: p['leave.lop.manage'],
+    delete: p['leave.lop.manage'],
+  },
+  scope: {
+    entity: leaveAbsenceAlerts.legalEntityId,
+    department: leaveAbsenceAlerts.departmentId,
+    subject: leaveAbsenceAlerts.personId,
   },
 });

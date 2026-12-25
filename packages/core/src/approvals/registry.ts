@@ -98,6 +98,11 @@ export interface ApprovalEntityDef {
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;
   onWithdrawn?: ApprovalOutcomeHandler;
+  /**
+   * Runs when the sender sends it again after it was sent back, before any step is opened: the
+   * module checks the record as it would a new submission. Throwing refuses the resubmission.
+   */
+  onResubmitted?: ApprovalOutcomeHandler;
 }
 
 const entities = new Map<string, ApprovalEntityDef>();
