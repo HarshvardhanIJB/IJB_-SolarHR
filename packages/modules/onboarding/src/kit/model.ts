@@ -107,6 +107,11 @@ const signatureSlot = z.strictObject({
   lines: z.array(z.enum(['name', 'date', 'place', 'designation', 'code'])).max(5),
   /** Wording printed above this signature. */
   statement: wording(1000).optional(),
+  /**
+   * Signed when the person leaves, once their exit clearance exists (equipment returned): printed
+   * blank until then, and not part of the joining form's completion.
+   */
+  atExit: z.boolean().optional(),
 });
 export type SignatureSlot = z.infer<typeof signatureSlot>;
 

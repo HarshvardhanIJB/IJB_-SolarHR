@@ -61,6 +61,8 @@ export type SlotState =
 export interface SlotStanding {
   /** As the form defines it, except that a form signed only on paper says so on every box. */
   slot: SignatureSlot;
+  /** False for a box of the return line while nobody is leaving: it cannot be signed yet. */
+  due: boolean;
   state: SlotState;
   render: RenderRow | null;
   mark: SignatureMark | undefined;
@@ -181,21 +183,23 @@ export async function loadCaseKit(
     const applies = ruleApplicability(form.appliesWhen, ctx);
     const state = states.find((s) => s.formCode === form.code) ?? null;
     const mine = renders.filter((r) => r.formCode === form.code);
-    const pages = new Map<Party, Printed>();
-    const current = (party: Party) => {
-      let page = pages.get(party);
+    const pages = new Map<string, Printed>();
+    const current = (party: Party, atExit = false) => {
+      const key = `${party}${atExit ? '@exit' : ''}`;
+      let page = pages.get(key);
       if (!page) {
-        page = printedOf(loaded, data, form, party);
-        pages.set(party, page);
+        page = printedOf(loaded, data, form, party, atExit);
+        pages.set(key, page);
       }
       return page;
     };
-    const changesOf = (render: RenderRow, party: Party, signed: boolean) =>
-      changedSince(loaded, render.printed, current(party), party, signed);
+    const changesOf = (render: RenderRow, party: Party, signed: boolean, atExit = false) =>
+      changedSince(loaded, render.printed, current(party, atExit), party, signed);
     const scans = mine.filter((r) => r.purpose === 'paper');
     const filed = scans.filter((r) => r.recordedBy !== access.row.candidateUserId).at(-1);
     const own = scans.filter((r) => r.recordedBy === access.row.candidateUserId).at(-1);
 
+    const leaving = Boolean(data.values['exit.assetsReturned']);
     const slots = signatureSlots(form).map((definition): SlotStanding => {
       const slot: SignatureSlot =
         form.signing === 'paper' ? { ...definition, how: 'paper' } : definition;
@@ -205,7 +209,10 @@ export async function loadCaseKit(
         slot.how === 'online'
           ? []
           : (OWN_SCAN_PARTIES.has(slot.party) ? [filed, own] : [filed]).filter(
-              (r): r is RenderRow => r !== undefined,
+              (r): r is RenderRow =>
+                r !== undefined &&
+                // A sheet scanned at joining has a blank return line: nobody has signed it yet.
+                (!slot.atExit || 'exit.assetsReturned' in r.printed),
             );
       const scan = usable.find((r) => changesOf(r, 'joiner', true).length === 0);
       const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1);
@@ -223,7 +230,12 @@ export async function loadCaseKit(
           signedAt = request.completedAt;
           signedName = signerNames.get(render.signerUserId ?? '') ?? '';
         }
-        changed = changesOf(render, party, signedAt !== null);
+        changed = changesOf(
+          render,
+          party,
+          signedAt !== null,
+          render.purpose === 'sign' && Boolean(slot.atExit),
+        );
         if (changed.length > 0) slotState = 'stale';
         else if (signedAt) slotState = render.signState === 'paper' ? 'paper' : 'signed';
         else if (render.renderState === 'failed') slotState = 'failed';
@@ -235,6 +247,8 @@ export async function loadCaseKit(
       const signed = slotState === 'signed' || slotState === 'paper';
       return {
         slot,
+        // A box of the return line waits for the exit clearance the assets module reports.
+        due: !slot.atExit || leaving,
         state: slotState,
         render,
         changed: changedLabels(loaded, changed),
@@ -322,7 +336,9 @@ export async function loadCaseKit(
     );
 
     const fingerprint = fingerprintOf(current('joiner'));
-    const signedAll = slots.every((s) => s.state === 'signed' || s.state === 'paper');
+    // The return line is signed long after joining: it neither holds the form open nor undoes it.
+    const joining = slots.filter((s) => !s.slot.atExit);
+    const signedAll = joining.every((s) => s.state === 'signed' || s.state === 'paper');
     // HR's tick covers what was on the page and every signature under it, and falls with either.
     const verified =
       state?.verifiedAt != null &&
@@ -342,7 +358,7 @@ export async function loadCaseKit(
       status: formStatusOf({
         applies,
         missing: unique,
-        slots: slots.map((s) => ({
+        slots: joining.map((s) => ({
           party: s.slot.party,
           signed: s.state === 'signed' || s.state === 'paper',
         })),

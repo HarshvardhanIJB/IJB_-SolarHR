@@ -1,7 +1,7 @@
 import { and, eq } from '@solarhr/db/orm';
 import { joiningReports, joinings, orgs } from '@solarhr/db';
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
-import { registerKitSource } from '@solarhr/module-onboarding';
+import { registerKitSource, registerLeavingPeople } from '@solarhr/module-onboarding';
 
 /*
  * What a joiner's forms can print that lives above onboarding: the joining report's date, time and
@@ -64,9 +64,12 @@ export interface HandoverReads {
       approvedBy: string | null;
     } | null;
   }>;
+  /** People leaving who hold something, and every clearance in progress or done. */
+  leaving(s: ScopedSession): Promise<{ personId: string }[]>;
 }
 
 export function registerHandoverSource(reads: HandoverReads): void {
+  registerLeavingPeople(async (s) => (await reads.leaving(s)).map((row) => row.personId));
   registerKitSource('joining.assets', async (s, { personId }) => {
     try {
       const held = await reads.outstanding(s, { personId });

@@ -241,6 +241,11 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
     'person.relativeRelation',
     notes.relativeRelation ?? (relative('father') ? 'father' : parentOrSpouse ? 'spouse' : null),
   );
+  // What a letter strikes its "son / daughter / spouse of" down to.
+  const relation = data.values['person.relativeRelation'];
+  const gender = data.values['person.gender'];
+  const child = gender === 'female' ? 'daughter' : gender === 'male' ? 'son' : 'child';
+  set('person.relationWord', relation ? (relation === 'father' ? child : 'spouse') : null);
   const education = await tx
     .select()
     .from(educationRecords)
@@ -482,7 +487,7 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
             guardian: [n.guardianName, n.guardianRelation && `(${n.guardianRelation})`]
               .filter(Boolean)
               .join(' '),
-            address: n.guardianAddress,
+            guardianAddress: n.guardianAddress,
           },
         })),
     );

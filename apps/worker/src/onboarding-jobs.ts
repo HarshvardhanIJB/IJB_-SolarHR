@@ -1,14 +1,18 @@
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '@solarhr/db';
 import type { PdfRenderer } from '@solarhr/core/templates';
-import { clearanceView, outstandingAssets } from '@solarhr/module-assets';
+import { clearanceView, listClearances, outstandingAssets } from '@solarhr/module-assets';
 import { registerHandoverSource } from '@solarhr/module-joining';
 import { runFollowSweep, runFormSweep } from '@solarhr/module-onboarding';
 
 /** Makes the PDF of every statutory declaration a candidate is about to sign (ONB-04). */
 // What the handover form reads of the assets module, as in the web app: a page drawn in a job must
 // show what the screen shows.
-registerHandoverSource({ outstanding: outstandingAssets, clearance: clearanceView });
+registerHandoverSource({
+  outstanding: outstandingAssets,
+  clearance: clearanceView,
+  leaving: listClearances,
+});
 
 export const ONBOARDING_FORMS_QUEUE = 'onboarding.forms';
 /** Reminds the candidate and HR before a promised document is due (ONB-02). */

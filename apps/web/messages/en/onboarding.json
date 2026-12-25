@@ -82,6 +82,7 @@
       "duplicateSlot": "Two signature boxes have the same short name",
       "duplicateStatutory": "Two forms stand for the same declaration",
       "paperOnly": "This box is signed on paper",
+      "notLeaving": "This box is signed when the person leaves, once their exit clearance is open",
       "joinerFirst": "The joiner signs first",
       "badValue": "That answer is not in the form asked for",
       "notYourQuestion": "That question is for someone else",
@@ -1330,6 +1331,7 @@
       "slotId": "Short name",
       "slotParty": "Who signs",
       "slotHow": "How",
+      "atExit": "Signed when the person leaves",
       "statement": "Wording above the signature",
       "addSlot": "Add a signature box",
       "slotNumber": "Box {number}",
@@ -1408,6 +1410,7 @@
       "duplicateStatutory": "Two forms stand for the same declaration",
       "copiesBuiltin": "The record already holds this: use the built-in answer",
       "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner",
+      "exitSlotParty": "A box signed at exit is for office staff, not the joiner or a witness",
       "fullNotSealed": "Only sealed numbers and amounts are marked to print in full"
     }
   }

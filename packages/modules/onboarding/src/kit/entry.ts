@@ -36,6 +36,7 @@ import { loadCaseKit, type CaseKit, type FormStanding } from './load';
 import { signatureSlots, type Party } from './model';
 import { partData, renderPartHtml } from './render';
 import { fingerprintOf, printedOf, refsOf, shortFingerprint } from './printed';
+import { readLeavingPeople } from './sources';
 import * as kit from './service';
 import type { KitPartSummary, KitPartView, KitViewOrNone } from './views';
 
@@ -425,6 +426,7 @@ function asks(
 const mySlots = (standing: FormStanding, party: Party, witnessSlots: Set<string>) =>
   standing.slots.filter(
     (x) =>
+      x.due &&
       x.slot.party === party &&
       (party !== 'witness' || witnessSlots.has(`${standing.form.code}#${x.slot.id}`)),
   );
@@ -451,21 +453,30 @@ export async function listMyKitParts(s: ScopedSession): Promise<KitPartSummary[]
   ]);
   const seats = [...me.below];
   if (mine.size === 0 && seats.length === 0) return [];
-  const rows = await s.tx
+  const theirs = and(
+    eq(onboardingCases.orgId, s.actor.orgId),
+    ne(onboardingCases.status, 'cancelled'),
+    or(
+      ...(mine.size > 0 ? [inArray(onboardingCases.id, [...mine])] : []),
+      ...(seats.length > 0 ? [inArray(onboardingCases.positionId, seats)] : []),
+    ),
+  );
+  const recent = await s.tx
     .select()
     .from(onboardingCases)
-    .where(
-      and(
-        eq(onboardingCases.orgId, s.actor.orgId),
-        ne(onboardingCases.status, 'cancelled'),
-        or(
-          ...(mine.size > 0 ? [inArray(onboardingCases.id, [...mine])] : []),
-          ...(seats.length > 0 ? [inArray(onboardingCases.positionId, seats)] : []),
-        ),
-      ),
-    )
+    .where(theirs)
     .orderBy(desc(onboardingCases.joiningDate))
     .limit(200);
+  // A person leaving may have joined long ago: their return line must not fall off the list.
+  const leaving = await readLeavingPeople(trustedSession(s));
+  const exiting =
+    leaving.length === 0
+      ? []
+      : await s.tx
+          .select()
+          .from(onboardingCases)
+          .where(and(theirs, inArray(onboardingCases.personId, leaving)));
+  const rows = [...new Map([...exiting, ...recent].map((row) => [row.id, row])).values()];
   const out: KitPartSummary[] = [];
   for (const row of rows) {
     const { parties, witnessSlots } = await partiesFor(s, me, row);
@@ -535,6 +546,8 @@ export async function getMyKitPart(
   const answers = (await readOwnAnswers(access, [party]))[party] ?? {};
   const mine = new Set(mySlots(standing, party, witnessSlots).map((x) => x.slot.id));
   const seen = partData(loaded.data, standing.form, party, loaded.kit.answers);
+  // Once the person is leaving and the form has a return line for this signer, the screen shows it.
+  const atExit = mySlots(standing, party, witnessSlots).some((x) => x.slot.atExit);
   const html = renderPartHtml(
     {
       kit: loaded.kit,
@@ -550,7 +563,10 @@ export async function getMyKitPart(
       marks: Object.fromEntries(standing.slots.map((x) => [x.slot.id, x.mark])),
       joinerReference:
         standing.slots.find((x) => x.slot.party === 'joiner' && x.mark)?.mark?.reference ?? null,
-      stamp: shortFingerprint(fingerprintOf(printedOf(loaded, loaded.data, standing.form, party))),
+      stamp: shortFingerprint(
+        fingerprintOf(printedOf(loaded, loaded.data, standing.form, party, atExit)),
+      ),
+      atExit,
     },
   );
   return {

@@ -34,6 +34,7 @@ import {
 } from '@solarhr/module-recruitment/testing';
 import {
   acceptOffer,
+  BREAKDOWN_PURPOSE,
   runLetterSweep,
   saveProposal,
   sendOffer,
@@ -62,12 +63,15 @@ import {
   printCaseKit,
   printMyKit,
   registerKitSource,
+  registerLeavingPeople,
   requestCaseKitScan,
   requestMyKitScan,
   runFormSweep,
   saveCaseKitAnswers,
   saveMyKitAnswers,
+  saveMyKitPart,
   saveMySection,
+  saveTaxHead,
   setCaseWitness,
   signCaseKit,
   signMyKit,
@@ -75,7 +79,8 @@ import {
   verifyCaseForm,
   type KitView,
 } from './index';
-import { REFERENCE_COPY } from './kit/render';
+import { printDate, REFERENCE_COPY } from './kit/render';
+import { fullShapeKit } from './kit-full-shape.fixture';
 import { seedOnboardingForTest } from './testing';
 import { account, IFSC, pan, tinyPdf, uan, aadhaar } from './test-support';
 
@@ -83,6 +88,15 @@ import { account, IFSC, pan, tinyPdf, uan, aadhaar } from './test-support';
  * The company's own joining kit, filled by an invented site joiner and an invented experienced
  * office joiner, printed and read back as text.
  */
+
+interface TextItem {
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+const esic = (n: number) => `31${n}000000`;
 
 registerOrgModule();
 const gate = await databaseTestGate();
@@ -148,7 +162,9 @@ const APPLIES = {
   office: ALL.filter((c) => c !== F09 && c !== F14),
 };
 
-type Who = 'site' | 'office';
+/** `site` and `office` fill the demo kit; `yard` (within ESI) and `clerk` the full-shape one. */
+type Who = 'site' | 'office' | 'yard' | 'clerk';
+const onSite = (who: Who) => who === 'site' || who === 'yard';
 
 describe.skipIf(!gate.available)("a company's own joining kit (database)", () => {
   let t: SeededTestDatabase;
@@ -159,11 +175,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
   let hr: TestStaff;
   let hr2: TestStaff;
   let plain: TestStaff;
-  const places: Record<Who, string> = { site: '', office: '' };
-  const seeds: Record<Who, number> = { site: 41, office: 52 };
+  const places: Record<Who, string> = { site: '', office: '', yard: '', clerk: '' };
+  const seeds: Record<Who, number> = { site: 41, office: 52, yard: 63, clerk: 74 };
   const names: Record<Who, string> = {
     site: 'Sona Demo-Sitework',
     office: 'Omi Demo-Deskwork',
+    yard: 'Yami Demo-Yardwork',
+    clerk: 'Chet Demo-Clerkwork',
   };
   const apps: Record<
     string,
@@ -251,8 +269,30 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     }
   };
 
+  /** The stored breakdown of an offer within the ESI ceiling carries the engine's ESI line. */
+  const underEsi = async (offerId: string) => {
+    const [row] = await q<{ id: string; enc: string }>(
+      `select v.id, v.breakdown_enc as enc from offer_versions v where v.offer_id = $1`,
+      [offerId],
+    );
+    const cipher = getFieldCipher();
+    const scope = { orgId: t.orgId, purpose: BREAKDOWN_PURPOSE };
+    const stored = JSON.parse(await cipher.decrypt(row!.enc, scope)) as { lines: unknown[] };
+    stored.lines.push({
+      code: 'esi.employee',
+      label: 'payroll.line.esi.employee',
+      section: 'statutory',
+      effect: 'deduction',
+      amount: '15000',
+    });
+    const enc = await cipher.encrypt(JSON.stringify(stored), scope);
+    await q(`alter table offer_versions disable trigger offer_versions_guard`);
+    await q(`update offer_versions set breakdown_enc = $2 where id = $1`, [row!.id, enc]);
+    await q(`alter table offer_versions enable trigger offer_versions_guard`);
+  };
+
   /** An accepted offer for one application, through the module's own services. The case opens by the hook. */
-  const acceptedOffer = async (key: string, locationId: string) => {
+  const acceptedOffer = async (key: string, locationId: string, esi = false) => {
     const appId = apps[key]!.id;
     await as(maker, (s) =>
       saveProposal(s, appId, {
@@ -267,6 +307,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     const swept = await runLetterSweep(t.client.db, { renderer, ...deps() });
     expect(swept.failed).toBe(0);
     await as(maker, (s) => sendOffer(s, offerId, deps()));
+    if (esi) await underEsi(offerId);
     await acceptOffer(
       t.client.db,
       await cand(key),
@@ -327,13 +368,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     const save = (key: string, data: unknown) => saveMySection(t.client.db, actor, key, data);
     await save('personal', {
       dateOfBirth: '1994-08-23',
-      gender: who === 'site' ? 'female' : 'male',
+      gender: onSite(who) ? 'female' : 'male',
       maritalStatus: 'married',
       dateOfMarriage: '2022-11-05',
       nationality: 'Indian',
       bloodGroup: 'B+',
       personalEmail: `${who}@example.test`,
-      firstJob: who === 'site',
+      firstJob: onSite(who),
     });
     await save('address', {
       current: { line1: `${n} Invented Road`, city: 'Pune', stateCode: 'MH', pincode: '411001' },
@@ -359,7 +400,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         },
       ],
     });
-    if (who === 'office') {
+    if (!onSite(who)) {
       await save('experience', {
         rows: [
           {
@@ -374,7 +415,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     }
     await save('references', {
       rows: [
-        { fullName: 'Ref One Demo', relationship: 'Former manager', phone: '9000022222' },
+        {
+          fullName: 'Ref One Demo',
+          relationship: 'Former manager',
+          phone: '9000022222',
+          organisation: 'Invented Org',
+          email: 'ref.one@example.test',
+        },
         { fullName: 'Ref Two Demo', relationship: 'Colleague', phone: '9000033333' },
       ],
     });
@@ -385,6 +432,14 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       pan: pan(n),
       uan: uan(n),
       aadhaarConsent: true,
+      // The full-shape kit prints these too.
+      ...(who === 'yard' || who === 'clerk'
+        ? {
+            passport: { number: `PA${n}4321`, expiryDate: '2031-05-06' },
+            drivingLicence: { number: `DL${n}00008765`, expiryDate: '2032-07-08' },
+          }
+        : {}),
+      ...(who === 'yard' ? { esic: esic(n) } : {}),
     });
     await save('bank', {
       accountHolderName: name,
@@ -411,10 +466,28 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       nominees: [{ familyId: family.find((f) => f.relation === 'mother')!.id, shareBp: 10_000 }],
       pension: [{ fullName: `Spouse ${n} Demo`, relation: 'spouse', dateOfBirth: '1995-04-04' }],
     });
+    if (who === 'yard') {
+      await save('esi_declaration', {
+        members: [
+          {
+            fullName: `Mother ${n} Demo`,
+            relation: 'mother',
+            dateOfBirth: '1965-03-03',
+            residingWithMember: true,
+            residence: 'Pune',
+          },
+        ],
+      });
+    }
     await save('tax', {
       regime: 'old',
-      heads: { savings: '15000000' },
-      ...(who === 'office'
+      heads: {
+        savings: '15000000',
+        ...(who === 'yard' || who === 'clerk'
+          ? { medical_insurance: '2500000', donations: '1000000' }
+          : {}),
+      },
+      ...(!onSite(who)
         ? {
             hasPreviousEmployer: true,
             previous: {
@@ -432,7 +505,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       'emergency',
       'family',
       'education',
-      ...(who === 'office' ? ['experience'] : []),
+      ...(onSite(who) ? [] : ['experience']),
       'references',
       'declarations',
       'consents',
@@ -1132,5 +1205,812 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect((await as(maker, (s) => listMyKitParts(s))).filter((p) => p.caseId === caseId)).toEqual(
       [],
     );
+  });
+
+  describe('a kit of the full shape, by configuration alone', () => {
+    const TQ = (n: number) => `TQ-${String(n).padStart(2, '0')}`;
+    const NEW = ['yard', 'clerk'] as const;
+    type New = (typeof NEW)[number];
+    const applies = (who: New) =>
+      Array.from({ length: 14 }, (_, i) => TQ(i + 1)).filter((c) => who === 'yard' || c !== TQ(9));
+    const DATE = '01/07/2026';
+    const AMOUNT = '4,20,000.00';
+    let finance: TestStaff;
+    let stores: TestStaff;
+    /** The person the assets stand-in reports as leaving, once a test says so. */
+    let leaver: string | null = null;
+
+    const esicOf = (who: New) => (who === 'yard' ? esic(seeds[who]) : '');
+    const HARDWARE = ['Computer', 'Accessory', 'Phone', 'Staff card', 'Gate pass'];
+
+    beforeAll(async () => {
+      finance = await createStaffWithRole(t, { name: 'Fia Demo-Accounts', roleKey: 'payroll' });
+      stores = await createStaffWithRole(t, { name: 'Ira Demo-Stores', roleKey: 'admin' });
+      await as(approver, (s) =>
+        saveTaxHead(s, {
+          key: 'donations',
+          label: 'Gifts and others',
+          regimes: ['old'],
+          sortOrder: 90,
+          effectiveFrom: TODAY,
+        }),
+      );
+      places.yard = places.site;
+      places.clerk = places.office;
+      for (const who of NEW) {
+        await readyApp(who, names[who]);
+        await acceptedOffer(who, places[who], who === 'yard');
+        await fillRecord(who);
+      }
+      // What the modules above onboarding report: the joining report and the assets handed over.
+      registerKitSource('joining.report', async () => ({
+        values: { 'job.reportedTime': '09:30' },
+      }));
+      registerKitSource('joining.assets', async (_s, { personId }) => ({
+        rows: {
+          assets: HARDWARE.map((category) => ({
+            key: category,
+            fields: {
+              category,
+              item: `Invented ${category}`,
+              serial: `TAG ${category}`,
+              condition: 'good',
+              issuedOn: DATE,
+              returned: 'No',
+              returnedOn: null,
+            },
+          })),
+        },
+        values:
+          personId === leaver
+            ? {
+                'exit.assetsReturned': 'yes',
+                'exit.clearedBy': 'Stores Desk',
+                'exit.clearedOn': '2027-03-31',
+              }
+            : {},
+      }));
+      registerLeavingPeople(async () => (leaver ? [leaver] : []));
+
+      await as(approver, (s) => importKit(s, fullShapeKit()));
+      for (const request of await q<{ id: string }>(
+        `select id from approval_requests where entity_type = 'onboarding.kit_reveal' and status = 'pending'`,
+      )) {
+        await as(hr2, (s) => approveRequest(s, request.id));
+      }
+      for (const who of NEW) await answerFullShape(who);
+    }, 600_000);
+
+    /** Everybody answers their own questions, once each. */
+    const answerFullShape = async (who: New) => {
+      const given: Record<string, string> = {
+        'own.staffGroup': who === 'yard' ? 'engineer' : 'field',
+        'own.postingPlace': who === 'yard' ? 'site' : 'north',
+        'own.siteName': who === 'yard' ? 'Ridge Field' : '',
+        'own.engagement': 'probation',
+        'own.probationPeriod': 'six',
+        'own.mailStatus': 'yes',
+        'own.payrollStatus': 'done',
+        'own.checkResult': 'clear',
+        'own.conductBriefing': 'booked',
+        'own.religion': 'Not stated here',
+        'own.payAccountKind': 'salary',
+        'own.needsAccount': 'no',
+        'own.pensionBefore': 'no',
+        'own.hasNoFamily': 'no',
+        'own.dependentParents': 'father',
+        'own.inLawsDependent': 'no',
+        'own.wageCertificate': 'later',
+        'own.cityKind': 'other',
+        'own.propertyUse': 'self',
+        'own.conflict': 'no',
+        'own.inductionState': 'booked',
+      };
+      const view = await myKit(who);
+      await saveMyKitAnswers(t.client.db, await cand(who), answersTo(view.questions, given));
+      const caseId = await caseIdOf(who);
+      await as(hr, async (s) => {
+        const desk = (await getCaseKit(s, caseId)) as KitView;
+        await saveCaseKitAnswers(s, caseId, answersTo(desk.questions, given));
+      });
+      const parts = [
+        { by: finance, party: 'finance', forms: [TQ(4), TQ(10)] },
+        { by: hr2, party: 'safety', forms: [TQ(13), TQ(14)] },
+        { by: stores, party: 'it', forms: [TQ(13)] },
+      ] as const;
+      for (const { by, party, forms } of parts) {
+        for (const form of forms) {
+          await as(by, async (s) => {
+            const part = await getMyKitPart(s, caseId, form, party);
+            await saveMyKitPart(s, caseId, form, party, answersTo(part.questions, given));
+          });
+        }
+      }
+    };
+
+    /** What each form must show, in the order the paper has it. */
+    const expected = (who: New): Record<string, string[]> => {
+      const n = seeds[who];
+      const name = names[who];
+      const yard = who === 'yard';
+      const father = `Father ${n} Demo`;
+      const joined = printDate(JOIN);
+      const gender = yard ? 'XFemale' : 'XMale';
+      const last4 = (value: string) => `••••${value.slice(-4)}`;
+      return {
+        [TQ(1)]: [
+          'Papers handed in',
+          'Name of employee',
+          name,
+          'Staff number',
+          'Role',
+          'Team',
+          'First day',
+          joined,
+          'Place or project',
+          'Checked by',
+          'verifierName',
+          'Needed from',
+          'Signed offer and appointment letters',
+          'Tax card copy',
+          'National identity card copy',
+          'Second photo identity',
+          'Proof of both addresses',
+          'Recent colour photographs',
+          'School and trade certificates',
+          'Degree and marksheets',
+          'Trade or safety certificates',
+          'Cancelled cheque or passbook page',
+          'Release letter of the last employer',
+          ...(yard ? ['Experienced', 'Not applicable'] : ['Experienced']),
+          'Acceptance of resignation',
+          'Three recent salary slips',
+          'Earlier income and tax sheet',
+          'Fund passbook and insurance card',
+          'Fitness for work at height',
+          ...(yard ? ['Site staff'] : ['Site staff', 'Not applicable']),
+          'within three weeks',
+          'Handed in by',
+          'Checked for the company',
+        ],
+        [TQ(2)]: [
+          'Report for duty',
+          'To the head of people',
+          'reporting for the post of',
+          'offerRef',
+          DATE,
+          'Mr/Ms/Mx',
+          name,
+          'son/daughter/spouse/child',
+          father,
+          'report on',
+          joined,
+          '09:30',
+          'Reporting at',
+          yard ? 'XField site' : 'XNorth office',
+          ...(yard ? ['Site name', 'Ridge Field'] : []),
+          'Name in capitals',
+          name,
+          'Day of joining',
+          joined,
+          'Hour of reporting',
+          '09:30',
+          'Project code',
+          'siteCode',
+          'Reports to',
+          'XOn probation',
+          'Own email',
+          `${who}@example.test`,
+          'Letter reference',
+          'offerRef',
+          'X6 months',
+          'For office use',
+          'XMade',
+          'Reader number',
+          'gateId',
+          'XCompleted',
+          'workplace',
+          'Induction date',
+          DATE,
+          'Employee',
+          'Manager or project lead',
+          'Accepted for the company',
+        ],
+        [TQ(3)]: [
+          'Personal particulars',
+          'Photograph here',
+          'Name as on identity card',
+          name,
+          'Father',
+          father,
+          'Mother',
+          `Mother ${n} Demo`,
+          'Spouse',
+          `Spouse ${n} Demo`,
+          'Born on',
+          '23/08/1994',
+          gender,
+          'XMarried',
+          'Married on',
+          '05/11/2022',
+          'Blood group',
+          'B+',
+          'Indian',
+          'Tax card number',
+          pan(n),
+          'Identity number',
+          aadhaar(n),
+          'Driving licence',
+          last4(`DL${n}00008765`),
+          '08/07/2032',
+          'Passport',
+          last4(`PA${n}4321`),
+          '06/05/2031',
+          'Fund account number',
+          uan(n),
+          'State insurance number',
+          esicOf(who),
+          'First mobile',
+          'Own email',
+          `${who}@example.test`,
+          '2. Homes',
+          `${n} Invented Road`,
+          '411001',
+          'XYes',
+          'Permanent home',
+          '3. Emergency',
+          `Kin ${n} Demo`,
+          '9000041111',
+          'contactCity',
+          '4. Family and dependants',
+          father,
+          'familyGender',
+          '5. Qualifications',
+          'Tenth standard',
+          'Twelfth or trade',
+          'First degree',
+          'B.E. Electrical',
+          'Invented Institute',
+          '2016',
+          'Higher degree',
+          'Trade certificates',
+          '6. Earlier posts',
+          ...(yard
+            ? []
+            : ['Earlier Works Demo', 'Technician', '07/2016', '06/2026', AMOUNT, 'Moving city']),
+          '7. Health and record',
+          'XNone',
+          'Past legal',
+          'XNone',
+          'Record checked and entered by',
+        ],
+        [TQ(4)]: [
+          'Salary account mandate',
+          name,
+          'Tax card number',
+          pan(n),
+          'Mobile the bank knows',
+          '9000077777',
+          'Holder as the bank writes it',
+          name,
+          'Invented Bank',
+          'Account number',
+          account(n),
+          'Account number once more',
+          account(n),
+          IFSC,
+          'XSalary account',
+          'Open a new one',
+          'XNo',
+          'The details are mine',
+          'Lawful deductions',
+          'notice of any change',
+          'Cheque attached',
+          'XYes',
+          'Mandate of',
+          'Checked by accounts',
+        ],
+        [TQ(5)]: [
+          'Screening and data consent',
+          name,
+          'Maiden or earlier name',
+          'formerName',
+          '23/08/1994',
+          'Father or guardian',
+          father,
+          gender,
+          'Identity number',
+          last4(aadhaar(n)),
+          'Tax card number',
+          last4(pan(n)),
+          'Post offered',
+          '2. Referees',
+          'Invented Org',
+          'ref.one@example.test',
+          '3. Screening',
+          'Studies and certificates',
+          'Identity papers',
+          '4. Personal data',
+          'XI consent to the use of my data',
+          'XI consent to screening',
+          'Started on',
+          DATE,
+          'XClear',
+          'Consent of',
+          'Screening desk',
+        ],
+        [TQ(6)]: [
+          'Form 11',
+          '1. Name of member',
+          name,
+          'XFather',
+          father,
+          '23/08/1994',
+          gender,
+          'XMarried',
+          `${who}@example.test`,
+          '6. In the fund before',
+          'XNo',
+          '7. In the pension scheme before',
+          'XNo',
+          'Universal number',
+          uan(n),
+          '9. Worker from abroad',
+          'XNo',
+          'c) Passport',
+          '06/05/2031',
+          '10. Records',
+          account(n),
+          IFSC,
+          aadhaar(n),
+          pan(n),
+          'Undertaking',
+          'Declaration of the employer',
+          'joined on',
+          joined,
+          'fundNumber',
+          'B. Universal number allotted',
+          uan(n),
+          'C. Records verified',
+          'XYes',
+          'Member',
+          'Signatory and seal',
+        ],
+        [TQ(7)]: [
+          'Form 2',
+          'Member in capitals',
+          name,
+          'Father or husband',
+          father,
+          'Gender',
+          ...(yard ? ['M', 'XF'] : ['XM', 'F']),
+          'XMarried',
+          'Account number',
+          uan(n),
+          joined,
+          'Permanent home',
+          'Part A',
+          'Guardian address',
+          `Mother ${n} Demo`,
+          'nomineeAddress',
+          'I have no family',
+          'My father/mother/parents depends on me',
+          'Part B',
+          `Spouse ${n} Demo`,
+          'familyAddress',
+          'Single pension nominee',
+          'pensionNomineeName',
+          DATE,
+          'pensionNomineeRelation',
+          'Subscriber',
+          'Employer certificate',
+          'signed before me',
+        ],
+        [TQ(8)]: [
+          'Form F',
+          '1. I,',
+          name,
+          '3. I have no family',
+          '4a. My',
+          '4b. My husband',
+          '5. This naming',
+          'Nominees',
+          `Spouse ${n} Demo`,
+          'nomineeAddress',
+          'Statement of the employee',
+          '1. Name in full',
+          name,
+          gender,
+          '3. Religion',
+          'Not stated here',
+          'XMarried',
+          '5. Department or site',
+          '6. Post held',
+          '7. Appointed on',
+          joined,
+          '8. Home town',
+          'Pune',
+          '9. Permanent address',
+          `${n} Invented Road`,
+          'witnessName first',
+          'witnessAddress first',
+          'witnessName second',
+          'Witness one',
+          'Witness two',
+          'Signature or thumb mark',
+          'verified and recorded',
+          'A copy was handed',
+        ],
+        ...(yard
+          ? {
+              [TQ(9)]: [
+                'State insurance particulars',
+                'XApplies',
+                name,
+                'Insurance number',
+                esicOf(who),
+                father,
+                '23/08/1994',
+                gender,
+                'XMarried',
+                joined,
+                aadhaar(n),
+                'Present home',
+                'clinicSelf',
+                'clinicFamily',
+                'insuranceNomineeName',
+                'insuranceNomineeRelation',
+                'insuranceNomineeAddress',
+                '3. Family for medical benefit',
+                `Mother ${n} Demo`,
+                '03/03/1965',
+                'Yes',
+                'Pune',
+                'employerStateCode',
+                'Insured person',
+                'Authorised for the employer',
+              ],
+            }
+          : {}),
+        [TQ(10)]: [
+          'Tax choice and declaration',
+          name,
+          'Tax card number',
+          pan(n),
+          'taxYear',
+          'XOld regime',
+          '2. Earlier employer',
+          ...(yard ? [] : ['Earlier Works Demo']),
+          'previousTan',
+          DATE,
+          DATE,
+          ...(yard ? [] : ['3,00,000.00', '1.00']),
+          'Levy and fund taken',
+          AMOUNT,
+          'XWill follow',
+          'Monthly rent',
+          AMOUNT,
+          'XElsewhere',
+          'landlord',
+          'landlordTax',
+          'Invented note',
+          'Interest payable',
+          AMOUNT,
+          'lender',
+          'lenderTax',
+          'Travel claim',
+          AMOUNT,
+          'XLived in',
+          '80C',
+          '1.5 lakh',
+          '1,50,000.00',
+          '80CCD',
+          '80D',
+          '25,000.00',
+          '80E',
+          '80G',
+          '10,000.00',
+          'certify this',
+          'XYes',
+          'Declared by',
+          'Received by accounts',
+        ],
+        [TQ(11)]: [
+          'Confidence and ownership undertaking',
+          name,
+          `${n} Invented Road`,
+          '1. Meaning',
+          '2. Use',
+          '3. Ownership',
+          '4. Others',
+          '5. Return',
+          '6. These duties',
+          'Accepted by',
+          'Witness',
+        ],
+        [TQ(12)]: [
+          'Policies read',
+          name,
+          'Staff handbook',
+          'XYes',
+          'Ethics and gifts',
+          'XYes',
+          'Respect at work',
+          'XYes',
+          'Health and safety',
+          'XYes',
+          'Leave and attendance',
+          'XYes',
+          'Use of systems',
+          'XYes',
+          'Conflicts and second jobs',
+          'XYes',
+          'Travel and expenses',
+          'XYes',
+          'XSession booked',
+          'XNothing to declare',
+          'Acknowledged by',
+          'Briefed by',
+        ],
+        [TQ(13)]: [
+          'Equipment, access and gear',
+          name,
+          'Issued on',
+          DATE,
+          'officialMail',
+          'Reports to',
+          'Computer and charger',
+          'Invented Computer',
+          'TAG Computer',
+          'XGood',
+          'XYes',
+          'Office or site pass',
+          'Invented Gate pass',
+          '2. Protective gear',
+          'Hard hat',
+          'gearSize helmet',
+          'gearBatch helmet',
+          'XNew',
+          'XYes',
+          'Meter, harness or tablet',
+          '3. Systems',
+          'Mail and office suite',
+          'systemUser mail',
+          'systemBy mail',
+          'XActive',
+          'Plant and purchase portals',
+          'XActive',
+          '4. Custody',
+          'All returns on leaving',
+          'Received by',
+          'Issued by',
+          'Return clearance',
+          'Cleared by',
+          'Cleared on',
+          'Stores sign on return',
+        ],
+        [TQ(14)]: [
+          'Site safety undertaking',
+          name,
+          'Project or unit',
+          ...(yard ? ['Ridge Field'] : []),
+          'B+',
+          `Kin ${n} Demo`,
+          '9000041111',
+          '1. Safety rules',
+          'Protective gear',
+          'XYes',
+          'Live circuits',
+          'XYes',
+          'Height and lifting',
+          'XYes',
+          'Fit for duty',
+          'XYes',
+          'Driving',
+          'XYes',
+          'Reporting',
+          'XYes',
+          '2. Fitness and movement',
+          'safety induction',
+          'XBooked',
+          'Undertaking of',
+          'Safety officer',
+          'People desk or project head',
+        ],
+      };
+    };
+
+    it('prints every form for both joiners: fields in order, the right boxes, one answer everywhere', async () => {
+      for (const who of NEW) {
+        const lists = expected(who);
+        expect(Object.keys(lists).sort()).toEqual(applies(who));
+        for (const form of applies(who)) {
+          const sheet = (await printed(who, form)).join('');
+          // An empty entry is a value this joiner does not have.
+          expectInOrder(sheet, [form, 'PEOPLEDESK', ...lists[form]!.filter(Boolean)]);
+          // The joiner's name, given once, is on every form.
+          expect(sheet, form).toContain(squash(names[who]));
+          for (const other of ['XMale', 'XFemale'].filter(
+            (x) => x !== (who === 'yard' ? 'XFemale' : 'XMale'),
+          )) {
+            expect(sheet, `${form} ${other}`).not.toContain(other);
+          }
+        }
+      }
+    }, 600_000);
+
+    it('strikes out the choices not made', async () => {
+      for (const who of NEW) {
+        const actor = await cand(who);
+        const report = (await previewMyKit(t.client.db, actor, TQ(2), deps())).html;
+        const [kept, struck] = who === 'yard' ? ['daughter', 'son'] : ['son', 'daughter'];
+        expect(report).toContain(`<span>${kept}</span>`);
+        expect(report).toContain(`<s>${struck}</s>`);
+        expect(report).toContain('<s>spouse</s>');
+        const nomination = (await previewMyKit(t.client.db, actor, TQ(7), deps())).html;
+        expect(nomination).toContain('<s>I have no family as the scheme means it;');
+        expect(nomination).toContain('<span>father</span> / <s>mother</s> / <s>parents</s>');
+      }
+    });
+
+    /** Each page's size and text items, as the PDF places them. */
+    const layout = async (bytes: Uint8Array) => {
+      const task = getDocument({
+        data: new Uint8Array(bytes),
+        useSystemFonts: false,
+        verbosity: 0,
+      });
+      const pdf = await task.promise;
+      const pages: { width: number; height: number; items: TextItem[] }[] = [];
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        const { width, height } = page.getViewport({ scale: 1 });
+        const items: TextItem[] = [];
+        for (const item of (await page.getTextContent()).items) {
+          if (!('str' in item) || !item.str.trim()) continue;
+          const [x, y] = [item.transform[4] as number, item.transform[5] as number];
+          items.push({ text: item.str, x, y, width: item.width, height: item.height });
+        }
+        pages.push({ width, height, items });
+      }
+      await task.destroy();
+      return pages;
+    };
+
+    /** Every word the kit itself puts on paper (its blanks filled with nothing). */
+    const wordsOfKit = () => {
+      const printedKeys = new Set([
+        'title',
+        'subtitle',
+        'text',
+        'label',
+        'description',
+        'requirement',
+        'statement',
+        'cells',
+        'departmentLabel',
+        'applicability',
+        'footer',
+        'strapline',
+        'addresses',
+        'contactLine',
+        'submitted',
+        'verified',
+        'remarks',
+        'status',
+      ]);
+      const strings: string[] = [];
+      const walk = (value: unknown, key: string) => {
+        if (typeof value === 'string') {
+          if (printedKeys.has(key)) strings.push(value);
+        } else if (Array.isArray(value)) value.forEach((v) => walk(v, key));
+        else if (value && typeof value === 'object')
+          for (const [k, v] of Object.entries(value)) walk(v, k);
+      };
+      const { kit, forms } = fullShapeKit();
+      walk({ ...kit, answers: [] }, '');
+      walk(forms, '');
+      const words = strings.flatMap((value) =>
+        value
+          .replace(/\{\{\s*choose:[^|}]+\|([^}]*)\}\}/g, (_, options: string) =>
+            options
+              .split('|')
+              .map((o) => o.split('=')[1])
+              .join(' '),
+          )
+          .replace(/\{\{[^}]*\}\}/g, ' ')
+          // A line may break after a hyphen or a slash: each side is a word.
+          .split(/[\s/-]+/),
+      );
+      return [...new Set(words.filter(Boolean))];
+    };
+
+    it('prints the whole pack inside its margins, with no word broken', async () => {
+      const TEN_MM = (10 / 25.4) * 72;
+      const lines = new Set<string>();
+      for (const who of NEW) {
+        const { renderId } = await printMyKit(t.client.db, await cand(who), null, deps());
+        await sweep();
+        const [row] = await q<{ document_id: string }>(
+          `select document_id from onboarding_kit_renders where id = $1`,
+          [renderId],
+        );
+        const pages = await layout(await bytesOfDocument(row!.document_id));
+        const outside: string[] = [];
+        pages.forEach((page, i) => {
+          const byLine = new Map<number, TextItem[]>();
+          for (const item of page.items) {
+            if (
+              item.x < TEN_MM ||
+              item.y < TEN_MM ||
+              item.x + item.width > page.width - TEN_MM ||
+              item.y + item.height > page.height - TEN_MM
+            )
+              outside.push(
+                `page ${i + 1} (${Math.round(item.x)},${Math.round(item.y)}) ${item.text}`,
+              );
+            const at = Math.round(item.y);
+            byLine.set(at, [...(byLine.get(at) ?? []), item]);
+          }
+          for (const line of byLine.values()) {
+            lines.add(
+              squash(
+                line
+                  .sort((a, b) => a.x - b.x)
+                  .map((x) => x.text)
+                  .join(''),
+              ),
+            );
+          }
+          const text = squash(page.items.map((x) => x.text).join(''));
+          expect(text).toContain(`Page${i + 1}of${pages.length}`);
+          expect(text).toContain(squash('Confidential: people desk.'));
+        });
+        expect(outside.slice(0, 8), `${who}: text within 10 mm of an edge`).toEqual([]);
+      }
+      const all = [...lines];
+      const broken = wordsOfKit().filter((word) => !all.some((line) => line.includes(word)));
+      expect(broken).toEqual([]);
+    }, 600_000);
+
+    it('takes the return line from the stores once the person is leaving, and not before', async () => {
+      const caseId = await caseIdOf('yard');
+      const statusOf = async () =>
+        formOf((await as(hr, (s) => getCaseKit(s, caseId))) as KitView, TQ(13)).status;
+      const before = await as(stores, (s) => getMyKitPart(s, caseId, TQ(13), 'it'));
+      expect(before.slots.map((x) => x.id)).toEqual(['it']);
+      expect(before.html).not.toContain('Stores sign on return');
+      expect(
+        await codeOf(
+          as(stores, (s) => prepareMyPartSignature(s, caseId, TQ(13), 'it', 'itReturn', deps())),
+        ),
+      ).toBeDefined();
+      const status = await statusOf();
+
+      const [row] = await q<{ person_id: string }>(
+        `select person_id from onboarding_cases where id = $1`,
+        [caseId],
+      );
+      leaver = row!.person_id;
+      const listed = await as(stores, (s) => listMyKitParts(s));
+      expect(
+        listed.filter((p) => p.caseId === caseId).map((p) => [p.code, p.party]),
+      ).toContainEqual([TQ(13), 'it']);
+      const part = await as(stores, (s) => getMyKitPart(s, caseId, TQ(13), 'it'));
+      expect(part.slots.map((x) => x.id)).toEqual(['it', 'itReturn']);
+      expect(part.html).toContain('Stores sign on return');
+      expect(part.html).toContain('31/03/2027');
+
+      const { renderId } = await as(stores, (s) =>
+        prepareMyPartSignature(s, caseId, TQ(13), 'it', 'itReturn', deps()),
+      );
+      await sweep();
+      await as(stores, (s) => signCaseKit(s, caseId, renderId, typed, deps()));
+      const after = await as(stores, (s) => getMyKitPart(s, caseId, TQ(13), 'it'));
+      expect(after.slots.find((x) => x.id === 'itReturn')!.state).toBe('signed');
+      // The return line is its own: the joining form stands where it stood.
+      expect(await statusOf()).toBe(status);
+      expect((await printed('yard', TQ(13))).join('')).toContain(squash('Stores sign on return'));
+    }, 180_000);
   });
 });

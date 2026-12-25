@@ -84,7 +84,12 @@ function blockProblems(
       }
       break;
     case 'signatures':
-      block.slots.forEach((s) => s.statement && wording(s.statement));
+      for (const slot of block.slots) {
+        if (slot.statement) wording(slot.statement);
+        // The joiner and their witnesses have no screen once they have left.
+        if (slot.atExit && (slot.party === 'joiner' || slot.party === 'witness'))
+          problem('exitSlotParty', slot.id);
+      }
       break;
     case 'index':
       if (!cover) problem('indexOnCover', '');

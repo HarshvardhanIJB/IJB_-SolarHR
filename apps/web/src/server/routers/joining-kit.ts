@@ -38,7 +38,7 @@ import {
   signMyKit,
   verifyCaseForm,
 } from '@solarhr/module-onboarding';
-import { clearanceView, outstandingAssets } from '@solarhr/module-assets';
+import { clearanceView, listClearances, outstandingAssets } from '@solarhr/module-assets';
 import { registerHandoverSource } from '@solarhr/module-joining';
 import { anyPermissionProcedure, authedProcedure, permissionProcedure, router } from '../trpc';
 
@@ -52,7 +52,11 @@ import { anyPermissionProcedure, authedProcedure, permissionProcedure, router } 
  */
 
 // The handover form reads what the assets module says the person holds.
-registerHandoverSource({ outstanding: outstandingAssets, clearance: clearanceView });
+registerHandoverSource({
+  outstanding: outstandingAssets,
+  clearance: clearanceView,
+  leaving: listClearances,
+});
 
 const id = z.uuid();
 const code = z.string().trim().min(1).max(30);

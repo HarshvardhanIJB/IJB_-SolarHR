@@ -2,7 +2,7 @@ import { hashMergeData, type MergeData } from '@solarhr/core/templates';
 import { ROW_SOURCES, answerInfo } from './answers';
 import type { LoadedKit } from './definitions';
 import type { FormDefinition, Party } from './model';
-import { blockRefs, partBlocks, type KitData } from './render';
+import { EXIT_REFS, blockRefs, partBlocks, type KitData } from './render';
 
 /*
  * What a signature is bound to. Every page keeps, for each thing it shows, a keyed hash of its value
@@ -85,6 +85,7 @@ export function printedOf(
   data: KitData,
   form: FormDefinition,
   party: Party,
+  atExit = false,
 ): Printed {
   const head: Printed = {
     [REVISION]: hashOf(form.revision ?? ''),
@@ -95,9 +96,11 @@ export function printedOf(
     const others = refsOf(form).filter((ref) => answerInfo(ref, kit.kit.answers)?.by !== 'joiner');
     return { ...head, ...filledEntries(data, others), ...joiner };
   }
-  const mine = [
-    ...new Set(partBlocks(form, party, kit.kit.answers).flatMap((block) => blockRefs(block))),
-  ].filter((ref) => answerInfo(ref, kit.kit.answers)?.by === party);
+  const mine = atExit
+    ? [...EXIT_REFS]
+    : [
+        ...new Set(partBlocks(form, party, kit.kit.answers).flatMap((block) => blockRefs(block))),
+      ].filter((ref) => answerInfo(ref, kit.kit.answers)?.by === party);
   return {
     ...head,
     ...filledEntries(data, [...IDENTIFICATION, ...mine]),

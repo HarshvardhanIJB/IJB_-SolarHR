@@ -468,6 +468,16 @@ function SlotEditor({ slot, set }: { slot: SignatureSlot; set: (next: SignatureS
           />
         ))}
       </div>
+      {slot.party !== 'joiner' && slot.party !== 'witness' && (
+        <Checkbox
+          checked={slot.atExit ?? false}
+          onCheckedChange={(v) => {
+            const rest = without(slot, 'atExit');
+            set(v === true ? { ...rest, atExit: true } : rest);
+          }}
+          label={t('atExit')}
+        />
+      )}
       <Area
         label={t('statement')}
         value={slot.statement ?? ''}

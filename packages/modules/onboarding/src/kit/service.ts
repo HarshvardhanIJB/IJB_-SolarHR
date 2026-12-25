@@ -353,17 +353,19 @@ export async function saveAnswers(
 // ------------------------------------------------------------------------------------ reading
 
 export function slotView(standing: FormStanding, viewer: string): KitSlotView[] {
-  return standing.slots.map((s) => ({
-    id: s.slot.id,
-    party: s.slot.party,
-    title: s.slot.title,
-    how: s.slot.how,
-    state: s.state,
-    signedBy: s.signedBy?.name ?? null,
-    signedOn: s.signedBy?.on ?? null,
-    changed: s.changed,
-    renderId: s.state === 'ready' && s.render?.signerUserId === viewer ? s.render.id : null,
-  }));
+  return standing.slots
+    .filter((s) => s.due)
+    .map((s) => ({
+      id: s.slot.id,
+      party: s.slot.party,
+      title: s.slot.title,
+      how: s.slot.how,
+      state: s.state,
+      signedBy: s.signedBy?.name ?? null,
+      signedOn: s.signedBy?.on ?? null,
+      changed: s.changed,
+      renderId: s.state === 'ready' && s.render?.signerUserId === viewer ? s.render.id : null,
+    }));
 }
 
 function checklistView(standing: FormStanding): KitChecklistRowView[] {
@@ -597,11 +599,13 @@ export async function prepareSignature(
   const standing = standingOf(kit, code);
   const slot = standing.slots.find((s) => s.slot.id === slotId);
   if (!slot) throw new NotFoundError();
+  if (!slot.due) throw new ConflictError('errors.onboarding.kit.notLeaving');
   if (slot.slot.how === 'paper') throw new ConflictError('errors.onboarding.kit.paperOnly');
   if (slot.state === 'signed' || slot.state === 'paper')
     throw new ConflictError('errors.onboarding.alreadySigned');
   const party = slot.slot.party;
-  if (party !== 'witness' && standing.missing.some((m) => m.by === party))
+  const atExit = Boolean(slot.slot.atExit);
+  if (party !== 'witness' && !atExit && standing.missing.some((m) => m.by === party))
     throw new ConflictError('errors.onboarding.kit.incomplete');
   if (party === 'witness' && !standing.slots.some((s) => s.slot.party === 'joiner' && s.mark))
     throw new ConflictError('errors.onboarding.kit.joinerFirst');
@@ -610,7 +614,7 @@ export async function prepareSignature(
     const problems = await dataProblems(access, standing.form.standsFor);
     if (problems.length > 0) throw new IncompleteError(problems);
   }
-  const printed = printedOf(kit, kit.data, standing.form, party);
+  const printed = printedOf(kit, kit.data, standing.form, party, atExit);
   const dataHash = fingerprintOf(printed);
   const inFull = party === 'joiner' ? [...standing.inFull].sort() : [];
   const earlier = kit.renders.filter(
@@ -643,6 +647,7 @@ export async function prepareSignature(
           marks: marksOf(standing),
           joinerReference: joinerSlot?.mark?.reference ?? null,
           stamp,
+          atExit,
         });
   const [row] = await access.s.tx
     .insert(onboardingKitRenders)
@@ -688,7 +693,8 @@ export async function signRender(
   const kit = await mustKit(access);
   const standing = standingOf(kit, render.formCode!);
   const party = render.party as Party;
-  const current = printedOf(kit, kit.data, standing.form, party);
+  const atExit = standing.slots.some((x) => x.slot.id === render.slot && x.slot.atExit);
+  const current = printedOf(kit, kit.data, standing.form, party, atExit);
   if (changedSince(kit, render.printed, current, party, false).length > 0)
     throw new ConflictError('errors.onboarding.formStale');
   const signed = await signDocument(

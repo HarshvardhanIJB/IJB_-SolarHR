@@ -53,6 +53,7 @@ export const BUILTIN_ANSWERS: readonly BuiltinAnswer[] = [
   a('person.spouseName', "Spouse's name", 'text', 'family'),
   a('person.parentOrSpouseName', "Father's or spouse's name", 'text', 'family'),
   a('person.relativeRelation', 'Which of them that is', 'choice', 'family'),
+  a('person.relationWord', 'Son, daughter or spouse', 'choice', 'family'),
   a('address.current', 'Current address', 'multiline', 'address'),
   a('address.currentPincode', 'Current PIN code', 'text', 'address'),
   a('address.permanent', 'Permanent address', 'multiline', 'address'),
@@ -196,11 +197,11 @@ export const ROW_SOURCES: Record<string, { label: string; fields: readonly strin
   },
   pfNominees: {
     label: 'Provident fund nominees',
-    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'address'],
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'guardianAddress'],
   },
   gratuityNominees: {
     label: 'Gratuity nominees',
-    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'address'],
+    fields: ['name', 'relation', 'dateOfBirth', 'age', 'share', 'guardian', 'guardianAddress'],
   },
   pensionFamily: {
     label: 'Family for the pension',

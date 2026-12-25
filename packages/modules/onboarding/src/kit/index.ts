@@ -20,6 +20,13 @@ export {
 export * from './entry';
 export { demoKitDefinition, demoKitFile, demoKitForms } from './demo-kit';
 export { processKitRender, runKitSweep } from './renders';
-export { kitSourceNames, registerKitSource, type KitSource, type KitSourceData } from './sources';
+export {
+  kitSourceNames,
+  registerKitSource,
+  registerLeavingPeople,
+  type KitSource,
+  type KitSourceData,
+  type LeavingSource,
+} from './sources';
 export { renderKitHtml, emptyKitData, type KitData, type KitRow } from './render';
 export type { ChecklistInput, KitFile as KitFileLink } from './service';

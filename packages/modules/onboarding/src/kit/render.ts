@@ -113,6 +113,7 @@ const CHOICE_LABELS: Record<string, Record<string, string>> = {
     undisclosed: 'Not stated',
   },
   'person.relativeRelation': { father: 'Father', husband: 'Husband', spouse: 'Spouse' },
+  'person.relationWord': { son: 'Son', daughter: 'Daughter', child: 'Child', spouse: 'Spouse' },
   'bank.accountType': { savings: 'Savings', current: 'Current' },
   'job.postingKind': { office: 'Office', site: 'Site' },
 };
@@ -371,7 +372,9 @@ function signatureSlot(scope: Scope, slot: SignatureSlot, mark: SignatureMark | 
       let value = '';
       if (mark && line === 'name') value = mark.name;
       if (mark && line === 'date') value = printDate(mark.on);
-      if (line === 'code') value = textOf(scope, 'job.employeeCode', false);
+      // The record's code is the joiner's: another signer writes their own in ink.
+      if (line === 'code' && slot.party === 'joiner')
+        value = textOf(scope, 'job.employeeCode', false);
       return `<div class="line">${LINE_LABELS[line]}: ${value ? escapeHtml(value) : '<span class="blank"></span>'}</div>`;
     })
     .join('');
@@ -436,10 +439,16 @@ export function renderBlock(
 
 // ------------------------------------------------------------------------------------ pages
 
+/**
+ * The page's margins, stated once. The same box as the renderer keeps its footer in: a page rule
+ * overrides the renderer's own margins, so the two must say the same.
+ */
+export const PAGE_MARGIN = { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' } as const;
+
 // Print-only colours: the kit prints in black and grey whatever the app's theme is.
 const css = (fontCss: string) => `
 ${fontCss}
-@page { size: A4; margin: 0; }
+@page { size: A4; margin: ${Object.values(PAGE_MARGIN).join(' ')}; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: #1D1D1F; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
@@ -463,7 +472,7 @@ p { margin: 0 0 7px; orphans: 3; widows: 3; }
 p.note { border: 1px solid #C7C7CC; padding: 6px 8px; }
 table.fields, table.grid { margin: 0 0 9px; }
 table.grid th, table.grid td, table.fields td { border: 1px solid #C7C7CC; padding: 4px 6px;
-  text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  text-align: left; vertical-align: top; overflow-wrap: break-word; }
 table.grid th { background: #F2F2F4; font-weight: 600; }
 table.grid tr, table.fields tr { break-inside: avoid; }
 table.grid td.center { text-align: center; }
@@ -619,12 +628,22 @@ export function blockRefs(block: Block): string[] {
   }
 }
 
+/** What an exit clearance says, printed on the line signed when the person leaves. */
+export const EXIT_REFS = ['exit.assetsReturned', 'exit.clearedBy', 'exit.clearedOn'] as const;
+const isExit = (ref: string) => (EXIT_REFS as readonly string[]).includes(ref);
+
 /**
  * The part of a form one office signer fills and signs: the blocks that hold their own answers, with
- * every column and box of anyone else's taken out, and their signature box.
+ * every column and box of anyone else's taken out, and their signature box. With `atExit`, the sheet
+ * signed when the person leaves: the return line and the boxes signed then.
  */
-export function partBlocks(form: FormDefinition, party: Party, own: readonly AnswerDef[]): Block[] {
-  const mine = (ref: string) => answerInfo(ref, own)?.by === party;
+export function partBlocks(
+  form: FormDefinition,
+  party: Party,
+  own: readonly AnswerDef[],
+  atExit = false,
+): Block[] {
+  const mine = (ref: string) => (atExit ? isExit(ref) : answerInfo(ref, own)?.by === party);
   const out: Block[] = [];
   for (const block of form.blocks) {
     if (block.kind === 'fields') {
@@ -641,7 +660,7 @@ export function partBlocks(form: FormDefinition, party: Party, own: readonly Ans
       const columns = block.columns.filter((c) => (c.answer ? mine(c.answer) : !c.field));
       out.push({ ...block, columns, ...(block.source ? { numbered: true } : {}) });
     } else if (block.kind === 'signatures') {
-      const slots = block.slots.filter((s) => s.party === party);
+      const slots = block.slots.filter((s) => s.party === party && Boolean(s.atExit) === atExit);
       if (slots.length > 0) out.push({ ...block, slots });
     }
   }
@@ -661,13 +680,15 @@ export function partData(
   form: FormDefinition,
   party: Party,
   own: readonly AnswerDef[],
+  atExit = false,
 ): KitData {
   const out = emptyKitData();
   for (const [key, value] of Object.entries(data.values)) {
     const ref = key.split('#')[0]!;
-    if (PART_HEAD.includes(ref) || answerInfo(ref, own)?.by === party) out.values[key] = value;
+    if (PART_HEAD.includes(ref) || answerInfo(ref, own)?.by === party || (atExit && isExit(ref)))
+      out.values[key] = value;
   }
-  for (const block of partBlocks(form, party, own)) {
+  for (const block of partBlocks(form, party, own, atExit)) {
     if (block.kind !== 'table' || !block.source) continue;
     out.rows[block.source] = (data.rows[block.source] ?? []).map((row) => ({
       key: row.key,
@@ -687,14 +708,16 @@ export function renderPartHtml(
     /** The joiner's signature this part belongs to, when the joiner has signed online. */
     joinerReference: string | null;
     stamp: string | undefined;
+    atExit?: boolean | undefined;
   },
 ): string {
-  const data = partData(input.data, input.form, input.party, ctx.kit.answers);
+  const atExit = input.atExit ?? false;
+  const data = partData(input.data, input.form, input.party, ctx.kit.answers, atExit);
   const scope: Scope = { own: ctx.kit.answers, data, inFull: NOTHING };
   const who = [textOf(scope, 'person.fullName', false), textOf(scope, 'job.employeeCode', false)]
     .filter(Boolean)
     .join(' · ');
-  const body = partBlocks(input.form, input.party, ctx.kit.answers)
+  const body = partBlocks(input.form, input.party, ctx.kit.answers, atExit)
     .map((b) => renderBlock(scope, b, { marks: input.marks }))
     .join('\n');
   const reference = input.joinerReference

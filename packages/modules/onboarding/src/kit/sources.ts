@@ -30,6 +30,18 @@ export function registerKitSource(name: string, source: KitSource): void {
 /** The names registered so far: a test of each composition asks for the ones it must have. */
 export const kitSourceNames = (): string[] => [...sources.keys()].sort();
 
+/** Who has an exit clearance open or done: whose return line may be waiting for a signature. */
+export type LeavingSource = (s: ScopedSession) => Promise<string[]>;
+
+let leavingSource: LeavingSource | null = null;
+
+export function registerLeavingPeople(source: LeavingSource): void {
+  leavingSource = source;
+}
+
+export const readLeavingPeople = async (s: ScopedSession): Promise<string[]> =>
+  leavingSource ? leavingSource(s) : [];
+
 export async function readKitSources(
   s: ScopedSession,
   subject: KitSubject,
