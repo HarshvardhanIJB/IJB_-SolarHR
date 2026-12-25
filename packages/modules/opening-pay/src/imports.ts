@@ -16,7 +16,7 @@ import {
   readWorkbook,
   validateTable,
 } from '@solarhr/core/excel';
-import { entitySpans } from '@solarhr/module-payroll-run';
+import { entitySpans, type OpeningMonth } from '@solarhr/module-payroll-run';
 import { BATCH_AUDIT, BATCH_ENTITY } from './constants';
 import { currentYear, peopleInScope, requireFigures, taxYearOn, type TaxYear } from './context';
 import { sealMonths, unsealMonths } from './data';
@@ -291,7 +291,10 @@ export async function discardBatch(s: ScopedSession, id: string): Promise<void> 
 
 /**
  * "There was no earlier pay this year" for chosen people, sent for approval at once: the other way
- * to account for the months before this product paid them.
+ * to account for the months before this product paid them. Where figures are already approved for
+ * someone, they are not replaced: a new version of them keeps every row as it is and adds the
+ * stated months with nothing paid. Being figures, those go as an import of their own, beside the
+ * statement for the others.
  */
 export async function recordNoEarlierPay(
   s: ScopedSession,
@@ -301,7 +304,12 @@ export async function recordNoEarlierPay(
     /** State it for the months before this one only (default: before the current month). */
     before?: string | undefined;
   },
-): Promise<{ batchId: string; approvalRequestId: string }> {
+): Promise<{
+  batchId: string;
+  approvalRequestId: string;
+  /** The import of the figure holders, where the others have a statement of their own. */
+  figures?: { batchId: string; approvalRequestId: string };
+}> {
   requireFigures(s, p['opening_pay.figures.prepare']);
   const reason = input.reason.trim();
   if (reason.length < 5 || reason.length > 300)
@@ -320,12 +328,7 @@ export async function recordNoEarlierPay(
     throw new AccessDeniedError('errors.openingPay.ownStatement');
   const spans = await entitySpans(s, ids);
   const held = await s.tx
-    .select({
-      personId: openingPayRecords.personId,
-      legalEntityId: openingPayRecords.legalEntityId,
-      kind: openingPayRecords.kind,
-      status: openingPayRecords.status,
-    })
+    .select({ status: openingPayRecords.status })
     .from(openingPayRecords)
     .where(
       and(
@@ -341,7 +344,9 @@ export async function recordNoEarlierPay(
   const locked = await firstLockedMonths(s, ids, year.taxYear);
   const approved = await approvedVersions(s, ids, year.taxYear.label);
   const before = input.before && input.before < year.month ? input.before : year.runMonth;
-  const records: { personId: string; legalEntityId: string; months: string[] }[] = [];
+  const statements: { personId: string; legalEntityId: string; months: string[] }[] = [];
+  const confirmed: { personId: string; legalEntityId: string; months: OpeningMonth[] }[] = [];
+  let holder = false;
   for (const personId of ids) {
     const months = new Map<string, string[]>();
     for (let month = year.taxYear.start.slice(0, 7); month < before; month = nextMonth(month))
@@ -352,59 +357,96 @@ export async function recordNoEarlierPay(
       }
     if (months.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
     for (const [legalEntityId, list] of months) {
-      // A later statement keeps every month an approved one already named.
       const old = approved.get(`${personId}:${legalEntityId}`);
+      if (old?.kind === 'figures' && old.dataEnc) {
+        holder = true;
+        const added = list.filter((month) => !old.months.includes(month));
+        // Nothing left to say about them: the others go on without them.
+        if (added.length === 0) continue;
+        const kept = await unsealMonths(s, old.dataEnc);
+        confirmed.push({
+          personId,
+          legalEntityId,
+          months: [...kept, ...added.map((month) => nothingPaid(month, kept[0]!.regime))],
+        });
+        continue;
+      }
+      // A later statement keeps every month an approved one already named.
       for (const month of old?.months ?? []) if (!list.includes(month)) list.push(month);
       list.sort();
-      // A statement would take the place of the figures: they are replaced by figures only.
-      if (
-        held.some(
-          (h) =>
-            h.personId === personId && h.legalEntityId === legalEntityId && h.kind === 'figures',
-        )
-      )
-        throw new ConflictError('errors.openingPay.hasFigures');
-      records.push({ personId, legalEntityId, months: list });
+      statements.push({ personId, legalEntityId, months: list });
     }
   }
-  const [batch] = await s.tx
-    .insert(openingPayBatches)
-    .values({
-      orgId: s.actor.orgId,
-      taxYear: year.taxYear.label,
-      taxYearStart: year.taxYear.start,
-      taxYearEnd: year.taxYear.end,
-      kind: 'no_earlier_pay',
-      status: 'dry_run_clean',
-      rowCount: records.length,
-      peopleCount: ids.length,
-      note: reason,
-      createdBy: s.actor.userId,
-      updatedBy: s.actor.userId,
-    })
-    .returning({ id: openingPayBatches.id });
-  await s.tx.insert(openingPayRecords).values(
-    records.map((r) => ({
-      orgId: s.actor.orgId,
-      batchId: batch!.id,
-      personId: r.personId,
-      legalEntityId: r.legalEntityId,
-      taxYear: year.taxYear!.label,
-      kind: 'no_earlier_pay' as const,
-      status: 'pending' as const,
-      months: r.months,
-      createdBy: s.actor.userId,
-      updatedBy: s.actor.userId,
-    })),
-  );
-  await s.audit({
-    action: 'opening_pay.statement',
-    entityType: BATCH_AUDIT,
-    entityId: batch!.id,
-    metadata: { people: ids.length, reason },
-  });
-  return { batchId: batch!.id, ...(await submitBatch(s, batch!.id)) };
+  if (statements.length === 0 && confirmed.length === 0)
+    throw new ConflictError(
+      holder ? 'errors.openingPay.hasFigures' : 'errors.openingPay.nothingToState',
+    );
+
+  const taxYear = year.taxYear;
+  const send = async (
+    kind: 'figures' | 'no_earlier_pay',
+    records: readonly { personId: string; legalEntityId: string; months: unknown[] }[],
+  ) => {
+    const peopleCount = new Set(records.map((r) => r.personId)).size;
+    const [batch] = await s.tx
+      .insert(openingPayBatches)
+      .values({
+        orgId: s.actor.orgId,
+        taxYear: taxYear.label,
+        taxYearStart: taxYear.start,
+        taxYearEnd: taxYear.end,
+        kind,
+        status: 'dry_run_clean',
+        rowCount: records.length,
+        peopleCount,
+        note: reason,
+        createdBy: s.actor.userId,
+        updatedBy: s.actor.userId,
+      })
+      .returning({ id: openingPayBatches.id });
+    for (const r of records) {
+      const figures = kind === 'figures' ? (r.months as OpeningMonth[]) : null;
+      await s.tx.insert(openingPayRecords).values({
+        orgId: s.actor.orgId,
+        batchId: batch!.id,
+        personId: r.personId,
+        legalEntityId: r.legalEntityId,
+        taxYear: taxYear.label,
+        kind,
+        status: 'pending',
+        months: figures ? figures.map((m) => m.month).sort() : (r.months as string[]),
+        ...(figures ? { dataEnc: await sealMonths(s, figures) } : {}),
+        createdBy: s.actor.userId,
+        updatedBy: s.actor.userId,
+      });
+    }
+    await s.audit({
+      action: 'opening_pay.statement',
+      entityType: BATCH_AUDIT,
+      entityId: batch!.id,
+      metadata: { people: peopleCount, reason },
+    });
+    return { batchId: batch!.id, ...(await submitBatch(s, batch!.id)) };
+  };
+  const stated = statements.length > 0 ? await send('no_earlier_pay', statements) : null;
+  const restated = confirmed.length > 0 ? await send('figures', confirmed) : null;
+  return stated ? { ...stated, ...(restated ? { figures: restated } : {}) } : restated!;
 }
+
+/** A month in which nothing was paid, under the regime the person's figures are on. */
+const nothingPaid = (month: string, regime: OpeningMonth['regime']): OpeningMonth => ({
+  month,
+  taxableSalary: 0n,
+  tds: 0n,
+  professionalTax: 0n,
+  basicSalary: 0n,
+  hraReceived: 0n,
+  gross: 0n,
+  bonusWage: 0n,
+  paidDays: '0',
+  regime,
+  esiCovered: false,
+});
 
 function nextMonth(month: string): string {
   const [y, m] = month.split('-').map(Number) as [number, number];

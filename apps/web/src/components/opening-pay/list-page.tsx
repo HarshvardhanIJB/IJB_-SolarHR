@@ -122,9 +122,11 @@ export function OpeningPayPage() {
                     data-status={batch.status}
                   >
                     <span className="min-w-0 basis-full break-words sm:basis-0 sm:flex-1">
-                      {batch.kind === 'figures'
-                        ? t('importFile', { name: batch.fileName ?? '' })
-                        : t('importStatement', { count: batch.peopleCount })}
+                      {batch.kind !== 'figures'
+                        ? t('importStatement', { count: batch.peopleCount })
+                        : batch.fileName
+                          ? t('importFile', { name: batch.fileName })
+                          : t('importConfirmed', { count: batch.peopleCount })}
                       {batch.preparedBy && (
                         <span className="block text-caption text-text-2">
                           {t('preparedBy', { name: batch.preparedBy })}

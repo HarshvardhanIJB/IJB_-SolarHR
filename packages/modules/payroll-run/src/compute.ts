@@ -67,6 +67,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
+  isRecurringSource,
   fullMonthInput,
   monthOf,
   priceExtras,
@@ -494,12 +495,15 @@ export async function buildRows(
       skipMonthlyLevies: env.policy.offCyclePtExempt,
     });
     const att = env.attendance.period;
+    // A month brought in was paid outside, overtime and holiday work with it: none is priced, and
+    // nothing its monthly sources ask for is taken.
+    const outside = assembled.notes.paidOutside;
     const extras: RowExtras = {
       format: 'solarhr.payroll-run-extras/1',
       historyRefs: assembled.notes.historyRefs,
       reversalsApplied: assembled.notes.reversalsApplied,
       unplaced: assembled.notes.unplaced,
-      sources: extra.sources,
+      sources: outside ? extra.sources.filter((x) => !isRecurringSource(x.key)) : extra.sources,
       adjustments: extra.adjustments,
       priced: [],
       time: {
@@ -507,8 +511,8 @@ export async function buildRows(
         attendanceTo: att?.toDate ?? null,
         inSnapshot: tf?.inSnapshot ?? false,
         daysAfterCutOff: 0,
-        overtimeMinutes: tf?.overtimeMinutes ?? 0,
-        holidayClaims: tf?.holidayClaims ?? 0,
+        overtimeMinutes: outside ? 0 : (tf?.overtimeMinutes ?? 0),
+        holidayClaims: outside ? 0 : (tf?.holidayClaims ?? 0),
         lateLop: tf?.time?.lateLop ?? [],
         reversals: tf?.time?.reversals ?? [],
       },

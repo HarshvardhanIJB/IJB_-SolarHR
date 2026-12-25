@@ -233,6 +233,17 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
 }
 
 /**
+ * The pay sources that ask for something every month, by the start of their line codes: loan and
+ * advance instalments and benefit premiums. A month brought in from before this product paid
+ * takes none of them; what payroll adds on purpose (an approved adjustment, a settlement's own
+ * recovery) is taken as always.
+ */
+const RECURRING = ['loans', 'benefits'];
+export const isRecurringSource = (key: string): boolean => RECURRING.includes(key);
+const isRecurring = (code: string): boolean =>
+  RECURRING.some((key) => code.startsWith(`src.${key}.`));
+
+/**
  * A salary version with every pay component prorated, so that a month with no days pays none of
  * them (a component paid in full whatever the days would otherwise be paid a second time). A full
  * month, which daily rates are worked out on, comes to the same.
@@ -563,7 +574,8 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       ...(lateLop.length > 0 ? { lateLop } : {}),
     },
     oneOffEarnings: [...args.oneOffEarnings],
-    deductions: [...args.deductions],
+    // A month paid outside had its instalments and premiums taken there.
+    deductions: args.deductions.filter((d) => !(paidOutside && isRecurring(d.code))),
     carryForwards,
     tax: {
       regime,

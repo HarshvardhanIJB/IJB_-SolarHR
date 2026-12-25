@@ -709,6 +709,42 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     });
   });
 
+  it('records a month to confirm as not paid, leaving approved figures as they are', async () => {
+    // The run being prepared names the month too.
+    const checked = async () =>
+      (await as(preparer, (s) => runChecks(s, { runId: marRun }))).checks.find(
+        (c) => c.key === 'opening_pay_confirm',
+      )?.items;
+    expect((await checked())?.map((i) => [i.personName, i.detail])).toContainEqual([
+      team.fx.names.asha,
+      '2027-02',
+    ]);
+    // One press for two people: a statement for one, and for the one with figures a version that
+    // adds the month.
+    const made = await as(preparer, (s) =>
+      recordNoEarlierPay(s, {
+        personIds: [personId('asha'), personId('lead')],
+        reason: 'Nothing was paid for February.',
+      }),
+    );
+    expect(made.figures).toBeDefined();
+    const added = await as(verifier, (s) => reviewBatch(s, made.figures!.batchId));
+    expect(added.people[0]!.changes!.filter((c) => c.changed).map((c) => c.month)).toEqual([
+      '2027-02',
+    ]);
+    await approve(made.approvalRequestId);
+    await approve(made.figures!.approvalRequestId);
+    const record = await as(verifier, (s) => personRecord(s, personId('asha')));
+    const [now, before] = record.versions.filter((v) => v.status === 'approved');
+    expect(now!.months.map((m) => m.month)).toEqual([...MONTHS, '2027-02']);
+    const amounts = (v: typeof now) =>
+      v!.months.slice(0, MONTHS.length).map((m) => [m.taxable, m.tds, m.gross, m.basic, m.hra]);
+    expect(amounts(now)).toEqual(amounts(before));
+    expect(now!.months.at(-1)).toMatchObject({ taxable: '0', tds: '0', gross: '0' });
+    expect(record).toMatchObject({ state: 'approved', confirm: [] });
+    expect((await checked()) ?? []).toEqual([]);
+  });
+
   it('keeps the tolerance to payroll in the database as well', async () => {
     await as(verifier, (s) => saveTolerance(s, { percent: 7 }));
     expect(await as(team.hr, (s) => s.tx.select().from(openingPaySettings))).toEqual([]);
@@ -811,6 +847,24 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(of('director').state).toBeTruthy();
     expect(of('director').minimumWageUnknown).toBeUndefined();
     expect(of('head').minimumWageUnknown).toBe(true);
+
+    // Someone who left part-way through the month is still read for it, as at their last day.
+    const ends = (day: string | null) =>
+      db().execute(
+        sql`update employments set end_date = ${day} where person_id = ${personId('asha')}::uuid`,
+      );
+    await db().execute(sql`alter table employments disable trigger user`);
+    await ends('2026-04-15');
+    try {
+      const [left] = await as(preparer, (s) =>
+        wageHistory(s, { from: '2026-04-01', to: '2026-04-30', personIds: [personId('asha')] }),
+      );
+      expect(left!.state).toBeTruthy();
+      expect(left!.minimumWageUnknown).toBeUndefined();
+    } finally {
+      await ends(null);
+      await db().execute(sql`alter table employments enable trigger user`);
+    }
   });
 
   it('lets an entity’s bonus preparer read what it paid someone since moved, and none of the rest', async () => {

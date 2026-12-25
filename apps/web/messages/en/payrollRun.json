@@ -306,6 +306,10 @@
         "title": "Tax so far this year left out some months",
         "text": "This product has already deducted tax for these people without the months shown beside each name. Bring those months in and the later runs put the tax right."
       },
+      "opening_pay_confirm": {
+        "title": "Months to confirm: paid elsewhere or not paid",
+        "text": "A locked run left these people out of the months shown beside each name, before this product had paid them. The run counts them as nothing paid. Bring in what was paid elsewhere, or record that there was none."
+      },
       "opening_pay_month_paid": {
         "title": "Salary of this month was brought in",
         "text": "Figures from before this product were approved for this month for these people. Where they show pay, this run pays no salary for the month again; other items are still paid."

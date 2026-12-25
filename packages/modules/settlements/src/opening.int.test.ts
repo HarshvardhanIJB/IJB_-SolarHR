@@ -16,6 +16,8 @@ import {
   queueCompute,
   recordPayment,
   registerOpeningPaySource,
+  registerPayrollInputSource,
+  runPeopleLocked,
   resetOpeningPaySource,
   runChecks,
   runComputeSweep,
@@ -121,6 +123,18 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
           ? [{ personId: chetanId, legalEntityId: entity, versionId: figures.id, month: SEPTEMBER }]
           : [],
     });
+    // A loan's instalment falls due each month: the old system took September's from the pay.
+    registerPayrollInputSource({
+      key: 'loans',
+      label: 'Loans',
+      load: async () =>
+        new Map([
+          [
+            chetanId,
+            [{ code: 'i1', label: 'Instalment', kind: 'recovery' as const, amount: 5_000_00n }],
+          ],
+        ]),
+    });
     pinAllClocks(at('2026-09-20'));
     await creditLeave(st, chetanId, 'EL', 6000, '2026-09-01', 'brought-in-el');
   }, 900_000);
@@ -172,9 +186,11 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
     await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
     pinAllClocks(at('2026-09-28'));
+    // Overtime he worked in September, already inside what the old system paid.
     st.periods.sep = await closeAttendancePeriod(st.t, st.team, {
       from: '2026-08-26',
       to: '2026-09-25',
+      overtime: [{ person: 'chetan', date: '2026-09-08', out: '19:30' }],
       now: at('2026-09-28'),
     });
     await addBank(
@@ -201,6 +217,10 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     await as(st, st.approver, (s) => approveRun(s, { runId: run.id }));
     // The lock holds the run's figures against the approved settlement: they match.
     await as(st, st.preparer, (s) => lockRun(s, { runId: run.id }));
+    const locked = await as(st, st.preparer, (s) => runPeopleLocked(s, { runId: run.id }));
+    const codes = locked.find((p) => p.personId === chetanId)!.lines.map((l) => l.code);
+    // Neither the overtime nor the instalment is paid or taken a second time.
+    expect(codes.filter((c) => /overtime|src\.loans/.test(c))).toEqual([]);
     await as(st, st.verifier, (s) =>
       recordPayment(
         s,

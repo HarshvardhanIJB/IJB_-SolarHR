@@ -313,6 +313,19 @@ describe('opening months in a pay calculation', () => {
     expect(assemble({ ...own, earlier: [row] }).history).toHaveLength(1);
   });
 
+  it('take no instalment or premium in a month brought in, and what payroll added', () => {
+    const item = (code: string) =>
+      ({ code, labelKey: code, amount: 500n, type: 'loan', section: 'recovery' }) as const;
+    const deductions = [item('src.loans.i1'), item('src.benefits.medical'), item('adj.advance.1')];
+    const june = { from: '2026-06-01', to: '2026-06-30', payDate: '2026-06-30' };
+    const codes = (over: Partial<AssembleArgs>) =>
+      assemble({ period: june, legalEntityId: 'north', deductions, ...over }).deductions.map(
+        (d) => d.code,
+      );
+    expect(codes({ opening: [month('2026-06')] })).toEqual(['adj.advance.1']);
+    expect(codes({})).toEqual(['src.loans.i1', 'src.benefits.medical', 'adj.advance.1']);
+  });
+
   it('never count a month the product’s own rows hold', () => {
     const input = assemble({
       opening: [month('2026-04'), month('2026-05'), month('2026-06')],

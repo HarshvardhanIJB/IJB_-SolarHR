@@ -50,6 +50,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
   assembleInput,
+  isRecurringSource,
   fullMonthInput,
   payDateFor,
   payDateRuleOf,
@@ -270,7 +271,9 @@ export async function previewPersonPay(
     skipMonthlyLevies: false,
   });
   let built = assembled.input;
-  if (tf.overtimeMinutes > 0 || tf.holidayClaims > 0) {
+  // A month brought in was paid outside, its overtime and holiday work with it.
+  const outside = assembled.notes.paidOutside;
+  if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0)) {
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
     });
@@ -303,7 +306,7 @@ export async function previewPersonPay(
     ...(standing && standing.covers.length > 0
       ? { opening: standing.covers.map((c) => c.id).sort() }
       : {}),
-    sources: oneOffs.sources,
+    sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     adjustments: oneOffs.adjustments.map((a) => a.id),
     tax,
     policy: env.policy.versionIds,
@@ -318,7 +321,7 @@ export async function previewPersonPay(
       closed: env.attendance.period?.status === 'closed',
       inSnapshot: tf.inSnapshot,
     },
-    sources: oneOffs.sources,
+    sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     signature,
     policyVersionIds: [...env.policy.versionIds],
     ...(withheld ? { declarationWithheld: true as const } : {}),

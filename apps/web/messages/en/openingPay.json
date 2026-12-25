@@ -15,7 +15,7 @@
     "nothingToState": "One of these people did not work here in an earlier month of this year, so there is nothing to state.",
     "alreadyWaiting": "Something for one of these people is already waiting. Finish or drop it first.",
     "badTolerance": "Give a whole number from 0 to 100.",
-    "hasFigures": "Figures are already approved for one of these people. Bring their file in again with every month, with zeros where nothing was paid.",
+    "hasFigures": "Figures are already approved for every month you are stating, so there is nothing to record. To change them, bring the file in again.",
     "returnsBySecond": "The figures from the returns are typed by the person who approves, not by who brought the file in.",
     "badReturn": "Type each amount in rupees, without a sign.",
     "approvalOnly": "These rows go in only on a second person’s approval.",
@@ -58,7 +58,7 @@
     "noEarlierPay": "Record no earlier pay",
     "selected": "{count, plural, one {# person chosen} other {# people chosen}}",
     "statementTitle": "No earlier pay this year",
-    "statementBody": "You are stating that {count, plural, one {this person was} other {these people were}} paid nothing by the company in the earlier months of this tax year. A second person approves it.",
+    "statementBody": "You are stating that {count, plural, one {this person was} other {these people were}} paid nothing by the company in the earlier months of this tax year. A second person approves it. Where someone already has approved figures, those stay as they are and the months are added with nothing paid, as figures for approval.",
     "reason": "Reason",
     "cancel": "Cancel",
     "send": "Send for approval",
@@ -75,7 +75,8 @@
     "percent": "per cent",
     "save": "Save",
     "saved": "Saved",
-    "confirm": "Confirm, paid elsewhere or not paid: {months}"
+    "confirm": "Confirm, paid elsewhere or not paid: {months}",
+    "importConfirmed": "Months confirmed as not paid, {count, plural, one {# person} other {# people}}"
   },
   "bring": {
     "title": "Bring in earlier months",
@@ -187,7 +188,7 @@
     "open": "Open the import",
     "correct": "To correct figures, bring in the file again with every month: the new version replaces this one once approved. To take a month out, give it with the reason in the last columns and zero amounts.",
     "confirm": "Confirm: paid elsewhere or not paid: {months}",
-    "confirmText": "A locked pay run left this person out, so these months count as nothing paid. If they were paid for them elsewhere, bring the figures in; if not, record no earlier pay.",
+    "confirmText": "A locked pay run left this person out, so these months count as nothing paid. If they were paid for them elsewhere, bring the figures in; if not, record no earlier pay: figures already approved stay as they are.",
     "own": "These are your own. Another payroll user brings them in."
   },
   "goLive": {
