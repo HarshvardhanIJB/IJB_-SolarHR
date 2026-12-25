@@ -157,7 +157,10 @@ function split(doc: MusterDocument): number[][] {
   return sheets.map((columns) => [...fixed, ...columns]);
 }
 
-/** The whole page for the PDF renderer: its own paper size and fonts, no letterhead. */
+/**
+ * The whole page for the PDF renderer: its own fonts, no letterhead. The document and revision
+ * numbers are not in it: the running header (`musterHeaderLines`) prints them on every sheet.
+ */
 export function musterHtml(doc: MusterDocument, fontCss: string): string {
   const widths = doc.headings.map((_h, i) => columnWidth(doc, i));
   const cell = (tag: 'th' | 'td', value: string | number, i: number) =>
@@ -167,10 +170,10 @@ export function musterHtml(doc: MusterDocument, fontCss: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>${fontCss}
 body{margin:0;font-family:Inter,-apple-system,'Segoe UI',Arial,sans-serif;font-size:7pt;line-height:1.3;font-variant-numeric:tabular-nums}
 table{border-collapse:collapse} h1{font-size:11pt;margin:0} p{margin:2px 0}
-.head{width:100%} .head td{vertical-align:top} .control{text-align:right} .params th{text-align:left;padding-right:8px}
+.head{width:100%} .head td{vertical-align:top} .params th{text-align:left;padding-right:8px}
 .grid{table-layout:fixed;margin-top:6px} .grid.next{break-before:page} thead{display:table-header-group} tr{break-inside:avoid}
 .grid th,.grid td{border:0.5px solid;padding:1px 2px;vertical-align:top;overflow-wrap:break-word} .number{text-align:right} .day{text-align:center}</style></head>
-<body><table class="head"><tr><td><h1>${esc(doc.entityName)}</h1>${doc.titleLines.map((line) => `<p>${esc(line)}</p>`).join('')}</td><td class="control">${controlLines(doc).map(esc).join('<br>')}</td></tr></table>
+<body><table class="head"><tr><td><h1>${esc(doc.entityName)}</h1>${doc.titleLines.map((line) => `<p>${esc(line)}</p>`).join('')}</td></tr></table>
 ${doc.provisional ? `<p><strong>${esc(doc.provisional)}</strong></p>` : ''}
 <table class="params">${doc.parameters.map((p) => `<tr><th>${esc(p.label)}</th><td>${esc(p.value)}</td></tr>`).join('')}</table>
 <p>${doc.legendHeading ? `<strong>${esc(doc.legendHeading)}</strong> ` : ''}${doc.legend.map((x) => `${esc(x.code)} = ${esc(x.name)}`).join(' · ')}</p>

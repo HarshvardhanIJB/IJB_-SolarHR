@@ -722,13 +722,14 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const words = pages.map((p) => p.text).join(' ');
       for (const word of ['Asha', 'Pillai', 'MUS004', 'Division', 'Present', '26-Sep', '25-Oct'])
         expect(words).toContain(word);
+      // Each sheet says which document and page it is, and says it once.
       pages.forEach((page, i) => {
         for (const line of [
           'Doc No: DEMO-HR-ATT-01',
           'Rev No: 03',
           `Page ${i + 1} of ${pages.length}`,
         ])
-          expect(bare(page.text)).toContain(bare(line));
+          expect(bare(page.text).split(bare(line)).length - 1, `${line}, sheet ${i + 1}`).toBe(1);
       });
       has('MUS Demo Close Private Limited');
       for (const line of LAYOUT.titleLines) has(line);
