@@ -53,6 +53,12 @@ const col = (
 const total = (heading: string, ...codes: [string, number][]) =>
   col('total', heading, { codes: codes.map(([code, weight]) => ({ code, weight })) });
 
+/**
+ * The demo's leave with a balance. Every balance column names the same ones, so that across a row:
+ * start + added - used - paid out + other changes = left.
+ */
+const BALANCE_TYPES = ['CL', 'EL', 'SL'];
+
 const LAYOUT: MusterLayout = {
   format: MUSTER_FORMAT,
   titleLines: ['Who was in this cycle'],
@@ -87,11 +93,12 @@ const LAYOUT: MusterLayout = {
     col('join_date', 'Started'),
     col('exit_date', 'Ends'),
     col('division', 'Team group'),
-    col('leave_opening', 'CL at start', { leaveTypes: ['CL'] }),
-    col('leave_credited', 'Leave added'),
-    col('leave_taken', 'Leave used'),
-    col('leave_encashment', 'Leave paid out'),
-    col('leave_closing', 'Leave left'),
+    col('leave_opening', 'Leave at start', { leaveTypes: BALANCE_TYPES }),
+    col('leave_credited', 'Leave added', { leaveTypes: BALANCE_TYPES }),
+    col('leave_taken', 'Leave used', { leaveTypes: BALANCE_TYPES }),
+    col('leave_encashment', 'Leave paid out', { leaveTypes: BALANCE_TYPES }),
+    col('leave_other', 'Other changes', { leaveTypes: BALANCE_TYPES }),
+    col('leave_closing', 'Leave left', { leaveTypes: BALANCE_TYPES }),
     col('present', 'Days worked'),
     col('absent_blank', 'Days missed'),
     col('leave_without_pay', 'Unpaid leave'),

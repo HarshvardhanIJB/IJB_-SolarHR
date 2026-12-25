@@ -11,6 +11,7 @@ import {
 import {
   ConflictError,
   grantsFor,
+  hasPermission,
   legalEntitiesResource,
   NotFoundError,
   systemActor,
@@ -157,6 +158,25 @@ async function visiblePeople(s: ScopedSession): Promise<Set<string>> {
   return new Set(rows.map((r) => r.id));
 }
 
+/** The people whose days paid out the caller may see: leave's own right, in its own scope. */
+async function encashmentPeople(s: ScopedSession): Promise<Set<string>> {
+  if (!hasPermission(s.actor, 'leave.encashment.read')) return new Set();
+  const rows = await s.tx
+    .select({ id: peopleTable.id })
+    .from(peopleTable)
+    .where(await personCondition(s, 'leave.encashment.read'));
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Whether the caller may see everything a made file holds. */
+async function fileReader(s: ScopedSession) {
+  const visible = await visiblePeople(s);
+  const paid = await encashmentPeople(s);
+  return (row: { personIds: string[]; document: unknown }): boolean =>
+    row.personIds.every((id) => visible.has(id)) &&
+    (!(row.document as MusterDocument).paidOut || row.personIds.every((id) => paid.has(id)));
+}
+
 /**
  * The legal entities the caller may make a muster for: every one for an organisation-wide grant,
  * otherwise those the people they may see work in. Needs `statutory.muster.read`.
@@ -226,7 +246,12 @@ async function build(
   const entity = await requireEntity(s, input.legalEntityId);
   const found = await musterData(
     s,
-    { ...input, entityName: entity.name, visible: await visiblePeople(s) },
+    {
+      ...input,
+      entityName: entity.name,
+      visible: await visiblePeople(s),
+      encashmentFor: await encashmentPeople(s),
+    },
     options,
   );
   return {
@@ -504,7 +529,7 @@ export async function listMusterFiles(
 ): Promise<MusterFileView[]> {
   require_(s, 'statutory.muster.read');
   await requireEntity(s, input.legalEntityId);
-  const visible = await visiblePeople(s);
+  const readable = await fileReader(s);
   const rows = await s.tx
     .select()
     .from(statutoryMusterFiles)
@@ -517,7 +542,7 @@ export async function listMusterFiles(
     .orderBy(desc(statutoryMusterFiles.madeAt))
     .limit(200);
   // A file with anyone the caller may not see is not listed: not even its row count.
-  return viewsOf(s, rows.filter((r) => r.personIds.every((id) => visible.has(id))).slice(0, 40));
+  return viewsOf(s, rows.filter(readable).slice(0, 40));
 }
 
 /** A short-lived link to a ready muster. Needs `statutory.muster.read`; audited. */
@@ -534,8 +559,7 @@ export async function downloadMuster(
       and(eq(statutoryMusterFiles.orgId, s.actor.orgId), eq(statutoryMusterFiles.id, input.fileId)),
     );
   if (!row) throw new NotFoundError();
-  const visible = await visiblePeople(s);
-  if (!row.personIds.every((id) => visible.has(id))) throw new NotFoundError();
+  if (!(await fileReader(s))(row)) throw new NotFoundError();
   if (row.status !== 'ready' || !row.documentId)
     throw new ConflictError('errors.statutory.notReady');
   const access = delegated(s, [

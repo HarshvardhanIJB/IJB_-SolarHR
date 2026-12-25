@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, or } from '@solarhr/db/orm';
 import {
+  attendanceLateDecisions,
   departments,
   employments,
   exitCases,
+  leaveLedgerEntries,
   locations,
   statutoryMusterNotes,
   type Database,
@@ -62,17 +64,13 @@ const BALANCE_SOURCES = new Set<string>([
   'leave_credited',
   'leave_taken',
   'leave_encashment',
+  'leave_other',
   'leave_closing',
 ]);
 
-type Balances = Pick<MusterPerson, 'opening' | 'credited' | 'taken' | 'encashed' | 'closing'>;
-const emptyBalances = (): Balances => ({
-  opening: {},
-  credited: {},
-  taken: {},
-  encashed: {},
-  closing: {},
-});
+/** Leave's statement of one person's balances over the cycle, by leave type. */
+type Balances = Record<'opening' | 'credited' | 'encashed' | 'closing', Record<string, number>>;
+const emptyBalances = (): Balances => ({ opening: {}, credited: {}, encashed: {}, closing: {} });
 
 export async function musterData(
   s: ScopedSession,
@@ -82,6 +80,8 @@ export async function musterData(
     periodId: string;
     layout: MusterLayout;
     visible: ReadonlySet<string>;
+    /** Whose encashed days the reader may see; nobody's when left out. */
+    encashmentFor?: ReadonlySet<string>;
   },
   options: { now?: Date } = {},
 ): Promise<{ data: MusterData; period: MusterPeriod; codes: string[] }> {
@@ -241,10 +241,39 @@ export async function musterData(
     if (!mine || unpaidTypes.has(row.typeCode)) continue;
     mine.opening[row.typeCode] = row.openingMilli;
     mine.credited[row.typeCode] = row.creditedMilli;
-    mine.taken[row.typeCode] = row.takenMilli;
     mine.encashed[row.typeCode] = row.encashedMilli;
     mine.closing[row.typeCode] = row.closingMilli;
   }
+  // A late arrival taken from a balance is leave used. Its debit, and a give-back, count in the
+  // cycle the ledger dates them in.
+  const penalties = statements.length
+    ? await t.tx
+        .select({
+          personId: attendanceLateDecisions.personId,
+          typeCode: attendanceLateDecisions.leaveTypeCode,
+          milli: leaveLedgerEntries.milliDays,
+        })
+        .from(attendanceLateDecisions)
+        .innerJoin(
+          leaveLedgerEntries,
+          and(
+            eq(leaveLedgerEntries.orgId, attendanceLateDecisions.orgId),
+            eq(leaveLedgerEntries.sourceType, 'adjustment'),
+            or(
+              eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.leaveAdjustmentId),
+              eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.reversalAdjustmentId),
+            ),
+          ),
+        )
+        .where(
+          and(
+            eq(attendanceLateDecisions.orgId, s.actor.orgId),
+            inArray(attendanceLateDecisions.personId, ids),
+            gte(leaveLedgerEntries.effectiveOn, from),
+            lte(leaveLedgerEntries.effectiveOn, to),
+          ),
+        )
+    : [];
   const people: MusterPerson[] = [];
   for (const person of seen) {
     const id = person.personId;
@@ -258,17 +287,31 @@ export async function musterData(
     const days = dates.map((date) => {
       if (!employedOn(date)) return null;
       const record = records.get(date);
+      const dayLeave = leaveOn.get(`${id}|${date}`) ?? [];
+      // Approved leave shows where the record does not say it: a day off the leave counted (a
+      // sandwiched weekly off) and a day not yet recorded. So the grid and "leave used" agree.
+      const asLeave = () => {
+        const full = dayLeave.reduce((n, l) => n + l.milliDays, 0) >= 1000;
+        const day = full
+          ? { status: 'on_leave', flags: [] }
+          : { status: 'present', flags: ['half_day_leave'] };
+        return codeForDay(codes, day, dayLeave)?.code ?? null;
+      };
       // A day still running or to come says nothing yet.
       if (!record || date > today || record.flags.includes('not_in_yet')) {
+        if (dayLeave.length) return asLeave();
         if (!record && date < today) absentBlank += 1;
         return null;
       }
+      const off = record.status === 'weekly_off' || record.status === 'holiday';
+      if (off && dayLeave.length && !record.flags.some((f) => f.startsWith('worked_on_')))
+        return asLeave();
       present += presentOf(record.status, record.flags);
       if (record.status === 'absent') absentBlank += 1;
       // A half day is half worked at most: the other half, unless it is leave, was not; with half a
       // day of leave and nothing worked, the second half was not either.
       else if (record.status === 'half_day') absentBlank += 0.5;
-      return codeForDay(codes, record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
+      return codeForDay(codes, record, dayLeave)?.code ?? null;
     });
 
     const exit = exitOf.get(id);
@@ -290,8 +333,26 @@ export async function musterData(
     const place = seat?.locationId ? places.get(seat.locationId) : undefined;
 
     let unpaid = 0;
-    for (const d of taken?.days ?? [])
-      if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
+    const used: Record<string, number> = {};
+    for (const d of taken?.days ?? []) {
+      if (d.personId !== id) continue;
+      if (!d.paid) unpaid += d.milliDays / 1000;
+      if (employedOn(d.date)) used[d.typeCode] = (used[d.typeCode] ?? 0) + d.milliDays;
+    }
+    for (const x of penalties)
+      if (x.personId === id && x.typeCode) used[x.typeCode] = (used[x.typeCode] ?? 0) - x.milli;
+    const balance = balances.get(id) ?? emptyBalances();
+    // What moved a balance that the other columns do not say.
+    const other = Object.fromEntries(
+      Object.keys(balance.opening).map((code) => [
+        code,
+        balance.closing[code]! -
+          balance.opening[code]! -
+          balance.credited[code]! +
+          (used[code] ?? 0) +
+          balance.encashed[code]!,
+      ]),
+    );
 
     const notes: Record<string, string> = {};
     for (const n of noteRows) {
@@ -319,7 +380,10 @@ export async function musterData(
       payrollDays: figure ? figure.milli.daysEmployed / 1000 : 0,
       lopDays: figure ? figure.milli.lop / 1000 : 0,
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
-      ...(balances.get(id) ?? emptyBalances()),
+      ...balance,
+      encashed: input.encashmentFor?.has(id) ? balance.encashed : null,
+      taken: used,
+      other,
       notes,
     });
   }

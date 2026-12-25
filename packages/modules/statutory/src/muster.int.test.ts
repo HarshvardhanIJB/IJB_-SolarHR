@@ -8,6 +8,7 @@ import {
   attendancePunches,
   employments,
   leaveLedgerEntries,
+  leaveRequests,
   leaveLossOfPay,
   leaveAdjustments,
   roleAssignments,
@@ -17,6 +18,7 @@ import {
 import {
   AccessDeniedError,
   NotFoundError,
+  grantsFor,
   approveRequest,
   loadActor,
   systemActor,
@@ -44,7 +46,6 @@ import {
   requestRegularisation,
   reverseLateDeduction,
   codeSetOn,
-  legendOf,
   saveCodeSet,
   setClockOverride,
   teamGrid,
@@ -101,6 +102,8 @@ import {
   type MusterLayout,
 } from './index';
 import { MUSTER_MARGIN_MM } from './muster-render';
+import { musterData } from './muster-data';
+import type { MusterData } from './pure/muster';
 import { pdfPages } from './pdf-pages';
 import { seedStatutory } from './seed';
 
@@ -130,6 +133,9 @@ const ABSENT_DAY = '2026-10-14';
 const LATE_IN_CYCLE = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22'];
 
 /** A company's codes, as an example the model must hold. */
+/** A Friday, the weekend after it and the Monday. */
+const SANDWICH = ['2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12'];
+
 const CODES: DayCode[] = (
   [
     ['present', 'PR', 'On the job'],
@@ -254,6 +260,54 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
     return as(actor, (s) => approveRequest(s, approval!.id, { comment: null }, { now }));
   };
   const request = () => ({ legalEntityId: fx.entityId, periodId });
+  const everyone = () => new Set(Object.values(fx.persons));
+  /** The muster's rows as data, for a cycle and a day. */
+  const rowsOf = async (period = periodId, now = NOW) =>
+    (
+      await as(hr, (s) =>
+        musterData(
+          s,
+          {
+            legalEntityId: fx.entityId,
+            entityName: 'Test',
+            periodId: period,
+            layout: LAYOUT,
+            visible: everyone(),
+            encashmentFor: everyone(),
+          },
+          { now },
+        ),
+      )
+    ).data;
+  /** Across every row and balance: start + earned - used - paid out + other changes = end. */
+  const addsUp = (sheet: MusterData) => {
+    let balances = 0;
+    for (const person of sheet.people)
+      for (const code of Object.keys(person.opening)) {
+        const across =
+          person.opening[code]! +
+          person.credited[code]! -
+          (person.taken[code] ?? 0) -
+          person.encashed![code]! +
+          person.other[code]!;
+        expect(across, `${person.name} ${code}`).toBe(person.closing[code]);
+        balances += 1;
+      }
+    expect(balances).toBeGreaterThan(0);
+  };
+  /** For every person and type, "leave used" is that type's days in the same sheet's grid. */
+  const usedIsShown = (sheet: MusterData) => {
+    const full: Record<string, string> = { SH: 'CL', ML: 'SL', AL: 'EL', NP: 'LOP', OL: 'BL' };
+    for (const person of sheet.people) {
+      const shown: Record<string, number> = {};
+      for (const code of person.days)
+        if (code && full[code]) shown[full[code]] = (shown[full[code]] ?? 0) + 1000;
+      // The fixture's one half day of leave is Asha's casual leave.
+      const halves = person.days.filter((d) => d === 'HD').length;
+      if (halves) shown['CL'] = (shown['CL'] ?? 0) + 500 * halves;
+      expect(person.taken, person.name).toEqual(shown);
+    }
+  };
   const preview = () =>
     as(hr, (s) => previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }));
   const punch = (key: TeamKey, date: string, from: string, to: string, kind = 'office') =>
@@ -377,6 +431,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       asha: [CL_DAY, HALF_DAY, SL_DAY, OD_DAY, ABSENT_DAY],
       bala: [LWP_DAY],
       director: LATE_IN_CYCLE,
+      dev: SANDWICH.filter((date) => date === SANDWICH[0] || date === SANDWICH[3]),
     };
     for (const key of ['director', 'head', 'lead', 'asha', 'bala', 'chetan', 'dev'] as const) {
       for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to, [HOLIDAY])) {
@@ -420,6 +475,34 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
     await apply('asha', 'CL', HALF_DAY, 'first_half');
     await apply('asha', 'SL', SL_DAY);
     await apply('bala', 'LOP', LWP_DAY);
+    // Bereavement leave from a Friday to a Monday, the weekend counted as the sandwich rule would.
+    const bereavement = await typeId('BL');
+    const sandwiched = await as(login.dev, (s) =>
+      applyForLeave(
+        s,
+        {
+          leaveTypeId: bereavement,
+          fromDate: SANDWICH[0]!,
+          toDate: SANDWICH[3]!,
+          startPortion: 'full',
+          endPortion: 'full',
+          reason: 'A death in the family.',
+        },
+        { now: early },
+      ),
+    );
+    await approve(login.lead, sandwiched.id, early);
+    const [asked] = await db()
+      .select()
+      .from(leaveRequests)
+      .where(eq(leaveRequests.id, sandwiched.id));
+    await db()
+      .update(leaveRequests)
+      .set({
+        milliDays: 4000,
+        breakdown: asked!.breakdown.map((d) => ({ ...d, portion: 'full', milliDays: 1000 })),
+      })
+      .where(eq(leaveRequests.id, sandwiched.id));
     pin(() => NOW);
 
     const [period] = await as(hr, (s) =>
@@ -478,7 +561,23 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         ['Days to pay', '30'],
       ]);
       const legend = flat.slice(10).flat();
-      expect(legend).toEqual(['Codes', ...legendOf(CODES).map((c) => `${c.code} = ${c.name}`)]);
+      expect(legend).toEqual([
+        'Codes',
+        'PR = On the job',
+        'WH = Home working',
+        'FD = Field duty',
+        'HD = Part day',
+        'AB = Not in',
+        'RD = Rest day',
+        'PH = Public holiday',
+        'FH = Floating holiday',
+        'TL = Time in lieu',
+        'OL = Other leave',
+        'NP = Unpaid days',
+        'AL = Annual leave',
+        'ML = Medical leave',
+        'SH = Short leave',
+      ]);
       // "Page n of m" is in the print header, on the right, with the document control values.
       expect(sheet.sheet.headerFooter.oddHeader).toContain('Doc No: DEMO-HR-ATT-01');
       expect(sheet.sheet.headerFooter.oddHeader).toContain('Rev No: 03');
@@ -605,6 +704,57 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       expect(sheet.value('MUS004', 'Days in')).toBe(String(worked + 1 + 0.5));
       expect(sheet.value('MUS004', 'Gaps')).toBe('1');
       expect(sheet.value('MUS005', 'Unpaid')).toBe('1');
+
+      const whole = await rowsOf();
+      addsUp(whole);
+      usedIsShown(whole);
+      // Bereavement leave keeps no balance, and is used all the same: the weekend it counted shows
+      // as leave, so the grid and the column say the same four days.
+      const dev = whole.people.find((p) => p.personId === fx.persons.dev)!;
+      expect(SANDWICH.map((d) => dev.days[whole.dates.indexOf(d)])).toEqual([
+        'OL',
+        'OL',
+        'OL',
+        'OL',
+      ]);
+      expect(dev.taken).toEqual({ BL: 4000 });
+      expect(dev.opening).not.toHaveProperty('BL');
+      // Before those days have come, approved leave already shows and counts.
+      const early = await rowsOf(periodId, ist('2026-10-05', '10:00'));
+      usedIsShown(early);
+      expect(early.people.find((p) => p.personId === fx.persons.dev)!.taken).toEqual({ BL: 4000 });
+    });
+
+    it('adds up across a leave year’s end, on a cycle from the 26th to the 25th', async () => {
+      const earned = await typeId('EL');
+      const entry = (kind: string, milliDays: number, effectiveOn: string, sourceType: string) => ({
+        orgId: t.orgId,
+        personId: fx.persons.head,
+        leaveTypeId: earned,
+        kind,
+        milliDays,
+        effectiveOn,
+        sourceType,
+        sourceId: randomUUID(),
+        idempotencyKey: `muster-test-year-end-${kind}`,
+      });
+      // The old year's lapse on its last day, then a manual change and days paid out.
+      await db()
+        .insert(leaveLedgerEntries)
+        .values([
+          entry('expiry', -3000, '2026-03-31', 'year_end'),
+          entry('adjustment', -500, '2026-04-06', 'adjustment'),
+          entry('debit', -1000, '2026-04-08', 'encashment'),
+        ]);
+      const [april] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: '2026-04-01', to: '2026-04-01' }),
+      );
+      expect(april).toMatchObject({ fromDate: '2026-03-26', toDate: '2026-04-25' });
+      const sheet = await rowsOf(april!.id);
+      const head = sheet.people.find((p) => p.personId === fx.persons.head)!;
+      expect(head.other['EL']).toBe(-3500);
+      expect(head.encashed!['EL']).toBe(1000);
+      addsUp(sheet);
     });
 
     it('takes days, loss of pay and payable days from period close, before and after it', async () => {
@@ -700,6 +850,25 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         }),
       );
       expect(pdf.status).toBe('queued');
+
+      // Without leave's right to see encashment the column is blank, and a file that shows it is
+      // neither listed nor handed out.
+      const theirs = grantsFor(hr, 'leave.encashment.read');
+      const without = { ...hr, grants: hr.grants.filter((g) => !theirs.includes(g)) };
+      const blank = await render(
+        await as(without, (s) =>
+          previewMuster(s, { ...request(), layoutKey: 'company' }, { now: NOW }),
+        ),
+      );
+      expect(blank.value('MUS001', 'Days cashed')).toBe('');
+      const list = (actor: Actor) =>
+        as(actor, (s) => listMusterFiles(s, { legalEntityId: fx.entityId }));
+      expect(await list(hr)).toHaveLength(2);
+      expect(await list(without)).toEqual([]);
+      await expect(
+        as(without, (s) => downloadMuster(s, { fileId: excel.id }, deps)),
+      ).rejects.toBeInstanceOf(NotFoundError);
+
       await expect(
         as(login.asha, (s) => previewMuster(s, { ...request(), layoutKey: 'company' })),
       ).rejects.toBeInstanceOf(AccessDeniedError);
@@ -948,6 +1117,15 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       // The leave module's own second person decides the balance change.
       await approve(hr, adjustment!.id);
       expect(await clBalance('bala')).toBe(before - 500);
+      // The muster of the cycle the debit is dated in counts it as leave used.
+      const [next] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: TODAY, to: TODAY }),
+      );
+      const sheet = await rowsOf(next!.id);
+      const bala = sheet.people.find((p) => p.personId === fx.persons.bala)!;
+      expect(bala.taken).toEqual({ CL: 500 });
+      expect(bala.other['CL']).toBe(0);
+      addsUp(sheet);
       await expect(
         as(login.lead, (s) =>
           confirmLateDeduction(
