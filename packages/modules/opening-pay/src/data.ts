@@ -1,4 +1,4 @@
-import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { ConflictError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import type { OpeningMonth } from '@solarhr/module-payroll-run';
 import { fromJson, toJson } from '@solarhr/payroll';
 import { z } from 'zod';
@@ -40,6 +40,11 @@ export async function sealMonths(
 }
 
 export async function unsealMonths(s: ScopedSession, sealed: string): Promise<OpeningMonth[]> {
-  const text = await getFieldCipher().decrypt(sealed, { orgId: s.actor.orgId, purpose: SEAL });
-  return dataSchema.parse(fromJson(text)).months;
+  try {
+    const text = await getFieldCipher().decrypt(sealed, { orgId: s.actor.orgId, purpose: SEAL });
+    return dataSchema.parse(fromJson(text)).months;
+  } catch {
+    // A parser's error quotes what it was reading, which here is someone's pay: none of it goes on.
+    throw new ConflictError('errors.openingPay.unreadable');
+  }
 }

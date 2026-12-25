@@ -1,7 +1,3 @@
-import { ensureSettlementPacks } from '@solarhr/module-settlements';
-import { openingPaySource } from './source';
-import { valueByPay } from '@solarhr/module-leave-pay';
-import { determineEsi } from '@solarhr/module-benefits';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
@@ -11,7 +7,15 @@ import {
   people,
   auditLog,
 } from '@solarhr/db';
-import { approveRequest, rejectRequest, systemActor, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  rejectRequest,
+  systemActor,
+  withScope,
+  type Actor,
+  getFieldCipher,
+  setFieldCipher,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -69,6 +73,11 @@ import {
 import { sealMonths } from './data';
 import { withBrought } from './returns';
 import { seedOpeningPay } from './seed';
+import { SEAL } from './constants';
+import { ensureSettlementPacks } from '@solarhr/module-settlements';
+import { openingPaySource } from './source';
+import { valueByPay } from '@solarhr/module-leave-pay';
+import { determineEsi } from '@solarhr/module-benefits';
 
 /*
  * A company that starts paying through the product in February of the tax year 2026-27, so its pay
@@ -689,6 +698,83 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(said).not.toMatch(/OPENING_PAY|brought.?in|ytd|paidOutside/i);
     for (const amount of [deducted('director'), monthly.director.taxable])
       expect(said).not.toContain(String(amount));
+  });
+
+  it('says nothing of the figures or the marker when a read of them fails', async () => {
+    const real = getFieldCipher();
+    const paid = String(deducted('director'));
+    const ask = () =>
+      as(team.hr, async (s) => {
+        const failed = await valueByPay(s as unknown as Parameters<typeof valueByPay>[0], {
+          personId: personId('director'),
+          milliDays: 1000,
+          date: '2027-03-15',
+        }).then(
+          () => null,
+          (error: Error) => error,
+        );
+        const esi = await determineEsi(
+          s,
+          {
+            personId: personId('director'),
+            legalEntityId: team.fx.entityId,
+            joinedOn: '2024-04-01',
+          } as Parameters<typeof determineEsi>[1],
+          '2027-03-15',
+        );
+        // The failed question took its reading back with it, and left the transaction usable.
+        const { rows } = await s.tx.execute<{ reading: string | null }>(
+          sql`select current_setting('app.opening_pay_reading', true) as reading`,
+        );
+        return { failed, esi, reading: rows[0]!.reading ?? '' };
+      });
+    const printed: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String))),
+    );
+    const seen = new Set((await db().select({ id: auditLog.id }).from(auditLog)).map((r) => r.id));
+    let unreadable: Awaited<ReturnType<typeof ask>>;
+    let refused: Awaited<ReturnType<typeof ask>>;
+    try {
+      // What was sealed opens to something a parser would quote back, figure and all.
+      setFieldCipher({
+        ...real,
+        decrypt: async (envelope, context) => {
+          const text = await real.decrypt(envelope, context);
+          return context.purpose === SEAL ? `x${paid}${text}` : text;
+        },
+      });
+      unreadable = await ask();
+      setFieldCipher(real);
+      // The database refuses the read itself.
+      await db().execute(
+        sql`revoke execute on function opening_pay_data(uuid, uuid[]) from solarhr_app`,
+      );
+      refused = await ask();
+    } finally {
+      setFieldCipher(real);
+      await db().execute(
+        sql`grant execute on function opening_pay_data(uuid, uuid[]) to solarhr_app`,
+      );
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    expect(unreadable.failed?.message).toBe('errors.openingPay.unreadable');
+    expect(unreadable.failed?.cause).toBeUndefined();
+    expect(refused.failed).toBeInstanceOf(Error);
+    expect([unreadable.esi, refused.esi]).toEqual(['failed', 'failed']);
+    expect([unreadable.reading, refused.reading]).toEqual(['', '']);
+    const trail = (await db().select().from(auditLog)).filter((row) => !seen.has(row.id));
+    const said = JSON.stringify(
+      [
+        [unreadable.failed, refused.failed].map((e) => [e?.message, String(e?.cause ?? '')]),
+        trail,
+        printed,
+      ],
+      (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v),
+    );
+    expect(said).not.toContain('app.opening_pay_reading');
+    for (const amount of [paid, String(monthly.director.taxable)])
+      expect(said).not.toContain(amount);
   });
 
   it('refuses a month a locked run holds, and replaces earlier months with a new version', async () => {

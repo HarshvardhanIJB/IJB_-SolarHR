@@ -1,6 +1,7 @@
 {
   "errors": {
     "generic": "Something went wrong. Try again.",
+    "unreadable": "The figures on record could not be read. Tell your administrator.",
     "accessDenied": "You cannot do this.",
     "notFound": "That could not be found.",
     "noTaxYear": "No income-tax rules cover today, so no tax year can be named. Set the rules up first.",
