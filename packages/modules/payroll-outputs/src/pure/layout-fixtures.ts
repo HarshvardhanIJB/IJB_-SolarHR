@@ -204,6 +204,8 @@ export function boxedExample(): PayslipLayout {
       { label: 'Leave carried out', types: ['EL', 'CL', 'CO'], measure: 'closing' },
     ],
     sections: { ytd: false, employer: false, tax: false, notes: false, bank: false },
+    // No footer note of its own, but what is not yet verified is still said, in one line.
+    rulesNote: { at: 'foot', as: 'count' },
   };
 }
 

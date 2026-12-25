@@ -18,7 +18,7 @@ import {
   employerSection,
   fieldValue,
   monthLabel,
-  notesHtml,
+  slipNotes,
   rowAmount,
   taxSection,
   type FullValues,
@@ -129,6 +129,7 @@ export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
 function standardPayslipBody(d: PayslipData, layout: PayslipLayout, full: FullValues): string {
   const mark = d.afterExit ? null : KIND_WORDS[d.kind];
   const { symbol, sections } = layout;
+  const notes = slipNotes(d, layout);
   const factHtml = layout.header
     .flat()
     .map((f) => [f.label, fieldValue(d, f.source, full) || f.empty] as const)
@@ -182,12 +183,12 @@ ${rows}<tr class="total"><td>${esc(total.label)}</td><td class="n">${money(amoun
 <div class="top"><div><div class="title">${slipHeading(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
 <div class="period">${esc(monthLabel(d.period.from))}</div></div>
 <div class="hero"><div class="label">${esc(layout.net.label)}</div><div class="net">${money(d.totals.net, layout.net.decimals, symbol)}</div>
-${words}<div class="paid">${paidTo}</div></div>
+${words}<div class="paid">${paidTo}</div></div>${notes.underNet}
 <div class="facts">${factHtml}</div>
 <div class="cols">${table('earnings', layout.earningsHeading, layout.gross, d.totals.gross, d.totals.ytdGross)}
 ${table('deductions', layout.deductionsHeading, layout.totalDeductions, d.totals.deductions, d.totals.ytdDeductions)}</div>
 ${leave}${carriedSection(d, symbol)}${employer}${sections.tax ? taxSection(d, symbol) : ''}
-${sections.notes ? `<div class="notes">${notesHtml(d)}</div>` : ''}
+${notes.foot}
 </div>`;
 }
 

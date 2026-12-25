@@ -14,6 +14,7 @@ import {
   type PayslipLayout,
   type RegisterFigure,
   type RegisterLayout,
+  marginsOf,
 } from './layout-model';
 import { textEms } from './glyphs';
 import { sum } from './money';
@@ -52,7 +53,7 @@ export interface RegisterTable {
   totals: TableCell[];
   summary: { label: string; value: TableCell; decimals: 0 | 2 }[];
   notes: string[];
-  paper: Pick<RegisterLayout, 'page' | 'typeSize' | 'fit'>;
+  paper: Pick<RegisterLayout, 'page' | 'typeSize' | 'fit' | 'marginMm' | 'pageLines'>;
   /** How core draws the top of the page. */
   frame: 'letterhead' | 'logo_name';
 }
@@ -425,7 +426,13 @@ export function registerTable(
     totals,
     summary,
     notes,
-    paper: { page: layout.page, typeSize: layout.typeSize, fit: layout.fit },
+    paper: {
+      page: layout.page,
+      typeSize: layout.typeSize,
+      fit: layout.fit,
+      ...(layout.marginMm ? { marginMm: layout.marginMm } : {}),
+      ...(layout.pageLines ? { pageLines: layout.pageLines } : {}),
+    },
     frame: layout.frame === 'letterhead' ? 'letterhead' : 'logo_name',
   };
 }
@@ -443,8 +450,13 @@ export function cellText(cell: TableCell, decimals: 0 | 2): string {
  * further sheets, each repeating whose row it is, or all on one, the type shrinking to fit.
  */
 
-/** Across the sheet inside 18 mm side margins, with a little to spare, millimetres. */
-const ACROSS = { A4: 297 - 36 - 2, A3: 420 - 36 - 2 } as const;
+/** How wide each paper is on its side, millimetres. */
+const SHEET_MM = { A4: 297, A3: 420 } as const;
+/** What the layout's side margins leave to print across, with a little to spare. */
+const across = (paper: RegisterTable['paper']) => {
+  const margins = marginsOf(paper);
+  return SHEET_MM[paper.page] - margins.left - margins.right - 2;
+};
 const MM_PER_PT = 0.3528;
 /** A cell's padding and rules, millimetres. */
 const CELL_MM = 1;
@@ -484,7 +496,7 @@ function emsOf(table: RegisterTable, index: number, assumed?: FigureLengths): nu
 /** The type, in points, at which every column would fit across one sheet of the paper. */
 export function typeToFit(table: RegisterTable, assumed?: FigureLengths): number {
   const ems = table.columns.reduce((sum, _, i) => sum + emsOf(table, i, assumed), 0);
-  const points = (ACROSS[table.paper.page] - table.columns.length * CELL_MM) / (ems * MM_PER_PT);
+  const points = (across(table.paper) - table.columns.length * CELL_MM) / (ems * MM_PER_PT);
   return Math.floor(points * 10) / 10;
 }
 
@@ -503,7 +515,7 @@ export interface PrintPlan {
 
 /** How a register goes onto its paper. */
 export function printPlan(table: RegisterTable): PrintPlan {
-  const { page, fit, typeSize } = table.paper;
+  const { fit, typeSize } = table.paper;
   const fitting = fit === 'one_sheet' ? Math.min(typeSize, typeToFit(table)) : typeSize;
   const oneSheet = fit === 'one_sheet' && fitting >= MIN_TYPE_PT;
   const size = oneSheet ? fitting : typeSize;
@@ -518,7 +530,7 @@ export function printPlan(table: RegisterTable): PrintPlan {
   let current = [...repeated];
   for (const i of all.filter((n) => !table.columns[n]!.identity)) {
     // A sheet takes at least one column of its own, however wide it is.
-    if (current.length > repeated.length && used(current) + widths[i]! > ACROSS[page]) {
+    if (current.length > repeated.length && used(current) + widths[i]! > across(table.paper)) {
       sheets.push(current);
       current = [...repeated];
     }
@@ -536,6 +548,7 @@ export function printPlan(table: RegisterTable): PrintPlan {
 export const paperOf = (table: Pick<RegisterTable, 'paper'>) => ({
   size: table.paper.page,
   orientation: 'landscape' as const,
+  ...(table.paper.marginMm ? { marginMm: table.paper.marginMm } : {}),
 });
 
 export function registerTableHtml(table: RegisterTable): string {
@@ -566,13 +579,13 @@ export function registerTableHtml(table: RegisterTable): string {
           `Printed over ${plan.sheets.length} sheets: on one ${table.paper.page} sheet the type would be ${plan.tooSmall} pt, under the ${MIN_TYPE_PT} pt smallest.`,
         ];
   return `<style>
-/* Held to the printable width and centred, whether or not the page rule gives side margins. */
-.sr { font-size: ${plan.typeSize}pt; color: #000; max-width: ${ACROSS[table.paper.page]}mm; margin: 0 auto; }
+.sr { font-size: ${plan.typeSize}pt; color: #000; }
 .sr h1 { font-size: 11pt; text-align: center; margin: 0 0 2px; }
 .sr .days { text-align: center; margin: 0 0 6px; }
 .sr .part { text-align: right; margin: 0 0 2px; }
 .sr .next { break-before: page; }
 .sr table { border-collapse: collapse; margin: 0 0 10px; }
+.sr table.sheet { margin-left: auto; margin-right: auto; }
 .sr th, .sr td { border: 1px solid #555; padding: 1.5px 1px; text-align: left; vertical-align: top; background: none; overflow-wrap: normal; word-break: normal; }
 .sr th { font-weight: 700; }
 .sr .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

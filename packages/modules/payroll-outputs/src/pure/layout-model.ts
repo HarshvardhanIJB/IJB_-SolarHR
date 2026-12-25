@@ -110,6 +110,31 @@ export type RegisterField = (typeof REGISTER_FIELDS)[number];
 
 const label = z.string().trim().min(1).max(60);
 const heading = z.string().trim().max(60);
+
+/** Core's default margins, said here too because this file also runs in the browser. */
+export const DEFAULT_MARGINS_MM = { top: 16, right: 18, bottom: 24, left: 18 } as const;
+export const MAX_MARGIN_MM = 60;
+const marginMm = z.number().min(0).max(MAX_MARGIN_MM);
+/** The page itself, the same for every document. */
+const pageFields = {
+  /** Margins in millimetres; left out, the product's. */
+  marginMm: z
+    .strictObject({ top: marginMm, right: marginMm, bottom: marginMm, left: marginMm })
+    .optional(),
+  /** Lines at the top right of every page (a document number, a revision); "Page n of m" follows. */
+  pageLines: z.array(label).max(3).optional(),
+};
+export interface PageFields {
+  marginMm?: { top: number; right: number; bottom: number; left: number } | undefined;
+  pageLines?: string[] | undefined;
+}
+export const marginsOf = (layout: PageFields) => layout.marginMm ?? DEFAULT_MARGINS_MM;
+/** A layout's page as core's `page` option takes it; nothing where it keeps the product's. */
+export const pageOf = (layout: PageFields) =>
+  layout.marginMm ? { page: { marginMm: layout.marginMm } } : {};
+/** A layout's running lines as the renderer's `header` option takes them. */
+export const headerOf = (layout: PageFields) =>
+  layout.pageLines?.length ? { header: { right: layout.pageLines } } : {};
 const decimals = z.union([z.literal(0), z.literal(2)]);
 /** A pay line code, or a prefix ending in `*`. An arrears line is matched without its month. */
 const pattern = z
@@ -197,6 +222,14 @@ export const payslipLayoutSchema = z
       notes: z.boolean(),
       bank: z.boolean(),
     }),
+    /**
+     * Where the note about rules not yet verified goes, and whether it lists them or counts them.
+     * Left out, they are listed with the other notes.
+     */
+    rulesNote: z
+      .strictObject({ at: z.enum(['foot', 'under_net']), as: z.enum(['list', 'count']) })
+      .optional(),
+    ...pageFields,
     fullIdentifiers,
   })
   .refine((v) => oneOtherRow(v.earnings) && oneOtherRow(v.deductions), {
@@ -252,6 +285,7 @@ export const registerLayoutSchema = z
     document: z.literal('register'),
     design: z.enum(['standard', 'columns']),
     title: label,
+    ...pageFields,
     daysLabel: heading,
     /**
      * The top of the page. `logo`: the logo and the legal name over a rule. `letterhead`: the
@@ -304,6 +338,7 @@ export const settlementLayoutSchema = z
     document: z.literal('settlement'),
     design: z.enum(['standard', 'sheet']),
     title: label,
+    ...pageFields,
     frame: z.enum(['letterhead', 'logo']),
     header: headerRows(SETTLEMENT_FIELDS),
     /** The leave types the "leave balance" field adds up. */
@@ -389,6 +424,8 @@ export const DEFAULT_PAYSLIP_LAYOUT: PayslipLayout = {
   words: { show: true, label: '', style: 'rupees_first' },
   leave: [],
   sections: { ytd: true, employer: true, tax: true, notes: true, bank: true },
+  // Counted, so the payslip is one page; the screen still lists them.
+  rulesNote: { at: 'foot', as: 'count' },
   fullIdentifiers: [],
 };
 

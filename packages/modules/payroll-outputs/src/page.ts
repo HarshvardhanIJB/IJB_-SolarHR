@@ -1,20 +1,20 @@
 /* eslint-disable solarhr-design/no-raw-design-values -- a printed page: white paper in either theme. */
+import { escapeText, marginsOf, type PageFields } from './pure';
 
 /**
- * A page as the screen shows it: white paper with the printed page's margins, whatever the app's
- * theme (the printed file gets its margins from the printer).
+ * A page as the screen shows it and the browser prints it: white paper whatever the app's theme,
+ * the layout's margins as padding on screen (on paper the page rule gives them), and the layout's
+ * running lines at the top. The browser cannot number the pages; the stored file does.
  */
-export function previewPage(html: string): string {
-  return html.replace(
-    '</head>',
-    '<style>html{background:#fff}body{padding:16mm 18mm}</style></head>',
-  );
-}
-
-/** A page to print from the browser: the printed page's margins, on paper and on screen. */
-export function printPage(html: string): string {
-  return previewPage(html).replace(
-    '</head>',
-    '<style>@page{margin:14mm 16mm}@media print{body{padding:0}}</style></head>',
-  );
+export function previewPage(html: string, layout: PageFields = {}): string {
+  const m = marginsOf(layout);
+  const lines = layout.pageLines?.length
+    ? `<div style="text-align:right;font-size:8pt;color:#6E6E73">${layout.pageLines.map(escapeText).join('<br>')}</div>`
+    : '';
+  return html
+    .replace(
+      '</head>',
+      `<style>html{background:#fff}body{padding:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm}@media print{body{padding:0}}</style></head>`,
+    )
+    .replace('<body>', `<body>${lines}`);
 }

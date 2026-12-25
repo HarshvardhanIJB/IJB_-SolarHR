@@ -36,7 +36,7 @@ import {
   sheetExample,
   type SettlementLayout,
 } from '@solarhr/module-payroll-outputs/pure';
-import { pdfImages, pdfText, testPng } from '@solarhr/module-payroll-outputs/testing-pdf';
+import { pdfImages, pdfPages, pdfText, testPng } from '@solarhr/module-payroll-outputs/testing-pdf';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   approveRun,
@@ -867,6 +867,12 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         'Checked by',
         'Received by',
       ]);
+      // One page, and no text of the sheet's within 10 mm of an edge.
+      const pages = await pdfPages(bytes);
+      expect(pages).toHaveLength(1);
+      const { clear } = pages[0]!;
+      for (const side of ['left', 'right', 'top', 'bottom'] as const)
+        expect(clear[side], `${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(10);
       // The logo, top left, and no other picture.
       const [first] = await pdfImages(bytes);
       expect(first!.images).toHaveLength(1);

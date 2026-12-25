@@ -14,7 +14,7 @@ import {
   dayLabel,
   employerSection,
   fieldValue,
-  notesHtml,
+  slipNotes,
   rowAmount,
   taxSection,
   type FullValues,
@@ -46,6 +46,7 @@ export function boxedPayslipBody(
   full: FullValues,
 ): string {
   const symbol = layout.symbol;
+  const notes = slipNotes(d, layout);
   const header = layout.header
     .map((row) => {
       const cells = row.map((f) => ({
@@ -126,7 +127,7 @@ export function boxedPayslipBody(
 ${pairs}
 <tr class="total"><td>${esc(layout.gross.label)}</td><td class="n">${figure(layout.gross, d.totals.gross)}</td><td>${esc(layout.totalDeductions.label)}</td><td class="n">${figure(layout.totalDeductions, d.totals.deductions)}</td></tr>
 <tr class="net"><td colspan="3">${esc(layout.net.label)}</td><td class="n">${figure(layout.net, d.totals.net)}</td></tr>
-${wordsRow}</table>
-${leave}${ytd}${carriedSection(d, symbol)}${employer}${layout.sections.tax ? taxSection(d, symbol) : ''}${bank}${layout.sections.notes ? `<div class="notes">${notesHtml(d)}</div>` : ''}
+${wordsRow}</table>${notes.underNet}
+${leave}${ytd}${carriedSection(d, symbol)}${employer}${layout.sections.tax ? taxSection(d, symbol) : ''}${bank}${notes.foot}
 </div>`;
 }

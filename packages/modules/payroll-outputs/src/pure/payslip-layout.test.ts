@@ -36,6 +36,7 @@ function targetLayout(): PayslipLayout {
   ];
   return {
     ...DEFAULT_PAYSLIP_LAYOUT,
+    rulesNote: undefined,
     design: 'boxed',
     title: 'PAYSLIP: {month}-{year}',
     frame: 'logo',
@@ -130,9 +131,41 @@ const variants = (): Record<string, PayslipData> => {
 };
 
 describe('the default payslip layout', () => {
+  // The one difference from before: the rules not yet verified are counted, so it fits a page.
+  const counted = (html: string) =>
+    html.replace(
+      /<p>A rule used in this calculation is not yet verified: [^<]*?\. Payroll/,
+      '<p>1 rule used in this calculation is not yet verified. Payroll',
+    );
   it.each(Object.entries(variants()))('prints %s exactly as before', (_name, slip) => {
-    expect(payslipBody(slip, DEFAULT_PAYSLIP_LAYOUT)).toBe(before(slip));
-    expect(payslipBody(slip)).toBe(before(slip));
+    expect(payslipBody(slip, { ...DEFAULT_PAYSLIP_LAYOUT, rulesNote: undefined })).toBe(
+      before(slip),
+    );
+    expect(payslipBody(slip, DEFAULT_PAYSLIP_LAYOUT)).toBe(counted(before(slip)));
+    expect(payslipBody(slip)).toBe(counted(before(slip)));
+  });
+  it('places the note about unverified rules, and counts or lists them', () => {
+    const slip = assemblePayslip({
+      ...sampleSource(),
+      unverifiedRules: ['Alpha rule', 'Beta rule'],
+    });
+    const drawn = (rulesNote: PayslipLayout['rulesNote'], notes = false) =>
+      text(
+        payslipBody(slip, {
+          ...targetLayout(),
+          sections: { ...targetLayout().sections, notes },
+          rulesNote,
+        }),
+      );
+    expect(drawn(undefined)).not.toContain('not yet verified');
+    expect(drawn(undefined, true)).toContain('not yet verified: Alpha rule, Beta rule.');
+    const count = '2 rules used in this calculation are not yet verified.';
+    expect(drawn({ at: 'foot', as: 'count' })).toContain(count);
+    expect(drawn({ at: 'foot', as: 'count' })).not.toContain('Alpha rule');
+    const under = drawn({ at: 'under_net', as: 'count' });
+    // Under the net pay's words, above the leave strip.
+    expect(under.indexOf('In words')).toBeLessThan(under.indexOf(count));
+    expect(under.indexOf(count)).toBeLessThan(under.indexOf('Opening leave Balance'));
   });
   it('is a valid layout', () => {
     expect(parseDocumentLayout('payslip', DEFAULT_PAYSLIP_LAYOUT)).toEqual(DEFAULT_PAYSLIP_LAYOUT);

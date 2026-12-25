@@ -1,9 +1,12 @@
 'use client';
 
 import {
+  DEFAULT_MARGINS_MM,
   LEAVE_MEASURES,
+  MAX_MARGIN_MM,
   type LeaveMeasure,
   type LineRow,
+  type PageFields,
   type WordStyle,
 } from '@solarhr/module-payroll-outputs/pure';
 import { Button, Card, CardHeader, Checkbox, Field, IconButton, Input, Select } from '@solarhr/ui';
@@ -490,3 +493,64 @@ export function HeaderEditor<S extends string>({
 }
 
 export const LEAVE_MEASURE_ORDER: readonly LeaveMeasure[] = LEAVE_MEASURES;
+
+const SIDES = ['top', 'right', 'bottom', 'left'] as const;
+
+/** The page every layout prints on: its margins, and lines that run at the top of every page. */
+export function PageSection({
+  value,
+  onChange,
+}: {
+  value: PageFields;
+  onChange: (patch: PageFields) => void;
+}) {
+  const t = useTranslations('payDocuments.paper');
+  const margins = value.marginMm ?? DEFAULT_MARGINS_MM;
+  const lines = value.pageLines ?? [];
+  return (
+    <Section title={t('title')} hint={t('hint')}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {SIDES.map((side) => (
+          <Field key={side} label={t(side)}>
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_MARGIN_MM}
+              value={String(margins[side])}
+              onChange={(e) => {
+                const mm = Math.min(MAX_MARGIN_MM, Math.max(0, Number(e.target.value) || 0));
+                onChange({ marginMm: { ...margins, [side]: mm } });
+              }}
+            />
+          </Field>
+        ))}
+      </div>
+      <ol className="flex flex-col gap-3">
+        {lines.map((line, i) => (
+          <li key={i} className="flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <TextField
+                label={t('line', { n: i + 1 })}
+                value={line}
+                onChange={(next) => onChange({ pageLines: replaced(lines, i, next) })}
+              />
+            </div>
+            <EntryActions
+              name={line || t('line', { n: i + 1 })}
+              index={i}
+              count={lines.length}
+              onMove={(by) => onChange({ pageLines: moved(lines, i, by) })}
+              onRemove={() => onChange({ pageLines: removed(lines, i) })}
+            />
+          </li>
+        ))}
+      </ol>
+      {lines.length < 3 && (
+        <AddButton onClick={() => onChange({ pageLines: [...lines, ''] })}>
+          {t('addLine')}
+        </AddButton>
+      )}
+    </Section>
+  );
+}

@@ -23,6 +23,7 @@ import {
   TotalFields,
   WordsFields,
   type Setup,
+  PageSection,
 } from './controls';
 
 /** Which identifiers print in full, off unless a company turns one on. */
@@ -76,12 +77,48 @@ export function PayslipEditor({
       onChange={(fullIdentifiers) => set({ fullIdentifiers })}
     />
   );
+  const place = value.rulesNote?.at ?? 'with';
+  const pageSections = (
+    <>
+      <Section title={t('rulesTitle')} hint={t('rulesHint')}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <PickField
+            label={t('rulesWhere')}
+            value={place}
+            options={[
+              { value: 'with', label: t('rulesWith') },
+              { value: 'under_net', label: t('rulesUnderNet') },
+              { value: 'foot', label: t('rulesFoot') },
+            ]}
+            onChange={(at) =>
+              set({
+                rulesNote: at === 'with' ? undefined : { at, as: value.rulesNote?.as ?? 'count' },
+              })
+            }
+          />
+          {value.rulesNote && (
+            <PickField
+              label={t('rulesForm')}
+              value={value.rulesNote.as}
+              options={[
+                { value: 'count', label: t('rulesCount') },
+                { value: 'list', label: t('rulesList') },
+              ]}
+              onChange={(as) => set({ rulesNote: { at: value.rulesNote!.at, as } })}
+            />
+          )}
+        </div>
+      </Section>
+      <PageSection value={value} onChange={set} />
+    </>
+  );
   if (value.design === 'standard')
     return (
       <>
         <Section title={t('sectionsTitle')} hint={t('sectionsHint')}>
           {sectionChecks}
         </Section>
+        {pageSections}
         {identifiers}
       </>
     );
@@ -235,6 +272,7 @@ export function PayslipEditor({
         </AddButton>
       </Section>
       <Section title={t('sectionsTitle')}>{sectionChecks}</Section>
+      {pageSections}
       {identifiers}
     </>
   );

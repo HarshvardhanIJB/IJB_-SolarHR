@@ -32,7 +32,7 @@ import {
   layoutById,
   layoutInForce,
   OWN_REVEAL,
-  printPage,
+  previewPage,
   titlesFor,
 } from '@solarhr/module-payroll-outputs';
 import {
@@ -43,7 +43,12 @@ import {
   readProfile,
 } from '@solarhr/module-people';
 import { lineWords } from '@solarhr/module-payroll-run';
-import { defaultLayout, type SettlementLayout } from '@solarhr/module-payroll-outputs/pure';
+import {
+  defaultLayout,
+  headerOf,
+  pageOf,
+  type SettlementLayout,
+} from '@solarhr/module-payroll-outputs/pure';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
@@ -346,6 +351,7 @@ async function renderOne(
     // The stored copy is always masked; a full copy is drawn on request and kept nowhere.
     bodyHtml: statementDocumentBody(data, layout),
     frame: layout.frame,
+    ...pageOf(layout),
     entity: letterEntityOf(entity),
     logoDataUri: images.logo,
     letterheadDataUri: images.letterhead,
@@ -353,7 +359,12 @@ async function renderOne(
     issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
     fontCss: deps.renderer.fontCss,
   });
-  const pdf = await deps.renderer.render({ html, footerLeft: title });
+  const pdf = await deps.renderer.render({
+    html,
+    footerLeft: title,
+    ...pageOf(layout),
+    ...headerOf(layout),
+  });
   const stored = await storeDocument(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
     {
@@ -562,11 +573,12 @@ export async function fullStatement(
   const images = entity
     ? await entityImages(entity, deps.store ?? getObjectStore())
     : { logo: null, letterhead: null };
-  const html = printPage(
+  const html = previewPage(
     buildDocumentHtml({
       title,
       bodyHtml: statementDocumentBody(data, layout, full),
       frame: layout.frame,
+      ...pageOf(layout),
       entity: letterEntityOf(entity),
       logoDataUri: images.logo,
       letterheadDataUri: images.letterhead,
@@ -574,6 +586,7 @@ export async function fullStatement(
       issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
       fontCss: '',
     }),
+    layout,
   );
   await s.audit({
     action: 'settlements.statement.downloaded_in_full',

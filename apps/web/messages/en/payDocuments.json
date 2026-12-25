@@ -11,7 +11,10 @@
   "entityLabel": "Legal entity",
   "allEntities": "All entities",
   "designTitle": "Design",
-  "design": { "standard": "Standard", "own": "Our own" },
+  "design": {
+    "standard": "Standard",
+    "own": "Our own"
+  },
   "inForceOwn": "A layout of your own is in force today.",
   "inForceStandard": "The standard layout is in force today.",
   "waiting": "Waiting",
@@ -188,7 +191,16 @@
       "tax": "Income tax summary",
       "notes": "Notes at the foot",
       "bank": "Bank account paid to"
-    }
+    },
+    "rulesTitle": "Rules not yet verified",
+    "rulesHint": "When a payslip uses a rule nobody has verified yet, it says so.",
+    "rulesWhere": "Where it says so",
+    "rulesWith": "With the other notes",
+    "rulesUnderNet": "Under the net pay",
+    "rulesFoot": "At the foot",
+    "rulesForm": "What it says",
+    "rulesCount": "How many rules",
+    "rulesList": "Each rule by name"
   },
   "register": {
     "standardTitle": "Standard register",
@@ -294,5 +306,15 @@
     "tooBig": "Choose a PNG or JPEG of at most 2 MB.",
     "pending": "A change to this entity is already waiting for approval.",
     "failed": "That did not work. Try again."
+  },
+  "paper": {
+    "title": "Page",
+    "hint": "Margins in millimetres, and lines for the top right of every page, such as a document number or a revision. The page number follows them.",
+    "top": "Top margin (mm)",
+    "right": "Right margin (mm)",
+    "bottom": "Bottom margin (mm)",
+    "left": "Left margin (mm)",
+    "line": "Running line {n}",
+    "addLine": "Add a running line"
   }
 }

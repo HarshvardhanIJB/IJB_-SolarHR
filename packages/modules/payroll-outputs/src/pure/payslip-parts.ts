@@ -160,7 +160,18 @@ ${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td 
     : '';
 }
 
-export function notesHtml(d: PayslipData): string {
+/** The note about rules not yet verified: each named, or how many there are. */
+export function rulesHtml(d: PayslipData, form: 'list' | 'count'): string {
+  const n = d.unverifiedRules.length;
+  if (!n) return '';
+  const said =
+    form === 'list'
+      ? `A rule used in this calculation is not yet verified: ${esc(d.unverifiedRules.join(', '))}.`
+      : `${n === 1 ? '1 rule used in this calculation is' : `${n} rules used in this calculation are`} not yet verified.`;
+  return `<p>${said} Payroll will correct any difference in a later month.</p>`;
+}
+
+export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null): string {
   return [
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
@@ -168,9 +179,27 @@ export function notesHtml(d: PayslipData): string {
     d.afterExit
       ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
       : '',
-    d.unverifiedRules.length
-      ? `<p>A rule used in this calculation is not yet verified: ${esc(d.unverifiedRules.join(', '))}. Payroll will correct any difference in a later month.</p>`
-      : '',
+    rules ? rulesHtml(d, rules) : '',
     `<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`,
   ].join('');
+}
+
+/** The notes a layout prints: under the net pay, and at the foot of the slip. */
+export function slipNotes(
+  d: PayslipData,
+  layout: Pick<PayslipLayout, 'sections' | 'rulesNote'>,
+): { underNet: string; foot: string } {
+  const placed = layout.rulesNote;
+  // With the other notes, where it always was.
+  const among = placed?.at !== 'under_net' && layout.sections.notes;
+  const block = layout.sections.notes
+    ? `<div class="notes">${notesHtml(d, among ? (placed?.as ?? 'list') : null)}</div>`
+    : '';
+  const alone =
+    placed && !among && d.unverifiedRules.length
+      ? `<div class="notes">${rulesHtml(d, placed.as)}</div>`
+      : '';
+  return placed?.at === 'under_net'
+    ? { underNet: alone, foot: block }
+    : { underNet: '', foot: block + alone };
 }

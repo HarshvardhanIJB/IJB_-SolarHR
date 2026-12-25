@@ -19,6 +19,7 @@ import {
   LEAVE_MEASURE_ORDER,
   LinePicker,
   moved,
+  PageSection,
   PickField,
   removed,
   replaced,
@@ -355,6 +356,7 @@ export function RegisterEditor({
           {t('addSummary')}
         </AddButton>
       </Section>
+      <PageSection value={value} onChange={set} />
     </>
   );
 }

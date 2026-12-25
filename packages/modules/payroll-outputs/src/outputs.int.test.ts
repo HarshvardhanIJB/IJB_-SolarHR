@@ -70,7 +70,7 @@ import {
 } from './payments';
 import { exportJournal, getJournal, mappingNeeds, saveMapping } from './ledger';
 import { costReport, costReportWorkbook, saveOutputSettings, type CostReportInput } from './cost';
-import { pdfText } from './pdf-text';
+import { pdfPages, pdfText } from './pdf-text';
 import { amountInWords } from './pure';
 
 /*
@@ -312,6 +312,24 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(page).toContain('Rupees');
       // The text is one golden file: a changed layout is a visible diff.
       golden('payslip-asha-aug.txt', `${(await pdfText(bytes)).join('\n---\n')}\n`);
+    });
+
+    it('puts every standard payslip on one page, clear of the edges', async () => {
+      const rows = await db()
+        .select()
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.runId, runId()));
+      expect(rows).toHaveLength(6);
+      for (const row of rows) {
+        const bytes = await as(st, st.preparer, (s) =>
+          readPayslipFile(s, { slipId: row.id }, { store: store.store }),
+        );
+        const pages = await pdfPages(bytes);
+        expect(pages).toHaveLength(1);
+        const { clear } = pages[0]!;
+        for (const side of ['left', 'right', 'top', 'bottom'] as const)
+          expect(clear[side], `${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(10);
+      }
     });
 
     it('never shows an employee another person’s slip, or a slip at all without the right', async () => {

@@ -49,7 +49,7 @@ import {
 import { seatsOf, type GatheredRun } from './gather';
 import { fullValuesFor } from './document-facts';
 import { layoutById, layoutInForce } from './document-layouts';
-import { printPage } from './page';
+import { previewPage } from './page';
 import { unitNames } from './names';
 import { keepAccessForRelease } from './release-access';
 import {
@@ -59,6 +59,8 @@ import {
   dayLabel,
   monthLabel,
   defaultLayout,
+  headerOf,
+  pageOf,
   payslipBody,
   selectEarlier,
   slipFileName,
@@ -470,6 +472,7 @@ async function renderOne(
     // The stored copy is always masked; a full copy is drawn on request and kept nowhere.
     bodyHtml: payslipBody(data, layout),
     frame: layout.frame,
+    ...pageOf(layout),
     entity: head.letter,
     logoDataUri: head.logo,
     letterheadDataUri: head.letterhead,
@@ -480,6 +483,8 @@ async function renderOne(
   const pdf = await deps.renderer.render({
     html,
     footerLeft: `${head.name} · ${title}`,
+    ...pageOf(layout),
+    ...headerOf(layout),
   });
   const stored = await storeDocument(
     delegated(s, [FILE_ACCESS.payslip, 'documents.document.upload', 'documents.sensitive.read']),
@@ -630,16 +635,18 @@ export async function fullPayslip(
   );
   const head = await letterheadOf(s, row.legalEntityId, deps.store ?? getObjectStore());
   const title = slipTitle(data, layout);
-  const html = printPage(
+  const html = previewPage(
     buildDocumentHtml({
       title,
       bodyHtml: payslipBody(data, layout, full),
       frame: layout.frame,
+      ...pageOf(layout),
       entity: head.letter,
       logoDataUri: head.logo,
       letterheadDataUri: head.letterhead,
       fontCss: '',
     }),
+    layout,
   );
   await s.audit({
     action: 'payroll.payslip.downloaded_in_full',
@@ -670,16 +677,18 @@ async function companyPage(
   const { id, layout } = await layoutDrawnWith(s, row);
   if (!id) return null;
   const head = await letterheadOf(s, row.legalEntityId, store ?? getObjectStore());
-  return printPage(
+  return previewPage(
     buildDocumentHtml({
       title: slipTitle(data, layout),
       bodyHtml: payslipBody(data, layout),
       frame: layout.frame,
+      ...pageOf(layout),
       entity: head.letter,
       logoDataUri: head.logo,
       letterheadDataUri: head.letterhead,
       fontCss: '',
     }),
+    layout,
   );
 }
 

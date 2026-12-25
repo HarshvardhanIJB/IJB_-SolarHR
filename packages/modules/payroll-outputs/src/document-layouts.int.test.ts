@@ -27,7 +27,13 @@ import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './
 import { exportRegister } from './register';
 import { pdfImages, pdfPages, pdfText, testPng } from './pdf-text';
 import ExcelJS from 'exceljs';
-import { boxedExample, columnsExample, type PayslipLayout, type RegisterLayout } from './pure';
+import {
+  boxedExample,
+  columnsExample,
+  MIN_TYPE_PT,
+  type PayslipLayout,
+  type RegisterLayout,
+} from './pure';
 import {
   addDebitAccount,
   as,
@@ -121,6 +127,14 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
   };
   const fetched = async (url: string) => Buffer.from(await (await fetch(url)).arrayBuffer());
+  /** One page, and no text of the document's within 10 mm of an edge. */
+  const expectOnePage = async (bytes: Uint8Array, what: string) => {
+    const pages = await pdfPages(bytes);
+    expect(pages, `${what}: pages`).toHaveLength(1);
+    const { clear } = pages[0]!;
+    for (const side of ['left', 'right', 'top', 'bottom'] as const)
+      expect(clear[side], `${what}: ${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(10);
+  };
   const fullPan = () => {
     const salt = [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
     return `ZZZY${String.fromCharCode(65 + (salt % 26))}8004Q`;
@@ -272,6 +286,18 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect((await slipRow()).documentLayoutId).toBe((await inForce('payslip')).id);
     // The layout asks for the logo: the letterhead image on file is not drawn.
     await expectTop(await slipBytes(), 'logo');
+    // Every company slip of the run is one page.
+    const slips = await db()
+      .select()
+      .from(payrollPayslips)
+      .where(eq(payrollPayslips.runId, st.runs.aug!));
+    expect(slips).toHaveLength(6);
+    for (const slip of slips) {
+      const bytes = await as(st, st.preparer, (s) =>
+        readPayslipFile(s, { slipId: slip.id }, { store: store.store }),
+      );
+      await expectOnePage(bytes, 'company payslip');
+    }
   });
 
   it('shows on screen the very page the stored slip was drawn from', async () => {
@@ -304,6 +330,11 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       // Nothing runs off the sheet: the right margin (18 mm) is left.
       expect(page.right).toBeLessThanOrEqual(page.width - 45);
     }
+    // One A3 sheet, with its margins, at a type size no smaller than the floor.
+    await expectOnePage(await fetched(pdf.url), 'register');
+    const size = Number(/\.sr \{ font-size: ([\d.]+)pt/.exec(register.html)![1]);
+    expect(size).toBeGreaterThanOrEqual(MIN_TYPE_PT);
+    console.info(`[layouts] the company register fits one A3 sheet at ${size} pt`);
     const lines = pages.flatMap((page) => page.lines);
     // Each word whole on one line: a column squeezed too narrow would break it.
     for (const word of [
@@ -435,6 +466,33 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     await expectTop(await fetched(pdf.url), 'letterhead');
     await expectTop(await slipBytes(), 'letterhead');
+  });
+
+  it('prints the margins and running lines a layout states', async () => {
+    const { id } = await propose(
+      {
+        ...boxedExample(),
+        marginMm: { top: 25, right: 25, bottom: 25, left: 25 },
+        pageLines: ['Doc. no. HR-01', 'Rev. 2'],
+      } satisfies PayslipLayout,
+      'payslip',
+    );
+    await decide(st, st.approver, LAYOUT_ENTITY, id);
+    const row = await slipRow();
+    await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
+    await sweep();
+    const [page] = await pdfPages(await slipBytes());
+    expect(page!.clear.left).toBeGreaterThanOrEqual(24);
+    expect(page!.clear.right).toBeGreaterThanOrEqual(24);
+    // The running lines sit in the top margin, the page number under them.
+    const text = page!.lines.join(' | ');
+    for (const words of ['Doc. no. HR-01', 'Rev. 2', 'Page 1 of 1']) expect(text).toContain(words);
+    // The screen shows the same lines and keeps the same margins.
+    const view = await as(st, st.employees.asha, (s) =>
+      openPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    expect(view.paper).toContain('Doc. no. HR-01<br>Rev. 2');
+    expect(view.paper).toContain('padding:25mm 25mm 25mm 25mm');
   });
 
   it('reprints the slip as issued after attendance is corrected', async () => {

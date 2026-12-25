@@ -125,7 +125,7 @@ export {
   type PeriodBalanceRow,
 } from './leave-source';
 export { registerTitleSource, titlesFor, type TitleSource } from './title-source';
-export { previewPage, printPage } from './page';
+export { previewPage } from './page';
 export {
   figureSourced,
   registerFigureSource,

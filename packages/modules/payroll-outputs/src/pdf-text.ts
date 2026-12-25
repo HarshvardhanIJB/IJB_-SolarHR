@@ -15,6 +15,15 @@ export async function pdfText(bytes: Uint8Array): Promise<string[]> {
   return pages;
 }
 
+/** How far text stays from each edge of a page, in millimetres; `foot` is the renderer's line. */
+export interface Clear {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  foot: number;
+}
+
 /**
  * Test helper: each page's box in points, how far right its text reaches, and its text line by
  * line, as drawn. A word broken over
@@ -22,16 +31,25 @@ export async function pdfText(bytes: Uint8Array): Promise<string[]> {
  */
 export async function pdfPages(
   bytes: Uint8Array,
-): Promise<{ width: number; height: number; right: number; lines: string[] }[]> {
+): Promise<{ width: number; height: number; right: number; lines: string[]; clear: Clear }[]> {
   const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 });
   const pdf = await task.promise;
-  const pages: { width: number; height: number; right: number; lines: string[] }[] = [];
+  const pages: { width: number; height: number; right: number; lines: string[]; clear: Clear }[] =
+    [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     const [x0, y0, x1, y1] = page.view as [number, number, number, number];
     const items = (await page.getTextContent()).items.flatMap((item) =>
       'str' in item && item.str
-        ? [{ text: item.str, x: item.transform[4]!, y: item.transform[5]!, width: item.width }]
+        ? [
+            {
+              text: item.str,
+              x: item.transform[4]!,
+              y: item.transform[5]!,
+              width: item.width,
+              height: item.height,
+            },
+          ]
         : [],
     );
     // Top to bottom, then left to right; items within a point of each other share a line.
@@ -50,7 +68,18 @@ export async function pdfPages(
     // the gap in a footer and past where anything is printed.
     const ink = items.filter((item) => item.text.trim());
     const right = Math.max(0, ...ink.map((item) => item.x + item.width - x0));
-    pages.push({ width: x1 - x0, height: y1 - y0, right, lines });
+    // The renderer's foot line is the lowest on the page; everything else is the document's own.
+    const foot = Math.min(...ink.map((item) => item.y));
+    const own = ink.filter((item) => item.y - foot > 1);
+    const mm = (points: number) => Math.round((points / 72) * 254) / 10;
+    const clear = {
+      left: mm(Math.min(...ink.map((item) => item.x - x0))),
+      right: mm(Math.min(...ink.map((item) => x1 - item.x - item.width))),
+      top: mm(Math.min(...ink.map((item) => y1 - item.y - item.height))),
+      bottom: mm(Math.min(...own.map((item) => item.y)) - y0),
+      foot: mm(foot - y0),
+    };
+    pages.push({ width: x1 - x0, height: y1 - y0, right, lines, clear });
   }
   await task.destroy();
   return pages;

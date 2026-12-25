@@ -31,6 +31,7 @@ import {
   columnTotals,
   dayLabel,
   groupTotals,
+  headerOf,
   inr,
   monthLabel,
   paperOf,
@@ -672,7 +673,7 @@ export async function makeRegisterFiles(
     const pdf = await deps.renderer.render({
       html,
       footerLeft: `${head.name} · Salary register ${month}`,
-      ...(company.table ? { page: paperOf(company.table) } : {}),
+      ...(company.table ? { page: paperOf(company.table), ...headerOf(company.table.paper) } : {}),
     });
     await storeOutputFile(
       s,

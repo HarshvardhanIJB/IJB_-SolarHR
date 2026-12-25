@@ -9,6 +9,7 @@ import {
   EntryActions,
   HeaderEditor,
   moved,
+  PageSection,
   PickField,
   removed,
   replaced,
@@ -160,6 +161,7 @@ export function SettlementEditor({
           </AddButton>
         )}
       </Section>
+      <PageSection value={value} onChange={set} />
       <IdentifierSection
         value={value.fullIdentifiers}
         onChange={(fullIdentifiers) => set({ fullIdentifiers })}

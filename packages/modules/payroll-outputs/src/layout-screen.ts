@@ -14,8 +14,10 @@ import { loadRegisterPeople } from './register';
 import {
   assemblePayslip,
   matchCode,
+  pageOf,
   paperOf,
   payslipBody,
+  type PageFields,
   previewLines,
   registerTable,
   registerTableHtml,
@@ -195,7 +197,7 @@ export async function previewDocument(
 ): Promise<{ html: string; landscape: boolean; page: 'A4' | 'A3' }> {
   require_(s, 'payroll.doclayout.read');
   const frame = await previewFrame(s, input.legalEntityId, deps.store);
-  const page = (title: string, bodyHtml: string, more: object = {}) =>
+  const page = (title: string, bodyHtml: string, more: object = {}, paper: PageFields = {}) =>
     previewPage(
       buildDocumentHtml({
         title,
@@ -206,6 +208,7 @@ export async function previewDocument(
         fontCss: '',
         ...more,
       }),
+      paper,
     );
   if (input.document === 'payslip') {
     const layout = draftLayout('payslip', input.layout);
@@ -218,7 +221,12 @@ export async function previewDocument(
       },
     });
     return {
-      html: page(slipTitle(slip, layout), payslipBody(slip, layout), { frame: layout.frame }),
+      html: page(
+        slipTitle(slip, layout),
+        payslipBody(slip, layout),
+        { frame: layout.frame, ...pageOf(layout) },
+        layout,
+      ),
       landscape: false,
       page: 'A4',
     };
@@ -227,7 +235,7 @@ export async function previewDocument(
   const payslip = await layoutInForce(s, 'payslip', input.legalEntityId, sampleSource().period.to);
   const lines = previewLines(payslip.layout);
   if (layout.design === 'standard')
-    return { html: page(layout.title, ''), landscape: false, page: 'A4' };
+    return { html: page(layout.title, '', pageOf(layout), layout), landscape: false, page: 'A4' };
   const table = registerTable(
     layout,
     payslip.layout,
@@ -235,10 +243,12 @@ export async function previewDocument(
     sampleSource().period.from,
   );
   return {
-    html: page(table.title, registerTableHtml(table), {
-      frame: table.frame,
-      page: paperOf(table),
-    }),
+    html: page(
+      table.title,
+      registerTableHtml(table),
+      { frame: table.frame, page: paperOf(table) },
+      table.paper,
+    ),
     landscape: true,
     page: layout.page,
   };
