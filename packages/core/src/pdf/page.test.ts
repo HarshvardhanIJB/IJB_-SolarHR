@@ -68,6 +68,15 @@ describe('what a margin must hold for the running lines', () => {
     expect(bleed.headerTemplate).toBe('<div></div>');
   });
 
+  it('refuses a request for page numbers on a page whose bottom margin cannot hold them', () => {
+    expect(() => pdfFrame({ page: margins(16, 14), pageNumbers: true })).not.toThrow();
+    expect(() => pdfFrame({ page: margins(16, 12), pageNumbers: true })).toThrow(PageFrameError);
+    expect(() => pdfFrame({ page: margins(0, 0), pageNumbers: true })).toThrow(PageFrameError);
+    // Not asked for: the foot line is simply left out where it does not fit.
+    expect(() => pdfFrame({ page: margins(0, 0), pageNumbers: false })).not.toThrow();
+    expect(() => pdfFrame({ page: margins(0, 0) })).not.toThrow();
+  });
+
   it('refuses header lines the top margin cannot hold, instead of dropping them', () => {
     const header = { right: ['Doc No: 1', 'Rev No: 2'] };
     // The muster's 18 mm holds two lines and the page number; 12 mm does not.

@@ -88,6 +88,7 @@ export function pdfFrame(input: {
   footerLeft?: string | undefined;
   page?: PageSpec | undefined;
   header?: Parameters<PdfRenderer['render']>[0]['header'];
+  pageNumbers?: boolean | undefined;
 }) {
   const right = input.header?.right ?? [];
   const margins = pageMargins(input.page);
@@ -100,6 +101,11 @@ export function pdfFrame(input: {
     }
   }
   const footerFits = margins.bottom >= FRAME_INSET_MM + FRAME_LINE_MM;
+  if (input.pageNumbers === true && !footerFits) {
+    throw new PageFrameError(
+      `page numbers need a bottom margin of at least ${FRAME_INSET_MM + FRAME_LINE_MM} mm; the page states ${margins.bottom} mm`,
+    );
+  }
   const footerStyleText = frameStyle(
     input.page,
     ` padding-bottom: ${FOOTER_LIFT_MM}mm; box-sizing: border-box;`,
@@ -152,6 +158,7 @@ export function createChromiumPdfRenderer(
     footerLeft,
     page: pageSpec,
     header,
+    pageNumbers,
   }: Parameters<PdfRenderer['render']>[0]) {
     const instance = await launch();
     const context = await instance.newContext({
@@ -173,7 +180,7 @@ export function createChromiumPdfRenderer(
         ...pdfPageOptions(pageSpec),
         printBackground: true,
         displayHeaderFooter: true,
-        ...pdfFrame({ footerLeft, page: pageSpec, header }),
+        ...pdfFrame({ footerLeft, page: pageSpec, header, pageNumbers }),
       });
       if (blocked) throw new RemoteResourceError(blocked);
       return Buffer.from(pdf);
