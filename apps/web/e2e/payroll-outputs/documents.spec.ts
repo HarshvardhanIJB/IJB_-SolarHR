@@ -323,7 +323,8 @@ test('the screen works from the keyboard', async ({ browser, baseURL, viewport }
     stops[document.toLowerCase()] = await stopsTo(page, show);
     for (const list of lists) await everyRow(page, list);
   }
-  console.info(`[keyboard] stops from the heading to Show preview: ${JSON.stringify(stops)}`);
+  // Written as a GitHub notice, so the counts can be read from the run without its log.
+  console.log(`::notice title=Tab stops to Show preview::${JSON.stringify(stops)}`);
   await maker.context.close();
 });
 
