@@ -50,3 +50,4 @@ export * from './benefits';
 export * from './engagement';
 export * from './learning';
 export * from './reports';
+export * from './tax-declarations';

@@ -47,6 +47,8 @@ export const ISSUE_WORDS: Record<string, string> = {
   INVALID_INPUT: 'Something in this person’s details is not valid.',
   INTERNAL_ERROR: 'The calculation failed for this person.',
   NOT_EMPLOYED_IN_PERIOD: 'Not employed during this period.',
+  DECLARATION_WITHHELD:
+    'Their tax declaration could not be read by whoever calculated this run, so no pay was worked.',
   NO_SALARY_FOR_PERIOD: 'There is no salary on record for the whole period.',
   STRUCTURE_INVALID: 'The salary structure is not valid.',
   STRUCTURE_EVALUATION_FAILED: 'The salary structure could not be worked out.',

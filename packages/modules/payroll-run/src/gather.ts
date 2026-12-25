@@ -6,7 +6,7 @@ import {
   payrollRuns,
   type Database,
 } from '@solarhr/db';
-import { NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { ConflictError, NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import {
   employmentFactsList,
   payrollInputFor,
@@ -28,8 +28,15 @@ import {
   type OneOffEarning,
   type PeriodInput,
 } from '@solarhr/payroll';
-import { compileFormula, evaluateFormula, toDecimal, type RuleBook } from '@solarhr/rules';
+import {
+  RulesError,
+  compileFormula,
+  evaluateFormula,
+  toDecimal,
+  type RuleBook,
+} from '@solarhr/rules';
 import { approvedAdjustments } from './adjustments';
+import { taxDeclarationSource, type DeclarationAnswer } from './declarations';
 import { COUNTRY, SEAL } from './constants';
 import { delegated, unseal } from './context';
 import { ageBandOf, policyBook, readPolicy, type PolicySettings } from './policy';
@@ -275,8 +282,11 @@ export async function loadEnv(
       label: r.text('tax_year'),
     };
     defaultRegime = r.text('default_regime') === 'old' ? 'old' : 'new';
-  } catch {
-    // The engine reports the missing rule for each person.
+  } catch (error) {
+    // No rule for the date: the engine reports it for each person. A rule that cannot be read fails
+    // the run, which would otherwise take every declaration as absent.
+    if (!(error instanceof RulesError && (error.code === 'NO_RULE' || error.code === 'NO_REGIME')))
+      throw error;
   }
   let esiPeriodNumber: string | null = null;
   try {
@@ -420,30 +430,73 @@ export async function timeFactsOf(
 }
 
 /**
- * Tax regime and declared amounts: the joining declaration in the tax year the person joined in,
- * else the pack's default regime with nothing declared. The declaration (an earlier employer's pay
- * and tax, the declared heads, the regime) is for the joining date's tax year only: in a later year
- * it would count the earlier employer again and assume the deductions for ever. There is no yearly
- * declaration yet; the run's checks name the people whose declaration is from an earlier year.
+ * Tax regime and declared amounts for the run's tax year. The yearly declaration comes from the
+ * registered source; where there is none, the joining declaration counts in the tax year the person
+ * joined in, else the pack's default regime with nothing declared. The joining declaration (an
+ * earlier employer's pay and tax, the declared heads, the regime) is for the joining date's tax year
+ * only: in a later year it would count the earlier employer again and assume the deductions for
+ * ever. The run's checks name the people whose only declaration is from an earlier year.
+ *
+ * Where the source may not show the signed-in user the declaration, this fails: a run computed
+ * without it would deduct the wrong tax. A preview that asks for it instead (`ifWithheld:
+ * 'default'`) is worked on the default with nothing declared, and marked.
  */
 export async function taxFactsOf(
   s: ScopedSession,
   env: RunEnv,
   member: Member,
-  run: Pick<RunRow, 'periodTo'>,
-): Promise<TaxFacts> {
+  run: Pick<RunRow, 'periodTo' | 'payDate'>,
+  options: {
+    /** Replaces the registered source (a preview of a draft declaration). */
+    declaredBy?: DeclarationReader | undefined;
+    ifWithheld?: 'fail' | 'default';
+  } = {},
+): Promise<TaxFacts & { withheld?: true }> {
+  const person = {
+    ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
+    resident: env.policy.resident,
+    taxYear: env.taxYear.label,
+  };
+  const declarationFor = options.declaredBy ?? taxDeclarationSource()?.declarationFor;
+  const policyMonth = env.policy.policy.tax?.proofsRequiredFromMonth;
+  const yearly =
+    declarationFor && env.taxYear.label !== null
+      ? await declarationFor(s, {
+          personId: member.personId,
+          taxYear: { start: env.taxYear.start, end: env.taxYear.end, label: env.taxYear.label },
+          payDate: run.payDate,
+          ...(policyMonth !== undefined ? { policyProofsFromMonth: policyMonth } : {}),
+        })
+      : null;
+  if (yearly === 'withheld') {
+    if (options.ifWithheld !== 'default')
+      throw new ConflictError('errors.payrollRun.declarationWithheld');
+    return {
+      ...person,
+      regime: env.defaultRegime,
+      claims: {},
+      previousEmployers: [],
+      withheld: true,
+    };
+  }
+  if (yearly)
+    return {
+      ...person,
+      regime: yearly.regime ?? env.defaultRegime,
+      claims: Object.fromEntries(Object.entries(yearly.claims).map(([k, v]) => [k, v.declared])),
+      previousEmployers: yearly.previousEmployers,
+      declared: yearly,
+    };
   const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
   });
   const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {
+    ...person,
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
         ? declaration.regime
         : env.defaultRegime,
-    ageBand: ageBandOf(member.dateOfBirth, run.periodTo, env.policy.ageBands),
-    resident: env.policy.resident,
-    taxYear: env.taxYear.label,
     claims: declaration ? { ...declaration.heads } : {},
     previousEmployers: declaration?.previousEmployer
       ? [
@@ -457,6 +510,12 @@ export async function taxFactsOf(
       : [],
   };
 }
+
+/** How a declaration is read for one person and payment (the registered source's own method). */
+export type DeclarationReader = (
+  s: ScopedSession,
+  query: Parameters<NonNullable<ReturnType<typeof taxDeclarationSource>>['declarationFor']>[1],
+) => Promise<DeclarationAnswer>;
 
 /** Whether a declaration of this tax year applies to a run of that one (both known, the same year). */
 export function declaredForYear(

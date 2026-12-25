@@ -33,6 +33,7 @@ import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
+import '@solarhr/module-tax-declarations';
 import { registerIncentivesJobs } from './incentives-jobs';
 // Petty cash declares its approval entities when imported; the SLA sweep reads them.
 import '@solarhr/module-petty-cash';

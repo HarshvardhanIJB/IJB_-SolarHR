@@ -24,6 +24,7 @@ import {
   loadMembers,
   loadRun,
 } from './gather';
+import { taxDeclarationSource } from './declarations';
 import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
@@ -365,8 +366,8 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   });
 
   // A joining tax declaration from an earlier tax year is not used in this one (an earlier employer's
-  // pay, the declared heads, the regime): the default regime and nothing declared apply until there is
-  // a yearly declaration. Each person is named with the year their declaration is for.
+  // pay, the declared heads, the regime): the default regime and nothing declared apply until the
+  // person declares for this year. Each person is named with the year their declaration is for.
   const runYear = await taxYearOn(s, run.payDate);
   if (runYear) {
     const years = await joiningDeclarationYears(
@@ -375,12 +376,22 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       // after exit is the payment year's: the regime that year's last run used, else the default.
       live.filter((r) => !r.afterExit).map((r) => r.personId),
     );
+    // Someone who has declared for this year is not named, whatever their joining declaration says.
+    const source = taxDeclarationSource();
+    const covered =
+      source && runYear.label !== null
+        ? await source.coveredPeople(s, {
+            personIds: [...years.keys()],
+            taxYear: { start: runYear.start, label: runYear.label },
+          })
+        : new Set<string>();
     out({
       key: 'old_tax_declaration',
       severity: 'warning',
       items: live
         .filter((r) => !r.afterExit)
         .filter((r) => years.has(r.personId) && !declaredForYear(years.get(r.personId)!, runYear))
+        .filter((r) => !covered.has(r.personId))
         .map((r) => item(r.personId, names, years.get(r.personId)?.label ?? null)),
       count: 0,
       link: { kind: 'person', section: 'pay' },
@@ -426,7 +437,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     const cipher = getFieldCipher();
     const blocked: CheckItem[] = [];
     for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
-      if (r.state === 'held') continue;
+      // Held pay is left out here, except where the tax declaration was refused: a hold is released
+      // later, and no tax was ever worked out for it.
+      if (r.state === 'held' && !r.issueCodes.includes('DECLARATION_WITHHELD')) continue;
       let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
       if (r.resultEnc) {
         const result = fromJson<EmployeeResult>(

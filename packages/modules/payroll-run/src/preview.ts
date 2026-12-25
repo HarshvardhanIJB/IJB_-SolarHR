@@ -30,6 +30,7 @@ import {
   taxMonthFactsOf,
   textToMilli,
   timeFactsOf,
+  type DeclarationReader,
   type Member,
   type OneOffs,
   type RowExtras,
@@ -74,6 +75,11 @@ export interface PersonPayPreview {
   /** Keyed hash of everything the input was built from (no amounts): equal hash, equal input. */
   signature: string;
   policyVersionIds: string[];
+  /**
+   * The caller may not read this person's tax declaration: the pay is worked on the default regime
+   * with nothing declared, so its tax may differ from the run's.
+   */
+  declarationWithheld?: true;
 }
 
 class PreviewRollback extends Error {}
@@ -84,7 +90,14 @@ class PreviewRollback extends Error {}
  */
 export async function previewPersonPay(
   s: ScopedSession,
-  input: { payGroupId: string; month: string; personId: string; skipSources?: string[] },
+  input: {
+    payGroupId: string;
+    month: string;
+    personId: string;
+    skipSources?: string[];
+    /** Replaces the registered declaration source (the tax of a draft declaration). */
+    declaredBy?: DeclarationReader;
+  },
 ): Promise<PersonPayPreview> {
   require_(s, p['payroll.result.read']);
   const [group] = await s.tx
@@ -165,7 +178,10 @@ export async function previewPersonPay(
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
   const tf = await timeFactsOf(env, run, member.personId);
-  const tax = await taxFactsOf(s, env, member, run);
+  const { withheld, ...tax } = await taxFactsOf(s, env, member, run, {
+    declaredBy: input.declaredBy,
+    ifWithheld: 'default',
+  });
   const taxMonths = (await taxMonthFactsOf(s, run, env.taxYear, [member.personId])).get(
     member.personId,
   );
@@ -279,6 +295,7 @@ export async function previewPersonPay(
     sources: oneOffs.sources,
     signature,
     policyVersionIds: [...env.policy.versionIds],
+    ...(withheld ? { declarationWithheld: true as const } : {}),
   };
 }
 

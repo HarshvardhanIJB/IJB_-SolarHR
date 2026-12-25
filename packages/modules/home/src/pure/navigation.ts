@@ -117,6 +117,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-tax',
+    group: 'my_space',
+    href: '/staff/me/tax',
+    anyOf: ['tax.declaration.own'],
+    needsPerson: true,
+  },
+  {
     id: 'my-claims',
     group: 'my_space',
     href: '/staff/me/claims',
@@ -527,6 +534,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/benefits',
     anyOf: ['benefits.enrolment.read'],
     matchPrefix: true,
+  },
+  {
+    id: 'tax-proofs',
+    group: 'pay',
+    href: '/staff/tax/verify',
+    anyOf: ['tax.declaration.verify'],
+  },
+  {
+    id: 'tax-settings',
+    group: 'pay',
+    href: '/staff/tax/settings',
+    anyOf: ['tax.window.read'],
   },
   {
     id: 'cost-reports',

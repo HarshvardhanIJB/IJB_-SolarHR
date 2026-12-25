@@ -31,6 +31,7 @@ import { computeCompleteness } from '@solarhr/module-people';
 import { AFTER_EXIT_PACK, AUDIT, COUNTRY, SEAL } from './constants';
 import { policyBook } from './policy';
 import { notThroughPayroll } from './former-checks';
+import { taxDeclarationSource } from './declarations';
 import { can, require_, seal, today } from './context';
 import { now as clockNow } from './clock';
 import {
@@ -317,7 +318,7 @@ export async function buildRows(
   env: RunEnv,
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
   onProgress?: (done: number) => Promise<void>,
-): Promise<{ built: BuiltRow[]; members: Member[] }> {
+): Promise<{ built: BuiltRow[]; members: Member[]; declarations: Record<string, string> }> {
   const members = await loadMembers(s, run);
   const byPerson = new Map(members.map((m) => [m.personId, m]));
   const todo = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
@@ -353,6 +354,12 @@ export async function buildRows(
   );
   const noLongerOwed = await codesNoLongerOwed(s, earlier.values());
   const orgId = s.actor.orgId;
+  // Read before the inputs: a declaration that changes while the run is computed leaves it stale.
+  const declarations = await declarationMarks(
+    s,
+    env,
+    todo.map((r) => r.personId),
+  );
   const out: BuiltRow[] = [];
   let done = 0;
   for (const row of todo) {
@@ -424,7 +431,21 @@ export async function buildRows(
       run.kind === 'off_cycle' || mode === 'one_off'
         ? null
         : await timeFactsOf(env, run, row.personId);
-    const tax = await taxFactsOf(s, env, member, run);
+    const tax = await taxFactsOf(s, env, member, run, { ifWithheld: 'default' });
+    // A declaration the database will not show this caller blocks the person, by name; it is never
+    // worked as if nothing had been declared.
+    if (tax.withheld) {
+      out.push({
+        row,
+        member,
+        input: null,
+        extras: null,
+        problems: ['DECLARATION_WITHHELD'],
+        paySignature,
+        sourceSignature,
+      });
+      continue;
+    }
     const assembled = assembleInput({
       mode,
       period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },
@@ -479,7 +500,19 @@ export async function buildRows(
     });
     if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
   }
-  return { built: out, members };
+  return { built: out, members, declarations };
+}
+
+/** The registered declaration source's markers for the run's tax year (empty without one). */
+async function declarationMarks(
+  s: ScopedSession,
+  env: RunEnv,
+  personIds: readonly string[],
+): Promise<Record<string, string>> {
+  const source = taxDeclarationSource();
+  const { start, label } = env.taxYear;
+  if (!source || label === null || personIds.length === 0) return {};
+  return Object.fromEntries(await source.signatures(s, { personIds, taxYear: { start, label } }));
 }
 
 export async function fingerprintOf(
@@ -489,6 +522,7 @@ export async function fingerprintOf(
   rows: readonly (typeof payrollRunPeople.$inferSelect)[],
   built: readonly BuiltRow[],
   members: readonly Member[],
+  declarations: Record<string, string>,
 ): Promise<Fingerprint> {
   const adjustments = await s.tx.execute<{ id: string }>(
     sql`select id from payroll_adjustments where org_id = ${s.actor.orgId}::uuid and run_id = ${run.id}::uuid and status = 'approved'`,
@@ -513,6 +547,7 @@ export async function fingerprintOf(
     sources: Object.fromEntries(built.map((b) => [b.row.personId, b.sourceSignature])),
     members: members.map((m) => m.personId).sort(),
     policy: [...env.policy.versionIds].sort(),
+    ...(Object.keys(declarations).length > 0 ? { declarations } : {}),
   };
 }
 
@@ -529,7 +564,7 @@ async function computeInTransaction(
   const env = await loadEnv(s, run, { withSnapshot: run.kind !== 'off_cycle' });
   if (run.kind !== 'off_cycle' && !env.attendance.payable)
     throw new Error('errors.payrollRun.attendanceNotClosed');
-  const { built, members } = await buildRows(s, run, env, rows, options.onProgress);
+  const { built, members, declarations } = await buildRows(s, run, env, rows, options.onProgress);
 
   // First pass for people with overtime or holiday work: price them from their ordinary monthly wage (a full month on the same pay).
   const calculator = { taxCalculator: salaryTaxCalculator };
@@ -633,7 +668,7 @@ async function computeInTransaction(
         .map((i) => String(i.params['pack']).split(':')[0]!),
     ),
   ].sort();
-  const fingerprint = await fingerprintOf(s, run, env, rows, built, members);
+  const fingerprint = await fingerprintOf(s, run, env, rows, built, members, declarations);
   await s.tx
     .update(payrollRuns)
     .set({
@@ -772,7 +807,12 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
       sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
     });
   }
-  return fingerprintOf(s, run, env, rows, built, members);
+  const declarations = await declarationMarks(
+    s,
+    env,
+    todo.map((r) => r.personId),
+  );
+  return fingerprintOf(s, run, env, rows, built, members, declarations);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -997,7 +1037,17 @@ async function buildAfterExit(
       paySignature: basis.signature,
       sourceSignature,
     };
-  const tax = await taxFactsOf(s, env, former, run);
+  const tax = await taxFactsOf(s, env, former, run, { ifWithheld: 'default' });
+  if (tax.withheld)
+    return {
+      row,
+      member: former,
+      input: null,
+      extras: null,
+      problems: ['DECLARATION_WITHHELD'],
+      paySignature: basis.signature,
+      sourceSignature,
+    };
   const assembled = assembleInput({
     mode: 'one_off',
     period: { from: run.periodFrom, to: run.periodTo, payDate: run.payDate },

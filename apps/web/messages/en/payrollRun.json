@@ -90,6 +90,7 @@
         "hold_changed": "A hold was approved or lifted.",
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
+        "declaration_changed": "The tax declaration changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }
@@ -307,6 +308,7 @@
       "pan": "No PAN",
       "employeeCode": "No employee code",
       "dateOfJoining": "No joining date",
+      "DECLARATION_WITHHELD": "Tax declaration not readable by whoever calculated: someone who may prepare runs for this legal entity has to",
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
@@ -694,6 +696,7 @@
     }
   },
   "errors": {
+    "declarationWithheld": "You may not read this person's tax declaration, so their tax cannot be worked out.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",
     "notFound": "That could not be found.",
