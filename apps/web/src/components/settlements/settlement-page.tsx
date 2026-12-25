@@ -157,7 +157,15 @@ function NextUp({ view }: { view: SettlementView }) {
     <div data-testid="next-action" data-action={view.nextAction ?? ''}>
       <Banner
         tone="info"
-        title={view.onHold ? t('held') : view.nextAction ? t(view.nextAction) : t('none')}
+        title={
+          view.onHold
+            ? t('held')
+            : view.noPayRun && view.nextAction === 'pay'
+              ? t('noPayRun')
+              : view.nextAction
+                ? t(view.nextAction)
+                : t('none')
+        }
       >
         {refusal && te.has(refusal as never) ? (
           <span data-testid="refusal">{te(refusal as never)}</span>
@@ -184,6 +192,14 @@ function Notices({ view }: { view: SettlementView }) {
   });
   return (
     <>
+      {view.noPayRun && (
+        // Said before approval and after it: nobody should think this one will be paid by a run.
+        <div data-testid="no-pay-run">
+          <Banner tone="negative" title={t('noPayRunTitle')}>
+            {t('noPayRunText')}
+          </Banner>
+        </div>
+      )}
       {view.stale.length > 0 && (
         <div data-testid="stale">
           <Banner

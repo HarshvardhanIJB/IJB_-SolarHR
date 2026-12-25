@@ -148,6 +148,7 @@ export {
   heldPayOf,
   previewPersonPay,
   wageHistory,
+  monthCanBeRun,
   type HeldPay,
   type PersonPayPreview,
   type WageMonth,

@@ -25,6 +25,7 @@ import {
 } from '@solarhr/core';
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
+import { monthCanBeRun } from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
   computeSettlement,
@@ -1127,9 +1128,36 @@ export interface SettlementListRow {
   resultStatus: string | null;
   paidOn: string | null;
   nextAction: 'prepare' | 'verify' | 'approve' | 'pay' | null;
+  /**
+   * Still to be paid, and no pay run here can pay it: its leaving month has no run for the pay
+   * group and none can be made. It stays open; the product records no payment outside a run.
+   */
+  noPayRun: boolean;
   /** The caller's own settlement (never a task for them). */
   mine: boolean;
   openedAt: string;
+}
+
+/** Of these, the settlements still to be paid that no pay run here can pay. */
+async function noPayRunFor(
+  s: ScopedSession,
+  rows: readonly Pick<SettlementRow, 'id' | 'status' | 'payGroupId' | 'lastWorkingDay'>[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const runs = delegated(s, ['payroll.run.read']);
+  const known = new Map<string, boolean>();
+  for (const row of rows) {
+    if (row.status === 'paid' || row.status === 'cancelled' || !row.payGroupId) continue;
+    const month = row.lastWorkingDay.slice(0, 7);
+    const key = `${row.payGroupId}:${month}`;
+    let can = known.get(key);
+    if (can === undefined) {
+      can = await monthCanBeRun(runs, { payGroupId: row.payGroupId, month });
+      known.set(key, can);
+    }
+    if (!can) out.add(row.id);
+  }
+  return out;
 }
 
 /** Settlements the caller may see, with the deadline tracker (no amounts). */
@@ -1158,6 +1186,7 @@ export async function listSettlements(
     trustedSession(s),
     rows.map((r) => r.personId),
   );
+  const unpayable = await noPayRunFor(s, rows);
   return {
     today,
     rows: trackerOrder(
@@ -1179,6 +1208,7 @@ export async function listSettlements(
         resultStatus: r.resultStatus,
         paidOn: r.paidOn,
         nextAction: nextAction(r.status as SettlementStatus, r.onHold)?.action ?? null,
+        noPayRun: unpayable.has(r.id),
         mine: r.personUserId !== null && r.personUserId === s.actor.userId,
         openedAt: r.createdAt.toISOString(),
       })),
@@ -1337,6 +1367,7 @@ export async function getSettlement(
     resultStatus: row.resultStatus,
     paidOn: row.paidOn,
     nextAction: waiting?.action ?? null,
+    noPayRun: (await noPayRunFor(s, [row])).has(row.id),
     employmentId: row.employmentId,
     legalEntityId: row.legalEntityId,
     noticeRequiredDays: row.noticeRequiredDays,

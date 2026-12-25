@@ -24,7 +24,8 @@
       "label": "Which settlements",
       "open": "In progress",
       "all": "All"
-    }
+    },
+    "noPayRun": "No pay run can pay this"
   },
   "start": {
     "title": "Start a final settlement",
@@ -83,7 +84,8 @@
     "approve": "Next: an HR administrator approves it.",
     "pay": "Next: the payroll run of the leaving month pays it.",
     "held": "On hold: nobody acts until the hold is lifted.",
-    "none": "Nothing waits on anyone."
+    "none": "Nothing waits on anyone.",
+    "noPayRun": "No pay run here can pay this settlement"
   },
   "detail": {
     "title": "Final settlement",
@@ -107,7 +109,9 @@
     "heldTitle": "Payment on hold",
     "attendanceOpen": "The leaving month's attendance is not closed yet: loss of pay can still change the final pay.",
     "warningsTitle": "Worth a look",
-    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run."
+    "reopenBlocked": "A locked payroll run pays this settlement with these figures. A locked run cannot be sent back, and once it is paid the settlement is paid too, so it cannot be reopened. Put any correction into a later payroll run.",
+    "noPayRunTitle": "No pay run here can pay this settlement",
+    "noPayRunText": "The last working month has no pay run for this person’s pay group, and none can be made: the group’s settings do not reach that month. It stays listed as unpaid. A payment made outside a pay run cannot be recorded here."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",

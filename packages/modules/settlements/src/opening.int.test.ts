@@ -4,6 +4,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { sql } from '@solarhr/db/orm';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
@@ -30,7 +31,9 @@ import {
   approveSettlement,
   getSettlement,
   getSettlementFigures,
+  listSettlements,
   sendForVerification,
+  settlementWork,
   startSettlement,
   verifySettlement,
 } from './index';
@@ -208,6 +211,54 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
       getSettlement(s, { id: settlementId }, { now: at('2026-09-28') }),
     );
     expect(paid.status).toBe('paid');
+    expect(paid.noPayRun).toBe(false);
+  });
+
+  it('says so where no pay run can pay a settlement, and keeps it among the unpaid', async () => {
+    pinAllClocks(at('2026-10-10'));
+    const row = await as(st, st.preparer, (s) =>
+      startSettlement(
+        s,
+        {
+          personId: st.team.fx.persons.bala,
+          lastWorkingDay: '2026-10-09',
+          reason: 'resignation',
+          noticeServedDays: 30,
+          noticeRequiredDays: 30,
+        },
+        { now: at('2026-10-10') },
+      ),
+    );
+    const view = () => as(st, st.preparer, (s) => getSettlement(s, { id: row.id }));
+    // The group is set up for October: a run can be made.
+    expect((await view()).noPayRun).toBe(false);
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: row.id }));
+    await as(st, st.verifier, (s) => verifySettlement(s, { id: row.id }));
+    const settingsFrom = (from: string) =>
+      db().execute(
+        sql`update payroll_pay_group_versions set effective_from = ${from}
+            where pay_group_id = ${st.team.payGroupId}::uuid`,
+      );
+    const { rows: had } = await db().execute<{ from: string }>(
+      sql`select effective_from::text as "from" from payroll_pay_group_versions
+          where pay_group_id = ${st.team.payGroupId}::uuid`,
+    );
+    // As where the product began after the person's last month: said before approval …
+    await settingsFrom('2026-11-01');
+    expect((await view()).noPayRun).toBe(true);
+    await settingsFrom(had[0]!.from);
+    await as(st, st.approver, (s) => approveSettlement(s, { id: row.id }));
+    // … and after it.
+    await settingsFrom('2026-11-01');
+    expect(await view()).toMatchObject({ status: 'approved', noPayRun: true });
+    const open = await as(st, st.preparer, (s) => listSettlements(s, { status: 'open' }));
+    expect(open.rows.find((r) => r.id === row.id)).toMatchObject({
+      status: 'approved',
+      paidOn: null,
+      noPayRun: true,
+    });
+    const work = await as(st, st.preparer, (s) => settlementWork(s, { now: at('2026-10-10') }));
+    expect(work.pay?.count).toBeGreaterThan(0);
   });
 });
 

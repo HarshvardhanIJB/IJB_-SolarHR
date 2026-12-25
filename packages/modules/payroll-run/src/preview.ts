@@ -357,6 +357,39 @@ export interface WageMonth {
 }
 
 /**
+ * Whether a run of a month can pay someone of a pay group: it has a regular run for the month, or
+ * one can be made (the group is active and has settings for it). Needs `payroll.run.read`.
+ */
+export async function monthCanBeRun(
+  s: ScopedSession,
+  input: { payGroupId: string; month: string },
+): Promise<boolean> {
+  require_(s, p['payroll.run.read']);
+  const period = payPeriodOf(input.month);
+  const [run] = await s.tx
+    .select({ id: payrollRuns.id })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.payGroupId, input.payGroupId),
+        eq(payrollRuns.kind, 'regular'),
+        eq(payrollRuns.periodFrom, period.from),
+        ne(payrollRuns.status, 'cancelled'),
+      ),
+    )
+    .limit(1);
+  if (run) return true;
+  const [group] = await s.tx
+    .select({ active: payrollPayGroups.active })
+    .from(payrollPayGroups)
+    .where(
+      and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, input.payGroupId)),
+    );
+  return !!group?.active && (await settingsOn(s, input.payGroupId, period.to)) !== null;
+}
+
+/**
  * The wage bases of locked (or paid) runs per person and pay month, for a legal entity or chosen
  * people. Needs `payroll.result.read`; the caller checks its own permission and scope first.
  */
