@@ -58,6 +58,7 @@ import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
 import { saveDemoCodes } from './muster';
+import { stillOpenNote } from '../overtime-note';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 import { logWeeks } from './timesheets';
 
@@ -617,7 +618,7 @@ async function switchOvertimeOff(ctx: StoryContext, tally: Tally) {
   const setting = await ctx.as(HR, (s) => getOvertimeSetting(s));
   if (setting.notUsed) return;
   if (!setting.pending && setting.open.length > 0) {
-    tally.note('overtime stays on until what is open in it is decided and paid');
+    tally.note(stillOpenNote(setting.open));
     return;
   }
   const requestId =
@@ -1360,8 +1361,8 @@ export const timeChapter: Chapter = {
         }
       }
       const plan = periodPlan(month, line.startDay, ctx.today, (d) => isWorkingDay(d, holidays));
-      if (plan.overtimeOn && !closingWaits) {
-        const at = notAfterNow(ctx, ctx.clock.at(plan.overtimeOn, '10:00'));
+      if (plan.checkedOn && !closingWaits) {
+        const at = notAfterNow(ctx, ctx.clock.at(plan.checkedOn, '10:00'));
         // Checked and closed from the third day after its end (a release on the 26th or 27th leaves
         // the period that just ended open, as HR would).
         if (!plan.closeOn) continue;

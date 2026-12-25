@@ -22,7 +22,7 @@ import {
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
 import { getSettlementFigures } from '@solarhr/module-settlements';
-import { addDays, eachDay, weekday } from './clock';
+import { addDays, addMonths, eachDay, monthOf, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
 import { MOST_TO_PEOPLE, ratiosOf, ratioText, secondsOf } from './release-on';
 import { runStory } from './story';
@@ -333,19 +333,36 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
   });
 
   it('the company has switched overtime off, and extra hours earned comp off instead', async () => {
-    const [org] = await one<{ off: boolean }>(`select overtime_not_used as off from orgs`);
     const time = storyLines(first).filter((l) => l.startsWith('Demo story: time:'));
+    const [org] = await one<{ off: boolean }>(`select overtime_not_used as off from orgs`);
     expect(org!.off, time.join('\n')).toBe(true);
-    const [overtime] = await one<{ n: number }>(
-      `select count(*)::int as n from period_close_overtime`,
+    // No overtime run, and no overtime line, for any period.
+    const [overtime] = await one<{ runs: number; lines: number }>(
+      `select (select count(*)::int from period_close_overtime_runs) as runs,
+              (select count(*)::int from period_close_overtime) as lines`,
     );
-    expect(overtime!.n).toBe(0);
-    // A Sunday worked in each of two months, each approved and credited.
-    const [earned] = await one<{ n: number }>(
-      `select count(*)::int as n from leave_ledger_entries
-        where source = 'comp_off' and kind = 'credit'`,
+    expect(overtime).toEqual({ runs: 0, lines: 0 });
+    // One credit for the first Sunday of each of the two months before last and last: a whole day,
+    // since the story sets the company's hour bands only after its own attendance.
+    const firstSunday = (back: number) => {
+      const month = addMonths(monthOf(TODAY), -back);
+      return eachDay(`${month}-01`, `${month}-07`).find((day) => weekday(day) === 0)!;
+    };
+    const earned = await one<{ name: string; worked: string; milli: number }>(
+      `select p.full_name as name, c.work_date::text as worked, e.milli_days as milli
+         from leave_ledger_entries e
+         join attendance_holiday_claims c on c.id = e.source_id
+         join people p on p.id = e.person_id
+        where e.source_type = 'comp_off' and e.kind = 'credit'
+        order by c.work_date`,
     );
-    expect(earned!.n, time.join('\n')).toBeGreaterThanOrEqual(2);
+    expect(earned, time.join('\n')).toEqual(
+      [2, 1].map((back) => ({
+        name: 'Sameer Demo-Patil',
+        worked: firstSunday(back),
+        milli: 1000,
+      })),
+    );
   });
 
   it('every person is visibly invented', async () => {

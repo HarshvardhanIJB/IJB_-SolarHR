@@ -5,7 +5,7 @@ import { HISTORY_MONTHS, newJoinerDay, periodPlan, taskMayStayOpen } from './tim
 /*
  * Which attendance periods the story works out and closes, on every release day of two years, for the
  * demo's cycle (26th to 25th) and a calendar-month one. A release on any day leaves no period that
- * ended before it without its overtime, and none that ended three days before it open. And the joiner
+ * ended before it unattended, and none that ended three days before it open. And the joiner
  * of the month, whose manager still has the first-week goals to set on every one of those days.
  */
 
@@ -19,7 +19,7 @@ const working = (date: string) => {
 };
 
 describe.each([26, 1])('the periods of a cycle starting on day %i', (startDay) => {
-  it('every ended period has its overtime worked out, on or before the release day', () => {
+  it('every ended period is attended to after its end, on or before the release day', () => {
     for (const today of DAYS) {
       const months = monthsBetween(addMonths(monthOf(today), -HISTORY_MONTHS), monthOf(today));
       const plans = months.map((m) => ({ month: m, ...periodPlan(m, startDay, today, working) }));
@@ -30,10 +30,10 @@ describe.each([26, 1])('the periods of a cycle starting on day %i', (startDay) =
       expect(addDays(newest.to, 1) <= today && addDays(newest.to, 32) > today, today).toBe(true);
       for (const p of plans) {
         if (p.to < today) {
-          expect(p.overtimeOn, `${today} ${p.month}`).not.toBeNull();
-          expect(p.overtimeOn! > p.to && p.overtimeOn! <= today, `${today} ${p.month}`).toBe(true);
+          expect(p.checkedOn, `${today} ${p.month}`).not.toBeNull();
+          expect(p.checkedOn! > p.to && p.checkedOn! <= today, `${today} ${p.month}`).toBe(true);
         } else {
-          expect(p.overtimeOn, `${today} ${p.month}`).toBeNull();
+          expect(p.checkedOn, `${today} ${p.month}`).toBeNull();
           expect(p.closeOn, `${today} ${p.month}`).toBeNull();
         }
       }
@@ -52,7 +52,7 @@ describe.each([26, 1])('the periods of a cycle starting on day %i', (startDay) =
           expect(p.closeOn > after[0]! && p.closeOn <= today, `${today} ${m}`).toBe(true);
           // Yesterday's last working day, where today's pending correction falls, is not in it.
           expect(after.at(-1)! > p.to, `${today} ${m}`).toBe(true);
-          expect(p.overtimeOn! <= p.closeOn, `${today} ${m}`).toBe(true);
+          expect(p.checkedOn! <= p.closeOn, `${today} ${m}`).toBe(true);
         }
       }
     }
@@ -63,13 +63,13 @@ it('with the demo cycle, the 26th to the month end works out the period that jus
   for (const today of ['2026-12-26', '2026-12-27', '2026-12-28', '2026-12-31', '2027-02-28']) {
     const p = periodPlan(monthOf(today), 26, today, working);
     expect(p.to < today, today).toBe(true);
-    expect(p.overtimeOn, today).not.toBeNull();
+    expect(p.checkedOn, today).not.toBeNull();
   }
   expect(periodPlan('2026-12', 26, '2026-12-27', working).closeOn).toBeNull();
   // 26 December 2026 is a fourth Saturday and the 27th a Sunday: the 28th is the first working day.
   expect(periodPlan('2026-12', 26, '2026-12-28', working).closeOn).toBeNull();
   expect(periodPlan('2026-12', 26, '2026-12-29', working).closeOn).toBe('2026-12-29');
-  expect(periodPlan('2026-12', 26, '2026-12-25', working).overtimeOn).toBeNull();
+  expect(periodPlan('2026-12', 26, '2026-12-25', working).checkedOn).toBeNull();
 });
 
 it('on every release day the joiner of the month leaves the manager one task a few days late', () => {

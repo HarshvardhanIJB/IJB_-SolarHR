@@ -89,19 +89,19 @@ export function monthIndex(line: Timeline, month: string): number {
 
 /**
  * What the story does with a month's attendance period on a release day (pure). Once the period has
- * ended, its overtime is worked out (two days after its end, or today if that is sooner); from the
+ * ended, HR turns to it (`checkedOn`: two days after its end, or today if that is sooner); from the
  * third day after its end, and once a working day of the next period has passed, it is checked and
  * closed (what is still open about the last days, a correction asked yesterday, then belongs to the
  * next period). This holds for the month of today too: with a cycle from the 26th, the period of
- * December ends on the 25th, so a release from the 26th to the month's end works out its overtime,
- * and one from the 28th on closes it.
+ * December ends on the 25th, so a release from the 26th to the month's end turns to it, and one from
+ * the 28th on closes it.
  */
 export function periodPlan(
   month: string,
   startDay: number,
   today: string,
   isWorkingDay: (date: string) => boolean,
-): { from: string; to: string; overtimeOn: string | null; closeOn: string | null } {
+): { from: string; to: string; checkedOn: string | null; closeOn: string | null } {
   const { from, to } = periodOfMonth(month, startDay);
   const ended = to < today;
   const twoAfter = addDays(to, 2);
@@ -112,7 +112,7 @@ export function periodPlan(
   return {
     from,
     to,
-    overtimeOn: ended ? (twoAfter < today ? twoAfter : today) : null,
+    checkedOn: ended ? (twoAfter < today ? twoAfter : today) : null,
     closeOn: closeOn <= today && worked < today ? closeOn : null,
   };
 }

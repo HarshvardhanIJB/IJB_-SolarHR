@@ -63,7 +63,12 @@ for (const today of DATES)
       ).toEqual([]);
     });
 
-    it('each company has closed the periods due', async () => {
+    it('each company has closed the periods due, with no overtime run for any period', async () => {
+      const [overtime] = await rows<{ runs: number; lines: number }>(
+        `select (select count(*)::int from period_close_overtime_runs) as runs,
+                (select count(*)::int from period_close_overtime) as lines`,
+      );
+      expect(overtime).toEqual({ runs: 0, lines: 0 });
       const entities = await rows<{ id: string; code: string }>(
         `select id, code from legal_entities where code in ('DHE', 'DHP')`,
       );
