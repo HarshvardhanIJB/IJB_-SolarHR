@@ -7,19 +7,42 @@
  *
  * E2E_PIN_NOW_MS is the pinned instant when the run began and E2E_PIN_REAL_MS the real instant at that
  * moment (both set once by the config, so every process agrees on the offset).
+ *
+ * A production server (NODE_ENV=production) keeps the real clock, with one exception: the demo sweep on
+ * GitHub opens a built app (`next start`), and its "six weeks on" lanes need the later date there too.
+ * That takes all three of: E2E_BUILT_APP=true (set only by .github/workflows/e2e.yml), DEMO_MODE=true
+ * (invented data only; a demo server refuses a database not marked as a demo one) and an APP_URL on this
+ * machine itself (localhost). A hosted site has its public address in APP_URL (sign-in is refused from
+ * any other), so no site people can reach meets the third. apps/web/src/pin-date-preload.test.ts runs
+ * this file with each of the three missing.
  */
 import { createRequire } from 'node:module';
 
 const pinned = Number(process.env.E2E_PIN_NOW_MS);
 const real = Number(process.env.E2E_PIN_REAL_MS);
 
-if (Number.isFinite(pinned) && Number.isFinite(real) && process.env.NODE_ENV !== 'production') {
+const onThisMachine = (address) => {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(address ?? '').hostname);
+  } catch {
+    return false;
+  }
+};
+const allowed =
+  process.env.NODE_ENV !== 'production' ||
+  (process.env.E2E_BUILT_APP === 'true' &&
+    process.env.DEMO_MODE === 'true' &&
+    onThisMachine(process.env.APP_URL));
+
+if (Number.isFinite(pinned) && Number.isFinite(real) && allowed) {
   const RealDate = Date;
   const offset = pinned - real;
   const shifted = () => RealDate.now() + offset;
   // The storage server (MinIO) refuses a signed address whose signing time is far from its own clock, which
-  // is the real one: whatever the AWS SDK signs is signed with the real time.
-  const signing = /signature-v4|request-presigner|@smithy|@aws-sdk/;
+  // is the real one: whatever the AWS SDK signs is signed with the real time. A dev server's stack names
+  // the SDK's files; a built app's names only its own bundles, so the signer's two methods that read the
+  // clock (`presign`, `signRequest`) are recognised by name as well.
+  const signing = /signature-v4|request-presigner|@smithy|@aws-sdk|\.(presign|signRequest) \(/;
   const forSigning = () => {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = 8;

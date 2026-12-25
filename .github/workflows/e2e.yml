@@ -15,6 +15,10 @@
 # or `all` alone: it runs nightly, by hand and with `[e2e: demo-sweep]` or `[e2e: all demo-sweep]`. It is split into lanes by demo
 # sign-in, each at two dates: the release day, and six weeks later with the story still from the
 # release day (a site nobody has released to for six weeks must still look alive).
+# The sweep opens a built app, not a dev server: the `build` job runs `next build` once, in demo mode as
+# the hosted demo site is built, and every sweep lane unpacks it and starts it with `next start`. A dev
+# server compiles each screen when it is first opened, and that is what made a screen miss its 60 seconds
+# (docs/handoffs/sweep-built-app.md). When the sweep is chosen, the other lanes wait for the build too.
 #
 # Pictures: screenshots are not compared here (`--ignore-snapshots`). The baselines were made on
 # macOS and Linux draws text differently; every other assertion runs. Pictures stay a local step.
@@ -70,6 +74,7 @@ jobs:
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
       count: ${{ steps.choose.outputs.count }}
+      sweep: ${{ steps.choose.outputs.sweep }}
     steps:
       # Only the module folders: their package.json files say which module uses which.
       - uses: actions/checkout@v7
@@ -338,7 +343,9 @@ jobs:
             .map((groups) => ({ lane: groups.join('-'), groups: groups.join(' '), people: '', later: '' }));
           if (chosen.groups.includes(SWEEP)) {
             for (const later of ['', 'true']) {
-              for (const people of SWEEP_LANES) {
+              // TRIAL ONLY (removed before the full proving run): two sign-in sets, so four lanes.
+              const trial = ['admin', 'officeadmin former candidate'];
+              for (const people of SWEEP_LANES.filter((lane) => trial.includes(lane))) {
                 const lane = `sweep-${people.replace(/ /g, '-')}${later ? '-later' : ''}`;
                 include.push({ lane, groups: SWEEP, people, later });
               }
@@ -346,7 +353,7 @@ jobs:
           }
           fs.appendFileSync(
             process.env.GITHUB_OUTPUT,
-            `matrix=${JSON.stringify({ include })}\ncount=${include.length}\n`,
+            `matrix=${JSON.stringify({ include })}\ncount=${include.length}\nsweep=${chosen.groups.includes(SWEEP)}\n`,
           );
           const summary = [
             ...chosen.note,
@@ -359,10 +366,66 @@ jobs:
           console.log(summary);
           EOF
 
+  # The app the demo sweep opens, built once for the run. Demo mode must be known when the app is built
+  # (a demo build renders every page per request), exactly as Dockerfile.web builds the hosted demo site.
+  # Packed with tar because the build holds links that an artifact would not keep.
+  build:
+    name: Build the app for the demo sweep
+    needs: plan
+    if: needs.plan.outputs.sweep == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: Build in demo mode, into the folder the demo server reads
+        env:
+          DEMO_MODE: 'true'
+          NEXT_DIST_DIR: .next-demo
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          started=$(date +%s)
+          pnpm --filter @solarhr/web build 2>&1 | tee "$RUNNER_TEMP/step.log"
+          echo "::notice title=Build::$(( $(date +%s) - started )) s"
+      - name: Pack it (without the build's own cache)
+        run: |
+          tar -C apps/web --exclude=.next-demo/cache -cf - .next-demo |
+            zstd -T0 -3 -q -o "$RUNNER_TEMP/demo-build.tar.zst" 2>&1 | tee "$RUNNER_TEMP/step.log"
+          echo "::notice title=Packed::$(du -m "$RUNNER_TEMP/demo-build.tar.zst" | cut -f1) MB"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-build
+          path: ${{ runner.temp }}/demo-build.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi
+
   e2e:
     name: "${{ matrix.people && format('{0} - {1}{2}', matrix.groups, matrix.people, matrix.later && ' (six weeks on)' || '') || matrix.groups }}"
-    needs: plan
-    if: needs.plan.outputs.count != '0'
+    # `build` is skipped when the sweep is not chosen, and a skipped job would skip this one too, so the
+    # condition says it in full. If the build fails, the other lanes still run and the sweep's lanes stop
+    # at "The built app".
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.count != '0' }}
     runs-on: ubuntu-latest
     # A hung lane stops here instead of spending the month's allowance (a sweep lane opens every screen).
     timeout-minutes: ${{ matrix.groups == 'demo-sweep' && 60 || 45 }}
@@ -421,6 +484,9 @@ jobs:
       E2E_GROUPS: ${{ matrix.groups }}
       E2E_SWEEP_PEOPLE: ${{ matrix.people }}
       E2E_SWEEP_MINUTES: '35'
+      # Sweep lanes only: apps/web/playwright.config.ts starts the built app instead of a dev server, and
+      # the pinned date is let into that production server (apps/web/e2e/pin-date/preload.mjs).
+      E2E_BUILT_APP: ${{ matrix.groups == 'demo-sweep' && 'true' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -430,6 +496,17 @@ jobs:
           cache: pnpm
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: The built app (sweep lanes), fetched
+        if: matrix.groups == 'demo-sweep'
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-build
+          path: ${{ runner.temp }}
+      - name: The built app (sweep lanes), unpacked where the demo server reads it
+        if: matrix.groups == 'demo-sweep'
+        run: |
+          zstd -dc "$RUNNER_TEMP/demo-build.tar.zst" | tar -C apps/web -xf - 2>&1 | tee "$RUNNER_TEMP/step.log"
+          test -f apps/web/.next-demo/BUILD_ID
       - name: Playwright version
         id: playwright
         run: |
@@ -484,6 +561,18 @@ jobs:
             echo '| Group | Result | Seconds | Counts |'
             echo '| --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
+          # PROVING RUN ONLY (removed in the next commit): free memory and the five largest processes,
+          # every 15 seconds.
+          (
+            while true; do
+              printf '%(%H:%M:%S)T avail=%sMB' -1 "$(free -m | awk '/^Mem/ {print $7}')"
+              ps -eo rss=,pid=,etimes=,args= --sort=-rss | head -5 |
+                awk '{printf " | %dMB pid=%s age=%ss %s %s %s", $1/1024, $2, $3, $4, $5, $6}'
+              echo
+              sleep 15
+            done
+          ) > "$RUNNER_TEMP/mem.log" 2>&1 &
+          sampler=$!
           status=0
           for group in $E2E_GROUPS; do
             only=''
@@ -559,7 +648,28 @@ jobs:
             echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
           done
           if [ -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/failed.log" "$RUNNER_TEMP/step.log"; fi
+          kill "$sampler" 2> /dev/null || true
+          cp "$RUNNER_TEMP/step.log" "$RUNNER_TEMP/tests.log"
           exit $status
+      # PROVING RUN ONLY (removed in the next commit): memory and the sweep's own lines, as annotations.
+      - name: Proving run, memory and slowest screens
+        if: always()
+        run: |
+          L="$RUNNER_TEMP/tests.log"
+          M="$RUNNER_TEMP/mem.log"
+          touch "$L" "$M"
+          note() {
+            local text
+            text="$(printf '%s' "$2" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-260 | head -c 3500)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::notice title=DIAG $1::$text"
+          }
+          note peak "least free: $(sed -E 's/.*avail=([0-9]+)MB.*/\1/' "$M" | sort -n | head -1) MB. Largest next-server: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s next-server[^|]*' "$M" | sort -n | tail -1). Largest process of all: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s [^|]*' "$M" | sort -n | tail -1)"
+          note memory "$(awk 'NR % 12 == 1' "$M" | cut -c1-200 | tail -14)"
+          note sweep "$(grep -h 'screens opened\|: slowest \|errors: \|min in;\|Ready in\|▲ Next\|Starting\.\.\.' "$L" | sort -u | head -12)"
+          note oom "$(sudo dmesg -T 2> /dev/null | grep -i 'out of memory\|oom-kill\|killed process' | tail -5)"
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
       # put on the run page (and in the annotations API), so a session can read why without the log.
       - name: Why it failed (last lines of the failed step)
