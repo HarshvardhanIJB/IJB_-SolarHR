@@ -312,6 +312,13 @@ export interface LeaveRequestDetails {
   relation?: string;
   /** Maternity: which statutory case. */
   caseCode?: string;
+  /** Days allowed for the medical certificate, and for the fitness certificate on return. */
+  medicalWithinDays?: number;
+  fitnessWithinDays?: number;
+  /** The first working day after the leave, as it stood when asked. */
+  backOn?: string;
+  /** The organisation's date the request was made. */
+  askedOn?: string;
   /** Emergency leave: when the manager was told, and a note of how. */
   toldAt?: string;
   toldNote?: string;

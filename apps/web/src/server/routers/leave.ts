@@ -599,6 +599,7 @@ const documents = router({
     .input(
       z.object({
         requestId: id,
+        kind: z.enum(['medical', 'fitness']).optional(),
         title: z.string().trim().min(1).max(120),
         fileName: z.string().trim().min(1).max(200),
         mediaType: z.string().max(100),

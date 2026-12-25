@@ -50,6 +50,16 @@ export function RequestsPage() {
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const [selected, setSelected] = useState<RequestRow | null>(null);
 
+  const owes = (r: RequestRow) =>
+    r.fitnessDue ? (
+      <Badge tone={r.fitnessDue.overdue ? 'negative' : 'warning'} icon={false}>
+        {t('fitnessOwed')}
+      </Badge>
+    ) : r.medicalDue ? (
+      <Badge tone="warning" icon={false}>
+        {t('medicalOwed')}
+      </Badge>
+    ) : null;
   const needsYou = (r: RequestRow) =>
     (r.status === 'pending' &&
       r.approvalRequestId !== null &&
@@ -83,9 +93,12 @@ export function RequestsPage() {
       helper.accessor('status', {
         header: t('status'),
         cell: (c) => (
-          <Badge tone={STATUS_TONE[c.getValue() as keyof typeof STATUS_TONE]}>
-            {tr(`states.${c.getValue() as 'pending'}`)}
-          </Badge>
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS_TONE[c.getValue() as keyof typeof STATUS_TONE]}>
+              {tr(`states.${c.getValue() as 'pending'}`)}
+            </Badge>
+            {owes(c.row.original)}
+          </span>
         ),
         meta: {
           label: t('status'),
@@ -153,9 +166,11 @@ export function RequestsPage() {
                       {r.typeName} · {when(r)}
                     </span>
                   </span>
-                  <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
-                    {tr(`states.${r.status as 'pending'}`)}
-                  </Badge>
+                  {owes(r) ?? (
+                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
+                      {tr(`states.${r.status as 'pending'}`)}
+                    </Badge>
+                  )}
                 </span>
               )}
             />

@@ -113,7 +113,8 @@
     "postingAtBase": "The site and the base must be different places.",
     "postingOverlaps": "This person already has a posting in those dates.",
     "leaving": "Your leave balance is paid with your final dues.",
-    "insufficientShort": "Not enough balance: this is {shortMilli} days more than you have."
+    "insufficientShort": "Not enough balance: this is {shortMilli} days more than you have.",
+    "noFitnessAsked": "No fitness certificate is asked for this leave."
   },
   "me": {
     "title": "My leave",
@@ -304,7 +305,9 @@
     "reason": "Reason",
     "reasonHint": "Your manager sees this.",
     "sandwiched": "Counted · between leave days",
-    "sandwichWhy": "Weekly offs and holidays inside this stretch of leave count as leave. Those before it or after it do not."
+    "sandwichWhy": "Weekly offs and holidays inside this stretch of leave count as leave. Those before it or after it do not.",
+    "documentWithin": "A medical certificate is needed within {days, plural, =1 {# day} other {# days}}. Send the request, then add it from the request.",
+    "fitnessLater": "A fitness certificate is due within {days, plural, =1 {# day} other {# days}} of your return."
   },
   "request": {
     "states": {
@@ -318,7 +321,6 @@
     "unpaid": "Unpaid",
     "extension": "Extension",
     "earlyEndPending": "Ends early from {date}, waiting",
-    "documentNeeded": "A supporting document must be attached before this can be approved.",
     "person": "Person",
     "days": "Days",
     "daysValue": "{days, plural, =1 {# day} other {# days}}",
@@ -350,7 +352,15 @@
     "overrideTitle": "Filed outside the rules",
     "relation": "Relation",
     "eventDate": "Date of the event",
-    "toldAt": "Manager told"
+    "toldAt": "Manager told",
+    "medicalDue": "Attach the medical certificate by {date}. The request cannot be approved without it.",
+    "medicalOverdue": "The medical certificate was due on {date}. The request cannot be approved without it.",
+    "fitnessDue": "Fitness certificate due by {date}.",
+    "fitnessOverdue": "Fitness certificate overdue: it was due on {date}.",
+    "fitness": "Fitness",
+    "addFitness": "Add fitness certificate",
+    "documentNeeded": "A supporting document must be attached before this can be approved.",
+    "fitnessOwed": "Fitness certificate due"
   },
   "ledger": {
     "title": "{name}: how it was calculated",
@@ -441,7 +451,9 @@
     "search": "Search requests",
     "emptyTitle": "No leave requests",
     "emptyText": "Requests from your team appear here.",
-    "override": "File outside the rules"
+    "override": "File outside the rules",
+    "fitnessOwed": "Fitness certificate due",
+    "medicalOwed": "Medical certificate due"
   },
   "balances": {
     "title": "Balances and adjustments",
@@ -546,8 +558,7 @@
     "toldHint": "Emergency leave needs no notice, but your manager must be told soon after your shift starts.",
     "toldDate": "Date",
     "toldTime": "Time",
-    "toldNote": "How (call, message)",
-    "certificates": "Attach: {names}."
+    "toldNote": "How (call, message)"
   },
   "override": {
     "title": "File leave outside the rules",
@@ -611,8 +622,10 @@
     },
     "documents": {
       "title": "Documents",
-      "names": "Documents needed",
-      "namesHint": "One per line, such as Medical certificate. Asked for once “document after days” is passed."
+      "medical": "Medical certificate: days allowed after asking",
+      "medicalHint": "Asked once “document after days” is passed; it holds the approval. Empty or 0: with the request.",
+      "fitness": "Fitness certificate: days allowed after return",
+      "fitnessHint": "Owed once the person is back; it holds nothing. Empty: not asked."
     },
     "certificateAcrossRequests": {
       "label": "Count days across requests",

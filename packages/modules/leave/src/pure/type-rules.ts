@@ -44,8 +44,16 @@ export const typeRulesSchema = z
     /** These types must be used up before this one is taken. */
     afterExhausted: z.array(code).max(20).optional(),
     twoApprovals: z.boolean().optional(),
-    /** Documents needed when the policy's "document after days" is passed. */
-    certificates: z.array(z.string().trim().min(1).max(80)).max(5).optional(),
+    /**
+     * The medical certificate, asked once the policy's "document after days" is passed: due this many
+     * days after the request (absent or 0 = with it). It holds the approval until it is filed.
+     */
+    medicalWithinDays: whole.optional(),
+    /**
+     * A fitness certificate for the same leave, due this many days after the person is back. It holds
+     * nothing; absent = none is asked.
+     */
+    fitnessWithinDays: whole.optional(),
     /** "Document after days" counts the whole stretch, joined requests included. */
     certificateAcrossRequests: z.boolean().optional(),
     confirmedOnly: z.boolean().optional(),

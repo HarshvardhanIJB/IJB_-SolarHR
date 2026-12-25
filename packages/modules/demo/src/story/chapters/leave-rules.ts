@@ -59,7 +59,8 @@ const DEMO_RULES: Record<string, TypeRules> = {
   },
   SL: {
     emergency: { toldWithinHours: 2 },
-    certificates: ['Medical certificate', 'Fitness certificate'],
+    medicalWithinDays: 2,
+    fitnessWithinDays: 3,
   },
   LOP: { sandwich: true, afterExhausted: ['CL', 'EL'], twoApprovals: true },
   CO: {

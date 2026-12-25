@@ -252,12 +252,19 @@ export function TypeRulesForm({
       </Group>
 
       <Group title={t('documents.title')}>
-        <LinesField
-          label={t('documents.names')}
-          hint={t('documents.namesHint')}
-          value={value.certificates}
+        <NumberField
+          label={t('documents.medical')}
+          hint={t('documents.medicalHint')}
+          value={value.medicalWithinDays}
           disabled={disabled}
-          onChange={(v) => set('certificates', v)}
+          onChange={(n) => set('medicalWithinDays', n === undefined ? undefined : Math.trunc(n))}
+        />
+        <NumberField
+          label={t('documents.fitness')}
+          hint={t('documents.fitnessHint')}
+          value={value.fitnessWithinDays}
+          disabled={disabled}
+          onChange={(n) => set('fitnessWithinDays', n === undefined ? undefined : Math.trunc(n))}
         />
         {flag('certificateAcrossRequests')}
       </Group>

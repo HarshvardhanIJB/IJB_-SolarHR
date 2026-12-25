@@ -14,6 +14,7 @@ import {
   CALENDAR_ENTITY,
   CANCELLATION_ENTITY,
   ENCASHMENT_ENTITY,
+  FITNESS_DOCUMENT_TYPE,
   OVERRIDE_ENTITY,
   SUPPORTING_DOCUMENT_TYPE,
   TWO_STEP_ENTITY,
@@ -114,22 +115,23 @@ export async function applyLeaveReference(ctx: ReferenceContext): Promise<number
       })),
     });
   }
-  await documentTypeOnce(
-    ctx,
-    `leave:document-type:${SUPPORTING_DOCUMENT_TYPE}`,
-    SUPPORTING_DOCUMENT_TYPE,
-    () =>
+  const papers = [
+    { key: SUPPORTING_DOCUMENT_TYPE, name: 'Leave supporting document' },
+    { key: FITNESS_DOCUMENT_TYPE, name: 'Fitness certificate on return' },
+  ];
+  for (const paper of papers) {
+    await documentTypeOnce(ctx, `leave:document-type:${paper.key}`, paper.key, () =>
       withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
         await upsertDocumentType(s, {
-          key: SUPPORTING_DOCUMENT_TYPE,
-          name: 'Leave supporting document',
+          ...paper,
           allowedMediaTypes: ['application/pdf', 'image/jpeg', 'image/png'],
           maxSizeBytes: 5 * 1024 * 1024,
           sensitive: false,
           readPermission: 'leave.request.read',
         });
       }),
-  );
+    );
+  }
   await packsReference(ctx, 'leave', LEAVE_PACKS);
   await ensureMaternityFigures(ctx.db, ctx.orgId);
   return permissions;

@@ -46,6 +46,12 @@ const SUPPORTING_TYPE: DocumentTypeInfo = {
   maxSizeBytes: 5 * 1024 * 1024,
 };
 
+const FITNESS_TYPE: DocumentTypeInfo = {
+  ...SUPPORTING_TYPE,
+  key: 'leave_fitness_certificate',
+  name: 'Fitness certificate on return',
+};
+
 /**
  * One request in a sheet: what was asked and counted, day by day; the documents attached; the
  * person's own actions (withdraw, cancel before the start, extend, end early) and the manager's
@@ -76,6 +82,7 @@ export function RequestSheet({
   const completeUpload = trpc.leave.documents.complete.useMutation();
   const download = trpc.leave.documents.download.useMutation();
   const [mode, setMode] = useState<'none' | 'extend' | 'early' | 'upload'>('none');
+  const [kind, setKind] = useState<'medical' | 'fitness'>('medical');
   const today = useOrgToday();
   const [toDate, setToDate] = useState('');
   const [cancelFrom, setCancelFrom] = useState('');
@@ -101,6 +108,7 @@ export function RequestSheet({
       request: async (input) => {
         const ticket = await requestUpload.mutateAsync({
           requestId: request.id,
+          kind,
           title: input.title,
           fileName: input.fileName,
           mediaType: input.mediaType,
@@ -110,7 +118,7 @@ export function RequestSheet({
       },
       complete: (intentId) => completeUpload.mutateAsync({ requestId: request.id, intentId }),
     }),
-    [request.id, requestUpload, completeUpload],
+    [request.id, kind, requestUpload, completeUpload],
   );
 
   const run = async (work: () => Promise<unknown>, done: string) => {
@@ -137,8 +145,13 @@ export function RequestSheet({
     own &&
     (request.status === 'approved' || request.status === 'pending') &&
     request.phase !== 'past';
+  const fitnessAsked =
+    request.status === 'approved' && request.details.fitnessWithinDays !== undefined;
+  const fitnessFiled = (docs.data ?? []).some((doc) => doc.kind === 'fitness');
   const needsDocument =
     request.documentRequired && request.documentCount === 0 && request.status === 'pending';
+  // Where the company allows days for it, the warning names the date.
+  const dated = (request.details.medicalWithinDays ?? 0) > 0 ? request.medicalDue : null;
   const mayUpload = own && ['pending', 'approved', 'sent_back'].includes(request.status);
 
   return (
@@ -168,7 +181,26 @@ export function RequestSheet({
               </Badge>
             )}
           </div>
-          {needsDocument && <Banner tone="warning" title={t('documentNeeded')} />}
+          {dated ? (
+            <Banner
+              tone="warning"
+              title={t(dated.overdue ? 'medicalOverdue' : 'medicalDue', {
+                date: formatDay(dated.by, locale, 'full'),
+              })}
+            />
+          ) : (
+            (needsDocument || request.medicalDue) && (
+              <Banner tone="warning" title={t('documentNeeded')} />
+            )
+          )}
+          {request.fitnessDue && !fitnessFiled && (
+            <Banner
+              tone={request.fitnessDue.overdue ? 'negative' : 'warning'}
+              title={t(request.fitnessDue.overdue ? 'fitnessOverdue' : 'fitnessDue', {
+                date: formatDay(request.fitnessDue.by, locale, 'full'),
+              })}
+            />
+          )}
 
           <DescriptionList
             columns={2}
@@ -274,6 +306,11 @@ export function RequestSheet({
                     <span className="flex min-w-0 items-center gap-2">
                       <Paperclip aria-hidden="true" className="size-4 shrink-0 text-text-2" />
                       <span className="truncate">{doc.title}</span>
+                      {doc.kind === 'fitness' && (
+                        <Badge tone="neutral" icon={false}>
+                          {t('fitness')}
+                        </Badge>
+                      )}
                     </span>
                     <Button
                       size="sm"
@@ -299,15 +336,35 @@ export function RequestSheet({
               </ul>
             )}
             {mayUpload && mode !== 'upload' && (
-              <Button className="mt-3" leading={<Paperclip />} onClick={() => setMode('upload')}>
-                {t('addDocument')}
-              </Button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  leading={<Paperclip />}
+                  onClick={() => {
+                    setKind('medical');
+                    setMode('upload');
+                  }}
+                >
+                  {t('addDocument')}
+                </Button>
+                {fitnessAsked && !fitnessFiled && (
+                  <Button
+                    leading={<Paperclip />}
+                    data-testid="add-fitness"
+                    onClick={() => {
+                      setKind('fitness');
+                      setMode('upload');
+                    }}
+                  >
+                    {t('addFitness')}
+                  </Button>
+                )}
+              </div>
             )}
             {mode === 'upload' && (
               <div className="mt-3">
                 <DocumentUpload
-                  types={[SUPPORTING_TYPE]}
-                  lockedTypeKey={SUPPORTING_TYPE.key}
+                  types={[kind === 'fitness' ? FITNESS_TYPE : SUPPORTING_TYPE]}
+                  lockedTypeKey={(kind === 'fitness' ? FITNESS_TYPE : SUPPORTING_TYPE).key}
                   adapter={uploadAdapter}
                   errorText={errorText}
                   onUploaded={() => {

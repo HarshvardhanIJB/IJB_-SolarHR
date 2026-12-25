@@ -51,11 +51,7 @@ export function RuleFields({
   const t = useTranslations('leave.ruleFields');
   const set = (patch: Partial<RuleValues>) => onChange({ ...values, ...patch });
   const asked =
-    asks.maternityCases ||
-    asks.eventDate ||
-    asks.toldManager ||
-    asks.relations.length > 0 ||
-    asks.certificates.length > 0;
+    asks.maternityCases || asks.eventDate || asks.toldManager || asks.relations.length > 0;
   // Nothing asked: nothing in the form, not even the space it would take.
   if (!asked) return null;
   return (
@@ -120,11 +116,6 @@ export function RuleFields({
             />
           </Field>
         </fieldset>
-      )}
-      {asks.certificates.length > 0 && (
-        <p className="text-callout text-text-2">
-          {t('certificates', { names: asks.certificates.join(', ') })}
-        </p>
       )}
     </div>
   );

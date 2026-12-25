@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  documentTypes,
   documents as documentsTable,
   leaveCancellations,
   leaveLedgerEntries,
@@ -27,6 +28,7 @@ import { isPeriodLocked, loadDirectory, type LeaveEntry } from '@solarhr/module-
 import {
   AUDIT,
   CANCELLATION_ENTITY,
+  FITNESS_DOCUMENT_TYPE,
   MAX_RANGE_DAYS,
   OVERRIDABLE_PROBLEMS,
   OVERRIDE_ENTITY,
@@ -68,7 +70,11 @@ import {
   PORTIONS,
   addDays,
   applySandwich,
+  backAfter,
   bridgeStands,
+  certificateDue,
+  nextWorkingDay,
+  type CertificateDue,
   daysBetween,
   readTypeRules,
   sandwichBridges,
@@ -126,6 +132,8 @@ export interface Evaluation {
   asks: LeaveAsks;
   stretchMilli: number | null;
   twoApprovals: boolean;
+  /** The first working day after the last day asked for. */
+  backOn: string | null;
 }
 
 export interface LeaveAsks {
@@ -133,7 +141,13 @@ export interface LeaveAsks {
   relations: string[];
   maternityCases: boolean;
   toldManager: boolean;
-  certificates: string[];
+  /**
+   * Days allowed for the medical certificate once one is needed (0 = with the request); null where
+   * the type says nothing about certificates and asks a supporting document as it always has.
+   */
+  medicalWithinDays: number | null;
+  /** Days allowed for the fitness certificate after return; null = none is asked. */
+  fitnessWithinDays: number | null;
 }
 
 const NOTHING_ASKED: LeaveAsks = {
@@ -141,7 +155,8 @@ const NOTHING_ASKED: LeaveAsks = {
   relations: [],
   maternityCases: false,
   toldManager: false,
-  certificates: [],
+  medicalWithinDays: null,
+  fitnessWithinDays: null,
 };
 
 const validation = (code: string, params?: Problem['params']): Problem => ({
@@ -182,6 +197,7 @@ export async function evaluateLeave(
     asks: NOTHING_ASKED,
     stretchMilli: null,
     twoApprovals: false,
+    backOn: null,
   };
   const { from, to } = { from: input.fromDate, to: input.toDate };
   if (!isDate(from) || !isDate(to)) {
@@ -295,7 +311,9 @@ export async function evaluateLeave(
     relations: rules.relations ?? [],
     maternityCases: rules.statutory === 'maternity',
     toldManager: rules.emergency !== undefined,
-    certificates: rules.certificates ?? [],
+    medicalWithinDays:
+      rules.medicalWithinDays ?? (rules.fitnessWithinDays === undefined ? null : 0),
+    fitnessWithinDays: rules.fitnessWithinDays ?? null,
   };
   out.twoApprovals = rules.twoApprovals ?? false;
 
@@ -383,6 +401,7 @@ export async function evaluateLeave(
     atApproval: options.atApproval ?? false,
   });
   out.stretchMilli = checked.stretchMilli;
+  out.backOn = nextWorkingDay(to, calendar.isOff);
   for (const x of checked.problems) out.problems.push(validation(x.code, x.params));
   const documentDays = rules.certificateAcrossRequests ? checked.stretchMilli : count.totalMilli;
   if (version.documentAfterDays !== null && documentDays > version.documentAfterDays * 1000) {
@@ -621,7 +640,18 @@ async function fileRequest(
       ...(d.sandwiched ? { sandwiched: d.sandwiched } : {}),
       ...(d.bridge ? { bridge: d.bridge } : {}),
     })),
-    details: { ...detailsOf(input), ...(filing.override ? { override: filing.override } : {}) },
+    details: {
+      ...detailsOf(input),
+      askedOn: await orgToday(s, filing.now),
+      ...(result.backOn ? { backOn: result.backOn } : {}),
+      ...(result.documentRequired && result.asks.medicalWithinDays !== null
+        ? { medicalWithinDays: result.asks.medicalWithinDays }
+        : {}),
+      ...(result.documentRequired && result.asks.fitnessWithinDays !== null
+        ? { fitnessWithinDays: result.asks.fitnessWithinDays }
+        : {}),
+      ...(filing.override ? { override: filing.override } : {}),
+    },
     reason: filing.reason,
     status: 'pending',
     extendsRequestId: input.extendsRequestId ?? null,
@@ -1078,6 +1108,114 @@ export interface LeaveRequestView extends LeaveRequestRow {
   /** An approved request with an early end waiting for a decision. */
   pendingCancellation: { id: string; cancelFrom: string; approvalRequestId: string | null } | null;
   documentCount: number;
+  /** The medical certificate still owed on a request waiting for it. */
+  medicalDue: CertificateDue | null;
+  /** The fitness certificate owed since the person came back; it holds nothing. */
+  fitnessDue: CertificateDue | null;
+}
+
+/** Which of the requests have a medical paper, and which a fitness one. */
+async function papersOf(
+  t: ScopedSession,
+  requestIds: readonly string[],
+): Promise<{ medical: Set<string>; fitness: Set<string> }> {
+  const out = { medical: new Set<string>(), fitness: new Set<string>() };
+  if (requestIds.length === 0) return out;
+  const rows = await t.tx
+    .select({ ownerId: documentsTable.ownerEntityId, key: documentTypes.key })
+    .from(documentsTable)
+    .innerJoin(documentTypes, eq(documentTypes.id, documentsTable.documentTypeId))
+    .where(
+      and(
+        eq(documentsTable.orgId, t.actor.orgId),
+        eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
+        eq(documentsTable.status, 'active'),
+        inArray(documentsTable.ownerEntityId, [...requestIds]),
+      ),
+    );
+  for (const row of rows) {
+    (row.key === FITNESS_DOCUMENT_TYPE ? out.fitness : out.medical).add(row.ownerId);
+  }
+  return out;
+}
+
+/**
+ * The certificates still owed. A medical one is owed on a request that waits for it, from the day it
+ * was asked; a fitness one on approved leave, from the day the person is back (after any extension),
+ * until it is filed on any request of that absence. Reads nothing when no request asks for either.
+ */
+async function certificatesOwed(
+  t: ScopedSession,
+  rows: readonly LeaveRequestRow[],
+  today: string,
+): Promise<{ medical: Map<string, CertificateDue>; fitness: Map<string, CertificateDue> }> {
+  const out = {
+    medical: new Map<string, CertificateDue>(),
+    fitness: new Map<string, CertificateDue>(),
+  };
+  const waiting = rows.filter(
+    (r) =>
+      r.documentRequired &&
+      r.details.medicalWithinDays !== undefined &&
+      (r.status === 'pending' || r.status === 'sent_back'),
+  );
+  const returned = rows.filter(
+    (r) =>
+      r.documentRequired && r.status === 'approved' && r.details.fitnessWithinDays !== undefined,
+  );
+  if (waiting.length === 0 && returned.length === 0) return out;
+  const later =
+    returned.length === 0
+      ? []
+      : await t.tx
+          .select()
+          .from(leaveRequests)
+          .where(
+            and(
+              eq(leaveRequests.orgId, t.actor.orgId),
+              eq(leaveRequests.status, 'approved'),
+              inArray(leaveRequests.personId, [...new Set(returned.map((r) => r.personId))]),
+            ),
+          );
+  const away = (r: LeaveRequestRow) => ({
+    id: r.id,
+    personId: r.personId,
+    leaveTypeId: r.leaveTypeId,
+    fromDate: r.fromDate,
+    toDate: effectiveEnd(r),
+    // Cut short, they are back the day after; else the working day worked out when they asked.
+    backOn: r.effectiveTo ? addDays(r.effectiveTo, 1) : (r.details.backOn ?? addDays(r.toDate, 1)),
+  });
+  const absences = returned.map((r) => ({
+    row: r,
+    ...backAfter(
+      away(r),
+      later
+        .filter(
+          (x) => x.personId === r.personId && x.leaveTypeId === r.leaveTypeId && x.id !== r.id,
+        )
+        .map(away),
+    ),
+  }));
+  const papers = await papersOf(t, [
+    ...waiting.map((r) => r.id),
+    ...absences.flatMap((a) => a.chain.map((x) => x.id)),
+  ]);
+  for (const r of waiting) {
+    if (papers.medical.has(r.id)) continue;
+    const due = certificateDue(
+      r.details.askedOn ?? r.fromDate,
+      r.details.medicalWithinDays!,
+      today,
+    );
+    if (due) out.medical.set(r.id, due);
+  }
+  for (const absence of absences) {
+    if (absence.chain.some((x) => papers.fitness.has(x.id))) continue;
+    const due = certificateDue(absence.backOn, absence.row.details.fitnessWithinDays!, today);
+    if (due) out.fitness.set(absence.row.id, due);
+  }
+  return out;
 }
 
 export async function listLeaveRequests(
@@ -1142,6 +1280,7 @@ export async function listLeaveRequests(
   const paidOf = new Map(versions.map((v) => [v.id, v.paid]));
   const docOf = new Map(docs.map((d) => [d.ownerId, d.n]));
   const today = await orgToday(s);
+  const owed = await certificatesOwed(t, rows, today);
   const cancelApprovals = new Map<string, string | null>();
   for (const c of cancellations)
     cancelApprovals.set(c.id, await approvalOf(s, [CANCELLATION_ENTITY], c.id));
@@ -1160,6 +1299,8 @@ export async function listLeaveRequests(
           }
         : null,
       documentCount: docOf.get(row.id) ?? 0,
+      medicalDue: owed.medical.get(row.id) ?? null,
+      fitnessDue: owed.fitness.get(row.id) ?? null,
       phase:
         effectiveEnd(row) < today
           ? ('past' as const)
@@ -1317,18 +1458,10 @@ function requestDecision(): RequestHandlers {
       }
       const override = row.details.override;
       if (row.documentRequired) {
-        const [{ n } = { n: 0 }] = await trusted.tx
-          .select({ n: sql<number>`count(*)::int` })
-          .from(documentsTable)
-          .where(
-            and(
-              eq(documentsTable.orgId, trusted.actor.orgId),
-              eq(documentsTable.ownerEntityType, REQUEST_OWNER_TYPE),
-              eq(documentsTable.ownerEntityId, row.id),
-            ),
-          );
-        const needed = Math.max(1, readTypeRules(version!.rules).certificates?.length ?? 0);
-        if (n < needed) throw new ValidationError('errors.leave.documentRequired');
+        const papers = await papersOf(trusted, [row.id]);
+        if (!papers.medical.has(row.id)) {
+          throw new ValidationError('errors.leave.documentRequired');
+        }
       }
       const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map((x) => x.line);
       const tracked =

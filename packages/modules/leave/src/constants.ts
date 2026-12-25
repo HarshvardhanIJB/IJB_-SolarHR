@@ -66,6 +66,7 @@ export const OVERRIDABLE_PROBLEMS = [
 
 export const REQUEST_OWNER_TYPE = 'leave.request';
 export const SUPPORTING_DOCUMENT_TYPE = 'leave_supporting_document';
+export const FITNESS_DOCUMENT_TYPE = 'leave_fitness_certificate';
 
 export const LEAVE_CATEGORIES = [
   'earned',

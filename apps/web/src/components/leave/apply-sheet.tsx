@@ -317,7 +317,16 @@ export function ApplySheet({
                 </p>
               )}
               {data?.documentRequired && (
-                <p className="mt-2 text-callout text-text-2">{t('documentNeeded')}</p>
+                <div className="mt-2 text-callout text-text-2" data-testid="leave-certificates">
+                  <p>
+                    {(data.asks.medicalWithinDays ?? 0) > 0
+                      ? t('documentWithin', { days: data.asks.medicalWithinDays ?? 0 })
+                      : t('documentNeeded')}
+                  </p>
+                  {data.asks.fitnessWithinDays !== null && (
+                    <p>{t('fitnessLater', { days: data.asks.fitnessWithinDays })}</p>
+                  )}
+                </div>
               )}
               {data?.days.some((d) => d.sandwiched) && (
                 <p className="mt-2 text-callout text-text-2">{t('sandwichWhy')}</p>

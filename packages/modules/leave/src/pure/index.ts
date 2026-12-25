@@ -12,5 +12,6 @@ export * from './worked';
 export * from './compoff';
 export * from './rotation';
 export * from './absence';
+export * from './certificates';
 export * from './period';
 export * from './eligibility';
