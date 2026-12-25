@@ -8,14 +8,13 @@ import {
   sheetExample,
   type DocumentLayout,
 } from '@solarhr/module-payroll-outputs/pure';
-import { addMonths } from '../clock';
 import { timeline } from '../timeline';
 import { HR, part, type Chapter } from './shared';
 
 /*
  * The company's own papers: one of the demo's two entities has a logo and its own payslip, salary
  * register (one A3 sheet) and settlement sheet, proposed by payroll and approved by HR, from the
- * month before today's. The other keeps the standard payslip and statement, so both can be seen
+ * start of the demo's history. The other keeps the standard payslip and statement, so both can be seen
  * side by side, with a register of its own carried onto A4 sheets.
  * Every word and picture is invented. Runs before pay, so the month's register is written in the
  * layout.
@@ -33,7 +32,8 @@ export const payDocumentsChapter: Chapter = {
     const line = await timeline(ctx);
     const first = line.entities.find((e) => e.code === 'DHE');
     if (!first) return;
-    const from = `${addMonths(ctx.clock.month, -1)}-01`;
+    // From the first month the demo pays, as a company that has issued the same papers for years.
+    const from = `${line.months[0]}-01`;
 
     await part(tally, 'the logo', async () => {
       const [entity] = await ctx.db
