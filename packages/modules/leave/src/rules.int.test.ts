@@ -1578,7 +1578,8 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
       .from(leaveTypeVersions)
       .where(and(eq(leaveTypeVersions.leaveTypeId, typeId), eq(leaveTypeVersions.paid, false)))
       .limit(1);
-    const dates = ['2026-11-03', '2026-11-04'];
+    // October: a later story reads this person's absences of early November.
+    const dates = ['2026-10-20', '2026-10-21'];
     const [request] = await t.client.db
       .insert(leaveRequests)
       .values({
@@ -1625,7 +1626,7 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     const unpaidOn = async (date: string) =>
       (
         await h.as(kavita, (s) =>
-          lossOfPayRegister(s, { from: '2026-11-01', to: '2026-11-30', personId: lakshmiId }),
+          lossOfPayRegister(s, { from: '2026-10-01', to: '2026-11-30', personId: lakshmiId }),
         )
       )
         .filter((r) => r.workDate === date && r.source === 'unpaid_leave')
