@@ -407,11 +407,6 @@ jobs:
       S3_ACCESS_KEY_ID: solarhr
       S3_SECRET_ACCESS_KEY: solarhr-dev-secret
       E2E_PORT: '3100'
-      # The dev servers' on-disk compile cache is off on the runners (read in apps/web/next.config.ts).
-      # A lane starts from an empty folder and is thrown away, so nothing ever reads the cache here,
-      # and writing and compacting it stopped the server for up to two minutes at a time: page loads
-      # in the demo sweep then passed their 60 seconds. The laptop and `pnpm dev` keep the cache.
-      E2E_NO_DEV_CACHE: 'true'
       # The two speed projects (org chart, pipeline board) are judged on the laptop, not on a shared runner.
       E2E_SKIP_PERF: 'true'
       # As on the laptop the tests were written on: India time, and day-month-year in the browser's own
@@ -473,11 +468,6 @@ jobs:
       - name: Fresh database, migrated and seeded twice
         run: |
           { pnpm db:migrate && pnpm db:seed && pnpm db:seed; } 2>&1 | tee "$RUNNER_TEMP/step.log"
-      # PROVING RUN ONLY (removed in the next commit): the servers' request log goes to the test log too.
-      - name: Proving run, server request log (on the runner only)
-        run: |
-          sed -i "s/reuseExistingServer: false,/reuseExistingServer: false, stdout: 'pipe',/" apps/web/playwright.config.ts
-          grep -c "stdout: 'pipe'" apps/web/playwright.config.ts
       - name: Browser tests
         working-directory: apps/web
         run: |
@@ -492,17 +482,6 @@ jobs:
             echo '| Group | Result | Seconds | Counts |'
             echo '| --- | --- | --- | --- |'
           } >> "$GITHUB_STEP_SUMMARY"
-          # PROVING RUN ONLY: free memory and the five largest processes, every 15 seconds.
-          (
-            while true; do
-              printf '%(%H:%M:%S)T avail=%sMB' -1 "$(free -m | awk '/^Mem/ {print $7}')"
-              ps -eo rss=,pid=,etimes=,args= --sort=-rss | head -5 |
-                awk '{printf " | %dMB pid=%s age=%ss %s %s %s", $1/1024, $2, $3, $4, $5, $6}'
-              echo
-              sleep 15
-            done
-          ) > "$RUNNER_TEMP/mem.log" 2>&1 &
-          sampler=$!
           status=0
           for group in $E2E_GROUPS; do
             only=''
@@ -560,8 +539,7 @@ jobs:
             report="playwright-report/$group"
             if env ${only:+"$only=true"} PLAYWRIGHT_HTML_OUTPUT_DIR="$report" PLAYWRIGHT_HTML_REPORT="$report" \
               PLAYWRIGHT_HTML_OPEN=never pnpm exec playwright test "${arguments[@]}" --workers="$workers" --ignore-snapshots \
-              --reporter=list,github,html 2>&1 | tee "$RUNNER_TEMP/step.log" \
-              >(while IFS= read -r line; do printf '%(%H:%M:%S)T %s\n' -1 "$line"; done >> "$RUNNER_TEMP/timed.log"); then
+              --reporter=list,github,html 2>&1 | tee "$RUNNER_TEMP/step.log"; then
               result=passed
               # Only a failed group's report is worth keeping.
               rm -rf "$report"
@@ -578,34 +556,7 @@ jobs:
             echo "| $group | $result | $seconds | $counts |" >> "$GITHUB_STEP_SUMMARY"
           done
           if [ -f "$RUNNER_TEMP/failed.log" ]; then cp "$RUNNER_TEMP/failed.log" "$RUNNER_TEMP/step.log"; fi
-          kill "$sampler" 2> /dev/null || true
           exit $status
-      # PROVING RUN ONLY: what the servers said and how much memory they held, as annotations.
-      - name: Proving run, what the servers did
-        if: always()
-        run: |
-          T="$RUNNER_TEMP/timed.log"
-          M="$RUNNER_TEMP/mem.log"
-          touch "$T" "$M"
-          note() {
-            local text
-            text="$(printf '%s' "$2" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-230 | head -c 3500)"
-            text="${text//'%'/'%25'}"
-            text="${text//$'\r'/'%0D'}"
-            text="${text//$'\n'/'%0A'}"
-            echo "::notice title=DIAG $1::$text"
-          }
-          took() {
-            grep -E '\[WebServer\] +(GET|POST) ' "$T" | awk '{ for (i = 1; i < NF; i++) if ($i == "in") { v = $(i + 1); s = v + 0; if (v ~ /min/) s *= 60; else if (v ~ /ms/) s /= 1000; printf "%.1f s at %s %s %s\n", s, $1, $4, $5; break } }'
-          }
-          note cache "$(grep -c -i 'filesystem cache' "$T") line(s) about the filesystem cache, $(grep -c -i 'compaction' "$T") about compaction. $(grep -i 'filesystem cache\|compaction' "$T" | head -8)"
-          note longest "Longest answers of all: $(took | sort -rn | head -4 | cut -c1-110 | tr '\n' ';') Longest pages (not /api): $(took | grep -v ' /api/' | sort -rn | head -5 | cut -c1-110 | tr '\n' ';')"
-          note counts "$(took | grep -c '') requests; pages over 5 s: $(took | grep -v ' /api/' | awk '$1 >= 5' | grep -c ''); over 15 s: $(took | grep -v ' /api/' | awk '$1 >= 15' | grep -c ''); over 30 s: $(took | awk '$1 >= 30' | grep -c ''). Log: $(grep -c '' "$T") lines, $(grep -c 'Reduced Motion' "$T") reduced-motion."
-          note restarts "$(grep -c 'Ready in' "$T") 'Ready' line(s) (2 servers are started). $(grep -i 'memory threshold\|restarting\|SIGKILL\|out of memory\|heap limit\|ELIFECYCLE\|exited with' "$T" | head -10)"
-          note memory "$(awk 'NR % 10 == 1' "$M" | cut -c1-190 | tail -18)"
-          note peak "least free: $(sed -E 's/.*avail=([0-9]+)MB.*/\1/' "$M" | sort -n | head -1) MB. Largest process seen: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s [^|]*' "$M" | sort -n | tail -1)"
-          note oom "$(sudo dmesg -T 2> /dev/null | grep -i 'out of memory\|oom-kill\|killed process' | tail -5)"
-          note sweep "$(grep -h 'errors: \|screens opened\|min in;' "$T" | sort -u | head -6)"
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
       # put on the run page (and in the annotations API), so a session can read why without the log.
       - name: Why it failed (last lines of the failed step)
