@@ -24,18 +24,25 @@ export interface Clear {
   foot: number;
 }
 
+/** A page as read back: points, millimetres for `clear`, and `type` in points. */
+export interface PdfPage {
+  width: number;
+  height: number;
+  right: number;
+  lines: string[];
+  clear: Clear;
+  type: number;
+}
+
 /**
  * Test helper: each page's box in points, how far right its text reaches, and its text line by
  * line, as drawn. A word broken over
  * two lines is in neither, which the joined text of a page would not show.
  */
-export async function pdfPages(
-  bytes: Uint8Array,
-): Promise<{ width: number; height: number; right: number; lines: string[]; clear: Clear }[]> {
+export async function pdfPages(bytes: Uint8Array): Promise<PdfPage[]> {
   const task = getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, verbosity: 0 });
   const pdf = await task.promise;
-  const pages: { width: number; height: number; right: number; lines: string[]; clear: Clear }[] =
-    [];
+  const pages: PdfPage[] = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
     const [x0, y0, x1, y1] = page.view as [number, number, number, number];
@@ -79,7 +86,14 @@ export async function pdfPages(
       bottom: mm(Math.min(...own.map((item) => item.y)) - y0),
       foot: mm(foot - y0),
     };
-    pages.push({ width: x1 - x0, height: y1 - y0, right, lines, clear });
+    // The size most of the document's own characters are set in: a register's table type.
+    const sizes = new Map<number, number>();
+    for (const item of own) {
+      const size = Math.round(item.height * 10) / 10;
+      sizes.set(size, (sizes.get(size) ?? 0) + item.text.trim().length);
+    }
+    const type = [...sizes].sort((a, b) => b[1] - a[1])[0]![0];
+    pages.push({ width: x1 - x0, height: y1 - y0, right, lines, clear, type });
   }
   await task.destroy();
   return pages;

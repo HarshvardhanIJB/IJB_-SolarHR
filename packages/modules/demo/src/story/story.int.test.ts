@@ -744,6 +744,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         );
         // A3 on its side, in points.
         expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
+        // The type as printed, never under the layout's floor of 6 pt.
+        expect(page.type).toBeGreaterThanOrEqual(6);
+        console.info(`[layouts] the demo company's register fits one A3 sheet at ${page.type} pt`);
       });
     },
   );

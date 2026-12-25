@@ -250,7 +250,16 @@ describe('a company’s salary register', () => {
     expect(plan.tooSmall).toBeNull();
     expect(plan.typeSize).toBeGreaterThanOrEqual(MIN_TYPE_PT);
     expect(plan.typeSize).toBeLessThanOrEqual(7);
-    expect(total(plan.sheets[0]!.widths)).toBeLessThanOrEqual(420 - 36);
+    // The table takes the usable width (the sheet less its side margins, with a little to spare)...
+    expect(total(plan.sheets[0]!.widths)).toBeCloseTo(420 - 36 - 2, 5);
+    // ...each column grown by the same factor over what its text needs.
+    const needed = printPlan(
+      table(samplePeople(plain), { ...layout, fit: 'split', typeSize: plan.typeSize }),
+    ).sheets[0]!;
+    const factor = (at: number) => plan.sheets[0]!.widths[at]! / needed.widths[at]!;
+    expect(factor(0)).toBeGreaterThanOrEqual(1);
+    expect(factor(1)).toBeCloseTo(factor(0), 5);
+    expect(factor(2)).toBeCloseTo(factor(0), 5);
     expect(paperOf(t)).toEqual({ size: 'A3', orientation: 'landscape' });
   });
 

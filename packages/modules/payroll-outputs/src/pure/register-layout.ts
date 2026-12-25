@@ -522,7 +522,12 @@ export function printPlan(table: RegisterTable): PrintPlan {
   const widths = table.columns.map((_, i) => emsOf(table, i) * size * MM_PER_PT + CELL_MM);
   const sheet = (columns: number[]) => ({ columns, widths: columns.map((i) => widths[i]!) });
   const all = table.columns.map((_, i) => i);
-  if (oneSheet) return { typeSize: size, sheets: [sheet(all)], tooSmall: null };
+  if (oneSheet) {
+    // A company's register fills its sheet: the columns share the room left over in proportion.
+    const spread = Math.max(1, across(table.paper) / widths.reduce((mm, width) => mm + width, 0));
+    const filled = { columns: all, widths: widths.map((mm) => mm * spread) };
+    return { typeSize: size, sheets: [filled], tooSmall: null };
+  }
 
   const repeated = all.filter((i) => table.columns[i]!.identity);
   const used = (columns: number[]) => columns.reduce((mm, i) => mm + widths[i]!, 0);
