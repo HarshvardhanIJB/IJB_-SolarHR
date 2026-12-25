@@ -26,6 +26,7 @@ const LOGO =
 
 export const payDocumentsChapter: Chapter = {
   key: 'pay-documents',
+  statementBudget: 340,
   dependsOn: [],
   order: ['pictures sent', 'layouts approved'],
   async run(ctx, tally) {

@@ -142,6 +142,7 @@ const NEW_TYPES: Omit<SaveLeaveTypeInput, 'effectiveFrom'>[] = [
 
 export const leaveRulesChapter: Chapter = {
   key: 'leave-rules',
+  statementBudget: 1010,
   dependsOn: ['time', 'pay'],
   async run(ctx, tally) {
     registerLeavePayroll();

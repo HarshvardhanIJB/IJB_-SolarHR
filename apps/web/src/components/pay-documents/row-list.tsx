@@ -183,8 +183,12 @@ export function RowList<T>({
           );
         })}
       </ol>
-      {/* The row added is opened and gets the focus: it is what the person is about to fill in. */}
-      <div ref={adder} className="contents" data-row-add onClickCapture={() => enter(items.length)}>
+      {/*
+        The row added is opened and gets the focus: it is what the person is about to fill in. On the
+        click as it bubbles, so the row and the focus are asked for in one render: React draws between
+        the capture and the bubble of a real click, and there would be no row yet to focus.
+      */}
+      <div ref={adder} className="contents" data-row-add onClick={() => enter(items.length)}>
         {add}
       </div>
     </>

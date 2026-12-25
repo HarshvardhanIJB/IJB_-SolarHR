@@ -101,11 +101,9 @@ export async function decideLateArrivals(
     if (!due || due.blocked === 'correction_pending') continue;
     const name = names.get(item.personId);
     const reason =
-      due.blocked === 'lop_way_missing'
-        ? 'Waived: no casual leave is left, so this would be loss of pay.'
-        : name === CONFIRMED || name === NO_LEAVE_LEFT
-          ? null
-          : 'Waived: the site bus ran late on those days.';
+      name === CONFIRMED || name === NO_LEAVE_LEFT
+        ? null
+        : 'Waived: the site bus ran late on those days.';
     decisions.push(
       reason === null ? { ...item, choice: 'confirm' } : { ...item, choice: 'dismiss', reason },
     );
