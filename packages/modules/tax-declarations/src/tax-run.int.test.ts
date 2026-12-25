@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq, sql } from '@solarhr/db/orm';
-import { approvalRequests, payrollRuns } from '@solarhr/db';
+import { approvalRequests, payrollPayGroupVersions, payrollRuns } from '@solarhr/db';
 import { approveRequest, getFieldCipher, withScope, type Actor } from '@solarhr/core';
 import { createMemoryObjectStore } from '@solarhr/core/storage';
 import {
@@ -566,12 +566,10 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect((await compute(sepRun)).stale).toEqual([]);
   });
 
-  it('rent declared for a month with no pay on record stops the run for that person', async () => {
-    const april = { ...RENT, from: '2026-04-01' };
+  /** Payroll accepts a rent line: September counts accepted amounts only. */
+  const acceptRent = async (line: DeclarationDataInput['rent'][number]) => {
     const personId = team.fx.persons.director;
-    const itemKey = `rent:${april.from}:${april.to}:${april.city}`;
-    await declare(director, 'old', { ...DIRECTOR, rent: [april] });
-    // September counts accepted amounts only, so payroll accepts the April line first.
+    const itemKey = `rent:${line.from}:${line.to}:${line.city}`;
     await uploadProofForTest(db(), director, store, { taxYear: '2026-27', itemKey });
     const record = await as(verifier, (s) => getDeclarationRecord(s, { personId }));
     await as(verifier, (s) =>
@@ -582,34 +580,72 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
         itemKey,
         proofIds: record.items.find((i) => i.key === itemKey)!.proofs.map((p) => p.id),
         outcome: 'accepted',
-        amount: april.monthlyRent,
+        amount: line.monthlyRent,
       }),
     );
-    const blocked = async () => {
-      await compute(sepRun);
-      const { checks } = await as(preparer, (s) => runChecks(s, { runId: sepRun }));
-      return (checks.find((c) => c.key === 'engine_blocked')?.items ?? []).filter(
-        (i) => i.personName === team.fx.names.director,
-      );
-    };
-    const warned = async () => {
-      const seen = await as(director, (s) => compareRegimes(s, { taxYear: '2026-27' }));
-      if (seen.status !== 'ok') throw new Error(seen.status);
-      return seen.rentMonthsWithoutPay;
-    };
+  };
 
-    expect(await blocked()).toEqual([
-      expect.objectContaining({ detail: expect.stringContaining('TAX_HISTORY_INCOMPLETE') }),
+  /** What blocks the director in the September run, computed again. */
+  const blockedInSeptember = async () => {
+    await compute(sepRun);
+    const { checks } = await as(preparer, (s) => runChecks(s, { runId: sepRun }));
+    return (checks.find((c) => c.key === 'engine_blocked')?.items ?? []).filter(
+      (i) => i.personName === team.fx.names.director,
+    );
+  };
+
+  /** The earlier months the director's comparison says will stop the run. */
+  const warnedMonths = async () => {
+    const seen = await as(director, (s) => compareRegimes(s, { taxYear: '2026-27' }));
+    if (seen.status !== 'ok') throw new Error(seen.status);
+    return seen.rentMonthsWithoutPay;
+  };
+
+  it('rent declared for a month with no pay on record stops the run for that person', async () => {
+    const april = { ...RENT, from: '2026-04-01' };
+    await declare(director, 'old', { ...DIRECTOR, rent: [april] });
+    await acceptRent(april);
+    expect(await blockedInSeptember()).toEqual([
+      expect.objectContaining({ detail: 'TAX_HISTORY_INCOMPLETE' }),
     ]);
     await expect(as(preparer, (s) => sendForVerification(s, { runId: sepRun }))).rejects.toThrow(
       'errors.payrollRun.blockingChecks',
     );
     // April to July: rent declared, nothing paid by this system.
-    expect(await warned()).toBe(4);
+    expect(await warnedMonths()).toBe(4);
 
     await declare(director, 'old', DIRECTOR);
-    expect(await blocked()).toEqual([]);
-    expect(await warned()).toBe(0);
+    expect(await blockedInSeptember()).toEqual([]);
+    expect(await warnedMonths()).toBe(0);
+  });
+
+  it('counts a month in no pay group with the months not paid here', async () => {
+    // The group's settings start in May: in April the director is in no pay group.
+    const settingsFrom = (effectiveFrom: string) =>
+      db()
+        .update(payrollPayGroupVersions)
+        .set({ effectiveFrom })
+        .where(eq(payrollPayGroupVersions.payGroupId, team.payGroupId));
+    await settingsFrom('2026-05-01');
+    try {
+      // Both causes: April in no group, May to July not paid by this system.
+      await declare(director, 'old', { ...DIRECTOR, rent: [{ ...RENT, from: '2026-04-01' }] });
+      expect(await blockedInSeptember()).toHaveLength(1);
+      expect(await warnedMonths()).toBe(4);
+
+      // The only gap in the rent is the month in no pay group.
+      const aprilOnly = { ...RENT, from: '2026-04-01', to: '2026-04-30' };
+      await declare(director, 'old', { ...DIRECTOR, rent: [aprilOnly, RENT] });
+      await acceptRent(aprilOnly);
+      expect(await blockedInSeptember()).toEqual([
+        expect.objectContaining({ detail: 'TAX_NO_PAY_GROUP' }),
+      ]);
+      expect(await warnedMonths()).toBe(1);
+    } finally {
+      await settingsFrom('2026-01-01');
+      await declare(director, 'old', DIRECTOR);
+    }
+    expect(await blockedInSeptember()).toEqual([]);
   });
 
   it('never turns a declaration it may not read into a quiet, wrong tax', async () => {

@@ -153,7 +153,7 @@
     "loading": "Working out your tax",
     "draftBasis": "With your draft, not yet submitted",
     "rentWithoutPayTitle": "The pay run will stop for you",
-    "rentWithoutPay": "{count, plural, one {You declare rent for # earlier month with no pay on record here. The pay run stops for you until payroll has that month. The figures below leave out its pay and rent.} other {You declare rent for # earlier months with no pay on record here. The pay run stops for you until payroll has those months. The figures below leave out their pay and rent.}}"
+    "rentWithoutPay": "{count, plural, one {You declare rent for # earlier month with no pay on record here. The pay run stops for you until payroll has recorded what you were paid in it. The figures below leave out its pay and rent.} other {You declare rent for # earlier months with no pay on record here. The pay run stops for you until payroll has recorded what you were paid in them. The figures below leave out their pay and rent.}}"
   },
   "wizard": {
     "title": "Declare my tax",
