@@ -7,8 +7,16 @@ import {
   notifications,
   periodCloseSignoffs,
   periodCloseSnapshots,
+  ruleVersions,
 } from '@solarhr/db';
-import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  approveRequest,
+  overtimeNotUsed,
+  proposeOvertimeSetting,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -31,6 +39,7 @@ import {
   runAccrual,
   setLeaveClockOverride,
 } from '@solarhr/module-leave';
+import { createDraft, submitDraft } from '@solarhr/module-rules';
 import {
   computePeriodOvertime,
   convertRemainingAbsences,
@@ -39,6 +48,7 @@ import {
   listOvertime,
   markSnapshotUsed,
   myTeam,
+  openOvertime,
   payableDays,
   periodsFor,
   personDays,
@@ -594,6 +604,19 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       expect(
         checks.checks.find((c) => c.key === 'overtime_pending')!.items.map((i) => i.personName),
       ).toEqual([fx.names.bala]);
+      // What would stand in the way of switching overtime off: one to decide, one approved and unpaid.
+      const open = await as(hr, (s) => openOvertime(s));
+      const range = { from: TEST_PERIOD.from, to: TEST_PERIOD.to, count: 1 };
+      expect(open).toHaveLength(2);
+      expect(open).toEqual(
+        expect.arrayContaining([
+          { kind: 'undecided', ...range },
+          { kind: 'unpaid', ...range },
+        ]),
+      );
+      await expect(as(hr, (s) => proposeOvertimeSetting(s, { notUsed: true }))).rejects.toThrow(
+        'errors.company.overtimeOpen',
+      );
       const balaRow = (
         await as(hr, (s) => listOvertime(s, { periodId, personId: fx.persons.bala }))
       )[0]!;
@@ -949,6 +972,45 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       ).rejects.toThrow('errors.periodClose.snapshotUsed');
       const result = await as(payroll, (s) => payableDays(s, { periodId }));
       expect(result.usedBy.map((u) => u.reference)).toEqual(['run-1']);
+    });
+  });
+
+  // Last: it switches overtime off for the whole company of this test's database.
+  describe('a company that switches overtime off', () => {
+    it('may do so once it is paid; then none is worked out, checked or published', async () => {
+      expect(await as(hr, (s) => openOvertime(s))).toEqual([]);
+      const before = await as(hr, (s) => listOvertime(s, { periodId }));
+      const proposed = await as(hr, (s) => proposeOvertimeSetting(s, { notUsed: true }));
+      await as(admin, (s) =>
+        approveRequest(s, proposed.approvalRequestId, { comment: null }, { now: NOW }),
+      );
+      expect(await as(hr, (s) => overtimeNotUsed(s.tx, s.actor.orgId))).toBe(true);
+
+      const [next] = await as(hr, (s) =>
+        periodsFor(s, { legalEntityId: fx.entityId, from: '2026-10-26', to: '2026-10-26' }),
+      );
+      await expect(
+        as(hr, (s) => computePeriodOvertime(s, { periodId: next!.id }, { now: NOW })),
+      ).rejects.toThrow('errors.periodClose.overtimeSwitchedOff');
+      const checks = await as(hr, (s) => preCloseChecks(s, { periodId: next!.id }));
+      expect(checks.checks.map((c) => c.key)).not.toContain('overtime_pending');
+      // What was worked out and paid before stays as it was.
+      expect(await as(hr, (s) => listOvertime(s, { periodId }))).toEqual(before);
+
+      const [base] = await db()
+        .select({ id: ruleVersions.id })
+        .from(ruleVersions)
+        .where(eq(ruleVersions.versionKey, 'overtime_policy:demo:1'));
+      const draft = await as(hr, (s) =>
+        createDraft(s, {
+          mode: 'new_effective',
+          baseVersionId: base!.id,
+          effectiveFrom: '2027-04-01',
+        }),
+      );
+      await expect(as(hr, (s) => submitDraft(s, draft.id))).rejects.toThrow(
+        'errors.rules.overtimeSwitchedOff',
+      );
     });
   });
 });
