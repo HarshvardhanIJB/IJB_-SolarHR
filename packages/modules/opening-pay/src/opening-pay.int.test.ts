@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, sql } from '@solarhr/db/orm';
-import { openingPayRecords } from '@solarhr/db';
+import { and, eq, sql } from '@solarhr/db/orm';
+import { openingPayRecords, openingPaySettings, people } from '@solarhr/db';
 import { approveRequest, rejectRequest, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -25,6 +25,7 @@ import {
   resetTaxDeclarationSource,
   runChecks,
   runComputeSweep,
+  runPeopleLocked,
   sendForVerification,
   setPayrollRunClockOverride,
   verifyRun,
@@ -47,11 +48,13 @@ import {
   recordNoEarlierPay,
   reviewBatch,
   saveReturnFigures,
+  saveTolerance,
   submitBatch,
   templateRow,
   uploadFigures,
   type TemplateRow,
 } from './index';
+import { withBrought } from './returns';
 import { seedOpeningPay } from './seed';
 
 /*
@@ -377,6 +380,32 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(await db().select().from(openingPayRecords)).toEqual([]);
   });
 
+  it('refuses anyone bringing in their own, by name, and keeps nothing of the file', async () => {
+    const lead = eq(people.id, personId('lead'));
+    const [had] = await db().select({ userId: people.userId }).from(people).where(lead);
+    await db().update(people).set({ userId: preparer.userId! }).where(lead);
+    try {
+      const own = await upload('own.xlsx', [
+        templateRow({ employeeCode: code('lead'), month: '2026-04', taxable: 1n, taxDeducted: 0n }),
+      ]);
+      expect(own.status).toBe('dry_run_errors');
+      expect(own.errors.map((e) => e.message).join(' ')).toContain(
+        `${team.fx.names.lead}: nobody brings in their own pay.`,
+      );
+      await expect(
+        as(preparer, (s) =>
+          recordNoEarlierPay(s, {
+            personIds: [personId('lead'), personId('dev')],
+            reason: 'Nothing was paid at all.',
+          }),
+        ),
+      ).rejects.toThrow('errors.openingPay.ownStatement');
+      expect(await db().select().from(openingPayRecords)).toEqual([]);
+    } finally {
+      await db().update(people).set({ userId: had!.userId }).where(lead);
+    }
+  });
+
   it('changes nothing until a second person approves', async () => {
     const result = await upload('april-to-january.xlsx', [
       ...rowsFor('director', MONTHS),
@@ -456,6 +485,14 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
         reason: 'Paid from the next month.',
       }),
     );
+    // Worked in March, with February's run still open: that month is not brought in beside it.
+    clock = at('2027-03-05');
+    const open = await upload('with-open-month.xlsx', rowsFor('head', [...MONTHS, '2027-02']));
+    clock = at('2027-02-27');
+    expect(open.status).toBe('dry_run_errors');
+    expect(open.errors.map((e) => e.message)).toEqual([
+      expect.stringContaining('is in the open pay run of'),
+    ]);
     await compute(febRun);
     // The months before the group began are no obstacle where their figures are on record.
     const preview = await as(preparer, (s) =>
@@ -495,6 +532,10 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     await as(verifier, (s) => verifyRun(s, { runId: febRun }));
     await as(team.reviewer, (s) => approveRun(s, { runId: febRun }));
     await as(preparer, (s) => lockRun(s, { runId: febRun }));
+    // What a payslip says comes from what the run counted, not from the records when it is made.
+    const paid = await as(preparer, (s) => runPeopleLocked(s, { runId: febRun }));
+    const flag = (key: Key) => paid.find((p) => p.personId === personId(key))!.earlierPayElsewhere;
+    expect([flag('director'), flag('head'), flag('bala')]).toEqual([true, true, false]);
   });
 
   it('takes the rest of the year’s tax in March, to the paise', async () => {
@@ -568,6 +609,59 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(record.versions.filter((v) => v.inForce).map((v) => v.version)).toEqual([1]);
   });
 
+  it('drops no approved month unless it is removed with a reason, and shows the change', async () => {
+    const kept = MONTHS.slice(0, -1);
+    const short = await upload('short.xlsx', rowsFor('asha', kept));
+    expect(short.status).toBe('dry_run_errors');
+    expect(short.errors.map((e) => e.message)).toEqual([
+      'January 2027 was approved before and is not in this file: give it again, or remove it with a reason.',
+    ]);
+    const removed = await upload('removed.xlsx', [
+      ...rowsFor('asha', kept),
+      templateRow({
+        employeeCode: code('asha'),
+        month: '2027-01',
+        taxable: 0n,
+        taxDeducted: 0n,
+        removeReason: 'Entered for the wrong person.',
+      }),
+    ]);
+    expect(removed.errors).toEqual([]);
+    expect(removed.warnings.map((e) => e.message).join(' ')).toContain('January 2027 is removed');
+    const sent = await as(preparer, (s) => submitBatch(s, removed.batchId));
+    const review = await as(verifier, (s) => reviewBatch(s, removed.batchId));
+    const changes = review.people[0]!.changes!;
+    expect(changes.filter((c) => c.changed)).toEqual([
+      expect.objectContaining({
+        month: '2027-01',
+        after: null,
+        reason: 'Entered for the wrong person.',
+      }),
+    ]);
+    expect(changes).toHaveLength(MONTHS.length);
+    await as(verifier, (s) =>
+      rejectRequest(s, sent.approvalRequestId, { comment: 'Keep January.' }, { now: clock }),
+    );
+  });
+
+  it('keeps what was typed for a quarter the next approver does not reach', () => {
+    const stored = (legalEntityId: string, returnTds: bigint) => ({
+      legalEntityId,
+      quarter: 1,
+      returnTaxable: null,
+      returnTds,
+      broughtTaxable: 10n,
+      broughtTds: 1n,
+    });
+    const reached = [
+      { legalEntityId: 'north', quarter: 1, taxable: 0n, tds: 0n, allTaxable: 20n, allTds: 2n },
+    ];
+    expect(withBrought([stored('north', 5n), stored('south', 7n)], reached)).toEqual([
+      { ...stored('north', 5n), broughtTaxable: 20n, broughtTds: 2n },
+      stored('south', 7n),
+    ]);
+  });
+
   it('shows figures to payroll alone, in the service and in the database', async () => {
     for (const actor of [team.hr, team.managers.director, employee]) {
       await expect(as(actor, (s) => overview(s))).rejects.toThrow();
@@ -604,8 +698,88 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect((await as(admin, (s) => overview(s))).canPrepare).toBe(false);
     const view = await as(verifier, (s) => overview(s));
     const states = view.people.filter((p) => teamIds().includes(p.personId)).map((p) => p.state);
-    expect(states.filter((x) => x === 'approved')).toHaveLength(3);
+    expect(states.filter((x) => x === 'approved')).toHaveLength(2);
     expect(states.filter((x) => x === 'no_earlier_pay')).toHaveLength(3);
     expect(states).not.toContain('missing');
+    // Left out of February's locked run before this product ever paid them: still to be confirmed.
+    expect(view.people.find((p) => p.personId === personId('asha'))).toMatchObject({
+      state: 'confirm',
+      confirm: ['2027-02'],
+    });
+  });
+
+  it('keeps the tolerance to payroll in the database as well', async () => {
+    await as(verifier, (s) => saveTolerance(s, { percent: 7 }));
+    expect(await as(team.hr, (s) => s.tx.select().from(openingPaySettings))).toEqual([]);
+    await as(team.hr, (s) => s.tx.update(openingPaySettings).set({ tolerancePercent: 90 }));
+    const rows = await db().select().from(openingPaySettings);
+    expect(rows.map((r) => r.tolerancePercent)).toEqual([7]);
+    await expect(db().delete(openingPaySettings)).rejects.toThrow();
+  });
+
+  it('gives a brought-in month the minimum wage a run would read, or says it cannot', async () => {
+    // Test data only: the guards that make approved settings final are set aside for it.
+    const employmentOf = (key: Key) =>
+      sql`(select id from employments where person_id = ${personId(key)}::uuid)`;
+    await db().execute(sql`alter table contribution_settings disable trigger user`);
+    await db().execute(
+      sql`update contribution_settings set min_wage_zone = 'zone_a', min_wage_skill = 'skilled'
+          where employment_id in ${employmentOf('director')}`,
+    );
+    await db().execute(
+      sql`update contribution_settings set effective_from = '2027-02-01'
+          where employment_id in ${employmentOf('head')}`,
+    );
+    await db().execute(sql`alter table contribution_settings enable trigger user`);
+    const wages = await as(preparer, (s) =>
+      wageHistory(s, {
+        from: '2026-04-01',
+        to: '2026-04-30',
+        personIds: [personId('director'), personId('head')],
+      }),
+    );
+    const of = (key: Key) => wages.find((w) => w.personId === personId(key))!;
+    expect(of('director').minimumWage).toEqual({ zone: 'zone_a', skill: 'skilled' });
+    expect(of('director').state).toBeTruthy();
+    expect(of('director').minimumWageUnknown).toBeUndefined();
+    expect(of('head').minimumWageUnknown).toBe(true);
+  });
+
+  it('lets an entity’s bonus preparer read its months of someone since moved away', async () => {
+    const entity = team.fx.entityId;
+    const { rows: found } = await db().execute<{ code: string; other: string }>(
+      sql`select e.code, (select o.id from legal_entities o
+            where o.org_id = e.org_id and o.id <> e.id limit 1) as other
+          from legal_entities e where e.id = ${entity}::uuid`,
+    );
+    const bonusPreparer = await (
+      await createCompStaff(t, {
+        name: 'Esha Entity Demo-Opening',
+        roleKey: 'payroll',
+        scope: { entity: found[0]!.code },
+      })
+    ).actor();
+    await db().execute(sql`alter table position_versions disable trigger user`);
+    await db().execute(
+      sql`update position_versions set legal_entity_id = ${found[0]!.other}::uuid
+          where position_id in (select position_id from employments
+            where person_id = ${personId('director')}::uuid)`,
+    );
+    await db().execute(sql`alter table position_versions enable trigger user`);
+    const [record] = await db()
+      .select({ id: openingPayRecords.id })
+      .from(openingPayRecords)
+      .where(
+        and(
+          eq(openingPayRecords.personId, personId('director')),
+          eq(openingPayRecords.versionNo, 2),
+        ),
+      );
+    const sealed = await as(bonusPreparer, (s) =>
+      s.tx.execute(
+        sql`select id from opening_pay_data(${t.orgId}::uuid, array[${record!.id}::uuid])`,
+      ),
+    );
+    expect(sealed.rows).toEqual([{ id: record!.id }]);
   });
 });

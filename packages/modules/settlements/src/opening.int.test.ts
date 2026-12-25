@@ -1,0 +1,237 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
+import {
+  approveRun,
+  createRun,
+  getVariance,
+  lockRun,
+  markReviewed,
+  queueCompute,
+  recordPayment,
+  registerOpeningPaySource,
+  resetOpeningPaySource,
+  runChecks,
+  runComputeSweep,
+  sendForVerification as sendRun,
+  verifyRun,
+  type ApprovedCover,
+  type OpeningMonth,
+} from '@solarhr/module-payroll-run';
+import type { SettlementResult } from '@solarhr/payroll';
+import type { RuleBook } from '@solarhr/rules';
+import { minimumWageOf } from './facts';
+import {
+  approveSettlement,
+  getSettlement,
+  getSettlementFigures,
+  sendForVerification,
+  startSettlement,
+  verifySettlement,
+} from './index';
+import { fingerprintMonths } from './pure/lists';
+import {
+  addBank,
+  as,
+  at,
+  closeAttendancePeriod,
+  creditLeave,
+  lockAugust,
+  pinAllClocks,
+  seedSettlementsForTest,
+  startStory,
+  type Story,
+} from './testing';
+
+/*
+ * A leaver whose leaving month was paid before this product (opening figures): the settlement goes
+ * ahead for everything else it owes, the month's salary is not paid again, and the month's run pays
+ * the settlement. The figures are stood in for by a source of invented ones.
+ */
+
+const gate = await databaseTestGate();
+
+/** What the old system paid Chetan for September. */
+const SEPTEMBER: OpeningMonth = {
+  month: '2026-09',
+  taxableSalary: 99_999_00n,
+  tds: 500_00n,
+  professionalTax: 200_00n,
+  basicSalary: 50_000_00n,
+  hraReceived: 20_000_00n,
+  gross: 99_999_00n,
+  bonusWage: 50_000_00n,
+  paidDays: '18',
+  regime: 'new',
+  esiCovered: false,
+};
+
+describe.skipIf(!gate.available)('a settlement of a month brought in (database)', () => {
+  let t: SeededTestDatabase;
+  let store: TestObjectStore;
+  let st: Story;
+  let chetanId: string;
+  let settlementId: string;
+  const db = () => t.client.db;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    store = await createTestObjectStore();
+    await seedSettlementsForTest(t);
+    await seedPeopleRequests(t.client.db, t.orgId);
+    st = await startStory(t, { prefix: 'FNB' });
+    await lockAugust(st);
+    chetanId = st.team.fx.persons.chetan;
+    const entity = st.team.fx.entityId;
+    const figures: ApprovedCover = {
+      id: '00000000-0000-4000-8000-000000000001',
+      legalEntityId: entity,
+      kind: 'figures',
+      months: [SEPTEMBER.month],
+    };
+    // Everyone else is stated to have had nothing before August.
+    const nothing: ApprovedCover = {
+      id: '00000000-0000-4000-8000-000000000002',
+      legalEntityId: entity,
+      kind: 'no_earlier_pay',
+      months: ['2026-04', '2026-05', '2026-06', '2026-07'],
+    };
+    registerOpeningPaySource({
+      coverage: async (_s, query) =>
+        new Map(query.personIds.map((id) => [id, [id === chetanId ? figures : nothing]] as const)),
+      months: async (_s, query) =>
+        new Map(
+          query.versionIds
+            .filter((id) => id === figures.id)
+            .map((id) => [id, [SEPTEMBER]] as const),
+        ),
+      monthsBetween: async (_s, query) =>
+        (!query.personIds || query.personIds.includes(chetanId)) &&
+        query.from.slice(0, 7) <= SEPTEMBER.month &&
+        query.to.slice(0, 7) >= SEPTEMBER.month
+          ? [{ personId: chetanId, legalEntityId: entity, versionId: figures.id, month: SEPTEMBER }]
+          : [],
+    });
+    pinAllClocks(at('2026-09-20'));
+    await creditLeave(st, chetanId, 'EL', 6000, '2026-09-01', 'brought-in-el');
+  }, 900_000);
+
+  afterAll(async () => {
+    resetOpeningPaySource();
+    pinAllClocks(null);
+    await store?.cleanup();
+    await t?.drop();
+  });
+
+  it('works the settlement out without paying the month’s salary again', async () => {
+    const row = await as(st, st.preparer, (s) =>
+      startSettlement(
+        s,
+        {
+          personId: chetanId,
+          lastWorkingDay: '2026-09-18',
+          reason: 'resignation',
+          noticeServedDays: 27,
+          noticeRequiredDays: 30,
+        },
+        { now: at('2026-09-20') },
+      ),
+    );
+    settlementId = row.id;
+    const view = await as(st, st.preparer, (s) => getSettlement(s, { id: row.id }));
+    expect(view.problems).not.toContain('FINAL_MONTH_LOCKED');
+    expect(row.resultStatus).toBe('ok');
+    const { result } = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: row.id, reason: 'Settlement test check' }),
+    );
+    const r = result as SettlementResult;
+    // No salary of the month: what is paid is what the settlement adds.
+    const added = r.items.filter((i) => i.kind === 'earning').reduce((a, i) => a + i.amount, 0n);
+    expect(added).toBeGreaterThan(0n);
+    expect(r.totals.gross).toBe(added);
+    expect(r.items.map((i) => i.code)).toContain('notice_recovery');
+    // The month's pay is still part of the year: for tax, and for the bonus.
+    const sheet = r.engine.taxSheet!;
+    const applied = sheet.regimes.find((x) => x.regime === sheet.regime.applied)!;
+    const soFar = applied.lines.find((l) => l.key === 'salary.current.ytd')!.amount as bigint;
+    expect(soFar).toBeGreaterThanOrEqual(SEPTEMBER.taxableSalary);
+    expect(r.bonus!.months.map((m) => m.periodFrom)).toContain('2026-09-01');
+  });
+
+  it('is paid by the month’s run, which pays no salary for it either', async () => {
+    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
+    await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
+    pinAllClocks(at('2026-09-28'));
+    st.periods.sep = await closeAttendancePeriod(st.t, st.team, {
+      from: '2026-08-26',
+      to: '2026-09-25',
+      now: at('2026-09-28'),
+    });
+    await addBank(
+      st,
+      'dev',
+      7,
+      [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0),
+    );
+    const run = await as(st, st.preparer, (s) =>
+      createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-09' }),
+    );
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: run.id }, { now: at('2026-09-28') }));
+    expect((await runComputeSweep(db(), { now: at('2026-09-28') })).failed).toBe(0);
+    const checks = await as(st, st.preparer, (s) => runChecks(s, { runId: run.id }));
+    expect(
+      checks.checks.find((c) => c.key === 'opening_pay_month_paid')?.items.map((i) => i.personId),
+    ).toEqual([chetanId]);
+    await as(st, st.preparer, (s) => sendRun(s, { runId: run.id }));
+    const variance = await as(st, st.verifier, (s) => getVariance(s, { runId: run.id }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length)
+      await as(st, st.verifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+    await as(st, st.verifier, (s) => verifyRun(s, { runId: run.id }));
+    await as(st, st.approver, (s) => approveRun(s, { runId: run.id }));
+    // The lock holds the run's figures against the approved settlement: they match.
+    await as(st, st.preparer, (s) => lockRun(s, { runId: run.id }));
+    await as(st, st.verifier, (s) =>
+      recordPayment(
+        s,
+        { runId: run.id, paidOn: '2026-09-28', bankReference: 'FNF-TEST-002' },
+        { now: at('2026-09-28') },
+      ),
+    );
+    const paid = await as(st, st.preparer, (s) =>
+      getSettlement(s, { id: settlementId }, { now: at('2026-09-28') }),
+    );
+    expect(paid.status).toBe('paid');
+  });
+});
+
+describe('statutory bonus on months brought in', () => {
+  const month = {
+    periodFrom: '2026-09-01',
+    state: null,
+    minimumWage: null,
+  };
+
+  it('says the minimum wage is unknown, never that there is none', () => {
+    const warnings: string[] = [];
+    // Answered before any rule is read.
+    expect(minimumWageOf({} as RuleBook, { ...month, minimumWageUnknown: true }, warnings)).toBe(
+      0n,
+    );
+    expect(warnings).toEqual(['MINIMUM_WAGE_UNKNOWN']);
+  });
+
+  it('changes a bonus run’s fingerprint when the figures behind a month are corrected', () => {
+    const of = (version: string) =>
+      fingerprintMonths([
+        { personId: 'a', periodFrom: '2026-09-01', runIds: [], openingVersionIds: [version] },
+      ]);
+    expect(of('first')).not.toEqual(of('second'));
+  });
+});

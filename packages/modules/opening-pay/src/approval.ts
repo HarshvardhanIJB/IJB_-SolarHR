@@ -1,13 +1,15 @@
 import { and, eq, sql } from '@solarhr/db/orm';
 import { openingPayBatches, openingPayRecords } from '@solarhr/db';
 import { AccessDeniedError, ConflictError, type ScopedSession } from '@solarhr/core';
-import { entitySpans } from '@solarhr/module-payroll-run';
+import { entitySpans, openRunMonths } from '@solarhr/module-payroll-run';
+import { toJson } from '@solarhr/payroll';
 import { BATCH_AUDIT } from './constants';
 import { currentYear, peopleInScope, requireFigures } from './context';
+import { unsealMonths } from './data';
 import { loadBatch, rejectRecords } from './imports';
 import { openingPayPermissions as p } from './permissions';
 import { quarterSums, sealReturns, storedReturns, withBrought } from './returns';
-import { firstLockedMonths, monthProblem } from './rules';
+import { approvedVersions, firstLockedMonths, monthProblem } from './rules';
 
 /*
  * The approver's decision, run inside its transaction: the records become the approved version of
@@ -36,8 +38,23 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
   const taxYear = { label: batch.taxYear, start: batch.taxYearStart, end: batch.taxYearEnd };
   const spans = await entitySpans(session, ids);
   const locked = await firstLockedMonths(session, ids, taxYear);
-  for (const r of records)
+  const approved = await approvedVersions(session, ids, batch.taxYear);
+  const open = await openRunMonths(session, ids, taxYear);
+  const rowsOf = async (sealed: string | null) =>
+    new Map<string, string>(
+      sealed ? (await unsealMonths(session, sealed)).map((m) => [m.month, toJson(m)] as const) : [],
+    );
+  for (const r of records) {
+    // Nothing approved before is dropped unless it was taken out with a reason.
+    const old = approved.get(`${r.personId}:${r.legalEntityId}`);
+    const removed = new Set(r.removals.map((x) => x.month));
+    if (old?.months.some((m) => !r.months.includes(m) && !removed.has(m)))
+      throw new ConflictError('errors.openingPay.stale');
+    const had = await rowsOf(old?.dataEnc ?? null);
+    const has = await rowsOf(r.dataEnc);
     for (const month of r.months) {
+      // A month carried over unchanged from the approved version is not new.
+      const carried = had.has(month) && had.get(month) === has.get(month);
       const problem = monthProblem({
         month,
         legalEntityId: r.legalEntityId,
@@ -46,8 +63,16 @@ export async function commitBatch(session: ScopedSession, batchId: string): Prom
         spans: spans.get(r.personId) ?? [],
         firstLocked: locked.get(`${r.personId}:${r.legalEntityId}`),
       });
-      if (problem) throw new ConflictError('errors.openingPay.stale');
+      if (problem && !(carried && problem === 'locked'))
+        throw new ConflictError('errors.openingPay.stale');
+      if (
+        r.kind === 'figures' &&
+        !old?.months.includes(month) &&
+        open.has(`${r.personId}:${month}`)
+      )
+        throw new ConflictError('errors.openingPay.openRun');
     }
+  }
 
   // A statement never takes the place of figures approved meanwhile.
   for (const r of records) {

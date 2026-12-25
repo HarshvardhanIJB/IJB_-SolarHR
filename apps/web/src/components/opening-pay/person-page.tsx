@@ -43,6 +43,7 @@ function Record({ data }: { data: OpeningRecord }) {
   const money = useMoney();
   const [stating, setStating] = useState<string[] | null>(null);
   const behind = data.state === 'missing' || data.state === 'gap';
+  const open = behind || data.state === 'confirm';
   return (
     <Page>
       <PageHeader
@@ -53,12 +54,18 @@ function Record({ data }: { data: OpeningRecord }) {
         back={{ href: '/staff/payroll/opening', label: t('back') }}
         meta={<Badge tone={STATE_TONE[data.state]}>{ts(data.state)}</Badge>}
         actions={
-          behind && data.canPrepare ? (
+          open && data.canPrepare ? (
             <Button onClick={() => setStating([data.personId])}>{tl('noEarlierPay')}</Button>
           ) : undefined
         }
       />
       <div className="flex flex-col gap-4">
+        {data.self && <Banner tone="info" title={t('own')} />}
+        {data.confirm.length > 0 && (
+          <Banner tone="warning" title={t('confirm', { months: monthsText(data.confirm) })}>
+            {t('confirmText')}
+          </Banner>
+        )}
         {behind && data.missing.length > 0 && (
           <Banner
             tone={data.state === 'missing' ? 'negative' : 'warning'}

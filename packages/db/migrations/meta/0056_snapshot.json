@@ -1,5 +1,5 @@
 {
-  "id": "ce94302a-425c-45ae-9cb3-c882948c5a6a",
+  "id": "2521d331-dc76-4621-bbc9-d91984068dad",
   "prevId": "333bbb92-127d-4e30-a234-d891b27a9838",
   "version": "7",
   "dialect": "postgresql",
@@ -73945,6 +73945,13 @@
         },
         "months": {
           "name": "months",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "removals": {
+          "name": "removals",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

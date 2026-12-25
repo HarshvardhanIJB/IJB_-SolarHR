@@ -139,6 +139,8 @@ export const openingPayRecords = pgTable(
     versionNo: integer('version_no'),
     /** The months the figures cover, as YYYY-MM; empty for a statement. */
     months: jsonb('months').$type<string[]>().notNull().default([]),
+    /** Months of the version this one replaces that were taken out on purpose, each with why. */
+    removals: jsonb('removals').$type<{ month: string; reason: string }[]>().notNull().default([]),
     /** The month rows with their amounts, sealed; null for a statement. */
     dataEnc: text('data_enc'),
     approvedBy: uuid('approved_by'),

@@ -306,6 +306,10 @@
         "title": "Tax so far this year left out some months",
         "text": "This product has already deducted tax for these people without the months shown beside each name. Bring those months in and the later runs put the tax right."
       },
+      "opening_pay_month_paid": {
+        "title": "Salary of this month was brought in",
+        "text": "Figures from before this product were approved for this month for these people. Where they show pay, this run pays no salary for the month again; other items are still paid."
+      },
       "tax_nil_months": {
         "title": "Months with no pay counted for tax",
         "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."

@@ -1,5 +1,5 @@
-import { eq } from '@solarhr/db/orm';
-import { people } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
+import { people, roleAssignments, roles } from '@solarhr/db';
 import {
   openingTaxYear,
   openingWorkbook,
@@ -23,17 +23,19 @@ import { part, personByName, type Chapter } from './shared';
  * The invented company's story starts part-way through a tax year, and no pay is recorded before it.
  * Before the first pay run, payroll states that there was none for everyone who was employed by then
  * (the runs would not work out their tax otherwise; a statement adds no figure, so no demo pay
- * changes). One payroll sign-in prepares and the other approves; each one's own statement is approved
- * by the other.
+ * changes). One payroll sign-in prepares and the other approves. Nobody prepares or approves their
+ * own, so each payroll user's statement is prepared by the other and signed off by the director, who
+ * holds the payroll role for that signature only.
  *
  * After pay, so that no run already made changes: figures for the person who has left are brought in
  * and approved (a second version on their record), and a correction for one other person is left
  * waiting: Vikram (payroll) holds it. A second run adds nothing.
  */
 
-/** Arjun (payrollexec) prepares; Vikram (payroll) checks. */
+/** Arjun (payrollexec) prepares; Vikram (payroll) checks; the director signs off their own two. */
 const PREPARER = 'payrollexec';
 const CHECKER = 'payroll';
+const THIRD = 'director';
 const REASON = 'Demonstration data: nothing is recorded as paid before the story begins.';
 
 async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
@@ -42,7 +44,6 @@ async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
     .select({ id: people.id, userId: people.userId })
     .from(people)
     .where(eq(people.orgId, ctx.orgId));
-  const checkerUser = await ctx.userId(CHECKER);
   const missing = await ctx.as(PREPARER, async (s) => {
     const view = await overview(s);
     // The year of the story's first month, which is not today's on a release after the packs end.
@@ -61,21 +62,58 @@ async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
       .filter(([id, o]) => o.standing.state === 'missing' && !waiting.has(id))
       .map(([id]) => id);
   });
-  // The checker's own statement goes the other way round: nobody approves their own.
-  const own = new Set(everyone.filter((p) => p.userId === checkerUser).map((p) => p.id));
+  const ownOf = async (key: string) => {
+    const userId = await ctx.userId(key);
+    return new Set(everyone.filter((p) => p.userId === userId).map((p) => p.id));
+  };
+  const preparerOwn = await ownOf(PREPARER);
+  const checkerOwn = await ownOf(CHECKER);
   for (const [maker, approver, ids] of [
-    [PREPARER, CHECKER, missing.filter((id) => !own.has(id))],
-    [CHECKER, PREPARER, missing.filter((id) => own.has(id))],
+    [PREPARER, CHECKER, missing.filter((id) => !preparerOwn.has(id) && !checkerOwn.has(id))],
+    [CHECKER, THIRD, missing.filter((id) => preparerOwn.has(id))],
+    [PREPARER, THIRD, missing.filter((id) => checkerOwn.has(id))],
   ] as const) {
     if (ids.length === 0) continue;
     await part(tally, 'statements of no earlier pay', async () => {
-      const made = await ctx.as(maker, (s) =>
-        recordNoEarlierPay(s, { personIds: ids, reason: REASON, before: line.start }),
-      );
-      await ctx.approve(made.approvalRequestId, approver, new Date());
-      tally.add('people stated as paid nothing earlier', ids.length);
+      const takeBack = approver === THIRD ? await lendPayrollRole(ctx, approver, line.start) : null;
+      try {
+        const made = await ctx.as(maker, (s) =>
+          recordNoEarlierPay(s, { personIds: ids, reason: REASON, before: line.start }),
+        );
+        await ctx.approve(made.approvalRequestId, approver, new Date());
+        tally.add('people stated as paid nothing earlier', ids.length);
+      } finally {
+        await takeBack?.();
+      }
     });
   }
+}
+
+/** Gives a login the payroll role, and returns what takes it away again. */
+async function lendPayrollRole(
+  ctx: StoryContext,
+  key: string,
+  month: string,
+): Promise<() => Promise<void>> {
+  const [role] = await ctx.db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(and(eq(roles.orgId, ctx.orgId), eq(roles.key, 'payroll')));
+  const [lent] = await ctx.db
+    .insert(roleAssignments)
+    .values({
+      orgId: ctx.orgId,
+      userId: await ctx.userId(key),
+      roleId: role!.id,
+      scopeType: 'all',
+      effectiveFrom: `${month}-01`,
+    })
+    .returning({ id: roleAssignments.id });
+  ctx.forgetActors();
+  return async () => {
+    await ctx.db.delete(roleAssignments).where(eq(roleAssignments.id, lent!.id));
+    ctx.forgetActors();
+  };
 }
 
 export const openingChapter: Chapter = {
@@ -112,7 +150,8 @@ async function bring(
     const spans = (await entitySpans(s, [person.personId])).get(person.personId) ?? [];
     const months: string[] = [];
     for (let month = year.start.slice(0, 7); month < line.start; month = nextMonth(month))
-      if (spans.some((x) => x.from <= `${month}-28` && (!x.to || x.to >= `${month}-01`)))
+      // Every month employed on any day of it, as the statement before it counted them.
+      if (spans.some((x) => x.from <= `${month}-31` && (!x.to || x.to >= `${month}-01`)))
         months.push(month);
     if (months.length === 0 || !spans[0]) return null;
     const record = await salaryOnRecord(s, {

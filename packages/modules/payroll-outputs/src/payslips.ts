@@ -30,12 +30,7 @@ import {
   listIdentifiers,
   personCondition,
 } from '@solarhr/module-people';
-import {
-  openingBroughtIn,
-  runChecks,
-  runPeopleLocked,
-  runsResource,
-} from '@solarhr/module-payroll-run';
+import { runChecks, runPeopleLocked, runsResource } from '@solarhr/module-payroll-run';
 import { AUDIT, DOC_TYPES, EVENTS, FILE_ACCESS, SEAL } from './constants';
 import {
   can,
@@ -192,6 +187,9 @@ export async function createSlips(
     let releasedFrom: string | null = null;
     let releasedFromRunId: string | null = null;
     let time = person.time;
+    // Whether the calculation behind these figures counted pay brought in: as the run stored it,
+    // never as the records stand when the slip is made.
+    let elsewhere = g.locked.get(person.personId)?.earlierPayElsewhere === true;
     let period = { from: summary.periodFrom, to: summary.periodTo };
     let job: Job = {
       title: who?.title ?? null,
@@ -207,6 +205,7 @@ export async function createSlips(
         continue;
       }
       year = original.taxYear;
+      elsewhere = original.earlierPayElsewhere;
       lines = original.lines;
       totals = original.totals;
       time = original.time;
@@ -265,10 +264,7 @@ export async function createSlips(
       })(),
     };
     // Where pay of earlier months was brought in, the slip says its year to date starts here.
-    if (year.start)
-      source.earlierPayElsewhere = (
-        await openingBroughtIn(s, { personIds: [person.personId], taxYearStart: year.start })
-      ).has(person.personId);
+    if (year.start) source.earlierPayElsewhere = elsewhere;
     const data = assemblePayslip(source);
     await s.tx.insert(payrollPayslips).values({
       orgId: s.actor.orgId,
@@ -305,6 +301,8 @@ interface HeldRun {
   jobs: Map<string, Job>;
   /** The held month's tax year by person, as the held run's own calculation stored it (never a typed date). */
   taxYears: Map<string, { start: string | null; end: string | null }>;
+  /** Whose held month counted pay brought in from before this product paid them. */
+  broughtIn: Set<string>;
 }
 
 async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
@@ -314,7 +312,9 @@ async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
     .where(eq(payrollRuns.id, runId));
   if (!run) throw new NotFoundError();
   const taxYears: HeldRun['taxYears'] = new Map();
+  const broughtIn = new Set<string>();
   for (const p of await runPeopleLocked(s, { runId })) {
+    if (p.earlierPayElsewhere) broughtIn.add(p.personId);
     const sheet = p.taxSheet as StoredTaxYear;
     taxYears.set(p.personId, {
       start: sheet?.taxYearStart ?? null,
@@ -330,7 +330,7 @@ async function loadHeldRun(s: ScopedSession, runId: string): Promise<HeldRun> {
       grade: names.grades.get(seat.gradeId) ?? null,
       location: seat.locationId ? (names.locations.get(seat.locationId) ?? null) : null,
     });
-  return { periodTo: run.periodTo, jobs, taxYears };
+  return { periodTo: run.periodTo, jobs, taxYears, broughtIn };
 }
 
 /** The register row made when the held month was locked (the lines of the pay being released). */
@@ -367,6 +367,7 @@ async function heldRowOf(
     ...body,
     job: held.jobs.get(person.personId) ?? null,
     taxYear: held.taxYears.get(person.personId) ?? { start: null, end: null },
+    earlierPayElsewhere: held.broughtIn.has(person.personId),
     runId: from.runId,
     periodFrom: from.periodFrom,
     periodTo: held.periodTo,

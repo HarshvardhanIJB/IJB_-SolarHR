@@ -179,9 +179,15 @@ export function minimumWageOf(
     periodFrom: string;
     state: string | null;
     minimumWage: { zone: string; skill: string } | null;
+    /** A month paid before this product whose minimum wage cannot be said. */
+    minimumWageUnknown?: boolean;
   },
   warnings: string[],
 ): bigint {
+  if (month.minimumWageUnknown) {
+    if (!warnings.includes('MINIMUM_WAGE_UNKNOWN')) warnings.push('MINIMUM_WAGE_UNKNOWN');
+    return 0n;
+  }
   const mw = minimumWageMonthly(book, {
     country: COUNTRY,
     date: month.periodFrom,
@@ -235,7 +241,10 @@ export async function gatherFacts(
     from: monthStart(lwd),
     to: monthStart(lwd),
   });
-  if (lockedFinal.length > 0) problems.push('FINAL_MONTH_LOCKED');
+  // A month brought in from before this product has no run: its salary is left out of the figures
+  // here (the preview does that) and everything else the settlement owes still goes ahead.
+  if (lockedFinal.some((m) => m.runIds.length > 0)) problems.push('FINAL_MONTH_LOCKED');
+  const finalBroughtIn = lockedFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds);
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
@@ -275,7 +284,9 @@ export async function gatherFacts(
       const months = await wageHistory(d, {
         personIds: [row.personId],
         from: year.from,
-        to: addDays(monthStart(lwd), -1),
+        // The calculation adds the final month from its own salary; one brought in pays none
+        // here, so its wages come from the figures.
+        to: finalBroughtIn ? lwd : addDays(monthStart(lwd), -1),
       });
       bonusMonths = months.map((m) => ({
         periodFrom: m.periodFrom,

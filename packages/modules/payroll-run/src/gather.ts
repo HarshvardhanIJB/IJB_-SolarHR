@@ -100,6 +100,8 @@ export interface RowExtras {
     reversals: { payPeriodFrom: string; milli: number }[];
   };
   notes: string[];
+  /** The input counted months paid outside this product (a payslip says so). */
+  broughtIn?: boolean;
 }
 
 export interface Member {

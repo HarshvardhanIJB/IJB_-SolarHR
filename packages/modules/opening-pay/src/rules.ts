@@ -1,5 +1,5 @@
-import { and, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
-import { payrollRunPeople, payrollRuns } from '@solarhr/db';
+import { and, asc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
+import { openingPayRecords, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { addMonths, employedMonths, type EntitySpan } from '@solarhr/module-payroll-run';
 import type { TaxYear } from './context';
@@ -44,6 +44,38 @@ export async function firstLockedMonths(
     const had = out.get(key);
     if (had === undefined || month < had) out.set(key, month);
   }
+  return out;
+}
+
+export interface ApprovedRecord {
+  personId: string;
+  legalEntityId: string;
+  kind: 'figures' | 'no_earlier_pay';
+  months: string[];
+  dataEnc: string | null;
+}
+
+/** The approved version in force per person and legal entity (`personId:legalEntityId`). */
+export async function approvedVersions(
+  s: ScopedSession,
+  personIds: readonly string[],
+  taxYear: string,
+): Promise<Map<string, ApprovedRecord>> {
+  const out = new Map<string, ApprovedRecord>();
+  if (personIds.length === 0) return out;
+  const rows = await s.tx
+    .select()
+    .from(openingPayRecords)
+    .where(
+      and(
+        eq(openingPayRecords.orgId, s.actor.orgId),
+        eq(openingPayRecords.taxYear, taxYear),
+        eq(openingPayRecords.status, 'approved'),
+        inArray(openingPayRecords.personId, [...personIds]),
+      ),
+    )
+    .orderBy(asc(openingPayRecords.versionNo));
+  for (const r of rows) out.set(`${r.personId}:${r.legalEntityId}`, r);
   return out;
 }
 

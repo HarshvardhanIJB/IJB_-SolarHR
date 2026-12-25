@@ -22,6 +22,8 @@ export interface MonthOfPay {
   hra?: bigint;
   gross?: bigint;
   regime?: 'new' | 'old';
+  /** Takes the month out of the approved figures (give zero amounts with it). */
+  removeReason?: string;
 }
 
 export function templateRow(m: MonthOfPay): TemplateRow {
@@ -38,6 +40,7 @@ export function templateRow(m: MonthOfPay): TemplateRow {
     incomeTax: m.taxDeducted,
     taxablePay: m.taxable,
     regime: m.regime ?? 'new',
+    ...(m.removeReason ? { removeReason: m.removeReason } : {}),
   };
 }
 

@@ -113,12 +113,20 @@ export function sealReturns(s: ScopedSession, rows: readonly ReturnFigure[]): Pr
   return getFieldCipher().encrypt(toJson(rows), { orgId: s.actor.orgId, purpose: PURPOSE });
 }
 
-/** The stored figures with the brought-in totals as they stand now. */
+const sameQuarter = (
+  a: { legalEntityId: string; quarter: number },
+  b: { legalEntityId: string; quarter: number },
+) => a.legalEntityId === b.legalEntityId && a.quarter === b.quarter;
+
+/**
+ * The stored figures with the brought-in totals as they stand now. A quarter the signed-in user
+ * does not reach is not among their totals and is kept exactly as stored.
+ */
 export function withBrought(
   stored: readonly ReturnFigure[],
   sums: readonly QuarterSum[],
 ): ReturnFigure[] {
-  return sums.map((sum) => {
+  const reached = sums.map((sum) => {
     const had = stored.find(
       (r) => r.legalEntityId === sum.legalEntityId && r.quarter === sum.quarter,
     );
@@ -131,6 +139,7 @@ export function withBrought(
       broughtTds: sum.allTds,
     };
   });
+  return [...reached, ...stored.filter((r) => !sums.some((sum) => sameQuarter(r, sum)))];
 }
 
 const paise = (text: string | null): bigint | null => {
@@ -167,7 +176,13 @@ export async function saveReturnFigures(
     broughtTaxable: 0n,
     broughtTds: 0n,
   }));
-  const rows = withBrought(typed, sums);
+  // Only the quarters this approver reaches are theirs to write; the others stay as typed.
+  const stored = await storedReturns(s, batch);
+  const mine = typed.filter((f) => sums.some((sum) => sameQuarter(f, sum)));
+  const rows = withBrought(
+    [...mine, ...stored.filter((r) => !mine.some((f) => sameQuarter(r, f)))],
+    sums,
+  );
   await s.tx
     .update(openingPayBatches)
     .set({ returnCheckEnc: await sealReturns(s, rows), updatedBy: s.actor.userId })

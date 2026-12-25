@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { useMoney } from '../loans/hooks';
+import { monthText, useMoney } from '../loans/hooks';
 import { ApprovalPanel } from '../org/approval-panel';
 import { STATUS_TONE, useOpeningError, type OpeningReview } from './hooks';
 import { MonthsTable } from './months-table';
@@ -376,6 +376,7 @@ function People({ data }: { data: OpeningReview }) {
                   {shown ? t('hide') : t('show')}
                 </Button>
               </div>
+              {person.changes && <Changes changes={person.changes} />}
               {shown && (
                 <div className="mt-2">
                   <MonthsTable rows={person.months} label={t('months', { name: person.name })} />
@@ -386,5 +387,51 @@ function People({ data }: { data: OpeningReview }) {
         })}
       </ul>
     </Card>
+  );
+}
+
+/** What a correction changes against the version it replaces, month by month. */
+function Changes({
+  changes,
+}: {
+  changes: NonNullable<OpeningReview['people'][number]['changes']>;
+}) {
+  const t = useTranslations('openingPay.batch');
+  const money = useMoney();
+  const changed = changes.filter((c) => c.changed);
+  return (
+    <div className="mt-2" data-testid="opening-changes">
+      <p className="text-callout font-medium">
+        {changed.length === 0 ? t('unchanged') : t('changes')}
+      </p>
+      <ul className="text-callout">
+        {changed.map((c) => (
+          <li key={c.month} className="py-1" data-month={c.month}>
+            {monthText(c.month)}:{' '}
+            {!c.after ? (
+              <>
+                {t('removed')}
+                {c.reason && <> · {c.reason}</>}
+              </>
+            ) : !c.before ? (
+              t('added')
+            ) : (
+              t('differs')
+            )}
+            <span className="block text-caption text-text-2">
+              {(['taxable', 'tds', 'professionalTax', 'gross'] as const)
+                .filter((k) => c.before?.[k] !== c.after?.[k])
+                .map((k) => (
+                  <span key={k} className="block">
+                    {t(`change.${k}`)}:{' '}
+                    <span className="num">{c.before ? money(c.before[k]) : '—'}</span> →{' '}
+                    <span className="num">{c.after ? money(c.after[k]) : '—'}</span>
+                  </span>
+                ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

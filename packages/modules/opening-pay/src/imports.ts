@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { openingPayBatches, openingPayRecords, type OpeningPayIssue } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -18,10 +19,10 @@ import {
 import { entitySpans } from '@solarhr/module-payroll-run';
 import { BATCH_AUDIT, BATCH_ENTITY } from './constants';
 import { currentYear, peopleInScope, requireFigures, taxYearOn, type TaxYear } from './context';
-import { sealMonths } from './data';
+import { sealMonths, unsealMonths } from './data';
 import { openingPayPermissions as p } from './permissions';
-import { entitiesIn, firstLockedMonths } from './rules';
-import { monthRows, openingPaySpec, type MonthRow } from './spec';
+import { approvedVersions, entitiesIn, firstLockedMonths } from './rules';
+import { monthRows, openingPaySpec, type MonthRow, type RemovalRow } from './spec';
 
 /*
  * Bringing figures in: an uploaded file is dry-run, and a clean one is held as pending records (the
@@ -102,8 +103,13 @@ export async function uploadFigures(
   const errors = result.issues.filter((i) => i.severity === 'error');
   const warnings = result.issues.filter((i) => i.severity === 'warning');
   const clean = errors.length === 0;
-  const groups = clean ? byPerson((await monthRows(result.rows, { s, now })).accepted) : [];
+  const read = clean ? await monthRows(result.rows, { s, now }) : null;
+  const groups = byPerson(read?.accepted ?? []);
+  const removals: readonly RemovalRow[] = read?.removals ?? [];
   const people = new Set(groups.map((g) => g[0]!.personId)).size;
+  const personIds = [...new Set(groups.map((g) => g[0]!.personId))];
+  const before = await approvedVersions(s, personIds, year.label);
+  const paidFrom = await firstLockedMonths(s, personIds, year);
   const annotated =
     result.issues.length > 0
       ? await buildAnnotatedWorkbook(openingPaySpec, table, result.issues, now)
@@ -135,6 +141,17 @@ export async function uploadFigures(
     .returning();
   for (const rows of groups) {
     const first = rows[0]!;
+    const key = `${first.personId}:${first.legalEntityId}`;
+    const months = rows.map((r) => r.month);
+    // Months this product has paid since they were approved cannot be given again: they are kept
+    // as they were, so a correction never drops one.
+    const old = before.get(key);
+    const locked = paidFrom.get(key);
+    if (old?.dataEnc && locked !== undefined) {
+      const given = new Set(months.map((m) => m.month));
+      for (const m of await unsealMonths(s, old.dataEnc))
+        if (m.month >= locked && !given.has(m.month)) months.push(m);
+    }
     await s.tx.insert(openingPayRecords).values({
       orgId: s.actor.orgId,
       batchId: batch!.id,
@@ -143,11 +160,11 @@ export async function uploadFigures(
       taxYear: year.label,
       kind: 'figures',
       status: 'pending',
-      months: rows.map((r) => r.month.month).sort(),
-      dataEnc: await sealMonths(
-        s,
-        rows.map((r) => r.month),
-      ),
+      months: months.map((m) => m.month).sort(),
+      removals: removals
+        .filter((r) => r.personId === first.personId && r.legalEntityId === first.legalEntityId)
+        .map((r) => ({ month: r.month, reason: r.reason })),
+      dataEnc: await sealMonths(s, months),
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     });
@@ -298,6 +315,9 @@ export async function recordNoEarlierPay(
   if (!year.taxYear) throw new ConflictError('errors.openingPay.noTaxYear');
   const reach = await peopleInScope(s, p['opening_pay.figures.prepare'], ids);
   if (reach.size !== ids.length) throw new NotFoundError();
+  // Nobody prepares their own: refused whole, so that nothing goes on with a name left out unseen.
+  if ([...reach.values()].some((person) => person.userId === s.actor.userId))
+    throw new AccessDeniedError('errors.openingPay.ownStatement');
   const spans = await entitySpans(s, ids);
   const held = await s.tx
     .select({
@@ -319,6 +339,7 @@ export async function recordNoEarlierPay(
     throw new ConflictError('errors.openingPay.alreadyWaiting');
 
   const locked = await firstLockedMonths(s, ids, year.taxYear);
+  const approved = await approvedVersions(s, ids, year.taxYear.label);
   const before = input.before && input.before < year.month ? input.before : year.runMonth;
   const records: { personId: string; legalEntityId: string; months: string[] }[] = [];
   for (const personId of ids) {
@@ -331,6 +352,10 @@ export async function recordNoEarlierPay(
       }
     if (months.size === 0) throw new ConflictError('errors.openingPay.nothingToState');
     for (const [legalEntityId, list] of months) {
+      // A later statement keeps every month an approved one already named.
+      const old = approved.get(`${personId}:${legalEntityId}`);
+      for (const month of old?.months ?? []) if (!list.includes(month)) list.push(month);
+      list.sort();
       // A statement would take the place of the figures: they are replaced by figures only.
       if (
         held.some(

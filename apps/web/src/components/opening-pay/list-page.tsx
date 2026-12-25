@@ -60,7 +60,7 @@ export function OpeningPayPage() {
           <Badge tone={STATE_TONE[c.row.original.state]}>{ts(c.row.original.state)}</Badge>
         ),
       }),
-      col.accessor((r) => monthsText(r.missing), {
+      col.accessor((r) => monthsText(r.missing.length > 0 ? r.missing : r.confirm), {
         id: 'missing',
         header: t('months'),
         cell: (c) => c.getValue() || '—',
@@ -85,7 +85,8 @@ export function OpeningPayPage() {
   const chooseable = (ids: string[]) =>
     ids.filter((id) => {
       const row = data.people.find((p) => p.personId === id);
-      return row?.state === 'missing' || row?.state === 'gap';
+      // Nobody states their own: another payroll user does.
+      return !row?.self && ['missing', 'gap', 'confirm'].includes(row?.state ?? '');
     });
 
   return (
@@ -195,6 +196,11 @@ export function OpeningPayPage() {
               {r.missing.length > 0 && (
                 <span className="text-caption text-text-2">
                   {t('months')}: {monthsText(r.missing)}
+                </span>
+              )}
+              {r.confirm.length > 0 && (
+                <span className="text-caption text-text-2">
+                  {t('confirm', { months: monthsText(r.confirm) })}
                 </span>
               )}
             </div>

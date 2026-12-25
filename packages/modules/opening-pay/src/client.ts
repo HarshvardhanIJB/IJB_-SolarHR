@@ -4,6 +4,7 @@
 export const OPENING_STATES = [
   'missing',
   'gap',
+  'confirm',
   'waiting',
   'approved',
   'no_earlier_pay',

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
-import { payrollRunPeople, payrollRuns } from '@solarhr/db';
+import { payrollPayGroups, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
-import { taxMonthFactsOf } from './gather';
+import { loadMembers, taxMonthFactsOf } from './gather';
 import { openingPaySource, type ApprovedCover } from './opening';
 import {
   monthOf,
@@ -91,6 +91,66 @@ export async function firstPaidMonths(
     const had = mine.get(r.legalEntityId);
     if (had === undefined || month < had) mine.set(r.legalEntityId, month);
     out.set(r.personId, mine);
+  }
+  return out;
+}
+
+/**
+ * The open regular and supplementary runs of the tax year that would pay a month's salary, by
+ * person and month (`personId:YYYY-MM`), each with its pay group's name. A draft regular run not yet
+ * computed counts its group's members.
+ */
+export async function openRunMonths(
+  s: ScopedSession,
+  personIds: readonly string[],
+  taxYear: { start: string; end: string },
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (personIds.length === 0) return out;
+  const runs = await s.tx
+    .select({ run: payrollRuns, group: payrollPayGroups.name })
+    .from(payrollRuns)
+    .innerJoin(payrollPayGroups, eq(payrollPayGroups.id, payrollRuns.payGroupId))
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        inArray(payrollRuns.status, ['draft', 'verifying', 'approving', 'approved']),
+        inArray(payrollRuns.kind, ['regular', 'supplementary']),
+        gte(payrollRuns.periodFrom, taxYear.start),
+        lte(payrollRuns.periodFrom, taxYear.end),
+      ),
+    );
+  if (runs.length === 0) return out;
+  const wanted = new Set(personIds);
+  const rows = await s.tx
+    .select({
+      runId: payrollRunPeople.runId,
+      personId: payrollRunPeople.personId,
+      state: payrollRunPeople.state,
+      mode: payrollRunPeople.mode,
+    })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(
+          payrollRunPeople.runId,
+          runs.map((r) => r.run.id),
+        ),
+        inArray(payrollRunPeople.personId, [...wanted]),
+      ),
+    );
+  for (const { run, group } of runs) {
+    const listed = rows.filter((r) => r.runId === run.id);
+    const paid = new Set(
+      listed.filter((r) => r.state !== 'excluded' && r.mode === 'full').map((r) => r.personId),
+    );
+    if (run.kind === 'regular' && run.status === 'draft') {
+      const seen = new Set(listed.map((r) => r.personId));
+      for (const m of await loadMembers(s, run))
+        if (wanted.has(m.personId) && !seen.has(m.personId)) paid.add(m.personId);
+    }
+    for (const personId of paid) out.set(`${personId}:${monthOf(run.periodFrom)}`, group);
   }
   return out;
 }

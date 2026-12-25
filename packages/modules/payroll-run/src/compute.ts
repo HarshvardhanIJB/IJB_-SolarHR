@@ -486,6 +486,7 @@ export async function buildRows(
       esiPeriodNumber: env.esiPeriodNumber,
       earlier: mine,
       opening: openingArgs(env, before),
+      legalEntityId: run.legalEntityId,
       ...taxMonthArgs(taxMonths.get(row.personId)),
       noLongerOwed,
       oneOffEarnings: extra.earnings,
@@ -512,6 +513,7 @@ export async function buildRows(
         reversals: tf?.time?.reversals ?? [],
       },
       notes: [],
+      ...(assembled.notes.openingMonths.length > 0 ? { broughtIn: true } : {}),
     };
     out.push({
       row,
@@ -1173,6 +1175,7 @@ async function buildAfterExit(
       reversals: [],
     },
     notes: ['after_exit'],
+    ...(assembled.notes.openingMonths.length > 0 ? { broughtIn: true } : {}),
   };
   return {
     row,

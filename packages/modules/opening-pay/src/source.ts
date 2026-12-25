@@ -75,7 +75,7 @@ export async function monthsOfVersions(
 async function monthsBetween(
   s: ScopedSession,
   query: { from: string; to: string; legalEntityId?: string; personIds?: readonly string[] },
-): Promise<{ personId: string; month: OpeningMonth }[]> {
+): Promise<{ personId: string; legalEntityId: string; versionId: string; month: OpeningMonth }[]> {
   let personIds = query.personIds;
   if (!personIds) {
     const rows = query.legalEntityId
@@ -104,8 +104,13 @@ async function monthsBetween(
         )
           covers.set(cover.id, { personId, cover });
   const months = await monthsOfVersions(s, { versionIds: [...covers.keys()] });
-  const out: { personId: string; month: OpeningMonth }[] = [];
-  for (const [id, { personId }] of covers) {
+  const out: {
+    personId: string;
+    legalEntityId: string;
+    versionId: string;
+    month: OpeningMonth;
+  }[] = [];
+  for (const [id, { personId, cover }] of covers) {
     const rows = months.get(id);
     if (!rows) {
       // A figure left out of a calculation would be a wrong one; a screen that only shows what
@@ -116,25 +121,13 @@ async function monthsBetween(
     }
     for (const month of rows)
       if (month.month >= query.from.slice(0, 7) && month.month <= query.to.slice(0, 7))
-        out.push({ personId, month });
+        out.push({ personId, legalEntityId: cover.legalEntityId, versionId: id, month });
   }
   return out;
-}
-
-async function broughtIn(
-  s: ScopedSession,
-  query: { personIds: readonly string[]; taxYearStart: string },
-): Promise<Set<string>> {
-  if (query.personIds.length === 0) return new Set();
-  const { rows } = await s.tx.execute<{ person_id: string }>(
-    sql`select * from opening_pay_brought_in(${s.actor.orgId}::uuid, ${query.taxYearStart}::date, ${idList(query.personIds)})`,
-  );
-  return new Set(rows.map((r) => r.person_id));
 }
 
 export const openingPaySource: OpeningPaySource = {
   coverage,
   months: monthsOfVersions,
   monthsBetween,
-  broughtIn,
 };

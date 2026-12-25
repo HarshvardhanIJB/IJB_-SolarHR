@@ -79,7 +79,9 @@ export async function openingPayProgress(s: ScopedSession): Promise<OpeningProgr
       firstPaid: paid.get(person.id) ?? new Map(),
       knownNil: nil.get(person.id),
     });
-    if (standing.state !== 'complete') out.missing.push({ personId: person.id, name: person.name });
+    // A month still to be confirmed as paid elsewhere or not paid is not done either.
+    if (standing.state !== 'complete' || standing.confirm)
+      out.missing.push({ personId: person.id, name: person.name });
     else if (mine.length > 0) out.done += 1;
   }
   out.needed = out.done + out.missing.length;

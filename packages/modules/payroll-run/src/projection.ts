@@ -277,6 +277,7 @@ export async function projectTaxYear(
       esiPeriodNumber: env.esiPeriodNumber,
       earlier,
       opening: openingArgs(env, before),
+      legalEntityId: run.legalEntityId,
       ...taxMonthArgs(taxMonths),
       oneOffEarnings: [],
       deductions: [],

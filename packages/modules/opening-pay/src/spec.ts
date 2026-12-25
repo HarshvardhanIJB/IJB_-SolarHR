@@ -8,12 +8,19 @@ import type {
   ParsedRow,
   RowIssue,
 } from '@solarhr/core/excel';
-import { entitySpans, type OpeningMonth } from '@solarhr/module-payroll-run';
+import { entitySpans, openRunMonths, type OpeningMonth } from '@solarhr/module-payroll-run';
 import { personCondition } from '@solarhr/module-people';
 import { COUNTRY, SPEC_KEY } from './constants';
 import { currentYear, peopleInScope } from './context';
 import { openingPayPermissions as p } from './permissions';
-import { PROBLEM_TEXT, entitiesIn, firstLockedMonths, monthName, monthProblem } from './rules';
+import {
+  PROBLEM_TEXT,
+  approvedVersions,
+  entitiesIn,
+  firstLockedMonths,
+  monthName,
+  monthProblem,
+} from './rules';
 
 /*
  * The Excel template of the months paid before this product: one row per person and pay month, laid
@@ -23,6 +30,15 @@ import { PROBLEM_TEXT, entitiesIn, firstLockedMonths, monthName, monthProblem } 
  * its rows go in only through this module, on a second person's approval. Messages never carry an
  * amount.
  */
+
+/** A row that takes a month out of the approved figures, and why. */
+export interface RemovalRow {
+  rowNumber: number;
+  personId: string;
+  legalEntityId: string;
+  month: string;
+  reason: string;
+}
 
 /** One accepted row, with whom and which legal entity it belongs to. */
 export interface MonthRow {
@@ -88,7 +104,7 @@ const OTHER_EARNINGS = [
 export async function monthRows(
   rows: readonly ParsedRow[],
   ctx: ImportContext,
-): Promise<{ accepted: MonthRow[]; issues: RowIssue[] }> {
+): Promise<{ accepted: MonthRow[]; removals: RemovalRow[]; issues: RowIssue[] }> {
   const { s } = ctx;
   const issues: RowIssue[] = [];
   const add = (severity: RowIssue['severity'], row: number, column: string, message: string) =>
@@ -96,7 +112,7 @@ export async function monthRows(
   const year = await currentYear(s);
   if (!year.taxYear) {
     add('error', 0, 'month', 'No income-tax rules cover today, so no tax year can be named.');
-    return { accepted: [], issues };
+    return { accepted: [], removals: [], issues };
   }
 
   const named: { row: ParsedRow; personId: string }[] = [];
@@ -131,23 +147,37 @@ export async function monthRows(
     else named.push({ row, personId: (code ?? email)! });
   }
   const personIds = [...new Set(named.map((n) => n.personId))];
-  const names = new Map(
-    [...(await peopleInScope(s, p['opening_pay.figures.prepare'], personIds))].map(([id, x]) => [
-      id,
-      x.fullName,
-    ]),
-  );
+  const reach = await peopleInScope(s, p['opening_pay.figures.prepare'], personIds);
   const spans = await entitySpans(s, personIds);
   const locked = await firstLockedMonths(s, personIds, year.taxYear);
+  const approved = await approvedVersions(s, personIds, year.taxYear.label);
+  const open = await openRunMonths(s, personIds, year.taxYear);
 
+  const removals: RemovalRow[] = [];
   const accepted: MonthRow[] = [];
   const seen = new Map<string, number>();
   for (const { row, personId } of named) {
     const v = row.values;
+    // Nobody prepares their own: another payroll user does.
+    if (reach.get(personId)?.userId === s.actor.userId) {
+      add(
+        'error',
+        row.rowNumber,
+        'employeeCode',
+        `${reach.get(personId)!.fullName}: nobody brings in their own pay. Take these rows out for another payroll user to bring in; nothing from this file is kept, for anyone.`,
+      );
+      continue;
+    }
     const date = text(v['month']);
     if (!date) continue;
     const month = date.slice(0, 7);
     const mine = spans.get(personId) ?? [];
+    const reason = text(v['removeReason']);
+    // A month may be taken out after the employment record stopped covering it: the approved
+    // version that holds it then says which legal entity is meant.
+    const holding = reason
+      ? [...approved.values()].filter((a) => a.personId === personId && a.months.includes(month))
+      : [];
     const here = entitiesIn(mine, month);
     let entity = row.refs['legalEntity'];
     if (!entity) {
@@ -161,9 +191,10 @@ export async function monthRows(
         );
         continue;
       }
-      entity = here[0];
+      entity = here[0] ?? (holding.length === 1 ? holding[0]!.legalEntityId : undefined);
     }
-    const problem = entity
+    const before = entity ? approved.get(`${personId}:${entity}`) : undefined;
+    const found = entity
       ? monthProblem({
           month,
           legalEntityId: entity,
@@ -177,6 +208,7 @@ export async function monthRows(
         : month < year.taxYear.start.slice(0, 7)
           ? 'year'
           : 'notEmployed';
+    const problem = reason && found === 'notEmployed' ? null : found;
     if (problem || !entity) {
       add('error', row.rowNumber, 'month', PROBLEM_TEXT[problem ?? 'notEmployed']);
       continue;
@@ -188,6 +220,41 @@ export async function monthRows(
       continue;
     }
     seen.set(key, row.rowNumber);
+    if (reason) {
+      const amounts = Object.entries(v).filter(
+        ([, value]) => typeof value === 'bigint' && value !== 0n,
+      );
+      if (!before?.months.includes(month))
+        add(
+          'error',
+          row.rowNumber,
+          'removeReason',
+          'No approved figures hold this month, so there is nothing to remove.',
+        );
+      else if (reason.length < 5)
+        add('error', row.rowNumber, 'removeReason', 'Say why the month is removed.');
+      else if (amounts.length > 0)
+        add(
+          'error',
+          row.rowNumber,
+          'removeReason',
+          'A removed month carries no amount: put 0 in every amount of the row, or clear the reason.',
+        );
+      else
+        removals.push({ rowNumber: row.rowNumber, personId, legalEntityId: entity, month, reason });
+      continue;
+    }
+    // Figures for the month of a run still open would be paid by it again.
+    const running = open.get(`${personId}:${month}`);
+    if (running !== undefined && !before?.months.includes(month)) {
+      add(
+        'error',
+        row.rowNumber,
+        'month',
+        `This person is in the open pay run of ${running} for ${monthName(month)}: finish that run or take them out of it, then bring the month in.`,
+      );
+      continue;
+    }
     const amount = (column: string) =>
       typeof v[column] === 'bigint' ? (v[column] as bigint) : null;
     const gross = amount('gross');
@@ -220,7 +287,7 @@ export async function monthRows(
         'Net salary is not the gross salary less the total deductions: check the row.',
       );
     const given = text(v['name']).toLowerCase().replace(/\s+/g, ' ');
-    const known = names.get(personId)?.toLowerCase().replace(/\s+/g, ' ');
+    const known = reach.get(personId)?.fullName.toLowerCase().replace(/\s+/g, ' ');
     if (given && known && given !== known)
       add(
         'warning',
@@ -278,75 +345,113 @@ export async function monthRows(
   for (const r of accepted)
     r.month.regime ??=
       byPerson.get(`${r.personId}:${r.legalEntityId}`) ?? (fallback === 'old' ? 'old' : 'new');
-  return { accepted, issues };
+  return { accepted, removals, issues };
 }
 
-/** Rules across the rows of one person: one regime, no gap, nothing already waiting. */
-async function personRules(accepted: readonly MonthRow[], ctx: ImportContext): Promise<RowIssue[]> {
+/** Rules across the rows of one person: one regime, no gap, nothing approved left out. */
+async function personRules(
+  accepted: readonly MonthRow[],
+  removals: readonly RemovalRow[],
+  ctx: ImportContext,
+): Promise<RowIssue[]> {
   const { s } = ctx;
   const issues: RowIssue[] = [];
-  if (accepted.length === 0) return issues;
+  if (accepted.length === 0 && removals.length === 0) return issues;
   const year = await currentYear(s);
   if (!year.taxYear) return issues;
   const add = (severity: RowIssue['severity'], row: number, column: string, message: string) =>
     issues.push({ severity, row, column, code: 'excel.row.custom', message });
-  const personIds = [...new Set(accepted.map((r) => r.personId))];
+  const personIds = [...new Set([...accepted, ...removals].map((r) => r.personId))];
   const spans = await entitySpans(s, personIds);
-  const held = await s.tx
+  const locked = await firstLockedMonths(s, personIds, year.taxYear);
+  const approved = await approvedVersions(s, personIds, year.taxYear.label);
+  const waiting = await s.tx
     .select({
       personId: openingPayRecords.personId,
       legalEntityId: openingPayRecords.legalEntityId,
-      status: openingPayRecords.status,
     })
     .from(openingPayRecords)
     .where(
       and(
         eq(openingPayRecords.orgId, s.actor.orgId),
         eq(openingPayRecords.taxYear, year.taxYear.label),
+        eq(openingPayRecords.status, 'pending'),
         inArray(openingPayRecords.personId, personIds),
       ),
     );
-  const groups = new Map<string, MonthRow[]>();
-  for (const row of accepted) {
-    const key = `${row.personId}:${row.legalEntityId}`;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
-  }
-  for (const rows of groups.values()) {
+  const groups = new Map<string, { rows: MonthRow[]; removed: RemovalRow[] }>();
+  const groupOf = (r: { personId: string; legalEntityId: string }) => {
+    const key = `${r.personId}:${r.legalEntityId}`;
+    const group = groups.get(key) ?? { rows: [], removed: [] };
+    groups.set(key, group);
+    return group;
+  };
+  for (const row of accepted) groupOf(row).rows.push(row);
+  for (const row of removals) groupOf(row).removed.push(row);
+  for (const [key, { rows, removed }] of groups) {
     rows.sort((a, b) => (a.month.month < b.month.month ? -1 : 1));
-    const first = rows[0]!;
-    const { personId, legalEntityId } = first;
-    const mine = held.filter((h) => h.personId === personId && h.legalEntityId === legalEntityId);
-    if (mine.some((h) => h.status === 'pending'))
+    const at = (rows[0] ?? removed[0])!;
+    const { personId, legalEntityId, rowNumber } = at;
+    if (waiting.some((h) => h.personId === personId && h.legalEntityId === legalEntityId))
       add(
         'error',
-        first.rowNumber,
+        rowNumber,
         'month',
         'Figures for this person are already waiting to be sent or approved: finish or drop that import first.',
       );
-    else if (mine.some((h) => h.status === 'approved'))
+    const before = approved.get(key);
+    if (before)
       add(
         'warning',
-        first.rowNumber,
+        rowNumber,
         'month',
-        'This replaces the figures approved earlier for this person: give every month again.',
+        'This replaces the figures approved earlier for this person: the approver sees each month that changes.',
+      );
+    if (rows.length === 0) {
+      add(
+        'error',
+        rowNumber,
+        'removeReason',
+        'A correction keeps at least one month: give the months that stay, with the ones removed.',
+      );
+      continue;
+    }
+    for (const r of removed)
+      add(
+        'warning',
+        r.rowNumber,
+        'removeReason',
+        `${monthName(r.month)} is removed from the approved figures: if this person was employed here then, their tax is not worked out until the month is brought in again or stated as unpaid.`,
       );
     const regimes = new Set(rows.map((r) => r.month.regime));
     if (regimes.size > 1)
       add(
         'error',
-        first.rowNumber,
+        rowNumber,
         'regime',
         'One tax regime applies to a whole tax year: the rows of this person name both.',
       );
+    const given = new Set([...rows.map((r) => r.month.month), ...removed.map((r) => r.month)]);
+    // Every month approved before stays, unless it is removed with a reason. Months this product
+    // has since paid are kept as they were, without being given.
+    const paidFrom = locked.get(key);
+    for (const month of before?.months ?? [])
+      if (!given.has(month) && (paidFrom === undefined || month < paidFrom))
+        add(
+          'error',
+          rowNumber,
+          'month',
+          `${monthName(month)} was approved before and is not in this file: give it again, or remove it with a reason.`,
+        );
     // Every month the entity employed them, up to the last one given.
-    const given = new Set(rows.map((r) => r.month.month));
-    const last = rows.at(-1)!.month.month;
+    const last = [...given].sort().at(-1)!;
     const employed = (spans.get(personId) ?? []).filter((x) => x.legalEntityId === legalEntityId);
     for (const month of monthsUpTo(year.taxYear.start.slice(0, 7), last)) {
       if (given.has(month) || !entitiesIn(employed, month).includes(legalEntityId)) continue;
+      if (before?.months.includes(month)) continue;
       add(
         'error',
-        first.rowNumber,
+        rowNumber,
         'month',
         `${monthName(month)} is missing for this person: give every month they were employed, with zeros where nothing was paid.`,
       );
@@ -485,6 +590,14 @@ export const openingPaySpec: ImportSpec = {
       },
     },
     {
+      key: 'removeReason',
+      header: 'Remove this month: why',
+      type: 'text',
+      note: 'Only to take a month out of figures approved earlier: say why, and put 0 in present days, basic, gross and income tax.',
+      example: '',
+      maxLength: 200,
+    },
+    {
       key: 'legalEntity',
       header: 'Legal entity code',
       type: 'text',
@@ -495,8 +608,8 @@ export const openingPaySpec: ImportSpec = {
     },
   ],
   async fileRules(rows, ctx) {
-    const { accepted, issues } = await monthRows(rows, ctx);
-    return [...issues, ...(await personRules(accepted, ctx))];
+    const { accepted, removals, issues } = await monthRows(rows, ctx);
+    return [...issues, ...(await personRules(accepted, removals, ctx))];
   },
   commit() {
     // The rows go in through this module's own approval, never through the kit's runner.

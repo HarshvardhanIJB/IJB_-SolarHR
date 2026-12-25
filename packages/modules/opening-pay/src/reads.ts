@@ -26,6 +26,7 @@ import { unsealMonths } from './data';
 import { loadBatch, type BatchRow } from './imports';
 import { REVEAL, openingPayPermissions as p } from './permissions';
 import { quarterSums, storedReturns } from './returns';
+import { toJson } from '@solarhr/payroll';
 import { differs, salaryOnRecord } from './salary';
 
 /*
@@ -40,8 +41,12 @@ export interface PersonRow {
   employeeCode: string | null;
   state: OpeningState;
   missing: string[];
+  /** Months counted as nothing paid because a locked run left them out: to be confirmed. */
+  confirm: string[];
   months: string[];
   version: number | null;
+  /** The signed-in user themselves: another payroll user prepares their figures. */
+  self: boolean;
 }
 
 export interface Overview {
@@ -160,6 +165,7 @@ export async function overview(s: ScopedSession): Promise<Overview> {
   const counts = {
     missing: 0,
     gap: 0,
+    confirm: 0,
     waiting: 0,
     approved: 0,
     no_earlier_pay: 0,
@@ -212,11 +218,13 @@ export async function overview(s: ScopedSession): Promise<Overview> {
         ? 'missing'
         : standing?.standing.state === 'gap'
           ? 'gap'
-          : latest
-            ? latest.kind === 'figures'
-              ? 'approved'
-              : 'no_earlier_pay'
-            : 'not_needed';
+          : standing?.standing.confirm
+            ? 'confirm'
+            : latest
+              ? latest.kind === 'figures'
+                ? 'approved'
+                : 'no_earlier_pay'
+              : 'not_needed';
     counts[state] += 1;
     people.push({
       personId: person.personId,
@@ -224,13 +232,16 @@ export async function overview(s: ScopedSession): Promise<Overview> {
       employeeCode: person.employeeCode,
       state,
       missing: standing?.standing.missing ?? [],
+      confirm: standing?.standing.confirm ?? [],
       months: [...new Set((standing?.covers ?? []).flatMap((c) => [...c.months]))].sort(),
       version: latest?.versionNo ?? null,
+      self: person.userId === s.actor.userId,
     });
   }
   const order: OpeningState[] = [
     'missing',
     'gap',
+    'confirm',
     'waiting',
     'approved',
     'no_earlier_pay',
@@ -274,6 +285,25 @@ export interface ReviewPerson {
   tds: string;
   professionalTax: string;
   flagged: number;
+  /** Month by month against the version this one replaces; null for a first version. */
+  changes: MonthChange[] | null;
+}
+
+export interface MonthAmounts {
+  taxable: string;
+  tds: string;
+  professionalTax: string;
+  gross: string;
+}
+
+export interface MonthChange {
+  month: string;
+  before: MonthAmounts | null;
+  after: MonthAmounts | null;
+  /** True where anything in the month differs, shown or not (salary, rent allowance, regime). */
+  changed: boolean;
+  /** Why the month was taken out. */
+  reason: string | null;
 }
 
 export interface QuarterTotal {
@@ -333,6 +363,35 @@ async function monthFigures(
   });
 }
 
+const amountsOf = (m: OpeningMonth | undefined): MonthAmounts | null =>
+  m
+    ? {
+        taxable: String(m.taxableSalary),
+        tds: String(m.tds),
+        professionalTax: String(m.professionalTax),
+        gross: String(m.gross),
+      }
+    : null;
+
+function monthChanges(
+  before: readonly OpeningMonth[],
+  after: readonly OpeningMonth[],
+  removals: readonly { month: string; reason: string }[],
+): MonthChange[] {
+  const months = [...new Set([...before, ...after].map((m) => m.month))].sort();
+  return months.map((month) => {
+    const had = before.find((m) => m.month === month);
+    const has = after.find((m) => m.month === month);
+    return {
+      month,
+      before: amountsOf(had),
+      after: amountsOf(has),
+      changed: !had || !has || toJson(had) !== toJson(has),
+      reason: removals.find((r) => r.month === month)?.reason ?? null,
+    };
+  });
+}
+
 const sum = <T>(list: readonly T[], of: (x: T) => bigint): bigint =>
   list.reduce((total, x) => total + of(x), 0n);
 
@@ -366,6 +425,18 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
     }
     const months = await unsealMonths(s, record.dataEnc);
     const figures = await monthFigures(s, record, months, tolerance);
+    // The version it replaces: the latest approved one before it, of this person and entity.
+    const replaced = all
+      .filter(
+        (r) =>
+          r.status === 'approved' &&
+          r.id !== record.id &&
+          r.personId === record.personId &&
+          r.legalEntityId === record.legalEntityId &&
+          (record.versionNo === null || (r.versionNo ?? 0) < record.versionNo),
+      )
+      .at(-1);
+    const before = replaced?.dataEnc ? await unsealMonths(s, replaced.dataEnc) : [];
     people.push({
       personId: record.personId,
       name: person.fullName,
@@ -377,6 +448,7 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       tds: String(sum(months, (m) => m.tds)),
       professionalTax: String(sum(months, (m) => m.professionalTax)),
       flagged: figures.filter((f) => f.flagged).length,
+      changes: replaced ? monthChanges(before, months, record.removals) : null,
     });
   }
   const sums = await quarterSums(s, batch);
@@ -451,6 +523,8 @@ export interface PersonRecord {
   taxYear: string | null;
   state: OpeningState;
   missing: string[];
+  confirm: string[];
+  self: boolean;
   versions: VersionView[];
   canPrepare: boolean;
   tolerancePercent: number;
@@ -525,11 +599,13 @@ export async function personRecord(s: ScopedSession, personId: string): Promise<
       ? 'missing'
       : standing?.standing.state === 'gap'
         ? 'gap'
-        : inForce
-          ? inForce.kind === 'figures'
-            ? 'approved'
-            : 'no_earlier_pay'
-          : 'not_needed';
+        : standing?.standing.confirm
+          ? 'confirm'
+          : inForce
+            ? inForce.kind === 'figures'
+              ? 'approved'
+              : 'no_earlier_pay'
+            : 'not_needed';
   if (versions.some((v) => v.months.length > 0))
     await s.audit({
       action: 'opening_pay.figures.view',
@@ -544,8 +620,11 @@ export async function personRecord(s: ScopedSession, personId: string): Promise<
     taxYear: year.taxYear?.label ?? null,
     state,
     missing: standing?.standing.missing ?? [],
+    confirm: standing?.standing.confirm ?? [],
+    self: person.userId === s.actor.userId,
     versions,
-    canPrepare: hasPermission(s.actor, p['opening_pay.figures.prepare']),
+    canPrepare:
+      hasPermission(s.actor, p['opening_pay.figures.prepare']) && person.userId !== s.actor.userId,
     tolerancePercent: tolerance.percent,
   };
 }

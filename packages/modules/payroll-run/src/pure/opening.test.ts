@@ -105,7 +105,49 @@ describe('earlier months of a tax year', () => {
     expect(standing({ knownNil: new Set(['2026-06']) })).toEqual({
       state: 'missing',
       missing: ['2026-04', '2026-05'],
+      confirm: ['2026-06'],
     });
+  });
+
+  it('lists a month a first run left them out of, to confirm it was paid elsewhere or not', () => {
+    const covers = [figures(['2026-04', '2026-05'])];
+    const knownNil = new Set(['2026-06']);
+    const firstPaid = new Map([['north', '2026-07']]);
+    expect(standing({ covers, knownNil, firstPaid, runMonth: '2026-08' })).toEqual({
+      state: 'complete',
+      missing: [],
+      confirm: ['2026-06'],
+    });
+    // Figures or a statement for the month answer it.
+    const answered = [figures(['2026-04', '2026-05', '2026-06'])];
+    expect(standing({ covers: answered, knownNil, firstPaid, runMonth: '2026-08' })).toEqual({
+      state: 'complete',
+      missing: [],
+    });
+    // A month left out after this product began paying them is its own: nothing to confirm.
+    expect(standing({ covers, knownNil, firstPaid: new Map([['north', '2026-05']]) })).toEqual({
+      state: 'complete',
+      missing: [],
+    });
+  });
+
+  it('asks each legal entity’s months up to that entity’s own first run', () => {
+    // Paid here by the first entity in April, then by the old system at the second.
+    const spans = [all('2024-01-01', '2026-04-30'), all('2026-05-01', null, 'south')];
+    expect(standing({ spans, firstPaid: new Map([['north', '2026-04']]) })).toEqual({
+      state: 'missing',
+      missing: ['2026-05', '2026-06'],
+    });
+    // With the second entity paying here since June, May is what it still lacks.
+    expect(
+      standing({
+        spans,
+        firstPaid: new Map([
+          ['north', '2026-04'],
+          ['south', '2026-06'],
+        ]),
+      }),
+    ).toEqual({ state: 'gap', missing: ['2026-05'] });
   });
 
   it('names, without stopping, someone the product has already taxed without them', () => {

@@ -17,6 +17,7 @@ export type OpeningMonthRow = OpeningRecord['versions'][number]['months'][number
 export const STATE_TONE: Record<OpeningPersonRow['state'], Tone> = {
   missing: 'negative',
   gap: 'warning',
+  confirm: 'warning',
   waiting: 'accent',
   approved: 'positive',
   no_earlier_pay: 'positive',

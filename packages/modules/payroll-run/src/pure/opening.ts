@@ -75,14 +75,22 @@ export function uncoveredMonths(
 
 export type OpeningStanding =
   /** Nothing to bring over: not employed in an earlier month of the year, or all accounted for. */
-  | { state: 'complete'; missing: [] }
-  /** Tax must not be worked out: earlier months are unaccounted for. */
-  | { state: 'missing'; missing: PayMonth[] }
-  /**
-   * This product has already worked out their tax this year without those months. Not blocked
-   * (stopping now would not undo it), but named: the months can still be brought over.
-   */
-  | { state: 'gap'; missing: PayMonth[] };
+  (
+    | { state: 'complete'; missing: [] }
+    /** Tax must not be worked out: earlier months are unaccounted for. */
+    | { state: 'missing'; missing: PayMonth[] }
+    /**
+     * This product has already worked out their tax this year without those months. Not blocked
+     * (stopping now would not undo it), but named: the months can still be brought over.
+     */
+    | { state: 'gap'; missing: PayMonth[] }
+  ) & {
+    /**
+     * Months a locked run left them out of, before this product ran their pay in that entity. The
+     * run counts each as nothing paid; payroll confirms it, or brings in what was paid elsewhere.
+     */
+    confirm?: PayMonth[];
+  };
 
 export function openingStanding(args: {
   spans: readonly EntitySpan[];
@@ -97,22 +105,26 @@ export function openingStanding(args: {
    */
   knownNil?: ReadonlySet<PayMonth> | undefined;
 }): OpeningStanding {
-  const employed = employedMonths(args.spans, args.taxYearStart, args.runMonth).filter(
-    (e) => !args.knownNil?.has(e.month),
+  // Asked per legal entity: from the month an entity first paid them here, its months are its own.
+  const outside = employedMonths(args.spans, args.taxYearStart, args.runMonth).filter((e) => {
+    const here = args.firstPaid.get(e.legalEntityId);
+    return here === undefined || e.month < here;
+  });
+  const nil = (e: { month: PayMonth }) => args.knownNil?.has(e.month) === true;
+  const confirm = uncoveredMonths(outside.filter(nil), args.covers);
+  const said: { confirm?: PayMonth[] } = confirm.length > 0 ? { confirm } : {};
+  const open = outside.filter((e) => !nil(e));
+  const missing = uncoveredMonths(open, args.covers);
+  if (missing.length === 0) return { state: 'complete', missing: [], ...said };
+  // A month the product has already worked their tax out without (it paid them later, in that
+  // entity or in any) is named and does not stop the run.
+  const first = [...args.firstPaid.values()].sort()[0];
+  const stops = open.filter(
+    (e) => !args.firstPaid.has(e.legalEntityId) && (first === undefined || e.month >= first),
   );
-  if (args.firstPaid.size === 0) {
-    const missing = uncoveredMonths(employed, args.covers);
-    return missing.length === 0
-      ? { state: 'complete', missing: [] }
-      : { state: 'missing', missing };
-  }
-  // Months the product paid them (in any entity) are accounted for by its own results.
-  const first = [...args.firstPaid.values()].sort()[0]!;
-  const missing = uncoveredMonths(
-    employed.filter((e) => e.month < first),
-    args.covers,
-  );
-  return missing.length === 0 ? { state: 'complete', missing: [] } : { state: 'gap', missing };
+  return uncoveredMonths(stops, args.covers).length > 0
+    ? { state: 'missing', missing, ...said }
+    : { state: 'gap', missing, ...said };
 }
 
 /**

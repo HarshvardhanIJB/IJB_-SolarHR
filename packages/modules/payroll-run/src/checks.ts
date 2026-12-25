@@ -56,6 +56,7 @@ export type CheckKey =
   // Pay and tax of months paid before this product paid them.
   | 'opening_pay_missing'
   | 'opening_pay_gap'
+  | 'opening_pay_month_paid'
   | 'not_in_attendance'
   // WP-39: people paid after they left.
   | 'after_exit'
@@ -434,6 +435,23 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
         count: 0,
         link: { kind: 'opening_pay' },
       });
+    // Figures were brought in for this very month: where they show pay, it is not paid again.
+    out({
+      key: 'opening_pay_month_paid',
+      severity: 'warning',
+      items: counted.flatMap((r) => {
+        const found = r.afterExit ? undefined : standings.get(r.personId);
+        const here = found?.covers.some(
+          (c) =>
+            c.kind === 'figures' &&
+            c.legalEntityId === run.legalEntityId &&
+            c.months.includes(monthOf(run.periodFrom)),
+        );
+        return here ? [item(r.personId, names)] : [];
+      }),
+      count: 0,
+      link: { kind: 'opening_pay' },
+    });
   }
 
   // Compute state.
