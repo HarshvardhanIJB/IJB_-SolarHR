@@ -7,8 +7,9 @@
  * version's `source` string is built from these records; the full records travel beside the
  * versions (`STATUTORY_PROVENANCE`) and feed `docs/compliance/SIGNOFF.md`.
  *
- * NOTHING HERE IS VERIFIED. Research was done in the WP-31 session (accessed dates below); the
- * company's CA / labour consultant must confirm every value before payroll for a state is locked.
+ * NOTHING HERE IS VERIFIED. First research was done in the WP-31 session (accessed dates below);
+ * primary.ts adds what was later read in government sources. The company's CA / labour consultant
+ * must still confirm every value before payroll for a state is locked.
  */
 
 /** How well a value is supported, lowest first. */
@@ -25,10 +26,22 @@ export interface SourceRef {
   readonly title: string;
   /** Omitted when there is no reachable document (catalogue, policy assumption). */
   readonly url?: string;
-  /** YYYY-MM-DD the page was read in the WP-31 session. */
+  /** YYYY-MM-DD the document or page was read. */
   readonly accessed?: string;
   /** Kind of document: primary = gazette / Act / government site; secondary = commentary. */
   readonly kind: 'primary' | 'secondary' | 'catalogue';
+  /*
+   * The citation of a primary document (see primary.ts). These sit beside the version, never in
+   * it: a stored pack version cannot gain a field.
+   */
+  /** Issuing body. */
+  readonly issuer?: string;
+  /** Act, notification, rule-set or circular number. */
+  readonly number?: string;
+  /** YYYY-MM-DD of the document itself; for a web page, the date it says it was last reviewed. */
+  readonly date?: string;
+  /** Section, rule, paragraph or entry that states the value. */
+  readonly section?: string;
 }
 
 export interface FieldProvenance {

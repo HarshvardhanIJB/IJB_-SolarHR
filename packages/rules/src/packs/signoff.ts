@@ -19,11 +19,12 @@ import { SEEDED_STATES, STATE_NAMES, type Seeded } from './seed';
 export const OPEN_QUESTIONS: readonly string[] = [
   'Which states and local bodies do the company’s offices and sites fall under? Only MH, GJ, RJ, KA, TN and DL are seeded; Tamil Nadu professional tax is seeded with Greater Chennai Corporation rates.',
   'For office staff, does each state’s Shops and Establishments Act or the OSH Code (with state rules) govern working hours, overtime and leave, and from when? All six states are seeded as old Act (state S&E values are assumed, not checked).',
-  'Code wage definition (from 21 Nov 2025): do employer PF contributions and statutory bonus count among the exclusions in the 50% test? Does ESI (contribution and coverage test) use Code wages?',
+  'Code wage definition (from 21 Nov 2025): employer PF contributions and statutory bonus are among exclusions (a)–(i) in the half test (Code on Wages s.2(y), SS Code s.2(88)), and ESI is tested on wages so defined, not on gross pay. Confirm the rounding of the add-back and the treatment of pay in kind.',
   'PF: for 1 Apr 2025 – 20 Nov 2025, were universally paid allowances PF wages (Vivekananda Vidyamandir, 2019)? Which employees above ₹25,000 contribute on full wages rather than the ceiling? Who became an EPS member on 17 Sep 2026?',
-  'ESI: does the ₹21,000 ceiling, the ₹25,000 disability ceiling and the ₹176/day employee exemption continue under the SS (Central) Rules 2026 after the ESI rules’ saving period ends on 20 Nov 2026? Rule 19 or rule 22 for the rates?',
+  'ESI: from 21 Nov 2026 is a covered employee still covered to the end of the contribution period? The proviso to r.50 was superseded by S.O. 6339(E) and no replacement was seen. Before 8 May 2026 the pack gives no employer waiver for employees with disability, while r.51A gave one for up to three years.',
   'Bonus under the Code: has the appropriate (state) government for each office notified the ₹21,000 / ₹7,000 ceilings? Which minimum wage applies in the calculation ceiling?',
-  'Gratuity for fixed-term staff under the Code: exact pro-rata service, or the more-than-six-months round-up (r.33)?',
+  'Gratuity for fixed-term staff under the Code: s.53(2) says pro rata, Central Rules r.33 rounds a part year over six months up. Which applies? A deceased employee is also paid pro rata, which the formula does not do.',
+  'Working hours and leave: the Shops and Establishments Acts differ from the seeded values in several states (listed below). Which State’s Act governs each office, and are the texts read the current ones?',
   'Income tax 2026-27: confirm the Income-tax Act 2025 rates, the rebate section (156 or 202), the standard-deduction provision, Form 130 / Form 138 and the TDS due dates in the Income-tax Rules 2026.',
   'Minimum wages: provide the current orders (zone × skill, with VDA) for every state with staff; none could be read, so minimum_wage blocks payroll everywhere.',
   'LWF: confirm Delhi applies to salaried staff at all, Tamil Nadu amounts and due date, Karnataka’s change date from ₹20/₹40 to ₹50/₹100, and which managerial/supervisory staff each state excludes.',
@@ -213,7 +214,9 @@ export function formatSeeded(value: FieldValue): string {
 const dates = (from: string, to?: string) => `${from} → ${to ?? ''}`.trimEnd();
 const scopeText = (s: Scope) => [s.country, s.state, s.entity, s.grade].filter(Boolean).join('/');
 const sourceLinks = (p: FieldProvenance) =>
-  p.sources.map((s) => (s.url ? `[${s.id}](${s.url})` : s.id)).join(', ');
+  p.sources
+    .map((s) => `${s.url ? `[${s.id}](${s.url})` : s.id}${s.section ? ` ${s.section}` : ''}`)
+    .join(', ');
 
 export interface SignoffInput {
   readonly packs: readonly PackDefinition[];
@@ -290,6 +293,26 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
     '3. New effective-dated value: close the current version with `effectiveTo` = the day before, add a new version from the change date. Never edit an approved version’s values.',
     '4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.',
   );
+
+  const differing = new Map<string, { note: string; where: string[] }>();
+  for (const r of fieldRows) {
+    if (!r.p.note?.startsWith('DIFFERS:')) continue;
+    const key = `${r.s.version.packKey}.${r.field}|${r.p.note}`;
+    const entry = differing.get(key) ?? { note: r.p.note.slice('DIFFERS: '.length), where: [] };
+    entry.where.push(
+      `${scopeText(r.s.version.scope)}${r.s.version.regime ? ` ${r.s.version.regime}` : ''} ${dates(r.s.version.effectiveFrom, r.s.version.effectiveTo)}`,
+    );
+    differing.set(key, entry);
+  }
+  push(
+    '',
+    `## Where the primary text differs from the seeded value — ${differing.size}`,
+    '',
+    'No value was changed. A change is a new effective-dated version, which changes pay: the CA decides.',
+    '',
+  );
+  for (const [key, { note, where }] of differing)
+    push(`- \`${key.split('|')[0]}\` (${where.join('; ')}) — ${note}`);
 
   const lowRows = fieldRows.filter((r) => r.p.confidence === 'assumed');
   push('', `## Low-confidence values (assumed) — ${lowRows.length}`, '');
@@ -368,10 +391,16 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
 
   const sources = new Map<string, SourceRef>();
   fieldRows.forEach((r) => r.p.sources.forEach((s) => sources.set(s.id, s)));
-  push('', '## Sources', '', '| Id | Document | Kind | Accessed |', '|---|---|---|---|');
+  push(
+    '',
+    '## Sources',
+    '',
+    '| Id | Document | Issued by | Number | Dated | Kind | Accessed |',
+    '|---|---|---|---|---|---|---|',
+  );
   for (const s of [...sources.values()].sort((a, b) => a.id.localeCompare(b.id))) {
     push(
-      `| ${s.id} | ${cell(s.url ? `[${s.title}](${s.url})` : s.title)} | ${s.kind} | ${s.accessed ?? ''} |`,
+      `| ${s.id} | ${cell(s.url ? `[${s.title}](${s.url})` : s.title)} | ${cell(s.issuer ?? '')} | ${cell(s.number ?? '')} | ${s.date ?? ''} | ${s.kind} | ${s.accessed ?? ''} |`,
     );
   }
   push('');
