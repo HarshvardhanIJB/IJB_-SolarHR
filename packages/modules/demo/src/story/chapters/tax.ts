@@ -246,6 +246,7 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const taxChapter: Chapter = {
   key: 'tax',
+  statementBudget: 820,
   dependsOn: ['people'],
   order: ['declarations', 'proofs', 'proofs decided'],
   run,

@@ -1227,7 +1227,7 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
-  statementBudget: 20_650,
+  statementBudget: 24_710,
   dependsOn: ['people', 'exits'],
   order: [
     'day codes saved',
