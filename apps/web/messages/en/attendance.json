@@ -74,7 +74,10 @@
     "checkInTooLong": "Shorten the place name or the note.",
     "notFieldDay": "Check-ins are for a field day. Punch in on duty first.",
     "photoNotSetUp": "Check-in photos are not set up yet. Ask HR.",
-    "badPhoto": "That photo could not be read. Try again."
+    "badPhoto": "That photo could not be read. Try again.",
+    "noticeOutdated": "This notice has been updated. Reload the page to read the new one.",
+    "checkInChanged": "Your first check-in was already saved, without your change. Press Check in again to record this as another.",
+    "retentionPending": "A shorter period is already waiting for approval."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -513,10 +516,12 @@
     "yes": "Yes",
     "no": "No",
     "locationTitle": "Location records",
-    "locationText": "Positions of punches and check-ins, and check-in photos, are deleted after this many days. The punch and its inside or outside result stay.",
+    "locationText": "Positions of punches and check-ins, and check-in photos, are deleted after this many days. The punch and its inside or outside result stay. A shorter period takes effect once a second person approves it.",
     "retentionDays": "Days positions are kept",
     "retentionUnset": "No period is set, so no position is stored.",
-    "noticeWording": "The notice people accept is default wording. Have your lawyer replace it. Changing the number of days asks everyone to accept it again."
+    "noticeWording": "The notice people accept is default wording. Have your lawyer replace it. Changing the number of days asks everyone to accept it again.",
+    "retentionSent": "Sent for a second person to approve",
+    "retentionWaiting": "Shortening to {days} days is waiting for a second person to approve it. Nothing changes until then."
   },
   "fields": {
     "grace_minutes": "Grace after the shift start (minutes)",
@@ -727,6 +732,7 @@
     "pendingText": "Their positions are not stored. Where the policy refuses a punch without a location, they cannot punch at an office or site until they accept it.",
     "pendingNone": "Everyone whose location is checked has accepted it.",
     "pendingRefuse": "Cannot punch until accepted",
-    "pendingFlag": "Punches marked unavailable"
+    "pendingFlag": "Punches marked unavailable",
+    "pendingUnset": "No retention period is set, so no position is stored and there is nothing to accept."
   }
 }

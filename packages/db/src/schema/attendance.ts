@@ -597,12 +597,18 @@ export const attendanceLocationSettings = pgTable(
     id: id(),
     orgId: orgRef(),
     retentionDays: integer('retention_days').notNull(),
+    /** A shorter period waiting for a second person's approval; null when none is waiting. */
+    pendingRetentionDays: integer('pending_retention_days'),
     ...makers(),
     ...timestamps(),
   },
   (t) => [
     unique('attendance_location_settings_org_uq').on(t.orgId),
     check('attendance_location_settings_days_ck', sql`${t.retentionDays} between 1 and 3650`),
+    check(
+      'attendance_location_settings_pending_ck',
+      sql`${t.pendingRetentionDays} is null or ${t.pendingRetentionDays} between 1 and 3650`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

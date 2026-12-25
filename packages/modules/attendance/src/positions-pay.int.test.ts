@@ -10,10 +10,10 @@ import {
   recordCheckIn,
   runLocationRetentionSweep,
   saveBoundary,
-  saveLocationRetention,
   zonedMs,
+  LOCATION_NOTICE_VERSION,
 } from './index';
-import { checkLocationFromOctober } from './positions.fixture';
+import { checkLocationFromOctober, retentionOf } from './positions.fixture';
 import { grantRole, seedAttendanceForTest } from './testing';
 
 /*
@@ -54,12 +54,12 @@ async function runWeek(keep: boolean) {
         radiusM: 150,
       }),
     );
-    await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 30 }));
+    await retentionOf(t, 30);
     if (keep) {
       await as(sameer, (s) =>
         acceptLocationNotice(
           s,
-          { text: 'The notice as shown.', retentionDays: 30 },
+          { text: 'The notice as shown.', retentionDays: 30, version: LOCATION_NOTICE_VERSION },
           { now: ist('2026-10-05', '08:00') },
         ),
       );

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, lt } from '@solarhr/db/orm';
+import { and, asc, eq, gte, lt, sql } from '@solarhr/db/orm';
 import { attendanceCheckIns, attendancePunches } from '@solarhr/db';
 import {
   AccessDeniedError,
+  ConflictError,
   ValidationError,
-  businessDate,
   type ScopedSession,
 } from '@solarhr/core';
-import { documentsResource, getDocumentTypeByKey, storeDocument } from '@solarhr/core/documents';
+import { getDocumentTypeByKey, storeDocument } from '@solarhr/core/documents';
 import { now as clockNow } from './clock';
 import {
   AUDIT,
@@ -16,8 +16,7 @@ import {
   CHECK_IN_PHOTO_DOCUMENT_TYPE,
   CHECK_IN_PLACE_MAX,
 } from './constants';
-import { orgTimeZone, trustedSession } from './compute';
-import { addDays } from './engine';
+import { trustedSession } from './compute';
 import { attendancePermissions as p } from './permissions';
 import { NO_CAPTURE, policyBook, readGradePolicy } from './policy';
 import { can, ownPerson, owningDay } from './person';
@@ -90,10 +89,20 @@ export async function recordCheckIn(
   if (!place && !note) throw new ValidationError('errors.attendance.checkInEmpty');
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
-  const timeZone = await orgTimeZone(s);
 
+  // Two submits of one press take turns, so the second sees the first and stores no second photo.
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`attendance:check-in:${s.actor.orgId}:${personId}:${input.idempotencyKey}`}))`,
+  );
   const seen = await byKey(s, personId, input.idempotencyKey);
   if (seen) {
+    // A retry that was edited is not the check-in that was saved: say so rather than drop the edit.
+    if (
+      seen.place !== place ||
+      seen.note !== note ||
+      (seen.photoDocumentId !== null) !== Boolean(input.photo)
+    )
+      throw new ConflictError('errors.attendance.checkInChanged');
     return {
       checkInId: seen.id,
       at: seen.recordedAt.toISOString(),
@@ -136,10 +145,8 @@ export async function recordCheckIn(
       checkInId,
       base64: input.photo.base64,
       retentionDays: notice.retentionDays,
-      at,
       legalEntityId: day.seat.legalEntityId,
       departmentId: day.seat.departmentId,
-      timeZone,
     });
   }
 
@@ -158,22 +165,11 @@ export async function recordCheckIn(
       idempotencyKey: input.idempotencyKey,
       createdBy: s.actor.userId,
     })
-    .onConflictDoNothing()
     .returning();
-  if (!row) {
-    // A retry that raced with the first request.
-    const first = (await byKey(s, personId, input.idempotencyKey))!;
-    return {
-      checkInId: first.id,
-      at: first.recordedAt.toISOString(),
-      workDate: first.workDate,
-      duplicate: true,
-    };
-  }
   if (input.position && notice.accepted && keepsPosition(capture, 'on_duty')) {
     await storePosition(s, {
       personId,
-      checkInId: row.id,
+      checkInId: row!.id,
       workDate: day.date,
       siteId: day.seat.locationId,
       position: input.position,
@@ -185,10 +181,10 @@ export async function recordCheckIn(
   await s.audit({
     action: 'attendance.check_in',
     entityType: AUDIT.checkIn,
-    entityId: row.id,
+    entityId: row!.id,
     metadata: { workDate: day.date, personId, photo: photoDocumentId !== null },
   });
-  return { checkInId: row.id, at: at.toISOString(), workDate: day.date, duplicate: false };
+  return { checkInId: row!.id, at: at.toISOString(), workDate: day.date, duplicate: false };
 }
 
 async function storePhoto(
@@ -198,10 +194,8 @@ async function storePhoto(
     checkInId: string;
     base64: string;
     retentionDays: number | null;
-    at: Date;
     legalEntityId: string | null;
     departmentId: string;
-    timeZone: string;
   },
 ): Promise<string> {
   const trusted = trustedSession(s);
@@ -225,7 +219,7 @@ async function storePhoto(
     mediaType: 'image/jpeg',
     bytes: Buffer.from(bytes),
   });
-  const until = addDays(businessDate(input.timeZone, input.at), input.retentionDays);
-  await trusted.update(documentsResource, document.id, { retentionUntil: until });
+  // No retention date of its own: the location sweep is the one clock, so the photo follows the
+  // company's period even when that changes, and core never marks it due on a different day.
   return document.id;
 }

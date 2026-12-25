@@ -14,16 +14,10 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { now as clockNow } from './clock';
-import {
-  AUDIT,
-  LOCATION_NOTICE_VERSION,
-  MAX_LOCATION_RETENTION_DAYS,
-  type PresenceKind,
-} from './constants';
+import { AUDIT, LOCATION_NOTICE_VERSION, type PresenceKind } from './constants';
 import { attendancePermissions as p } from './permissions';
 import { can, ownPerson } from './person';
 import type { CapturePolicy } from './policy';
-import { locationSettingsResource } from './resources';
 
 /*
  * Where punches and check-ins are made. A position is personal data: it is stored only when the
@@ -124,11 +118,15 @@ export async function acceptedAmong(
 /** Records that the person accepted the notice they were shown. Own acceptance only. */
 export async function acceptLocationNotice(
   s: ScopedSession,
-  input: { text: string; retentionDays: number },
+  input: { text: string; retentionDays: number; version: string },
   options: { now?: Date } = {},
 ): Promise<void> {
   if (!can(s, p['attendance.punch.self'])) throw new AccessDeniedError();
   if (input.text.trim().length < 10) throw new ValidationError('errors.attendance.badNotice');
+  // The version of the words the person was shown, as their screen holds them: a screen loaded
+  // before the wording changed would otherwise record the new version against the old words.
+  if (input.version !== LOCATION_NOTICE_VERSION)
+    throw new ConflictError('errors.attendance.noticeOutdated');
   const { personId } = await ownPerson(s);
   const days = await retentionDaysOf(s);
   // The period changed while the screen was open: the person has to read the new one.
@@ -148,38 +146,6 @@ export async function acceptLocationNotice(
     entityId: personId,
     metadata: { textVersion: LOCATION_NOTICE_VERSION, retentionDays: days },
   });
-}
-
-/** How long positions are kept. Needs `attendance.location.view` or `attendance.location.manage`. */
-export async function locationRetention(
-  s: ScopedSession,
-): Promise<{ retentionDays: number | null }> {
-  if (!can(s, p['attendance.location.view']) && !can(s, p['attendance.location.manage']))
-    throw new AccessDeniedError();
-  return { retentionDays: await retentionDaysOf(s) };
-}
-
-/**
- * Sets how long positions are kept. A shorter period takes effect at the next sweep; everyone is
- * asked to accept the notice again before anything more is stored.
- */
-export async function saveLocationRetention(
-  s: ScopedSession,
-  input: { retentionDays: number },
-): Promise<void> {
-  if (!can(s, p['attendance.location.manage'])) throw new AccessDeniedError();
-  const days = input.retentionDays;
-  if (!Number.isInteger(days) || days < 1 || days > MAX_LOCATION_RETENTION_DAYS)
-    throw new ValidationError('errors.attendance.badRetention');
-  const [existing] = await s.tx
-    .select({ id: attendanceLocationSettings.id })
-    .from(attendanceLocationSettings)
-    .where(eq(attendanceLocationSettings.orgId, s.actor.orgId));
-  if (existing) {
-    await s.update(locationSettingsResource, existing.id, { retentionDays: days });
-  } else {
-    await s.create(locationSettingsResource, { retentionDays: days });
-  }
 }
 
 /** Keeps where a punch or check-in was made. The caller has decided that it may be kept. */

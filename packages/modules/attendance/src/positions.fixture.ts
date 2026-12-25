@@ -1,3 +1,5 @@
+import { eq } from '@solarhr/db/orm';
+import { attendanceLocationSettings } from '@solarhr/db';
 import { ruleRepository } from '@solarhr/module-rules';
 import { systemActor, withScope } from '@solarhr/core';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
@@ -39,4 +41,15 @@ export async function checkLocationFromOctober(
     for (const row of selfie.rows) row.value = 'off';
     await repo.saveVersion(next);
   });
+}
+
+/** Sets the retention period directly, for tests that are not about how it is changed. */
+export async function retentionOf(
+  t: Pick<SeededTestDatabase, 'client' | 'orgId'>,
+  days: number,
+): Promise<void> {
+  await t.client.db
+    .update(attendanceLocationSettings)
+    .set({ retentionDays: days, pendingRetentionDays: null })
+    .where(eq(attendanceLocationSettings.orgId, t.orgId));
 }

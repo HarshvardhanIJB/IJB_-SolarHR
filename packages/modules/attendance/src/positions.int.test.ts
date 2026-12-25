@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { asc, eq, sql } from '@solarhr/db/orm';
+import { and, asc, eq, isNotNull, sql } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   attendanceCheckIns,
   attendanceLocationSettings,
   attendancePositions,
@@ -9,17 +10,19 @@ import {
   documentVersions,
   documents,
 } from '@solarhr/db';
-import { businessDate, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, businessDate, rejectRequest, withScope, type Actor } from '@solarhr/core';
+import { listDocuments, requestDownload } from '@solarhr/core/documents';
 import {
   databaseTestGate,
   createSeededTestDatabase,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { setObjectStore } from '@solarhr/core/storage';
+import { setObjectStore, type ObjectStore } from '@solarhr/core/storage';
 import {
   acceptLocationNotice,
   dayDetail,
+  locationRetention,
   noticePending,
   punch,
   punchStatus,
@@ -31,8 +34,9 @@ import {
   viewDayLocations,
   viewSiteDay,
   zonedMs,
+  LOCATION_NOTICE_VERSION,
 } from './index';
-import { checkLocationFromOctober } from './positions.fixture';
+import { checkLocationFromOctober, retentionOf } from './positions.fixture';
 import { grantRole, seedAttendanceForTest } from './testing';
 
 /*
@@ -69,8 +73,10 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
   let rohanId: string;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(t.client.db, actor, work);
-  const accept = (actor: Actor, at: Date, retentionDays = 30) =>
-    as(actor, (s) => acceptLocationNotice(s, { text: NOTICE, retentionDays }, { now: at }));
+  const accept = (actor: Actor, at: Date, retentionDays = 30, version = LOCATION_NOTICE_VERSION) =>
+    as(actor, (s) =>
+      acceptLocationNotice(s, { text: NOTICE, retentionDays, version }, { now: at }),
+    );
   const punchAs = (actor: Actor, at: Date, extra: Partial<Parameters<typeof punch>[1]> = {}) =>
     as(actor, (s) => punch(s, { idempotencyKey: key(), source: 'phone', ...extra }, { now: at }));
   const positionOf = async (punchId: string) => {
@@ -108,7 +114,7 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         radiusM: 150,
       }),
     );
-    await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 30 }));
+    await retentionOf(t, 30);
   }, 240_000);
   afterAll(async () => {
     setObjectStore(undefined);
@@ -122,6 +128,14 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
       expect(result.locationStatus).toBe('inside');
       expect(await positionOf(result.punchId)).toBeNull();
       const status = await as(sameer, (s) => punchStatus(s, { now: ist('2026-10-01', '10:00') }));
+      expect(status.capture.notice).toEqual({ retentionDays: 30, accepted: false });
+    });
+
+    it('refuses an acceptance of other wording than is in force, and records none', async () => {
+      await expect(accept(sameer, ist('2026-10-01', '09:30'), 30, 'v0')).rejects.toMatchObject({
+        code: 'errors.attendance.noticeOutdated',
+      });
+      const status = await as(sameer, (s) => punchStatus(s, { now: ist('2026-10-01', '09:40') }));
       expect(status.capture.notice).toEqual({ retentionDays: 30, accepted: false });
     });
 
@@ -169,13 +183,13 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
     });
 
     it('asks again when the period changes, and refuses an acceptance of the old one', async () => {
-      await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 45 }));
+      await retentionOf(t, 45);
       const unread = await punchAs(sameer, ist('2026-10-06', '09:00'), { position: OFFICE });
       expect(await positionOf(unread.punchId)).toBeNull();
       await expect(accept(sameer, ist('2026-10-06', '09:30'), 30)).rejects.toMatchObject({
         code: 'errors.attendance.noticeChanged',
       });
-      await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 30 }));
+      await retentionOf(t, 30);
       // 30 days is what was accepted last: the same notice again.
       const read = await punchAs(sameer, ist('2026-10-06', '18:00'), { position: OFFICE });
       expect(await positionOf(read.punchId)).not.toBeNull();
@@ -230,7 +244,14 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         .select()
         .from(documents)
         .where(eq(documents.id, rows[0]!.photoDocumentId!));
-      expect(doc).toMatchObject({ subjectUserId: sameerId, retentionUntil: '2026-11-06' });
+      // No date of its own: the location sweep alone decides when the photo goes.
+      expect(doc).toMatchObject({ subjectUserId: sameerId, retentionUntil: null });
+      // Core's own lists and downloads never offer it, not even to HR.
+      const listed = await as(kavita, (s) => listDocuments(s, { subjectUserId: sameerId }));
+      expect(listed.map((row) => row.document.id)).not.toContain(doc!.id);
+      await expect(as(kavita, (s) => requestDownload(s, doc!.id))).rejects.toMatchObject({
+        code: 'errors.core.accessDenied',
+      });
       const [version] = await t.client.db
         .select()
         .from(documentVersions)
@@ -242,7 +263,68 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
       expect(status.fieldDay).toBe(true);
       expect(status.checkIns).toHaveLength(1);
     });
+
+    it('store one photo for two submits of one press, and refuse an edited retry', async () => {
+      const press = key();
+      const before = (await t.client.db.select().from(documents)).length;
+      const send = () =>
+        checkIn(ist(day, '14:00'), { idempotencyKey: press, photo: { base64: JPEG } });
+      const [a, b] = await Promise.all([send(), send()]);
+      expect(a!.checkInId).toBe(b!.checkInId);
+      expect([a!.duplicate, b!.duplicate].sort()).toEqual([false, true]);
+      expect((await t.client.db.select().from(documents)).length).toBe(before + 1);
+      await expect(
+        checkIn(ist(day, '14:05'), {
+          idempotencyKey: press,
+          place: 'Demo yard',
+          photo: { base64: JPEG },
+        }),
+      ).rejects.toMatchObject({ code: 'errors.attendance.checkInChanged' });
+    });
+
+    const placedOf = async (checkInId: string) =>
+      t.client.db
+        .select()
+        .from(attendancePositions)
+        .where(eq(attendancePositions.checkInId, checkInId));
+
+    it('keep no position for someone who has not accepted the notice', async () => {
+      const other = '2026-10-08';
+      await punchAs(rohan, ist(other, '09:00'), { kind: 'on_duty', position: AWAY });
+      const made = await as(rohan, (s) =>
+        recordCheckIn(
+          s,
+          { idempotencyKey: key(), place: 'Demo office', position: AWAY, photo: { base64: JPEG } },
+          { now: ist(other, '11:00') },
+        ),
+      );
+      expect(await placedOf(made.checkInId)).toEqual([]);
+    });
+
+    it('keep no position where the location check is off, though the notice was accepted', async () => {
+      // Before October the demo policy checks nothing for L4.
+      const off = '2026-09-16';
+      await punchAs(sameer, ist(off, '09:00'), { kind: 'on_duty', position: AWAY });
+      const made = await checkIn(ist(off, '11:00'), { position: AWAY });
+      expect(await placedOf(made.checkInId)).toEqual([]);
+    });
   });
+
+  /** A check-in of the person that has a photo. */
+  const photoCheckIn = async (personId: string) => {
+    const [row] = await t.client.db
+      .select()
+      .from(attendanceCheckIns)
+      .where(
+        and(
+          eq(attendanceCheckIns.personId, personId),
+          isNotNull(attendanceCheckIns.photoDocumentId),
+        ),
+      )
+      .orderBy(asc(attendanceCheckIns.recordedAt))
+      .limit(1);
+    return row!;
+  };
 
   describe('who sees them', () => {
     const day = '2026-10-07';
@@ -251,7 +333,7 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
       const before = (await views()).length;
       const mine = await as(sameer, (s) => viewDayLocations(s, { personId: sameerId, date: day }));
       expect(mine.own).toBe(true);
-      expect(mine.events.map((e) => e.type)).toEqual(['punch', 'check_in']);
+      expect(mine.events.map((e) => e.type)).toEqual(['punch', 'check_in', 'check_in']);
       expect((await views()).length).toBe(before);
     });
 
@@ -283,10 +365,29 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
       );
       expect(detail.canViewLocations).toBe(false);
       expect(detail.checkIns).toEqual([]);
-      const [checked] = await t.client.db.select().from(attendanceCheckIns);
-      await expect(as(vikram, (s) => viewCheckInPhoto(s, checked!.id))).rejects.toMatchObject({
+      const checked = await photoCheckIn(sameerId);
+      await expect(as(vikram, (s) => viewCheckInPhoto(s, checked.id))).rejects.toMatchObject({
         code: 'errors.core.notFound',
       });
+    });
+
+    const photoViews = () =>
+      t.client.db.select().from(auditLog).where(eq(auditLog.action, 'attendance.location.photo'));
+
+    it('a photo opens for its owner without an audit row, and for a manager in scope with one', async () => {
+      const checked = await photoCheckIn(sameerId);
+      expect((await as(sameer, (s) => viewCheckInPhoto(s, checked.id))).url).toMatch(/^https?:/);
+      expect(await photoViews()).toHaveLength(0);
+      expect((await as(farhan, (s) => viewCheckInPhoto(s, checked.id))).url).toMatch(/^https?:/);
+      const after = await photoViews();
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({ actorUserId: farhan.userId, entityId: checked.id });
+      // Rohan does not report to Farhan.
+      const outside = await photoCheckIn(rohanId);
+      await expect(as(farhan, (s) => viewCheckInPhoto(s, outside.id))).rejects.toMatchObject({
+        code: 'errors.core.notFound',
+      });
+      expect(await photoViews()).toHaveLength(1);
     });
 
     it('a site’s day holds only the viewer’s scope, and the audit names the site, date and person', async () => {
@@ -305,14 +406,14 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
 
     it('lists for HR who has not accepted, with what that stops', async () => {
       const pending = await as(kavita, (s) => noticePending(s, { now: ist(day, '12:00') }));
-      expect(pending.map((p) => p.personId)).not.toContain(sameerId);
-      await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 31 }));
+      expect(pending.people.map((p) => p.personId)).not.toContain(sameerId);
+      await retentionOf(t, 31);
       const asked = await as(kavita, (s) => noticePending(s, { now: ist(day, '12:00') }));
-      expect(asked.find((p) => p.personId === sameerId)?.mode).toBe('flag');
-      expect(asked.find((p) => p.personId === rohanId)?.mode).toBe('refuse');
+      expect(asked.people.find((p) => p.personId === sameerId)?.mode).toBe('flag');
+      expect(asked.people.find((p) => p.personId === rohanId)?.mode).toBe('refuse');
       const team = await as(farhan, (s) => noticePending(s, { now: ist(day, '12:00') }));
-      expect(team.map((p) => p.personId)).not.toContain(rohanId);
-      await as(kavita, (s) => saveLocationRetention(s, { retentionDays: 30 }));
+      expect(team.people.map((p) => p.personId)).not.toContain(rohanId);
+      await retentionOf(t, 30);
     });
   });
 
@@ -377,7 +478,16 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
       const positionsBefore = await t.client.db.select().from(attendancePositions);
       const past = positionsBefore.filter((p) => p.workDate < '2026-10-07');
       expect(past.length).toBeGreaterThan(0);
-      const [checked] = await t.client.db.select().from(attendanceCheckIns);
+      const checked = await photoCheckIn(sameerId);
+      const photos = await t.client.db
+        .select()
+        .from(attendanceCheckIns)
+        .where(
+          and(
+            eq(attendanceCheckIns.workDate, '2026-10-07'),
+            isNotNull(attendanceCheckIns.photoDocumentId),
+          ),
+        );
       // On 6 November the 7th is exactly the period's age: it is kept.
       const kept = await runLocationRetentionSweep(t.client.db, { now });
       expect(kept).toEqual({ positions: past.length, photos: 0, errors: 0 });
@@ -387,16 +497,29 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         .where(eq(attendancePositions.workDate, '2026-10-07'));
       expect(onTheDay.length).toBeGreaterThan(0);
       // A day later the check-in of 7 October, and its photo, are past the period too.
-      const next = await runLocationRetentionSweep(t.client.db, {
+      // The object store refuses: the positions still go, and the photos wait for the next run.
+      const refusing: ObjectStore = {
+        put: (...args) => store.store.put(...args),
+        get: (...args) => store.store.get(...args),
+        head: (...args) => store.store.head(...args),
+        presignGet: (...args) => store.store.presignGet(...args),
+        presignPut: (...args) => store.store.presignPut(...args),
+        delete: () => Promise.reject(new Error('store down')),
+      };
+      const stuck = await runLocationRetentionSweep(t.client.db, {
         now: ist('2026-11-07', '09:00'),
+        deps: { store: refusing },
       });
-      expect(next).toEqual({ positions: onTheDay.length, photos: 1, errors: 0 });
+      expect(stuck).toEqual({ positions: onTheDay.length, photos: 0, errors: photos.length });
+      const retried = await runLocationRetentionSweep(t.client.db, {
+        now: ist('2026-11-07', '09:30'),
+      });
+      expect(retried).toEqual({ positions: 0, photos: photos.length, errors: 0 });
 
       expect(
         await t.client.db.select().from(attendancePunches).orderBy(asc(attendancePunches.id)),
       ).toEqual(punchesBefore);
-      const [still] = await t.client.db.select().from(attendanceCheckIns);
-      expect(still).toEqual(checked);
+      expect(await photoCheckIn(sameerId)).toEqual(checked);
       const [doc] = await t.client.db
         .select()
         .from(documents)
@@ -407,8 +530,12 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         .from(auditLog)
         .where(eq(auditLog.action, 'attendance.location.sweep'))
         .orderBy(asc(auditLog.seq));
-      expect(swept).toHaveLength(2);
-      expect(swept[0]!.metadata).toMatchObject({ positions: past.length, photos: 0 });
+      // One row for each run's positions, one for the photos once they could be purged.
+      expect(swept.map((row) => row.metadata)).toMatchObject([
+        { positions: past.length },
+        { positions: onTheDay.length },
+        { photos: photos.length },
+      ]);
       // Running again removes nothing and writes nothing.
       const again = await runLocationRetentionSweep(t.client.db, {
         now: ist('2026-11-07', '10:00'),
@@ -428,6 +555,51 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         now: ist('2026-12-20', '09:00'),
       });
       expect(result).toEqual({ positions: 0, photos: 0, errors: 0 });
+      // The list says there is nothing to accept, not that everyone has.
+      expect(
+        await as(kavita, (s) => noticePending(s, { now: ist('2026-10-07', '12:00') })),
+      ).toEqual({ retentionDays: null, people: [] });
+    });
+  });
+
+  describe('changing the period', () => {
+    it('lengthens at once, and shortens only when a second person approves', async () => {
+      const save = (actor: Actor, retentionDays: number) =>
+        as(actor, (s) => saveLocationRetention(s, { retentionDays }));
+      const period = () => as(kavita, (s) => locationRetention(s));
+      const request = async () => {
+        const [row] = await t.client.db
+          .select()
+          .from(approvalRequests)
+          .where(
+            and(
+              eq(approvalRequests.entityType, 'attendance.location_retention'),
+              eq(approvalRequests.status, 'pending'),
+            ),
+          );
+        return row!;
+      };
+      // A second HR administrator, there to be asked from the start.
+      const second = await grantRole(t, 'admin', 'hr_admin');
+      // The last test took the settings row away: the first period needs no approval.
+      expect(await save(kavita, 30)).toEqual({ awaitingApproval: false });
+      expect(await save(kavita, 60)).toEqual({ awaitingApproval: false });
+      expect(await period()).toEqual({ retentionDays: 60, pendingDays: null });
+
+      expect(await save(kavita, 1)).toEqual({ awaitingApproval: true });
+      expect(await period()).toEqual({ retentionDays: 60, pendingDays: 1 });
+      await expect(save(kavita, 90)).rejects.toMatchObject({
+        code: 'errors.attendance.retentionPending',
+      });
+      const asked = await request();
+      await expect(as(kavita, (s) => approveRequest(s, asked.id))).rejects.toThrow();
+      await as(second, (s) => rejectRequest(s, asked.id, { comment: 'Too short' }));
+      expect(await period()).toEqual({ retentionDays: 60, pendingDays: null });
+
+      await save(kavita, 30);
+      const again = await request();
+      await as(second, (s) => approveRequest(s, again.id));
+      expect(await period()).toEqual({ retentionDays: 30, pendingDays: null });
     });
   });
 });

@@ -61,6 +61,11 @@ export function CheckInCard() {
       await Promise.all([utils.attendance.me.invalidate(), utils.attendance.day.invalidate()]);
     } catch (error) {
       setFailure(errorText(error));
+      // The first try was saved after all: show it, and let the next press record the edited one.
+      if (error instanceof Error && error.message === 'errors.attendance.checkInChanged') {
+        attempt.current = null;
+        await utils.attendance.me.invalidate();
+      }
     } finally {
       setBusy(false);
     }

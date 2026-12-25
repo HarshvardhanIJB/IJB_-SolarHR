@@ -13,7 +13,9 @@ import { upsertDocumentType } from '@solarhr/core/documents';
 import { packsReference } from '@solarhr/module-rules';
 import {
   CHECK_IN_PHOTO_DOCUMENT_TYPE,
+  CHECK_IN_PHOTO_SEALED,
   HOLIDAY_WORK_ENTITY,
+  LOCATION_RETENTION_ENTITY,
   REGULARISATION_ENTITY,
   SELFIE_CONSENT_PURPOSE,
   SELFIE_DOCUMENT_TYPE,
@@ -24,8 +26,8 @@ import { registerAttendanceApprovals } from './register';
 
 /*
  * Attendance's reference data (WP-20), applied once per organisation: grants on the starter roles,
- * the two approval workflows, the selfie and check-in photo document types, how long positions are
- * kept and the attendance policy pack (its shape only). Shifts, weekly-off patterns, rosters and the policy's values are the company's own: a real
+ * the approval workflows, the selfie and check-in photo document types, how long positions are kept
+ * and the attendance policy pack (its shape only). Shifts, weekly-off patterns, rosters and the policy's values are the company's own: a real
  * site enters them; the demo seed adds invented ones.
  */
 
@@ -57,6 +59,15 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
       ],
     });
   }
+  await workflowOnce(ctx, 'attendance', `attendance:workflow:${LOCATION_RETENTION_ENTITY}:v1`, {
+    entityType: LOCATION_RETENTION_ENTITY,
+    name: 'Shorter location retention (a second HR administrator)',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'hr_admin',
+    steps: [
+      { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
+    ],
+  });
   await documentTypeOnce(
     ctx,
     `attendance:document-type:${SELFIE_DOCUMENT_TYPE}`,
@@ -88,7 +99,7 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
           allowedMediaTypes: ['image/jpeg'],
           maxSizeBytes: 2 * 1024 * 1024,
           sensitive: true,
-          readPermission: 'attendance.location.view',
+          readPermission: CHECK_IN_PHOTO_SEALED,
         });
       }),
   );

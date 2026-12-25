@@ -21,6 +21,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { DecisionButtons, useDecidable } from './decision';
 import { formatDay, useAccess, useErrorText, type BoundaryRow } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -214,6 +215,9 @@ function RetentionSection({ canEdit }: { canEdit: boolean }) {
   const [typed, setTyped] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const days = typed ?? current.data?.retentionDays?.toString() ?? '';
+  const waiting = current.data?.pendingDays ?? null;
+  // The request for a shorter period, when it is this person's to decide (never their own).
+  const [toDecide] = useDecidable('attendance.location_retention');
   return (
     <section aria-labelledby="retention-h" className="mb-10">
       <h2 id="retention-h" className="mb-1 text-title-2">
@@ -230,13 +234,18 @@ function RetentionSection({ canEdit }: { canEdit: boolean }) {
               event.preventDefault();
               setFailure(null);
               try {
-                await save.mutateAsync({ retentionDays: Math.round(Number(days)) });
+                const saved = await save.mutateAsync({
+                  retentionDays: Math.round(Number(days)),
+                });
                 await Promise.all([
                   utils.attendance.places.invalidate(),
                   utils.attendance.me.invalidate(),
                 ]);
                 setTyped(null);
-                toast({ tone: 'positive', title: t('saved') });
+                toast({
+                  tone: 'positive',
+                  title: t(saved.awaitingApproval ? 'retentionSent' : 'saved'),
+                });
               } catch (error) {
                 setFailure(errorText(error));
               }
@@ -246,17 +255,36 @@ function RetentionSection({ canEdit }: { canEdit: boolean }) {
               <Input
                 inputMode="numeric"
                 value={days}
-                disabled={!canEdit}
+                disabled={!canEdit || waiting !== null}
                 onChange={(e) => setTyped(e.target.value)}
               />
             </Field>
             {canEdit && (
-              <Button type="submit" loading={save.isPending} disabled={!days.trim()}>
+              <Button
+                type="submit"
+                loading={save.isPending}
+                disabled={!days.trim() || waiting !== null}
+              >
                 {t('save')}
               </Button>
             )}
           </form>
           {failure && <Banner tone="negative" title={failure} />}
+          {waiting !== null && (
+            <div
+              className="mt-3 flex flex-wrap items-center gap-3 text-callout text-text-2"
+              data-testid="retention-pending"
+            >
+              <p>{t('retentionWaiting', { days: waiting })}</p>
+              {toDecide && (
+                <DecisionButtons
+                  requestId={toDecide}
+                  subject={t('retentionWaiting', { days: waiting })}
+                  onDone={() => void utils.attendance.places.invalidate()}
+                />
+              )}
+            </div>
+          )}
           {current.data.retentionDays === null && (
             <p className="mt-3 text-callout text-text-2">{t('retentionUnset')}</p>
           )}

@@ -118,7 +118,13 @@ const me = router({
     .input(z.object({ text: z.string().min(10).max(1000) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => recordSelfieConsent(s, input.text))),
   acceptNotice: punchProcedure
-    .input(z.object({ text: z.string().min(10).max(3000), retentionDays: z.number().int() }))
+    .input(
+      z.object({
+        text: z.string().min(10).max(3000),
+        retentionDays: z.number().int(),
+        version: z.string().max(20),
+      }),
+    )
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => acceptLocationNotice(s, input, { now: serverNow() })),
     ),

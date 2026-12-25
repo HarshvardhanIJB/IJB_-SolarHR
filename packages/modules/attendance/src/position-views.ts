@@ -330,7 +330,11 @@ export async function viewSiteDay(
 export async function noticePending(
   s: ScopedSession,
   options: { now?: Date } = {},
-): Promise<{ personId: string; name: string; mode: 'flag' | 'refuse' }[]> {
+): Promise<{
+  /** Null when no period is set: nothing is stored, and there is nothing to accept. */
+  retentionDays: number | null;
+  people: { personId: string; name: string; mode: 'flag' | 'refuse' }[];
+}> {
   if (!can(s, p['attendance.location.view'])) throw new AccessDeniedError();
   const today = businessDate(await orgTimeZone(s), options.now ?? clockNow());
   const inScope = await viewable(s, await employedOn(s, today));
@@ -341,7 +345,7 @@ export async function noticePending(
     today,
   );
   const retentionDays = await retentionDaysOf(s);
-  if (retentionDays === null) return [];
+  if (retentionDays === null) return { retentionDays, people: [] };
   const accepted = await acceptedAmong(
     s,
     inScope.map((r) => r.id),
@@ -357,7 +361,7 @@ export async function noticePending(
     if ((mode !== 'flag' && mode !== 'refuse') || accepted.has(person.id)) continue;
     out.push({ personId: person.id, name: person.name, mode });
   }
-  return out;
+  return { retentionDays, people: out };
 }
 
 /** A short-lived link to a check-in photo. A view of someone else's is audited. */

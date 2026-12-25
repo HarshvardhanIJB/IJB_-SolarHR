@@ -131,6 +131,7 @@ export async function tellFieldDay(
       id: attendancePunches.id,
       personId: attendancePunches.personId,
       direction: attendancePunches.direction,
+      punchedAt: attendancePunches.punchedAt,
     });
   const checkIns = await ctx.db
     .insert(attendanceCheckIns)
@@ -169,7 +170,7 @@ export async function tellFieldDay(
       punchId: row.id,
       workDate: date,
       accuracyM: 14,
-      capturedAt: at('09:05'),
+      capturedAt: row.punchedAt,
       ...spot(row.personId, row.direction),
     })),
     ...checkIns.map((row) => {

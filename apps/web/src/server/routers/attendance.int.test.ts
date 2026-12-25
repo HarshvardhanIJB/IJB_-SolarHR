@@ -28,7 +28,11 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.attendance.me.consent({ text: 'I agree to the selfie notice shown to me.' }),
   'attendance.me.month': (c) => c.attendance.me.month({ month: '2026-11' }),
   'attendance.me.acceptNotice': (c) =>
-    c.attendance.me.acceptNotice({ text: 'The notice as it was shown.', retentionDays: 90 }),
+    c.attendance.me.acceptNotice({
+      text: 'The notice as it was shown.',
+      retentionDays: 90,
+      version: 'v1',
+    }),
   'attendance.me.checkIn': (c) =>
     c.attendance.me.checkIn({ idempotencyKey: 'router-check-1', place: 'Router test' }),
   'attendance.places.day': (c) => c.attendance.places.day({ personId: ID, date: DAY }),

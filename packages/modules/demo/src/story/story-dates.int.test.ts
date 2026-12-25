@@ -177,6 +177,11 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
     );
     // Three releases later there is still the one field day.
     expect(checkIns).toEqual([{ name: 'Bharat Demo-Vaghela', n: 3, placed: 3 }]);
+    const [timed] = await rows<{ ok: boolean }>(
+      `select bool_and(x.captured_at = a.punched_at) as ok
+         from attendance_positions x join attendance_punches a on a.id = x.punch_id`,
+    );
+    expect(timed!.ok).toBe(true);
     const outside = await rows<{ name: string; fenced: boolean }>(
       `select p.full_name as name, x.fence is not null as fenced
          from attendance_punches a

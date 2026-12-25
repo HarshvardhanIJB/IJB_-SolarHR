@@ -111,12 +111,14 @@ export function LocationsPage() {
         <p className="mb-3 text-callout text-text-2">{t('pendingText')}</p>
         {pending.isLoading && <Skeleton className="h-24 w-full" />}
         {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
-        {pending.data?.length === 0 && (
-          <p className="text-callout text-text-2">{t('pendingNone')}</p>
+        {pending.data && pending.data.people.length === 0 && (
+          <p className="text-callout text-text-2">
+            {t(pending.data.retentionDays === null ? 'pendingUnset' : 'pendingNone')}
+          </p>
         )}
-        {!!pending.data?.length && (
+        {!!pending.data?.people.length && (
           <ul className="flex flex-col divide-y divide-border" data-testid="notice-pending">
-            {pending.data.map((person) => (
+            {pending.data.people.map((person) => (
               <li
                 key={person.personId}
                 className="flex flex-wrap items-center justify-between gap-2 py-2 text-callout"

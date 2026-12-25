@@ -1,5 +1,6 @@
 'use client';
 
+import { LOCATION_NOTICE_VERSION } from '@solarhr/module-attendance/client';
 import { Banner, Button, Dialog, DialogContent } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -53,7 +54,12 @@ export function LocationNoticeDialog({
               onClick={async () => {
                 setFailure(null);
                 try {
-                  await accept.mutateAsync({ text: paragraphs.join('\n'), retentionDays: days });
+                  // The version this screen's words are of, from the same build as the words.
+                  await accept.mutateAsync({
+                    text: paragraphs.join('\n'),
+                    retentionDays: days,
+                    version: LOCATION_NOTICE_VERSION,
+                  });
                   await utils.attendance.me.status.invalidate();
                   onAccepted();
                 } catch (error) {

@@ -19,6 +19,7 @@ export {
 export * from './person';
 export * from './punch';
 export * from './positions';
+export * from './retention';
 export * from './position-views';
 export * from './position-sweep';
 export * from './checkins';

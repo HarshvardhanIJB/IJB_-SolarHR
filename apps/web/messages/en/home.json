@@ -603,6 +603,10 @@
         "name": "Holiday work claim",
         "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
       },
+      "attendance_location_retention": {
+        "name": "Location retention change",
+        "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
+      },
       "period_close_close": {
         "name": "Attendance period close",
         "needs": "{count, plural, one {# attendance period to close} other {# attendance periods to close}} to decide"

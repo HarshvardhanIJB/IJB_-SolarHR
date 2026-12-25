@@ -107,6 +107,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'attendance',
     screen: to('/staff/attendance/holiday-work'),
   },
+  'attendance.location_retention': {
+    key: 'attendance_location_retention',
+    module: 'attendance',
+    screen: to('/staff/attendance/settings'),
+  },
   'period_close.close': {
     key: 'period_close_close',
     module: 'period_close',
