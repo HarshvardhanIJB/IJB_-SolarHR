@@ -21,7 +21,7 @@ import {
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
-import { AUDIT, ENCASHMENT_ENTITY, ENCASHMENT_PURPOSE } from './constants';
+import { AUDIT, ENCASHMENT_ENTITY, ENCASHMENT_PURPOSE, WAITING_STATUSES } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
@@ -141,7 +141,7 @@ async function waitingLeaveMilli(
         eq(leaveRequests.orgId, t.actor.orgId),
         eq(leaveRequests.personId, personId),
         eq(leaveRequests.leaveTypeId, leaveTypeId),
-        eq(leaveRequests.status, 'pending'),
+        inArray(leaveRequests.status, [...WAITING_STATUSES]),
       ),
     );
   return rows.reduce((sum, r) => sum + r.milli, 0);
@@ -309,6 +309,14 @@ export async function requestEncashment(
   return { id: row.id };
 }
 
+/**
+ * What a pay run does with an encashment is for its hooks alone, which act as the system: no
+ * signed-in person's session can claim one, take its days or mark it paid.
+ */
+function requireHook(t: ScopedSession): void {
+  if (t.actor.kind !== 'system') throw new AccessDeniedError();
+}
+
 /** Encashments still waiting for a pay run: approved and not yet taken from the balance. */
 const unpaid = (t: ScopedSession) =>
   and(
@@ -323,6 +331,7 @@ export async function claimEncashments(
   runId: string,
   ids: readonly string[],
 ): Promise<void> {
+  requireHook(t);
   await t.tx
     .update(leaveEncashments)
     .set({ payRunId: null })
@@ -336,6 +345,7 @@ export async function claimEncashments(
 
 /** Left out of its run: the days stay held and a later run takes them. */
 export async function releaseEncashment(t: ScopedSession, id: string): Promise<void> {
+  requireHook(t);
   await t.tx
     .update(leaveEncashments)
     .set({ payRunId: null })
@@ -348,6 +358,7 @@ export async function markEncashmentPaid(
   id: string,
   runId: string,
 ): Promise<void> {
+  requireHook(t);
   const done = await t.tx
     .update(leaveEncashments)
     .set({ status: 'paid', paidAt: new Date() })
@@ -378,6 +389,7 @@ export async function debitEncashment(
   id: string,
   actorUserId: string | null,
 ): Promise<void> {
+  requireHook(t);
   const [row] = await t.tx
     .select()
     .from(leaveEncashments)

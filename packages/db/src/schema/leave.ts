@@ -436,6 +436,8 @@ export const leaveAdjustments = pgTable(
       .references(() => leaveTypes.id),
     milliDays: integer('milli_days').notNull(),
     reason: text('reason').notNull(),
+    /** First day of the leave year corrected, where the year end counts it; null on older rows. */
+    leaveYearFrom: date('leave_year_from'),
     status: text('status').notNull().default('pending'),
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),
@@ -546,7 +548,7 @@ export const leaveSettings = pgTable(
     orgId: orgRef(),
     /** Tell HR after this many working days absent without leave; null = never. */
     absenceAlertDays: integer('absence_alert_days'),
-    /** A posting that began more than this many days ago needs a reason; null = any past start. */
+    /** A posting that began more than this many days ago needs a reason; null = none are allowed. */
     postingBackdateDays: integer('posting_backdate_days'),
     ...makers(),
     ...timestamps(),

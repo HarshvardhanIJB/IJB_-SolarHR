@@ -2,8 +2,9 @@ import type { TypeRules } from './type-rules';
 
 /*
  * What happens to a balance when the leave year ends: it lapses, or carries forward up to a cap with
- * the excess lapsing or paid out. Leave of the new year is never taken from days the year end will
- * move, so it changes nothing here even when the year is closed late.
+ * the excess lapsing or paid out. All of it is worked from the old year's closing position: leave
+ * taken after the year end comes out of what carries and what is newly earned, and changes neither
+ * what lapses nor what is paid, however late the year is closed.
  */
 
 export interface YearEndAmounts {

@@ -33,6 +33,7 @@ import {
   OVERRIDABLE_PROBLEMS,
   OVERRIDE_ENTITY,
   OVERRIDE_TWO_STEP_ENTITY,
+  WAITING_STATUSES,
   REQUEST_ENTITY,
   REQUEST_OWNER_TYPE,
   TWO_STEP_ENTITY,
@@ -411,7 +412,7 @@ export async function evaluateLeave(
     out.documentRequired = true;
   }
 
-  // Overlap with the person's other requests that are waiting or approved.
+  // Overlap with the person's other requests that are waiting, sent back or approved.
   const others = await t.tx
     .select()
     .from(leaveRequests)
@@ -419,7 +420,7 @@ export async function evaluateLeave(
       and(
         eq(leaveRequests.orgId, t.actor.orgId),
         eq(leaveRequests.personId, personId),
-        inArray(leaveRequests.status, ['pending', 'approved']),
+        inArray(leaveRequests.status, [...WAITING_STATUSES, 'approved']),
         lte(leaveRequests.fromDate, to),
         gte(leaveRequests.toDate, from),
         options.excludeRequestId ? ne(leaveRequests.id, options.excludeRequestId) : undefined,
@@ -458,7 +459,7 @@ export async function evaluateLeave(
         eq(leaveRequests.orgId, t.actor.orgId),
         eq(leaveRequests.personId, personId),
         eq(leaveRequests.leaveTypeId, type.id),
-        eq(leaveRequests.status, 'pending'),
+        inArray(leaveRequests.status, [...WAITING_STATUSES]),
         options.excludeRequestId ? ne(leaveRequests.id, options.excludeRequestId) : undefined,
       ),
     );
@@ -1076,22 +1077,14 @@ export async function requestEarlyEnd(
 ): Promise<CancellationRow> {
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
+  await lockPerson(s, personId);
   const row = await s.get(requestsResource, input.requestId);
   if (row.personId !== personId) throw new NotFoundError();
   const today = await orgToday(s, at);
   const reason = input.reason.trim();
   if (reason.length < REASON_MIN || reason.length > REASON_MAX)
     throw new ValidationError('errors.leave.reasonLength');
-  if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
-  if (today < row.fromDate) throw new ConflictError('errors.leave.notStarted');
-  if (
-    !isDate(input.cancelFrom) ||
-    input.cancelFrom < today ||
-    input.cancelFrom > effectiveEnd(row)
-  ) {
-    throw new ValidationError('errors.leave.badCancelDate');
-  }
-  await assertOpenDays(trustedSession(s), row, input.cancelFrom);
+  await assertCanEndEarly(trustedSession(s), row, { cancelFrom: input.cancelFrom, today });
   const cancellation = await s.create(cancellationsResource, {
     requestId: row.id,
     personId,
@@ -1280,7 +1273,7 @@ export async function listLeaveRequests(
     .where(
       and(
         eq(leaveCancellations.orgId, s.actor.orgId),
-        eq(leaveCancellations.status, 'pending'),
+        inArray(leaveCancellations.status, [...WAITING_STATUSES]),
         inArray(
           leaveCancellations.requestId,
           rows.map((r) => r.id),
@@ -1423,6 +1416,76 @@ async function lockRequest(t: ScopedSession, id: string): Promise<LeaveRequestRo
   return row;
 }
 
+/** Whether approved leave can be ended from a day; one request to end it waits at a time. */
+async function assertCanEndEarly(
+  t: ScopedSession,
+  row: LeaveRequestRow,
+  input: { cancelFrom: string; today: string; except?: string },
+): Promise<void> {
+  if (row.status !== 'approved') throw new ConflictError('errors.leave.notCancellable');
+  if (input.today < row.fromDate) throw new ConflictError('errors.leave.notStarted');
+  if (
+    !isDate(input.cancelFrom) ||
+    input.cancelFrom < input.today ||
+    input.cancelFrom > effectiveEnd(row)
+  ) {
+    throw new ValidationError('errors.leave.badCancelDate');
+  }
+  const [open] = await t.tx
+    .select({ id: leaveCancellations.id })
+    .from(leaveCancellations)
+    .where(
+      and(
+        eq(leaveCancellations.orgId, t.actor.orgId),
+        eq(leaveCancellations.requestId, row.id),
+        inArray(leaveCancellations.status, [...WAITING_STATUSES]),
+        input.except ? ne(leaveCancellations.id, input.except) : undefined,
+      ),
+    );
+  if (open) throw new ConflictError('errors.leave.earlyEndWaiting');
+  await assertOpenDays(t, row, input.cancelFrom);
+}
+
+/**
+ * A request sent back and sent again is checked as a new one would be: the rules, the balance and
+ * the person's other leave may all have changed. What HR set aside when filing it stays set aside.
+ */
+async function recheckRequest(
+  t: ScopedSession,
+  row: LeaveRequestRow,
+  options: { now: Date; atApproval?: boolean },
+): Promise<void> {
+  await lockPerson(t, row.personId);
+  const d = row.details;
+  const result = await evaluateLeave(
+    t,
+    row.personId,
+    {
+      leaveTypeId: row.leaveTypeId,
+      fromDate: row.fromDate,
+      toDate: row.toDate,
+      startPortion: row.startPortion as Portion,
+      endPortion: row.endPortion as Portion,
+      reason: row.reason,
+      extendsRequestId: row.extendsRequestId,
+      eventDate: d.eventDate,
+      relation: d.relation,
+      caseCode: d.caseCode,
+      toldAt: d.toldAt,
+      toldNote: d.toldNote,
+    },
+    {
+      today: await orgToday(t, options.now),
+      now: options.now,
+      excludeRequestId: row.id,
+      atApproval: options.atApproval ?? false,
+    },
+  );
+  const setAside = new Set(d.override?.problems.map((x) => x.code));
+  const refused = result.problems.filter((x) => !setAside.has(x.code));
+  if (refused.length > 0) throwFirst(refused);
+}
+
 /** Declares the request and cancellation approval entities once, at import. */
 export function registerRequestApprovals(): void {
   // One set of handlers for the four routes a request can be decided by. Each is declared by name.
@@ -1471,12 +1534,21 @@ async function reopenCancellation(t: ScopedSession, id: string): Promise<void> {
 
 type RequestHandlers = Pick<
   Parameters<typeof defineApprovalEntity>[0],
-  'onApproved' | 'onRejected' | 'onSentBack' | 'onWithdrawn'
+  'onApproved' | 'onRejected' | 'onSentBack' | 'onWithdrawn' | 'onResubmitted'
 >;
 
 function requestDecision(): RequestHandlers {
   return {
+    onResubmitted: async ({ trusted, request }) => {
+      const row = await decidedRequest(trusted, request.entityId);
+      await recheckRequest(trusted, row, { now: clockNow() });
+    },
     onApproved: async ({ session, trusted, request }) => {
+      // One resubmitted before resubmissions were checked is checked here instead.
+      const filed = await lockRequest(trusted, request.entityId);
+      if (filed.status === 'sent_back') {
+        await recheckRequest(trusted, filed, { now: clockNow(), atApproval: true });
+      }
       const row = await decidedRequest(trusted, request.entityId);
       if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
       // The decision may come days after the request: check again what could have changed.
@@ -1597,6 +1669,25 @@ function defineCancellationDecision(): void {
     entityType: CANCELLATION_ENTITY,
     subject: 'person',
     readPermission: p['leave.request.read'],
+    onResubmitted: async ({ trusted, request }) => {
+      await reopenCancellation(trusted, request.entityId);
+      const [cancellation] = await trusted.tx
+        .select()
+        .from(leaveCancellations)
+        .where(
+          and(
+            eq(leaveCancellations.orgId, trusted.actor.orgId),
+            eq(leaveCancellations.id, request.entityId),
+          ),
+        );
+      if (!cancellation) throw new ValidationError('errors.leave.notFound');
+      await lockPerson(trusted, cancellation.personId);
+      await assertCanEndEarly(trusted, await lockRequest(trusted, cancellation.requestId), {
+        cancelFrom: cancellation.cancelFrom,
+        today: await orgToday(trusted, clockNow()),
+        except: cancellation.id,
+      });
+    },
     onApproved: async ({ session, trusted, request }) => {
       await reopenCancellation(trusted, request.entityId);
       const [cancellation] = await trusted.tx

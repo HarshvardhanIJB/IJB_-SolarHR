@@ -28,6 +28,7 @@ import {
   availableMilli,
   creditRemainders,
   leaveYearOf,
+  previousLeaveYear,
   sumBalance,
   type CreditRemainder,
   type ExplanationStep,
@@ -35,6 +36,8 @@ import {
   type YearStart,
 } from './pure';
 import { reopen } from './reopen';
+import { readLeaveSettings } from './settings';
+import { isYearClosed } from './year-end';
 
 /*
  * The balance ledger (LVE-03). Entries are only ever added (a trigger refuses edits and deletes); a
@@ -182,7 +185,7 @@ export async function balancesFor(
       coalesce((select json_agg(json_build_object('typeId', p.leave_type_id, 'milli', p.milli))
         from (select leave_type_id, sum(milli_days)::int as milli from leave_requests
                where org_id = ${s.actor.orgId}::uuid and person_id = ${input.personId}::uuid
-                 and status = 'pending'
+                 and status in ('pending', 'sent_back')
                group by leave_type_id) p), '[]'::json) as pending,
       coalesce((select json_agg(json_build_object('from', y.effective_from, 'month', y.start_month)
                   order by y.effective_from)
@@ -326,6 +329,8 @@ export interface AdjustmentRequest {
   /** Thousandths of a day, positive or negative. */
   milliDays: number;
   reason: string;
+  /** Which leave year it corrects; the current one unless said. */
+  leaveYear?: 'current' | 'previous' | undefined;
 }
 
 /** Asks for a manual change to a balance. Needs `leave.adjustment.request`; another person approves. */
@@ -365,10 +370,19 @@ export async function requestAdjustment(
     input.personId,
     today,
   );
+  const { yearStarts } = await readLeaveSettings(t);
+  const year =
+    input.leaveYear === 'previous'
+      ? previousLeaveYear(today, yearStarts)
+      : leaveYearOf(today, yearStarts);
+  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) {
+    throw new ConflictError('errors.leave.yearClosed');
+  }
   const row = await s.create(adjustmentsResource, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
     milliDays: input.milliDays,
+    leaveYearFrom: year.from,
     reason,
     legalEntityId: seat?.legalEntityId ?? null,
     departmentId: seat?.departmentId ?? null,
@@ -497,6 +511,13 @@ export function registerAdjustmentApproval(): void {
         );
       if (!row) throw new ValidationError('errors.leave.notFound');
       const today = await orgToday(trusted);
+      // Closed while this waited: the year end can no longer count it where it says.
+      if (
+        row.leaveYearFrom &&
+        (await isYearClosed(trusted, row.personId, row.leaveTypeId, row.leaveYearFrom))
+      ) {
+        throw new ConflictError('errors.leave.yearClosed');
+      }
       if (row.milliDays < 0) {
         const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map(
           (x) => x.line,

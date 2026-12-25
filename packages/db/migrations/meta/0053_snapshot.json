@@ -1,5 +1,5 @@
 {
-  "id": "a8198284-a841-4f0e-a2bc-fe6d20d8285e",
+  "id": "7fada054-3194-43d9-9c5a-a283348bafba",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -25607,6 +25607,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "leave_year_from": {
+          "name": "leave_year_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
         },
         "status": {
           "name": "status",

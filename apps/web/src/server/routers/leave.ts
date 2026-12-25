@@ -523,6 +523,7 @@ const adjustments = router({
         leaveTypeId: id,
         milliDays: z.number().int(),
         reason: z.string().max(600),
+        leaveYear: z.enum(['current', 'previous']).optional(),
       }),
     )
     .mutation(({ ctx, input }) =>

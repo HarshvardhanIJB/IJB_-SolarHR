@@ -3,7 +3,13 @@ import { leaveRequests, leaveTypes } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import type { PersonCalendar } from './calendar';
-import { COUNTRY, MATERNITY_PACK, type MaternityCase, MATERNITY_CASES } from './constants';
+import {
+  COUNTRY,
+  MATERNITY_PACK,
+  type MaternityCase,
+  MATERNITY_CASES,
+  WAITING_STATUSES,
+} from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { heldEncashmentMilli } from './encashment';
 import { ledgerLines } from './ledger';
@@ -41,7 +47,7 @@ export interface RequestSpan extends Span {
   eventDate: string | null;
 }
 
-/** Every waiting or approved request of a person, as spans. */
+/** Every waiting, sent-back or approved request of a person, as spans. */
 export async function requestSpans(
   t: ScopedSession,
   personId: string,
@@ -55,7 +61,7 @@ export async function requestSpans(
       and(
         eq(leaveRequests.orgId, t.actor.orgId),
         eq(leaveRequests.personId, personId),
-        inArray(leaveRequests.status, ['pending', 'approved']),
+        inArray(leaveRequests.status, [...WAITING_STATUSES, 'approved']),
         excludeRequestId ? ne(leaveRequests.id, excludeRequestId) : undefined,
       ),
     );
@@ -206,7 +212,7 @@ export async function checkTypeRules(
           eq(leaveRequests.orgId, t.actor.orgId),
           eq(leaveRequests.personId, input.personId),
           eq(leaveRequests.leaveTypeId, other.id),
-          eq(leaveRequests.status, 'pending'),
+          inArray(leaveRequests.status, [...WAITING_STATUSES]),
         ),
       );
     const policy = readLeavePolicy(book!, {

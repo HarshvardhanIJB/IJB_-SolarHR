@@ -135,4 +135,16 @@ test('the year end is proposed, sent on and approved by a second person', async 
     'Approved',
   );
   await checker.close();
+
+  // The approver's own balances, if they hold any, are sent on for the sender to approve.
+  const back = await own(browser, HR_STATE, viewport!.width);
+  const last = await back.newPage();
+  await last.goto('/staff/leave/year-end');
+  await expect(last.getByTestId('year-end-run').first()).toBeVisible();
+  const passedOn = last.getByTestId('year-end-run').filter({ hasText: 'Waiting for approval' });
+  if ((await passedOn.count()) > 0) {
+    await passedOn.getByRole('button', { name: /^Approve/ }).click();
+  }
+  await expect(passedOn).toHaveCount(0);
+  await back.close();
 });

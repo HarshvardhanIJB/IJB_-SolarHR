@@ -42,13 +42,13 @@ async function lockLossOfPay(t: ScopedSession, personId: string): Promise<void> 
 }
 
 /**
- * What a date can still lose once unpaid leave of `milli` is approved for it. A penalty or a
- * converted absence already there gives way: approved leave is the truer record of the day, and a
- * date never loses more than one day of pay.
+ * What a date can still lose once unpaid leave of `milli` is approved for it: a date never loses more
+ * than one day of pay, so the leave records only what tops the date up to it. A penalty or converted
+ * absence already there stays as it is, and stays when the leave is cancelled.
  */
-async function makeRoom(
+async function roomOn(
   t: ScopedSession,
-  input: { personId: string; date: string; milli: number; createdBy: string | null },
+  input: { personId: string; date: string; milli: number },
 ): Promise<number> {
   const rows = await t.tx
     .select()
@@ -60,22 +60,8 @@ async function makeRoom(
         eq(leaveLossOfPay.workDate, input.date),
       ),
     );
-  const reversed = new Set(rows.map((r) => r.reversesId));
-  const standing = rows.filter((r) => r.kind === 'entry' && !reversed.has(r.id));
-  let taken = standing.reduce((sum, r) => sum + r.milliDays, 0);
-  if (taken + input.milli <= MILLI_PER_DAY) return input.milli;
-  for (const entry of standing.filter((r) => r.source !== 'unpaid_leave')) {
-    // Dated on the day itself, which the caller knows is open, so no period counts the date twice.
-    await insertReversal(
-      t,
-      entry,
-      input.date,
-      input.createdBy,
-      'Replaced by approved unpaid leave.',
-    );
-    taken -= entry.milliDays;
-  }
-  return Math.min(input.milli, MILLI_PER_DAY - taken);
+  const taken = rows.reduce((sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays), 0);
+  return Math.max(0, Math.min(input.milli, MILLI_PER_DAY - taken));
 }
 
 /** One entry per counted day of an approved unpaid request. A repeated call adds nothing. */
@@ -106,13 +92,12 @@ export async function recordLeaveLossOfPay(
   let added = 0;
   for (const day of days) {
     if (recorded.has(day.date)) continue;
-    const milliDays = await makeRoom(t, {
+    const milliDays = await roomOn(t, {
       personId: request.personId,
       date: day.date,
       milli: day.milliDays,
-      createdBy,
     });
-    if (milliDays <= 0) continue;
+    if (milliDays === 0) continue;
     const inserted = await t.tx
       .insert(leaveLossOfPay)
       .values({

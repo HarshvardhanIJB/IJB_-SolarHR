@@ -18,6 +18,8 @@ export const TWO_STEP_ENTITY = 'leave.request_two_step';
 /** A posting away from base: it earns rotation leave, so a second person approves it. */
 export const POSTING_ENTITY = 'leave.posting';
 export const OVERRIDE_ENTITY = 'leave.override';
+/** Not decided yet: a request sent back keeps its days held until it is withdrawn. */
+export const WAITING_STATUSES = ['pending', 'sent_back'] as const;
 /** The same for leave that takes two approvals as it is. */
 export const OVERRIDE_TWO_STEP_ENTITY = 'leave.override_two_step';
 export const YEAR_END_ENTITY = 'leave.year_end';

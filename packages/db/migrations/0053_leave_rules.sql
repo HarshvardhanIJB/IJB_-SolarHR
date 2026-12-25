@@ -147,6 +147,7 @@ ALTER TABLE "leave_year_starts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoi
 ALTER TABLE "leave_ledger_entries" DROP CONSTRAINT "leave_ledger_entries_source_ck";--> statement-breakpoint
 ALTER TABLE "leave_loss_of_pay" DROP CONSTRAINT "leave_loss_of_pay_source_ck";--> statement-breakpoint
 ALTER TABLE "leave_types" DROP CONSTRAINT "leave_types_category_ck";--> statement-breakpoint
+ALTER TABLE "leave_adjustments" ADD COLUMN "leave_year_from" date;--> statement-breakpoint
 ALTER TABLE "leave_loss_of_pay" ADD COLUMN "ref" text;--> statement-breakpoint
 ALTER TABLE "leave_requests" ADD COLUMN "details" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "leave_type_versions" ADD COLUMN "rules" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
