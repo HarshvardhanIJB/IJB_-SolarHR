@@ -63,7 +63,7 @@ export const timesheetSettings = pgTable(
     remindAfterDays: integer('remind_after_days').notNull(),
     /** Days a submitted week waits before its approver is reminded. */
     remindApproverAfterDays: integer('remind_approver_after_days').notNull(),
-    /** When the reminder job last dealt with every week that a period had closed. */
+    /** When the reminder job last read the weeks a period had closed. Nothing depends on it. */
     closedSweptAt: timestamp('closed_swept_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
@@ -202,6 +202,15 @@ export const timesheetVersions = pgTable(
         leftOut: boolean;
       }[];
       breaks: { date: string; minutes: number }[];
+      /** Hours typed on a day that closed before they were sent, beyond what was sent. */
+      unsent?: {
+        date: string;
+        projectCode: string;
+        taskId: string | null;
+        minutes: number;
+        note: string | null;
+        leftOut: boolean;
+      }[];
     }>(),
     ...makers(),
     ...timestamps(),

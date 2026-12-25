@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets petty benefits engage learn analytics'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help sheets petty benefits engage learn analytics reports'
         type: string
         default: all
       pin_now:
@@ -138,6 +138,7 @@ jobs:
             ['engage'],
             ['learn'],
             ['analytics'],
+            ['reports'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -227,6 +228,7 @@ jobs:
             recognition: ['engage'],
             surveys: ['engage'],
             announcements: ['engage'],
+            dashboard: ['reports'],
             account: ['basics'],
           };
           const groupsOf = (name) => ALIAS[name] ?? (ALL.includes(name) ? [name] : ALL);
@@ -524,6 +526,7 @@ jobs:
               engage) projects='engage*' only=E2E_ENGAGE_ONLY ;;
               learn) projects='learn*' only=E2E_LEARN_ONLY ;;
               analytics) projects='analytics*' only=E2E_ANALYTICS_ONLY ;;
+              reports) projects='reports*' only=E2E_REPORTS_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;

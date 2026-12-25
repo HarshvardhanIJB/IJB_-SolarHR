@@ -36,7 +36,12 @@ export function toDraft(week: WeekView): Draft {
       taskId: e.taskId,
       cells: {},
     };
-    line.cells[e.date] = { text: formatHours(e.minutes), note: e.note ?? '' };
+    // Sent hours and hours never sent can share a cell: it shows the whole.
+    const had = line.cells[e.date];
+    line.cells[e.date] = {
+      text: formatHours(e.minutes + minutesOf(had)),
+      note: had?.note || (e.note ?? ''),
+    };
     lines.set(key, line);
   }
   return {
