@@ -1,10 +1,14 @@
-# The gate every branch passes, as two jobs side by side:
-#   static: lint, typecheck, production build (no database).
-#   tests:  a fresh database migrated from zero, "the schema and the migrations agree", then all Vitest
-#           tests against real Postgres and MinIO (some render PDFs, so headless Chromium is installed).
-# Together they are `pnpm check` + `pnpm build`. Side by side they take about half the time on the clock
-# and about one runner-minute more than one after the other. To spend the fewest minutes on a
-# branch that does not even lint, give `tests` the line `needs: static`.
+# The gate every branch passes, as jobs side by side. Every one must be green for the run to be green.
+#   lint:   lint and typecheck.
+#   build:  the production build (no database).
+#   tests:  one job per group of Vitest projects (.github/scripts/test-jobs.mjs holds the groups). Each
+#           has its own fresh database migrated from zero, real Postgres and MinIO, headless Chromium
+#           (some tests render PDFs) and the PostgreSQL 17 client. One of them also proves "the schema
+#           and the migrations agree". Each prints its suite durations at the end.
+#   union:  proves that every test file runs in exactly one of the test jobs.
+# Together they are `pnpm check` + `pnpm build`: the same tests, each run once. They were one job of 34 to
+# 45 minutes; split, no job should be near its 45-minute limit on a slow runner. To rebalance, read the
+# "Durations" notices of a run and move a project in .github/scripts/test-jobs.mjs.
 # Browser tests are in e2e.yml. Budget and how to read a run: docs/handoffs/ci-github-actions.md.
 #
 # No secrets: every credential below is the development value from the committed .env.example and
@@ -31,8 +35,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  static:
-    name: Lint, typecheck, build
+  lint:
+    name: Lint, typecheck
     # A pull request from a branch of this repository was already checked when that branch was pushed
     # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
     if: >-
@@ -56,10 +60,10 @@ jobs:
         run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
-      # `pnpm check` is typecheck, lint and test; the three run as separate steps (the third in the other
-      # job) so the run page shows the time of each. This step fails if `check` ever becomes something
-      # else, so the workflow cannot drift from it unnoticed.
-      - name: '`pnpm check` is still typecheck, lint, test'
+      # `pnpm check` is typecheck, lint and test; the three run as separate steps (the third in the test
+      # jobs, as `vitest run` with each job's projects) so the run page shows the time of each. This step
+      # fails if `check` or `test` ever becomes something else, so the workflow cannot drift unnoticed.
+      - name: '`pnpm check` is still typecheck, lint, test, and `pnpm test` is still `vitest run`'
         run: |
           want='pnpm typecheck && pnpm lint && pnpm test'
           have="$(node -p "require('./package.json').scripts.check")"
@@ -67,10 +71,55 @@ jobs:
             echo "::error::package.json \"check\" is now \"$have\"; update .github/workflows/check.yml to match."
             exit 1
           fi
+          have="$(node -p "require('./package.json').scripts.test")"
+          if [ "$have" != 'vitest run' ]; then
+            echo "::error::package.json \"test\" is now \"$have\"; update the test jobs in .github/workflows/check.yml to match."
+            exit 1
+          fi
       - name: Lint (first because it is the quickest to fail)
         run: pnpm lint 2>&1 | tee "$RUNNER_TEMP/step.log"
       - name: Typecheck
         run: pnpm typecheck 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
+      # put on the run page (and in the annotations API), so a session can read why without the log.
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi
+
+  # Apart from lint and typecheck, so neither waits for the other: the two used to take 24 to 39 minutes
+  # one after the other.
+  build:
+    name: Build
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    # A hung run stops here. Generous on purpose: a private repository gets half the processors.
+    timeout-minutes: 45
+    defaults:
+      run:
+        # bash with pipefail: a failing command piped into `tee` still fails the step.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Runner size
+        run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
       - name: Build
         run: pnpm build 2>&1 | tee "$RUNNER_TEMP/step.log"
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
@@ -86,8 +135,72 @@ jobs:
             echo "::error title=Last lines of the failed step::$text"
           fi
 
+  # The test jobs, read from the table in .github/scripts/test-jobs.mjs (no install: a few seconds).
+  jobs:
+    name: Test jobs
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.jobs.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: jobs
+        run: node .github/scripts/test-jobs.mjs matrix
+
+  # The proof that the test jobs together run every test file exactly once. Vitest lists every test file
+  # with its project; the script fails if a file's project is in no job or in two, if two projects
+  # include one file, or if git tracks a test file that no project includes. Its table is on the run page.
+  union:
+    name: Every test file in exactly one job
+    # A pull request from a branch of this repository was already checked when that branch was pushed
+    # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Runner size
+        run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      - name: List every test file with its project
+        run: pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # The shape of Vitest's listing, where a reader without sign-in can see it.
+      - name: What the listing looks like
+        run: echo "::notice title=Listing::$(head -c 300 "$RUNNER_TEMP/listing.json" | tr '\n' ' ')"
+      - name: Every test file is in exactly one job
+        run: node .github/scripts/test-jobs.mjs check "$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
+      # put on the run page (and in the annotations API), so a session can read why without the log.
+      - name: Why it failed (last lines of the failed step)
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/step.log" ]; then
+            text="$(tail -n 45 "$RUNNER_TEMP/step.log" | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-300)"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::error title=Last lines of the failed step::$text"
+          fi
+
   tests:
-    name: Fresh database and tests
+    name: 'Tests: ${{ matrix.job }}'
+    needs: jobs
     # A pull request from a branch of this repository was already checked when that branch was pushed
     # (same commit), so only a pull request from a fork runs here. Skipped jobs cost no minutes.
     if: >-
@@ -100,6 +213,10 @@ jobs:
       run:
         # bash with pipefail: a failing command piped into `tee` still fails the step.
         shell: bash
+    strategy:
+      # Every job reports, whatever another does: the whole is green only if each is.
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.jobs.outputs.matrix) }}
     services:
       # Same names, ports and credentials as docker-compose.yml and .env.example.
       postgres:
@@ -168,6 +285,14 @@ jobs:
         run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Before the slow steps, so a mistake in the table of jobs stops the job in its first minutes.
+      - name: This job's projects
+        id: projects
+        run: |
+          pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
+          flags="$(node .github/scripts/test-jobs.mjs flags '${{ matrix.job }}' "$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log")"
+          echo "flags=$flags" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Projects, ${{ matrix.job }}::$flags"
       # Offer letters and other documents are rendered to PDF by headless Chromium, in tests too.
       - name: Playwright version
         id: playwright
@@ -201,7 +326,9 @@ jobs:
           -c "SELECT pg_reload_conf()"
       - name: Migrate a fresh database
         run: pnpm db:migrate 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # Once is enough: it reads the schema and the migrations, not this job's tests.
       - name: Schema and migrations agree (db:generate changes nothing)
+        if: matrix.job == 'core'
         run: |
           pnpm db:generate 2>&1 | tee "$RUNNER_TEMP/step.log"
           if [ -n "$(git status --porcelain)" ]; then
@@ -209,8 +336,17 @@ jobs:
             git status --porcelain | tee "$RUNNER_TEMP/step.log"
             exit 1
           fi
+      # `pnpm test` is `vitest run` (the lint job checks that it still is); here with this job's projects.
+      # No retry, nothing skipped. The json reporter's file is what the next step reads.
       - name: Tests
-        run: pnpm test 2>&1 | tee "$RUNNER_TEMP/step.log"
+        run: |
+          pnpm exec vitest run ${{ steps.projects.outputs.flags }} \
+            --reporter=default --reporter=github-actions --reporter=json \
+            --outputFile.json="$RUNNER_TEMP/results.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
+      # So the next rebalance is a reading, not a guess: this job's time by package and its slowest files.
+      - name: Durations of this job's suites
+        if: always()
+        run: node .github/scripts/test-jobs.mjs times '${{ matrix.job }}' "$RUNNER_TEMP/results.json"
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
       # put on the run page (and in the annotations API), so a session can read why without the log.
       - name: Why it failed (last lines of the failed step)
