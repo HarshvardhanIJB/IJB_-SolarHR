@@ -1,6 +1,8 @@
 # Rule packs from primary sources: handoff (read 2026-12-25)
 
-**State:** no pack value changed; nothing is `verified`. Full citations and URLs: shared notes `rule-sources-findings.md`.
+**State:** no pack value changed; nothing is `verified`. Citations: `packs/primary.ts`; CA list: `docs/compliance/SIGNOFF.md`.
+**Existing sites:** reference change `rules:change:0001-primary-citations` updates provenance rows only (untouched seed versions with identical values), audited; no migration. `version.source` on approved versions stays frozen, so it is stale there by design.
+**Confirm (no difference):** the product tests the ESI ceiling on Code wages (`esi.ts` covered; `payroll/src/wiring.ts`), not gross, as s.2(88) reads.
 
 ## For the CA: pack value -> primary text (nothing changed)
 - ESI: disability waiver before 8 May 2026 `false`/0 -> yes, 36 months (ESI Rules r.51A). "Covered to period end" (r.50 proviso) superseded 21 Nov 2026, no replacement seen.

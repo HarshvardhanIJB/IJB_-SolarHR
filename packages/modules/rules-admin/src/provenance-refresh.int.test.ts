@@ -82,7 +82,8 @@ describe.skipIf(!gate.available)('provenance of an existing site', () => {
     expect(stableStringify(row.sources)).toBe(stableStringify(expected.sources));
     expect(row.verification).toBe('unverified');
 
-    expect(stableStringify(await version())).toBe(stableStringify(before));
+    // The whole version row: values, dates, `source`, `verified`.
+    expect(await version()).toEqual(before);
     const audit = await t.client.db
       .select()
       .from(auditLog)
