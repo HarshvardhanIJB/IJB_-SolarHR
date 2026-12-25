@@ -379,13 +379,6 @@
       "when": 1798125906551,
       "tag": "0053_friendly_jigsaw",
       "breakpoints": true
-    },
-    {
-      "idx": 54,
-      "version": "7",
-      "when": 1798165695104,
-      "tag": "0054_muster_day_codes",
-      "breakpoints": true
     }
   ]
 }
