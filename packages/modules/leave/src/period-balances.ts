@@ -1,4 +1,4 @@
-import { and, eq, inArray } from '@solarhr/db/orm';
+import { and, eq, inArray, lte } from '@solarhr/db/orm';
 import { leaveLedgerEntries, leaveRequests, leaveTypes } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -6,6 +6,7 @@ import {
   hasPermission,
   type ScopedSession,
 } from '@solarhr/core';
+import { requestsAsRecorded } from './as-recorded';
 import { leavePermissions as p } from './permissions';
 import { trustedSession, visiblePeopleIds } from './person';
 import {
@@ -59,11 +60,17 @@ function takenDays(request: Request, byId: ReadonlyMap<string, Request>): Statem
 
 /**
  * One row per person and leave type that has any entry up to `to`, for those of `personIds` the
- * caller may see. Needs `leave.balance.read`. Three reads whatever the number of people.
+ * caller may see. Needs `leave.balance.read`. Three reads whatever the number of people. With
+ * `recordedUpTo`, the answer is the one the records gave at that moment.
  */
 export async function periodBalances(
   s: ScopedSession,
-  input: { personIds: readonly string[]; from: string; to: string },
+  input: {
+    personIds: readonly string[];
+    from: string;
+    to: string;
+    recordedUpTo?: Date | undefined;
+  },
 ): Promise<PeriodBalance[]> {
   if (!isDate(input.from) || !isDate(input.to) || input.to < input.from) {
     throw new ValidationError('errors.leave.badRange');
@@ -78,7 +85,11 @@ export async function periodBalances(
     .select()
     .from(leaveLedgerEntries)
     .where(
-      and(eq(leaveLedgerEntries.orgId, s.actor.orgId), inArray(leaveLedgerEntries.personId, seen)),
+      and(
+        eq(leaveLedgerEntries.orgId, s.actor.orgId),
+        inArray(leaveLedgerEntries.personId, seen),
+        input.recordedUpTo ? lte(leaveLedgerEntries.createdAt, input.recordedUpTo) : undefined,
+      ),
     );
   if (rows.length === 0) return [];
   const types = await t.tx.select().from(leaveTypes).where(eq(leaveTypes.orgId, s.actor.orgId));
@@ -93,7 +104,10 @@ export async function periodBalances(
         inArray(leaveRequests.personId, [...new Set(rows.map((r) => r.personId))]),
       ),
     );
-  const byId = new Map(requests.map((r) => [r.id, r]));
+  const then = input.recordedUpTo
+    ? await requestsAsRecorded(t, requests, input.recordedUpTo)
+    : requests;
+  const byId = new Map(then.map((r) => [r.id, r]));
   const groups = new Map<string, StatementEntry[]>();
   for (const row of rows) {
     const key = `${row.personId}|${row.leaveTypeId}`;

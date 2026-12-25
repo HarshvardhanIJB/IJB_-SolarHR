@@ -7,6 +7,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { assertPeriodOpen, dailyRecords, loadDirectory } from '@solarhr/module-attendance';
+import { requestsAsRecorded } from './as-recorded';
 import { AUDIT } from './constants';
 import { leavePermissions as p } from './permissions';
 import { orgToday, requireVisiblePerson, trustedSession } from './person';
@@ -728,11 +729,17 @@ export interface LeaveTakenExport {
 
 /**
  * Approved leave taken in a period, by person, type and day, for period close and payroll. Days after
- * the end of a request cut short are not counted. Needs `leave.export.read`; people out of scope are absent.
+ * the end of a request cut short are not counted. Needs `leave.export.read`; people out of scope are
+ * absent. With `recordedUpTo`, the answer is the one the records gave at that moment.
  */
 export async function leaveTaken(
   s: ScopedSession,
-  input: { from: string; to: string; personIds?: readonly string[] },
+  input: {
+    from: string;
+    to: string;
+    personIds?: readonly string[];
+    recordedUpTo?: Date | undefined;
+  },
 ): Promise<LeaveTakenExport> {
   checkRange(input.from, input.to);
   const scope = await s.where(requestsResource, p['leave.export.read']);
@@ -744,7 +751,10 @@ export async function leaveTaken(
     .where(
       and(
         scope,
-        eq(leaveRequests.status, 'approved'),
+        // As of a moment, leave cancelled since then was still approved.
+        input.recordedUpTo
+          ? inArray(leaveRequests.status, ['approved', 'cancelled'])
+          : eq(leaveRequests.status, 'approved'),
         lte(leaveRequests.fromDate, input.to),
         gte(leaveRequests.toDate, input.from),
         input.personIds?.length ? inArray(leaveRequests.personId, [...input.personIds]) : undefined,
@@ -752,7 +762,20 @@ export async function leaveTaken(
     )
     .orderBy(asc(leaveRequests.personId), asc(leaveRequests.fromDate));
   const days: LeaveTakenExport['days'] = [];
-  for (const { request, code, paid } of rows) {
+  const then = input.recordedUpTo
+    ? new Map(
+        (
+          await requestsAsRecorded(
+            trustedSession(s),
+            rows.map((r) => r.request),
+            input.recordedUpTo,
+          )
+        ).map((r) => [r.id, r]),
+      )
+    : null;
+  for (const { request: now, code, paid } of rows) {
+    const request = then ? then.get(now.id) : now;
+    if (!request || request.status !== 'approved') continue;
     const last = request.effectiveTo ?? request.toDate;
     for (const d of request.breakdown) {
       if (d.milliDays <= 0 || d.date < input.from || d.date > input.to || d.date > last) continue;

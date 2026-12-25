@@ -17,10 +17,13 @@ import { resetSeams } from '@solarhr/module-attendance';
 import {
   applyForLeave,
   cancelLeave,
+  leaveTaken,
   listLeaveRequests,
   listLeaveTypes,
   listYearEndWaiting,
   overrideLeave,
+  periodBalances,
+  requestEarlyEnd,
   registerLeaveSeams,
   saveLeaveType,
   withdrawSentBackLeave,
@@ -59,8 +62,8 @@ describe.skipIf(!gate.available)('sent-back leave (database)', () => {
     endPortion: 'full',
     reason: 'Rules test',
   });
-  const apply = async (code: string, date: string) => {
-    const input = await application(code, date);
+  const apply = async (code: string, date: string, to = date) => {
+    const input = { ...(await application(code, date)), toDate: to };
     return h.as(sameer, (s) => applyForLeave(s, input, { now }));
   };
   const sendBack = async (requestId: string) => {
@@ -188,6 +191,57 @@ describe.skipIf(!gate.available)('sent-back leave (database)', () => {
     await withdraw(sentBack.id);
     expect(await told()).toBe(2);
   });
+
+  it('answers as the records stood: approvals, early ends and cancellations made later left out', async () => {
+    pin(() => now);
+    // Records are timed by the real clock; a pause keeps one moment apart from the next.
+    const moment = async () => {
+      await new Promise((done) => setTimeout(done, 1500));
+      const at = new Date();
+      await new Promise((done) => setTimeout(done, 1500));
+      return at;
+    };
+    const started = await apply('CL', '2026-12-21', '2026-12-23');
+    const upcoming = await apply('CL', '2027-01-12');
+    const asked = await moment();
+    await h.approve(manager, started.id, now);
+    await h.approve(manager, upcoming.id, now);
+    const closed = await moment();
+
+    const later = ist('2026-12-22', '10:00');
+    pin(() => later);
+    const early = await h.as(sameer, (s) =>
+      requestEarlyEnd(
+        s,
+        { requestId: started.id, cancelFrom: '2026-12-23', reason: 'Back sooner than planned' },
+        { now: later },
+      ),
+    );
+    await h.approve(manager, early.id, later);
+    await h.as(sameer, (s) => cancelLeave(s, { requestId: upcoming.id }, { now: later }));
+
+    const range = { from: '2026-12-01', to: '2027-01-31' };
+    const taken = async (recordedUpTo?: Date) =>
+      (
+        await h.as(kavita, (s) => leaveTaken(s, { ...range, personIds: [sameerId], recordedUpTo }))
+      ).days
+        .filter((d) => d.typeCode === 'CL')
+        .map((d) => d.date);
+    const used = async (recordedUpTo?: Date) => {
+      const rows = await h.as(kavita, (s) =>
+        periodBalances(s, { ...range, personIds: [sameerId], recordedUpTo }),
+      );
+      return rows.find((r) => r.typeCode === 'CL')!.takenMilli;
+    };
+    const whole = ['2026-12-21', '2026-12-22', '2026-12-23', '2027-01-12'];
+    expect(await taken()).toEqual(['2026-12-21', '2026-12-22']);
+    expect(await taken(closed)).toEqual(whole);
+    expect(await taken(asked)).toEqual([]);
+    expect(await used()).toBe(2000);
+    expect(await used(closed)).toBe(4000);
+    expect(await used(asked)).toBe(0);
+    pin(() => now);
+  }, 30_000);
 
   it('asks no second telling of a request that was in time when filed', async () => {
     const row = await apply('CL', '2026-11-19');
