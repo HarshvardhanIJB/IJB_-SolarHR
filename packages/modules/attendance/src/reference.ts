@@ -1,3 +1,5 @@
+import { eq } from '@solarhr/db/orm';
+import { attendanceLocationSettings } from '@solarhr/db';
 import {
   documentTypeOnce,
   defineReferenceData,
@@ -10,6 +12,7 @@ import {
 import { upsertDocumentType } from '@solarhr/core/documents';
 import { packsReference } from '@solarhr/module-rules';
 import {
+  CHECK_IN_PHOTO_DOCUMENT_TYPE,
   HOLIDAY_WORK_ENTITY,
   REGULARISATION_ENTITY,
   SELFIE_CONSENT_PURPOSE,
@@ -21,10 +24,13 @@ import { registerAttendanceApprovals } from './register';
 
 /*
  * Attendance's reference data (WP-20), applied once per organisation: grants on the starter roles,
- * the two approval workflows, the selfie document type and the attendance policy pack (its shape
- * only). Shifts, weekly-off patterns, rosters and the policy's values are the company's own: a real
+ * the two approval workflows, the selfie and check-in photo document types, how long positions are
+ * kept and the attendance policy pack (its shape only). Shifts, weekly-off patterns, rosters and the policy's values are the company's own: a real
  * site enters them; the demo seed adds invented ones.
  */
+
+/** Invented starting period for punch and check-in positions; the company sets its own. */
+const DEFAULT_LOCATION_RETENTION_DAYS = 90;
 
 const WORKFLOWS = [
   { entityType: REGULARISATION_ENTITY, name: 'Attendance correction (reporting manager)' },
@@ -70,6 +76,35 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
         });
       }),
   );
+  await documentTypeOnce(
+    ctx,
+    `attendance:document-type:${CHECK_IN_PHOTO_DOCUMENT_TYPE}`,
+    CHECK_IN_PHOTO_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: CHECK_IN_PHOTO_DOCUMENT_TYPE,
+          name: 'Check-in photo',
+          allowedMediaTypes: ['image/jpeg'],
+          maxSizeBytes: 2 * 1024 * 1024,
+          sensitive: true,
+          readPermission: 'attendance.location.view',
+        });
+      }),
+  );
+  await ctx.once('attendance:location-settings', async () => {
+    const [have] = await ctx.db
+      .select({ id: attendanceLocationSettings.id })
+      .from(attendanceLocationSettings)
+      .where(eq(attendanceLocationSettings.orgId, ctx.orgId));
+    if (have) return false;
+    await ctx.db.insert(attendanceLocationSettings).values({
+      id: ctx.id('attendance:location-settings'),
+      orgId: ctx.orgId,
+      retentionDays: DEFAULT_LOCATION_RETENTION_DAYS,
+    });
+    return true;
+  });
   await packsReference(ctx, 'attendance', ATTENDANCE_PACKS);
   return permissions;
 }

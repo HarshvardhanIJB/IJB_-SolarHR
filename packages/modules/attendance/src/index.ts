@@ -18,6 +18,11 @@ export {
 } from './compute';
 export * from './person';
 export * from './punch';
+export * from './positions';
+export * from './position-views';
+export * from './position-sweep';
+export * from './checkins';
+export * from './pure/plot';
 export * from './regularisation';
 export * from './holiday-work';
 export * from './roster';

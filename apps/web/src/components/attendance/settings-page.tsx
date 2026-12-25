@@ -183,6 +183,8 @@ export function SettingsPage() {
         </section>
       )}
 
+      {access.locationView && <RetentionSection canEdit={access.locationManage} />}
+
       <section aria-labelledby="capture-h">
         <h2 id="capture-h" className="mb-3 text-title-2">
           {t('captureTitle')}
@@ -199,6 +201,69 @@ export function SettingsPage() {
 
       {editing && <BoundarySheet value={editing} onClose={() => setEditing(null)} />}
     </Page>
+  );
+}
+
+/** How long positions are kept. */
+function RetentionSection({ canEdit }: { canEdit: boolean }) {
+  const t = useTranslations('attendance.settings');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const current = trpc.attendance.places.retention.useQuery(undefined, { retry: false });
+  const save = trpc.attendance.places.saveRetention.useMutation();
+  const [typed, setTyped] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const days = typed ?? current.data?.retentionDays?.toString() ?? '';
+  return (
+    <section aria-labelledby="retention-h" className="mb-10">
+      <h2 id="retention-h" className="mb-1 text-title-2">
+        {t('locationTitle')}
+      </h2>
+      <p className="mb-3 text-callout text-text-2">{t('locationText')}</p>
+      {current.isLoading && <Skeleton className="h-24 w-full" />}
+      {current.isError && <LoadError query={current} title={errorText(current.error)} />}
+      {current.data && (
+        <Card>
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setFailure(null);
+              try {
+                await save.mutateAsync({ retentionDays: Math.round(Number(days)) });
+                await Promise.all([
+                  utils.attendance.places.invalidate(),
+                  utils.attendance.me.invalidate(),
+                ]);
+                setTyped(null);
+                toast({ tone: 'positive', title: t('saved') });
+              } catch (error) {
+                setFailure(errorText(error));
+              }
+            }}
+          >
+            <Field label={t('retentionDays')} className="sm:w-56">
+              <Input
+                inputMode="numeric"
+                value={days}
+                disabled={!canEdit}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </Field>
+            {canEdit && (
+              <Button type="submit" loading={save.isPending} disabled={!days.trim()}>
+                {t('save')}
+              </Button>
+            )}
+          </form>
+          {failure && <Banner tone="negative" title={failure} />}
+          {current.data.retentionDays === null && (
+            <p className="mt-3 text-callout text-text-2">{t('retentionUnset')}</p>
+          )}
+          <p className="mt-3 text-callout text-text-2">{t('noticeWording')}</p>
+        </Card>
+      )}
+    </section>
   );
 }
 
