@@ -1129,6 +1129,15 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // The company's own joining forms (kit.spec.ts): imports the invented demo kit, fills and signs it on a
+    // phone and at a desk, and removes the kit again.
+    {
+      name: 'onboarding-kit',
+      testMatch: /onboarding\/kit\.spec\.ts/,
+      dependencies: ['onboarding-keyboard'],
+      fullyParallel: false,
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
     // ── Joining, policies, welcome and probation (WP-18). Need the database: DATABASE_URL points at an e2e
     // database. `joining-setup` makes a manager and a buddy with seats of their own, joiners whose offers are
     // accepted through the offers services (the joinings open by the hook) and the logins the specs use; one
@@ -1384,6 +1393,33 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Payslip, register and settlement layouts: the layout screen and its preview at 1440 and 360 px,
+    // then (desktop) a change sent for approval and turned down, so nothing is left in force. No pictures.
+    {
+      name: 'payout-documents',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-documents-phone',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-documents'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

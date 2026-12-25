@@ -58,6 +58,11 @@ export const registerTemplateSchema = z.strictObject({
   title: z.string().min(1).max(120),
   subtitle: z.string().max(200).optional(),
   orientation: z.enum(['landscape', 'portrait']).default('landscape'),
+  /**
+   * Print the legal entity's logo and letterhead. Off unless chosen: a prescribed register has its
+   * own heading.
+   */
+  letterhead: z.boolean().optional(),
   columns: z
     .array(
       z.strictObject({

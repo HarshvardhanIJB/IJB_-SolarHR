@@ -59,6 +59,15 @@ export const onboardingEvents = {
       body: 'Every item of {{candidateName}} is accepted. Joining can go ahead.',
     },
   }),
+  kitPart: defineNotificationEvent({
+    key: 'onboarding.kit.part_waiting',
+    variables: ['candidateName'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'A joining form waits for your signature',
+      body: 'A form of {{candidateName}} asks for your part. Open your forms to sign to fill and sign it.',
+    },
+  }),
   followCandidate: defineNotificationEvent({
     key: 'onboarding.follow.candidate',
     variables: ['documentName', 'dueDate', 'companyName'],
@@ -106,6 +115,7 @@ export async function notifyQuietly(
 }
 
 export const caseLinkForCandidate = () => '/candidate/onboarding';
+export const kitPartsLink = () => '/staff/joining-forms';
 export const caseLinkForStaff = (caseId: string) => `/staff/hiring/onboarding/${caseId}`;
 export const absoluteCandidateLink = () =>
   `${getEnv().APP_URL.replace(/\/$/, '')}/candidate/onboarding`;

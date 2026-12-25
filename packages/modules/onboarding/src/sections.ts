@@ -3,6 +3,7 @@ import type { FormKind } from '@solarhr/db';
 import type { CaseAccess } from './context';
 import { getItem, IncompleteError, moveItem } from './items';
 import { refreshForms } from './form-state';
+import { refreshKitSections } from './kit/statutory';
 import { basicSections } from './sections-basic';
 import { formSections } from './sections-forms';
 import { miscSections } from './sections-misc';
@@ -65,6 +66,7 @@ export async function saveSection(access: CaseAccess, key: string, input: unknow
   await section.save(access, input);
   // What the forms say may have changed with it.
   if (!isFormSection(key)) await refreshForms(access);
+  await refreshKitSections(access);
 }
 
 /**

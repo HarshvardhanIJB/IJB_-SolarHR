@@ -14,7 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
-import { orgs } from './org';
+import { legalEntities, orgs } from './org';
 import { people } from './org-structure';
 import { payrollRuns } from './payroll-run';
 
@@ -135,6 +135,8 @@ export const payrollPayslips = pgTable(
     lockedAt: timestamp('locked_at', { withTimezone: true }).notNull(),
     status: text('status').notNull().default('queued'),
     layoutVersion: integer('layout_version').notNull(),
+    /** The company layout the file was drawn with; null for the product's own. */
+    documentLayoutId: uuid('document_layout_id'),
     dataEnc: text('data_enc').notNull(),
     documentId: uuid('document_id'),
     errorCode: text('error_code'),
@@ -350,6 +352,50 @@ export const payrollOutputSettings = pgTable(
     check(
       'payroll_output_settings_release_access_ck',
       sql`${t.releaseAccessDays} between 1 and 90`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const DOCUMENT_LAYOUT_VALUES = ['payslip', 'register', 'settlement'] as const;
+export const DOCUMENT_LAYOUT_STATUS_VALUES = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+] as const;
+
+/**
+ * A company's own layout of the payslip, the salary register or the settlement statement, as data,
+ * from a date. One person proposes it and another approves it; a version is never edited (the
+ * guard in the migration), a new one is proposed instead.
+ */
+export const payrollDocumentLayouts = pgTable(
+  'payroll_document_layouts',
+  {
+    id: id(),
+    orgId: orgRef(),
+    document: text('document').notNull(),
+    /** Null: every legal entity that has none of its own. */
+    legalEntityId: uuid('legal_entity_id').references(() => legalEntities.id),
+    effectiveFrom: date('effective_from').notNull(),
+    layout: jsonb('layout').$type<Record<string, unknown>>().notNull(),
+    note: text('note'),
+    status: text('status').notNull().default('pending'),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('payroll_document_layouts_idx').on(t.orgId, t.document, t.status, t.effectiveFrom),
+    check(
+      'payroll_document_layouts_document_ck',
+      sql`${t.document} in (${list(DOCUMENT_LAYOUT_VALUES)})`,
+    ),
+    check(
+      'payroll_document_layouts_status_ck',
+      sql`${t.status} in (${list(DOCUMENT_LAYOUT_STATUS_VALUES)})`,
     ),
     orgIsolation(t.orgId),
   ],

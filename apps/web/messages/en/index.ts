@@ -31,6 +31,7 @@ import movements from './movements.json';
 import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
+import payDocuments from './payDocuments.json';
 import pettyCash from './pettyCash.json';
 import payrollOutputs from './payrollOutputs.json';
 import learning from './learning.json';
@@ -84,6 +85,7 @@ const en = {
   offboarding,
   org,
   people,
+  payDocuments,
   pettyCash,
   payrollOutputs,
   learning,

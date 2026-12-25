@@ -403,6 +403,8 @@
       "tradeName": "Trade name",
       "cin": "CIN",
       "pan": "PAN",
+      "logo": "Logo",
+      "letterhead": "Letterhead",
       "addressLine1": "Address line 1",
       "addressLine2": "Address line 2",
       "legalEntity": "Legal entity",

@@ -1,3 +1,4 @@
+import type { LeaveFigures } from './layout-model';
 import { amountInWords } from './words';
 import { columnKey, type FigureTotals, type StoredLine } from './register';
 
@@ -17,6 +18,18 @@ export interface SlipLine {
   ytd: bigint;
   /** The month the line belongs to (first day), when it is not this period's own. */
   forPeriod: string | null;
+}
+
+/** Facts a company's layout may print that the product's own slip does not. */
+export interface SlipFacts {
+  /** The person's title, when one is held. */
+  title: string | null;
+  /** Thousandths of a day, over the attendance period the run used; null when it used none. */
+  presentMilli: number | null;
+  /** Days of earlier months' loss of pay paid back in this run. */
+  arrearMilli: number | null;
+  weeklyOffs: number | null;
+  holidays: number | null;
 }
 
 /** A deduction that was only partly taken: what was, what waits for a later month, and why. */
@@ -86,6 +99,9 @@ export interface PayslipData {
   afterExit?: { exitDate: string } | null;
   /** Deductions carried to a later month. Present only when something is carried. */
   carried?: SlipCarried[];
+  /** Slips made before a company could set its layout have neither of these. */
+  facts?: SlipFacts;
+  leave?: LeaveFigures[];
 }
 
 export interface YtdBefore {
@@ -112,6 +128,8 @@ export interface PayslipSource {
   releasedFrom: string | null;
   afterExit?: { exitDate: string } | null;
   carried?: readonly SlipCarried[];
+  facts?: SlipFacts;
+  leave?: readonly LeaveFigures[];
 }
 
 /**
@@ -216,6 +234,8 @@ export function assemblePayslip(source: PayslipSource): PayslipData {
     releasedFrom: source.releasedFrom,
     ...(source.afterExit ? { afterExit: source.afterExit, days: null } : {}),
     ...(source.carried?.length ? { carried: [...source.carried] } : {}),
+    ...(source.facts ? { facts: source.facts } : {}),
+    ...(source.leave ? { leave: [...source.leave] } : {}),
   };
 }
 

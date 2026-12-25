@@ -14,6 +14,7 @@
   "settingsNav": {
     "label": "Payroll settings",
     "general": "Pay and holds",
+    "documents": "Document layouts",
     "layouts": "Bank layouts",
     "ledgers": "Ledgers"
   },
@@ -37,6 +38,13 @@
     "notLocked": "The run is not locked yet.",
     "notReady": "This has not been made yet.",
     "layoutUnchanged": "The payslip layout has not changed, so there is nothing to make again.",
+    "nothingInFull": "The layout in use prints no number in full.",
+    "nothingToReprint": "No layout approved since this run was locked would draw its register differently.",
+    "layoutTooWide": "That register cannot be read on one sheet. Choose A3, or carry it onto further sheets.",
+    "layoutDate": "Choose the date it applies from.",
+    "layoutNotWaiting": "This layout change has already been decided.",
+    "layoutOwnApproval": "You proposed this change, so someone else has to approve it.",
+    "layoutWaiting": "A change to this layout is already waiting for approval.",
     "notReleased": "A second person must release this file before it can be downloaded.",
     "notWaiting": "This file is not waiting for release.",
     "makerCannotRelease": "The person who made a file cannot release it.",
@@ -232,7 +240,9 @@
     },
     "byDepartment": "By department",
     "headcount": "People",
-    "noDepartment": "No department"
+    "noDepartment": "No department",
+    "reprint": "Reprint in current layout",
+    "reprintNote": "Drawn now in the layout that applies today, and marked a reprint. The register as issued is unchanged."
   },
   "bank": {
     "title": "Bank files and payments",
