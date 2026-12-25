@@ -78,7 +78,7 @@ export interface PostingInput {
   fromDate: string;
   toDate: string | null;
   /** Needed when the posting began longer ago than the settings allow without one. */
-  reason?: string | null;
+  reason?: string | null | undefined;
 }
 
 const REASON_MIN = 10;

@@ -312,7 +312,7 @@ function Postings({ today }: { today: string }) {
                 {posting.underKm !== null && ` · ${t('underDistance', { km: posting.underKm })}`}
               </span>
               <span className="text-text-2">
-                {t(`postingStates.${posting.status}`)}
+                {t(`postingStates.${posting.status as 'approved'}`)}
                 {posting.reason && ` · ${posting.reason}`}
               </span>
             </span>

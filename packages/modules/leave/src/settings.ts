@@ -52,7 +52,10 @@ export async function readLeaveSettings(s: ScopedSession): Promise<LeaveSettings
 /** Saves what is given and leaves the rest. Needs `leave.settings.manage`. */
 export async function saveLeaveSettings(
   s: ScopedSession,
-  input: { absenceAlertDays?: number | null; postingBackdateDays?: number | null },
+  input: {
+    absenceAlertDays?: number | null | undefined;
+    postingBackdateDays?: number | null | undefined;
+  },
 ): Promise<void> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
   const t = trustedSession(s);
