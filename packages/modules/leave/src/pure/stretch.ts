@@ -169,13 +169,13 @@ export function sandwichBridges(
 }
 
 /**
- * Whether a request still encloses a day off that a neighbour counted because of it: it waits or is
- * approved, and has not been cut short before that day.
+ * Whether a request still encloses a day off that a neighbour counted because of it: it waits, is
+ * sent back or is approved, and has not been cut short before that day.
  */
 export function bridgeStands(
   date: string,
   partner: { status: string; effectiveTo: string | null } | undefined,
 ): boolean {
-  if (!partner || (partner.status !== 'pending' && partner.status !== 'approved')) return false;
+  if (!partner || !['pending', 'sent_back', 'approved'].includes(partner.status)) return false;
   return partner.effectiveTo === null || date <= partner.effectiveTo;
 }

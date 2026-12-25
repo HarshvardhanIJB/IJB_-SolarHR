@@ -80,6 +80,26 @@ export async function createRulesType(tag: string, rules: TypeRules): Promise<st
   return made.id;
 }
 
+/** Makes a login that name a person record, for one check; the returned call puts it back. */
+export async function linkLogin(name: string, personId: string): Promise<() => Promise<void>> {
+  const org = await orgId();
+  const { pool } = database();
+  const before = await pool.query<{ user_id: string | null }>(
+    `select user_id from people where id = $1`,
+    [personId],
+  );
+  await pool.query(
+    `update people set user_id = (select id from users where org_id = $1 and name = $2) where id = $3`,
+    [org, name, personId],
+  );
+  return async () => {
+    await database().pool.query(`update people set user_id = $1 where id = $2`, [
+      before.rows[0]!.user_id,
+      personId,
+    ]);
+  };
+}
+
 /** Days left at the end of 2029, for the year end to decide about. */
 export async function creditDays(typeId: string, personId: string, milli: number): Promise<void> {
   const org = await orgId();

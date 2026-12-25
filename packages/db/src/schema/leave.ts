@@ -510,9 +510,10 @@ export const leaveLossOfPay = pgTable(
     uniqueIndex('leave_loss_of_pay_ref_uq')
       .on(t.orgId, t.ref)
       .where(sql`${t.ref} is not null and ${t.kind} = 'entry'`),
+    // One entry for a day of a request; a later top-up of that day carries a `ref` of its own.
     uniqueIndex('leave_loss_of_pay_request_day_uq')
       .on(t.requestId, t.workDate)
-      .where(sql`${t.kind} = 'entry' and ${t.requestId} is not null`),
+      .where(sql`${t.kind} = 'entry' and ${t.requestId} is not null and ${t.ref} is null`),
     check('leave_loss_of_pay_kind_ck', sql`${t.kind} in (${list(LOP_KIND_VALUES)})`),
     check('leave_loss_of_pay_source_ck', sql`${t.source} in (${list(LOP_SOURCE_VALUES)})`),
     check('leave_loss_of_pay_days_ck', sql`${t.milliDays} > 0 and ${t.milliDays} <= 1000`),

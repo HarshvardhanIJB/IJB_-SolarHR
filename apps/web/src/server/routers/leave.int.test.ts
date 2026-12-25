@@ -52,6 +52,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'leave.me.earlyEnd': (c) =>
     c.leave.me.earlyEnd({ requestId: ID, cancelFrom: DAY, reason: 'Router test' }),
   'leave.requests.list': (c) => c.leave.requests.list(),
+  'leave.requests.withdrawSentBack': (c) => c.leave.requests.withdrawSentBack({ requestId: ID }),
   'leave.team.calendar': (c) => c.leave.team.calendar({ from: DAY, to: '2026-11-30' }),
   'leave.team.whoIsOut': (c) => c.leave.team.whoIsOut({ date: DAY }),
   'leave.types.list': (c) => c.leave.types.list(),
@@ -278,6 +279,7 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
       'leave.export.leaveTaken',
       'leave.jobs.accrual',
       'leave.jobs.compOff',
+      'leave.requests.withdrawSentBack',
       'leave.overrides.options',
       'leave.overrides.preview',
       'leave.overrides.submit',

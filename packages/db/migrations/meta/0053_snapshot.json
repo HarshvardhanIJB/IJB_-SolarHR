@@ -1,5 +1,5 @@
 {
-  "id": "7fada054-3194-43d9-9c5a-a283348bafba",
+  "id": "ee35688c-0828-492a-9955-273e0f00c6ce",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -27236,7 +27236,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"leave_loss_of_pay\".\"kind\" = 'entry' and \"leave_loss_of_pay\".\"request_id\" is not null",
+          "where": "\"leave_loss_of_pay\".\"kind\" = 'entry' and \"leave_loss_of_pay\".\"request_id\" is not null and \"leave_loss_of_pay\".\"ref\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -64,6 +64,84 @@ async function roomOn(
   return Math.max(0, Math.min(input.milli, MILLI_PER_DAY - taken));
 }
 
+/**
+ * A penalty or converted absence gone, the unpaid leave approved for that date records what it was
+ * cut by. Dated with the reversal, so the two meet in the same period.
+ */
+async function restoreUnpaidLeave(
+  t: ScopedSession,
+  gone: LossOfPayRow,
+  input: { effectiveOn: string; createdBy: string | null },
+): Promise<void> {
+  const requests = await t.tx
+    .select({ r: leaveRequests })
+    .from(leaveRequests)
+    .innerJoin(leaveTypeVersions, eq(leaveTypeVersions.id, leaveRequests.leaveTypeVersionId))
+    .where(
+      and(
+        eq(leaveRequests.orgId, t.actor.orgId),
+        eq(leaveRequests.personId, gone.personId),
+        eq(leaveRequests.status, 'approved'),
+        eq(leaveTypeVersions.paid, false),
+        lte(leaveRequests.fromDate, gone.workDate),
+        gte(leaveRequests.toDate, gone.workDate),
+      ),
+    );
+  for (const { r } of requests) {
+    if (r.effectiveTo !== null && gone.workDate > r.effectiveTo) continue;
+    const day = r.breakdown.find((d) => d.date === gone.workDate);
+    if (!day || day.milliDays <= 0) continue;
+    const own = await t.tx
+      .select()
+      .from(leaveLossOfPay)
+      .where(
+        and(
+          eq(leaveLossOfPay.orgId, t.actor.orgId),
+          eq(leaveLossOfPay.requestId, r.id),
+          eq(leaveLossOfPay.workDate, gone.workDate),
+        ),
+      );
+    const recorded = own.reduce(
+      (sum, e) => sum + (e.kind === 'entry' ? e.milliDays : -e.milliDays),
+      0,
+    );
+    const milliDays = await roomOn(t, {
+      personId: gone.personId,
+      date: gone.workDate,
+      milli: day.milliDays - recorded,
+    });
+    if (milliDays <= 0) continue;
+    const [row] = await t.tx
+      .insert(leaveLossOfPay)
+      .values({
+        orgId: t.actor.orgId,
+        personId: gone.personId,
+        kind: 'entry',
+        source: 'unpaid_leave',
+        workDate: gone.workDate,
+        milliDays,
+        effectiveOn: input.effectiveOn,
+        requestId: r.id,
+        ref: `topup:${gone.id}:${r.id}`,
+        legalEntityId: r.legalEntityId,
+        departmentId: r.departmentId,
+        createdBy: input.createdBy,
+      })
+      .returning({ id: leaveLossOfPay.id });
+    await t.audit({
+      action: 'leave.loss_of_pay.entry',
+      entityType: AUDIT.lossOfPay,
+      entityId: row!.id,
+      after: {
+        personId: gone.personId,
+        workDate: gone.workDate,
+        milliDays,
+        source: 'unpaid_leave',
+      },
+    });
+  }
+}
+
 /** One entry per counted day of an approved unpaid request. A repeated call adds nothing. */
 export async function recordLeaveLossOfPay(
   t: ScopedSession,
@@ -424,8 +502,12 @@ export async function reverseLossOfPay(
   if (already) throw new ConflictError('errors.leave.alreadyReversed');
   const today = await orgToday(s, options.now);
   await assertPeriodOpen(t, { personId: entry.personId, date: today });
+  await lockLossOfPay(t, entry.personId);
   const inserted = await insertReversal(t, entry, today, s.actor.userId, reason);
   if (!inserted) throw new ConflictError('errors.leave.alreadyReversed');
+  if (entry.source !== 'unpaid_leave') {
+    await restoreUnpaidLeave(t, entry, { effectiveOn: today, createdBy: s.actor.userId });
+  }
   const [row] = await t.tx
     .select()
     .from(leaveLossOfPay)

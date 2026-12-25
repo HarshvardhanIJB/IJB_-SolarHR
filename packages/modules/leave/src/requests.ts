@@ -22,6 +22,7 @@ import {
   notify,
   submitForApproval,
   withdrawRequest,
+  withdrawRequestAsSystem,
   type ScopedSession,
 } from '@solarhr/core';
 import { isPeriodLocked, loadDirectory, type LeaveEntry } from '@solarhr/module-attendance';
@@ -793,6 +794,65 @@ export async function overrideLeave(
   return row;
 }
 
+/*
+ * A sent-back request holds its days until it is sent again or withdrawn, and no screen need ever do
+ * either. So it has two exits besides its maker: the person the leave is for, and HR. It is closed as
+ * the system, since whoever filed it may be somebody else. Nothing expires by itself.
+ */
+async function closeSentBack(
+  s: ScopedSession,
+  row: LeaveRequestRow,
+  input: { by: 'person' | 'hr'; comment: string | null; now: Date },
+): Promise<void> {
+  const approvalId = await approvalOf(s, REQUEST_ENTITIES, row.id);
+  if (!approvalId) throw new ConflictError('errors.leave.notCancellable');
+  await withdrawRequestAsSystem(
+    trustedSession(s),
+    approvalId,
+    {
+      comment: input.comment ?? 'Withdrawn after it was sent back.',
+      causedBy: { entityType: AUDIT.request, entityId: row.id },
+      ...(input.by === 'hr' ? { closedBy: 'hr' as const } : {}),
+    },
+    { now: input.now },
+  );
+  await s.audit({
+    action: 'leave.request.cancel',
+    entityType: AUDIT.request,
+    entityId: row.id,
+    after: { status: 'withdrawn', by: input.by },
+    metadata: { personId: row.personId },
+  });
+}
+
+/**
+ * HR withdraws a request that was sent back and left there. Needs `leave.request.override` over the
+ * person.
+ */
+export async function withdrawSentBackLeave(
+  s: ScopedSession,
+  input: { requestId: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  if (!hasPermission(s.actor, p['leave.request.override'])) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const [found] = await t.tx
+    .select({ personId: leaveRequests.personId })
+    .from(leaveRequests)
+    .where(and(eq(leaveRequests.orgId, s.actor.orgId), eq(leaveRequests.id, input.requestId)));
+  if (!found) throw new NotFoundError();
+  await requireVisiblePerson(s, found.personId, p['leave.request.override']);
+  await lockPerson(s, found.personId);
+  const row = await lockRequest(t, input.requestId);
+  if (row.status !== 'sent_back') throw new ConflictError('errors.leave.notSentBack');
+  await closeSentBack(s, row, {
+    by: 'hr',
+    comment: 'Withdrawn by HR after it was sent back.',
+    now: options.now ?? clockNow(),
+  });
+  await notifyPerson(t, row.personId, 'withdrawn', row.fromDate, row.toDate);
+}
+
 /** Extends leave: a linked new request that starts where the earlier one ends. Needs `leave.request.create`. */
 export async function extendLeave(
   s: ScopedSession,
@@ -1026,6 +1086,15 @@ export async function cancelLeave(
   if (row.status === 'pending' || row.status === 'sent_back') {
     const approvalId = await approvalOf(s, REQUEST_ENTITIES, row.id);
     if (!approvalId) throw new ConflictError('errors.leave.notCancellable');
+    const [filed] = await t.tx
+      .select({ maker: approvalRequests.makerId, sender: approvalRequests.submittedBy })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.id, approvalId));
+    // Filed for them by somebody else and sent back: still theirs to withdraw.
+    if (row.status === 'sent_back' && ![filed?.maker, filed?.sender].includes(s.actor.userId!)) {
+      await closeSentBack(s, row, { by: 'person', comment: input.reason ?? null, now: at });
+      return s.get(requestsResource, row.id);
+    }
     await withdrawRequest(s, approvalId, { comment: input.reason ?? null }, { now: at });
     await s.audit({
       action: 'leave.request.cancel',
@@ -1482,6 +1551,8 @@ async function recheckRequest(
     },
   );
   const setAside = new Set(d.override?.problems.map((x) => x.code));
+  // The manager was told in time, or HR set it aside, when it was filed: filing was the telling.
+  setAside.add('errors.leave.tellMissing').add('errors.leave.toldLate');
   const refused = result.problems.filter((x) => !setAside.has(x.code));
   if (refused.length > 0) throwFirst(refused);
 }
@@ -1494,24 +1565,28 @@ export function registerRequestApprovals(): void {
     entityType: REQUEST_ENTITY,
     subject: 'person',
     readPermission: p['leave.request.read'],
+    systemWithdrawable: true,
     ...handlers,
   });
   defineApprovalEntity({
     entityType: TWO_STEP_ENTITY,
     subject: 'person',
     readPermission: p['leave.request.read'],
+    systemWithdrawable: true,
     ...handlers,
   });
   defineApprovalEntity({
     entityType: OVERRIDE_ENTITY,
     subject: 'person',
     readPermission: p['leave.request.read'],
+    systemWithdrawable: true,
     ...handlers,
   });
   defineApprovalEntity({
     entityType: OVERRIDE_TWO_STEP_ENTITY,
     subject: 'person',
     readPermission: p['leave.request.read'],
+    systemWithdrawable: true,
     ...handlers,
   });
   defineCancellationDecision();

@@ -72,6 +72,7 @@ import {
   saveOrSubmitLeaveType,
   savePosting,
   submitYearEnd,
+  withdrawSentBackLeave,
   typeRulesSchema,
   visiblePeopleIds,
   HOLIDAY_KINDS,
@@ -327,6 +328,12 @@ const requests = router({
           ...(input.personId ? { personId: input.personId } : {}),
         }),
       ),
+    ),
+  // HR's way out for a request sent back and left there; its own person uses `me.cancel`.
+  withdrawSentBack: permissionProcedure('leave.request.override')
+    .input(z.object({ requestId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => withdrawSentBackLeave(s, input, { now: serverNow() })),
     ),
 });
 

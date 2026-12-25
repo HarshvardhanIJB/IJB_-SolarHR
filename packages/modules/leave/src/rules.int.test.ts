@@ -1187,6 +1187,9 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
       'errors.leave.alreadyLossOfPay',
     );
     expect(await of('2026-11-02')).toEqual({ penalty: 0, unpaid: 1000 });
+    // A repeat of the same leave adds nothing.
+    await unpaid('2026-11-02');
+    expect(await of('2026-11-02')).toEqual({ penalty: 0, unpaid: 1000 });
   });
 
   it('does not send anyone to leave they cannot take before unpaid leave', async () => {
@@ -1565,6 +1568,131 @@ describe.skipIf(!gate.available)('company leave rules (database)', () => {
     expect(await rulesThen()).not.toHaveProperty('sandwich');
     await h.approve(second, filed.id, now);
     expect(await rulesThen()).toEqual({ sandwich: true });
+  });
+
+  it('records what unpaid leave was cut by once the penalty over it is reversed', async () => {
+    pin(() => now);
+    const typeId = await h.typeId('LOP');
+    const [version] = await t.client.db
+      .select({ id: leaveTypeVersions.id })
+      .from(leaveTypeVersions)
+      .where(and(eq(leaveTypeVersions.leaveTypeId, typeId), eq(leaveTypeVersions.paid, false)))
+      .limit(1);
+    const dates = ['2026-11-03', '2026-11-04'];
+    const [request] = await t.client.db
+      .insert(leaveRequests)
+      .values({
+        orgId: t.orgId,
+        personId: lakshmiId,
+        leaveTypeId: typeId,
+        leaveTypeVersionId: version!.id,
+        fromDate: dates[0]!,
+        toDate: dates[1]!,
+        milliDays: 2000,
+        breakdown: dates.map((date) => ({
+          date,
+          portion: 'full',
+          milliDays: 1000,
+          skipped: null,
+          label: null,
+        })),
+        reason: 'Away',
+        status: 'approved',
+      })
+      .returning();
+    // A full day's penalty on one date, half a day's on the other, then the leave is recorded.
+    const penalties = [];
+    for (const [index, milliDays] of [1000, 500].entries()) {
+      penalties.push(
+        await h.as(kavita, (s) =>
+          recordPenaltyLossOfPay(
+            s,
+            {
+              personId: lakshmiId,
+              date: dates[index]!,
+              milliDays,
+              reason: 'Late beyond the limit',
+              ref: `lop:restore:${index}`,
+            },
+            { now },
+          ),
+        ),
+      );
+    }
+    await withScope(t.client.db, systemActor(t.orgId), (s) =>
+      recordLeaveLossOfPay(s, request!, null),
+    );
+    const unpaidOn = async (date: string) =>
+      (
+        await h.as(kavita, (s) =>
+          lossOfPayRegister(s, { from: '2026-11-01', to: '2026-11-30', personId: lakshmiId }),
+        )
+      )
+        .filter((r) => r.workDate === date && r.source === 'unpaid_leave')
+        .reduce((sum, r) => sum + (r.kind === 'entry' ? r.milliDays : -r.milliDays), 0);
+    expect([await unpaidOn(dates[0]!), await unpaidOn(dates[1]!)]).toEqual([0, 500]);
+    for (const penalty of penalties) {
+      await h.as(kavita, (s) =>
+        reverseLossOfPay(s, { entryId: penalty.id, reason: 'Recorded in error' }, { now }),
+      );
+    }
+    expect([await unpaidOn(dates[0]!), await unpaidOn(dates[1]!)]).toEqual([1000, 1000]);
+    // Cancelled, the leave takes all of it back, the parts added later too.
+    await withScope(t.client.db, systemActor(t.orgId), (s) =>
+      reverseRequestLossOfPay(s, {
+        requestId: request!.id,
+        fromDate: dates[0]!,
+        effectiveOn: '2026-11-06',
+        createdBy: null,
+        reason: 'Leave cancelled',
+      }),
+    );
+    expect([await unpaidOn(dates[0]!), await unpaidOn(dates[1]!)]).toEqual([0, 0]);
+  });
+
+  it('checks a correction against what the open year end will leave', async () => {
+    const january = ist('2027-01-05', '10:00');
+    pin(() => january);
+    const typeId = await yearEndType('TG', { yearEnd: { mode: 'lapse' } });
+    await entry(lakshmiId, typeId, 10_000, '2026-06-01');
+    await entry(lakshmiId, typeId, 2000, '2027-01-01');
+    const correct = (milliDays: number) =>
+      h.as(kavita, (s) =>
+        requestAdjustment(
+          s,
+          { personId: lakshmiId, leaveTypeId: typeId, milliDays, reason: 'Credited by mistake' },
+          { now: january },
+        ),
+      );
+    // Twelve in the balance, of which only the two new days will remain.
+    await expect(correct(-4000)).rejects.toThrow('errors.leave.adjustmentBelowZero');
+    const [first, second_] = [await correct(-2000), await correct(-2000)];
+    await h.approve(second, first.id, january);
+    await expect(h.approve(second, second_.id, january)).rejects.toThrow(
+      'errors.leave.adjustmentBelowZero',
+    );
+    expect(await h.balanceOf(lakshmiId, 'TG')).toBe(10_000);
+  });
+
+  it('posts nothing again when an older year end is approved after the next one', async () => {
+    const january = ist('2027-01-05', '10:00');
+    pin(() => january);
+    const typeId = await yearEndType('TH', { yearEnd: { mode: 'lapse' } });
+    await entry(lakshmiId, typeId, 10_000, '2026-06-01');
+    const send = async (at: Date) => {
+      const proposal = await h.as(kavita, (s) => proposeYearEnd(s, { now: at }));
+      await h.as(kavita, (s) => submitYearEnd(s, proposal.runId!, { now: at }));
+      return proposal.runId!;
+    };
+    const older = await send(january);
+    const nextJanuary = ist('2028-01-05', '10:00');
+    pin(() => nextJanuary);
+    const newer = await send(nextJanuary);
+    await h.approve(second, newer, nextJanuary);
+    expect(await h.balanceOf(lakshmiId, 'TH')).toBe(0);
+    await h.approve(second, older, nextJanuary);
+    expect(await h.balanceOf(lakshmiId, 'TH')).toBe(0);
+    pin(() => now);
   });
 
   it('tells HR once of a spell of absence without leave', async () => {

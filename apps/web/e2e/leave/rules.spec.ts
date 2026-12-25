@@ -8,6 +8,7 @@ import {
   closeRulesDb,
   createRulesType,
   creditDays,
+  linkLogin,
   removeRulesType,
   typeName,
 } from './rules-support';
@@ -24,6 +25,7 @@ test.describe.configure({ mode: 'serial' });
 
 let tag = 'D';
 let typeId = '';
+let restoreLogin: (() => Promise<void>) | undefined;
 
 const own = async (browser: Browser, state: string, width: number): Promise<BrowserContext> =>
   browser.newContext({
@@ -43,12 +45,17 @@ test.beforeAll(async () => {
   });
   const ids = JSON.parse(readFileSync(`${dirname(HR_STATE)}/ids.json`, 'utf8')) as {
     employeeId: string;
+    otherId: string;
   };
   await creditDays(typeId, ids.employeeId, 5000);
+  // The second approver holds a balance of their own, so that it has to be passed on.
+  await creditDays(typeId, ids.otherId, 5000);
+  restoreLogin = await linkLogin(PEOPLE.hr2, ids.otherId);
 });
 
 // The clock stays pinned: the story that follows reads it, and the group's teardown puts it back.
 test.afterAll(async () => {
+  await restoreLogin?.();
   await removeRulesType(tag);
   await closeRulesDb();
 });
@@ -131,20 +138,18 @@ test('the year end is proposed, sent on and approved by a second person', async 
     .filter({ hasText: 'Waiting for approval' })
     .getByRole('button', { name: /^Approve/ })
     .click();
-  await expect(second.getByTestId('year-end-run').filter({ hasText: typeName(tag) })).toContainText(
-    'Approved',
-  );
+  await expect(
+    second.getByTestId('year-end-run').filter({ hasText: `${PEOPLE.employee} · ${typeName(tag)}` }),
+  ).toContainText('Approved');
   await checker.close();
 
-  // The approver's own balances, if they hold any, are sent on for the sender to approve.
+  // The approver's own balance is sent on, and the sender approves it.
   const back = await own(browser, HR_STATE, viewport!.width);
   const last = await back.newPage();
   await last.goto('/staff/leave/year-end');
-  await expect(last.getByTestId('year-end-run').first()).toBeVisible();
   const passedOn = last.getByTestId('year-end-run').filter({ hasText: 'Waiting for approval' });
-  if ((await passedOn.count()) > 0) {
-    await passedOn.getByRole('button', { name: /^Approve/ }).click();
-  }
+  await expect(passedOn).toContainText(`${PEOPLE.other} · ${typeName(tag)}`);
+  await passedOn.getByRole('button', { name: /^Approve/ }).click();
   await expect(passedOn).toHaveCount(0);
   await back.close();
 });

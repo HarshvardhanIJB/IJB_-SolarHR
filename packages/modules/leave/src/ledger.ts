@@ -3,6 +3,7 @@ import {
   approvalRequests,
   leaveAdjustments,
   leaveLedgerEntries,
+  leaveRequests,
   leaveTypes,
   people,
   rulePacks,
@@ -17,7 +18,7 @@ import {
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
-import { AUDIT, ADJUSTMENT_ENTITY } from './constants';
+import { AUDIT, ADJUSTMENT_ENTITY, WAITING_STATUSES } from './constants';
 import { heldEncashmentMilli } from './encashment';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
 import { leavePermissions as p } from './permissions';
@@ -37,7 +38,7 @@ import {
 } from './pure';
 import { reopen } from './reopen';
 import { readLeaveSettings } from './settings';
-import { isYearClosed } from './year-end';
+import { isYearClosed, takenByOpenYearEnd } from './year-end';
 
 /*
  * The balance ledger (LVE-03). Entries are only ever added (a trigger refuses edits and deletes); a
@@ -333,6 +334,63 @@ export interface AdjustmentRequest {
   leaveYear?: 'current' | 'previous' | undefined;
 }
 
+/**
+ * A correction that takes days away leaves the balance at nothing or more once everything already
+ * spoken for has gone: days held to be paid and, where last year is still to be closed, what that
+ * close will remove (counting this correction, if it is of that year) and the leave waiting.
+ */
+async function assertNotBelowZero(
+  t: ScopedSession,
+  input: {
+    personId: string;
+    leaveTypeId: string;
+    milliDays: number;
+    leaveYearFrom: string | null;
+    gradeCode: string | null;
+    today: string;
+  },
+): Promise<void> {
+  if (input.milliDays >= 0) return;
+  const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
+  let left =
+    availableMilli(lines, input.today) -
+    (await heldEncashmentMilli(t, input.personId, input.leaveTypeId)) +
+    input.milliDays;
+  const [type] = await t.tx
+    .select({ code: leaveTypes.code })
+    .from(leaveTypes)
+    .where(and(eq(leaveTypes.orgId, t.actor.orgId), eq(leaveTypes.id, input.leaveTypeId)));
+  const policy = readLeavePolicy(await policyBook(t), {
+    gradeCode: input.gradeCode,
+    typeCode: type!.code,
+    date: input.today,
+  });
+  const last = previousLeaveYear(input.today, (await readLeaveSettings(t)).yearStarts);
+  const taken = await takenByOpenYearEnd(t, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    capMilli: policy?.capMilli ?? 0,
+    from: input.today,
+    oldYearMilli:
+      input.leaveYearFrom !== null && input.leaveYearFrom <= last.from ? input.milliDays : 0,
+  });
+  if (taken !== null) {
+    const waiting = await t.tx
+      .select({ milli: leaveRequests.milliDays })
+      .from(leaveRequests)
+      .where(
+        and(
+          eq(leaveRequests.orgId, t.actor.orgId),
+          eq(leaveRequests.personId, input.personId),
+          eq(leaveRequests.leaveTypeId, input.leaveTypeId),
+          inArray(leaveRequests.status, [...WAITING_STATUSES]),
+        ),
+      );
+    left -= taken + waiting.reduce((sum, r) => sum + r.milli, 0);
+  }
+  if (left < 0) throw new ConflictError('errors.leave.adjustmentBelowZero');
+}
+
 /** Asks for a manual change to a balance. Needs `leave.adjustment.request`; another person approves. */
 export async function requestAdjustment(
   s: ScopedSession,
@@ -367,17 +425,18 @@ export async function requestAdjustment(
   if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) {
     throw new ConflictError('errors.leave.yearClosed');
   }
-  if (input.milliDays < 0) {
-    const lines = (await ledgerLines(t, input.personId, input.leaveTypeId)).map((x) => x.line);
-    const held = await heldEncashmentMilli(t, input.personId, input.leaveTypeId);
-    if (availableMilli(lines, today) - held + input.milliDays < 0) {
-      throw new ConflictError('errors.leave.adjustmentBelowZero');
-    }
-  }
   const seat = (await loadDirectory(t, [input.personId], today, today)).seatOf(
     input.personId,
     today,
   );
+  await assertNotBelowZero(t, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    milliDays: input.milliDays,
+    leaveYearFrom: year.from,
+    gradeCode: seat?.gradeCode ?? null,
+    today,
+  });
   const row = await s.create(adjustmentsResource, {
     personId: input.personId,
     leaveTypeId: input.leaveTypeId,
@@ -518,15 +577,18 @@ export function registerAdjustmentApproval(): void {
       ) {
         throw new ConflictError('errors.leave.yearClosed');
       }
-      if (row.milliDays < 0) {
-        const lines = (await ledgerLines(trusted, row.personId, row.leaveTypeId)).map(
-          (x) => x.line,
-        );
-        const held = await heldEncashmentMilli(trusted, row.personId, row.leaveTypeId);
-        if (availableMilli(lines, today) - held + row.milliDays < 0) {
-          throw new ConflictError('errors.leave.adjustmentBelowZero');
-        }
-      }
+      const seat = (await loadDirectory(trusted, [row.personId], today, today)).seatOf(
+        row.personId,
+        today,
+      );
+      await assertNotBelowZero(trusted, {
+        personId: row.personId,
+        leaveTypeId: row.leaveTypeId,
+        milliDays: row.milliDays,
+        leaveYearFrom: row.leaveYearFrom,
+        gradeCode: seat?.gradeCode ?? null,
+        today,
+      });
       await trusted.update(adjustmentsResource, row.id, {
         status: 'approved',
         decidedAt: new Date(),

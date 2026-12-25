@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
   approvalRequests,
   leaveAdjustments,
@@ -219,6 +219,7 @@ async function amountsFor(
     rule: NonNullable<TypeRules['yearEnd']>;
     capMilli: number;
     year: LeaveYear;
+    oldYearMilli?: number;
   },
 ): Promise<YearEndAmounts | null> {
   const rows = await ledgerLines(t, input.personId, input.leaveTypeId);
@@ -236,13 +237,41 @@ async function amountsFor(
       t,
       rows.map((x) => x.row),
       input.year,
-    )) -
+    )) +
+    (input.oldYearMilli ?? 0) -
     spoken;
   return yearEndAmounts({
     rule: input.rule,
     policyCapMilli: input.capMilli,
     balanceAtEndMilli: closing,
   });
+}
+
+/**
+ * Whether this year or a later one has been closed. A close counts whatever an earlier year left
+ * behind, so an older run approved afterwards must post nothing again.
+ */
+async function isClosedSince(
+  t: ScopedSession,
+  personId: string,
+  leaveTypeId: string,
+  yearFrom: string,
+): Promise<boolean> {
+  const [row] = await t.tx
+    .select({ id: leaveYearEndLines.id })
+    .from(leaveYearEndLines)
+    .innerJoin(leaveYearEndRuns, eq(leaveYearEndRuns.id, leaveYearEndLines.runId))
+    .where(
+      and(
+        eq(leaveYearEndLines.orgId, t.actor.orgId),
+        eq(leaveYearEndLines.personId, personId),
+        eq(leaveYearEndLines.leaveTypeId, leaveTypeId),
+        eq(leaveYearEndLines.posted, true),
+        gte(leaveYearEndRuns.yearFrom, yearFrom),
+        eq(leaveYearEndRuns.status, 'approved'),
+      ),
+    );
+  return !!row;
 }
 
 /** Whether an approved proposal has closed the year for this person and type. */
@@ -292,6 +321,36 @@ async function yearEndRuleOn(
 }
 
 /**
+ * What the year end before `from` will still take from the balance, or null where none is to come.
+ * `oldYearMilli` is a correction of that year not yet made, counted as the close would count it.
+ */
+export async function takenByOpenYearEnd(
+  t: ScopedSession,
+  input: {
+    personId: string;
+    leaveTypeId: string;
+    capMilli: number;
+    from: string;
+    oldYearMilli?: number;
+  },
+): Promise<number | null> {
+  const settings = await readLeaveSettings(t);
+  const year = previousLeaveYear(input.from, settings.yearStarts);
+  const rule = await yearEndRuleOn(t, input.leaveTypeId, year.to);
+  if (!rule) return null;
+  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) return null;
+  const amounts = await amountsFor(t, {
+    personId: input.personId,
+    leaveTypeId: input.leaveTypeId,
+    rule,
+    capMilli: input.capMilli,
+    year,
+    oldYearMilli: input.oldYearMilli ?? 0,
+  });
+  return amounts ? amounts.lapseMilli + amounts.encashMilli : 0;
+}
+
+/**
  * What the year end before `from` will still take from the balance: a request for the new year is
  * not offered days that are about to lapse or be paid out, whether or not anyone has approved yet.
  * The rule read is the one the proposal for that year will read.
@@ -300,19 +359,7 @@ export async function unclosedYearEndMilli(
   t: ScopedSession,
   input: { personId: string; leaveTypeId: string; capMilli: number; from: string },
 ): Promise<number> {
-  const settings = await readLeaveSettings(t);
-  const year = previousLeaveYear(input.from, settings.yearStarts);
-  const rule = await yearEndRuleOn(t, input.leaveTypeId, year.to);
-  if (!rule) return 0;
-  if (await isYearClosed(t, input.personId, input.leaveTypeId, year.from)) return 0;
-  const amounts = await amountsFor(t, {
-    personId: input.personId,
-    leaveTypeId: input.leaveTypeId,
-    rule,
-    capMilli: input.capMilli,
-    year,
-  });
-  return amounts ? amounts.lapseMilli + amounts.encashMilli : 0;
+  return (await takenByOpenYearEnd(t, input)) ?? 0;
 }
 
 export interface YearEndProposal {
@@ -503,12 +550,14 @@ export interface YearEndWaiting {
   personId: string;
   personName: string;
   typeName: string;
-  reason: Undecided;
+  reason: Undecided | 'sentBack';
+  /** The request, for one sent back: its days stay held until it is sent again or withdrawn. */
+  request: { id: string; fromDate: string; toDate: string } | null;
 }
 
 /**
- * The balances the last year's close leaves alone for now, and what each waits for. Needs
- * `leave.year_end.read`; only people the reader may see.
+ * The balances the last year's close leaves alone for now and what each waits for, and every request
+ * that was sent back, whatever its year. Needs `leave.year_end.read`; only people the reader may see.
  */
 export async function listYearEndWaiting(
   s: ScopedSession,
@@ -518,33 +567,68 @@ export async function listYearEndWaiting(
   const t = trustedSession(s);
   const today = await orgToday(s, options.now ?? clockNow());
   const year = previousLeaveYear(today, (await readLeaveSettings(t)).yearStarts);
-  const types = new Map(
-    (await listLeaveTypes(t, { asOf: year.to }))
-      .filter((x) => readTypeRules(x.version?.rules).yearEnd)
-      .map((x) => [x.id, x.name]),
+  const all = await listLeaveTypes(t, { asOf: year.to, includeInactive: true });
+  const typeName = new Map(all.map((x) => [x.id, x.name]));
+  const closes = new Set(
+    all.filter((x) => readTypeRules(x.version?.rules).yearEnd).map((x) => x.id),
   );
-  const found = (await undecidedBalances(t, year)).filter((x) => types.has(x.leaveTypeId));
-  if (found.length === 0) return [];
+  const sentBack = await t.tx
+    .select({
+      id: leaveRequests.id,
+      personId: leaveRequests.personId,
+      leaveTypeId: leaveRequests.leaveTypeId,
+      fromDate: leaveRequests.fromDate,
+      toDate: leaveRequests.toDate,
+    })
+    .from(leaveRequests)
+    .where(and(eq(leaveRequests.orgId, s.actor.orgId), eq(leaveRequests.status, 'sent_back')))
+    .orderBy(asc(leaveRequests.fromDate));
+  // A sent-back request of last year is listed once, as sent back.
+  const held = (await undecidedBalances(t, year)).filter(
+    (x) =>
+      closes.has(x.leaveTypeId) &&
+      !(
+        x.reason === 'leave' &&
+        sentBack.some(
+          (r) =>
+            r.personId === x.personId && r.leaveTypeId === x.leaveTypeId && r.fromDate <= year.to,
+        )
+      ),
+  );
+  if (held.length === 0 && sentBack.length === 0) return [];
   const seen = await visiblePeopleIds(
     s,
-    [...new Set(found.map((x) => x.personId))],
+    [...new Set([...held, ...sentBack].map((x) => x.personId))],
     p['leave.year_end.read'],
   );
+  if (seen.length === 0) return [];
   const names = await t.tx
     .select({ id: people.id, name: people.fullName })
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, seen)));
   const nameOf = new Map(names.map((x) => [x.id, x.name]));
   const out = new Map<string, YearEndWaiting>();
-  for (const item of found) {
+  for (const item of held) {
     const personName = nameOf.get(item.personId);
     if (personName === undefined) continue;
     if (await isYearClosed(t, item.personId, item.leaveTypeId, year.from)) continue;
     out.set(`${item.personId}|${item.leaveTypeId}|${item.reason}`, {
       personId: item.personId,
       personName,
-      typeName: types.get(item.leaveTypeId)!,
+      typeName: typeName.get(item.leaveTypeId) ?? '',
       reason: item.reason,
+      request: null,
+    });
+  }
+  for (const item of sentBack) {
+    const personName = nameOf.get(item.personId);
+    if (personName === undefined) continue;
+    out.set(item.id, {
+      personId: item.personId,
+      personName,
+      typeName: typeName.get(item.leaveTypeId) ?? '',
+      reason: 'sentBack',
+      request: { id: item.id, fromDate: item.fromDate, toDate: item.toDate },
     });
   }
   return [...out.values()].sort(
@@ -683,6 +767,7 @@ async function applyRun(
     const rule = readTypeRules(type?.version?.rules).yearEnd;
     const seat = directory.seatOf(line.personId, run.yearTo);
     if (!type || !rule || !seat || line.personId === own) continue;
+    if (await isClosedSince(t, line.personId, line.leaveTypeId, run.yearFrom)) continue;
     const policy = readLeavePolicy(book, {
       gradeCode: seat.gradeCode,
       typeCode: type.code,

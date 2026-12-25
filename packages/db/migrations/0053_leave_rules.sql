@@ -147,6 +147,7 @@ ALTER TABLE "leave_year_starts" ENABLE ROW LEVEL SECURITY;--> statement-breakpoi
 ALTER TABLE "leave_ledger_entries" DROP CONSTRAINT "leave_ledger_entries_source_ck";--> statement-breakpoint
 ALTER TABLE "leave_loss_of_pay" DROP CONSTRAINT "leave_loss_of_pay_source_ck";--> statement-breakpoint
 ALTER TABLE "leave_types" DROP CONSTRAINT "leave_types_category_ck";--> statement-breakpoint
+DROP INDEX "leave_loss_of_pay_request_day_uq";--> statement-breakpoint
 ALTER TABLE "leave_adjustments" ADD COLUMN "leave_year_from" date;--> statement-breakpoint
 ALTER TABLE "leave_loss_of_pay" ADD COLUMN "ref" text;--> statement-breakpoint
 ALTER TABLE "leave_requests" ADD COLUMN "details" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
@@ -177,6 +178,7 @@ CREATE INDEX "leave_year_end_lines_person_idx" ON "leave_year_end_lines" USING b
 CREATE UNIQUE INDEX "leave_year_end_runs_open_uq" ON "leave_year_end_runs" USING btree ("org_id","year_from") WHERE "leave_year_end_runs"."status" in ('draft', 'pending');--> statement-breakpoint
 CREATE UNIQUE INDEX "leave_year_starts_uq" ON "leave_year_starts" USING btree ("org_id","effective_from") WHERE "leave_year_starts"."status" in ('pending', 'approved');--> statement-breakpoint
 CREATE UNIQUE INDEX "leave_loss_of_pay_ref_uq" ON "leave_loss_of_pay" USING btree ("org_id","ref") WHERE "leave_loss_of_pay"."ref" is not null and "leave_loss_of_pay"."kind" = 'entry';--> statement-breakpoint
+CREATE UNIQUE INDEX "leave_loss_of_pay_request_day_uq" ON "leave_loss_of_pay" USING btree ("request_id","work_date") WHERE "leave_loss_of_pay"."kind" = 'entry' and "leave_loss_of_pay"."request_id" is not null and "leave_loss_of_pay"."ref" is null;--> statement-breakpoint
 ALTER TABLE "leave_ledger_entries" ADD CONSTRAINT "leave_ledger_entries_source_ck" CHECK ("leave_ledger_entries"."source_type" in ('accrual', 'comp_off', 'request', 'request_release', 'adjustment', 'expiry', 'opening', 'year_end', 'encashment', 'rotation'));--> statement-breakpoint
 ALTER TABLE "leave_loss_of_pay" ADD CONSTRAINT "leave_loss_of_pay_source_ck" CHECK ("leave_loss_of_pay"."source" in ('unpaid_leave', 'absence', 'penalty'));--> statement-breakpoint
 ALTER TABLE "leave_types" ADD CONSTRAINT "leave_types_category_ck" CHECK ("leave_types"."category" in ('earned', 'casual', 'sick', 'comp_off', 'unpaid', 'maternity', 'paternity', 'bereavement', 'optional_holiday', 'rotation', 'custom'));--> statement-breakpoint

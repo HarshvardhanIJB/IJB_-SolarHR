@@ -101,6 +101,7 @@
     "badBackdateDays": "Enter a number of days from 0 to 365.",
     "ownOverride": "You cannot set the rules aside for your own leave. Ask somebody else in HR.",
     "earlyEndWaiting": "A request to end this leave early is already waiting. Withdraw it first, or send it again.",
+    "notSentBack": "Only a request that was sent back can be withdrawn this way.",
     "yearClosed": "That leave year is already closed for this balance. Correct this year instead.",
     "notDraft": "Only a draft proposal can be sent for approval.",
     "badEncashDays": "Enter whole or half days.",
@@ -753,9 +754,12 @@
       "sent_back": "Sent back"
     },
     "line": "Had {closing}; carries {carry}, lapses {lapse}, paid {encash}",
-    "kept": "Not changed by this approval. An approver’s own balance is sent on to another approver; one that moved, or has something still waiting, is proposed again the next night or with Prepare.",
-    "waitingTitle": "Not closed yet",
-    "waitingText": "Something of the old year is still to be decided, so these balances stay as they are. Once decided, each is proposed the next night or with Prepare.",
+    "kept": "Not changed by this approval. An approver’s own balance is sent on to another approver; a later year may already have been closed; one that moved, or has something still waiting, is proposed again the next night or with Prepare.",
+    "waitingTitle": "Still to be decided",
+    "waitingText": "A balance with something of the old year undecided stays as it is; once decided, it is proposed the next night or with Prepare. A request sent back holds its days until it is sent again or withdrawn.",
+    "waitingSentBack": "{name} · {type}: {from} to {to} was sent back and holds its days",
+    "withdraw": "Withdraw",
+    "withdrawn": "Withdrawn",
     "waitingLine": "{name} · {type}: {reason}",
     "waitingReasons": {
       "leave": "leave asked last year is waiting",

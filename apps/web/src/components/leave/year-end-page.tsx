@@ -40,6 +40,7 @@ export function YearEndPage() {
   });
   const propose = trpc.leave.yearEnd.propose.useMutation();
   const submit = trpc.leave.yearEnd.submit.useMutation();
+  const withdraw = trpc.leave.requests.withdrawSentBack.useMutation();
   const decidable = useDecidable('leave.year_end');
   const decidablePaid = useDecidable('leave.encashment');
   const approvals = trpc.approvals.inbox.list.useQuery(
@@ -103,14 +104,37 @@ export function YearEndPage() {
           <ul className="flex flex-col divide-y divide-border">
             {(waiting.data ?? []).map((row) => (
               <li
-                key={`${row.personId}|${row.typeName}|${row.reason}`}
-                className="py-2 text-callout"
+                key={row.request?.id ?? `${row.personId}|${row.typeName}|${row.reason}`}
+                className="flex flex-wrap items-center justify-between gap-3 py-2 text-callout"
               >
-                {t('waitingLine', {
-                  name: row.personName,
-                  type: row.typeName,
-                  reason: t(`waitingReasons.${row.reason}`),
-                })}
+                <span>
+                  {row.request
+                    ? t('waitingSentBack', {
+                        name: row.personName,
+                        type: row.typeName,
+                        from: formatDay(row.request.fromDate, locale, 'full'),
+                        to: formatDay(row.request.toDate, locale, 'full'),
+                      })
+                    : t('waitingLine', {
+                        name: row.personName,
+                        type: row.typeName,
+                        reason: t(`waitingReasons.${row.reason as 'leave'}`),
+                      })}
+                </span>
+                {row.request && access.override && (
+                  <Button
+                    size="sm"
+                    loading={withdraw.isPending}
+                    onClick={() =>
+                      void run(
+                        () => withdraw.mutateAsync({ requestId: row.request!.id }),
+                        t('withdrawn'),
+                      )
+                    }
+                  >
+                    {t('withdraw')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

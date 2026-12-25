@@ -27,6 +27,7 @@ import {
   formatDay,
   formatDayRow,
   toDays,
+  useAccess,
   useErrorText,
   useFocusReturn,
   type RequestRow,
@@ -75,6 +76,8 @@ export function RequestSheet({
   const decidableRequests = useDecidableRequests();
   const decidableCancellations = useDecidable('leave.cancellation');
   const cancel = trpc.leave.me.cancel.useMutation();
+  const withdrawSentBack = trpc.leave.requests.withdrawSentBack.useMutation();
+  const access = useAccess();
   const extend = trpc.leave.me.extend.useMutation();
   const earlyEnd = trpc.leave.me.earlyEnd.useMutation();
   const docs = trpc.leave.documents.list.useQuery({ requestId: request.id }, { retry: false });
@@ -134,7 +137,10 @@ export function RequestSheet({
     }
   };
 
-  const canWithdraw = own && (request.status === 'pending' || request.status === 'sent_back');
+  // HR may also withdraw a request that was sent back: it holds its days until somebody does.
+  const canWithdraw = own
+    ? request.status === 'pending' || request.status === 'sent_back'
+    : access.override && request.status === 'sent_back';
   const canCancel = own && request.status === 'approved' && request.phase === 'upcoming';
   const canEndEarly =
     own &&
@@ -490,9 +496,15 @@ export function RequestSheet({
             {canWithdraw && (
               <Button
                 leading={<Undo2 />}
-                loading={cancel.isPending}
+                loading={cancel.isPending || withdrawSentBack.isPending}
                 onClick={() =>
-                  run(() => cancel.mutateAsync({ requestId: request.id }), t('withdrawn'))
+                  run(
+                    () =>
+                      own
+                        ? cancel.mutateAsync({ requestId: request.id })
+                        : withdrawSentBack.mutateAsync({ requestId: request.id }),
+                    t('withdrawn'),
+                  )
                 }
                 data-testid="withdraw-leave"
               >
