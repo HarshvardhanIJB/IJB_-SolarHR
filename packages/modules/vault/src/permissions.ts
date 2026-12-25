@@ -13,6 +13,8 @@ export const vaultPermissions = definePermissions({
 const p = vaultPermissions;
 
 export const ROLE_GRANTS: Record<string, string[]> = {
+  // The administrator role holds every permission of the product.
+  admin: Object.values(p),
   hr_admin: Object.values(p),
   director: [p['vault.file.read'], p['vault.hold.release'], p['vault.export.approve']],
   hr_executive: [p['vault.file.read']],
