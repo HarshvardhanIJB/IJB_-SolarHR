@@ -57,7 +57,9 @@ export type CheckKey =
   | 'after_exit_no_pan'
   | 'after_exit_no_sign_in'
   // Held pay released here to someone its payslip would not reach.
-  | 'release_reaches_no_one';
+  | 'release_reaches_no_one'
+  // Tax first year: months the person's pay group locked without them, counted as months of no pay.
+  | 'tax_nil_months';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -460,6 +462,24 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       count: counted.filter((r) => r.issueCodes.includes('RULE_UNVERIFIED')).length,
       rules: await unverifiedRuleNames(s, run.totalsEnc),
       link: { kind: 'compute' },
+    });
+    // Months counted for tax as months of no pay, named per person, so a lower HRA exemption is
+    // explained (the month's run locked without them).
+    const nil: CheckItem[] = [];
+    for (const r of counted.filter((x) => x.issueCodes.includes('TAX_NIL_PAY_MONTH'))) {
+      if (!r.resultEnc) continue;
+      const result = fromJson<EmployeeResult>(
+        await cipher.decrypt(r.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
+      );
+      const months = result.issues.find((i) => i.code === 'TAX_NIL_PAY_MONTH')?.params.months;
+      if (months) nil.push(item(r.personId, names, months));
+    }
+    out({
+      key: 'tax_nil_months',
+      severity: 'info',
+      items: nil,
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
     });
   }
 
