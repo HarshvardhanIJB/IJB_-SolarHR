@@ -62,7 +62,7 @@ export function statementsOf(out: string): Map<string, number> {
 /** The seconds each chapter took, from a release's output. */
 export function secondsOf(out: string): Map<string, number> {
   return new Map(
-    [...out.matchAll(/^Demo story: ([^:]+): .*\(([\d.]+) s\)$/gm)].map(
+    [...out.matchAll(/^Demo story: ([^:\n]+): .*\(([\d.]+) s\)$/gm)].map(
       (m) => [m[1]!, Number(m[2])] as [string, number],
     ),
   );

@@ -826,7 +826,8 @@ async function punchDays(
       const what = special.days.get(key);
       if (what === 'absent' || leave.has(key)) continue;
       if (!isWorkingDay(date, holidays) && what !== 'sunday') continue;
-      const h = hashOf(key);
+      // Picked by name, not by id: ids are new in every database, and the story is to be the same in all.
+      const h = hashOf(`${person.fullName}:${date}`);
       // An ordinary day starts inside the shortest grace of any grade. Besides the planned cases, a
       // late morning falls only on two days of a month, which the allowance covers.
       const late =
