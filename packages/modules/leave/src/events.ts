@@ -14,6 +14,15 @@ export const leaveEvents = {
       body: 'Your leave request for {{from}} to {{to}} was {{outcome}}.',
     },
   }),
+  withdrawnByPerson: defineNotificationEvent({
+    key: 'leave.request.withdrawn_by_person',
+    variables: ['name', 'from', 'to'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: '{{name}} withdrew leave filed for them',
+      body: '{{name}} withdrew the leave HR had filed for them, {{from}} to {{to}}.',
+    },
+  }),
   compOffExpiring: defineNotificationEvent({
     key: 'leave.comp_off.expiring',
     variables: ['expiresOn', 'days'],

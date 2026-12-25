@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { leaveLedgerEntries } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
+import { auditLog, leaveLedgerEntries, notifications } from '@solarhr/db';
 import {
   resubmitRequest,
   sendBackRequest,
@@ -155,18 +156,37 @@ describe.skipIf(!gate.available)('sent-back leave (database)', () => {
     await apply('EL', '2026-12-15');
   });
 
-  it('lets the person withdraw what HR filed for them, once it is sent back', async () => {
-    const input = await application('EL', '2026-11-09');
-    const row = await h.as(kavita, (s) =>
-      overrideLeave(
-        s,
-        { ...input, personId: sameerId, overrideReason: 'Filed for them while they were away.' },
-        { now },
-      ),
-    );
-    await sendBack(row.id);
-    await h.as(sameer, (s) => cancelLeave(s, { requestId: row.id }, { now }));
-    expect(await statusOf(row.id)).toBe('withdrawn');
+  it('lets the person withdraw what HR filed for them, waiting or sent back, and tells HR', async () => {
+    const file = async () => {
+      const input = await application('EL', '2026-11-09');
+      return h.as(kavita, (s) =>
+        overrideLeave(
+          s,
+          { ...input, personId: sameerId, overrideReason: 'Filed for them while they were away.' },
+          { now },
+        ),
+      );
+    };
+    const withdraw = async (id: string) => {
+      await h.as(sameer, (s) => cancelLeave(s, { requestId: id }, { now }));
+      expect(await statusOf(id)).toBe('withdrawn');
+      const trail = await t.client.db
+        .select({ actor: auditLog.actorUserId })
+        .from(auditLog)
+        .where(and(eq(auditLog.entityId, id), eq(auditLog.action, 'leave.request.cancel')));
+      expect(trail).toEqual([{ actor: sameer.userId }]);
+    };
+    const told = async () =>
+      (await t.client.db.select().from(notifications)).filter(
+        (n) => n.eventKey === 'leave.request.withdrawn_by_person' && n.userId === kavita.userId,
+      ).length;
+    const waiting = await file();
+    await withdraw(waiting.id);
+    expect(await told()).toBe(1);
+    const sentBack = await file();
+    await sendBack(sentBack.id);
+    await withdraw(sentBack.id);
+    expect(await told()).toBe(2);
   });
 
   it('asks no second telling of a request that was in time when filed', async () => {

@@ -49,6 +49,7 @@ import { holidaysOfPerson } from './holidays';
 import { decorateWithApproval, ledgerLines, postLedgerEntry } from './ledger';
 import { typeIneligibility, type LeaveTypeVersionRow } from './leave-types';
 import { recordLeaveLossOfPay, reverseLossOfPayDays, reverseRequestLossOfPay } from './lop';
+import { notifyHr } from './notify-hr';
 import { leavePermissions as p } from './permissions';
 import {
   orgToday,
@@ -795,11 +796,12 @@ export async function overrideLeave(
 }
 
 /*
- * A sent-back request holds its days until it is sent again or withdrawn, and no screen need ever do
- * either. So it has two exits besides its maker: the person the leave is for, and HR. It is closed as
- * the system, since whoever filed it may be somebody else. Nothing expires by itself.
+ * Withdraws a request that somebody other than its maker may let go, as the system. The person the
+ * leave is for may withdraw what was filed for them, waiting or sent back: it is their leave. HR may
+ * withdraw what was sent back, which holds its days until it is sent again or withdrawn, and no
+ * screen need ever do either. Nothing expires by itself.
  */
-async function closeSentBack(
+async function closeForAnother(
   s: ScopedSession,
   row: LeaveRequestRow,
   input: { by: 'person' | 'hr'; comment: string | null; now: Date },
@@ -845,7 +847,7 @@ export async function withdrawSentBackLeave(
   await lockPerson(s, found.personId);
   const row = await lockRequest(t, input.requestId);
   if (row.status !== 'sent_back') throw new ConflictError('errors.leave.notSentBack');
-  await closeSentBack(s, row, {
+  await closeForAnother(s, row, {
     by: 'hr',
     comment: 'Withdrawn by HR after it was sent back.',
     now: options.now ?? clockNow(),
@@ -1090,9 +1092,23 @@ export async function cancelLeave(
       .select({ maker: approvalRequests.makerId, sender: approvalRequests.submittedBy })
       .from(approvalRequests)
       .where(eq(approvalRequests.id, approvalId));
-    // Filed for them by somebody else and sent back: still theirs to withdraw.
-    if (row.status === 'sent_back' && ![filed?.maker, filed?.sender].includes(s.actor.userId!)) {
-      await closeSentBack(s, row, { by: 'person', comment: input.reason ?? null, now: at });
+    // Filed for them by somebody else: still their leave, and theirs to withdraw. HR is told.
+    if (![filed?.maker, filed?.sender].includes(s.actor.userId!)) {
+      await closeForAnother(s, row, {
+        by: 'person',
+        comment: input.reason ?? 'Withdrawn by the person the leave is for.',
+        now: at,
+      });
+      const [person] = await t.tx
+        .select({ name: people.fullName })
+        .from(people)
+        .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, personId)));
+      await notifyHr(t, {
+        event: leaveEvents.withdrawnByPerson,
+        vars: { name: person!.name, from: row.fromDate, to: row.toDate },
+        path: '/staff/leave/requests',
+        today,
+      });
       return s.get(requestsResource, row.id);
     }
     await withdrawRequest(s, approvalId, { comment: input.reason ?? null }, { now: at });
