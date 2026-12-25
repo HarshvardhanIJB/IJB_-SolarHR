@@ -15,6 +15,7 @@ import {
 import {
   AccessDeniedError,
   getFieldCipher,
+  getVisibleRequest,
   hasPermission,
   NotFoundError,
   revealPermission,
@@ -263,6 +264,21 @@ async function approvalsFor(s: ScopedSession, offerId: string, versionIds: reado
   return byEntity;
 }
 
+/**
+ * Whether the viewer may open an approval request. Not everyone who may read an offer may read its
+ * approval (its maker, its approvers and approval readers may), and a screen that is handed the
+ * reference asks for it.
+ */
+async function mayOpenRequest(s: ScopedSession, requestId: string): Promise<boolean> {
+  try {
+    await getVisibleRequest(s, requestId);
+    return true;
+  } catch (error) {
+    if (error instanceof NotFoundError) return false;
+    throw error;
+  }
+}
+
 export async function canActOn(
   s: ScopedSession,
   permission: string,
@@ -359,12 +375,13 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
   const withdrawal = approvals.get(`${OFFER_WITHDRAWAL_APPROVAL}:${offer.id}`);
   const currentApproval = current ? approvals.get(`${OFFER_APPROVAL}:${current.id}`) : undefined;
   const manage = await canActOn(s, p['offers.offer.manage'], offer);
-  const approval =
+  const latest =
     state === 'withdrawal_pending' && withdrawal
       ? { requestId: withdrawal.id, status: withdrawal.status, kind: 'withdrawal' as const }
       : currentApproval
         ? { requestId: currentApproval.id, status: currentApproval.status, kind: 'offer' as const }
         : null;
+  const approval = latest && (await mayOpenRequest(s, latest.requestId)) ? latest : null;
 
   return {
     id: offer.id,
