@@ -96,7 +96,9 @@ export function sampleData(kit: KitDefinition, form: Pick<FormDefinition, 'block
     }
   };
   const put = (ref: string, key: string) => {
-    data.values[key] = sample(ref);
+    const info = answerInfo(ref, kit.answers);
+    // A cell of a table holds a short entry (a size, a batch, a user name), not a sentence.
+    data.values[key] = info?.perRow && info.type === 'text' ? 'Sample entry' : sample(ref);
     if (answerInfo(ref, kit.answers)?.secret) data.masked[key] = '•••• 1111';
   };
   for (const block of form.blocks) {
@@ -153,6 +155,46 @@ async function fitOf(
     if ((await count(density)) <= stated) return { stated, pages, fitsAt: density };
   }
   return { stated, pages, fitsAt: null };
+}
+
+/** What a printed form took against what it is meant to fill; the cover sheet's code is ''. */
+export interface PageCount {
+  code: string;
+  stated: number;
+  pages: number;
+}
+
+/**
+ * The same for a document already made for a real joiner, whose name or address may run longer than
+ * any sample. A document of several forms is counted form by form when it is not one page each.
+ */
+export async function sectionPages(
+  renderer: PageMaker,
+  html: string,
+  pdf: Uint8Array,
+  footer: string,
+): Promise<PageCount[]> {
+  const [head, ...sections] = html.split(/(?=<section class="form")/);
+  const marks = sections.map((section) =>
+    /^<section class="form" data-form="([^"]*)" data-pages="(\d+)"/.exec(section),
+  );
+  if (!marks.some(Boolean)) return [];
+  const total = countPages(pdf);
+  const out: PageCount[] = [];
+  for (const [i, section] of sections.entries()) {
+    const mark = marks[i];
+    if (!mark) continue;
+    let pages = total;
+    if (sections.length > 1) {
+      const alone = `${head}${section.replace('</body></html>', '')}</body></html>`;
+      pages =
+        total === sections.length
+          ? 1
+          : countPages(await renderer.render({ html: alone, footerLeft: footer }));
+    }
+    out.push({ code: mark[1]!, stated: Number(mark[2]), pages });
+  }
+  return out;
 }
 
 export function measureForm(

@@ -86,6 +86,11 @@ export interface KitView {
   /** Prints this viewer asked for, newest first. */
   prints: KitFileView[];
   progress: { done: number; total: number };
+  /**
+   * HR's view only: forms whose newest print for this joiner ran past the pages they state (the
+   * cover sheet's code is '').
+   */
+  overruns: { code: string; pages: number; stated: number }[];
 }
 
 export type KitViewOrNone = KitView | { configured: false };

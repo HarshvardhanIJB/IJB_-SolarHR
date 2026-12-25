@@ -22,7 +22,7 @@ import { CASE_OWNER_TYPE, DOCUMENT_TYPES } from '../permissions';
 import { loadSettings } from '../settings';
 import { sessionToday } from '../context';
 import { loadKit, type LoadedKit } from './definitions';
-import { measureCover, measureForm } from './fit';
+import { measureCover, measureForm, sectionPages } from './fit';
 import type { Branding } from './render';
 import { brandingOf, FONT_PLACEHOLDER, KIT_PURPOSE_HTML } from './service';
 
@@ -62,10 +62,9 @@ export async function processKitRender(
         orgId,
         purpose: KIT_PURPOSE_HTML,
       });
-      const pdf = await deps.renderer.render({
-        html: html.replace(FONT_PLACEHOLDER, () => deps.renderer.fontCss),
-        footerLeft: claimed.footer,
-      });
+      const page = html.replace(FONT_PLACEHOLDER, () => deps.renderer.fontCss);
+      const pdf = await deps.renderer.render({ html: page, footerLeft: claimed.footer });
+      const pageCounts = await sectionPages(deps.renderer, page, pdf, claimed.footer);
       const stored = await storeDocument(
         s,
         {
@@ -108,7 +107,7 @@ export async function processKitRender(
       }
       await s.tx
         .update(onboardingKitRenders)
-        .set({ renderState: 'ready', documentId: stored.document.id, signingRequestId })
+        .set({ renderState: 'ready', documentId: stored.document.id, signingRequestId, pageCounts })
         .where(eq(onboardingKitRenders.id, claimed.id));
     });
     return 'ready';

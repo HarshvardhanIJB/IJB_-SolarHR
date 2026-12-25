@@ -30,6 +30,7 @@ CREATE TABLE "onboarding_kit_forms" (
 --> statement-breakpoint
 ALTER TABLE "onboarding_kit_forms" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "onboarding_kit_renders" (
+	"page_counts" jsonb,
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"case_id" uuid NOT NULL,

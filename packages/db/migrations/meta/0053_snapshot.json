@@ -1,5 +1,5 @@
 {
-  "id": "c0d9fca7-eb76-4d5d-9d44-c5579efb0442",
+  "id": "cba37bc3-0777-4bde-8b25-702f5a7ada59",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -32076,6 +32076,12 @@
       "name": "onboarding_kit_renders",
       "schema": "",
       "columns": {
+        "page_counts": {
+          "name": "page_counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "id": {
           "name": "id",
           "type": "uuid",

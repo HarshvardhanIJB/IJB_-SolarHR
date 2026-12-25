@@ -608,6 +608,8 @@ export const onboardingKitStates = pgTable(
 export const onboardingKitRenders = pgTable(
   'onboarding_kit_renders',
   {
+    /** The pages each form of this print took, against what it states; set when the PDF is made. */
+    pageCounts: jsonb('page_counts').$type<{ code: string; stated: number; pages: number }[]>(),
     id: id(),
     orgId: orgRef(),
     caseId: uuid('case_id')

@@ -2015,6 +2015,27 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect((await printed('clerk', null)).length).toBe(15);
     }, 600_000);
 
+    it('tells HR when a joiner’s own print runs past the pages a form is meant to fill', async () => {
+      const caseId = await caseIdOf('clerk');
+      const view = async () => (await as(hr, (s) => getCaseKit(s, caseId))) as KitView;
+      expect((await view()).overruns).toEqual([]);
+      // Answers far longer than any sample, in four places of one form.
+      const places = ['own.offerRef', 'own.siteCode', 'own.gateId', 'own.workplace'];
+      const answer = (value: (ref: string) => string) =>
+        as(hr, (s) =>
+          saveCaseKitAnswers(s, caseId, Object.fromEntries(places.map((p) => [p, value(p)]))),
+        );
+      await answer(() => 'A very long entry '.repeat(27).trim());
+      await printed('clerk', TQ(2));
+      expect((await view()).overruns).toEqual([{ code: TQ(2), pages: 2, stated: 1 }]);
+      // The joiner's own view does not carry it.
+      expect((await myKit('clerk')).overruns).toEqual([]);
+      // A later print that fits takes the warning off.
+      await answer((ref) => ref.slice(4));
+      await printed('clerk', TQ(2));
+      expect((await view()).overruns).toEqual([]);
+    }, 180_000);
+
     it('never puts a signature box on a page without the text it signs', async () => {
       const boxes = fullShapeKit()
         .forms.flatMap((f) => signatureSlots(f))
@@ -2044,7 +2065,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           // Between the running header and the footer.
           let body = squash(
             page.items
-              .filter((item) => item.y > 75 && item.y < page.height - 130)
+              .filter((item) => item.y > 75 && item.y < page.height - 112)
               .map((item) => item.text)
               .join(''),
           ).replace(/TQ-\d\d·revision3·answersfingerprint[0-9A-F]+/g, '');

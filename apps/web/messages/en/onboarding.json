@@ -1128,6 +1128,9 @@
       "openForms": "Open the company forms"
     },
     "desk": {
+      "overrunTitle": "Printed longer than the paper is meant to be",
+      "overrun": "{code} printed on {pages, plural, one {# page} other {# pages}}, meant for {stated}",
+      "overrunCover": "The cover sheet printed on {pages, plural, one {# page} other {# pages}}, meant for {stated}",
       "pageTitle": "Company forms",
       "title": "Company forms",
       "titleFor": "Company forms of {name}",

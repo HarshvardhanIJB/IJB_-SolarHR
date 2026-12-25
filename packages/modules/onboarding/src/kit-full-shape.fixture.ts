@@ -148,6 +148,9 @@ const col = (label: string, extra: Partial<Column> = {}): Column => ({ label, ..
 const of = (label: string, field: string) => col(label, { field });
 const asked = (label: string, answer: string, rows?: Option[]) =>
   col(label, { answer: `own.${answer}`, ...(rows ? { options: options(rows) } : {}) });
+/** Each column's share of the width, so that a row of tick boxes stays on one line. */
+const shares = (widths: number[], columns: Column[]) =>
+  columns.map((column, i) => ({ ...column, width: widths[i]! }));
 const fixed = (...rows: [key: string, ...cells: string[]][]) =>
   rows.map(([key, ...cells]) => ({ key, cells }));
 const sign = (
@@ -938,27 +941,33 @@ const HARDWARE: [string, string, string][] = [
 const CATEGORIES = HARDWARE.map((h) => h[2]);
 
 const handover = form(13, 'Equipment, access and gear', [
-  who,
+  // The six the paper asks at the top, no more.
   fields(
+    ['person.fullName', 'Name of employee'],
+    ['job.employeeCode', 'Staff number'],
+    ['job.department', 'Team'],
     ['own.issueDate', 'Issued on'],
     ['own.officialMail', 'Office mail'],
     ['job.managerName', 'Reports to'],
   ),
   heading('1. Hardware and cards'),
   table(
-    [
-      col('Kind'),
-      of('Make and model', 'item'),
-      of('Serial or tag', 'serial'),
-      col('Condition', {
-        field: 'condition',
-        options: options([
-          ['New', 'new'],
-          ['Good', 'good'],
-        ]),
-      }),
-      col('Issued', { field: 'category', options: options([['Yes', ...CATEGORIES]]) }),
-    ],
+    shares(
+      [4, 4, 4, 4, 2],
+      [
+        col('Kind'),
+        of('Make and model', 'item'),
+        of('Serial or tag', 'serial'),
+        col('Condition', {
+          field: 'condition',
+          options: options([
+            ['New', 'new'],
+            ['Good', 'good'],
+          ]),
+        }),
+        col('Issued', { field: 'category', options: options([['Yes', ...CATEGORIES]]) }),
+      ],
+    ),
     {
       source: 'assets',
       rows: HARDWARE.map(([key, cell, category]) => ({
@@ -970,16 +979,19 @@ const handover = form(13, 'Equipment, access and gear', [
   ),
   heading('2. Protective gear'),
   table(
-    [
-      col('Item'),
-      asked('Size', 'gearSize'),
-      asked('Batch', 'gearBatch'),
-      asked('Condition', 'gearState', [
-        ['New', 'new'],
-        ['Not needed', 'na'],
-      ]),
-      asked('Issued', 'gearIssued', [['Yes', 'yes']]),
-    ],
+    shares(
+      [4, 3, 3, 5, 2],
+      [
+        col('Item'),
+        asked('Size', 'gearSize'),
+        asked('Batch', 'gearBatch'),
+        asked('Condition', 'gearState', [
+          ['New', 'new'],
+          ['Not needed', 'na'],
+        ]),
+        asked('Issued', 'gearIssued', [['Yes', 'yes']]),
+      ],
+    ),
     {
       rows: fixed(
         ['helmet', 'Hard hat'],
@@ -992,16 +1004,19 @@ const handover = form(13, 'Equipment, access and gear', [
   ),
   heading('3. Systems'),
   table(
-    [
-      col('System'),
-      asked('User or level', 'systemUser'),
-      asked('Set up by', 'systemBy'),
-      asked('State', 'systemState', [
-        ['Active', 'active'],
-        ['Pending', 'pending'],
-        ['Not needed', 'na'],
-      ]),
-    ],
+    shares(
+      [5, 4, 3, 7],
+      [
+        col('System'),
+        asked('User or level', 'systemUser'),
+        asked('Set up by', 'systemBy'),
+        asked('State', 'systemState', [
+          ['Active', 'active'],
+          ['Pending', 'pending'],
+          ['Not needed', 'na'],
+        ]),
+      ],
+    ),
     {
       rows: fixed(
         ['mail', 'Mail and office suite'],

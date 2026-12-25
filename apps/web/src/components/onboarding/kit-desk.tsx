@@ -90,6 +90,23 @@ function Kit({ caseId, view }: { caseId: string; view: KitView }) {
   const form = view.forms.find((f) => f.code === selected) ?? null;
   return (
     <div className="flex flex-col gap-6" data-testid="kit-desk">
+      {view.overruns.length > 0 && (
+        <div data-testid="kit-overruns">
+          <Banner tone="warning" title={t('overrunTitle')}>
+            <ul className="list-disc pl-5">
+              {view.overruns.map((o) => (
+                <li key={o.code}>
+                  {t(o.code ? 'overrun' : 'overrunCover', {
+                    code: o.code,
+                    pages: o.pages,
+                    stated: o.stated,
+                  })}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
       <Card className="flex flex-col gap-3">
         <CardHeader title={t('indexTitle')} subtitle={t('progress', view.progress)} />
         <div className="overflow-x-auto">

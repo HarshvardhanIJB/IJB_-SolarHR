@@ -236,11 +236,14 @@ function prose(scope: Scope, text: string): string {
 
 function fieldsBlock(scope: Scope, columns: 1 | 2, fields: readonly FieldRef[]): string {
   const rows: string[] = [];
-  let pending: string[] = [];
+  let pending: { label: string; value: string }[] = [];
+  /** A whole row for one field: its value takes what the label leaves. */
+  const whole = (label: string, value: string) =>
+    rows.push(`<tr>${label}<td colspan="${columns === 2 ? 3 : 1}">${value}</td></tr>`);
   const flush = () => {
-    if (pending.length === 0) return;
-    while (columns === 2 && pending.length < 2) pending.push('<td></td><td></td>');
-    rows.push(`<tr>${pending.join('')}</tr>`);
+    if (pending.length === 1) whole(pending[0]!.label, pending[0]!.value);
+    else if (pending.length > 1)
+      rows.push(`<tr>${pending.map((p) => `${p.label}<td>${p.value}</td>`).join('')}</tr>`);
     pending = [];
   };
   for (const field of fields) {
@@ -248,14 +251,17 @@ function fieldsBlock(scope: Scope, columns: 1 | 2, fields: readonly FieldRef[]):
     const label = `<td class="label">${escapeHtml(field.label)}</td>`;
     if (field.wide || columns === 1) {
       flush();
-      rows.push(`<tr>${label}<td colspan="${columns === 2 ? 3 : 1}">${value}</td></tr>`);
+      whole(label, value);
       continue;
     }
-    pending.push(`${label}<td>${value}</td>`);
+    pending.push({ label, value });
     if (pending.length === columns) flush();
   }
   flush();
-  return `<table class="fields c${columns}">${rows.join('')}</table>`;
+  // Fixed shares, so a row with one field keeps the same columns as a row with two.
+  const widths = columns === 2 ? [18, 32, 18, 32] : [34, 66];
+  const cols = widths.map((w) => `<col style="width:${w}%">`).join('');
+  return `<table class="fields c${columns}"><colgroup>${cols}</colgroup>${rows.join('')}</table>`;
 }
 
 function cellHtml(
@@ -483,8 +489,8 @@ table.grid th, table.grid td, table.fields td { border: 1px solid #C7C7CC;
 table.grid th { background: #F2F2F4; font-weight: 600; }
 table.grid tr, table.fields tr { break-inside: avoid; }
 table.grid td.center { text-align: center; }
-table.fields td.label { color: #55555A; width: 18%; }
-table.fields.c1 td.label { width: 34%; }
+table.fields { table-layout: fixed; }
+table.fields td.label { color: #55555A; }
 .label { color: #55555A; }
 .blank { display: inline-block; min-width: 70px; border-bottom: 1px solid #8E8E93; height: 1em; }
 .filled { font-weight: 600; }
@@ -571,8 +577,14 @@ function bodyOf(blocks: readonly Block[], draw: (block: Block) => string, end: s
     .join('\n');
 }
 
-const sheet = (head: string, body: string, layout?: PageLayout) =>
-  `<section class="form"${densityOf(layout)}><table class="sheet"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table></section>`;
+/** A form that states its pages carries its code, so the worker can count them in what it prints. */
+const countedAs = (code: string | undefined, layout: PageLayout | undefined) =>
+  code !== undefined && layout?.pages
+    ? ` data-form="${escapeHtml(code)}" data-pages="${Number(layout.pages)}"`
+    : '';
+
+const sheet = (head: string, body: string, layout?: PageLayout, code?: string) =>
+  `<section class="form"${countedAs(code, layout)}${densityOf(layout)}><table class="sheet"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table></section>`;
 
 const titleBlock = (title: string, subtitle: string | undefined) =>
   `<h1>${escapeHtml(title)}</h1><div class="subtitle">${escapeHtml(subtitle ?? '')}</div>`;
@@ -603,6 +615,7 @@ function formSection(ctx: RenderContext, item: RenderForm): string {
     header(ctx, item.form),
     `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}`,
     item.form.layout,
+    item.form.code,
   );
 }
 
@@ -615,6 +628,7 @@ function coverSection(ctx: RenderContext, cover: CoverInput): string {
     header(ctx, null),
     `${titleBlock(ctx.kit.cover.title, ctx.kit.cover.subtitle)}${body}`,
     ctx.kit.cover.layout,
+    '',
   );
 }
 

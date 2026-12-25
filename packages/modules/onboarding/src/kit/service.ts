@@ -422,6 +422,18 @@ function formView(
 }
 
 /** The kit as one party (the joiner, or HR) sees it. */
+/** Of each form's newest print, those that ran over: a later print that fits takes it off. */
+function overrunsOf(renders: CaseKit['renders']): KitView['overruns'] {
+  const newest = new Map<string, { code: string; pages: number; stated: number }>();
+  // Oldest first, so the last word on a form is its newest print.
+  for (const render of renders) {
+    for (const count of render.pageCounts ?? []) newest.set(count.code, count);
+  }
+  return [...newest.values()]
+    .filter((count) => count.pages > count.stated)
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
+
 export async function kitView(access: CaseAccess, party: 'joiner' | 'hr'): Promise<KitViewOrNone> {
   const kit = await loadCaseKit(access);
   if (!kit) return { configured: false };
@@ -453,6 +465,7 @@ export async function kitView(access: CaseAccess, party: 'joiner' | 'hr'): Promi
       createdAt: r.createdAt.toISOString(),
     })),
     progress: { done: applicable.filter(done).length, total: applicable.length },
+    overruns: party === 'hr' ? overrunsOf(kit.renders) : [],
   };
   return view;
 }
