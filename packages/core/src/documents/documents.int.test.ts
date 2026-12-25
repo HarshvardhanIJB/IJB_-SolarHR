@@ -421,6 +421,45 @@ describe.skipIf(!gate.available)('document store (database)', () => {
     ).toBeInstanceOf(ConflictError);
   });
 
+  it('rejects an upload whose stored bytes differ in length from the size declared, and deletes the object', async () => {
+    const declared = await samplePdf('the file the client said it would send');
+    const sent = await samplePdf('a different file, longer than the one that was declared');
+    expect(sent.length).not.toBe(declared.length);
+    const ticket = await as('hradmin', async (s) =>
+      requestUpload(
+        s,
+        {
+          typeKey: 'education_certificate',
+          ...owner(),
+          subjectUserId: t.userId('employee'),
+          legalEntityId: t.id('entity:DHE'),
+          title: 'Size test',
+          fileName: 's.pdf',
+          mediaType: 'application/pdf',
+          sizeBytes: declared.length,
+        },
+        deps,
+      ),
+    );
+    const [intent] = await db
+      .select()
+      .from(documentUploadIntents)
+      .where(eq(documentUploadIntents.id, ticket.intentId));
+    // A valid PDF of the right type, but not the size that was declared (and signed, for a URL).
+    await storage.store.put(intent!.storageKey, sent, { contentType: 'application/pdf' });
+    const result = await as('hradmin', async (s) => completeUpload(s, ticket.intentId, deps));
+    expect(result).toEqual({ status: 'rejected', code: 'errors.documents.sizeMismatch' });
+    expect(await storage.store.get(intent!.storageKey)).toBeNull();
+    const [closed] = await db
+      .select()
+      .from(documentUploadIntents)
+      .where(eq(documentUploadIntents.id, ticket.intentId));
+    expect(closed).toMatchObject({
+      status: 'rejected',
+      rejectionCode: 'errors.documents.sizeMismatch',
+    });
+  });
+
   it('handles correction requests and soft deletion', async () => {
     const stored = await as('hradmin', async (s) =>
       storeDocument(
