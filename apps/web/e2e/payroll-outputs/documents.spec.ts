@@ -52,10 +52,13 @@ async function scan(page: Page, name: string) {
   await expectNoAxeViolations(page, name);
 }
 
-/** Tab, and nothing else, until the control has the focus. */
+/**
+ * Tab, and nothing else, until the control has the focus. The register's editor has some thirty
+ * columns, each with its own controls, between its heading and the preview: hence the high limit.
+ */
 async function tabOnto(page: Page, control: Locator) {
   await expect(control).toBeVisible();
-  for (let i = 0; i < 200; i += 1) {
+  for (let i = 0; i < 900; i += 1) {
     if (await control.evaluate((el) => el === document.activeElement)) return;
     await page.keyboard.press('Tab');
   }
