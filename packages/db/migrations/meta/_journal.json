@@ -393,6 +393,13 @@
       "when": 1798169182912,
       "tag": "0055_tax_declarations",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798171950790,
+      "tag": "0056_muster_day_codes",
+      "breakpoints": true
     }
   ]
 }

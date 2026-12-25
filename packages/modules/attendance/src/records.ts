@@ -19,8 +19,10 @@ import { now as clockNow } from './clock';
 import { orgTimeZone, recomputeDays, validateRange, type RecomputeSummary } from './compute';
 import { MAX_RANGE_DAYS } from './constants';
 import { eachDate } from './engine';
+import { dayCodesFor, type DayCodes } from './codes';
 import { attendancePermissions as p } from './permissions';
 import { can, dayContext, ownPerson } from './person';
+import { correctionWindow, type CorrectionWindow } from './regularisation';
 import { recordsResource } from './resources';
 
 export type DailyRecord = typeof attendanceDailyRecords.$inferSelect;
@@ -104,12 +106,27 @@ function monthBounds(month: string): { from: string; to: string } {
   return { from, to: `${month}-${String(last).padStart(2, '0')}` };
 }
 
+export interface ShownCode {
+  code: string;
+  name: string;
+}
+
+export interface MonthCodes {
+  legend: ShownCode[];
+  byDate: Record<string, ShownCode>;
+}
+
+const shown = (codes: DayCodes, r: DailyRecord): ShownCode | null => {
+  const found = codes.of(r.personId, r.workDate, r);
+  return found ? { code: found.code, name: found.name } : null;
+};
+
 /** The signed-in person's month: records for every day up to today, with a summary. */
 export async function myMonth(
   s: ScopedSession,
   input: { month: string },
   options: { now?: Date } = {},
-): Promise<{ summary: MonthSummary; records: DailyRecord[] }> {
+): Promise<{ summary: MonthSummary; records: DailyRecord[]; codes: MonthCodes | null }> {
   if (!can(s, p['attendance.record.read'])) throw new AccessDeniedError();
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
@@ -119,6 +136,15 @@ export async function myMonth(
   const records = await dailyRecords(s, { personIds: [personId], from, to });
   const counts: Record<string, number> = {};
   for (const r of records) counts[r.status] = (counts[r.status] ?? 0) + 1;
+  const company = await dayCodesFor(s, { personIds: [personId], from, to });
+  let codes: MonthCodes | null = null;
+  if (company) {
+    codes = { legend: company.legend, byDate: {} };
+    for (const r of records) {
+      const code = shown(company, r);
+      if (code) codes.byDate[r.workDate] = code;
+    }
+  }
   const [reg] = await s.tx
     .select({ n: sql<number>`count(*)::int` })
     .from(attendanceRegularisations)
@@ -153,6 +179,7 @@ export async function myMonth(
       pendingClaims: claims?.n ?? 0,
     },
     records,
+    codes,
   };
 }
 
@@ -162,6 +189,10 @@ export async function myMonth(
 export interface DayDetail {
   person: { id: string; name: string };
   record: DailyRecord | null;
+  /** The company's code for the day, when it has saved codes. */
+  code: ShownCode | null;
+  /** Until when a correction may be asked; only on the viewer's own day. */
+  correction: CorrectionWindow | null;
   punches: {
     id: string;
     direction: 'in' | 'out';
@@ -250,9 +281,19 @@ export async function dayDetail(
       .where(and(selfieScope, eq(people.id, input.personId)));
     canViewSelfie = rows.length > 0;
   }
+  const company = record
+    ? await dayCodesFor(s, { personIds: [input.personId], from: input.date, to: input.date })
+    : null;
+  const [subject] = await s.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
+  const mine = s.actor.userId !== null && subject?.userId === s.actor.userId;
   return {
     person: { id: person!.id, name: person!.name },
     record: record ?? null,
+    code: company && record ? shown(company, record) : null,
+    correction: mine ? await correctionWindow(s, input, { now: at }) : null,
     punches: punches.map((row) => ({
       id: row.id,
       direction: row.direction as 'in' | 'out',
@@ -284,9 +325,14 @@ export interface TeamCell {
   flags: string[];
   workedMinutes: number;
   lateMinutes: number;
+  /** The company's code for the day, when it has saved codes. */
+  code?: string;
+  codeName?: string;
 }
 
 export interface TeamGrid {
+  /** What the company's codes mean; null while it has saved none. */
+  legend: ShownCode[] | null;
   from: string;
   to: string;
   today: string;
@@ -358,14 +404,17 @@ export async function teamGrid(
     });
   }
   const records = await dailyRecords(s, { personIds: ids, from: filter.from, to: filter.to });
+  const company = await dayCodesFor(s, { personIds: ids, from: filter.from, to: filter.to });
   const byPerson = new Map<string, Record<string, TeamCell>>();
   for (const r of records) {
     const cells = byPerson.get(r.personId) ?? {};
+    const code = company ? shown(company, r) : null;
     cells[r.workDate] = {
       status: r.status,
       flags: r.flags,
       workedMinutes: r.workedMinutes,
       lateMinutes: r.lateMinutes,
+      ...(code ? { code: code.code, codeName: code.name } : {}),
     };
     byPerson.set(r.personId, cells);
   }
@@ -395,5 +444,13 @@ export async function teamGrid(
     else if (cell.status === 'weekly_off' || cell.status === 'holiday') tally.off += 1;
     else tally.other += 1;
   }
-  return { from: filter.from, to: filter.to, today, days, people: rows, now: tally };
+  return {
+    from: filter.from,
+    to: filter.to,
+    today,
+    days,
+    people: rows,
+    now: tally,
+    legend: company?.legend ?? null,
+  };
 }

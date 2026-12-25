@@ -15,6 +15,7 @@ import {
 } from '@solarhr/core';
 import { addDays, shiftSpan } from './engine';
 import { AUDIT } from './constants';
+import { settleLateLossOfPay } from './late-review';
 import { orgTimeZone, recomputeDays } from './compute';
 import { dayContext } from './person';
 import { assertPeriodOpen } from './seams';
@@ -24,6 +25,26 @@ import { assertPeriodOpen } from './seams';
  * work one organisation and one person-day at a time, so a failure stays local and the job reports
  * counts, never names.
  */
+
+/**
+ * Records the loss of pay of late-arrival deductions whose leave part has been approved since they
+ * were confirmed, one organisation at a time. Idempotent: each decision has its own reference.
+ */
+export async function runLateSettleSweep(
+  db: Database,
+): Promise<{ recorded: number; errors: number }> {
+  const result = { recorded: 0, errors: 0 };
+  for (const org of await db.select({ id: orgs.id }).from(orgs)) {
+    try {
+      const settled = await withScope(db, systemActor(org.id), settleLateLossOfPay);
+      result.recorded += settled.recorded;
+      result.errors += settled.refused;
+    } catch {
+      result.errors += 1;
+    }
+  }
+  return result;
+}
 
 export interface AutoCheckoutResult {
   closed: number;

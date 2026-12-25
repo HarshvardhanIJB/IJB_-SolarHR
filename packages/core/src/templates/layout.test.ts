@@ -45,5 +45,10 @@ describe('page size and orientation', () => {
     expect(pageSpecSchema.safeParse({ size: 'Letter' }).success).toBe(false);
     expect(pageSpecSchema.safeParse({ orientation: 'sideways' }).success).toBe(false);
     expect(pageSpecSchema.safeParse({ size: 'A4', margin: '0' }).success).toBe(false);
+    const sides = { top: 18, right: 8, bottom: 14, left: 8 };
+    expect(pageSpecSchema.safeParse({ marginMm: sides }).success).toBe(true);
+    expect(pageSpecSchema.safeParse({ marginMm: { top: 18 } }).success).toBe(false);
+    // Margins are the renderer's: the page rule and the letter's HTML stay as they were.
+    expect(pageRule({ marginMm: sides })).toBe(pageRule());
   });
 });

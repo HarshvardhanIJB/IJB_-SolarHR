@@ -1737,6 +1737,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-period-close':
+        specifier: workspace:*
+        version: link:../period-close
       '@solarhr/module-reports':
         specifier: workspace:*
         version: link:../reports
@@ -1759,9 +1762,6 @@ importers:
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
-      '@solarhr/module-period-close':
-        specifier: workspace:*
-        version: link:../period-close
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

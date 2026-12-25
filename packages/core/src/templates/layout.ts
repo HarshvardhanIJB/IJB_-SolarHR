@@ -8,10 +8,16 @@ import { escapeHtml } from './html';
  * as data URIs so rendering never fetches anything. A strict CSP is set as a second line of defence.
  */
 
+const marginMm = z.number().min(0).max(60);
+
 /** Paper sizes the renderer prints. */
 export const pageSpecSchema = z.strictObject({
   size: z.enum(['A4', 'A3']).optional(),
   orientation: z.enum(['portrait', 'landscape']).optional(),
+  /** The renderer's margins, where a sheet needs others than a letter's. */
+  marginMm: z
+    .strictObject({ top: marginMm, right: marginMm, bottom: marginMm, left: marginMm })
+    .optional(),
 });
 
 export type PageSpec = z.infer<typeof pageSpecSchema>;

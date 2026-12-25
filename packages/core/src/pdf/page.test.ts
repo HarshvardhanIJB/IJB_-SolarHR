@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildDocumentHtml } from '../templates/layout';
-import { createChromiumPdfRenderer, pdfPageOptions } from './chromium';
+import { createChromiumPdfRenderer, pdfFrame, pdfPageOptions } from './chromium';
 import { inspectPdf } from './test-utils';
 
 describe('the page the renderer prints on', () => {
@@ -13,6 +13,34 @@ describe('the page the renderer prints on', () => {
       format: 'A3',
       landscape: true,
     });
+  });
+});
+
+describe('the margins and the running header and footer', () => {
+  const number = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
+  const letter = { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' };
+
+  it('are exactly as before with nothing stated, whether or not a page is given', () => {
+    for (const page of [undefined, {}, { size: 'A3', orientation: 'landscape' } as const]) {
+      const frame = pdfFrame({ footerLeft: 'Register', page });
+      expect(Object.keys(frame)).toEqual(['headerTemplate', 'footerTemplate', 'margin']);
+      expect(frame.headerTemplate).toBe('<div></div>');
+      expect(frame.footerTemplate).toContain(`<span>Register</span><span>${number}</span></div>`);
+      expect(frame.margin).toEqual(letter);
+    }
+  });
+
+  it('take stated margins, and header lines with the page number under them', () => {
+    const frame = pdfFrame({
+      footerLeft: 'Muster',
+      page: { marginMm: { top: 18, right: 8, bottom: 14, left: 8 } },
+      header: { right: ['Doc No: <1>', 'Rev No: 2'] },
+    });
+    expect(frame.margin).toEqual({ top: '18mm', right: '8mm', bottom: '14mm', left: '8mm' });
+    expect(frame.headerTemplate).toContain(
+      `<span>Doc No: &lt;1&gt;</span><span>Rev No: 2</span><span>${number}</span></div>`,
+    );
+    expect(frame.footerTemplate).toContain('<span>Muster</span><span></span></div>');
   });
 });
 

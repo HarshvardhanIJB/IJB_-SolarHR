@@ -224,7 +224,7 @@ export function TeamPage() {
                           <button
                             type="button"
                             onClick={() => setOpen({ personId: person.personId, date: day })}
-                            aria-label={`${person.fullName}, ${formatDay(day, locale, 'long')}, ${ts(`status.${cell.status as 'present'}`)}${cell.flags.includes('late') ? `, ${ts('flag.late')}` : ''}`}
+                            aria-label={`${person.fullName}, ${formatDay(day, locale, 'long')}, ${cell.codeName ?? ts(`status.${cell.status as 'present'}`)}${cell.flags.includes('late') ? `, ${ts('flag.late')}` : ''}`}
                             className={cn(
                               'relative inline-flex h-8 min-w-9 items-center justify-center rounded-control px-1 text-caption font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent',
                               cell.flags.includes('not_in_yet')
@@ -232,7 +232,9 @@ export function TeamPage() {
                                 : (CELL[cell.status] ?? CELL.weekly_off),
                             )}
                           >
-                            {cell.flags.includes('not_in_yet') ? '–' : (CODE[cell.status] ?? '?')}
+                            {cell.flags.includes('not_in_yet')
+                              ? '–'
+                              : (cell.code ?? CODE[cell.status] ?? '?')}
                             {(cell.flags.includes('late') ||
                               cell.flags.includes('missing_out')) && (
                               <span

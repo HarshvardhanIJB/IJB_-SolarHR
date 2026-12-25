@@ -73,6 +73,10 @@ export function useAccess() {
       // The rules studio the policy is edited in opens only to a grant that reads rule packs.
       rules: has('rules.pack.read'),
       recompute: has('attendance.record.recompute'),
+      // Day codes, the late-arrival review and the company muster.
+      codeManage: has('attendance.code.manage'),
+      lateReview: wide('attendance.late.read'),
+      muster: has('statutory.muster.read'),
       // Verification and period close (WP-21) add their own tabs to the section.
       verifyTeam: has('period.verify.team'),
       periods: has('period.period.read') || has('period.verify.line'),

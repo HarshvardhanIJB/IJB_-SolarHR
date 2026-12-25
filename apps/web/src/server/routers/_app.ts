@@ -5,6 +5,7 @@ import {
   requireFormerPaymentChecks,
   requireSettlementGates,
 } from '@solarhr/module-settlements';
+import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { router } from '../trpc';
 import { access } from './access';
 import { approvals } from './approvals';
@@ -56,6 +57,7 @@ import { rules } from './rules';
 import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
+import { dayCodesRouter, lateArrivalsRouter, musterRouter } from './muster';
 import { templates } from './templates';
 
 // Start-up: every gate the settlement screens rely on is in front of them (the routers above
@@ -63,6 +65,8 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// A period does not close over an undecided late-arrival deduction.
+registerLateCloseItems();
 // Every module is loaded: none may claim more files as removable from here on.
 closeRemovableFileOwners();
 
@@ -118,6 +122,9 @@ export const appRouter = router({
   engagement: engagementRouter,
   learning: learningRouter,
   reports: reportsRouter,
+  dayCodes: dayCodesRouter,
+  lateArrivals: lateArrivalsRouter,
+  muster: musterRouter,
 });
 
 export type AppRouter = typeof appRouter;
