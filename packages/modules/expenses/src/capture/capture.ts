@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/o
 import {
   billCaptures,
   documentUploadIntents,
+  documentVersions,
   employments,
   locations,
   positionVersions,
@@ -165,19 +166,61 @@ export async function commitBillPhoto(
   return { documentId: result.document.id, capture: capture! };
 }
 
-/** The latest capture of each owner (a replaced photo adds a capture). */
+/**
+ * The latest capture of each owner (a replaced photo adds a capture), for the file as it is now. A
+ * version added by another road than the claim screens has no capture: what was said of the file
+ * before it is not said of it, so it reads as "no location recorded" and as nothing read.
+ */
 export async function capturesOf(
   s: ScopedSession,
   ownerIds: readonly string[],
-): Promise<Map<string, CaptureRow>> {
+): Promise<Map<string, CaptureRow & { replaced: boolean }>> {
   if (ownerIds.length === 0) return new Map();
   const rows = await s.tx
     .select()
     .from(billCaptures)
     .where(and(eq(billCaptures.orgId, s.actor.orgId), inArray(billCaptures.ownerId, [...ownerIds])))
     .orderBy(desc(billCaptures.versionNo));
-  const out = new Map<string, CaptureRow>();
-  for (const row of rows) if (!out.has(row.ownerId)) out.set(row.ownerId, row);
+  if (rows.length === 0) return new Map();
+  const versions = await s.tx
+    .select({
+      documentId: documentVersions.documentId,
+      latest: sql<number>`max(${documentVersions.versionNo})::int`,
+    })
+    .from(documentVersions)
+    .where(
+      and(
+        eq(documentVersions.orgId, s.actor.orgId),
+        inArray(
+          documentVersions.documentId,
+          rows.map((r) => r.documentId),
+        ),
+      ),
+    )
+    .groupBy(documentVersions.documentId);
+  const latest = new Map(versions.map((v) => [v.documentId, v.latest]));
+  const out = new Map<string, CaptureRow & { replaced: boolean }>();
+  for (const row of rows) {
+    if (out.has(row.ownerId)) continue;
+    const replaced = (latest.get(row.documentId) ?? row.versionNo) > row.versionNo;
+    out.set(
+      row.ownerId,
+      replaced
+        ? {
+            ...row,
+            replaced,
+            locationState: 'none',
+            noLocationReason: 'not_asked',
+            lat: null,
+            lng: null,
+            accuracyM: null,
+            photoLat: null,
+            photoLng: null,
+            photoTakenAt: null,
+          }
+        : { ...row, replaced },
+    );
+  }
   return out;
 }
 

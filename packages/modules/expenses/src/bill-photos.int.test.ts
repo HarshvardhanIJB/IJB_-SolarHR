@@ -8,14 +8,20 @@ import {
   documentUploadIntents,
   expenseBills,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  approveRequest,
+  createDelegation,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { readDocument } from '@solarhr/core/documents';
+import { completeUpload, readDocument, requestOwnedUpload } from '@solarhr/core/documents';
 import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
@@ -27,7 +33,11 @@ import { addEmployeeLogin, seedExpensesForTest } from './testing';
 import {
   addBill,
   askReaderOn,
+  billPhotoDownload,
   completeBillPhoto,
+  discardBillPhoto,
+  isApproverOf,
+  maySeeLocation,
   createClaim,
   createStandInReader,
   decideLine,
@@ -47,6 +57,7 @@ import {
   setExpensesClockOverride,
   submitClaim,
   switchReaderOff,
+  withdrawClaim,
   type BillInput,
   type BillReader,
   type PositionInput,
@@ -87,6 +98,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
   let storage: TestObjectStore;
   let team: PayrollTeam;
   let asha: Actor;
+  let head: Actor;
   let bala: Actor;
   let lead: Actor;
   let hr: Actor;
@@ -166,6 +178,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
     setExpensesClockOverride(pinned);
     team = await createPayrollTeam(t, { prefix: 'BPX', joinerStart: '2026-08-10' });
     lead = team.managers.lead;
+    head = team.managers.head;
     hr = team.hr;
     admin = await t.actor('admin');
     asha = await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha });
@@ -220,6 +233,12 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
 
   describe('switching reading on', () => {
     it('needs a second person, who is shown where the images go', async () => {
+      for (const actor of [asha, finance, verifier]) {
+        expect(await rejection(as(actor, (s) => askReaderOn(s)))).toContain('accessDenied');
+        expect(await rejection(as(actor, (s) => setCoordinateRetention(s, 30)))).toContain(
+          'accessDenied',
+        );
+      }
       const asked = await as(hr, (s) => askReaderOn(s));
       const view = await as(admin, (s) => readerSettings(s, KEY));
       expect(view.enabled).toBe(false);
@@ -233,12 +252,12 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         ),
       ).not.toBe('NOT REFUSED');
       expect(await rejection(as(hr, (s) => askReaderOn(s)))).toContain('readerAlreadyAsked');
-      expect(await rejection(as(asha, (s) => askReaderOn(s)))).not.toBe('NOT REFUSED');
       await as(admin, (s) =>
         approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
       );
       const [row] = await db().select().from(billReaderSettings);
       expect(row).toMatchObject({ enabled: true, enabledBy: hr.userId, approvedBy: admin.userId });
+      expect(await rejection(as(asha, (s) => switchReaderOff(s)))).toContain('accessDenied');
     });
 
     it('is refused by the database without that approval', async () => {
@@ -271,6 +290,25 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       });
       expect(filled.billNumber).toBeUndefined();
       expect(read.proposed.billNumber).toEqual({ value: '118', confidence: 0.4 });
+      // A waiting photo is its claim's: nobody else opens, drops, completes or uses it.
+      const others = [
+        as(bala, (s) => billPhotoDownload(s, photo.captureId, deps())),
+        as(bala, (s) => discardBillPhoto(s, photo.captureId)),
+        as(bala, (s) => pendingPhotos(s, claimA)),
+        as(bala, (s) =>
+          requestBillPhoto(
+            s,
+            claimA,
+            { fileName: 'x.png', mediaType: 'image/png', sizeBytes: 10 },
+            deps(),
+          ),
+        ),
+        as(bala, (s) =>
+          addBill(s, claimB, manual({ vendor: 'Demo Other', captureId: photo.captureId })),
+        ),
+      ];
+      for (const attempt of others) expect(await rejection(attempt)).toContain('notFound');
+
       // Nothing is on the claim before the person saves it.
       expect(
         await db().select().from(expenseBills).where(eq(expenseBills.claimId, claimA)),
@@ -439,6 +477,22 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         .where(eq(billCaptures.id, photo.captureId));
     });
 
+    it('counts the uploader and the claimant each on their own', async () => {
+      const may = (actor: Actor, capturedBy: string, claimantUserId: string | null) =>
+        as(actor, (s) =>
+          maySeeLocation(s, {
+            capturedBy,
+            personId: team.fx.persons.asha,
+            claimantUserId,
+            approvals: null,
+          }),
+        );
+      // Raised and photographed by HR for her: she is the claimant, not the uploader.
+      expect(await may(asha, hr.userId!, asha.userId)).toBe(true);
+      expect(await may(verifier, verifier.userId!, asha.userId)).toBe(true);
+      expect(await may(verifier, hr.userId!, asha.userId)).toBe(false);
+    });
+
     it('is shown to the claimant, the claim’s approver, HR admin and admin, and to nobody else', async () => {
       const seenBy = async (actor: Actor) =>
         (await viewBill(actor, claimA, billId)).photo!.location !== null;
@@ -460,6 +514,17 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(await seenBy(verifier)).toBe(false);
       expect(await seenBy(finance)).toBe(false);
       expect(await seenBy(director)).toBe(false);
+      // Whoever acts for the approver while it is pending, and only then.
+      const standsIn = () => as(head, (s) => isApproverOf(s, ['expenses.claim'], claimA));
+      expect(await standsIn()).toBe(false);
+      await as(lead, (s) =>
+        createDelegation(s, {
+          delegateId: head.userId!,
+          startsOn: '2026-01-01',
+          endsOn: '2026-12-31',
+        }),
+      );
+      expect(await standsIn()).toBe(true);
       const [approval] = await db()
         .select()
         .from(approvalRequests)
@@ -472,6 +537,16 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
 
     it('is removed early only where the company set a period, and says so', async () => {
       const later = () => new Date(clock.getTime() + 40 * 86_400_000);
+      const open = (await as(asha, (s) => createClaim(s, { purpose: 'Demo open claim' }))).id;
+      const waiting = await upload(asha, open, sample('meal', 9), HERE);
+      await as(asha, (s) =>
+        addBill(
+          s,
+          open,
+          manual({ vendor: 'Demo Open', amountPaise: 7_700n, captureId: waiting.captureId }),
+        ),
+      );
+      await as(asha, (s) => submitClaim(s, open, { now: clock }));
       expect(await runCoordinatePurge(db(), { now: later })).toEqual({ removed: 0 });
       await as(hr, (s) => setCoordinateRetention(s, 30));
       expect((await runCoordinatePurge(db(), { now: later })).removed).toBeGreaterThan(0);
@@ -481,6 +556,53 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         place: null,
         photoPlace: null,
       });
+      const [kept] = await db()
+        .select()
+        .from(billCaptures)
+        .where(eq(billCaptures.id, waiting.captureId));
+      expect(kept).toMatchObject({ locationState: 'recorded', lat: 18.5211 });
+    });
+
+    it('says nothing of a file put there by another road', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo replaced' }))).id;
+      const photo = await upload(asha, claim, sample('meal', 10), HERE);
+      const line = await as(asha, (s) =>
+        addBill(
+          s,
+          claim,
+          manual({ vendor: 'Demo Swap', amountPaise: 6_600n, captureId: photo.captureId }),
+        ),
+      );
+      expect((await viewBill(asha, claim, line.id)).photo!.location!.place).not.toBeNull();
+      const [bill] = await db().select().from(expenseBills).where(eq(expenseBills.id, line.id));
+      const other = sample('hotel', 11);
+      // The document store's own routes take a new version of the file, past the claim screens.
+      const ticket = await as(hr, (s) =>
+        requestOwnedUpload(
+          s,
+          {
+            typeKey: 'expense_bill',
+            ownerEntityType: 'expenses.bill',
+            ownerEntityId: line.id,
+            documentId: bill!.documentId!,
+            title: 'Bill',
+            fileName: 'other.png',
+            mediaType: 'image/png',
+            sizeBytes: other.length,
+            expiresOn: null,
+          },
+          deps(),
+        ),
+      );
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, other, { contentType: 'image/png' });
+      await as(hr, (s) => completeUpload(s, ticket.intentId, deps()));
+      const seen = (await viewBill(asha, claim, line.id)).photo!;
+      expect(seen.location).toMatchObject({ state: 'none', reason: 'not_asked', place: null });
+      expect(seen.reading).toBeNull();
     });
   });
 
@@ -568,6 +690,23 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect((await viewBill(asha, claim, lines[1]!)).duplicates).toMatchObject([
         { match: 'file', claimId: claim },
       ]);
+
+      // A draft, then a withdrawn claim, claims nothing: the same file elsewhere is not flagged.
+      const again = async () => {
+        const next = (await as(bala, (s) => createClaim(s, { purpose: 'Demo same file' }))).id;
+        const photo = await upload(bala, next, shared(), REFUSED, 'image/jpeg');
+        const line = await as(bala, (s) =>
+          addBill(
+            s,
+            next,
+            manual({ categoryCode: 'MEALS', amountPaise: 52_000n, captureId: photo.captureId }),
+          ),
+        );
+        return (await viewBill(bala, next, line.id)).duplicates;
+      };
+      expect(await again()).toEqual([]);
+      await as(asha, (s) => withdrawClaim(s, claim));
+      expect(await again()).toEqual([]);
     });
   });
 });

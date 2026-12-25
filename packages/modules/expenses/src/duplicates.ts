@@ -1,7 +1,9 @@
 import { and, desc, eq, inArray, notInArray, or, sql } from '@solarhr/db/orm';
 import { documentVersions, expenseBills, expenseClaims } from '@solarhr/db';
 import { ConflictError, ValidationError, hasPermission, type ScopedSession } from '@solarhr/core';
+import type { ClaimStatus } from './constants';
 import { expensePermissions as p } from './permissions';
+import { EDITABLE } from './pure';
 import { claimsResource } from './resources';
 import type { ClaimRow } from './trail';
 
@@ -168,8 +170,9 @@ export async function claimDuplicates(
               elsewhere,
             ),
           );
-  // Only what was handed in before this claim counts as claimed before it.
-  const mine = claim.status === 'draft' ? null : claim.submittedAt;
+  // Once a claim is handed in, only what was handed in before it counts as claimed before it.
+  // One still being written, or sent back to be written again, is checked against everything.
+  const mine = EDITABLE.includes(claim.status as ClaimStatus) ? null : claim.submittedAt;
   const earlier = (other: Found) =>
     mine === null || other.submittedAt === null || other.submittedAt <= mine;
 

@@ -62,6 +62,7 @@ import {
   startHandover,
   type DraftInput,
 } from './index';
+import { vouchersForClaim } from './duplicate';
 import { overlap, personOf, seedPettyCashForTest, someCategory } from './testing';
 
 /*
@@ -756,6 +757,19 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     expect(seen.bills.find((b) => b.id === paid.id)!.duplicates).toContainEqual(
       expect.objectContaining({ source: 'voucher', match: 'details' }),
     );
+    // The voucher's number is told to one who may see its float, and to nobody else.
+    const boltsFor = (actor: Actor) =>
+      as(actor, (s) =>
+        vouchersForClaim(s, {
+          sha256: null,
+          vendor: 'Demo Fasteners',
+          billNumber: 'DF/77',
+          billDate: D4,
+          amountPaise: 15_000n,
+        }),
+      );
+    expect(await boltsFor(accounts)).toMatchObject([{ mayName: true }]);
+    expect(await boltsFor(outsider)).toMatchObject([{ mayName: false }]);
 
     // The same file on a voucher: matched by what is in it.
     const photo = await draft(

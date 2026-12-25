@@ -73,7 +73,8 @@ export async function photoViews(
   );
   const out = new Map<string, BillPhotoView>();
   for (const [billId, capture] of captures) {
-    out.set(billId, await photoView(s, claim, capture, reads.get(capture.id)));
+    const read = capture.replaced ? undefined : reads.get(capture.id);
+    out.set(billId, await photoView(s, claim, capture, read));
   }
   return out;
 }

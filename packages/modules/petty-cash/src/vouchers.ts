@@ -288,7 +288,7 @@ export async function completeBillUpload(
 /** The custodian saved the form: what a finished reading proposed is now confirmed or corrected. */
 async function confirmPhoto(s: ScopedSession, draft: DraftRow): Promise<void> {
   const capture = (await capturesOf(s, [draft.id])).get(draft.id);
-  if (!capture) return;
+  if (!capture || capture.replaced) return;
   const read = (await readsOf(s, [capture.id])).get(capture.id);
   if (read?.state !== 'done') return;
   await confirmRead(s, read, {

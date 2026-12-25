@@ -286,7 +286,7 @@ export async function voucherRegister(
 async function draftPhoto(s: ScopedSession, draftId: string): Promise<BillPhotoView | null> {
   const capture = (await capturesOf(s, [draftId])).get(draftId);
   if (!capture) return null;
-  const read = (await readsOf(s, [capture.id])).get(capture.id);
+  const read = capture.replaced ? undefined : (await readsOf(s, [capture.id])).get(capture.id);
   const allowed = await maySeeLocation(s, {
     capturedBy: capture.capturedBy,
     personId: capture.personId,
