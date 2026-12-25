@@ -33,6 +33,10 @@ export interface NavAccess {
   hasReports: boolean;
   /** The login is linked to a person record. */
   hasPerson: boolean;
+  /** The setting asks this person for a timesheet (or they have recent weeks). */
+  fillsTimesheet?: boolean;
+  /** The person holds a petty cash float (read live from the floats). */
+  isCustodian?: boolean;
 }
 
 export interface NavEntryDef {
@@ -47,8 +51,12 @@ export interface NavEntryDef {
   needsReports?: boolean;
   /** Needs a linked person record. */
   needsPerson?: boolean;
+  /** Needs the timesheet setting to ask the person. */
+  needsTimesheet?: boolean;
   /** Also shown, whatever `anyOf` says, to a login linked to a person record (a colleague). */
   orPerson?: boolean;
+  /** Also shown to the custodian of a petty cash float, whose grant covers only their own. */
+  orCustodian?: boolean;
   /** Match nested paths as active (default true). */
   matchPrefix?: boolean;
 }
@@ -70,6 +78,15 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'my_space',
     href: '/staff/leave',
     anyOf: ['leave.balance.read'],
+    matchPrefix: false,
+  },
+  {
+    id: 'my-timesheet',
+    group: 'my_space',
+    href: '/staff/timesheets',
+    anyOf: ['timesheets.week.submit'],
+    needsPerson: true,
+    needsTimesheet: true,
     matchPrefix: false,
   },
   {
@@ -127,12 +144,43 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['loans.loan.request'],
     needsPerson: true,
   },
+  // Recognition, surveys and announcements: the feed is everyone's; the two others are a person's own.
+  {
+    id: 'recognition',
+    group: 'my_space',
+    href: '/staff/recognition',
+    anyOf: ['engagement.kudos.read'],
+  },
+  {
+    id: 'my-surveys',
+    group: 'my_space',
+    href: '/staff/surveys',
+    anyOf: ['engagement.survey.answer'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
+  {
+    id: 'announcements',
+    group: 'my_space',
+    href: '/staff/announcements',
+    anyOf: ['engagement.announcement.read'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
   {
     id: 'my-incentives',
     group: 'my_space',
     href: '/staff/me/incentives',
     anyOf: ['incentives.statement.own'],
     needsPerson: true,
+  },
+  {
+    id: 'my-benefits',
+    group: 'my_space',
+    href: '/staff/me/benefits',
+    anyOf: ['benefits.self.manage'],
+    needsPerson: true,
+    matchPrefix: true,
   },
   {
     id: 'my-goals',
@@ -165,6 +213,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   // Team
   { id: 'my-help', group: 'my_space', href: '/staff/help', anyOf: ['helpdesk.case.read'] },
   {
+    id: 'my-learning',
+    group: 'my_space',
+    href: '/staff/learning',
+    anyOf: ['learning.self.use'],
+    needsPerson: true,
+    matchPrefix: false,
+  },
+  {
     id: 'confidential',
     group: 'my_space',
     href: '/staff/confidential',
@@ -187,6 +243,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     wideAnyOf: ['attendance.record.read'],
   },
   { id: 'team-leave', group: 'team', href: '/staff/leave/team', wideAnyOf: ['leave.request.read'] },
+  {
+    id: 'team-timesheets',
+    group: 'team',
+    href: '/staff/timesheets/approvals',
+    wideAnyOf: ['timesheets.week.read'],
+  },
   {
     id: 'verification',
     group: 'team',
@@ -248,6 +310,19 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/company/celebrations',
     anyOf: ['people.celebrations.read'],
   },
+  // Numbers and lists (WP-60): a dashboard for the roles that have one, reports for those who open any.
+  {
+    id: 'dashboard',
+    group: 'organisation',
+    href: '/staff/dashboard',
+    anyOf: [
+      'reports.dashboard.hr',
+      'reports.dashboard.director',
+      'reports.dashboard.manager',
+      'reports.dashboard.payroll',
+    ],
+  },
+  { id: 'reports', group: 'organisation', href: '/staff/reports', anyOf: ['reports.report.read'] },
   // Hiring
   {
     id: 'requisitions',
@@ -286,6 +361,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'hiring',
     href: '/staff/hiring/onboarding',
     anyOf: ['onboarding.case.read'],
+  },
+  {
+    id: 'hiring-analytics',
+    group: 'hiring',
+    href: '/staff/hiring/analytics',
+    anyOf: ['recruitment.analytics.read'],
   },
   // People
   {
@@ -339,6 +420,24 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['performance.cycle.read'],
   },
   {
+    id: 'survey-manage',
+    group: 'people',
+    href: '/staff/surveys/manage',
+    anyOf: ['engagement.survey.manage'],
+  },
+  {
+    id: 'announcement-manage',
+    group: 'people',
+    href: '/staff/announcements/manage',
+    wideAnyOf: ['engagement.announcement.track'],
+  },
+  {
+    id: 'policy-signoffs',
+    group: 'people',
+    href: '/staff/announcements/policies',
+    wideAnyOf: ['engagement.policy.track'],
+  },
+  {
     id: 'compensation',
     group: 'people',
     href: '/staff/compensation',
@@ -382,6 +481,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/attendance/rosters',
     anyOf: ['attendance.roster.read'],
   },
+  {
+    id: 'timesheet-reports',
+    group: 'time',
+    href: '/staff/timesheets/reports',
+    anyOf: ['timesheets.report.read'],
+  },
+  {
+    id: 'timesheet-projects',
+    group: 'time',
+    href: '/staff/timesheets/projects',
+    anyOf: ['timesheets.project.manage'],
+  },
   // Pay
   {
     id: 'payroll',
@@ -397,6 +508,14 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read'],
   },
   {
+    id: 'petty-cash',
+    group: 'pay',
+    href: '/staff/petty-cash',
+    wideAnyOf: ['pettycash.float.read'],
+    orCustodian: true,
+    matchPrefix: true,
+  },
+  {
     id: 'loans',
     group: 'pay',
     href: '/staff/loans',
@@ -408,6 +527,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/incentives',
     anyOf: ['incentives.scheme.read', 'incentives.cycle.read', 'incentives.input.read'],
+  },
+  {
+    id: 'benefits',
+    group: 'pay',
+    href: '/staff/benefits',
+    anyOf: ['benefits.enrolment.read'],
     matchPrefix: true,
   },
   {
@@ -457,6 +582,24 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Help desk and committees
   {
+    id: 'training-tracking',
+    group: 'people',
+    href: '/staff/learning/tracking',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
+    id: 'certifications',
+    group: 'people',
+    href: '/staff/learning/certifications',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
+    id: 'skill-matrix',
+    group: 'people',
+    href: '/staff/learning/matrix',
+    wideAnyOf: ['learning.record.read'],
+  },
+  {
     id: 'help-queue',
     group: 'people',
     href: '/staff/help/queue',
@@ -464,6 +607,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
   },
   // Settings
   { id: 'rules', group: 'settings', href: '/staff/settings/rules', anyOf: ['rules.pack.read'] },
+  {
+    id: 'recognition-settings',
+    group: 'settings',
+    href: '/staff/recognition/settings',
+    anyOf: ['engagement.value.manage'],
+  },
   { id: 'grades', group: 'settings', href: '/staff/settings/grades', anyOf: ['org.grade.manage'] },
   {
     id: 'go-live',
@@ -484,12 +633,24 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['core.entity.manage'],
   },
   {
+    id: 'timesheet-settings',
+    group: 'settings',
+    href: '/staff/settings/timesheets',
+    anyOf: ['timesheets.settings.manage'],
+  },
+  {
     id: 'access',
     group: 'settings',
     href: '/staff/settings/access',
     anyOf: ['core.user.manage', 'core.role.manage'],
   },
   { id: 'roles', group: 'settings', href: '/staff/settings/roles', anyOf: ['core.role.read'] },
+  {
+    id: 'learning-setup',
+    group: 'settings',
+    href: '/staff/settings/learning',
+    anyOf: ['learning.catalogue.manage'],
+  },
   {
     id: 'help-settings',
     group: 'settings',
@@ -574,6 +735,12 @@ export const HIRING_LINKS: readonly HiringLinkDef[] = [
     id: 'onboarding',
     href: '/staff/hiring/onboarding',
     anyOf: ['onboarding.case.read'],
+    tab: true,
+  },
+  {
+    id: 'analytics',
+    href: '/staff/hiring/analytics',
+    anyOf: ['recruitment.analytics.read'],
     tab: true,
   },
   {
@@ -850,7 +1017,9 @@ export function holds(access: NavAccess, permission: string, wide = false): bool
 export function entryVisible(entry: NavEntryDef, access: NavAccess): boolean {
   if (entry.needsReports && !access.hasReports) return false;
   if (entry.needsPerson && !access.hasPerson) return false;
+  if (entry.needsTimesheet && !access.fillsTimesheet) return false;
   if (entry.orPerson && access.hasPerson) return true;
+  if (entry.orCustodian && access.isCustodian) return true;
   const any = entry.anyOf ?? [];
   const wide = entry.wideAnyOf ?? [];
   if (any.length === 0 && wide.length === 0) return true;

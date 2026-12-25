@@ -65,10 +65,19 @@ export async function removeHelpData(): Promise<void> {
       `delete from committee_members where org_id = $1 and user_id in (${people})`,
       params,
     );
+    // The guards the memberships made (the trigger does not run with triggers off).
+    await c.query(
+      `delete from account_guards where org_id = $1 and source = 'helpdesk.committee' and user_id in (${people})`,
+      params,
+    );
     await c.query(`delete from committee_changes where id in (${changes})`, params);
     // Whoever the demo seed seated on the Internal Committee (one presiding member only): the tests
     // seat their own, so they start from an empty committee whatever the seed did.
     const seeded = `select id from committee_changes where org_id = $1 and reason = 'Demo committee' and committee_id in (select id from committees where org_id = $1 and kind = 'posh')`;
+    await c.query(
+      `delete from account_guards a using committee_members m where m.change_id in (${seeded}) and a.user_id = m.user_id and a.source = 'helpdesk.committee' and a.source_ref = m.committee_id::text`,
+      [org],
+    );
     await c.query(`delete from committee_members where change_id in (${seeded})`, [org]);
     await c.query(`delete from committee_changes where id in (${seeded})`, [org]);
     const cases = `select id from helpdesk_cases where org_id = $1 and requester_user_id in (${people})`;

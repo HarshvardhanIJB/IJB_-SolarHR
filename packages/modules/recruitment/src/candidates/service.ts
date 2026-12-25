@@ -474,6 +474,8 @@ export async function getCandidateTimeline(
             inArray(applicationStageEvents.applicationId, appIds),
           ),
         )
+        // Newest first, so that moves of one instant keep that order in the timeline below.
+        .orderBy(desc(applicationStageEvents.createdAt), desc(applicationStageEvents.seq))
     : [];
   const messages = await s.tx
     .select({ m: candidateMessages, status: notificationDeliveries.status })
@@ -574,7 +576,10 @@ export async function getCandidateTimeline(
       title: '',
     });
   }
-  return items.sort((x, y) => y.at.localeCompare(x.at));
+  // Newest first. In one instant, what follows from something stands above it: an application, then
+  // its moves, then what was written about them.
+  const after = { application: 0, stage: 1, note: 2, message: 2, merge: 3, consent: 3 };
+  return items.sort((x, y) => y.at.localeCompare(x.at) || after[y.kind] - after[x.kind]);
 }
 
 // ── notes with @mentions ─────────────────────────────────────────────────────────────────────────
@@ -678,6 +683,7 @@ export async function addNote(s: ScopedSession, raw: z.input<typeof noteSchema>)
       applicationId: input.applicationId ?? null,
       body: input.body,
       mentions,
+      createdAt: new Date(),
       authorUserId: s.actor.userId!,
     })
     .returning();
@@ -1054,6 +1060,7 @@ export async function mergeCandidates(
     intoCandidateId: into.id,
     applicationIds: moved.map((m) => m.id),
     mergedBy: s.actor.userId!,
+    createdAt: new Date(),
   });
   // Every open suggestion that involves either one is settled.
   await s.tx
@@ -1128,7 +1135,7 @@ export async function withdrawConsent(s: ScopedSession, candidateId: string, not
   if (row.consentWithdrawnAt) return;
   await s.tx
     .update(candidates)
-    .set({ consentWithdrawnAt: sql`now()`, consentWithdrawnBy: s.actor.userId })
+    .set({ consentWithdrawnAt: new Date(), consentWithdrawnBy: s.actor.userId })
     .where(eq(candidates.id, row.id));
   await s.audit({
     action: 'recruitment.candidate.consent_withdrawn',

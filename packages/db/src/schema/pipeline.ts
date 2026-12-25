@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   check,
   index,
@@ -292,6 +293,8 @@ export const applicationStageEvents = pgTable(
     via: text('via').notNull(),
     actorUserId: uuid('actor_user_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The order moves were written in: orders those of one instant (ids are random). */
+    seq: bigint('seq', { mode: 'bigint' }).generatedAlwaysAsIdentity().notNull(),
   },
   (t) => [
     index('application_stage_events_app_idx').on(t.orgId, t.applicationId, t.createdAt),

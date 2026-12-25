@@ -259,6 +259,14 @@ function calculate(
     });
   }
   for (const c of input.carryForwards) {
+    // Tax is never recovered as a carried deduction (see applyDeductions): one stored by an
+    // earlier version would be asked for twice, since the year's computation already re-spreads it.
+    if (c.code === TDS_CODE) {
+      issues.push(
+        issue('TDS_CARRY_IGNORED', 'warning', { amount: String(c.amount), from: c.fromPeriod }),
+      );
+      continue;
+    }
     others.push({
       code: `carried.${c.code}`,
       section: 'recoveries',
@@ -298,6 +306,12 @@ function calculate(
     ...rank(others, input.policy.recoveryPriority),
   ];
   const ordered = SECTIONS.flatMap((s) => all.filter((l) => l.section === s)).map(freeze);
+  // The month record stores the tax actually deducted (less than computed when net pay was short).
+  if (taxSheet) {
+    const deducted = ordered.filter((l) => l.code === TDS_CODE).reduce((s, l) => s + l.amount, 0n);
+    if (deducted !== taxSheet.monthRecord.tds)
+      taxSheet = { ...taxSheet, monthRecord: { ...taxSheet.monthRecord, tds: deducted } };
+  }
   const pins: Pins = { current: ctx.session.pin(), arrears: arrears.pins };
   const pin = unionPin(pins);
   const totals = totalsOf(ordered);

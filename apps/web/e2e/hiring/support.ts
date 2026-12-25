@@ -48,7 +48,8 @@ export async function restoreHiringSeed(): Promise<void> {
     // Put the demo opening back as the seed made it.
     await c.query(
       `update job_openings set status = 'published', closed_at = null, close_reason = null,
-              closes_on = '2027-12-31', show_pay = false, pay_text = null
+              closes_on = make_date(extract(year from now() at time zone 'Asia/Kolkata')::int + 1, 12, 31),
+              show_pay = false, pay_text = null
         where slug = 'quality-engineer-ahmedabad-demo'`,
     );
     await c.query(`update opening_tracking_links set active = true where ref = 'demoboard'`);

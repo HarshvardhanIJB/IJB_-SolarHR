@@ -278,7 +278,8 @@ async function seedDemoRequisitions(db: Database, orgId: string): Promise<number
       ],
       experienceMinYears: 2,
       experienceMaxYears: 6,
-      closesOn: '2027-12-31',
+      // The end of next year: still open whenever the seed runs.
+      closesOn: `${Number(today.slice(0, 4)) + 1}-12-31`,
     }),
   );
   await as('hradmin@demo.solarhr.test', (s) => publishOpening(s, opening.id));
