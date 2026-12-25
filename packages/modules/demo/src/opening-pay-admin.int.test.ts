@@ -77,13 +77,13 @@ describe.skipIf(!gate.available)('opening pay and the demo administrator', () =>
     await t?.drop();
   });
 
-  it('is the administrator role alone, which may not reveal salary', async () => {
+  it('holds the administrator and employee roles, neither of which may reveal salary', async () => {
     const held = await t.client.db
       .select({ key: roles.key })
       .from(roleAssignments)
       .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
       .where(eq(roleAssignments.userId, admin.userId!));
-    expect(held.map((r) => r.key)).toEqual(['admin']);
+    expect(held.map((r) => r.key).sort()).toEqual(['admin', 'employee']);
     expect(hasPermission(admin, 'opening_pay.figures.read')).toBe(true);
     expect(hasPermission(admin, 'sensitive.salary.reveal')).toBe(false);
   });
