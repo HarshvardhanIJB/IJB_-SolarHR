@@ -10,22 +10,15 @@ import { HR, HR_CHECKER, type Chapter } from './shared';
  * whoever wrote it.
  *
  * Each form that prints a sealed number in full asks a second person first. The HR administrator
- * has approved them, except one, which waits in that sign-in's approvals as the example.
+ * has approved them all, so the forms print in full with the approval on record. None is left
+ * waiting: that sign-in's approvals already hold as many as the story allows a role.
  */
-
-/** The form whose request is left waiting. */
-const WAITING = 'SUN-F07';
 
 export const joiningKitChapter: Chapter = {
   key: 'joining-kit',
-  statementBudget: 370,
+  statementBudget: 410,
   dependsOn: [],
-  order: [
-    'joining forms added',
-    'full numbers approved',
-    'full numbers waiting',
-    'joining forms kept',
-  ],
+  order: ['joining forms added', 'full numbers approved', 'joining forms kept'],
   async run(ctx, tally) {
     const [kit] = await ctx.db
       .select({ id: onboardingKits.id })
@@ -43,17 +36,13 @@ export const joiningKitChapter: Chapter = {
     tally.add('joining forms added', forms);
 
     const asked = await ctx.db
-      .select({ id: onboardingKitReveals.id, formCode: onboardingKitReveals.formCode })
+      .select({ id: onboardingKitReveals.id })
       .from(onboardingKitReveals)
       .where(
         and(eq(onboardingKitReveals.orgId, ctx.orgId), eq(onboardingKitReveals.status, 'pending')),
       )
       .orderBy(asc(onboardingKitReveals.formCode));
     for (const request of asked) {
-      if (request.formCode === WAITING) {
-        tally.add('full numbers waiting');
-        continue;
-      }
       await ctx.approveAll(KIT_REVEAL_ENTITY, request.id, [HR], ctx.clock.now);
       tally.add('full numbers approved');
     }
