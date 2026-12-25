@@ -18,6 +18,7 @@ import {
   type WordingKind,
 } from './permissions';
 import { requirePermission, requireStaff, sessionToday } from './context';
+import { proposeConfirmation, redrawUnsigned } from './kit/reveals';
 import { addDays } from './state';
 import { SECTION_KEYS } from './steps';
 
@@ -76,11 +77,20 @@ export async function updateSettings(s: ScopedSession, raw: SettingsInput): Prom
   if (!parsed.success) throw new ValidationError('errors.onboarding.invalidSettings');
   const days = [...new Set(parsed.data.reminderDays)].sort((a, b) => b - a);
   const before = await loadSettings(s.tx, s.actor.orgId);
+  // Taking a layout's confirmation back only adds caution and happens now; confirming one waits
+  // for a second person.
+  const asked = parsed.data.confirmedForms;
+  const kept = asked ? before.confirmedForms.filter((k) => (asked as string[]).includes(k)) : null;
+  const added = (asked ?? []).filter((kind) => !before.confirmedForms.includes(kind));
+  const removed = before.confirmedForms.filter((kind) => kept && !kept.includes(kind));
+  const changes = { ...parsed.data, ...(kept ? { confirmedForms: kept } : {}) };
   const [row] = await s.tx
     .update(onboardingSettings)
-    .set({ ...parsed.data, reminderDays: days, updatedBy: userId })
+    .set({ ...changes, reminderDays: days, updatedBy: userId })
     .where(eq(onboardingSettings.orgId, s.actor.orgId))
     .returning();
+  await proposeConfirmation(s, added);
+  await redrawUnsigned(s, removed as Statutory[]);
   await s.audit({
     action: 'onboarding.settings.update',
     entityType: AUDIT.settings,
@@ -91,8 +101,9 @@ export async function updateSettings(s: ScopedSession, raw: SettingsInput): Prom
       reminderDays: before.reminderDays,
       fyStartMonth: before.fyStartMonth,
       minorAgeYears: before.minorAgeYears,
+      confirmedForms: before.confirmedForms,
     },
-    after: { ...parsed.data, reminderDays: days },
+    after: { ...changes, reminderDays: days, confirmedForms: row!.confirmedForms },
   });
   return row!;
 }

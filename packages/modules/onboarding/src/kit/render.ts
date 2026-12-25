@@ -151,6 +151,8 @@ interface Scope {
   own: readonly AnswerDef[];
   data: KitData;
   inFull: ReadonlySet<string>;
+  /** On a signer's own sheet: the answers that signer gave. */
+  entered?: ReadonlySet<string> | undefined;
 }
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -788,7 +790,10 @@ export function renderPartHtml(
 ): string {
   const atExit = input.atExit ?? false;
   const data = partData(input.data, input.form, input.party, ctx.kit.answers, atExit);
-  const scope: Scope = { own: ctx.kit.answers, data, inFull: NOTHING };
+  const entered = new Set(
+    ctx.kit.answers.filter((a) => a.by === input.party).map((a) => `own.${a.key}`),
+  );
+  const scope: Scope = { own: ctx.kit.answers, data, inFull: NOTHING, entered };
   const who = [textOf(scope, 'person.fullName', false), textOf(scope, 'job.employeeCode', false)]
     .filter(Boolean)
     .join(' · ');

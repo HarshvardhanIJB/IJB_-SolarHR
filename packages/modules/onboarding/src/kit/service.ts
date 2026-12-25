@@ -444,6 +444,7 @@ function formView(
     checklist: checklistView(standing),
     verified: standing.verified,
     fingerprint: shortFingerprint(standing.fingerprint),
+    seal: viewer.via === 'hr' ? standing.seal : '',
     copyClosed: standing.slots.some(
       (x) => x.mark && x.render?.inFull.some((ref) => !revealable.has(ref)),
     ),
@@ -595,7 +596,14 @@ export async function renderFile(
   if (render.inFull.length > 0) {
     // The store holds the file under a right no role has: it is opened here, after this check.
     const defined = await loadKit(access.s.tx, orgOf(access), await sessionToday(access.s));
-    const allowed = await mayReveal(access, render.inFull, defined?.kit.answers ?? []);
+    // A signer's own sheet shows in full only what that signer entered themself.
+    const theirSheet =
+      render.purpose === 'sign' &&
+      render.party !== 'joiner' &&
+      render.signerUserId === access.userId;
+    const allowed = theirSheet
+      ? new Set(render.inFull)
+      : await mayReveal(access, render.inFull, defined?.kit.answers ?? []);
     if (allowed.size !== render.inFull.length) throw new AccessDeniedError();
     reader = delegated(access.writer, [p['onboarding.identity_form.file_access']]);
     await access.s.audit({
@@ -646,6 +654,18 @@ async function supersede(
   }
 }
 
+/** The sealed answers this signer gave on their own part of a form. */
+function enteredSealed(kit: CaseKit, form: FormDefinition, party: Party, atExit: boolean) {
+  const refs = partBlocks(form, party, kit.kit.answers, atExit).flatMap((b) => blockRefs(b));
+  return [...new Set(refs)]
+    .filter((ref) => {
+      const info = answerInfo(ref, kit.kit.answers);
+      if (info?.by !== party) return false;
+      return Object.keys(kit.data.masked).some((key) => key === ref || key.startsWith(`${ref}#`));
+    })
+    .sort();
+}
+
 /**
  * Makes the page one signature box is signed on. The joiner signs the whole form; an office signer
  * or a witness signs their own part. A page already waiting on the same answers is kept.
@@ -679,7 +699,11 @@ export async function prepareSignature(
   }
   const printed = printedOf(kit, kit.data, standing.form, party, atExit);
   const dataHash = fingerprintOf(printed);
-  const inFull = party === 'joiner' ? [...standing.inFull].sort() : [];
+  // An office signer sees what they entered themself, so their sheet is held as closely.
+  const inFull =
+    party === 'joiner'
+      ? [...standing.inFull].sort()
+      : enteredSealed(kit, standing.form, party, atExit);
   const earlier = kit.renders.filter(
     (r) => r.formCode === code && r.purpose === 'sign' && r.slot === slotId,
   );
@@ -806,6 +830,15 @@ function stillOpen(access: CaseAccess): void {
     throw new ConflictError('errors.onboarding.kit.caseCancelled');
 }
 
+/**
+ * The return line when that is all an upload can be for: HR, filing it after their check of the
+ * joining form, which stands as it was.
+ */
+const returnSlot = (access: CaseAccess, standing: FormStanding) =>
+  standing.verified && access.via === 'hr'
+    ? (standing.slots.find((s) => s.slot.atExit && s.due)?.slot ?? null)
+    : null;
+
 /** HR has checked the copy on file: a new one is taken only after that tick is taken back. */
 function notChecked(standing: FormStanding): void {
   if (standing.verified) throw new ConflictError('errors.onboarding.kit.verifiedCopy');
@@ -825,7 +858,7 @@ export async function requestScanUpload(
 ) {
   stillOpen(access);
   const standing = standingOf(await mustKit(access), code);
-  notChecked(standing);
+  if (!returnSlot(access, standing)) notChecked(standing);
   const ticket = await requestUpload(
     access.writer,
     {
@@ -859,7 +892,8 @@ export async function completeScanUpload(
   stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
-  notChecked(standing);
+  const line = returnSlot(access, standing);
+  if (!line) notChecked(standing);
   const [intent] = await access.s.tx
     .select({
       ownerId: documentUploadIntents.ownerEntityId,
@@ -889,6 +923,8 @@ export async function completeScanUpload(
     kit.renders.filter(
       (r) =>
         r.formCode === code &&
+        // A return line filed by itself replaces only an earlier one and its page to sign.
+        (!line || r.slot === line.id) &&
         // The joiner's scan never takes back HR's scan or a page waiting for an office signer.
         (r.purpose === 'paper'
           ? !mine || r.recordedBy === access.userId
@@ -898,8 +934,11 @@ export async function completeScanUpload(
     ),
     'Replaced by a form signed on paper.',
   );
-  const printed = printedOf(kit, kit.data, standing.form, 'joiner');
+  const printed = line
+    ? printedOf(kit, kit.data, standing.form, line.party, true)
+    : printedOf(kit, kit.data, standing.form, 'joiner');
   await access.s.tx.insert(onboardingKitRenders).values({
+    ...(line ? { slot: line.id } : {}),
     orgId: orgOf(access),
     caseId: access.row.id,
     formCode: code,
@@ -912,7 +951,8 @@ export async function completeScanUpload(
     documentId: result.document.id,
     signState: 'paper',
     signedAt: new Date(),
-    signedName: kit.data.values['person.fullName'] ?? '',
+    // Whoever signed the return line in ink is named on the sheet, not here.
+    signedName: line ? '' : (kit.data.values['person.fullName'] ?? ''),
     recordedBy: access.userId,
     requestedBy: access.userId,
   });
@@ -963,7 +1003,13 @@ async function stateRow(access: CaseAccess, code: string) {
 }
 
 /** HR's tick that a form is in order. Never on a scan the same person filed. */
-export async function setVerified(access: CaseAccess, code: string, on: boolean): Promise<void> {
+export async function setVerified(
+  access: CaseAccess,
+  code: string,
+  on: boolean,
+  /** What the screen showed when HR ticked: refused when anything under it has changed since. */
+  seen?: string,
+): Promise<void> {
   stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
@@ -974,6 +1020,7 @@ export async function setVerified(access: CaseAccess, code: string, on: boolean)
       (s) => s.render?.purpose === 'paper' && s.render.recordedBy === access.userId,
     );
     if (mine) throw new ConflictError('errors.onboarding.kit.ownScan');
+    if (seen !== standing.seal) throw new ConflictError('errors.onboarding.kit.changed');
   }
   const row = await stateRow(access, code);
   const hash = standing.seal;

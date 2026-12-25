@@ -56,6 +56,8 @@ import {
   getMySignedForm,
   importKit,
   listMyKitParts,
+  getCaseKitFile,
+  looksSealed,
   measureForm,
   prepareCaseSignature,
   prepareMyPartSignature,
@@ -570,6 +572,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     return values;
   }
 
+  /** HR's tick as the screen gives it: it names what was on the screen. */
+  const tick = async (who: Parameters<typeof as>[0], caseId: string, code: string) =>
+    as(who, async (s) => {
+      const view = (await getCaseKit(s, caseId)) as KitView;
+      return verifyCaseForm(s, caseId, code, true, view.forms.find((f) => f.code === code)!.seal);
+    });
+
   const typed = {
     method: 'typed' as const,
     typedName: 'Demo Signer',
@@ -997,7 +1006,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     ).toBeDefined();
     await as(maker, (s) => signCaseKit(s, caseId, renderId, typed, deps()));
     expect(formOf(await myKit('site'), F11).status).toBe('complete');
-    await as(hr2, (s) => verifyCaseForm(s, caseId, F11, true));
+    await tick(hr2, caseId, F11);
     expect(formOf(await myKit('site'), F11).status).toBe('verified');
 
     // HR's own box, on the background check.
@@ -1123,14 +1132,16 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     await as(hr, (s) => completeCaseKitScan(s, caseId, F08, ticket.intentId, deps()));
     expect(formOf(await myKit('office'), F08).status).toBe('complete');
     // Whoever filed a scan cannot be the one who checks it.
-    expect(await codeOf(as(hr, (s) => verifyCaseForm(s, caseId, F08, true)))).toBe(
-      'errors.onboarding.kit.ownScan',
-    );
-    await as(hr2, (s) => verifyCaseForm(s, caseId, F08, true));
+    expect(await codeOf(tick(hr, caseId, F08))).toBe('errors.onboarding.kit.ownScan');
+    await tick(hr2, caseId, F08);
 
     // A scan never fills a box that is signed only on the form itself.
     await scanOf('office', F03);
-    expect(formOf(await myKit('office'), F03).slots.map((s) => s.state)).toEqual(['paper', 'open']);
+    // The joiner signed this one online earlier: their upload is filed and does not displace it.
+    expect(formOf(await myKit('office'), F03).slots.map((s) => s.state)).toEqual([
+      'signed',
+      'open',
+    ]);
     // The scan of a form that prints numbers in full is as closely held as its print; of one that
     // does not, it is an ordinary signed form.
     for (const [form, type] of [
@@ -2214,6 +2225,33 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       // The return line is its own: the joining form stands where it stood.
       expect(await statusOf()).toBe(status);
       expect((await printed('yard', TQ(13))).join('')).toContain(squash('Stores sign on return'));
+
+      // HR checks the joining form, then files the return line's scan: the tick stays.
+      const filed = async () => {
+        const bytes = tinyPdf();
+        const ticket = await as(hr, (s) =>
+          requestCaseKitScan(
+            s,
+            caseId,
+            TQ(13),
+            { fileName: 'return.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+            deps(),
+          ),
+        );
+        await putBytes(ticket.intentId, bytes);
+        await as(hr, (s) => completeCaseKitScan(s, caseId, TQ(13), ticket.intentId, deps()));
+      };
+      const form = async () =>
+        formOf((await as(hr, (s) => getCaseKit(s, caseId))) as KitView, TQ(13));
+      await filed();
+      await as(hr2, async (s) => {
+        const view = (await getCaseKit(s, caseId)) as KitView;
+        await verifyCaseForm(s, caseId, TQ(13), true, formOf(view, TQ(13)).seal);
+      });
+      expect((await form()).verified).toBe(true);
+      await filed();
+      expect((await form()).verified).toBe(true);
+      expect((await form()).slots.find((x) => x.id === 'itReturn')!.state).toBe('paper');
     }, 180_000);
   });
 
@@ -2236,7 +2274,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         .find((f) => f.code === TQ(12))!
         .slots.find((x) => x.id === 'hr')!;
       await as(hr, (s) => signCaseKit(s, caseId, box.renderId!, typed, deps()));
-      await as(hr2, (s) => verifyCaseForm(s, caseId, TQ(12), true));
+      await tick(hr2, caseId, TQ(12));
       expect(
         await codeOf(
           requestMyKitScan(
@@ -2251,10 +2289,49 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       // Once the tick is taken back an upload is taken, for their own box: HR's stays as signed.
       await as(hr2, (s) => verifyCaseForm(s, caseId, TQ(12), false));
       await scanOf('clerk', TQ(12));
+      // Signed online and still good: the joiner's own upload does not take its place.
       expect(await slotsOf(TQ(12))).toEqual([
-        ['joiner', 'paper'],
+        ['joiner', 'signed'],
         ['hr', 'signed'],
       ]);
+      // HR's click names what HR saw: a scan HR files in between is not ticked unseen.
+      const seen = (await desk(caseId)).forms.find((f) => f.code === TQ(12))!.seal;
+      const bytes = tinyPdf();
+      const ticket = await as(hr, (s) =>
+        requestCaseKitScan(
+          s,
+          caseId,
+          TQ(12),
+          { fileName: 'all.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+          deps(),
+        ),
+      );
+      await putBytes(ticket.intentId, bytes);
+      await as(hr, (s) => completeCaseKitScan(s, caseId, TQ(12), ticket.intentId, deps()));
+      expect(await codeOf(as(hr2, (s) => verifyCaseForm(s, caseId, TQ(12), true, seen)))).toBe(
+        'errors.onboarding.kit.changed',
+      );
+      // And the tick is bound to the file's version: a new one takes the tick off.
+      await tick(hr2, caseId, TQ(12));
+      const status = async () =>
+        (await desk(caseId)).forms.find((f) => f.code === TQ(12))!.verified;
+      expect(await status()).toBe(true);
+      await q(
+        `with filed as (
+           select d.id as document_id, d.current_version_id as version_id
+             from onboarding_kit_renders r join documents d on d.id = r.document_id
+            where r.case_id = $1 and r.form_code = $2 and r.purpose = 'paper' and not r.superseded
+         ), added as (
+           insert into document_versions
+           select (jsonb_populate_record(v, jsonb_build_object(
+                     'id', gen_random_uuid(), 'version_no', v.version_no + 1))).*
+             from document_versions v join filed f on f.version_id = v.id
+           returning id, document_id
+         )
+         update documents d set current_version_id = added.id from added where d.id = added.document_id`,
+        [caseId, TQ(12)],
+      );
+      expect(await status()).toBe(false);
     }, 180_000);
 
     it('files a scan only under the ticket asked for that form', async () => {
@@ -2293,9 +2370,17 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
 
     it('seals a company’s money and tax numbers like the record’s own', async () => {
       const caseId = await caseIdOf('clerk');
+      await saveMyKitAnswers(t.client.db, await cand('clerk'), {
+        'own.previousTan': 'PNEX12345K',
+        'own.landlord': '50100234567',
+      });
       const preview = await as(hr, (s) => previewCaseKit(s, caseId, TQ(10), deps()));
+      // A declared tax number, money, and an account number under a question that does not say so.
+      expect(preview.html).toContain('•••• 345K');
+      expect(preview.html).not.toContain('PNEX12345K');
+      expect(preview.html).toContain('•••• 4567');
+      expect(preview.html).not.toContain('50100234567');
       expect(preview.html).not.toContain('4,20,000.00');
-      expect(preview.html).not.toContain('previousTan');
       const file = fullShapeKit();
       file.kit.answers.push({ key: 'aadhaarNumber', label: 'Again', type: 'text', by: 'joiner' });
       expect(await codeOf(as(approver, (s) => importKit(s, file)))).toBe(
@@ -2332,6 +2417,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           confirmedForms: ['gratuity_nomination'],
         }),
       );
+      // One person's tick is a request: the page stays a draft until a second person approves it.
+      expect(await shown()).toContain('This is not the statutory form');
+      const [asked] = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = 'layout:gratuity_nomination' and q.status = 'pending'`,
+      );
+      await as(hr2, (s) => approveRequest(s, asked!.id));
       expect(await shown()).not.toContain('This is not the statutory form');
     });
 
@@ -2347,6 +2439,149 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         'errors.core.notFound',
       );
     }, 180_000);
+
+    it('keeps a question sealed, and a layout a draft, until a second person approves', async () => {
+      const file = fullShapeKit();
+      const tan = file.kit.answers.find((a) => a.key === 'previousTan')!;
+      tan.secret = 'none';
+      // Under a name nobody declared: sealed for what it is called.
+      file.kit.answers.push({
+        key: 'landlordPan',
+        label: 'Owner’s PAN',
+        type: 'text',
+        by: 'joiner',
+      });
+      await as(approver, (s) => importKit(s, file));
+      const stored = await as(approver, (s) => readKitConfiguration(s));
+      expect(stored.kit.answers.find((a) => a.key === 'previousTan')!.secret).toBe('pan');
+      expect(looksSealed(stored.kit.answers.find((a) => a.key === 'landlordPan')!)).toBe('pan');
+      const waiting = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = 'answer:previousTan' and q.status = 'pending'`,
+      );
+      expect(waiting).toHaveLength(1);
+      expect(await codeOf(as(approver, (s) => approveRequest(s, waiting[0]!.id)))).toBeDefined();
+      await as(hr2, (s) => approveRequest(s, waiting[0]!.id));
+      const opened = await as(approver, (s) => readKitConfiguration(s));
+      expect(opened.kit.answers.find((a) => a.key === 'previousTan')!.secret).toBe('none');
+
+      const settings = await as(approver, (s) => readSettings(s));
+      const change = (confirmedForms: ('pf_nomination' | 'gratuity_nomination')[]) =>
+        as(approver, (s) =>
+          updateSettings(s, {
+            toFollowDays: settings.toFollowDays,
+            dueDaysBeforeJoining: settings.dueDaysBeforeJoining,
+            reminderDays: settings.reminderDays,
+            fyStartMonth: settings.fyStartMonth,
+            minorAgeYears: settings.minorAgeYears,
+            confirmedForms,
+          }),
+        );
+      const before = (await change([])).confirmedForms;
+      expect(before).toEqual([]);
+      expect((await change(['pf_nomination'])).confirmedForms).toEqual([]);
+      const [asked] = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = 'layout:pf_nomination' and q.status = 'pending'`,
+      );
+      await as(hr2, (s) => approveRequest(s, asked!.id));
+      expect((await as(approver, (s) => readSettings(s))).confirmedForms).toEqual([
+        'pf_nomination',
+      ]);
+    }, 180_000);
+
+    it('asks again when a form goes back to an approved revision with other content', async () => {
+      const file = fullShapeKit();
+      const bank = file.forms.find((f) => f.code === TQ(4))!;
+      bank.blocks = [...bank.blocks, { kind: 'text', text: 'Send a copy to our agent.' }];
+      await as(approver, (s) => importKit(s, file));
+      const waiting = await q(
+        `select 1 from onboarding_kit_reveals where form_code = $1 and status = 'pending'`,
+        [TQ(4)],
+      );
+      expect(waiting).toHaveLength(1);
+      expect((await printed('clerk', TQ(4))).join('')).not.toContain(account(seeds.clerk));
+    }, 180_000);
+
+    it('draws the draft notice on statutory pages whatever the stored template says', async () => {
+      const actor = await cand('clerk');
+      const kinds = ['pf_declaration', 'pf_nomination', 'gratuity_nomination', 'esi_declaration'];
+      // A template as a company edited it: no field of ours in it.
+      await q(`alter table template_versions disable trigger user`);
+      await q(
+        `update template_versions set body_html = '<p>Our own wording for {{memberName}}.</p>'
+          where id in (select v.id from template_versions v join templates tp on tp.id = v.template_id
+                        where tp.org_id = $1 and tp.key like '%gratuity%')`,
+        [t.orgId],
+      );
+      await q(`alter table template_versions enable trigger user`);
+      for (const kind of kinds.filter((k) => k !== 'pf_nomination' && k !== 'esi_declaration')) {
+        const { html } = await previewMyForm(
+          t.client.db,
+          actor,
+          kind as 'gratuity_nomination' | 'pf_declaration',
+        );
+        expect(html, kind).toContain('This is not the statutory form');
+      }
+    });
+
+    it('leaves HR’s box to the kit’s own route, which checks who holds it', async () => {
+      const actor = await cand('clerk');
+      const caseId = await caseIdOf('clerk');
+      await prepareMySignature(t.client.db, actor, TQ(5), 'joiner', deps());
+      await sweep();
+      const mine = formOf(await myKit('clerk'), TQ(5)).slots.find((x) => x.id === 'joiner')!;
+      await signMyKit(t.client.db, actor, mine.renderId!, typed, deps());
+      const { renderId } = await as(hr, (s) =>
+        prepareCaseSignature(s, caseId, TQ(5), 'hr', deps()),
+      );
+      await sweep();
+      const [row] = await q<{ signing_request_id: string }>(
+        `select signing_request_id from onboarding_kit_renders where id = $1`,
+        [renderId],
+      );
+      await as(hr, (s) =>
+        signDocument(s, { requestId: row!.signing_request_id, ...typed }, deps()),
+      );
+      const box = (await desk(caseId)).forms
+        .find((f) => f.code === TQ(5))!
+        .slots.find((x) => x.id === 'hr')!;
+      expect(box.state).not.toBe('signed');
+    }, 180_000);
+
+    it('shows a signer what they themselves entered on the sheet they sign', async () => {
+      const caseId = await caseIdOf('clerk');
+      await as(hr, (s) => saveCaseKitAnswers(s, caseId, { 'own.verifierName': '50100234567' }));
+      const { renderId } = await as(hr, (s) =>
+        prepareCaseSignature(s, caseId, TQ(1), 'hr', deps()),
+      );
+      await sweep();
+      expect((await as(hr, (s) => getCaseKitFile(s, caseId, renderId, deps()))).state).toBe(
+        'ready',
+      );
+      expect((await pagesOfRender(renderId)).join('')).toContain('50100234567');
+    }, 180_000);
+
+    it('holds no lock while a page is drawn: a save made meanwhile goes through', async () => {
+      const actor = await cand('clerk');
+      const caseId = await caseIdOf('clerk');
+      await saveMyKitAnswers(t.client.db, actor, { 'own.landlord': 'Mr Demo Owner' });
+      await printMyKit(t.client.db, actor, TQ(10), deps());
+      let saved = 0;
+      const swept = await runFormSweep(t.client.db, {
+        ...deps(),
+        renderer: {
+          fontCss: renderer.fontCss,
+          render: async (input) => {
+            const name = `Hari Demo-Desk ${++saved}`;
+            await as(hr, (s) => saveCaseKitAnswers(s, caseId, { 'own.hrContact': name }));
+            return renderer.render(input);
+          },
+        },
+      });
+      expect(swept.failed).toBe(0);
+      expect(saved).toBeGreaterThan(0);
+    }, 60_000);
 
     it('keeps HR off writing on their own case', async () => {
       const caseId = await caseIdOf('clerk');
@@ -2374,7 +2609,9 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         [caseId],
       );
       expect(open).toHaveLength(0);
-      expect(await codeOf(as(hr, (s) => verifyCaseForm(s, caseId, TQ(12), false)))).toBeDefined();
+      expect(await codeOf(as(hr, (s) => verifyCaseForm(s, caseId, TQ(12), false)))).toBe(
+        'errors.onboarding.kit.caseCancelled',
+      );
     }, 180_000);
   });
 });

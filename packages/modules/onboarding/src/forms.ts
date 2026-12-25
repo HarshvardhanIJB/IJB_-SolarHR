@@ -55,8 +55,18 @@ const column = (key: string, label: string): MergeField => ({
 export const DRAFT_NOTICE =
   'Draft of the company’s own copy. This is not the statutory form and is not to be filed as one.';
 
+/**
+ * The page with the notice at its head. Drawn around whatever the stored template says, so a
+ * template seeded earlier, or edited by the company, carries it as well as today's.
+ */
+export const withDraftNotice = (html: string): string =>
+  html.replace(
+    /<body[^>]*>/,
+    (body) =>
+      `${body}<p style="border: 1px solid currentColor; padding: 4px 8px; margin: 0 0 8px; font-weight: 600">${DRAFT_NOTICE}</p>`,
+  );
+
 const PERSON_FIELDS: MergeField[] = [
-  text('draftNotice', 'Draft notice'),
   text('memberName', 'Name', true),
   text('relativeName', "Father's or husband's name"),
   text('relativeRelation', 'Relation'),
@@ -135,7 +145,6 @@ const nomineeTable = `<table>
 
 export const FORM_BODIES: Record<FormKind, string> = {
   pf_declaration: `<p class="subject">Provident fund declaration — Form 11</p>
-<p><strong>{{draftNotice}}</strong></p>
 <p>I, the undersigned, give the following particulars for my membership of the provident fund on joining {{@entityName}}.</p>
 ${personBlock}
 <table class="details">
@@ -155,7 +164,6 @@ ${personBlock}
 <p>I declare that the particulars above are true to the best of my knowledge and I will tell the company of any change.</p>
 ${signBlock}`,
   pf_nomination: `<p class="subject">Provident fund and pension nomination — Form 2 (revised)</p>
-<p><strong>{{draftNotice}}</strong></p>
 <p>I, the undersigned, nominate the persons below to receive the amount standing to my credit in the provident fund in the event of my death, in the shares shown (together 100 %).</p>
 ${personBlock}
 <h3>Nominees</h3>
@@ -168,7 +176,6 @@ ${nomineeTable}
 <p>I may change this nomination by a fresh nomination at any time.</p>
 ${signBlock}`,
   gratuity_nomination: `<p class="subject">Gratuity nomination — Form F</p>
-<p><strong>{{draftNotice}}</strong></p>
 <p>I, the undersigned, nominate the persons below to receive the gratuity payable to me in the event of my death, in the shares shown (together 100 %).</p>
 ${personBlock}
 <h3>Nominees</h3>
@@ -176,7 +183,6 @@ ${nomineeTable}
 <p>I may change this nomination by a fresh nomination at any time.</p>
 ${signBlock}`,
   esi_declaration: `<p class="subject">ESI declaration — Form 1</p>
-<p><strong>{{draftNotice}}</strong></p>
 <p>I, the undersigned, give the following particulars of myself and of my family for the purposes of the employees' state insurance scheme.</p>
 ${personBlock}
 <table class="details">
@@ -283,8 +289,6 @@ export interface FormSource {
 }
 
 const base = (src: FormSource): MergeData => ({
-  // A draft until the caller, who knows the company's settings, says it is confirmed.
-  draftNotice: DRAFT_NOTICE,
   memberName: src.person.fullName,
   relativeName: dash(src.person.relativeName),
   relativeRelation: dash(src.person.relativeRelation),

@@ -166,9 +166,9 @@ const desk = router({
       ctx.scope((s) => completeCaseKitScan(s, input.caseId, input.code, input.intentId)),
     ),
   verify: permissionProcedure(VERIFY)
-    .input(z.object({ caseId: id, code, on: z.boolean() }))
+    .input(z.object({ caseId: id, code, on: z.boolean(), seen: z.string().max(64).optional() }))
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) => verifyCaseForm(s, input.caseId, input.code, input.on)),
+      ctx.scope((s) => verifyCaseForm(s, input.caseId, input.code, input.on, input.seen)),
     ),
   checklist: anyPermissionProcedure(MANAGE, VERIFY)
     .input(

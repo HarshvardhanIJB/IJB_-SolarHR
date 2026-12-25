@@ -929,7 +929,7 @@
       "minor": "Age below which a nominee needs a guardian",
       "minorHint": "In years.",
       "confirmed": "Statutory layouts your lawyer has confirmed",
-      "confirmedHint": "A layout not ticked prints as a draft of the company’s own copy.",
+      "confirmedHint": "A layout not ticked prints as a draft of the company’s own copy. A new tick takes effect once a second person approves it.",
       "statutory": {
         "pf_declaration": "Provident fund declaration (Form 11)",
         "pf_nomination": "Fund and pension nomination (Form 2)",
@@ -1411,7 +1411,8 @@
       "perRow": "Asked for each row of a table",
       "sealed": "Kept sealed as",
       "sealedAs": {
-        "none": "Not sealed",
+        "auto": "Sealed if it looks like a number that should be",
+        "none": "Not sealed (a second person approves)",
         "pan": "A tax number",
         "aadhaar": "An identity number",
         "bank_account": "A bank account number"

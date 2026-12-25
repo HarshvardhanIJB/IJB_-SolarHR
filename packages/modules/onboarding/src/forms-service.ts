@@ -41,7 +41,7 @@ import {
   supersedeForm,
   type FormStatus,
 } from './form-state';
-import { FORM_ITEM_KEYS, FORM_TITLES } from './forms';
+import { FORM_ITEM_KEYS, FORM_TITLES, withDraftNotice } from './forms';
 import { getItem, IncompleteError, markSaved } from './items';
 import { listItemDocuments } from './files';
 import { loadSettings } from './settings';
@@ -140,15 +140,15 @@ export async function previewForm(access: CaseAccess, kind: FormKind): Promise<{
       },
     },
   );
-  return {
-    html: buildDocumentHtml({
-      title: template.name,
-      bodyHtml: merged.bodyHtml,
-      entity,
-      letterNumber: 'PREVIEW',
-      fontCss: '',
-    }),
-  };
+  const html = buildDocumentHtml({
+    title: template.name,
+    bodyHtml: merged.bodyHtml,
+    entity,
+    letterNumber: 'PREVIEW',
+    fontCss: '',
+  });
+  const { confirmedForms } = await loadSettings(access.s.tx, orgOf(access));
+  return { html: confirmedForms.includes(kind) ? html : withDraftNotice(html) };
 }
 
 export interface SignFormInput {
@@ -313,6 +313,15 @@ export async function processForm(
       const data = JSON.parse(
         await getFieldCipher().decrypt(claimed.dataEnc, { orgId, purpose: FORM_DATA_PURPOSE }),
       ) as MergeData;
+      const settings = await loadSettings(s.tx, orgId);
+      // Until the lawyer has confirmed this layout, the page says it is a draft.
+      const renderer = settings.confirmedForms.includes(claimed.kind)
+        ? deps.renderer
+        : {
+            fontCss: deps.renderer.fontCss,
+            render: (input: Parameters<typeof deps.renderer.render>[0]) =>
+              deps.renderer.render({ ...input, html: withDraftNotice(input.html) }),
+          };
       const generated = await generateDocument(
         s,
         {
@@ -328,9 +337,8 @@ export async function processForm(
           issueDate: await orgToday(s.tx, orgId, (deps.now ?? (() => new Date()))()),
           revealSensitive: true,
         },
-        deps,
+        { ...deps, renderer },
       );
-      const settings = await loadSettings(s.tx, orgId);
       const expiresAt = new Date(
         Date.parse(`${row.joiningDate}T00:00:00Z`) + (settings.toFollowDays + 1) * 86_400_000,
       );

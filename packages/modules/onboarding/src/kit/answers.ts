@@ -246,9 +246,49 @@ export interface AnswerInfo {
   options: { value: string; label: string }[];
 }
 
-/** What a company's own answer is sealed as, if it is: money always is. */
-export const sealedAs = (def: Pick<AnswerDef, 'type' | 'secret'>): SecretKind | null =>
-  def.secret ?? (def.type === 'money' ? 'amount' : null);
+export type Sealing = 'amount' | 'pan' | 'aadhaar' | 'bank_account';
+
+const WRITTEN: readonly string[] = ['text', 'multiline', 'number'];
+
+const wordsOf = (text: string) =>
+  text
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+
+/** What a question looks like by its name: money, or an identity, tax or bank number. */
+export function looksSealed(def: Pick<AnswerDef, 'key' | 'label' | 'type'>): Sealing | null {
+  if (def.type === 'money') return 'amount';
+  if (!WRITTEN.includes(def.type)) return null;
+  const words = new Set([...wordsOf(def.key), ...wordsOf(def.label)]);
+  const has = (...any: string[]) => any.some((word) => words.has(word));
+  if (has('aadhaar', 'aadhar')) return 'aadhaar';
+  if (has('account', 'acct', 'iban')) return 'bank_account';
+  if (has('pan', 'tan', 'gstin', 'uan', 'esic', 'passport', 'licence', 'license', 'voter'))
+    return 'pan';
+  return has('tax', 'gst') && has('number', 'no', 'num', 'id') ? 'pan' : null;
+}
+
+/** What a written value looks like, whatever its question is called. */
+export function shapeSealed(type: string, value: string): Sealing | null {
+  if (!WRITTEN.includes(type)) return null;
+  const plain = value.replace(/[\s-]/g, '').toUpperCase();
+  if (/^([A-Z]{5}\d{4}[A-Z]|[A-Z]{4}\d{5}[A-Z]|\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]{3})$/.test(plain))
+    return 'pan';
+  if (/^\d{12}$/.test(plain)) return 'aadhaar';
+  // Ten digits are a mobile number.
+  return /^(\d{9}|\d{11}|\d{13,18})$/.test(plain) ? 'bank_account' : null;
+}
+
+/**
+ * What a company's own answer is sealed as, if it is. Sealed is the default for anything that looks
+ * like money or a number of the kind the record seals; `none` is in force only once a second person
+ * has approved it (`writeKit` keeps the seal until then).
+ */
+export const sealedAs = (
+  def: Pick<AnswerDef, 'key' | 'label' | 'type' | 'secret'>,
+): Sealing | null => (def.secret === 'none' ? null : (def.secret ?? looksSealed(def)));
 
 export function answerInfo(ref: string, own: readonly AnswerDef[]): AnswerInfo | null {
   const key = ownKey(ref);

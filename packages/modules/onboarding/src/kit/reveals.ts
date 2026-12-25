@@ -1,5 +1,14 @@
-import { and, asc, eq, isNull } from '@solarhr/db/orm';
-import { onboardingKitForms, onboardingKitReveals, type Executor } from '@solarhr/db';
+import { and, asc, eq, inArray, isNull } from '@solarhr/db/orm';
+import {
+  onboardingForms,
+  onboardingKitForms,
+  onboardingKitReveals,
+  onboardingKits,
+  onboardingSettings,
+  type Executor,
+} from '@solarhr/db';
+import { cancelSigningRequest } from '@solarhr/core/esign';
+import { hashMergeData, type MergeData } from '@solarhr/core/templates';
 import {
   ConflictError,
   defineApprovalEntity,
@@ -7,9 +16,11 @@ import {
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
-import { KIT_REVEAL_ENTITY } from '../permissions';
+import { trustedSession } from '../context';
+import { FORM_TITLES } from '../forms';
+import { KIT_REVEAL_ENTITY, type FORM_TEMPLATES } from '../permissions';
 import { answerInfo, fullAskedBy } from './answers';
-import type { AnswerDef, FormDefinition } from './model';
+import { kitDefinition, type AnswerDef, type FormDefinition } from './model';
 
 /*
  * Which sealed values (identity numbers, the bank account, declared tax amounts) a joining form prints
@@ -39,8 +50,22 @@ export const identitiesOf = (kit: {
   lineage: Readonly<Record<string, string>>;
 }): Map<string, FormIdentity> =>
   new Map(
-    kit.forms.map((f) => [f.code, { lineage: kit.lineage[f.code]!, revision: f.revision ?? '' }]),
+    kit.forms.map((f) => [f.code, { lineage: kit.lineage[f.code]!, revision: contentOf(f) }]),
   );
+
+/**
+ * What the approval saw: the form's content, its revision among it. A form changed and then set
+ * back to an earlier revision number is not the form that was approved. How densely it prints is
+ * not part of it.
+ */
+const contentOf = (form: FormDefinition) =>
+  hashMergeData({ form: JSON.stringify({ ...form, layout: undefined }, inOrder) } as MergeData);
+
+/** Keys in one order: the database does not keep the order a form was written in. */
+const inOrder = (_key: string, value: unknown) =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+    : value;
 
 async function rows(ex: Executor, orgId: string) {
   return ex
@@ -91,6 +116,171 @@ const words = (refs: readonly string[], answers: readonly AnswerDef[]) =>
 function titleOf(code: string, named: string, count: number): string {
   const title = `Joining form ${code}: print ${named} in full`;
   return title.length <= 200 ? title : `Joining form ${code}: print ${count} sealed values in full`;
+}
+
+/** Requests that are not about one form carry no form's identity. */
+const NO_FORM = { lineage: '00000000-0000-0000-0000-000000000000', revision: '' };
+/** `answer:<key>`: stop sealing a company question. `layout:<kind>`: a statutory layout is right. */
+const ANSWER = 'answer:';
+const LAYOUT = 'layout:';
+
+async function propose(s: ScopedSession, subject: string, refs: string[], title: string) {
+  const orgId = s.actor.orgId;
+  const [waiting] = await s.tx
+    .select({ id: onboardingKitReveals.id })
+    .from(onboardingKitReveals)
+    .where(
+      and(
+        eq(onboardingKitReveals.orgId, orgId),
+        eq(onboardingKitReveals.formCode, subject),
+        eq(onboardingKitReveals.status, 'pending'),
+      ),
+    );
+  if (waiting) return;
+  const [row] = await s.tx
+    .insert(onboardingKitReveals)
+    .values({
+      orgId,
+      formCode: subject,
+      ...NO_FORM,
+      identifiers: refs,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning();
+  await submitForApproval(s, {
+    entityType: KIT_REVEAL_ENTITY,
+    entityId: row!.id,
+    makerId: s.actor.userId!,
+    title: title.slice(0, 200),
+    facts: {},
+  });
+  await s.audit({
+    action: 'onboarding.kit.reveal.proposed',
+    entityType: AUDIT,
+    entityId: row!.id,
+    metadata: { subject },
+  });
+}
+
+export async function proposeUnsealing(
+  s: ScopedSession,
+  answers: readonly Pick<AnswerDef, 'key' | 'label'>[],
+): Promise<void> {
+  for (const answer of answers) {
+    await propose(
+      s,
+      `${ANSWER}${answer.key}`,
+      [`own.${answer.key}`],
+      `Joining forms: stop sealing the answer “${answer.label}”`,
+    );
+  }
+}
+
+export async function proposeConfirmation(
+  s: ScopedSession,
+  kinds: readonly (keyof typeof FORM_TEMPLATES)[],
+): Promise<void> {
+  for (const kind of kinds) {
+    await propose(
+      s,
+      `${LAYOUT}${kind}`,
+      [kind],
+      `Confirm that our layout matches the statute: ${FORM_TITLES[kind]}`,
+    );
+  }
+}
+
+/** The pages nobody has signed yet are made again: they were drawn under the old setting. */
+export async function redrawUnsigned(
+  s: ScopedSession,
+  kinds: readonly (keyof typeof FORM_TEMPLATES)[],
+): Promise<void> {
+  if (kinds.length === 0) return;
+  const trusted = trustedSession(s);
+  const rows = await trusted.tx
+    .select()
+    .from(onboardingForms)
+    .where(
+      and(
+        eq(onboardingForms.orgId, s.actor.orgId),
+        inArray(onboardingForms.kind, [...kinds]),
+        eq(onboardingForms.signState, 'unsigned'),
+        eq(onboardingForms.superseded, false),
+      ),
+    );
+  for (const row of rows) {
+    if (row.signingRequestId) {
+      try {
+        await cancelSigningRequest(trusted, {
+          requestId: row.signingRequestId,
+          reason: 'The layout’s standing changed.',
+        });
+      } catch {
+        // Already closed.
+      }
+    }
+    await trusted.tx
+      .update(onboardingForms)
+      .set({
+        renderState: 'queued',
+        renderAttempts: 0,
+        signingRequestId: null,
+        documentId: null,
+      })
+      .where(eq(onboardingForms.id, row.id));
+  }
+}
+
+/** What an approved request that is not about a form changes. */
+async function apply(session: ScopedSession, trusted: ScopedSession, subject: string) {
+  const orgId = trusted.actor.orgId;
+  if (subject.startsWith(ANSWER)) {
+    const key = subject.slice(ANSWER.length);
+    const [kit] = await trusted.tx
+      .select()
+      .from(onboardingKits)
+      .where(and(eq(onboardingKits.orgId, orgId), isNull(onboardingKits.effectiveTo)))
+      .for('update');
+    if (!kit) return;
+    const definition = kitDefinition.parse(kit.definition);
+    const seals = { ...definition.seals };
+    delete seals[key];
+    await trusted.tx
+      .update(onboardingKits)
+      .set({
+        definition: {
+          ...definition,
+          seals,
+          answers: definition.answers.map((a) =>
+            a.key === key ? { ...a, secret: 'none' as const } : a,
+          ),
+        },
+      })
+      .where(eq(onboardingKits.id, kit.id));
+    return;
+  }
+  const kind = subject.slice(LAYOUT.length) as keyof typeof FORM_TEMPLATES;
+  const [settings] = await trusted.tx
+    .select()
+    .from(onboardingSettings)
+    .where(eq(onboardingSettings.orgId, orgId))
+    .for('update');
+  if (!settings) return;
+  const before = settings.confirmedForms;
+  const after = [...new Set([...before, kind])];
+  await trusted.tx
+    .update(onboardingSettings)
+    .set({ confirmedForms: after })
+    .where(eq(onboardingSettings.orgId, orgId));
+  await session.audit({
+    action: 'onboarding.settings.confirm_layout',
+    entityType: AUDIT,
+    entityId: orgId,
+    before: { confirmedForms: before },
+    after: { confirmedForms: after },
+  });
+  await redrawUnsigned(session, [kind]);
 }
 
 /** Called with the forms just saved, on the saver's own session (their permission was checked). */
@@ -188,6 +378,8 @@ async function decide(
     .update(onboardingKitReveals)
     .set({ status, decidedBy: session.actor.userId, decidedAt: new Date() })
     .where(eq(onboardingKitReveals.id, row.id));
+  if (status === 'approved' && (row.formCode.startsWith(ANSWER) || row.formCode.startsWith(LAYOUT)))
+    await apply(session, trusted, row.formCode);
   await session.audit({
     action: `onboarding.kit.reveal.${status}`,
     entityType: AUDIT,

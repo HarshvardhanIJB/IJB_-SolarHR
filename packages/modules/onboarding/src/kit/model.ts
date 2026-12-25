@@ -48,7 +48,7 @@ export const answerDef = z.strictObject({
    * The kind of a sealed answer: masked on every screen and page, in full only where the built-in
    * values of that kind are. An amount of money is sealed as `amount` whether or not it says so.
    */
-  secret: z.enum(['amount', 'pan', 'aadhaar', 'bank_account']).optional(),
+  secret: z.enum(['amount', 'pan', 'aadhaar', 'bank_account', 'none']).optional(),
 });
 export type AnswerDef = z.infer<typeof answerDef>;
 
@@ -283,6 +283,11 @@ export const kitDefinition = z.strictObject({
   }),
   /** The questions the company's forms ask that the record does not hold. */
   answers: z.array(answerDef).max(150),
+  /**
+   * The server's own record of which questions are sealed, so that removing a question and adding
+   * it again does not open what was stored. Whatever a file or a screen sends here is ignored.
+   */
+  seals: z.record(z.string(), z.enum(['amount', 'pan', 'aadhaar', 'bank_account'])).optional(),
 });
 export type KitDefinition = z.infer<typeof kitDefinition>;
 

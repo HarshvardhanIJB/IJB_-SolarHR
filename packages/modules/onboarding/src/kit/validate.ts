@@ -130,7 +130,8 @@ export function kitProblems(kit: KitDefinition, forms: readonly FormDefinition[]
     // Only a written value can be sealed, and only money as an amount.
     if (
       answer.secret &&
-      (!['text', 'number', 'money'].includes(answer.type) ||
+      answer.secret !== 'none' &&
+      (!['text', 'multiline', 'number', 'money'].includes(answer.type) ||
         (answer.secret === 'amount') !== (answer.type === 'money'))
     )
       out.push({ form: '', code: 'secretType', value: answer.key });

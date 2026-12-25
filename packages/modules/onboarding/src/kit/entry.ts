@@ -294,8 +294,14 @@ export async function completeCaseKitScan(
   );
 }
 
-export async function verifyCaseForm(s: ScopedSession, caseId: string, code: string, on: boolean) {
-  return kit.setVerified(await hrWrite(s, caseId, p['onboarding.item.verify']), code, on);
+export async function verifyCaseForm(
+  s: ScopedSession,
+  caseId: string,
+  code: string,
+  on: boolean,
+  seen?: string,
+) {
+  return kit.setVerified(await hrWrite(s, caseId, p['onboarding.item.verify']), code, on, seen);
 }
 
 export async function setCaseChecklistRow(

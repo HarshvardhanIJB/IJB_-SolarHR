@@ -221,7 +221,11 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
                 fyStartMonth: Number(fy),
                 minorAgeYears: Number(minor),
               })
-              .then(() => done(t('saved')), fail)
+              .then((row) => {
+                // A new tick waits for a second person: the boxes show what is in force.
+                setConfirmed(row.confirmedForms);
+                done(t('saved'));
+              }, fail)
           }
           data-testid="save-numbers"
         >

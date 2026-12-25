@@ -10,9 +10,11 @@ import {
   type FormDefinition,
   type KitDefinition,
   type KitFile,
+  type AnswerDef,
 } from './model';
 import type { FormFit } from './fit';
 import { identitiesOf, proposeReveals, revealStandings, type RevealStanding } from './reveals';
+import { looksSealed, sealedAs } from './answers';
 import { kitProblems, type KitProblem } from './validate';
 
 /*
@@ -147,13 +149,51 @@ function refuse(problems: KitProblem[]): void {
 const dayBefore = (iso: string) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
-async function writeKit(s: ScopedSession, definition: KitDefinition, today: string) {
+/**
+ * The kit as it is stored: a question that was sealed, or looks it, stays sealed until a second
+ * person approves opening it, whatever the screen or a file says.
+ */
+function sealed(previous: KitDefinition | undefined, incoming: KitDefinition) {
+  const seals = { ...previous?.seals };
+  for (const answer of previous?.answers ?? []) {
+    const kind = sealedAs(answer);
+    if (kind) seals[answer.key] = kind;
+  }
+  const asked: AnswerDef[] = [];
+  const answers = incoming.answers.map((answer): AnswerDef => {
+    const own = sealedAs(answer);
+    if (own) {
+      seals[answer.key] = own;
+      return answer;
+    }
+    const before = previous?.answers.find((a) => a.key === answer.key);
+    // Opened already, with a second person's approval.
+    if (before?.secret === 'none' && !seals[answer.key]) return answer;
+    const kind =
+      seals[answer.key] ?? (answer.secret === 'none' ? looksSealed({ ...answer }) : null);
+    if (!kind) return answer;
+    if (!['text', 'multiline', 'number', 'money'].includes(answer.type))
+      throw new ValidationError('errors.onboarding.kit.secretType', answer.key);
+    const carried = kind === 'amount' && answer.type !== 'money' ? 'pan' : kind;
+    seals[answer.key] = carried;
+    asked.push(answer);
+    return { ...answer, secret: carried };
+  });
+  return { definition: { ...incoming, answers, seals }, asked };
+}
+
+async function writeKit(s: ScopedSession, incoming: KitDefinition, today: string) {
   const orgId = s.actor.orgId;
   const [open] = await s.tx
     .select()
     .from(onboardingKits)
     .where(and(eq(onboardingKits.orgId, orgId), isNull(onboardingKits.effectiveTo)))
     .for('update');
+  const { definition, asked } = sealed(
+    open ? kitDefinition.parse(open.definition) : undefined,
+    incoming,
+  );
+  await proposeUnsealing(s, asked);
   if (open && open.effectiveFrom >= today) {
     await s.tx
       .update(onboardingKits)

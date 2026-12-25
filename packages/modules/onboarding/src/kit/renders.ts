@@ -52,8 +52,16 @@ export async function processKitRender(
   if (!claimed?.htmlEnc) return 'skipped';
   const orgId = claimed.orgId;
   try {
+    // The page is drawn holding no lock: the joiner's and HR's saves do not wait for a PDF.
+    const html = await getFieldCipher().decrypt(claimed.htmlEnc, {
+      orgId,
+      purpose: KIT_PURPOSE_HTML,
+    });
+    const page = html.replace(FONT_PLACEHOLDER, () => deps.renderer.fontCss);
+    const pdf = await deps.renderer.render({ html: page, footerLeft: claimed.footer });
+    const pageCounts = await sectionPages(deps.renderer, page, pdf, claimed.footer);
     await withScope(db, systemActor(orgId), async (s) => {
-      // The case is held while its page is made, so a cancellation waits or has already happened.
+      // Now the case is held, and what may have happened meanwhile is looked at again.
       const [row] = await s.tx
         .select()
         .from(onboardingCases)
@@ -72,13 +80,6 @@ export async function processKitRender(
           .where(eq(onboardingKitRenders.id, claimed.id));
         return;
       }
-      const html = await getFieldCipher().decrypt(claimed.htmlEnc!, {
-        orgId,
-        purpose: KIT_PURPOSE_HTML,
-      });
-      const page = html.replace(FONT_PLACEHOLDER, () => deps.renderer.fontCss);
-      const pdf = await deps.renderer.render({ html: page, footerLeft: claimed.footer });
-      const pageCounts = await sectionPages(deps.renderer, page, pdf, claimed.footer);
       const stored = await storeDocument(
         s,
         {

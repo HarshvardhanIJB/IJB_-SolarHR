@@ -663,14 +663,14 @@ function AnswerEditor({ answer, set }: { answer: AnswerDef; set: (next: AnswerDe
       {(answer.type === 'text' || answer.type === 'number') && (
         <Pick
           label={t('sealed')}
-          value={answer.secret ?? 'none'}
+          value={answer.secret ?? 'auto'}
           onChange={(v) => {
             const next = { ...answer };
-            if (v === 'none') delete next.secret;
+            if (v === 'auto') delete next.secret;
             else next.secret = v as NonNullable<AnswerDef['secret']>;
             set(next);
           }}
-          options={(['none', 'pan', 'aadhaar', 'bank_account'] as const).map((v) => ({
+          options={(['auto', 'pan', 'aadhaar', 'bank_account', 'none'] as const).map((v) => ({
             value: v,
             label: t(`sealedAs.${v}`),
           }))}

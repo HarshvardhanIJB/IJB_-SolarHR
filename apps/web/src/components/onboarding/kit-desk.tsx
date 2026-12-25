@@ -347,7 +347,7 @@ function FormPanel({ caseId, form }: { caseId: string; form: KitForm }) {
             data-testid={`verify-${form.code}`}
             onClick={() =>
               void verify
-                .mutateAsync({ caseId, code: form.code, on: !form.verified })
+                .mutateAsync({ caseId, code: form.code, on: !form.verified, seen: form.seal })
                 .then(refresh)
                 .catch(fail)
             }

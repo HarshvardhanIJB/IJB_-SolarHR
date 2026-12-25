@@ -17,8 +17,7 @@ import { getFieldCipher } from '@solarhr/core';
 import { cancelSigningRequest } from '@solarhr/core/esign';
 import { DRAFT_PURPOSE } from './permissions';
 import { sessionToday, trustedSession, type CaseAccess } from './context';
-import { buildFormData, DRAFT_NOTICE, fingerprint, FORM_ITEM_KEYS, type FormSource } from './forms';
-import { loadSettings } from './settings';
+import { buildFormData, fingerprint, FORM_ITEM_KEYS, type FormSource } from './forms';
 import { getItem, moveItem } from './items';
 import { addEvent } from './context';
 import type { MergeData } from '@solarhr/core/templates';
@@ -239,15 +238,9 @@ export async function currentFormData(
   kind: FormKind,
 ): Promise<{ data: MergeData; hash: string }> {
   const source = await formSource(access);
-  const settings = await loadSettings(access.s.tx, access.s.actor.orgId);
-  const data: MergeData = {
-    ...buildFormData(kind, source),
-    draftNotice: settings.confirmedForms.includes(kind) ? '' : DRAFT_NOTICE,
-  };
+  const data = buildFormData(kind, source);
   const stable: MergeData = { ...data };
   delete stable.signedOn;
-  // What the page says about its own standing is not an answer anybody signed.
-  delete stable.draftNotice;
   return { data, hash: fingerprint(stable) };
 }
 
