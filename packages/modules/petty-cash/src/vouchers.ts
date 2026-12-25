@@ -1,5 +1,6 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
+  documentUploadIntents,
   pettyCashDrafts,
   pettyCashReplenishmentLines,
   pettyCashReplenishments,
@@ -260,6 +261,18 @@ export async function completeBillUpload(
   const { float, draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
   // Only an upload asked for this draft becomes its bill.
+  const [intent] = await s.tx
+    .select({ id: documentUploadIntents.id })
+    .from(documentUploadIntents)
+    .where(
+      and(
+        eq(documentUploadIntents.orgId, s.actor.orgId),
+        eq(documentUploadIntents.id, intentId),
+        eq(documentUploadIntents.ownerEntityType, BILL_OWNER_TYPE),
+        eq(documentUploadIntents.ownerEntityId, draft.id),
+      ),
+    );
+  if (!intent) throw new NotFoundError('errors.pettycash.notFound');
   const { documentId, capture } = await commitBillPhoto(
     s,
     {

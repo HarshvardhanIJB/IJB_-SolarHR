@@ -165,7 +165,7 @@ export function DuplicateNote({
         {bill.duplicates.map((d, i) => (
           <li key={`${d.source}-${d.label ?? 'hidden'}-${i}`} data-testid="duplicate-match">
             {d.label
-              ? t(`${d.source}_${d.match}` as never, { label: d.label })
+              ? t(`${d.source}_${d.match}` as 'claim_file', { label: d.label })
               : t(`${d.source}Hidden_${d.match}` as never)}
           </li>
         ))}

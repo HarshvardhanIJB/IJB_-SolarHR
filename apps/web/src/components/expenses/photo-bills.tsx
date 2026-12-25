@@ -116,7 +116,7 @@ export function PendingPhotoCard({
               : state === 'done'
                 ? t('ready')
                 : state
-                  ? t(state)
+                  ? t(state as 'failed')
                   : t('notRead')}
           </span>
         </Badge>

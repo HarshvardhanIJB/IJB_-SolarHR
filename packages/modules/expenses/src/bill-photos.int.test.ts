@@ -294,22 +294,25 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(read.proposed.billNumber).toEqual({ value: '118', confidence: 0.4 });
       // A waiting photo is its claim's: nobody else opens, drops, completes or uses it.
       const others = [
-        as(bala, (s) => billPhotoDownload(s, photo.captureId, deps())),
-        as(bala, (s) => discardBillPhoto(s, photo.captureId)),
-        as(bala, (s) => pendingPhotos(s, claimA)),
-        as(bala, (s) =>
-          requestBillPhoto(
-            s,
-            claimA,
-            { fileName: 'x.png', mediaType: 'image/png', sizeBytes: 10 },
-            deps(),
+        () => as(bala, (s) => billPhotoDownload(s, photo.captureId, deps())),
+        () => as(bala, (s) => discardBillPhoto(s, photo.captureId)),
+        () => as(bala, (s) => pendingPhotos(s, claimA)),
+        () =>
+          as(bala, (s) =>
+            requestBillPhoto(
+              s,
+              claimA,
+              { fileName: 'x.png', mediaType: 'image/png', sizeBytes: 10 },
+              deps(),
+            ),
           ),
-        ),
-        as(bala, (s) =>
-          addBill(s, claimB, manual({ vendor: 'Demo Other', captureId: photo.captureId })),
-        ),
+        () =>
+          as(bala, (s) =>
+            addBill(s, claimB, manual({ vendor: 'Demo Other', captureId: photo.captureId })),
+          ),
       ];
-      for (const attempt of others) expect(await rejection(attempt)).toContain('notFound');
+      // One at a time: a refusal nobody is waiting for yet fails the run.
+      for (const attempt of others) expect(await rejection(attempt())).toContain('notFound');
 
       // Nothing is on the claim before the person saves it.
       expect(
@@ -666,6 +669,8 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
     });
 
     it('flags the same vendor, number, date and amount, and names the claim to who may read it', async () => {
+      // A file of its own: only what the bill says repeats.
+      const photo = await upload(bala, claimB, sample('meal', 13));
       const line = await as(bala, (s) =>
         addBill(
           s,
@@ -675,6 +680,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
             vendor: 'demo cafe',
             billNumber: 'c 9',
             amountPaise: 30_000n,
+            captureId: photo.captureId,
           }),
         ),
       );

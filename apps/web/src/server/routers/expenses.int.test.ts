@@ -52,6 +52,31 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'expenses.bills.upload.complete': (c) =>
     c.expenses.bills.upload.complete({ billId: ID, intentId: ID }),
   'expenses.bills.download': (c) => c.expenses.bills.download({ billId: ID }),
+  'expenses.bills.duplicateReason': (c) =>
+    c.expenses.bills.duplicateReason({ billId: ID, reason: 'Router test' }),
+  'expenses.photos.reading': (c) => c.expenses.photos.reading(),
+  'expenses.photos.request': (c) =>
+    c.expenses.photos.request({
+      claimId: ID,
+      fileName: 'bill.png',
+      mediaType: 'image/png',
+      sizeBytes: 100,
+    }),
+  'expenses.photos.complete': (c) =>
+    c.expenses.photos.complete({
+      claimId: ID,
+      billId: ID,
+      intentId: ID,
+      position: { state: 'none', reason: 'refused' },
+    }),
+  'expenses.photos.pending': (c) => c.expenses.photos.pending({ claimId: ID }),
+  'expenses.photos.stopReading': (c) => c.expenses.photos.stopReading({ captureId: ID }),
+  'expenses.photos.discard': (c) => c.expenses.photos.discard({ captureId: ID }),
+  'expenses.photos.download': (c) => c.expenses.photos.download({ captureId: ID }),
+  'expenses.reader.settings': (c) => c.expenses.reader.settings(),
+  'expenses.reader.askOn': (c) => c.expenses.reader.askOn(),
+  'expenses.reader.off': (c) => c.expenses.reader.off(),
+  'expenses.reader.retention': (c) => c.expenses.reader.retention({ days: null }),
   'expenses.verify.queue': (c) => c.expenses.verify.queue(),
   'expenses.verify.decide': (c) => c.expenses.verify.decide({ billId: ID, decision: 'accept' }),
   'expenses.verify.finish': (c) => c.expenses.verify.finish({ claimId: ID }),
@@ -116,6 +141,15 @@ const ownClaims = [
   'expenses.voucher.download',
   'expenses.settings.dimensions.list',
   'expenses.settings.mappings.list',
+  'expenses.bills.duplicateReason',
+  'expenses.photos.reading',
+  'expenses.photos.request',
+  'expenses.photos.complete',
+  'expenses.photos.pending',
+  'expenses.photos.stopReading',
+  'expenses.photos.discard',
+  'expenses.photos.download',
+  'expenses.reader.settings',
 ];
 const verify = [
   'expenses.verify.queue',
@@ -127,6 +161,8 @@ const verify = [
 const pay = ['expenses.pay.queue', 'expenses.pay.route', 'expenses.pay.separate'];
 const overview = ['expenses.settings.overview'];
 const manage = ['expenses.settings.dimensions.save', 'expenses.settings.mappings.save'];
+/** The switch for reading bill photos and how long their places are kept (row 41). */
+const reader = ['expenses.reader.askOn', 'expenses.reader.off', 'expenses.reader.retention'];
 
 /** Who may call what: the others are FORBIDDEN. An id that is not a record is "not found", never "forbidden". */
 const MAY: Record<string, string[]> = {
@@ -140,6 +176,7 @@ const MAY: Record<string, string[]> = {
     ...verify,
     ...overview,
     ...manage,
+    ...reader,
     'expenses.claims.people',
     'expenses.pay.originals',
     'expenses.spend.report',
