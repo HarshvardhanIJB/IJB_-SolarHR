@@ -200,7 +200,11 @@
     "rulesFoot": "At the foot",
     "rulesForm": "What it says",
     "rulesCount": "How many rules",
-    "rulesList": "Each rule by name"
+    "rulesList": "Each rule by name",
+    "sizeTitle": "Size on paper",
+    "sizeHint": "Smaller print fits a long payslip on one page.",
+    "size": "Print size",
+    "percent": "{percent}%"
   },
   "register": {
     "standardTitle": "Standard register",

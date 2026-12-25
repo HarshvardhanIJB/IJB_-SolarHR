@@ -229,6 +229,8 @@ export const payslipLayoutSchema = z
     rulesNote: z
       .strictObject({ at: z.enum(['foot', 'under_net']), as: z.enum(['list', 'count']) })
       .optional(),
+    /** Prints the product's own design this much smaller, so that more fits a page. */
+    scale: z.number().min(0.8).max(1).optional(),
     ...pageFields,
     fullIdentifiers,
   })
@@ -426,6 +428,9 @@ export const DEFAULT_PAYSLIP_LAYOUT: PayslipLayout = {
   sections: { ytd: true, employer: true, tax: true, notes: true, bank: true },
   // Counted, so the payslip is one page; the screen still lists them.
   rulesNote: { at: 'foot', as: 'count' },
+  // One page: a little smaller, and less blank above and below. A company states its own.
+  scale: 0.88,
+  marginMm: { top: 12, right: 18, bottom: 18, left: 18 },
   fullIdentifiers: [],
 };
 

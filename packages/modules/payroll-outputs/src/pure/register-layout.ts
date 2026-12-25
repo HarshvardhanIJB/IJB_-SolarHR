@@ -551,6 +551,17 @@ export const paperOf = (table: Pick<RegisterTable, 'paper'>) => ({
   ...(table.paper.marginMm ? { marginMm: table.paper.marginMm } : {}),
 });
 
+/** The summary box, four figures to a row, so that it stays under a full sheet of people. */
+function summaryRows(summary: RegisterTable['summary']): string {
+  const cells = summary.map(
+    (s) => `<td>${esc(s.label)}</td><td class="n">${esc(cellText(s.value, s.decimals))}</td>`,
+  );
+  const rows: string[] = [];
+  for (let at = 0; at < cells.length; at += 4)
+    rows.push(`<tr>${cells.slice(at, at + 4).join('')}</tr>`);
+  return rows.join('');
+}
+
 export function registerTableHtml(table: RegisterTable): string {
   const cls = (c: TableColumn) => `${c.kind === 'text' ? '' : 'n'}${c.shade ? ' s' : ''}`.trim();
   const row = (cells: readonly TableCell[], columns: readonly number[]) =>
@@ -602,11 +613,7 @@ export function registerTableHtml(table: RegisterTable): string {
 <h1>${esc(table.title)}</h1>
 ${table.days ? `<p class="days">${esc(table.days)}</p>` : ''}
 ${drawn}
-${
-  table.summary.length
-    ? `<table class="summary">${table.summary.map((s) => `<tr><td>${esc(s.label)}</td><td class="n">${esc(cellText(s.value, s.decimals))}</td></tr>`).join('')}</table>`
-    : ''
-}
+${table.summary.length ? `<table class="summary">${summaryRows(table.summary)}</table>` : ''}
 ${notes.map((n) => `<p class="note">${esc(n)}</p>`).join('')}
 </div>`;
 }

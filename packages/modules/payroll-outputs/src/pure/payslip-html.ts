@@ -125,6 +125,10 @@ export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
   return d.afterExit ? 'Payment advice' : 'Payslip';
 }
 
+/** Added where a layout prints smaller: the rows close up too. */
+const fitStyle = (scale: number) =>
+  `<style>.slip{zoom:${scale}}.slip th,.slip td{padding-top:2px;padding-bottom:2px}.slip .facts div.f{padding:1px 0}.slip .hero{padding:8px 14px;margin-bottom:8px}.slip .facts,.slip .cols,.slip .apart,.slip .tax{margin-bottom:8px}</style>`;
+
 /** The product's own design: net pay large, earnings and deductions in two columns. */
 function standardPayslipBody(d: PayslipData, layout: PayslipLayout, full: FullValues): string {
   const mark = d.afterExit ? null : KIND_WORDS[d.kind];
@@ -178,7 +182,8 @@ ${rows}<tr class="total"><td>${esc(total.label)}</td><td class="n">${money(amoun
   const employer = sections.employer
     ? employerSection(d, lineRows(d.employerLines, false, sections.ytd, symbol))
     : '';
-  return `<style>${CSS}</style>
+  const fit = layout.scale ? fitStyle(layout.scale) : '';
+  return `<style>${CSS}</style>${fit}
 <div class="slip">
 <div class="top"><div><div class="title">${slipHeading(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
 <div class="period">${esc(monthLabel(d.period.from))}</div></div>

@@ -688,6 +688,65 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
         expect(row.milli, `${row.person} ${row.code}`).toBeGreaterThanOrEqual(OUT_RESERVE_MILLI);
     },
   );
+
+  // Last: it draws the files of one month itself, as the worker would, and sets the others aside.
+  it(
+    'the latest paid month: each payslip is one page, and the company register one A3 sheet',
+    { timeout: 600_000 },
+    async () => {
+      const runs = await one<{ id: string; entity: string }>(
+        `select distinct on (e.code) r.id, e.code as entity
+         from payroll_runs r
+         join payroll_pay_groups g on g.id = r.pay_group_id
+         join legal_entities e on e.id = g.legal_entity_id
+        where r.kind = 'regular' and r.status = 'paid'
+        order by e.code, r.period_from desc`,
+      );
+      expect(runs.map((r) => r.entity)).toEqual(['DHE', 'DHP']);
+      const ids = runs.map((r) => `'${r.id}'`).join(', ');
+      await t.client.db.execute(
+        sql.raw(
+          `update payroll_payslips set status = 'failed' where status = 'queued' and run_id not in (${ids})`,
+        ),
+      );
+      const renderer = createChromiumPdfRenderer();
+      try {
+        for (;;) {
+          const pass = await runOutputsSweep(t.client.db, { deps: { renderer } });
+          expect(pass.failed).toBe(0);
+          if (pass.rendered === 0) break;
+        }
+      } finally {
+        await renderer.close();
+      }
+      const payroll = await actor('payroll');
+      const check = async (bytes: Uint8Array, what: string) => {
+        const pages = await pdfPages(bytes);
+        expect.soft(pages, `${what}: pages`).toHaveLength(1);
+        const { clear } = pages[0]!;
+        for (const side of ['left', 'right', 'top', 'bottom'] as const)
+          expect(clear[side], `${what}: ${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(
+            10,
+          );
+        return pages[0]!;
+      };
+      await withScope(t.client.db, payroll, async (s) => {
+        for (const run of runs) {
+          const slips = await listRunPayslips(s, { runId: run.id });
+          expect(slips.length).toBeGreaterThan(0);
+          for (const slip of slips)
+            await check(await readPayslipFile(s, { slipId: slip.id }), `${run.entity} payslip`);
+        }
+        const register = await exportRegister(s, { runId: runs[0]!.id, format: 'pdf' });
+        const page = await check(
+          Buffer.from(await (await fetch(register.url)).arrayBuffer()),
+          'DHE register',
+        );
+        // A3 on its side, in points.
+        expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
+      });
+    },
+  );
 });
 
 describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later deploy)', () => {
@@ -833,63 +892,4 @@ describe.skipIf(!gate.available)('demo story on a host (letters drawn by a later
     const payroll = await loadActor(t.client.db, { orgId, userId: user!.id, on: LATER });
     await expectPaidRunsTie(t.client.db, payroll);
   });
-
-  // Last: it draws the files of one month itself, as the worker would, and sets the others aside.
-  it(
-    'the latest paid month: each payslip is one page, and the company register one A3 sheet',
-    { timeout: 600_000 },
-    async () => {
-      const runs = await one<{ id: string; entity: string }>(
-        `select distinct on (e.code) r.id, e.code as entity
-         from payroll_runs r
-         join payroll_pay_groups g on g.id = r.pay_group_id
-         join legal_entities e on e.id = g.legal_entity_id
-        where r.kind = 'regular' and r.status = 'paid'
-        order by e.code, r.period_from desc`,
-      );
-      expect(runs.map((r) => r.entity)).toEqual(['DHE', 'DHP']);
-      const ids = runs.map((r) => `'${r.id}'`).join(', ');
-      await t.client.db.execute(
-        sql.raw(
-          `update payroll_payslips set status = 'failed' where status = 'queued' and run_id not in (${ids})`,
-        ),
-      );
-      const renderer = createChromiumPdfRenderer();
-      try {
-        for (;;) {
-          const pass = await runOutputsSweep(t.client.db, { deps: { renderer } });
-          expect(pass.failed).toBe(0);
-          if (pass.rendered === 0) break;
-        }
-      } finally {
-        await renderer.close();
-      }
-      const payroll = await actor('payroll');
-      const check = async (bytes: Uint8Array, what: string) => {
-        const pages = await pdfPages(bytes);
-        expect(pages, `${what}: pages`).toHaveLength(1);
-        const { clear } = pages[0]!;
-        for (const side of ['left', 'right', 'top', 'bottom'] as const)
-          expect(clear[side], `${what}: ${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(
-            10,
-          );
-        return pages[0]!;
-      };
-      await withScope(t.client.db, payroll, async (s) => {
-        for (const run of runs) {
-          const slips = await listRunPayslips(s, { runId: run.id });
-          expect(slips.length).toBeGreaterThan(0);
-          for (const slip of slips)
-            await check(await readPayslipFile(s, { slipId: slip.id }), `${run.entity} payslip`);
-        }
-        const register = await exportRegister(s, { runId: runs[0]!.id, format: 'pdf' });
-        const page = await check(
-          Buffer.from(await (await fetch(register.url)).arrayBuffer()),
-          'DHE register',
-        );
-        // A3 on its side, in points.
-        expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
-      });
-    },
-  );
 });

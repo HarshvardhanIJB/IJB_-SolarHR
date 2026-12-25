@@ -319,7 +319,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     // The renderer and the page it is handed both say the paper: one sheet of A3 on its side.
     const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
     expect(register.page).toEqual({ size: 'A3', orientation: 'landscape' });
-    expect(register.html).toContain('@page { size: A3 landscape; margin: 0; }');
+    expect(register.html).toContain('@page { size: A3 landscape; margin: 16mm 18mm 24mm 18mm; }');
     expect(register.html.match(/<table class="sheet"/g)).toHaveLength(1);
     await expectTop(await fetched(pdf.url), 'logo');
     const pages = await pdfPages(await fetched(pdf.url));
@@ -427,7 +427,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await sweep();
     const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
     expect(register.page).toEqual({ size: 'A4', orientation: 'landscape' });
-    expect(register.html).toContain('@page { size: A4 landscape; margin: 0; }');
+    expect(register.html).toContain('@page { size: A4 landscape; margin: 16mm 18mm 24mm 18mm; }');
     const sheets = register.html.match(/<table class="sheet"/g)!.length;
     expect(sheets).toBeGreaterThan(1);
     const pdf = await as(st, st.preparer, (s) =>

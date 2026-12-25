@@ -131,18 +131,22 @@ const variants = (): Record<string, PayslipData> => {
 };
 
 describe('the default payslip layout', () => {
-  // The one difference from before: the rules not yet verified are counted, so it fits a page.
+  // The differences from before are the two that fit it on a page: the rules not yet verified are
+  // counted, and the whole slip prints a little smaller with its rows closer.
   const counted = (html: string) =>
     html.replace(
       /<p>A rule used in this calculation is not yet verified: [^<]*?\. Payroll/,
       '<p>1 rule used in this calculation is not yet verified. Payroll',
     );
+  const smaller = (html: string) =>
+    html.replace('</style>\n<div class="slip">', '</style><style>FIT</style>\n<div class="slip">');
+  const fitted = (html: string) =>
+    html.replace(/<style>\.slip\{zoom:0\.88\}[^<]*<\/style>/, '<style>FIT</style>');
   it.each(Object.entries(variants()))('prints %s exactly as before', (_name, slip) => {
-    expect(payslipBody(slip, { ...DEFAULT_PAYSLIP_LAYOUT, rulesNote: undefined })).toBe(
-      before(slip),
-    );
-    expect(payslipBody(slip, DEFAULT_PAYSLIP_LAYOUT)).toBe(counted(before(slip)));
-    expect(payslipBody(slip)).toBe(counted(before(slip)));
+    const asBefore = { ...DEFAULT_PAYSLIP_LAYOUT, rulesNote: undefined, scale: undefined };
+    expect(payslipBody(slip, asBefore)).toBe(before(slip));
+    expect(fitted(payslipBody(slip, DEFAULT_PAYSLIP_LAYOUT))).toBe(smaller(counted(before(slip))));
+    expect(fitted(payslipBody(slip))).toBe(smaller(counted(before(slip))));
   });
   it('places the note about unverified rules, and counts or lists them', () => {
     const slip = assemblePayslip({

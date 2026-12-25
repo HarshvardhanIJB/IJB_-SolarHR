@@ -9,6 +9,7 @@ import {
   type GroupedRow,
   type LineRow,
   type PayslipField,
+  type PayslipLayout,
 } from './layout-model';
 import { sum } from './money';
 import type { PayslipData, SlipLine } from './payslip';

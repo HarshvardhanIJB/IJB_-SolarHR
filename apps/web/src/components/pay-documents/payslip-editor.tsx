@@ -50,6 +50,8 @@ export function IdentifierSection({
   );
 }
 
+const SIZES = [1, 0.95, 0.9, 0.88, 0.85, 0.8];
+
 export function PayslipEditor({
   value,
   setup,
@@ -109,6 +111,19 @@ export function PayslipEditor({
           )}
         </div>
       </Section>
+      {value.design === 'standard' && (
+        <Section title={t('sizeTitle')} hint={t('sizeHint')}>
+          <PickField
+            label={t('size')}
+            value={String(value.scale ?? 1)}
+            options={SIZES.map((size) => ({
+              value: String(size),
+              label: t('percent', { percent: Math.round(size * 100) }),
+            }))}
+            onChange={(size) => set({ scale: Number(size) })}
+          />
+        </Section>
+      )}
       <PageSection value={value} onChange={set} />
     </>
   );
