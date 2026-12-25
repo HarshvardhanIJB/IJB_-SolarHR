@@ -90,7 +90,7 @@ export function OvertimeSettingPage() {
               </ul>
             </Banner>
           )}
-          {!data.pending && data.open.length === 0 && (
+          {data.canChange && !data.pending && data.open.length === 0 && (
             <form
               className="flex flex-col gap-4"
               noValidate

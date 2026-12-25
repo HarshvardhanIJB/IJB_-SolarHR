@@ -837,7 +837,6 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     id: 'company-overtime',
     href: '/staff/settings/overtime',
     anyOf: ['core.entity.manage'],
-    orgWide: true,
     group: 'company.nav.section',
     labelKey: 'company.nav.overtime',
   },
