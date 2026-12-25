@@ -9,7 +9,7 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { approvalRequests, roles, users, payrollPayments } from '@solarhr/db';
+import { approvalRequests, legalEntities, roles, users, payrollPayments } from '@solarhr/db';
 import { createTestClient } from '@solarhr/db/testing';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { proposeBankAccount } from '@solarhr/module-people';
@@ -252,9 +252,20 @@ export interface OutputsLogins {
   viewer: string;
 }
 
-async function redrawSlip(maker: Actor, slip: string): Promise<void> {
+/** The slip's file drawn again, in whatever layout now applies. */
+export async function redrawSlip(logins: OutputsLogins, slip: string): Promise<void> {
+  const maker = await actorOf(logins.maker);
   await withScope(database().db, maker, (s) => regeneratePayslip(s, { slipId: slip }));
   await runWorkerOnce();
+}
+
+/** The legal name of this package's own entity, as the screen lists it. */
+export async function entityName(entityId: string): Promise<string> {
+  const [row] = await database()
+    .db.select({ name: legalEntities.legalName })
+    .from(legalEntities)
+    .where(eq(legalEntities.id, entityId));
+  return row!.name;
 }
 
 /**
@@ -286,7 +297,7 @@ export async function drawSlipInCompanyLayout(
       ),
     );
   await withScope(db, await actorOf(logins.viewer), (s) => approveRequest(s, request!.id));
-  await redrawSlip(maker, slip);
+  await redrawSlip(logins, slip);
 }
 
 export async function removeCompanyLayout(
@@ -298,5 +309,5 @@ export async function removeCompanyLayout(
     await tx.execute(sql`set local session_replication_role = replica`);
     await tx.execute(sql`delete from payroll_document_layouts where legal_entity_id = ${entityId}`);
   });
-  await redrawSlip(await actorOf(logins.maker), slip);
+  await redrawSlip(logins, slip);
 }

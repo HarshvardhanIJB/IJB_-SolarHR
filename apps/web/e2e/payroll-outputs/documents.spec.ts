@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
-import { expect, expectNoAxeViolations, test, type Page } from '../auth/fixtures';
+import type { Locator } from '@playwright/test';
+import { expect, expectNoAxeViolations, setTheme, test, type Page } from '../auth/fixtures';
 import { ASHA_STATE, IDS_FILE, MAKER_STATE, NOW, VIEWER_STATE } from './env';
 import { expectNoRawKeys, open, session } from './helpers';
 import {
   closeOutputsDb,
   drawSlipInCompanyLayout,
+  entityName,
   pinClocks,
+  redrawSlip,
   removeCompanyLayout,
   slipId,
   type OutputsIds,
@@ -16,7 +19,9 @@ import {
  * The layout screen: payroll sets out a payslip of the company's own, sees it drawn on invented
  * people, sends it for approval, and the HR administrator sees the same preview and turns it down,
  * so no layout is left in force for the other checks. The same screen at 360 px only reads. An
- * employee then opens a payslip drawn in an approved layout (put back afterwards).
+ * employee then opens a payslip drawn in an approved layout, what is typed on the screen is followed
+ * to the paper, and the screen is driven by keyboard and read in the dark theme. Every layout
+ * approved here is put back.
  */
 
 const SCREEN = '/staff/payroll/settings/documents';
@@ -27,6 +32,18 @@ const noSideScroll = async (page: Page) =>
   ).toBeLessThanOrEqual(0);
 
 const paper = (page: Page) => page.frameLocator('[data-testid="preview"] iframe').locator('body');
+const storedIds = () =>
+  JSON.parse(readFileSync(IDS_FILE, 'utf8')) as OutputsIds & { logins: OutputsLogins };
+
+/** Tab, and nothing else, until the control has the focus. */
+async function tabOnto(page: Page, control: Locator) {
+  await expect(control).toBeVisible();
+  for (let i = 0; i < 200; i += 1) {
+    if (await control.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('Tab did not reach the control');
+}
 
 test('a company’s own payslip is set out and previewed', async ({ browser, baseURL, viewport }) => {
   const phone = (viewport?.width ?? 1440) < 500;
@@ -89,7 +106,7 @@ test('an employee sees the company’s payslip on screen, and Print prints that 
   baseURL,
   viewport,
 }) => {
-  const ids = JSON.parse(readFileSync(IDS_FILE, 'utf8')) as OutputsIds & { logins: OutputsLogins };
+  const ids = storedIds();
   const slip = await slipId(ids.runs.aug, ids.persons.asha);
   pinClocks(new Date(NOW));
   try {
@@ -120,6 +137,121 @@ test('an employee sees the company’s payslip on screen, and Print prints that 
     pinClocks(null);
     await closeOutputsDb();
   }
+});
+
+test('what is typed on the screen is what each document draws', async ({
+  browser,
+  baseURL,
+  viewport,
+}) => {
+  test.skip((viewport?.width ?? 1440) < 500, 'typed once, at the desk');
+  const ids = storedIds();
+  const slip = await slipId(ids.runs.aug, ids.persons.asha);
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  const { page } = maker;
+  await open(page, SCREEN);
+  const type = (label: string, words: string) =>
+    page.getByLabel(label, { exact: true }).fill(words);
+  const preview = async (...words: string[]) => {
+    await page.getByRole('button', { name: 'Show preview' }).click();
+    for (const word of words) await expect(paper(page)).toContainText(word);
+  };
+
+  await page.getByRole('radio', { name: 'Register' }).click();
+  await page.getByRole('radio', { name: 'Our own' }).click();
+  await type('Register heading', 'Typed pay sheet');
+  await type('Name of the totals row', 'Typed everybody');
+  await preview('Typed pay sheet', 'Typed everybody');
+
+  await page.getByRole('radio', { name: 'Settlement' }).click();
+  await page.getByRole('radio', { name: 'Our own' }).click();
+  await type('Statement heading', 'TYPED PARTING SHEET');
+  await type('Signature 1', 'Typed by the maker');
+  await preview('TYPED PARTING SHEET', 'Typed by the maker');
+
+  // The payslip goes the whole way: sent for this entity, approved, and on the employee's screen.
+  await page.getByRole('radio', { name: 'Payslip' }).click();
+  await page.getByRole('combobox', { name: 'Legal entity' }).click();
+  await page.getByRole('option', { name: await entityName(ids.entityId), exact: true }).click();
+  await page.getByRole('radio', { name: 'Our own' }).click();
+  await type('Payslip heading', 'TYPED PAY ADVICE');
+  await type('Heading of the details box', 'Typed about you');
+  await preview('TYPED PAY ADVICE', 'Typed about you');
+  await page.getByLabel('Applies from').focus();
+  await page.keyboard.type('01/08/2026');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-date-value="2026-08-01"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Send for approval' }).click();
+  await expect(page.getByTestId('waiting-layout')).toHaveCount(1);
+
+  pinClocks(new Date(NOW));
+  try {
+    const approver = await session(browser, baseURL!, VIEWER_STATE);
+    await open(approver.page, SCREEN);
+    await approver.page
+      .getByTestId('waiting-layout')
+      .getByRole('button', { name: 'Approve' })
+      .click();
+    await expect(approver.page.getByTestId('waiting-layout')).toHaveCount(0);
+    await approver.context.close();
+
+    await redrawSlip(ids.logins, slip);
+    const asha = await session(browser, baseURL!, ASHA_STATE);
+    await open(asha.page, `/staff/me/payslips/${slip}`);
+    const shown = asha.page.frameLocator('[data-testid="payslip-paper"] iframe').locator('body');
+    await expect(shown).toContainText('TYPED PAY ADVICE');
+    await expect(shown).toContainText('Typed about you');
+    await asha.context.close();
+  } finally {
+    await removeCompanyLayout(ids.logins, ids.entityId, slip);
+    pinClocks(null);
+    await closeOutputsDb();
+  }
+  await maker.context.close();
+});
+
+test('the screen works from the keyboard', async ({ browser, baseURL, viewport }) => {
+  test.skip((viewport?.width ?? 1440) < 500, 'a keyboard goes with the desk');
+  const maker = await session(browser, baseURL!, MAKER_STATE);
+  const { page } = maker;
+  await open(page, SCREEN);
+  const radio = (name: string) => page.getByRole('radio', { name, exact: true });
+  await tabOnto(page, radio('Payslip'));
+  await page.keyboard.press('ArrowRight');
+  await expect(radio('Register')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(radio('Register')).toBeChecked();
+  await tabOnto(page, radio('Standard'));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Space');
+  await expect(radio('Our own')).toBeChecked();
+  const heading = page.getByLabel('Register heading', { exact: true });
+  await tabOnto(page, heading);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Keyed pay sheet');
+  await tabOnto(page, page.getByRole('button', { name: 'Show preview' }));
+  await page.keyboard.press('Enter');
+  await expect(paper(page)).toContainText('Keyed pay sheet');
+  await maker.context.close();
+});
+
+test('the screen and its preview in the dark theme', async ({ browser, baseURL, viewport }) => {
+  const maker = await session(browser, baseURL!, MAKER_STATE, viewport!);
+  const { page } = maker;
+  await setTheme(page, 'dark');
+  await open(page, SCREEN);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('radio', { name: 'Our own' }).click();
+  await page.getByRole('button', { name: 'Show preview' }).click();
+  await expect(paper(page)).toContainText('Staff details');
+  // The paper stays white in a dark app: it is what prints.
+  await expect(page.frameLocator('[data-testid="preview"] iframe').locator('html')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
+  await noSideScroll(page);
+  await expectNoAxeViolations(page, 'layout screen, dark');
+  await maker.context.close();
 });
 
 test('the logo of a legal entity has its own tab', async ({ browser, baseURL, viewport }) => {
