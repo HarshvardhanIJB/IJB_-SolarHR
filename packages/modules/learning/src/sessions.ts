@@ -33,7 +33,12 @@ import {
   holdsOrgWide,
 } from './context';
 import { findTraining } from './catalogue';
-import { completeAssignment, reopenCompletion, uncountedAttendance } from './assignments';
+import {
+  completeAssignment,
+  lockAssignments,
+  reopenCompletion,
+  uncountedAttendance,
+} from './assignments';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -582,6 +587,26 @@ export async function markAttendance(
       and(eq(learningNominations.sessionId, row.id), eq(learningNominations.status, 'nominated')),
     );
   const byPerson = new Map<string, NominationRow>(booked.map((b) => [b.personId, b]));
+  // The rows these marks may complete or open again, taken in the one order (see lockAssignments).
+  if (input.marks.length > 0) {
+    const rounds = await s.tx
+      .select({ id: learningAssignments.id })
+      .from(learningAssignments)
+      .where(
+        and(
+          eq(learningAssignments.orgId, s.actor.orgId),
+          eq(learningAssignments.trainingId, row.trainingId),
+          inArray(
+            learningAssignments.personId,
+            input.marks.map((m) => m.personId),
+          ),
+        ),
+      );
+    await lockAssignments(
+      s,
+      rounds.map((r) => r.id),
+    );
+  }
   for (const mark of input.marks) {
     const nomination = byPerson.get(mark.personId);
     if (!nomination) throw new NotFoundError();

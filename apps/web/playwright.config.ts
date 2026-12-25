@@ -2442,6 +2442,44 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── The yearly tax declaration. `tax-setup` makes its own legal entity (WPT) and team with approved pay,
+    // signs in two employees and a payroll person and sets the year's dates; `tax` (1440 px) and then
+    // `tax-phone` (360 px) each declare for a person of their own, send a proof and verify it, words and
+    // amounts asserted, axe checked. It reads at 28 October 2026 through the payroll clock file, so it runs
+    // after the other packages. `tax-cleanup` (teardown) removes everything it made. E2E_TAX_ONLY=true
+    // skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'tax-setup',
+      testMatch: /\/tax\/setup\.spec\.ts/,
+      teardown: 'tax-cleanup',
+      dependencies: process.env.E2E_TAX_ONLY ? [] : ['inc-flow'],
+    },
+    { name: 'tax-cleanup', testMatch: /\/tax\/cleanup\.spec\.ts/ },
+    {
+      name: 'tax',
+      testMatch: /\/tax\/flow\.spec\.ts/,
+      dependencies: ['tax-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // After the desktop story, so the queue never holds both at once.
+    {
+      name: 'tax-phone',
+      testMatch: /\/tax\/flow\.spec\.ts/,
+      dependencies: ['tax'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // A real site from empty: the setup screen, then every navigation entry (own server; see above).
     {
       name: 'real-site',

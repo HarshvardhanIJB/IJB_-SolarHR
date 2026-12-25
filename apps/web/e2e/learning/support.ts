@@ -126,7 +126,7 @@ export async function removeLearningData(): Promise<void> {
 /**
  * The story: a team, a rule that asks its technicians for height checks (done in a session), a
  * training with a link and an assessment assigned to two of them, a session today for each of the
- * two, a certificate the second one's seat asks for, and a confirmed skill.
+ * two, a training each of the two was given only after its session, a certificate the second one's seat asks for, and a confirmed skill.
  */
 export async function createLearningStory(logins: {
   lead: string;
@@ -233,6 +233,34 @@ export async function createLearningStory(logins: {
       asha: await session(team.persons.asha),
       bala: await session(team.persons.bala),
     };
+    // Held before the training was given: booked and dated as of earlier days.
+    const gate = await training(STORY.gate);
+    const before = async (personId: string) => {
+      setLearningClockOverride(() => new Date(`${addDays(today, -3)}T10:00:00+05:30`));
+      const row = await saveSession(s, {
+        trainingId: gate.id,
+        mode: 'classroom',
+        startsLocal: `${addDays(today, -2)}T09:00`,
+        endsLocal: `${addDays(today, -2)}T10:00`,
+        trainerPersonId: team.persons.lead,
+        trainerName: '',
+        place: STORY.place,
+        link: '',
+        seats: 3,
+      });
+      await nominate(s, { sessionId: row.id, personIds: [personId] });
+      setLearningClockOverride(() => new Date(`${addDays(today, -1)}T10:00:00+05:30`));
+      return row.id;
+    };
+    const held = {
+      asha: await before(team.persons.asha),
+      bala: await before(team.persons.bala),
+    };
+    await assignTraining(s, {
+      personIds: [team.persons.asha, team.persons.bala],
+      trainingId: gate.id,
+      dueOn: addDays(today, 25),
+    });
     const height = (await listCertificationTypes(s)).find((x) => x.name === 'Working at height')!;
     await addRequirement(s, {
       positionId: team.seats.dev,
@@ -255,7 +283,7 @@ export async function createLearningStory(logins: {
       level: 2,
       note: '',
     });
-    return { heightChecks: heightChecks.id, ladder: ladder.id, sessions };
+    return { heightChecks: heightChecks.id, ladder: ladder.id, sessions, held };
   });
   setLearningClockOverride(null);
 
@@ -268,6 +296,7 @@ export async function createLearningStory(logins: {
     },
     trainings: { heightChecks: made.heightChecks, ladder: made.ladder },
     sessions: made.sessions,
+    held: made.held,
   };
 }
 

@@ -192,6 +192,7 @@ const calls: Record<string, [Who, Call]> = {
         dueSoonDays: 14,
         renewalLeadDays: 30,
         overdueRepeatDays: 7,
+        creditMonths: 12,
         skillLevels: ['One', 'Two'],
       }),
   ],

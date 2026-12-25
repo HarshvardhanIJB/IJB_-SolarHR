@@ -306,6 +306,7 @@ export const learningRouter = router({
           dueSoonDays: days,
           renewalLeadDays: days,
           overdueRepeatDays: z.number().int().min(1).max(365),
+          creditMonths: z.number().int().min(1).max(120),
           skillLevels: z.array(text(40)).min(2).max(10),
         }),
       )

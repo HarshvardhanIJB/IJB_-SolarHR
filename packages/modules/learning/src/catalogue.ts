@@ -54,6 +54,7 @@ export interface SettingsInput {
   dueSoonDays: number;
   renewalLeadDays: number;
   overdueRepeatDays: number;
+  creditMonths: number;
   skillLevels: string[];
 }
 
@@ -69,6 +70,8 @@ export async function updateSettings(s: ScopedSession, input: SettingsInput): Pr
     input.renewalLeadDays < 0 ||
     !Number.isInteger(input.overdueRepeatDays) ||
     input.overdueRepeatDays < 1 ||
+    !Number.isInteger(input.creditMonths) ||
+    input.creditMonths < 1 ||
     levels.length < 2
   ) {
     throw new ValidationError('errors.learning.badSettings');
@@ -78,6 +81,7 @@ export async function updateSettings(s: ScopedSession, input: SettingsInput): Pr
     dueSoonDays: input.dueSoonDays,
     renewalLeadDays: input.renewalLeadDays,
     overdueRepeatDays: input.overdueRepeatDays,
+    creditMonths: input.creditMonths,
     skillLevels: levels,
   };
   const before = await readSettings(s);

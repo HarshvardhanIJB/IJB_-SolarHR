@@ -226,6 +226,8 @@ export async function gatherFacts(
         policyVersionIds: [],
       };
   problems.push(...preview.problems);
+  // Tax worked without the person's declaration is not a figure a settlement may carry.
+  if (preview.declarationWithheld) problems.push('DECLARATION_WITHHELD');
   if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
   // The leaving month already computed in full by a locked run: the settlement cannot ride on it.
   const lockedFinal = await wageHistory(d, {

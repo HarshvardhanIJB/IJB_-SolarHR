@@ -90,6 +90,7 @@
         "hold_changed": "A hold was approved or lifted.",
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
+        "declaration_changed": "The tax declaration changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }
@@ -296,6 +297,10 @@
       "release_reaches_no_one": {
         "title": "A released payslip will reach no one",
         "text": "These people can no longer sign in, and there is no sign-in or no personal email on record to tell them by. Add the email to their record before the run is paid, or hand them the payslip yourself."
+      },
+      "tax_nil_months": {
+        "title": "Months with no pay counted for tax",
+        "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
       }
     },
     "detail": {
@@ -303,6 +308,7 @@
       "pan": "No PAN",
       "employeeCode": "No employee code",
       "dateOfJoining": "No joining date",
+      "DECLARATION_WITHHELD": "Tax declaration not readable by whoever calculated: someone who may prepare runs for this legal entity has to",
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
@@ -690,6 +696,7 @@
     }
   },
   "errors": {
+    "declarationWithheld": "You may not read this person's tax declaration, so their tax cannot be worked out.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",
     "notFound": "That could not be found.",

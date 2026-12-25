@@ -933,6 +933,19 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       );
     }, 300_000);
 
+    it('names August as a period the pay group locked, for each of its members (tax months)', async () => {
+      const { taxMonthFactsOf } = await import('./gather');
+      const facts = await as(preparer, (s) =>
+        taxMonthFactsOf(s, { periodFrom: SEP.from }, { start: '2026-04-01', end: '2027-03-31' }, [
+          team.fx.persons.bala,
+          team.fx.persons.dev,
+        ]),
+      );
+      // Dev was held in August: still a member of August's run (the held row is his month's record).
+      expect(facts.get(team.fx.persons.bala)?.groupLockedPeriods).toEqual([AUG.from]);
+      expect(facts.get(team.fx.persons.dev)?.groupLockedPeriods).toEqual([AUG.from]);
+    });
+
     it('opens September only after August is locked, and finds the loss of pay period close handed over', async () => {
       const run = await as(preparer, (s) =>
         createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month }),
