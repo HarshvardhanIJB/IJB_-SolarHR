@@ -41,6 +41,7 @@ export function useErrorText() {
 /** What the signed-in user may do here. The server applies scope again on every call. */
 export function useAccess() {
   const me = trpc.me.get.useQuery(undefined, { staleTime: 60_000 });
+  const overtimeUsed = useOvertimeUsed();
   return useMemo(() => {
     const grants = me.data?.grants ?? [];
     const has = (permission: string) =>
@@ -80,9 +81,14 @@ export function useAccess() {
       // Verification and period close (WP-21) add their own tabs to the section.
       verifyTeam: has('period.verify.team'),
       periods: has('period.period.read') || has('period.verify.line'),
-      overtime: has('period.overtime.read'),
+      overtime: has('period.overtime.read') && overtimeUsed === true,
     };
-  }, [me.data, me.isSuccess]);
+  }, [me.data, me.isSuccess, overtimeUsed]);
+}
+
+/** Whether the company uses overtime at all (undefined until known): its screen and tab need it. */
+export function useOvertimeUsed(): boolean | undefined {
+  return trpc.company.overtime.used.useQuery(undefined, { staleTime: 60_000 }).data;
 }
 
 /** The server's date, time and zone (the organisation's; also the fixed clock of browser tests). */

@@ -21,7 +21,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useAccess as useAttendanceAccess } from '../attendance/hooks';
+import { useAccess as useAttendanceAccess, useOvertimeUsed } from '../attendance/hooks';
 import { AttendanceSectionNav } from '../attendance/section-nav';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
@@ -44,8 +44,33 @@ const STATUS_TONE = {
   withdrawn: 'neutral',
 } as const;
 
-/** Overtime (ATT-07): what the company policy counts from the daily records, approved by the reporting manager. */
+/**
+ * Overtime (ATT-07). A company that pays none has switched it off: the screen then says so, also at
+ * its direct address, and asks for nothing else.
+ */
 export function OvertimePage() {
+  const t = useTranslations('periodClose.overtime');
+  const used = useOvertimeUsed();
+  if (used === undefined)
+    return (
+      <Page>
+        <Skeleton className="h-96 w-full" rounded="card" />
+      </Page>
+    );
+  if (!used)
+    return (
+      <Page>
+        <PageHeader title={t('title')} />
+        <Card>
+          <EmptyState illustration="inbox" title={t('offTitle')} description={t('offBody')} />
+        </Card>
+      </Page>
+    );
+  return <Overtime />;
+}
+
+/** What the company policy counts from the daily records, approved by the reporting manager. */
+function Overtime() {
   const t = useTranslations('periodClose.overtime');
   const access = useCloseAccess();
   const choice = usePeriodChoice();

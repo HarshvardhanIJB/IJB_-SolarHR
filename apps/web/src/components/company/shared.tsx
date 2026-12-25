@@ -84,6 +84,7 @@ const items = [
     exact: true,
     needs: 'approvals.workflow.manage',
   },
+  { id: 'overtime', href: '/staff/settings/overtime', exact: true, needs: 'core.entity.manage' },
 ] as const;
 
 /** Links between the company set-up screens, only those the person may open (one row; scrolls on phones). */

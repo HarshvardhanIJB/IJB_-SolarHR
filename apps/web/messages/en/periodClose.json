@@ -34,7 +34,8 @@
     "dayNotClosed": "That day is not in a closed period. Use the loss of pay conversion in leave for open days.",
     "badDays": "Choose a full day or half a day.",
     "alreadyLossOfPay": "That day is already loss of pay.",
-    "alreadyRaised": "Loss of pay for that day was already raised."
+    "alreadyRaised": "Loss of pay for that day was already raised.",
+    "overtimeSwitchedOff": "The company has switched overtime off."
   },
   "period": {
     "choose": "Attendance period",
@@ -423,7 +424,9 @@
       "rejectBody": "It will not count for pay. You may say why.",
       "sendBackTitle": "Send this overtime back?",
       "sendBackBody": "Say what should be checked."
-    }
+    },
+    "offTitle": "Overtime is switched off",
+    "offBody": "The company does not use overtime, so none is worked out or approved here."
   },
   "closedMark": {
     "label": "Closed"

@@ -657,7 +657,8 @@
       "approverIsMaker": "The person who made the change cannot approve it.",
       "correctionNeedsApproved": "Only an approved version can be corrected.",
       "needsDate": "Pick the date it takes effect.",
-      "invalidAtApproval": "The draft has problems and cannot be approved."
+      "invalidAtApproval": "The draft has problems and cannot be approved.",
+      "overtimeSwitchedOff": "The company has switched overtime off, so an overtime policy cannot be published."
     }
   }
 }

@@ -4,7 +4,8 @@
     "entities": "Legal entities",
     "locations": "Locations",
     "documentTypes": "Document types",
-    "limits": "Limits in approval routes"
+    "limits": "Limits in approval routes",
+    "overtime": "Overtime"
   },
   "common": {
     "cancel": "Cancel",
@@ -360,7 +361,8 @@
       "closeBlocked": "It cannot be closed yet: {list}.",
       "closeBefore": "It cannot be closed before {date}, the latest start or locked payroll on it.",
       "rejectNeedsReason": "Say why you are rejecting it, so it can be proposed again.",
-      "noSendBack": "A company set-up change is not sent back: reject it with a reason and it can be proposed again."
+      "noSendBack": "A company set-up change is not sent back: reject it with a reason and it can be proposed again.",
+      "overtimeOpen": "Some overtime is still open. Finish it first: the Overtime page lists it."
     },
     "documents": {
       "typeInUse": "Documents were filed under this type, so it cannot be removed. Stop offering it instead.",
@@ -427,7 +429,8 @@
       "consentRequired": "Consent needed",
       "consentPurpose": "Consent purpose",
       "consentTextVersion": "Consent wording version",
-      "active": "Offered for new uploads"
+      "active": "Offered for new uploads",
+      "overtimeNotUsed": "Overtime is not used"
     },
     "previewLabel": "What this change does",
     "colField": "Field",
@@ -480,5 +483,18 @@
     "UP": "Uttar Pradesh",
     "UK": "Uttarakhand",
     "WB": "West Bengal"
+  },
+  "overtime": {
+    "title": "Overtime",
+    "subtitle": "Whether the company uses overtime at all.",
+    "on": "Overtime is used.",
+    "off": "Overtime is not used: nothing is worked out, approved or paid as overtime.",
+    "law": "The law gives covered workers overtime at twice the rate. Ask your adviser who is covered before switching it off.",
+    "openTitle": "Finish this before switching overtime off",
+    "undecided": "{count, plural, one {# overtime line is} other {# overtime lines are}} waiting for approval ({from} to {to}). Approve or reject them.",
+    "unpaid": "{count, plural, one {# approved overtime line is} other {# approved overtime lines are}} not paid yet ({from} to {to}). Close that period and lock its pay run.",
+    "reason": "Reason (optional)",
+    "proposeOff": "Propose switching overtime off",
+    "proposeOn": "Propose using overtime again"
   }
 }

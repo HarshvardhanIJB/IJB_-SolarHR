@@ -8,6 +8,7 @@ import {
   getCompanyChange,
   getEntityOverview,
   getLocationDependents,
+  getOvertimeSetting,
   isRealDate,
   limitProposalSchema,
   legalEntitiesResource,
@@ -15,10 +16,13 @@ import {
   listLimits,
   locationCloseCheck,
   locationProposalSchema,
+  overtimeNotUsed,
+  overtimeProposalSchema,
   proposeDocumentTypeChange,
   proposeEntityChange,
   proposeLimit,
   proposeLocationChange,
+  proposeOvertimeSetting,
 } from '@solarhr/core';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
@@ -54,6 +58,22 @@ export const company = router({
     propose: permissionProcedure('documents.type.manage')
       .input(documentTypeProposalSchema)
       .mutation(({ ctx, input }) => ctx.scope((s) => proposeDocumentTypeChange(s, input))),
+  }),
+  /** "Overtime is not used": the company's switch, proposed by one user and approved by another. */
+  overtime: router({
+    /** Whether overtime is in use: what the menus and the overtime screen ask. */
+    used: authedProcedure.query(({ ctx }) =>
+      ctx.scope(async (s) => !(await overtimeNotUsed(s.tx, s.actor.orgId))),
+    ),
+    get: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
+      ctx.scope((s) => getOvertimeSetting(s)),
+    ),
+    changes: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
+      ctx.scope((s) => listCompanyChanges(s, { subject: 'setting' })),
+    ),
+    propose: permissionProcedure(p['core.entity.manage'])
+      .input(overtimeProposalSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeSetting(s, input))),
   }),
   /** One proposal with its before-and-after list, for the person it is sent to (any kind). */
   changes: router({

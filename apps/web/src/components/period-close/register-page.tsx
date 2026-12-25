@@ -4,6 +4,7 @@ import { Badge, Banner, EmptyState, Page, PageHeader, Select, Skeleton } from '@
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useOvertimeUsed } from '../attendance/hooks';
 import { AttendanceSectionNav } from '../attendance/section-nav';
 import { LoadError } from '../load-error';
 import { dayText, formatDay, useErrorText, usePeriodLabel, type PayableRow } from './hooks';
@@ -95,6 +96,10 @@ function RegisterTable({ rows }: { rows: PayableRow[] }) {
   const locale = useLocale();
   const hours = (minutes: number) =>
     `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+  // A company that has switched overtime off has no overtime column; a period from before the
+  // switch keeps the hours it was paid on.
+  const used = useOvertimeUsed();
+  const overtime = used === true || rows.some((r) => r.overtimeMinutes > 0);
   return (
     <div
       role="region"
@@ -130,9 +135,11 @@ function RegisterTable({ rows }: { rows: PayableRow[] }) {
             <th scope="col" className="px-3 py-2 text-right">
               {t('reversals')}
             </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('overtime')}
-            </th>
+            {overtime && (
+              <th scope="col" className="px-3 py-2 text-right">
+                {t('overtime')}
+              </th>
+            )}
             <th scope="col" className="px-3 py-2 text-right">
               {t('holidayWork')}
             </th>
@@ -174,9 +181,11 @@ function RegisterTable({ rows }: { rows: PayableRow[] }) {
                   ? '–'
                   : dayText(r.earlierReversals.reduce((n, l) => n + l.milliDays, 0))}
               </td>
-              <td className="num px-3 py-2 text-right">
-                {r.overtimeMinutes > 0 ? hours(r.overtimeMinutes) : '–'}
-              </td>
+              {overtime && (
+                <td className="num px-3 py-2 text-right">
+                  {r.overtimeMinutes > 0 ? hours(r.overtimeMinutes) : '–'}
+                </td>
+              )}
               <td className="num px-3 py-2 text-right">
                 {r.holidayWorkExtraPay.length > 0 ? r.holidayWorkExtraPay.length : '–'}
               </td>
