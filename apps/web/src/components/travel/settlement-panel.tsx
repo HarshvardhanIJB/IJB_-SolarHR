@@ -145,11 +145,6 @@ export function SettlementPanel({
   });
   const pending = usePendingPhotos(claimId ?? undefined, can.enterActuals);
   const waiting = pending.data ?? [];
-  // The reading may finish while the form is open: what is shown is the latest.
-  const checked = checking
-    ? (waiting.find((w) => w.captureId === checking.captureId) ?? checking)
-    : null;
-
   const start = trpc.travel.settlement.start.useMutation({ onError: fail });
   const addBill = trpc.travel.settlement.addBill.useMutation({ onError: fail });
   const updateBill = trpc.travel.settlement.updateBill.useMutation({ onError: fail });
@@ -344,6 +339,8 @@ export function SettlementPanel({
   };
 
   const openEdit = (line: LineView) => {
+    // Never the waiting photo's values over a line that is being edited.
+    setChecking(null);
     if (!line.billId || !line.facts) {
       setKind('other');
     } else {
@@ -702,24 +699,26 @@ export function SettlementPanel({
           </div>
           <BillForm
             // The first values are read once: the form starts again when the fare and hotel categories arrive.
-            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checked ? `${checked.captureId}-${checked.reading?.state ?? ''}` : ''}`}
+            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checking?.captureId ?? ''}`}
             claimId={claimId}
             today={today}
             categories={categoryRows}
             projects={projects.data ?? []}
             costCentres={centres.data ?? []}
-            {...(checked
+            {...(checking
               ? {
                   photo: {
-                    preview: <PhotoPreview photo={checked} />,
+                    preview: <PhotoPreview photo={checking} />,
                     read:
-                      checked.reading?.state === 'done' ? offered(checked.reading.proposed) : null,
+                      checking.reading?.state === 'done'
+                        ? offered(checking.reading.proposed)
+                        : null,
                   },
                 }
               : {})}
             initial={
-              checked
-                ? draftFromPhoto(offered(checked.reading?.proposed ?? {}))
+              checking
+                ? draftFromPhoto(offered(checking.reading?.proposed ?? {}))
                 : editingBill
                   ? draftFromBill(editingBill)
                   : {

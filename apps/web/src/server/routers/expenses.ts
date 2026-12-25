@@ -17,6 +17,7 @@ import {
   requestBillPhoto,
   setCoordinateRetention,
   setDuplicateReason,
+  stopReading,
   switchReaderOff,
   checkClaim,
   chooseRoute,
@@ -158,6 +159,11 @@ const photos = router({
   pending: create
     .input(z.object({ claimId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => pendingPhotos(s, input.claimId))),
+  stopReading: create
+    .input(z.object({ captureId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => stopReading(s, input.captureId).then(() => ({ ok: true as const }))),
+    ),
   discard: create
     .input(z.object({ captureId: id }))
     .mutation(({ ctx, input }) =>

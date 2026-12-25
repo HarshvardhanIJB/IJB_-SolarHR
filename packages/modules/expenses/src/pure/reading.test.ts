@@ -53,5 +53,7 @@ describe('what a reader proposes', () => {
     expect(
       corrections(out, { vendor: 'Demo Travels', amountPaise: '84000', billNumber: '' }),
     ).toEqual([{ field: 'vendor', proposed: 'Demo Travles', confirmed: 'Demo Travels' }]);
+    // A record with no such field changed nothing of it.
+    expect(corrections(out, { vendor: 'Demo Travles' })).toEqual([]);
   });
 });

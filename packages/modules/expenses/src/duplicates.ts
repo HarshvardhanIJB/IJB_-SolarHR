@@ -282,9 +282,28 @@ async function claimsReadable(s: ScopedSession, ids: string[]): Promise<Set<stri
 }
 
 /**
- * Two people handing in the same bill at once see each other: a lock per file and per bill number,
- * taken in one order, held to the end of the transaction.
+ * Two people handing in the same bill at once see each other, whether on claims or in petty cash:
+ * a lock per file and per bill number, taken in one order, held to the end of the transaction.
  */
+export async function lockBillKeys(
+  s: ScopedSession,
+  bills: readonly { sha256: string | null; billNumber: string | null }[],
+): Promise<void> {
+  const keys = [
+    ...new Set(
+      bills.flatMap((b) => [
+        ...(b.sha256 ? [`file:${b.sha256}`] : []),
+        ...(billKey(b.billNumber) ? [`number:${billKey(b.billNumber)}`] : []),
+      ]),
+    ),
+  ].sort();
+  for (const key of keys) {
+    await s.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`bill:${s.actor.orgId}:${key}`}, 0))`,
+    );
+  }
+}
+
 export async function lockBillsForSubmit(
   s: ScopedSession,
   bills: readonly BillLine[],
@@ -293,20 +312,13 @@ export async function lockBillsForSubmit(
     s,
     bills.map((b) => b.documentId),
   );
-  const keys = [
-    ...new Set([
-      ...[...hashes.values()].map((h) => `file:${h}`),
-      ...bills
-        .map((b) => billKey(b.billNumber))
-        .filter(Boolean)
-        .map((n) => `number:${n}`),
-    ]),
-  ].sort();
-  for (const key of keys) {
-    await s.tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`expense-bill:${s.actor.orgId}:${key}`}, 0))`,
-    );
-  }
+  await lockBillKeys(
+    s,
+    bills.map((b) => ({
+      sha256: b.documentId ? (hashes.get(b.documentId) ?? null) : null,
+      billNumber: b.billNumber,
+    })),
+  );
 }
 
 export const REASON_MIN = 5;

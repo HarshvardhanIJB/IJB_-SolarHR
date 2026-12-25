@@ -112,7 +112,17 @@ function scrubTiff(bytes: Uint8Array, start: number, end: number): PhotoFacts {
       return hit ? ascii(bytes, hit.at, hit.size) : '';
     };
     const taken = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(text(DATE_TAKEN));
-    if (taken && taken[1] !== '0000') {
+    const sensible =
+      taken &&
+      taken[1] !== '0000' &&
+      [
+        [taken[2], 1, 12],
+        [taken[3], 1, 31],
+        [taken[4], 0, 23],
+        [taken[5], 0, 59],
+        [taken[6], 0, 59],
+      ].every(([text, from, to]) => Number(text) >= Number(from) && Number(text) <= Number(to));
+    if (sensible) {
       const offset = /^[+-]\d{2}:\d{2}$/.exec(text(OFFSET_TAKEN))?.[0] ?? null;
       takenAt = {
         local: `${taken[1]}-${taken[2]}-${taken[3]}T${taken[4]}:${taken[5]}:${taken[6]}`,

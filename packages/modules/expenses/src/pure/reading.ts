@@ -136,7 +136,9 @@ export function corrections(
   proposed: Proposed,
   confirmed: Readonly<Record<string, string>>,
 ): Correction[] {
-  return Object.entries(offered(proposed))
-    .filter(([field, value]) => (confirmed[field] ?? '') !== value)
-    .map(([field, value]) => ({ field, proposed: value, confirmed: confirmed[field] ?? '' }));
+  return Object.entries(offered(proposed)).flatMap(([field, value]) => {
+    // A record that has no such field (a petty cash voucher has no GSTIN) changed nothing of it.
+    const now = confirmed[field];
+    return now === undefined || now === value ? [] : [{ field, proposed: value, confirmed: now }];
+  });
 }

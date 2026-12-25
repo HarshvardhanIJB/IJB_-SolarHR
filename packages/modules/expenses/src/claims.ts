@@ -517,9 +517,16 @@ export async function updateBill(
   if (!EDITABLE.includes(claim.status as ClaimStatus))
     throw new ConflictError('errors.expenses.notEditable');
   await validateBill(s, claim, input, await orgToday(s));
+  const next = values(claim, input, s.actor.userId, bill);
+  // A reason was given for this bill as it was: what matches is looked at again, and asked again.
+  const another =
+    next.vendor !== bill.vendor ||
+    next.billNumber !== bill.billNumber ||
+    next.billDate !== bill.billDate ||
+    next.amountPaise !== bill.amountPaise;
   await s.tx
     .update(expenseBills)
-    .set({ ...values(claim, input, s.actor.userId, bill) })
+    .set({ ...next, ...(another ? { duplicateReason: null } : {}) })
     .where(eq(expenseBills.id, bill.id));
   await s.audit({
     action: 'expenses.bill.update',
@@ -736,6 +743,7 @@ export async function completeBillUpload(
     .update(expenseBills)
     .set({
       documentId: result.documentId,
+      duplicateReason: null,
       late,
       updatedBy: s.actor.userId,
     })
@@ -1003,11 +1011,7 @@ async function billViews(
   const centres = await dimensionNames(s, 'cost_centre');
   const matches = withChecks ? await claimDuplicates(s, claim, rows) : new Map();
   const photos = withChecks
-    ? await photoViews(
-        s,
-        claim,
-        rows.map((b) => b.id),
-      )
+    ? await photoViews(s, claim, new Map(rows.map((b) => [b.id, confirmedValues(b)])))
     : new Map<string, BillPhotoView>();
   return rows.map((b) => ({
     id: b.id,

@@ -109,6 +109,7 @@ export {
   discardBillPhoto,
   pendingPhotos,
   requestBillPhoto,
+  stopReading,
   type PendingPhoto,
 } from './capture/claim-photos';
 export * from './reader/reader';
@@ -144,6 +145,7 @@ export {
   billKey,
   checkDuplicateReason,
   claimDuplicates,
+  lockBillKeys,
   registerBillDuplicateSource,
   type BillMatch,
   type DuplicateSource,

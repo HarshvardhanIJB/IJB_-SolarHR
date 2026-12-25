@@ -283,7 +283,17 @@ export async function voucherRegister(
  * A draft's photo: what was read from it, and where it was captured for the custodian, the
  * draft's approvers and those allowed to see bill locations. The caller may read the float.
  */
-async function draftPhoto(s: ScopedSession, draftId: string): Promise<BillPhotoView | null> {
+async function draftPhoto(
+  s: ScopedSession,
+  draftId: string,
+  now: {
+    amountPaise: bigint;
+    txnDate: string;
+    party: string;
+    billNumber: string | null;
+    categoryCode: string | null;
+  },
+): Promise<BillPhotoView | null> {
   const capture = (await capturesOf(s, [draftId])).get(draftId);
   if (!capture) return null;
   const read = capture.replaced ? undefined : (await readsOf(s, [capture.id])).get(capture.id);
@@ -296,7 +306,13 @@ async function draftPhoto(s: ScopedSession, draftId: string): Promise<BillPhotoV
   return {
     captureId: capture.id,
     mediaType: capture.mediaType,
-    reading: readingView(read),
+    reading: readingView(read, {
+      amountPaise: now.amountPaise.toString(),
+      billDate: now.txnDate,
+      vendor: now.party,
+      billNumber: now.billNumber ?? '',
+      categoryCode: now.categoryCode ?? '',
+    }),
     location: allowed ? await locationView(s, capture, null) : null,
   };
 }
@@ -314,7 +330,7 @@ export async function getVoucher(s: ScopedSession, voucherId: string) {
     !view!.reversedBy &&
     !view!.cancelPending &&
     ((await isCustodian(s, float)) || (await mayManage(s, float)));
-  const photo = row.draftId ? await draftPhoto(s, row.draftId) : null;
+  const photo = row.draftId ? await draftPhoto(s, row.draftId, row) : null;
   return { ...view!, floatName: float.name, canCancel, photo };
 }
 
@@ -370,7 +386,7 @@ export async function getDraft(s: ScopedSession, draftId: string) {
   const [view] = await floatViews(s, [float]);
   return {
     draft: draftView(row, await dimensionNames(s, 'category')),
-    photo: await draftPhoto(s, row.id),
+    photo: await draftPhoto(s, row.id, row),
     float: view!,
     voucherLimitPaise: settings.voucherLimitPaise.toString(),
     canPost: (row.status === 'draft' || row.status === 'approved') && (await isCustodian(s, float)),

@@ -56,7 +56,9 @@ import {
   setDuplicateReason,
   setExpensesClockOverride,
   submitClaim,
+  stopReading,
   switchReaderOff,
+  updateBill,
   withdrawClaim,
   type BillInput,
   type BillReader,
@@ -334,6 +336,24 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
           db().update(billReads).set({ proposed: {} }).where(eq(billReads.id, kept!.id)),
         ),
       ).toContain('is kept');
+    });
+
+    it('shows what was changed after the line was saved, too', async () => {
+      const [line] = await db().select().from(expenseBills).where(eq(expenseBills.claimId, claimA));
+      const typed = manual({ vendor: 'Shree Sai Travels', amountPaise: 184_000n });
+      await as(asha, (s) => updateBill(s, line!.id, typed));
+      expect(
+        (await viewBill(asha, claimA, line!.id)).photo!.reading!.corrections.map((c) => c.field),
+      ).toEqual(expect.arrayContaining(['vendor', 'amountPaise']));
+      await as(asha, (s) => updateBill(s, line!.id, manual({ vendor: 'Shree Sai Travels' })));
+    });
+
+    it('stops reading when the person types instead', async () => {
+      const photo = await upload(asha, claimA, sample('taxi', 12));
+      await as(asha, (s) => stopReading(s, photo.captureId));
+      expect(await sweep(createStandInReader())).toMatchObject({ done: 0, failed: 0 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('abandoned');
+      await as(asha, (s) => discardBillPhoto(s, photo.captureId));
     });
 
     it('says when it could not read a bill, and the person types it', async () => {
@@ -637,6 +657,11 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(await rejection(as(bala, (s) => setDuplicateReason(s, line.id, 'ok')))).toContain(
         'duplicateReasonLength',
       );
+      await as(bala, (s) => setDuplicateReason(s, line.id, 'We travelled together.'));
+      // A reason belongs to the bill it was given for: a changed bill asks again.
+      const changed = manual({ vendor: 'Another Vendor', amountPaise: 9_500n });
+      await as(bala, (s) => updateBill(s, line.id, changed));
+      expect((await viewBill(bala, claimB, line.id)).duplicateReason).toBeNull();
       await as(bala, (s) => setDuplicateReason(s, line.id, 'We travelled together.'));
     });
 

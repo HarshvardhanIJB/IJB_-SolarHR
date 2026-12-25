@@ -31,6 +31,12 @@ describe('a photo’s own location', () => {
     expect(has(done.bytes, 'invented')).toBe(true);
   });
 
+  it('takes no time from a camera clock that says an impossible one', () => {
+    for (const taken of ['2026:09:21 24:00:00', '2026:09:21 13:60:00', '2026:13:01 10:00:00']) {
+      expect(scrubPhotoLocation(cameraJpeg({ ...PLACE, taken })).takenAt).toBeNull();
+    }
+  });
+
   it('keeps the southern and western signs', () => {
     const done = scrubPhotoLocation(cameraJpeg({ lat: -33.5, lng: -70.25 }));
     expect(done.place).toEqual({ lat: -33.5, lng: -70.25 });

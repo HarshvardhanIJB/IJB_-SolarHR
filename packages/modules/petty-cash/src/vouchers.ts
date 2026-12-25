@@ -170,9 +170,15 @@ export async function saveDraft(s: ScopedSession, input: DraftInput): Promise<Dr
     if (draft.floatId !== float.id || draft.status !== 'draft') {
       throw new ConflictError('errors.pettycash.notEditable');
     }
+    // A reason was given for the bill as it was: a changed one is asked about again.
+    const another =
+      values.party !== draft.party ||
+      values.billNumber !== draft.billNumber ||
+      values.txnDate !== draft.txnDate ||
+      values.amountPaise !== draft.amountPaise;
     const [row] = await s.tx
       .update(pettyCashDrafts)
-      .set(values)
+      .set({ ...values, ...(another ? { duplicateReason: null } : {}) })
       .where(eq(pettyCashDrafts.id, draft.id))
       .returning();
     await s.audit({
@@ -274,7 +280,7 @@ export async function completeBillUpload(
   await queueRead(s, capture, config);
   await s.tx
     .update(pettyCashDrafts)
-    .set({ documentId, updatedBy: s.actor.userId })
+    .set({ documentId, duplicateReason: null, updatedBy: s.actor.userId })
     .where(eq(pettyCashDrafts.id, draft.id));
   await s.audit({
     action: 'pettycash.draft.bill_added',
@@ -403,7 +409,9 @@ export async function postDraft(
   // An approver has seen an approved draft's date; any other is checked again as it is posted.
   if (draft.status === 'draft') await assertDate(s, float.id, draft.txnDate);
   const flags = payment ? await findDuplicates(s, draft) : [];
-  // A bill that looks already paid goes on only with a stated reason, whatever the settings.
+  // A bill that looks already paid goes on only with a stated reason, whatever the settings; a
+  // match the approver was not shown needs one given now.
+  const unseen = draft.status === 'approved' && newFlags(flags, draft.approvalFlags);
   if (flags.length > 0) {
     const reason = input.duplicateReason?.trim();
     if (reason) {
@@ -420,7 +428,7 @@ export async function postDraft(
         entityId: draft.id,
         after: { reason },
       });
-    } else if (!draft.duplicateReason) {
+    } else if (!draft.duplicateReason || unseen) {
       return { status: 'needs_reason', reasons: ['duplicate_bill'], flags };
     }
   }

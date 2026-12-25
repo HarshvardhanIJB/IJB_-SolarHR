@@ -101,6 +101,10 @@ export function PendingPhotoCard({
   });
   const state = photo.reading?.state;
   const reading = isReading(photo);
+  const stop = trpc.expenses.photos.stopReading.useMutation({
+    onSuccess: onCheck,
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
   return (
     <Card padding="md" data-testid="pending-photo" data-state={state ?? 'none'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -121,7 +125,9 @@ export function PendingPhotoCard({
         <Button
           size="sm"
           variant={reading ? 'ghost' : 'primary'}
-          onClick={onCheck}
+          loading={stop.isPending}
+          // Typing while it is still being read stops the reading.
+          onClick={() => (reading ? stop.mutate({ captureId: photo.captureId }) : onCheck())}
           data-testid="check-photo"
         >
           {reading ? t('typeNow') : t('check')}

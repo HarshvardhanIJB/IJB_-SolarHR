@@ -9,7 +9,7 @@ import {
   type PettyFlag,
 } from '@solarhr/db';
 import { hasPermission, type ScopedSession } from '@solarhr/core';
-import type { DuplicateSource } from '@solarhr/module-expenses';
+import { lockBillKeys, type DuplicateSource } from '@solarhr/module-expenses';
 import { pettyCashPermissions as p } from './permissions';
 import { floatsResource } from './resources';
 import { billNumberKey, partyKey, voucherLabel } from './pure/cash';
@@ -113,17 +113,6 @@ export interface PayingVoucher {
   match: PettyFlag['match'];
 }
 
-/** Takes a transaction lock on the bill (by file and by number) so two posting it at once see each other. */
-async function lockBill(s: ScopedSession, hash: string | null, number: string): Promise<void> {
-  for (const key of [hash ? `file:${hash}` : null, number ? `number:${number}` : null]) {
-    if (key) {
-      await s.tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`pettycash:${s.actor.orgId}:${key}`}, 0))`,
-      );
-    }
-  }
-}
-
 /**
  * The petty cash vouchers that already paid this bill: the same file, or the same bill number with
  * the same amount or payee. Cancelled vouchers do not count. It reads across every float of the
@@ -135,7 +124,8 @@ export async function vouchersPayingBill(
   bill: BillKey,
 ): Promise<PayingVoucher[]> {
   const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
-  await lockBill(s, bill.sha256, number);
+  // The same lock a claim takes when it is handed in, so the two see each other.
+  await lockBillKeys(s, [{ sha256: bill.sha256, billNumber: bill.billNumber }]);
   const found = new Map<string, PayingVoucher>();
   const add = (
     v: Awaited<ReturnType<typeof voucherMatches>>[number],

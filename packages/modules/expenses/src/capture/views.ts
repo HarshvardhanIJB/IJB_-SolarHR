@@ -16,7 +16,7 @@ export interface ReadingView {
   errorCode: string | null;
   proposed: Proposed;
   confirmed: boolean;
-  /** What the person changed from what was filled in, once confirmed. */
+  /** How the line differs now from what was filled in, once it was made from the reading. */
   corrections: Correction[];
 }
 
@@ -28,7 +28,11 @@ export interface BillPhotoView {
   location: LocationView | null;
 }
 
-export function readingView(read: ReadRow | undefined): ReadingView | null {
+/** `current` is the line as it is now: what was changed after it was first saved counts too. */
+export function readingView(
+  read: ReadRow | undefined,
+  current?: Readonly<Record<string, string>>,
+): ReadingView | null {
   if (!read) return null;
   const proposed = proposedOf(read);
   return {
@@ -36,7 +40,7 @@ export function readingView(read: ReadRow | undefined): ReadingView | null {
     errorCode: read.errorCode,
     proposed,
     confirmed: read.confirmedAt !== null,
-    corrections: read.confirmed ? corrections(proposed, read.confirmed) : [],
+    corrections: read.confirmed ? corrections(proposed, current ?? read.confirmed) : [],
   };
 }
 
@@ -45,6 +49,7 @@ export async function photoView(
   claim: ClaimRow,
   capture: CaptureRow,
   read: ReadRow | undefined,
+  current?: Readonly<Record<string, string>>,
 ): Promise<BillPhotoView> {
   const allowed = await maySeeLocation(s, {
     capturedBy: capture.capturedBy,
@@ -55,18 +60,18 @@ export async function photoView(
   return {
     captureId: capture.id,
     mediaType: capture.mediaType,
-    reading: readingView(read),
+    reading: readingView(read, current),
     location: allowed ? await locationView(s, capture, claim.tripId) : null,
   };
 }
 
-/** By bill id, for the bills of one claim that have a captured file. */
+/** By bill id, for the bills of one claim (given as they are now) that have a captured file. */
 export async function photoViews(
   s: ScopedSession,
   claim: ClaimRow,
-  billIds: readonly string[],
+  lines: ReadonlyMap<string, Readonly<Record<string, string>>>,
 ): Promise<Map<string, BillPhotoView>> {
-  const captures = await capturesOf(s, billIds);
+  const captures = await capturesOf(s, [...lines.keys()]);
   const reads = await readsOf(
     s,
     [...captures.values()].map((c) => c.id),
@@ -74,7 +79,7 @@ export async function photoViews(
   const out = new Map<string, BillPhotoView>();
   for (const [billId, capture] of captures) {
     const read = capture.replaced ? undefined : reads.get(capture.id);
-    out.set(billId, await photoView(s, claim, capture, read));
+    out.set(billId, await photoView(s, claim, capture, read, lines.get(billId)));
   }
   return out;
 }

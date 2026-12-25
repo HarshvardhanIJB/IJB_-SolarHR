@@ -560,7 +560,7 @@
     "failed": "The bill could not be read. Type it in.",
     "timed_out": "Reading took too long. Type it in.",
     "skipped": "This file cannot be read (too large or not a supported type). Type it in.",
-    "abandoned": "Reading was switched off. Type it in.",
+    "abandoned": "Not read. Type it in.",
     "notRead": "Not read. Type it in.",
     "check": "Check and save",
     "typeNow": "Type it now",

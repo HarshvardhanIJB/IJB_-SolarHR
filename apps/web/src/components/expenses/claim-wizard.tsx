@@ -203,11 +203,6 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   };
 
   const waiting = pending.data ?? [];
-  // The reading may finish while the form is open: what is shown is the latest.
-  const checked = checking
-    ? (waiting.find((w) => w.captureId === checking.captureId) ?? checking)
-    : null;
-
   const data = claim.data;
   const bills = useMemo(() => data?.bills ?? [], [data]);
   const total = useMemo(() => bills.reduce((acc, b) => acc + BigInt(b.amountPaise), 0n), [bills]);
@@ -444,7 +439,14 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                   <ReadingNote photo={bill.photo} />
                   <DuplicateNote bill={bill} editable onSaved={refresh} />
                   <div className="mt-3 flex gap-2">
-                    <Button size="sm" leading={<Pencil />} onClick={() => setEditing(bill)}>
+                    <Button
+                      size="sm"
+                      leading={<Pencil />}
+                      onClick={() => {
+                        setChecking(null);
+                        setEditing(bill);
+                      }}
+                    >
                       {t('edit')}
                     </Button>
                     <Button
@@ -474,22 +476,21 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 onDiscarded={refresh}
               />
             ))}
-          {checked && (
+          {checking && (
             <Card padding="md" data-testid="check-bill">
               <h2 className="mb-3 text-headline">{tp('newBill')}</h2>
               <BillForm
-                // A reading that finishes fills the form again from what was read.
-                key={`${checked.captureId}-${checked.reading?.state === 'done' ? 'read' : 'typed'}`}
+                key={checking.captureId}
                 claimId={claimId!}
                 today={orgToday}
                 categories={categories.data ?? []}
                 projects={projects.data ?? []}
                 costCentres={centres.data ?? []}
-                initial={draftFromPhoto(offered(checked.reading?.proposed ?? {}))}
+                initial={draftFromPhoto(offered(checking.reading?.proposed ?? {}))}
                 photo={{
-                  preview: <PhotoPreview photo={checked} />,
+                  preview: <PhotoPreview photo={checking} />,
                   read:
-                    checked.reading?.state === 'done' ? offered(checked.reading.proposed) : null,
+                    checking.reading?.state === 'done' ? offered(checking.reading.proposed) : null,
                 }}
                 busy={uploading}
                 submitLabel={t('saveBill')}

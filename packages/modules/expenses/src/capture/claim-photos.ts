@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, isNull, notExists } from '@solarhr/db/orm';
-import { billCaptures, expenseBills } from '@solarhr/db';
+import { and, asc, eq, inArray, isNull, notExists } from '@solarhr/db/orm';
+import { billCaptures, billReads, expenseBills } from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { requestDownload, requestUpload, type DocumentDeps } from '@solarhr/core/documents';
 import { BILL_DOCUMENT_TYPE, BILL_OWNER_TYPE, MAX_BILLS_PER_CLAIM, AUDIT } from '../constants';
@@ -168,6 +168,21 @@ export async function billPhotoDownload(
     metadata: { documentId: capture.documentId },
   });
   return requestDownload(trustedSession(s), capture.documentId, {}, deps);
+}
+
+/** The person types instead of waiting: what the reader may still say is not used. */
+export async function stopReading(s: ScopedSession, captureId: string): Promise<void> {
+  const capture = await ownPending(s, captureId);
+  await s.tx
+    .update(billReads)
+    .set({ state: 'abandoned', errorCode: 'typed', finishedAt: clockNow() })
+    .where(
+      and(
+        eq(billReads.orgId, s.actor.orgId),
+        eq(billReads.captureId, capture.id),
+        inArray(billReads.state, ['queued', 'running']),
+      ),
+    );
 }
 
 /** Puts an unused photo aside. The file and its capture stay; no line is made from it. */
