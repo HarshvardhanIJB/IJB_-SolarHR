@@ -292,14 +292,14 @@ export const ALLOWED: readonly Allowed[] = [
     text: 'No review has been recorded yet.',
     record: /^Neeraj Demo-Kulkarni/,
     sort: 'b',
-    why: 'Joined weeks ago: no review is due yet.',
+    why: 'Not yet due.',
   },
   {
     screen: '/staff/people/probation/[employmentId]',
     text: 'No review has been recorded yet.',
     record: /^(Mahesh Demo-Prajapati|Swati Demo-Deshpande)/,
     sort: 'b',
-    why: 'Probation ends within two weeks: recording the review is the task still to do.',
+    why: 'Confirmation is due and the review is not recorded yet: the demo shows HR’s due list with them on it.',
   },
   {
     screen: '/staff/payroll/runs/[id]',
