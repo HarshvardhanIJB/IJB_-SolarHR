@@ -15,10 +15,12 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { readDocument, requestDownload, storeDocument } from '@solarhr/core/documents';
-import { buildDocumentHtml, type LetterEntity } from '@solarhr/core/templates';
+import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
+import { buildDocumentHtml, entityImages, type LetterEntity } from '@solarhr/core/templates';
 import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
 import { delegated, orgDays, require_, type FileDeps } from './context';
 import { sha256 } from './hash';
+import { runMusterSweep } from './muster';
 import { registerData } from './register-data';
 import { calendarEntitiesResource } from './resources';
 import {
@@ -410,6 +412,15 @@ export async function requestRegister(
   return (await viewsOf(s, [row!]))[0]!;
 }
 
+/** The entity's pictures on a register, only where its template chooses them. */
+export async function registerImages(
+  template: Pick<RegisterTemplate, 'letterhead'>,
+  entity: { logoFileKey: string | null; letterheadFileKey: string | null },
+  store: ObjectStore,
+): Promise<{ logo: string | null; letterhead: string | null }> {
+  return template.letterhead ? entityImages(entity, store) : { logo: null, letterhead: null };
+}
+
 /** Draws the queued register PDFs (the worker's pass; safe to repeat). */
 export async function runRegisterSweep(
   db: Database,
@@ -418,6 +429,10 @@ export async function runRegisterSweep(
   const renderer = options.deps.renderer;
   const out = { rendered: 0, failed: 0 };
   if (!renderer) return out;
+  // The company muster's PDFs are drawn on the same pass.
+  const muster = await runMusterSweep(db, options);
+  out.rendered += muster.rendered;
+  out.failed += muster.failed;
   const queued = await db
     .select()
     .from(statutoryRegisterFiles)
@@ -454,16 +469,28 @@ export async function runRegisterSweep(
             `${entity.city} ${entity.pincode}`,
           ].filter((l): l is string => Boolean(l)),
         };
+        const images = await registerImages(
+          built.template.definition,
+          entity,
+          options.deps.store ?? getObjectStore(),
+        );
+        // The template says how wide its table needs the page to be (landscape by default).
+        const page = { size: 'A4', orientation: built.template.definition.orientation } as const;
         const html = buildDocumentHtml({
           title: built.table.title,
           bodyHtml: registerBodyHtml(built),
           entity: letter,
-          logoDataUri: null,
-          letterheadDataUri: null,
+          logoDataUri: images.logo,
+          letterheadDataUri: images.letterhead,
           fontCss: renderer.fontCss,
+          page,
         });
         const bytes = Buffer.from(
-          await renderer.render({ html, footerLeft: `${entity.legalName} · ${built.table.title}` }),
+          await renderer.render({
+            html,
+            footerLeft: `${entity.legalName} · ${built.table.title}`,
+            page,
+          }),
         );
         const stored = await storeDocument(
           delegated(s, [

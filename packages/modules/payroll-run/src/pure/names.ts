@@ -47,6 +47,8 @@ export const ISSUE_WORDS: Record<string, string> = {
   INVALID_INPUT: 'Something in this person’s details is not valid.',
   INTERNAL_ERROR: 'The calculation failed for this person.',
   NOT_EMPLOYED_IN_PERIOD: 'Not employed during this period.',
+  DECLARATION_WITHHELD:
+    'Their tax declaration could not be read by whoever calculated this run, so no pay was worked.',
   NO_SALARY_FOR_PERIOD: 'There is no salary on record for the whole period.',
   STRUCTURE_INVALID: 'The salary structure is not valid.',
   STRUCTURE_EVALUATION_FAILED: 'The salary structure could not be worked out.',
@@ -67,6 +69,14 @@ export const ISSUE_WORDS: Record<string, string> = {
   CARRIED_FORWARD: 'Part of a deduction is carried to the next month.',
   NEGATIVE_NET: 'Deductions are more than pay; the shortfall is carried forward.',
   TDS_NEGATIVE_CLAMPED: 'Tax already deducted is more than due; no tax this month.',
+  TDS_SHORTFALL:
+    'Pay this month cannot cover all the tax due; the rest stays due and is spread over any months left.',
+  TDS_CARRY_IGNORED:
+    'Tax carried from an earlier month is not deducted again; the year’s tax already includes it.',
+  TAX_NIL_PAY_MONTH:
+    'No pay in the locked run of a month shown; counted for tax as a month with no pay.',
+  TAX_NO_PAY_GROUP:
+    'The person was in no pay group for a month they were employed and rent is declared for it: nobody decided that month’s pay.',
   MISSING_HISTORY: 'Pay of an earlier month this change refers to is not on record.',
   HISTORY_IGNORED: 'An earlier month on record was not used.',
   HISTORY_BLOCKED: 'An earlier month on record could not be recalculated.',

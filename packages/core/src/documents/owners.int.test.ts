@@ -215,6 +215,8 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
             ownerEntityId,
             ...scope,
             bytes: await samplePdf('first'),
+            // A person's own file: these documents are meant to take versions from people.
+            source: 'upload',
           },
           deps,
         ),
@@ -295,6 +297,8 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
     expect(v2.version.versionNo).toBe(2);
 
     // Even the trusted upload path cannot move a document: scope in the request is ignored for new versions.
+    // One file, sized and stored: a second call is not the same bytes unless the helper is fixed.
+    const v3 = await samplePdf('v3');
     const ticket = await as('interviewer', async (s) =>
       requestUpload(
         s,
@@ -306,7 +310,7 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
           legalEntityId: t.id('entity:DHP'),
           departmentId: sales,
           subjectUserId: t.userId('manager'),
-          sizeBytes: (await samplePdf('v3')).length,
+          sizeBytes: v3.length,
         },
         deps,
       ),
@@ -321,7 +325,7 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
       departmentId: engineering,
       legalEntityId: t.id('entity:DHE'),
     });
-    await storage.store.put(intent!.storageKey, await samplePdf('v3'), {
+    await storage.store.put(intent!.storageKey, v3, {
       contentType: 'application/pdf',
     });
     expect(

@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
-import { payrollRunPeople, payrollRuns } from '@solarhr/db';
+import { payrollRunPeople, payrollRuns, people } from '@solarhr/db';
 import { ConflictError, NotFoundError, type ScopedSession } from '@solarhr/core';
+import { personCondition } from '@solarhr/module-people';
 import { fromJson, type EmployeeInput, type EmployeeResult } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
 import { can, namesOf, require_, unseal } from './context';
@@ -20,6 +21,8 @@ import {
   arrearsPeriodOf,
   lawWords,
   taxLineWords,
+  totalsOnlyLines,
+  totalsOnlyTds,
   type ArrearsCause,
   SECTION_WORDS,
   type RunTotals,
@@ -35,6 +38,9 @@ import { unseal as unsealText } from './context';
  */
 
 const T = (n: bigint) => n.toString();
+
+/** The tax-declarations module's verifier right: this package does not depend on that module. */
+const HEAD_DETAIL = 'tax.declaration.verify';
 
 export interface PersonRowView {
   personId: string;
@@ -297,6 +303,16 @@ function sentenceFor(
   return null;
 }
 
+/** Whether the caller's grant of a permission covers this person. */
+async function inScope(s: ScopedSession, permission: string, personId: string): Promise<boolean> {
+  const condition = await personCondition(s, permission);
+  const [seen] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(condition, eq(people.id, personId)));
+  return seen !== undefined;
+}
+
 /** One person's calculation sheet: every line with its explanation, the tax sheet, the issues. Needs `payroll.result.read`; the opening is audited. */
 export async function getPersonSheet(
   s: ScopedSession,
@@ -377,6 +393,17 @@ export async function getPersonSheet(
   for (const [section, lines] of bySection)
     sections.push({ section, heading: SECTION_WORDS[section] ?? section, lines });
   const sheet = result.taxSheet;
+  // What a person claims (heads, rent, loans, an earlier employer) is shown to a declaration
+  // verifier and to the person; everyone else who may open the sheet sees the totals.
+  const [whose] = await s.tx
+    .select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
+  const headDetail =
+    (s.actor.userId !== null && whose?.userId === s.actor.userId) ||
+    (can(s, HEAD_DETAIL) && (await inScope(s, HEAD_DETAIL, row.personId)));
+  const lines = <L extends { key: string }>(all: L[], totals: (x: L[]) => L[]) =>
+    headDetail ? all : totals(all);
   return {
     personId: row.personId,
     personName: names.get(row.personId) ?? '',
@@ -455,23 +482,29 @@ export async function getPersonSheet(
           regimes: sheet.regimes.map((r) => ({
             regime: r.regime,
             annualTax: T(r.annualTax),
-            lines: r.lines.map((l) => ({
-              key: l.key,
-              label: taxLineWords(l.key, l.labelKey),
-              role: l.role,
-              amount: T(l.amount),
-              reference: l.reference ? `${l.reference.section}` : null,
-            })),
+            lines: lines(
+              r.lines.map((l) => ({
+                key: l.key,
+                label: taxLineWords(l.key, l.labelKey),
+                role: l.role as string,
+                amount: T(l.amount),
+                reference: l.reference ? `${l.reference.section}` : null,
+              })),
+              totalsOnlyLines,
+            ),
           })),
           tds: {
             method: sheet.tds.method,
             amount: T(sheet.tds.amount),
-            lines: sheet.tds.lines.map((l) => ({
-              key: l.key,
-              label: taxLineWords(l.key, l.labelKey),
-              role: l.role,
-              amount: T(l.amount),
-            })),
+            lines: lines(
+              sheet.tds.lines.map((l) => ({
+                key: l.key,
+                label: taxLineWords(l.key, l.labelKey),
+                role: l.role as string,
+                amount: T(l.amount),
+              })),
+              totalsOnlyTds,
+            ),
           },
         }
       : null,

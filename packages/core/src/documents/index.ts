@@ -1,4 +1,5 @@
 export * from './events';
+export * from './generated';
 export * from './media';
 export * from './owners';
 export * from './permissions';

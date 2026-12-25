@@ -1320,6 +1320,8 @@ async function applied(run: Run, openingId: string) {
             const { document } = await storeDocument(
               s,
               {
+                // an invented candidate's own resume: named explicitly, because a file stored with no source is the system's.
+                source: 'upload',
                 typeKey: 'resume',
                 ownerEntityType: RESUME_OWNER_TYPE,
                 ownerEntityId: userId,
@@ -2168,6 +2170,7 @@ async function storyline(first: Run) {
 
 export const joinersChapter: Chapter = {
   key: 'joiners',
+  statementBudget: 19_190,
   dependsOn: ['people'],
   order: ['joiners converted', 'candidates applied', 'offers accepted'],
   async run(ctx, tally) {

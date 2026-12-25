@@ -159,6 +159,7 @@ export async function logWeeks(
 
 export const timesheetsChapter: Chapter = {
   key: 'timesheets',
+  statementBudget: 2200,
   dependsOn: ['people', 'time'],
   order: ['weeks added', 'weeks kept'],
   async run(ctx, tally) {

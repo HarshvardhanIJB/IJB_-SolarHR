@@ -1,6 +1,6 @@
 'use client';
 
-import { Banner, Button, Card, Sheet, SheetContent, toast } from '@solarhr/ui';
+import { Banner, Button, Card, Field, Sheet, SheetContent, Textarea, toast } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -12,6 +12,7 @@ type Owed = {
   policyId: string;
   fullName: string;
   amountPaise: string;
+  canWriteOff: boolean;
 };
 
 /** What people who have left never paid: HR asks to write it off, a second person approves. */
@@ -44,16 +45,17 @@ export function Outstanding() {
           <p className="num text-callout">{t('owed', { amount: money(r.amountPaise) })}</p>
           {r.waiting ? (
             <p className="text-caption text-text-2">{t('waiting')}</p>
-          ) : !r.canWriteOff ? (
-            <p className="text-caption text-text-2">{t('later')}</p>
           ) : (
-            access.manage && (
-              <div>
-                <Button size="sm" onClick={() => setWriting(r)}>
-                  {t('writeOff')}
-                </Button>
-              </div>
-            )
+            <>
+              {!r.canWriteOff && <p className="text-caption text-text-2">{t('later')}</p>}
+              {access.manage && (
+                <div>
+                  <Button size="sm" onClick={() => setWriting(r)}>
+                    {t(r.canWriteOff ? 'writeOff' : 'noRun')}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </Card>
       ))}
@@ -69,6 +71,8 @@ function WriteOff({ owed, onClose }: { owed: Owed; onClose: () => void }) {
   const errorText = useBenefitError();
   const utils = trpc.useUtils();
   const [error, setError] = useState<string | null>(null);
+  // Before the final pay is locked, HR says why none ever will be; the approver reads it.
+  const [reason, setReason] = useState('');
   const send = trpc.benefits.leavers.writeOff.useMutation({
     onSuccess: () => {
       toast({ title: t('sent'), tone: 'positive' });
@@ -89,7 +93,14 @@ function WriteOff({ owed, onClose }: { owed: Owed; onClose: () => void }) {
             <Button
               variant="primary"
               loading={send.isPending}
-              onClick={() => send.mutate({ personId: owed.personId, policyId: owed.policyId })}
+              disabled={!owed.canWriteOff && reason.trim().length < 10}
+              onClick={() =>
+                send.mutate({
+                  personId: owed.personId,
+                  policyId: owed.policyId,
+                  ...(owed.canWriteOff ? {} : { noPayRunReason: reason.trim() }),
+                })
+              }
             >
               {t('writeOff')}
             </Button>
@@ -97,6 +108,16 @@ function WriteOff({ owed, onClose }: { owed: Owed; onClose: () => void }) {
         }
       >
         <p className="num text-title">{money(owed.amountPaise)}</p>
+        {!owed.canWriteOff && (
+          <Field label={t('reason')} required>
+            <Textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={300}
+              aria-label={t('reason')}
+            />
+          </Field>
+        )}
         {error && <Banner tone="negative" title={error} />}
       </SheetContent>
     </Sheet>

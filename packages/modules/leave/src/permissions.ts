@@ -23,6 +23,13 @@ export const leavePermissions = definePermissions({
   'leave.opening.import':
     'Upload opening leave balances from the company’s earlier records (committed only on a second person’s approval)',
   'leave.export.read': 'Export leave taken and loss of pay for period close and payroll',
+  'leave.settings.manage': 'Set the leave year, absence alerts and where people are based',
+  'leave.request.override':
+    'File leave that a rule refuses, with a reason (approved by a second person)',
+  'leave.year_end.read': 'See the year-end proposals in scope',
+  'leave.year_end.manage': 'Prepare and submit the year-end proposal (approved by a second person)',
+  'leave.encashment.read': 'See leave paid instead of taken, in scope',
+  'leave.encashment.request': 'Ask for your own leave to be paid instead of taken',
 });
 export type LeavePermission = keyof typeof leavePermissions;
 const p = leavePermissions;
@@ -45,6 +52,9 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'leave.adjustment.request',
     'leave.adjustment.read',
     'leave.lop.read',
+    'leave.year_end.read',
+    'leave.year_end.manage',
+    'leave.encashment.read',
   ],
   payroll: [
     'leave.balance.read',
@@ -54,6 +64,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'leave.policy.read',
     'leave.lop.read',
     'leave.export.read',
+    'leave.encashment.read',
   ],
   director: [
     'leave.balance.read',
@@ -62,6 +73,8 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'leave.type.read',
     'leave.policy.read',
     'leave.lop.read',
+    'leave.year_end.read',
+    'leave.encashment.read',
   ],
   hiring_manager: [
     ['leave.balance.read', 'team'],
@@ -71,6 +84,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'leave.policy.read',
     ['leave.adjustment.read', 'team'],
     ['leave.lop.read', 'team'],
+    ['leave.encashment.read', 'self'],
   ],
   interviewer: [
     ['leave.balance.read', 'self'],
@@ -78,6 +92,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     ['leave.request.read', 'self'],
     'leave.holiday.read',
     'leave.type.read',
+    ['leave.encashment.read', 'self'],
   ],
   employee: [
     ['leave.balance.read', 'self'],
@@ -85,10 +100,14 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     ['leave.request.read', 'self'],
     'leave.holiday.read',
     'leave.type.read',
+    ['leave.encashment.read', 'self'],
   ],
 };
-// Everyone who works can apply for their own leave.
+// Everyone who works can apply for their own leave, and ask for leave to be paid.
 for (const key of ['hiring_manager', 'hr_admin', 'hr_executive', 'payroll', 'director']) {
   const list = ROLE_GRANTS[key]!;
   if (!list.includes('leave.request.create')) list.push('leave.request.create');
+}
+for (const key of Object.keys(ROLE_GRANTS)) {
+  if (key !== 'admin' && key !== 'hr_admin') ROLE_GRANTS[key]!.push('leave.encashment.request');
 }

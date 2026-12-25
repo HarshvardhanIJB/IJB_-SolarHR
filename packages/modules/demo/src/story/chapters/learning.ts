@@ -167,6 +167,7 @@ const NEEDS_HEIGHT = ['POS-0005', 'POS-0006', 'POS-0007', 'POS-0012'];
 
 export const learningChapter: Chapter = {
   key: 'learning',
+  statementBudget: 4220,
   dependsOn: ['people'],
   order: ['rules', 'sessions', 'certificates', 'skills', 'attempts'],
   async run(ctx: StoryContext, tally: Tally): Promise<void> {

@@ -32,7 +32,6 @@ import {
   importPackFile,
   packChangeLog,
   payrollBlockers,
-  payrollCanLock,
   recordPin,
   reopenField,
   ruleRepository,
@@ -199,9 +198,9 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
       status: 'verified',
       unverifiedFields: 0,
     });
-    const lock = await as('hradmin', (s) => payrollCanLock(s, { state: 'MH', asOf: '2027-02-01' }));
-    expect(lock.ok).toBe(false);
-    expect(lock.blockers.some((b) => b.packKey === 'lwf')).toBe(false);
+    const blocking = after.filter((b) => b.status !== 'verified');
+    expect(blocking.length).toBeGreaterThan(0);
+    expect(blocking.some((b) => b.packKey === 'lwf')).toBe(false);
     // The older version is untouched and still unverified.
     expect(after.find((b) => b.packKey === 'lwf')!.versionKeys).toContain(draft.versionKey);
     const older = await as('hradmin', (s) =>

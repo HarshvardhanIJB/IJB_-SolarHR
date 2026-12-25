@@ -1,5 +1,5 @@
 /* eslint-disable solarhr-design/no-raw-design-values -- a printed joining form has no theme: its colours are paper's (ink, grey, hairline), as in core's letter layout and the payslip. */
-import { escapeHtml, formatRupees, type LetterEntity } from '@solarhr/core/templates';
+import { escapeHtml, formatRupees, type LetterEntity, pageRule } from '@solarhr/core/templates';
 import { answerInfo, type AnswerInfo } from './answers';
 import {
   PLACEHOLDER,
@@ -453,16 +453,11 @@ export function renderBlock(
 
 // ------------------------------------------------------------------------------------ pages
 
-/**
- * The page's margins, stated once. The same box as the renderer keeps its footer in: a page rule
- * overrides the renderer's own margins, so the two must say the same.
- */
-export const PAGE_MARGIN = { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' } as const;
-
 // Print-only colours: the kit prints in black and grey whatever the app's theme is.
 const css = (fontCss: string) => `
 ${fontCss}
-@page { size: A4; margin: ${Object.values(PAGE_MARGIN).join(' ')}; }
+/* Core's page rule: the margins the renderer is given and draws its foot line in. */
+${pageRule()}
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 :root { --type: ${TYPE_SIZE.standard}pt; --row: ${ROW_HEIGHT.standard}mm; }

@@ -25,9 +25,11 @@ import { reference as learning } from '@solarhr/module-learning/reference';
 import { reference as periodClose } from '@solarhr/module-period-close/reference';
 import { reference as pettyCash } from '@solarhr/module-petty-cash/reference';
 import { reference as recruitment } from '@solarhr/module-recruitment/reference';
+import { reference as reports } from '@solarhr/module-reports/reference';
 import { reference as rules } from '@solarhr/module-rules/reference';
 import { reference as settlements } from '@solarhr/module-settlements/reference';
 import { reference as statutory } from '@solarhr/module-statutory/reference';
+import { reference as taxDeclarations } from '@solarhr/module-tax-declarations/reference';
 import { reference as timesheets } from '@solarhr/module-timesheets/reference';
 import { reference as travel } from '@solarhr/module-travel/reference';
 
@@ -51,6 +53,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-expenses', reference: expenses },
   { package: '@solarhr/module-loans', reference: loans },
   { package: '@solarhr/module-incentives', reference: incentives },
+  { package: '@solarhr/module-tax-declarations', reference: taxDeclarations },
   { package: '@solarhr/module-travel', reference: travel },
   { package: '@solarhr/module-settlements', reference: settlements },
   { package: '@solarhr/module-onboarding', reference: onboarding },
@@ -68,6 +71,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-benefits', reference: benefits },
   { package: '@solarhr/module-engagement', reference: engagement },
   { package: '@solarhr/module-learning', reference: learning },
+  { package: '@solarhr/module-reports', reference: reports },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

@@ -18,6 +18,7 @@ const WAITING = 'SUN-F07';
 
 export const joiningKitChapter: Chapter = {
   key: 'joining-kit',
+  statementBudget: 370,
   dependsOn: [],
   order: [
     'joining forms added',

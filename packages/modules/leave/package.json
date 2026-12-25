@@ -9,7 +9,8 @@
     "./pure": "./src/pure/index.ts",
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./reports": "./src/reports.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -22,6 +23,7 @@
     "@solarhr/module-attendance": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/rules": "workspace:*",
     "zod": "4.6.7"

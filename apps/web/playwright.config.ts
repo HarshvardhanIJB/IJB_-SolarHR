@@ -46,6 +46,7 @@ import { PERFORMANCE_CLOCK_FILE, PERF_ASHA_STATE } from './e2e/performance/env';
 import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
 import { HR_STATE as LOAN_HR_STATE, PAYER_STATE as LOAN_PAYER_STATE } from './e2e/loans/env';
 import { REAL_SETUP_CODE } from './e2e/real-site/env';
+import { HR_STATE as MUSTER_HR_STATE } from './e2e/muster/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -856,7 +857,7 @@ export default defineConfig({
       // Own project: it changes the data the screen checks read, so it runs after them.
       name: 'leave-flow',
       testMatch: /leave\/flow\.spec\.ts/,
-      dependencies: ['leave', 'leave-phone'],
+      dependencies: ['leave-rules-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -874,6 +875,37 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    // The company's leave rules on screen (a refusal, a type's rules, the year end), at both widths;
+    // one after the other, because each proposes the same leave year. They run between the screen
+    // checks and the story: they need this package's people, whom the keyboard path removes at its end.
+    {
+      name: 'leave-rules',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave', 'leave-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-rules-phone',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave-rules'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         locale: 'en-GB',
         actionTimeout: 20_000,
@@ -1338,6 +1370,33 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Payslip, register and settlement layouts: the layout screen and its preview at 1440 and 360 px,
+    // then (desktop) a change sent for approval and turned down, so nothing is left in force. No pictures.
+    {
+      name: 'payout-documents',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-documents-phone',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-documents'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },
@@ -2233,6 +2292,67 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // Day codes, the company muster and late arrivals. `muster-setup` adds one person's late arrivals of last
+    // month and signs in an HR administrator; `muster` (1440 px) and `muster-phone` (360 px) read the four
+    // screens in light and dark, then `muster-flow` saves codes and a layout, makes the file and confirms a
+    // deduction, and `muster-keyboard` does the codes, the layout preview and "Confirm all" without a mouse. `muster-cleanup` (teardown) removes what was made. It changes the day codes every screen shows,
+    // so in the whole chain it runs after the other packages. E2E_MUSTER_ONLY=true skips them.
+    {
+      name: 'muster-setup',
+      testMatch: /muster\/setup\.spec\.ts/,
+      teardown: 'muster-cleanup',
+      dependencies: process.env.E2E_MUSTER_ONLY ? [] : ['shell', 'engage'],
+    },
+    { name: 'muster-cleanup', testMatch: /muster\/cleanup\.spec\.ts/ },
+    {
+      name: 'muster',
+      testMatch: /muster\/screens\.spec\.ts/,
+      dependencies: ['muster-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: MUSTER_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-phone',
+      testMatch: /muster\/screens\.spec\.ts/,
+      dependencies: ['muster-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-keyboard',
+      testMatch: /muster\/keyboard\.spec\.ts/,
+      dependencies: ['muster-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-flow',
+      testMatch: /muster\/flow\.spec\.ts/,
+      dependencies: ['muster', 'muster-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── The shell (sidebar, top bar, phone tab bar) per kind of signed-in person: the only pictures that show
     // it, since every other picture is of a page's main content region (e2e/shared/screen.ts). Last of the
     // packages, so adding a module only ever touches this project's pictures. E2E_SHELL_ONLY=true skips the
@@ -2346,6 +2466,83 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Reports and dashboards (WP-60). `reports-setup` makes its own legal entity (REP) and team, so a
+    // manager's figures are exact, and signs in its lead and an HR administrator. `reports` (1440 px)
+    // and then `reports-phone` (360 px): two dashboards, two reports with a download (Excel at once,
+    // PDF made by the worker's pass run from the test), light and dark, words and figures asserted.
+    // `reports-cleanup` (teardown) removes what it made. E2E_REPORTS_ONLY=true skips the other
+    // packages' projects before it.
+    {
+      name: 'reports-setup',
+      testMatch: /reports\/setup\.spec\.ts/,
+      teardown: 'reports-cleanup',
+      dependencies: process.env.E2E_REPORTS_ONLY ? [] : ['inc-flow'],
+    },
+    { name: 'reports-cleanup', testMatch: /reports\/cleanup\.spec\.ts/ },
+    {
+      name: 'reports',
+      testMatch: /reports\/screens\.spec\.ts/,
+      dependencies: ['reports-setup'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'reports-phone',
+      testMatch: /reports\/screens\.spec\.ts/,
+      dependencies: ['reports'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── The yearly tax declaration. `tax-setup` makes its own legal entity (WPT) and team with approved pay,
+    // signs in two employees and a payroll person and sets the year's dates; `tax` (1440 px) and then
+    // `tax-phone` (360 px) each declare for a person of their own, send a proof and verify it, words and
+    // amounts asserted, axe checked. It reads at 28 October 2026 through the payroll clock file, so it runs
+    // after the other packages. `tax-cleanup` (teardown) removes everything it made. E2E_TAX_ONLY=true
+    // skips the other packages' projects before it (it uses none of their data).
+    {
+      name: 'tax-setup',
+      testMatch: /\/tax\/setup\.spec\.ts/,
+      teardown: 'tax-cleanup',
+      dependencies: process.env.E2E_TAX_ONLY ? [] : ['inc-flow'],
+    },
+    { name: 'tax-cleanup', testMatch: /\/tax\/cleanup\.spec\.ts/ },
+    {
+      name: 'tax',
+      testMatch: /\/tax\/flow\.spec\.ts/,
+      dependencies: ['tax-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // After the desktop story, so the queue never holds both at once.
+    {
+      name: 'tax-phone',
+      testMatch: /\/tax\/flow\.spec\.ts/,
+      dependencies: ['tax'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

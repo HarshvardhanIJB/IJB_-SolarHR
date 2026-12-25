@@ -121,6 +121,7 @@ type SchemeRow = typeof incentiveSchemes.$inferSelect;
 
 export const incentivesChapter: Chapter = {
   key: 'incentives',
+  statementBudget: 3720,
   dependsOn: ['people'],
   order: [
     'inputs entered',
@@ -142,6 +143,7 @@ export const incentivesChapter: Chapter = {
 
 export const incentivesLateChapter: Chapter = {
   key: 'incentives-late',
+  statementBudget: 1000,
   dependsOn: ['people', 'pay'],
   order: [
     'inputs entered',

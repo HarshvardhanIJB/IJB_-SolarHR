@@ -280,6 +280,7 @@ async function recordChanges(ctx: StoryContext, tally: Tally) {
 
 export const recordsChapter: Chapter = {
   key: 'records',
+  statementBudget: 590,
   dependsOn: ['people'],
   order: ['handovers issued', 'moves applied', 'moves waiting'],
   async run(ctx, tally) {

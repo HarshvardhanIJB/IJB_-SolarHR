@@ -3,8 +3,9 @@ import { sql } from '@solarhr/db/orm';
 import { getEnv } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
+import { CHAPTERS } from './chapters';
 import { addDays, monthOf, weekday } from './clock';
-import { releaseOn } from './release-on';
+import { ratioText, releaseOn, statementsOf } from './release-on';
 import { periodPlan } from './timeline';
 
 /*
@@ -111,6 +112,7 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
   let t: TestDatabase;
   const runs: { today: string; status: number | null; out: string }[] = [];
   let openTasks: { key: string; joiner: string }[] = [];
+  const budgets = new Map(CHAPTERS.map((c) => [c.key, c.statementBudget]));
   const rows = async <T>(query: string): Promise<T[]> =>
     (await t.client.db.execute(sql.raw(query))).rows as T[];
 
@@ -118,13 +120,27 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
     t = await createTestDatabase(getEnv().DATABASE_URL, { migrate: false });
     for (const today of RELEASES) {
       runs.push({ today, ...releaseOn(t.url, today) });
-      if (today === RELEASES[0])
+      if (today === RELEASES[0]) {
+        // Printed before anything is checked, so a failing run shows it too. A GitHub notice: readable
+        // on the run without its log. The first release of a fixed day, so the counts can be compared
+        // from run to run.
+        const { out } = runs[0]!;
+        const counts = [...statementsOf(out)].sort((a, b) => b[1] - a[1]);
+        const against = counts.map(([key, n]) => {
+          const budget = budgets.get(key);
+          if (budget === undefined) return `${key} ${n} (no budget yet)`;
+          return `${key} ${n} of ${budget}${n > budget ? ' (OVER)' : ''}`;
+        });
+        console.info(
+          `\n::notice title=Demo story statements on ${today}::${counts.reduce((sum, [, n]) => sum + n, 0)} (${against.join(', ')}); ${ratioText(out)}`,
+        );
         openTasks = await rows(
           `select k.key, p.full_name as joiner
              from joining_tasks k join joinings j on j.id = k.joining_id
              join people p on p.id = j.person_id join users u on u.id = k.assignee_user_id
             where k.status = 'open' and u.email = 'manager@demo.solarhr.test'`,
         );
+      }
     }
   }, 2_700_000);
   afterAll(() => t?.drop());
@@ -137,6 +153,18 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
       );
       expect(wrong, run.today).toEqual([]);
     }
+  });
+
+  it('no chapter sends more statements than its budget', () => {
+    const counts = statementsOf(runs[0]!.out);
+    // The counter must be seeing the statements: a budget is met by counting nothing.
+    expect([...counts.keys()].sort()).toEqual([...budgets.keys()].sort());
+    expect(counts.get('people')).toBeGreaterThan(1000);
+    const over = [...counts].filter(([key, n]) => n > (budgets.get(key) ?? Infinity));
+    expect(
+      over.map(([key, n]) => `${key}: ${n}, budget ${budgets.get(key)}`),
+      'batch the reads, or raise the budget beside the chapter and say why (chapters/index.ts)',
+    ).toEqual([]);
   });
 
   it('released on a Wednesday, the manager still has the new joiner’s goals to set', () => {

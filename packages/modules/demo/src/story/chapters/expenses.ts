@@ -394,6 +394,7 @@ async function verifyAll(ctx: StoryContext, claimId: string, verifier: string, a
 
 export const expensesChapter: Chapter = {
   key: 'expenses',
+  statementBudget: 2990,
   dependsOn: ['people'],
   order: ['claims added', 'claims kept'],
   async run(ctx, tally) {

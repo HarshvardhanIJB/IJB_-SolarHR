@@ -5,8 +5,8 @@ import { defineApprovalEntity } from '../approvals/registry';
 import { submitForApproval } from '../approvals/engine';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
 import { findSensitiveValue } from '../notifications/guard';
-import type { MergeData, MergeField } from './fields';
-import { buildDocumentHtml } from './layout';
+import { TemplateError, type MergeData, type MergeField } from './fields';
+import { buildDocumentHtml, pageSpecSchema, type PageSpec } from './layout';
 import { checkMergeData, mergeTemplate, parseFields, validateTemplateDefinition } from './merge';
 import { templatesResource } from './permissions';
 
@@ -26,7 +26,7 @@ export interface TemplateContent {
   subject?: string | null | undefined;
   bodyHtml: string;
   fields: MergeField[];
-  options?: { letterhead?: boolean | undefined } | undefined;
+  options?: { letterhead?: boolean | undefined; page?: PageSpec | undefined } | undefined;
 }
 
 export interface CreateTemplateInput extends TemplateContent {
@@ -135,6 +135,12 @@ defineApprovalEntity({
 function checkContent(content: TemplateContent): MergeField[] {
   const fields = parseFields(content.fields);
   validateTemplateDefinition({ ...content, fields });
+  if (
+    content.options?.page !== undefined &&
+    !pageSpecSchema.safeParse(content.options.page).success
+  ) {
+    throw new TemplateError('errors.templates.badPage');
+  }
   return fields;
 }
 

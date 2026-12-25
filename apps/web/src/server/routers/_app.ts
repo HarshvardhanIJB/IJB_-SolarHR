@@ -1,9 +1,11 @@
+import { closeRemovableFileOwners } from '@solarhr/core/documents';
 import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
 import {
   FORMER_PAYMENT_CHECK,
   requireFormerPaymentChecks,
   requireSettlementGates,
 } from '@solarhr/module-settlements';
+import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { router } from '../trpc';
 import { access } from './access';
 import { approvals } from './approvals';
@@ -31,6 +33,7 @@ import { leave } from './leave';
 import { backupRouter } from './backup';
 import { incentivesRouter } from './incentives';
 import { loansRouter } from './loans';
+import { taxDeclarationsRouter } from './tax-declarations';
 import { goLiveRouter } from './go-live';
 import { me } from './me';
 import { movementsRouter } from './movements';
@@ -42,6 +45,7 @@ import { joining } from './joining';
 import { joiningKit } from './joining-kit';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { payDocuments } from './pay-documents';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { helpdeskRouter } from './helpdesk';
@@ -50,10 +54,12 @@ import { learningRouter } from './learning';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
+import { reportsRouter } from './reports';
 import { rules } from './rules';
 import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
+import { dayCodesRouter, lateArrivalsRouter, musterRouter } from './muster';
 import { templates } from './templates';
 
 // Start-up: every gate the settlement screens rely on is in front of them (the routers above
@@ -61,6 +67,10 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// A period does not close over an undecided late-arrival deduction.
+registerLateCloseItems();
+// Every module is loaded: none may claim more files as removable from here on.
+closeRemovableFileOwners();
 
 export const appRouter = router({
   health,
@@ -92,6 +102,7 @@ export const appRouter = router({
   periodClose,
   payrollRun,
   payrollOutputs,
+  payDocuments,
   statutory,
   expenses,
   pettyCash,
@@ -101,6 +112,7 @@ export const appRouter = router({
   timesheets,
   benefits,
   loans: loansRouter,
+  taxDeclarations: taxDeclarationsRouter,
   goLive: goLiveRouter,
   settlements,
   demo,
@@ -113,6 +125,10 @@ export const appRouter = router({
   performance: performanceRouter,
   engagement: engagementRouter,
   learning: learningRouter,
+  reports: reportsRouter,
+  dayCodes: dayCodesRouter,
+  lateArrivals: lateArrivalsRouter,
+  muster: musterRouter,
 });
 
 export type AppRouter = typeof appRouter;

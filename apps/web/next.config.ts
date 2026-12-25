@@ -21,6 +21,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-backup',
     '@solarhr/module-incentives',
     '@solarhr/module-loans',
+    '@solarhr/module-tax-declarations',
     '@solarhr/module-go-live',
     '@solarhr/module-benefits',
     '@solarhr/module-movements',
@@ -33,6 +34,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-joining',
     '@solarhr/module-onboarding',
     '@solarhr/module-leave',
+    '@solarhr/module-leave-pay',
     '@solarhr/module-org',
     '@solarhr/module-payroll-outputs',
     '@solarhr/module-settlements',
@@ -48,6 +50,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-people',
     '@solarhr/module-petty-cash',
     '@solarhr/module-recruitment',
+    '@solarhr/module-reports',
     '@solarhr/module-rules',
     '@solarhr/payroll',
     '@solarhr/rules',
@@ -55,6 +58,10 @@ const nextConfig: NextConfig = {
   // A second dev server on the same checkout (browser tests of demo mode) needs its own folder.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: repoRoot,
+  // The document typeface is read at run time (core `pdf/fonts`): keep it with a traced build.
+  outputFileTracingIncludes: {
+    '/**': ['../../packages/core/node_modules/@fontsource-variable/inter/files/inter-latin*.woff2'],
+  },
   turbopack: { root: repoRoot },
   poweredByHeader: false,
   agentRules: false,

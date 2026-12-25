@@ -6,6 +6,7 @@
  * forward with its reason. Net pay is never negative: a shortfall becomes an adjustment earning
  * and a carry-forward (NEGATIVE_NET).
  */
+import { TDS_CODE } from './arrears';
 import type { RuleContext } from './context';
 import { moneyOf } from './context';
 import type { CarryForwardReason, PeriodInput } from './input';
@@ -98,7 +99,19 @@ export function applyDeductions(
     if (line.amount < 0n) continue;
     const limit = available > 0n ? available : 0n;
     const take = line.amount < limit ? line.amount : limit;
-    if (take < line.amount) {
+    if (take < line.amount && line.code === TDS_CODE) {
+      // Tax net pay cannot cover is not carried as a deduction: what is deducted is all that
+      // counts as deducted, so the next period's computation of the year's tax spreads the rest
+      // again. Carrying it too would ask for the same rupees twice.
+      issues.push(
+        issue('TDS_SHORTFALL', 'warning', {
+          computed: String(line.amount),
+          deducted: String(take),
+          shortfall: String(line.amount - take),
+        }),
+      );
+      line.amount = take;
+    } else if (take < line.amount) {
       carry(line, line.amount - take, 'NET_PAY_INSUFFICIENT');
       line.requested = line.amount;
       line.amount = take;

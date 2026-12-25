@@ -17,7 +17,7 @@ import {
 import { AUDIT, PATHS } from './constants';
 import { audit, orgToday, seatedPeople, send, requireOrgWide } from './context';
 import { findTraining, readSettings } from './catalogue';
-import { closeAttempts } from './assignments';
+import { closeAttempts, lockAssignments } from './assignments';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -93,6 +93,22 @@ export async function saveRule(s: ScopedSession, input: RuleInput): Promise<{ id
     .insert(learningRules)
     .values({ orgId: s.actor.orgId, ...values, name, joinersFrom, createdBy: s.actor.userId })
     .returning({ id: learningRules.id });
+  if (replaces) {
+    // The open rows follow the change, those of people between two positions too: the job cannot
+    // judge them again, and without this would take the old rule's end for the need's.
+    await s.tx
+      .update(learningAssignments)
+      .set({ ruleId: row!.id })
+      .where(
+        and(
+          eq(learningAssignments.orgId, s.actor.orgId),
+          eq(learningAssignments.ruleId, replaces),
+          eq(learningAssignments.trainingId, values.trainingId),
+          isNull(learningAssignments.completedOn),
+          isNull(learningAssignments.cancelledOn),
+        ),
+      );
+  }
   await audit(s, 'create', AUDIT.rule, row!.id, {
     ...values,
     name,
@@ -190,6 +206,11 @@ export async function syncAssignments(s: ScopedSession, at?: Date): Promise<Sync
       });
     }
   }
+  // Taken in the one order before any is changed (see lockAssignments).
+  await lockAssignments(
+    s,
+    [...plan.cancel, ...plan.repoint].map((row) => row.id),
+  );
   for (const row of plan.cancel) {
     // Only what is still open: a completion that happened while the job worked stays.
     const done = await s.tx

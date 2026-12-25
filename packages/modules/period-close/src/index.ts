@@ -73,6 +73,12 @@ export {
   type ConversionResult,
 } from './checks';
 export {
+  SOURCE_FAILED,
+  closeItemSourceKeys,
+  registerCloseItemSource,
+  type CloseItemSource,
+} from './close-items';
+export {
   listCloseRequests,
   prepareClose,
   requestReopen,

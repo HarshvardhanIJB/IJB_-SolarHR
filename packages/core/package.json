@@ -11,11 +11,13 @@
     "./documents": "./src/documents/index.ts",
     "./templates": "./src/templates/index.ts",
     "./pdf": "./src/pdf/index.ts",
+    "./pdf/fonts": "./src/pdf/fonts.ts",
     "./esign": "./src/esign/index.ts",
     "./excel": "./src/excel/index.ts",
     "./reference": "./src/reference/index.ts",
     "./reference-data": "./src/seed/reference.ts",
-    "./testing/storage": "./src/storage/testing.ts"
+    "./testing/storage": "./src/storage/testing.ts",
+    "./testing/pdf": "./src/pdf/test-utils.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

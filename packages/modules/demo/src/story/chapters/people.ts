@@ -632,6 +632,7 @@ async function fillSeeded(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const peopleChapter: Chapter = {
   key: 'people',
+  statementBudget: 15_340,
   dependsOn: [],
   order: ['people added', 'seats added'],
   async run(ctx, tally) {

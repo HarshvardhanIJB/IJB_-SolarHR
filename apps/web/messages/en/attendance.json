@@ -8,7 +8,10 @@
     "claims": "Holiday work",
     "shifts": "Shifts",
     "rosters": "Rosters",
-    "settings": "Policy and locations"
+    "settings": "Policy and locations",
+    "late": "Late arrivals",
+    "codes": "Day codes",
+    "muster": "Muster"
   },
   "errors": {
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
@@ -44,6 +47,8 @@
     "badName": "Give it a name.",
     "codeTaken": "That code is already used.",
     "versionOrder": "The new version must start after the latest one.",
+    "codesClosed": "Day codes cannot start on or before a day that is already closed.",
+    "lateLopFailed": "The loss of pay could not be recorded.",
     "inUse": "It is still used by a roster assignment.",
     "badWeekday": "Check the weekly off days.",
     "badWeeks": "Choose at least one week of the month.",
@@ -51,7 +56,16 @@
     "rosterOverlap": "That target already has an assignment on these days. End it or replace it from the start date.",
     "badCoordinates": "Enter valid coordinates.",
     "badRadius": "Enter a radius in metres.",
-    "boundaryKept": "A boundary cannot be removed; set the location check to off in the policy instead."
+    "boundaryKept": "A boundary cannot be removed; set the location check to off in the policy instead.",
+    "badCodes": "Every situation needs a short code and a name, and one code can have only one name.",
+    "lateNotDue": "This deduction is no longer due. The list has been refreshed.",
+    "lateDecided": "Someone has already decided this deduction.",
+    "lateOwn": "Someone else has to decide a deduction about you.",
+    "lateCorrectionPending": "A correction is waiting on one of these days. Decide it first.",
+    "lateLopWayMissing": "Loss of pay for a day attended cannot be recorded yet, so this deduction cannot be confirmed.",
+    "lateNoLeaveType": "The leave type named in the rule does not exist.",
+    "lateNotConfirmed": "There is no confirmed deduction to give back. The list has been refreshed.",
+    "lateDebitPending": "The leave change for this deduction still awaits approval. Turn it down there instead."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -226,7 +240,9 @@
       "on_duty": "OD",
       "not_in_yet": "–",
       "in_progress": "…"
-    }
+    },
+    "correctionUntil": "You can ask for a correction until {date}.",
+    "correctionClosed": "The last day to ask for a correction was {date}."
   },
   "explain": {
     "day_type": "This was a {type}.{label}",
@@ -511,5 +527,127 @@
     "comp_off": "Day off",
     "extra_pay": "Extra pay",
     "none": "None"
+  },
+  "codes": {
+    "title": "Day codes",
+    "subtitle": "The code and name shown for each kind of day, on screens, in the muster and in exports.",
+    "standardTitle": "Using the standard codes",
+    "standardText": "Nothing is saved yet, so each screen shows its usual letters. Once you save, every screen and file shows yours.",
+    "situations": "Kinds of day",
+    "leaveTypes": "Codes by leave type",
+    "leaveTypesText": "Give a leave type its own code, or leave it empty to use the code for leave.",
+    "code": "Code",
+    "name": "Name",
+    "codeFor": "Code for {situation}",
+    "nameFor": "Name for {situation}",
+    "asGeneral": "As leave",
+    "from": "Use from",
+    "save": "Save codes",
+    "saved": "Codes saved",
+    "history": "Versions",
+    "version": "Version {n}, from {date}",
+    "problems": {
+      "missing": "This kind of day needs a code.",
+      "duplicate": "Listed twice.",
+      "unknownSituation": "Unknown kind of day.",
+      "badCode": "One to six characters.",
+      "badName": "Give it a name.",
+      "sameCodeTwoNames": "This code already means something else."
+    },
+    "situation": {
+      "present": "Present",
+      "work_from_home": "Work from home",
+      "on_duty": "On duty",
+      "half_day": "Half day worked",
+      "half_day_leave": "Half day of leave",
+      "absent": "Absent",
+      "weekly_off": "Weekly off",
+      "holiday": "Holiday",
+      "optional_holiday": "Optional holiday",
+      "comp_off": "Compensatory off",
+      "leave": "Leave",
+      "leave_unpaid": "Leave without pay"
+    }
+  },
+  "lateReview": {
+    "title": "Late arrivals",
+    "subtitle": "Each person’s late arrivals in the month, which were allowed and what the rest cost. Nothing is taken until you confirm it.",
+    "previous": "Previous month",
+    "next": "Next month",
+    "editRule": "Edit the rule in the rules studio",
+    "emptyTitle": "No late arrivals to show",
+    "emptyText": "Either nobody arrived late this month, or no late-arrival rule applies to the people you see.",
+    "summary": "{count} counted; {allowance} allowed; every {every} beyond costs {days} day",
+    "counting": {
+      "after_allowance": "The allowed arrivals are free; only those after them are counted.",
+      "all_once_exceeded": "Once the allowance is passed, every late arrival of the month is counted."
+    },
+    "arrived": "In {time}, {minutes} min late",
+    "left": "Out {time}, {minutes} min early",
+    "state": {
+      "within_allowance": "Within allowance",
+      "counted": "Counted",
+      "triggered": "Costs a deduction",
+      "not_counted": "Not counted"
+    },
+    "reason": {
+      "regularised": "The day was corrected",
+      "half_day_leave": "On half-day leave",
+      "half_day": "Already a half day",
+      "no_rule": "No rule on this day",
+      "already_deducted": "Already counted in another month"
+    },
+    "correctionPending": "Correction waiting",
+    "deduction": "{days} day for {date}",
+    "because": "For arrivals on {dates}",
+    "fromLeave": "{days} day from {type}",
+    "asLossOfPay": "{days} day as loss of pay",
+    "status": {
+      "proposed": "To confirm",
+      "confirmed": "Confirmed",
+      "dismissed": "Set aside",
+      "reversed": "Given back"
+    },
+    "leaveWaiting": "Leave change awaits approval",
+    "blocked": {
+      "correction_pending": "A correction is waiting on one of these days. Decide it first.",
+      "period_closed": "The period of this day is closed, so it can no longer be applied.",
+      "lop_way_missing": "Part of this would be loss of pay, which cannot be recorded for a day attended yet.",
+      "own": "Someone else has to decide this: it is about you."
+    },
+    "confirm": "Confirm deduction",
+    "confirmed": "Deduction confirmed",
+    "dismiss": "Set aside",
+    "dismissed": "Deduction set aside",
+    "dismissTitle": "Set this deduction aside",
+    "dismissReason": "Why it should not be taken",
+    "cancel": "Cancel",
+    "reverse": "Give back",
+    "reversed": "Deduction given back",
+    "reverseTitle": "Give this deduction back",
+    "reverseText": "The leave is added back once a second person approves it, and any loss of pay is reversed.",
+    "reverseReason": "Why it should be given back",
+    "giveBackWaiting": "Give-back awaits approval",
+    "needsReview": "Needs review",
+    "ruleChanged": "The rule changed during this month: each arrival is judged by the rule of its day.",
+    "ruleOff": "The late-arrival rule is now switched off. What was decided under it is shown below.",
+    "lopWaiting": "Loss of pay follows once the leave change is approved.",
+    "lopRefused": "Loss of pay was refused. {reason} Give this deduction back.",
+    "change": {
+      "no_longer_due": "The arrivals no longer make this deduction due.",
+      "arrivals_changed": "The arrivals in this group are now {dates}.",
+      "amount_changed": "The rule now takes a different amount.",
+      "policy_changed": "The late-arrival rule for these days has changed since.",
+      "day_corrected": "Corrected afterwards: {dates}.",
+      "give_back_refused": "The give-back was turned down, so the deduction still stands.",
+      "rule_off": "The late-arrival rule has since been switched off for this day."
+    },
+    "closeItem": {
+      "title": "Late-arrival deductions",
+      "text": "Deductions not decided yet, whose leave change still awaits approval, or whose loss of pay is about to be recorded. Decide them under Late arrivals."
+    },
+    "confirmAll": "Confirm all {count}",
+    "confirmAllText": "Each deduction below that can be confirmed now is applied. Leave changes still go to a second person.",
+    "confirmedMany": "{done} confirmed, {left} left as they were"
   }
 }

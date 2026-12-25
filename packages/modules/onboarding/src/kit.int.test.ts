@@ -2014,13 +2014,6 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         pages.forEach((page, i) => {
           const byLine = new Map<number, TextItem[]>();
           for (const item of page.items) {
-            // Core draws this line itself, 5.6 mm up, and takes no margin from its caller. Only it
-            // is left out, until core's margin option lands.
-            const coreFooter =
-              item.y < TEN_MM &&
-              (item.text === 'Confidential: people desk. Invented test kit.' ||
-                /^Page \d+ of \d+$/.test(item.text));
-            if (coreFooter) continue;
             if (
               item.x < TEN_MM ||
               item.y < TEN_MM ||

@@ -58,6 +58,8 @@
       "suggestions": "Suggestions",
       "my-payslips": "Payslips",
       "cost-reports": "Cost reports",
+      "dashboard": "Dashboard",
+      "reports": "Reports",
       "compliance": "Compliance",
       "my-claims": "Claims",
       "my-trips": "Trips",
@@ -89,6 +91,9 @@
       "petty-cash": "Petty cash",
       "expenses": "Expenses",
       "my-loans": "My loans",
+      "my-tax": "My tax",
+      "tax-proofs": "Tax proofs",
+      "tax-settings": "Tax declaration dates",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
       "incentives": "Incentives",
@@ -729,6 +734,10 @@
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
       },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
+      },
       "payroll_bank_file_release": {
         "name": "Bank file release",
         "needs": "{count, plural, one {# bank file to release} other {# bank files to release}} to decide"
@@ -744,6 +753,14 @@
       "loans_loan": {
         "name": "Loan or salary advance",
         "needs": "{count, plural, one {# loan request} other {# loan requests}} to decide"
+      },
+      "tax_declaration_window": {
+        "name": "Tax declaration dates",
+        "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "tax_regime_reopen": {
+        "name": "Tax regime reopening",
+        "needs": "{count, plural, one {# regime reopening} other {# regime reopenings}} to decide"
       },
       "loans_change": {
         "name": "Loan change",
@@ -848,6 +865,38 @@
       "access_change": {
         "name": "Access change",
         "needs": "{count, plural, one {# access change} other {# access changes}} to decide"
+      },
+      "leave_request_two_step": {
+        "name": "Leave with two approvals",
+        "needs": "{count, plural, one {# leave request with two approvals} other {# leave requests with two approvals}} to decide"
+      },
+      "leave_override": {
+        "name": "Leave outside the rules",
+        "needs": "{count, plural, one {# leave request outside the rules} other {# leave requests outside the rules}} to decide"
+      },
+      "leave_override_two_step": {
+        "name": "Leave outside the rules with two approvals",
+        "needs": "{count, plural, one {# leave request outside the rules with two approvals} other {# leave requests outside the rules with two approvals}} to decide"
+      },
+      "leave_posting": {
+        "name": "Posting away from base",
+        "needs": "{count, plural, one {# posting away from base} other {# postings away from base}} to decide"
+      },
+      "leave_year_end": {
+        "name": "Leave year end",
+        "needs": "{count, plural, one {# leave year end} other {# leave year ends}} to decide"
+      },
+      "leave_encashment": {
+        "name": "Leave paid instead of taken",
+        "needs": "{count, plural, one {# request to pay leave} other {# requests to pay leave}} to decide"
+      },
+      "leave_type_change": {
+        "name": "Leave type rules",
+        "needs": "{count, plural, one {# change to leave rules} other {# changes to leave rules}} to decide"
+      },
+      "leave_year_start": {
+        "name": "Leave year change",
+        "needs": "{count, plural, one {# leave year change} other {# leave year changes}} to decide"
       },
       "timesheets_week": {
         "name": "Timesheet",

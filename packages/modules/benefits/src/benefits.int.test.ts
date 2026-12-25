@@ -16,6 +16,7 @@ import {
   people,
   employmentDetails,
   payrollPayGroups,
+  payrollRunPeople,
   employments,
   notifications,
   approvalRequests,
@@ -25,6 +26,7 @@ import {
   ConflictError,
   NotFoundError,
   approveRequest,
+  rejectRequest,
   systemActor,
   withScope,
   type Actor,
@@ -898,10 +900,21 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       // A transfer is one employment: a change made after it is owed once, with what came before.
       const [first] = await db().select().from(employments).where(eq(employments.personId, bala));
       const job = { orgId: t.orgId, personId: bala, positionId: team.fx.seats.vacant };
+      // When the exit was first recorded: before September's run was locked.
+      const recorded = first!.updatedAt;
       const [moved] = await db()
         .insert(employments)
-        .values({ ...job, startDate: '2026-09-01', endDate: '2026-09-27' })
+        .values({ ...job, startDate: '2026-09-01', endDate: '2026-09-27', updatedAt: recorded })
         .returning();
+      const [septembers] = await db()
+        .select({ runId: benefitPremiumRecoveries.runId })
+        .from(benefitPremiumRecoveries)
+        .where(
+          and(
+            eq(benefitPremiumRecoveries.personId, bala),
+            eq(benefitPremiumRecoveries.month, '2026-09-01'),
+          ),
+        );
       await db()
         .update(employments)
         .set({ endDate: '2026-08-31', continuedByEmploymentId: moved!.id })
@@ -927,8 +940,26 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
             eq(benefitPremiumRecoveries.month, '2026-09-01'),
           ),
         );
-      expect(await outstanding()).toMatchObject([owed]);
+      // Moved, and no locked run has paid the employment they left from: too early.
+      expect(await outstanding()).toMatchObject([{ ...owed, canWriteOff: false }]);
       expect(await outstanding()).toHaveLength(1);
+      // As September's run records it when it pays them in the new employment. (A locked run's rows
+      // are frozen; the test sets its cases up past that.)
+      const asRunRecorded = (change: { employmentId?: string; mode?: string }) =>
+        db().transaction(async (tx) => {
+          await tx.execute(sql`set local session_replication_role = replica`);
+          await tx
+            .update(payrollRunPeople)
+            .set(change)
+            .where(
+              and(
+                eq(payrollRunPeople.runId, septembers!.runId!),
+                eq(payrollRunPeople.personId, bala),
+              ),
+            );
+        });
+      await asRunRecorded({ employmentId: moved!.id });
+      expect(await outstanding()).toMatchObject([owed]);
 
       // Taken on again: what the new employment owes is not the leaver's.
       const [again] = await db()
@@ -969,13 +1000,41 @@ describe.skipIf(!gate.available)('benefits and insurance (database)', () => {
       await close(after!.id, null);
 
       const ask = () => as(team.hr, (s) => proposeWriteOff(s, { personId: bala, policyId }));
-      // Not before the pay run of the month of leaving is locked: here October's is not.
-      const leaves = (endDate: string) =>
-        db().update(employments).set({ endDate }).where(eq(employments.id, moved!.id));
-      await leaves('2026-10-02');
-      expect(await outstanding()).toMatchObject([{ leftOn: '2026-10-02', canWriteOff: false }]);
+      // Not before their final pay is locked. A one-off run (a bonus) is not it.
+      await asRunRecorded({ mode: 'one_off' });
+      expect(await outstanding()).toMatchObject([{ canWriteOff: false }]);
       expect((await rejection(ask()))?.code).toBe('errors.benefits.writeOffTooEarly');
-      await leaves('2026-09-27');
+      // A pay group switched off says nothing about what will be run later.
+      const groupActive = (active: boolean) =>
+        db()
+          .update(payrollPayGroups)
+          .set({ active })
+          .where(eq(payrollPayGroups.id, team.payGroupId));
+      await groupActive(false);
+      expect(await outstanding()).toMatchObject([{ canWriteOff: false }]);
+      await groupActive(true);
+      // HR may state that no run ever will: the approver reads why, and may say no.
+      const why = 'Left without working the month; no pay is due to them.';
+      const stated = await as(team.hr, (s) =>
+        proposeWriteOff(s, { personId: bala, policyId, noPayRunReason: why }),
+      );
+      expect((await as(team.hr, (s) => getEnrolment(s, stated.id))).windowNote).toBe(why);
+      await as(team.reviewer, (s) =>
+        rejectRequest(
+          s,
+          stated.approvalRequestId,
+          { comment: 'A run is still to come.' },
+          { now: clock },
+        ),
+      );
+      await asRunRecorded({ mode: 'full' });
+      // Nor is a run locked before the exit was recorded.
+      const recordedAt = (updatedAt: Date) =>
+        db().update(employments).set({ updatedAt }).where(eq(employments.id, moved!.id));
+      await recordedAt(new Date());
+      expect(await outstanding()).toMatchObject([{ canWriteOff: false }]);
+      await recordedAt(recorded);
+      expect(await outstanding()).toMatchObject([owed]);
       const sent = await ask();
       expect((await rejection(ask()))?.code).toBe('errors.benefits.alreadyWaiting');
       expect(await outstanding()).toMatchObject([{ ...owed, waiting: true }]);

@@ -11,11 +11,16 @@ import {
   dispatchQueuedDeliveries,
   runSlaSweep,
 } from '@solarhr/core';
-import { runExpirySweep, runRetentionSweep } from '@solarhr/core/documents';
+import {
+  closeRemovableFileOwners,
+  runExpirySweep,
+  runRetentionSweep,
+} from '@solarhr/core/documents';
 import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
+import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerBackupJobs } from './backup-jobs';
@@ -29,6 +34,7 @@ import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
+import '@solarhr/module-tax-declarations';
 import { registerIncentivesJobs } from './incentives-jobs';
 // Petty cash declares its approval entities when imported; the SLA sweep reads them.
 import '@solarhr/module-petty-cash';
@@ -42,6 +48,7 @@ import { registerLearningJobs } from './learning-jobs';
 import { registerPayrollOutputsJobs } from './payroll-outputs-jobs';
 import { registerPayrollRunJobs } from './payroll-run-jobs';
 import { registerStatutoryJobs } from './statutory-jobs';
+import { registerReportsJobs } from './reports-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 import { registerTimesheetJobs } from './timesheets-jobs';
 
@@ -98,6 +105,7 @@ export interface JobDeps {
     payrollOutputs?: string;
     statutoryReminders?: string;
     statutoryRegisters?: string;
+    reportExports?: string;
     expenseVouchers?: string;
     assetReminders?: string;
     movementsApply?: string;
@@ -180,6 +188,10 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   requireSettlementGates([CLEARANCE_GATE]);
   // And every check in front of a payment after exit (WP-39): the worker computes runs.
   requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+  // A period does not close over an undecided late-arrival deduction.
+  registerLateCloseItems();
+  // Every module is loaded: none may claim more files as removable from here on.
+  closeRemovableFileOwners();
   const now = deps.now ?? (() => new Date());
   const schedules =
     deps.schedules === undefined
@@ -348,6 +360,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerEngagementJobs(boss, { db: deps.db, now, schedules });
   await registerLearningJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
+  await registerReportsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

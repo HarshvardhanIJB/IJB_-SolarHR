@@ -240,6 +240,12 @@ const WORDED = new Set([
 
 function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {
   const t = useTranslations('periodClose.close');
+  // A check another module adds brings its own words.
+  const own = useTranslations();
+  const words = (part: 'title' | 'text') =>
+    check.messageKey
+      ? own(`${check.messageKey}.${part}` as never)
+      : t(`check.${check.key}.${part}` as never);
   const [expanded, setExpanded] = useState(false);
   const clear = check.count === 0;
   return (
@@ -247,8 +253,8 @@ function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {
       <Card padding="md" data-testid="check" data-key={check.key} data-count={check.count}>
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-headline">{t(`check.${check.key}.title`)}</p>
-            <p className="text-callout text-text-2">{t(`check.${check.key}.text`)}</p>
+            <p className="text-headline">{words('title')}</p>
+            <p className="text-callout text-text-2">{words('text')}</p>
           </div>
           <Badge
             tone={clear ? 'positive' : check.blocking ? 'negative' : 'neutral'}
@@ -278,6 +284,9 @@ function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {
                 <span className="font-medium">{item.personName}</span>
                 {item.date && (
                   <span className="num text-text-2">{formatDay(item.date, locale)}</span>
+                )}
+                {item.kind === 'source_failed' && (
+                  <span className="text-text-2">{t('sourceFailed')}</span>
                 )}
                 {WORDED.has(check.key) && (
                   <span className="text-text-2">{t(`itemKind.${item.kind}` as never)}</span>

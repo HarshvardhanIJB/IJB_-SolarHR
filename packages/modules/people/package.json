@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./reference": "./src/reference.ts",
-    "./seed": "./src/seed.ts"
+    "./seed": "./src/seed.ts",
+    "./reports": "./src/reports.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -18,6 +19,7 @@
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
     "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "exceljs": "4.4.0",
     "zod": "4.6.7"
   },

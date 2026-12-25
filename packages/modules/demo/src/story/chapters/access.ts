@@ -23,6 +23,7 @@ export const SIGN_OUT_REASON = 'Left signed in on the shared computer at the sit
 
 export const accessChapter: Chapter = {
   key: 'access',
+  statementBudget: 130,
   dependsOn: [],
   order: ['access changes approved', 'access changes kept'],
   async run(ctx, tally) {

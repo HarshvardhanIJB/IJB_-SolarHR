@@ -1,0 +1,29 @@
+{
+  "name": "@solarhr/module-leave-pay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-payroll-run": "workspace:*",
+    "@solarhr/module-rules": "workspace:*",
+    "@solarhr/payroll": "workspace:*",
+    "@solarhr/rules": "workspace:*"
+  },
+  "devDependencies": {
+    "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-payroll-outputs": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/module-settlements": "workspace:*"
+  }
+}

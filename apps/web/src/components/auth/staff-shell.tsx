@@ -34,6 +34,7 @@ import {
   Lock,
   MessageSquareText,
   Package,
+  Percent,
   Plane,
   Receipt,
   Scale,
@@ -51,6 +52,8 @@ import {
   Heart,
   Megaphone,
   MessageCircleQuestion,
+  LayoutDashboard,
+  Table2,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -94,6 +97,9 @@ const ICONS: Record<string, ReactNode> = {
   moves: <ArrowLeftRight />,
   'record-changes': <FileClock />,
   'my-payslips': <Wallet />,
+  'my-tax': <Percent />,
+  'tax-proofs': <ClipboardCheck />,
+  'tax-settings': <CalendarRange />,
   'my-claims': <Receipt />,
   'my-trips': <Plane />,
   'team-trips': <Plane />,
@@ -121,6 +127,8 @@ const ICONS: Record<string, ReactNode> = {
   'my-benefits': <HeartPulse />,
   benefits: <HeartPulse />,
   'cost-reports': <Gauge />,
+  dashboard: <LayoutDashboard />,
+  reports: <Table2 />,
   compliance: <ShieldCheck />,
   settlements: <FileClock />,
   bonus: <Wallet />,
