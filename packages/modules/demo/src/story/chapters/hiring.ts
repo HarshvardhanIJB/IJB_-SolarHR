@@ -464,8 +464,13 @@ async function interviewedAndDecided(
   });
 }
 
-/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
-async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+/** The details HR has confirmed on a candidate's record, and a note, each written once. */
+async function detailsAndNote(
+  ctx: StoryContext,
+  applicationId: string,
+  details: Parameters<typeof updateCandidateProfile>[2],
+  body: string,
+) {
   const [row] = await ctx.db
     .select({ candidateId: candidates.id, confirmed: candidates.profileUpdatedAt })
     .from(applicationPipeline)
@@ -473,48 +478,71 @@ async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: str
     .where(eq(applicationPipeline.applicationId, applicationId));
   if (!row) return;
   const { candidateId } = row;
-  if (!row.confirmed)
-    await ctx.as(HR, (s) =>
-      updateCandidateProfile(s, candidateId, {
-        totalYears: 4,
-        location: 'Pune',
-        skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
-        solarExperience: {
-          has: true,
-          years: 3,
-          projectKinds: ['Rooftop', 'Ground mount'],
-          evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
-        },
-        education: [
-          {
-            institution: 'Demo College of Engineering',
-            degree: 'B.E.',
-            fieldOfStudy: 'Electrical Engineering',
-            year: '2022',
-          },
-        ],
-        experience: [
-          {
-            employer: 'Demo Rooftop Designs (invented)',
-            title: 'Design Engineer',
-            from: '2022-07',
-            to: null,
-          },
-        ],
-      }),
-    );
+  if (!row.confirmed) await ctx.as(HR, (s) => updateCandidateProfile(s, candidateId, details));
   const [note] = await ctx.db
     .select({ id: candidateNotes.id })
     .from(candidateNotes)
     .where(eq(candidateNotes.candidateId, candidateId));
-  if (!note)
-    await ctx.as(HR, (s) =>
-      addNote(s, {
-        candidateId,
-        applicationId,
-        body: 'Can join in 30 days. Asked about site travel: about one week a month is fine.',
-      }),
-    );
+  if (!note) await ctx.as(HR, (s) => addNote(s, { candidateId, applicationId, body }));
+}
+
+/**
+ * The candidate at the top of HR's list, still in the interview stage: the interview is ahead, so
+ * there is no decision, assessment, check or reference yet, and HR's own file is started.
+ */
+async function beforeTheInterview(ctx: StoryContext, applicationId: string) {
+  await schedule(ctx, applicationId, {
+    date: workingDayAhead(ctx.today, 6),
+    time: '15:00',
+    roundName: 'Technical interview',
+    panel: ['manager', 'interviewer'],
+  });
+  await detailsAndNote(
+    ctx,
+    applicationId,
+    {
+      totalYears: 2,
+      location: 'Mumbai',
+      skills: ['AutoCAD', 'Single-line diagrams', 'Shading analysis'],
+    },
+    'Spoke on the phone: can join in 30 days and is willing to move to Pune.',
+  );
+}
+
+/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
+async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+  await detailsAndNote(
+    ctx,
+    applicationId,
+    {
+      totalYears: 4,
+      location: 'Pune',
+      skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
+      solarExperience: {
+        has: true,
+        years: 3,
+        projectKinds: ['Rooftop', 'Ground mount'],
+        evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
+      },
+      education: [
+        {
+          institution: 'Demo College of Engineering',
+          degree: 'B.E.',
+          fieldOfStudy: 'Electrical Engineering',
+          year: '2022',
+        },
+      ],
+      experience: [
+        {
+          employer: 'Demo Rooftop Designs (invented)',
+          title: 'Design Engineer',
+          from: '2022-07',
+          to: null,
+        },
+      ],
+    },
+    'Can join in 30 days. Asked about site travel: about one week a month is fine.',
+  );
   const [reference] = await ctx.db
     .select({ id: candidateReferences.id })
     .from(candidateReferences)
@@ -750,6 +778,9 @@ export const hiringChapter: Chapter = {
       const openingId = await designOpening(ctx, tally);
       if (!openingId) return;
       for (const person of DESIGN_APPLICANTS) await enter(ctx, tally, openingId, person);
+      const hema = await applicationOf(ctx, openingId, 'Hema Demo-Iyengar');
+      if (hema)
+        await part(tally, "Hema's interview and file", () => beforeTheInterview(ctx, hema.id));
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt', PUNE);
