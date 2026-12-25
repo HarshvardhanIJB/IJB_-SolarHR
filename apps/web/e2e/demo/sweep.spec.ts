@@ -445,8 +445,8 @@ class Sweep {
     const took = (t: { path: string; ms: number }) => `${t.path} ${seconds(t.ms)}`;
     const last = this.times.at(-1);
     if (last) facts.push(`last ${took(last)}`);
-    const slowest = [...this.times].sort((a, b) => b.ms - a.ms).slice(0, 3);
-    if (slowest.length) facts.push(`slowest ${slowest.map(took).join(', ')}`);
+    const slowest = this.slowest();
+    if (slowest) facts.push(`slowest ${slowest}`);
     const waiting = [...this.pending].map((r) => new URL(r.url()).pathname.split('/').at(-1));
     if (waiting.length) facts.push(`waiting for ${waiting.slice(0, 4).join(' ')}`);
     const at = Date.now();
@@ -457,6 +457,12 @@ class Sweep {
     facts.push(`health ${health}`, `server ${serverMemory()}`);
     this.opening = null;
     return facts.join('; ');
+  }
+
+  /** The three screens that took longest to open so far, with their times. */
+  slowest(): string {
+    const longest = [...this.times].sort((a, b) => b.ms - a.ms).slice(0, 3);
+    return longest.map((t) => `${t.path} ${seconds(t.ms)}`).join(', ');
   }
 
   private late() {
@@ -789,6 +795,8 @@ for (const person of WANTED.length ? everyone.filter((p) => WANTED.includes(p)) 
     const lines = unexpected(sweep.report);
     const opened = `${person}: ${sweep.report.screens.length} screens opened`;
     console.log(`${opened}, ${lines.length} line(s) not allowed`);
+    // Said for a lane that passed too, so a run shows how long its slowest screens took to open.
+    console.log(`${person}: slowest ${sweep.slowest() || 'none timed'}`);
     for (const [i, piece] of pack(lines, PIECE).entries()) {
       expect.soft(piece, `${opened}; not allowed (${i + 1}):\n${piece}\n`).toBe('');
     }

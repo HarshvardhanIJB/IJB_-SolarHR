@@ -16,12 +16,13 @@
 # sign-in, each at two dates: the release day, and six weeks later with the story still from the
 # release day (a site nobody has released to for six weeks must still look alive).
 #
-# The `demo` group opens a built app, not a dev server: the `build` job runs `next build` once, in demo
-# mode as the hosted demo site is built, and the lane that holds `demo` unpacks it and starts it with
-# `next start`. A dev server compiles each screen when it is first opened, and on a loaded runner the
-# first sign-in page alone passed the 15 seconds the tests wait. The build runs only when `demo` is
-# chosen; a lane that holds `demo` then waits for it. Every other group, and the sweep, still open a dev
-# server (docs/handoffs/e2e-built-app.md).
+# The `demo` group and the sweep open a built app, not a dev server: the `build` job runs `next build`
+# once, in demo mode as the hosted demo site is built, and each lane that holds `demo` or the sweep
+# unpacks it and starts it with `next start`. A dev server compiles each screen when it is first opened:
+# on a loaded runner the first sign-in page alone passed the 15 seconds the tests wait, and a screen of
+# the sweep its 60 seconds. The build runs only when `demo` or the sweep is chosen; every lane of that
+# run then waits for it. Every other group still opens a dev server (docs/handoffs/e2e-built-app.md,
+# docs/handoffs/sweep-built-app.md).
 #
 # Pictures: screenshots are not compared here (`--ignore-snapshots`). The baselines were made on
 # macOS and Linux draws text differently; every other assertion runs. Pictures stay a local step.
@@ -359,7 +360,7 @@ jobs:
           fs.appendFileSync(
             process.env.GITHUB_OUTPUT,
             // `built`: a chosen group opens the built app (see the `build` job).
-            `matrix=${JSON.stringify({ include })}\ncount=${include.length}\nbuilt=${chosen.groups.includes('demo')}\n`,
+            `matrix=${JSON.stringify({ include })}\ncount=${include.length}\nbuilt=${chosen.groups.includes('demo') || chosen.groups.includes(SWEEP)}\n`,
           );
           const summary = [
             ...chosen.note,
@@ -372,8 +373,9 @@ jobs:
           console.log(summary);
           EOF
 
-  # The app the `demo` group opens, built once for the run. Demo mode must be known when the app is built
-  # (a demo build renders every page per request), exactly as Dockerfile.web builds the hosted demo site.
+  # The app the `demo` group and the sweep open, built once for the run. Demo mode must be known when the
+  # app is built (a demo build renders every page per request), exactly as Dockerfile.web builds the
+  # hosted demo site.
   # Packed with tar, which keeps any links and file modes in the build as they are.
   build:
     name: Build the app (demo mode)
@@ -499,14 +501,14 @@ jobs:
           cache: pnpm
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
-      - name: The built app (the lane that holds `demo`), fetched
-        if: contains(format(' {0} ', matrix.groups), ' demo ')
+      - name: The built app (a lane that holds `demo` or the sweep), fetched
+        if: contains(format(' {0} ', matrix.groups), ' demo ') || matrix.groups == 'demo-sweep'
         uses: actions/download-artifact@v8
         with:
           name: demo-build
           path: ${{ runner.temp }}
       - name: The built app, unpacked where the demo server reads it
-        if: contains(format(' {0} ', matrix.groups), ' demo ')
+        if: contains(format(' {0} ', matrix.groups), ' demo ') || matrix.groups == 'demo-sweep'
         run: |
           zstd -dc "$RUNNER_TEMP/demo-build.tar.zst" | tar -C apps/web -xf - 2>&1 | tee "$RUNNER_TEMP/step.log"
           test -f apps/web/.next-demo/BUILD_ID
@@ -610,14 +612,16 @@ jobs:
               reports) projects='reports*' only=E2E_REPORTS_ONLY ;;
               tax) projects='tax*' only=E2E_TAX_ONLY ;;
               muster) projects='muster*' only=E2E_MUSTER_ONLY ;;
-              # The built app (apps/web/playwright.config.ts), unless the run is at a pinned date: the
-              # pinned date is not let into a production server.
+              # The built app (apps/web/playwright.config.ts), unless the run is at a pinned date: this
+              # group has not been run at one against a production server.
               demo)
                 projects='demo demo-tour' only=E2E_DEMO
                 if [ -z "${E2E_PIN_NOW:-}" ]; then built=E2E_BUILT_APP; fi
                 ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
-              demo-sweep) projects='demo-sweep' ;;
+              # The built app at both dates: the pinned date of "six weeks on" is let into this
+              # production server (apps/web/e2e/pin-date/preload.mjs).
+              demo-sweep) projects='demo-sweep' built=E2E_BUILT_APP ;;
               *)
                 echo "::error::Unknown group: $group"
                 exit 1
