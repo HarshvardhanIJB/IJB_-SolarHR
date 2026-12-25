@@ -53,6 +53,8 @@ export interface RegisterTable {
   summary: { label: string; value: TableCell; decimals: 0 | 2 }[];
   notes: string[];
   paper: Pick<RegisterLayout, 'page' | 'typeSize' | 'fit'>;
+  /** How core draws the top of the page. */
+  frame: 'letterhead' | 'logo_name';
 }
 
 interface Spec extends Omit<TableColumn, 'source' | 'identity'> {
@@ -424,6 +426,7 @@ export function registerTable(
     summary,
     notes,
     paper: { page: layout.page, typeSize: layout.typeSize, fit: layout.fit },
+    frame: layout.frame === 'letterhead' ? 'letterhead' : 'logo_name',
   };
 }
 

@@ -236,7 +236,7 @@ export async function previewDocument(
   );
   return {
     html: page(table.title, registerTableHtml(table), {
-      frame: 'logo_name',
+      frame: table.frame,
       page: paperOf(table),
     }),
     landscape: true,

@@ -253,6 +253,11 @@ export const registerLayoutSchema = z
     design: z.enum(['standard', 'columns']),
     title: label,
     daysLabel: heading,
+    /**
+     * The top of the page. `logo`: the logo and the legal name over a rule. `letterhead`: the
+     * company's letterhead image (the name block where it has none).
+     */
+    frame: z.enum(['logo', 'letterhead']).default('logo'),
     /** The paper a company's own register is printed on, always on its side. */
     page: z.enum(REGISTER_PAGES).default('A4'),
     /** Type size in points; on one sheet it shrinks to fit, never under the smallest. */
@@ -392,6 +397,7 @@ export const DEFAULT_REGISTER_LAYOUT: RegisterLayout = {
   design: 'standard',
   title: 'Salary register {month} {year}',
   daysLabel: 'Days in month',
+  frame: 'logo',
   page: 'A4',
   typeSize: 7,
   fit: 'split',

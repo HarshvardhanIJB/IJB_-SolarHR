@@ -22,7 +22,7 @@ import { layoutInForce, proposeLayout } from './document-layouts';
 import { runOutputsSweep } from './outputs';
 import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
 import { exportRegister } from './register';
-import { pdfPages, pdfText } from './pdf-text';
+import { pdfImages, pdfPages, pdfText, testPng } from './pdf-text';
 import { boxedExample, columnsExample, type PayslipLayout, type RegisterLayout } from './pure';
 import {
   addDebitAccount,
@@ -43,10 +43,9 @@ import {
  */
 
 const gate = await databaseTestGate();
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64',
-);
+// Two pictures of shapes of their own (3 to 1 and 8 to 1), so each can be told apart in a PDF.
+const LOGO = testPng(120, 40);
+const LETTERHEAD = testPng(640, 80);
 const flat = (text: string) => text.replace(/\s+/g, ' ');
 
 /** Each of the words, in this order, somewhere on the page. */
@@ -96,6 +95,28 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     return flat((await pdfText(bytes)).join(' '));
   };
+  /**
+   * The first page's one picture is the one asked for: the logo small in the top left corner, or
+   * the letterhead across the top. "Top" and "left" allow for the margins the page prints with.
+   */
+  const expectTop = async (bytes: Uint8Array, what: 'logo' | 'letterhead') => {
+    const [first] = await pdfImages(bytes);
+    expect(first!.images).toHaveLength(1);
+    const [image] = first!.images;
+    expect(image!.top).toBeLessThan(90);
+    expect(image!.width / image!.height).toBeCloseTo(what === 'logo' ? 3 : 8, 0);
+    if (what === 'logo') {
+      expect(image!.left).toBeLessThan(90);
+      expect(image!.width).toBeLessThan(first!.width / 4);
+    } else expect(image!.width).toBeGreaterThan(first!.width * 0.75);
+  };
+  const slipBytes = async () => {
+    const row = await slipRow();
+    return as(st, st.employees.asha, (s) =>
+      readPayslipFile(s, { slipId: row.id }, { store: store.store }),
+    );
+  };
+  const fetched = async (url: string) => Buffer.from(await (await fetch(url)).arrayBuffer());
   const fullPan = () => {
     const salt = [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
     return `ZZZY${String.fromCharCode(65 + (salt % 26))}8004Q`;
@@ -133,7 +154,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
         s,
         {
           entityId: st.team.fx.entityId,
-          logo: { fileName: 'logo.png', mediaType: 'image/png', bytes: PNG },
+          logo: { fileName: 'logo.png', mediaType: 'image/png', bytes: LOGO },
+          letterhead: { fileName: 'letterhead.png', mediaType: 'image/png', bytes: LETTERHEAD },
         },
         { store: store.store },
       ),
@@ -207,6 +229,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       .where(eq(legalEntities.id, st.team.fx.entityId));
     expect(entity!.logo).toBeTruthy();
     expect((await slipRow()).documentLayoutId).toBe((await inForce('payslip')).id);
+    // The layout asks for the logo: the letterhead image on file is not drawn.
+    await expectTop(await slipBytes(), 'logo');
   });
 
   it('shows on screen the very page the stored slip was drawn from', async () => {
@@ -230,7 +254,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(register.page).toEqual({ size: 'A3', orientation: 'landscape' });
     expect(register.html).toContain('@page { size: A3 landscape; margin: 0; }');
     expect(register.html.match(/<table class="sheet"/g)).toHaveLength(1);
-    const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
+    await expectTop(await fetched(pdf.url), 'logo');
+    const pages = await pdfPages(await fetched(pdf.url));
     for (const page of pages) {
       // A3 on its side, in points, to Chromium's rounding.
       expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
@@ -292,6 +317,27 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(lines.filter((line) => line.includes('Code') && line.includes('Name'))).toHaveLength(
       sheets,
     );
+  });
+
+  it('prints the letterhead on the register and the slip where their layouts ask for it', async () => {
+    const register = await propose(
+      { ...columnsExample(), frame: 'letterhead' } satisfies RegisterLayout,
+      'register',
+    );
+    await decide(st, st.approver, LAYOUT_ENTITY, register.id);
+    const payslip = await propose(
+      { ...boxedExample(), frame: 'letterhead' } satisfies PayslipLayout,
+      'payslip',
+    );
+    await decide(st, st.approver, LAYOUT_ENTITY, payslip.id);
+    const row = await slipRow();
+    await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
+    await sweep();
+    const pdf = await as(st, st.preparer, (s) =>
+      exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
+    );
+    await expectTop(await fetched(pdf.url), 'letterhead');
+    await expectTop(await slipBytes(), 'letterhead');
   });
 
   it('reprints the slip as issued after attendance is corrected', async () => {

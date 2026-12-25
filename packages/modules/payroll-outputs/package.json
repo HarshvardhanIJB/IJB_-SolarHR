@@ -10,6 +10,7 @@
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
     "./testing": "./src/testing.ts",
+    "./testing-pdf": "./src/pdf-text.ts",
     "./reports": "./src/reports.ts"
   },
   "scripts": {

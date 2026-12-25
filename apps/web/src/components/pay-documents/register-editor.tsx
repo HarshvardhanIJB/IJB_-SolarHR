@@ -117,6 +117,15 @@ export function RegisterEditor({
             onChange={(totalsLabel) => set({ totalsLabel })}
           />
           <PickField
+            label={tf('frame')}
+            value={value.frame}
+            options={[
+              { value: 'logo', label: tf('frameLogoName') },
+              { value: 'letterhead', label: tf('frameLetterhead') },
+            ]}
+            onChange={(frame) => set({ frame })}
+          />
+          <PickField
             label={t('page')}
             value={value.page}
             options={REGISTER_PAGES.map((p) => ({ value: p, label: p }))}

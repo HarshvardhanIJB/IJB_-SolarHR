@@ -722,7 +722,7 @@ export async function makeRegisterFiles(
     const html = buildDocumentHtml({
       title: company.table?.title ?? `Salary register ${monthLabel(view.run.periodFrom)}`,
       bodyHtml: company.table ? registerTableHtml(company.table) : registerHtml(view),
-      ...(company.table ? { frame: 'logo_name' as const, page: paperOf(company.table) } : {}),
+      ...(company.table ? { frame: company.table.frame, page: paperOf(company.table) } : {}),
       entity: head.letter,
       logoDataUri: head.logo,
       letterheadDataUri: head.letterhead,

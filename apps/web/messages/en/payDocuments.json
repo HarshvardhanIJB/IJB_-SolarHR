@@ -60,6 +60,7 @@
     "frame": "Top of the page",
     "frameLogo": "Logo with a line under it",
     "frameLetterhead": "Letterhead",
+    "frameLogoName": "Logo and company name",
     "columnHeading": "Column heading",
     "amountHeading": "Amount heading",
     "decimals": "Amounts shown",
