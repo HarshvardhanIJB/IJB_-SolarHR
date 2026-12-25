@@ -24,7 +24,7 @@ import {
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
-import { ratiosOf, secondsOf } from './release-on';
+import { MOST_TO_PEOPLE, ratiosOf, ratioText, secondsOf } from './release-on';
 import { runStory } from './story';
 
 /*
@@ -234,7 +234,9 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.out).not.toContain('DEMO STORY');
   });
 
-  it('the first run of the story takes at most three minutes', () => {
+  // The seconds are printed only: they depend on the machine. What each chapter may ask of the
+  // database is in story-dates.int.test.ts.
+  it('pay and time take no more than five times as long as people in the first run', () => {
     const line = storyLines(first).find((l) => /chapters done in [\d.]+ s/.test(l)) ?? '';
     const seconds = Number(/done in ([\d.]+) s/.exec(line)?.[1] ?? NaN);
     const slowest = [...secondsOf(first.out)]
@@ -246,9 +248,10 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       .map((l) => l.slice('Demo story: steps of '.length));
     // A GitHub notice: readable on the run without its log.
     console.info(
-      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${ratiosOf(first.out)}; ${steps.join('; ')}`,
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${ratioText(first.out)}; ${steps.join('; ')}`,
     );
-    expect(seconds, slowest).toBeLessThanOrEqual(180);
+    for (const { key, ratio } of ratiosOf(first.out))
+      expect(ratio, `${key} to people; ${slowest}`).toBeLessThanOrEqual(MOST_TO_PEOPLE);
   });
 
   it('fills every area the demo used to leave empty', async () => {

@@ -69,15 +69,23 @@ export function secondsOf(out: string): Map<string, number> {
 }
 
 /**
- * How long `pay` and `time` took against `people` in the same run: a slow machine slows all three, so
- * the ratios move far less than the seconds (2.7 to 3.7 and 1.8 to 2.3 while the whole story ranged
- * from 84 to 154 s). Printed, not asserted.
+ * The most `pay` or `time` may take against `people` in the same run. A slow machine slows all three,
+ * so the ratios move far less than the seconds: 2.7 to 3.7 and 1.8 to 2.4 while the whole story ranged
+ * from 84 to 187 s, growing and on different machines. This sees what a statement budget cannot: work
+ * that sends no statements (encryption, the pay engine, drawing PDFs).
  */
-export function ratiosOf(out: string): string {
+export const MOST_TO_PEOPLE = 5;
+
+/** How long `pay` and `time` took against `people`, from a release's output. */
+export function ratiosOf(out: string): { key: string; ratio: number }[] {
   const seconds = secondsOf(out);
-  const people = seconds.get('people');
-  if (!people) return 'no time for people';
-  return ['pay', 'time']
-    .map((key) => `${key} to people ${((seconds.get(key) ?? 0) / people).toFixed(2)}`)
-    .join(', ');
+  return ['pay', 'time'].map((key) => ({
+    key,
+    ratio: (seconds.get(key) ?? NaN) / (seconds.get('people') ?? NaN),
+  }));
 }
+
+export const ratioText = (out: string): string =>
+  ratiosOf(out)
+    .map((r) => `${r.key} to people ${r.ratio.toFixed(2)}`)
+    .join(', ');
