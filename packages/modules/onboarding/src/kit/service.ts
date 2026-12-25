@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
+  documentTypes,
   documentUploadIntents,
   legalEntities,
   onboardingKitAnswers,
@@ -24,16 +25,23 @@ import type { DocumentDeps } from '@solarhr/core/documents';
 import { cancelSigningRequest, signDocument } from '@solarhr/core/esign';
 import { getObjectStore } from '@solarhr/core/storage';
 import { AUDIT, CASE_OWNER_TYPE, DOCUMENT_TYPES, onboardingPermissions as p } from '../permissions';
-import { delegated, onboardingCasesResource, trustedSession, type CaseAccess } from '../context';
+import {
+  delegated,
+  onboardingCasesResource,
+  sessionToday,
+  trustedSession,
+  type CaseAccess,
+} from '../context';
 import type { SignFormInput } from '../forms-service';
 import { IncompleteError, markSaved } from '../items';
 import { dataProblems } from '../sections-forms';
 import { submitSection } from '../sections';
 import { kitFormFor, refreshKitSections } from './statutory';
 import { notifySigners, notifyWitness } from './notices';
-import { answerInfo, ownKey, type AnswerInfo, type PrintableInFull } from './answers';
+import { answerInfo, ownKey, sealedAs, type AnswerInfo, type PrintableInFull } from './answers';
 import { KIT_ANSWERS_PURPOSE, readOwnAnswers } from './data';
 import {
+  type AnswerDef,
   signatureSlots,
   type Block,
   type FormDefinition,
@@ -146,18 +154,39 @@ const REVEAL: Record<PrintableInFull, readonly string[]> = {
 
 const NONE: ReadonlySet<string> = new Set();
 
+/** The rights that guard a company's own sealed answer: those of the built-in values of its kind. */
+const OF_KIND: Record<string, readonly string[]> = {
+  amount: ['sensitive.salary.reveal'],
+  pan: identifier('pan'),
+  aadhaar: identifier('aadhaar'),
+  bank_account: ['people.bank.read', 'sensitive.bank_account.reveal'],
+};
+
+/** What a sealed value takes to be seen; nothing for one the kit no longer describes. */
+function rightsFor(ref: string, answers: readonly AnswerDef[]): readonly string[] | undefined {
+  const own = ownKey(ref);
+  if (own === null) return REVEAL[ref as PrintableInFull];
+  const def = answers.find((a) => a.key === own);
+  const kind = def && sealedAs(def);
+  return kind ? OF_KIND[kind] : undefined;
+}
+
 /**
  * Of these sealed values, the ones the caller may have in full: the joiner their own; staff only
  * with every right that guards the value, for this case's department and company.
  */
-async function mayReveal(access: CaseAccess, refs: Iterable<string>): Promise<Set<string>> {
+async function mayReveal(
+  access: CaseAccess,
+  refs: Iterable<string>,
+  answers: readonly AnswerDef[],
+): Promise<Set<string>> {
   const out = new Set<string>();
   for (const ref of refs) {
     if (access.via === 'candidate') {
       out.add(ref);
       continue;
     }
-    const needed = REVEAL[ref as PrintableInFull];
+    const needed = rightsFor(ref, answers);
     if (!needed) continue;
     let all = true;
     for (const permission of needed) {
@@ -317,6 +346,7 @@ export async function saveAnswers(
   input: Record<string, string | null>,
   allowed?: ReadonlySet<string>,
 ): Promise<void> {
+  stillOpen(access);
   const kit = await mustKit(access);
   if (access.row.status === 'cancelled') throw new NotFoundError();
   const orgId = orgOf(access);
@@ -443,7 +473,11 @@ export async function kitView(access: CaseAccess, party: 'joiner' | 'hr'): Promi
     .filter((r) => r.purpose === 'print' && r.requestedBy === access.userId)
     .reverse()
     .slice(0, 5);
-  const revealable = await mayReveal(access, new Set(kit.renders.flatMap((r) => r.inFull)));
+  const revealable = await mayReveal(
+    access,
+    new Set(kit.renders.flatMap((r) => r.inFull)),
+    kit.kit.answers,
+  );
   const view: KitView = {
     configured: true,
     caseId: access.row.id,
@@ -503,10 +537,15 @@ export async function requestPrint(
   code: string | null,
   deps: DocumentDeps = {},
 ): Promise<{ renderId: string }> {
+  stillOpen(access);
   const kit = await mustKit(access);
   const standings =
     code === null ? kit.standings.filter((s) => s.applies !== 'not') : [standingOf(kit, code)];
-  const allowed = await mayReveal(access, new Set(standings.flatMap((s) => [...s.inFull])));
+  const allowed = await mayReveal(
+    access,
+    new Set(standings.flatMap((s) => [...s.inFull])),
+    kit.kit.answers,
+  );
   const fullOf = (s: FormStanding) => new Set([...s.inFull].filter((ref) => allowed.has(ref)));
   const ctx = await context(access, kit, deps);
   const title = code === null ? kit.kit.cover.title : `${code} ${standings[0]!.form.title}`;
@@ -554,7 +593,8 @@ export async function renderFile(
   let reader = access.writer;
   if (render.inFull.length > 0) {
     // The store holds the file under a right no role has: it is opened here, after this check.
-    const allowed = await mayReveal(access, render.inFull);
+    const defined = await loadKit(access.s.tx, orgOf(access), await sessionToday(access.s));
+    const allowed = await mayReveal(access, render.inFull, defined?.kit.answers ?? []);
     if (allowed.size !== render.inFull.length) throw new AccessDeniedError();
     reader = delegated(access.writer, [p['onboarding.identity_form.file_access']]);
     await access.s.audit({
@@ -618,6 +658,7 @@ export async function prepareSignature(
 ): Promise<{ renderId: string }> {
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
+  stillOpen(access);
   const slot = standing.slots.find((s) => s.slot.id === slotId);
   if (!slot) throw new NotFoundError();
   if (!slot.due) throw new ConflictError('errors.onboarding.kit.notLeaving');
@@ -758,25 +799,43 @@ export async function signRender(
 
 // ------------------------------------------------------------------------------------ paper
 
+/** A cancelled case is closed: nothing on it is made, signed, filed or ticked any more. */
+function stillOpen(access: CaseAccess): void {
+  if (access.row.status === 'cancelled')
+    throw new ConflictError('errors.onboarding.kit.caseCancelled');
+}
+
+/** HR has checked the copy on file: a new one is taken only after that tick is taken back. */
+function notChecked(standing: FormStanding): void {
+  if (standing.verified) throw new ConflictError('errors.onboarding.kit.verifiedCopy');
+}
+
+const scanType = (standing: FormStanding) =>
+  // A scan of a form that carries numbers in full is as closely held as its print.
+  standing.inFull.size > 0 ? DOCUMENT_TYPES.identityForm : DOCUMENT_TYPES.signedForm;
+
+const scanTitle = (code: string) => `${code} signed on paper (the joiner’s own copy)`;
+
 export async function requestScanUpload(
   access: CaseAccess,
   code: string,
   input: { fileName: string; mediaType: string; sizeBytes: number },
   deps: DocumentDeps = {},
 ) {
+  stillOpen(access);
   const standing = standingOf(await mustKit(access), code);
+  notChecked(standing);
   const ticket = await requestUpload(
     access.writer,
     {
-      // A scan of a form that carries numbers in full is as closely held as its print.
-      typeKey: standing.inFull.size > 0 ? DOCUMENT_TYPES.identityForm : DOCUMENT_TYPES.signedForm,
+      typeKey: scanType(standing),
       ownerEntityType: CASE_OWNER_TYPE,
       ownerEntityId: access.row.id,
       // A scan is the person's own file, whoever uploads it.
       subjectUserId: access.row.candidateUserId,
       legalEntityId: access.row.legalEntityId,
       departmentId: access.row.departmentId,
-      title: `${code} signed on paper (the joiner’s own copy)`,
+      title: scanTitle(code),
       fileName: input.fileName,
       mediaType: input.mediaType,
       sizeBytes: input.sizeBytes,
@@ -796,18 +855,30 @@ export async function completeScanUpload(
   intentId: string,
   deps: DocumentDeps = {},
 ): Promise<void> {
+  stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
+  notChecked(standing);
   const [intent] = await access.s.tx
     .select({
       ownerId: documentUploadIntents.ownerEntityId,
       ownerType: documentUploadIntents.ownerEntityType,
+      title: documentUploadIntents.title,
+      typeKey: documentTypes.key,
     })
     .from(documentUploadIntents)
+    .innerJoin(documentTypes, eq(documentTypes.id, documentUploadIntents.documentTypeId))
     .where(
       and(eq(documentUploadIntents.orgId, orgOf(access)), eq(documentUploadIntents.id, intentId)),
     );
-  if (!intent || intent.ownerId !== access.row.id || intent.ownerType !== CASE_OWNER_TYPE)
+  // Only the ticket asked for this form of this case, under the type this form's scan is held as.
+  if (
+    !intent ||
+    intent.ownerId !== access.row.id ||
+    intent.ownerType !== CASE_OWNER_TYPE ||
+    intent.title !== scanTitle(code) ||
+    intent.typeKey !== scanType(standing)
+  )
     throw new NotFoundError();
   const result = await completeUpload(access.writer, intentId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
@@ -892,6 +963,7 @@ async function stateRow(access: CaseAccess, code: string) {
 
 /** HR's tick that a form is in order. Never on a scan the same person filed. */
 export async function setVerified(access: CaseAccess, code: string, on: boolean): Promise<void> {
+  stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
   if (on) {
@@ -903,7 +975,7 @@ export async function setVerified(access: CaseAccess, code: string, on: boolean)
     if (mine) throw new ConflictError('errors.onboarding.kit.ownScan');
   }
   const row = await stateRow(access, code);
-  const hash = standing.fingerprint;
+  const hash = standing.seal;
   await access.s.tx
     .update(onboardingKitStates)
     .set(
@@ -942,6 +1014,7 @@ export async function setChecklistRow(
   rowKey: string,
   input: ChecklistInput,
 ): Promise<void> {
+  stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
   const row = standing.form.blocks
@@ -983,6 +1056,7 @@ export async function setWitness(
   slotId: string,
   userId: string | null,
 ): Promise<void> {
+  stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
   const slot = signatureSlots(standing.form).find((s) => s.id === slotId && s.party === 'witness');

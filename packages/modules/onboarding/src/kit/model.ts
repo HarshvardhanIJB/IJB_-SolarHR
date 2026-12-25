@@ -44,6 +44,11 @@ export const answerDef = z.strictObject({
   perRow: z.boolean().optional(),
   required: z.boolean().optional(),
   hint: wording(300).optional(),
+  /**
+   * The kind of a sealed answer: masked on every screen and page, in full only where the built-in
+   * values of that kind are. An amount of money is sealed as `amount` whether or not it says so.
+   */
+  secret: z.enum(['amount', 'pan', 'aadhaar', 'bank_account']).optional(),
 });
 export type AnswerDef = z.infer<typeof answerDef>;
 

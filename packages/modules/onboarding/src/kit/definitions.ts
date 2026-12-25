@@ -12,7 +12,7 @@ import {
   type KitFile,
 } from './model';
 import type { FormFit } from './fit';
-import { proposeReveals, revealStandings, type RevealStanding } from './reveals';
+import { identitiesOf, proposeReveals, revealStandings, type RevealStanding } from './reveals';
 import { kitProblems, type KitProblem } from './validate';
 
 /*
@@ -25,6 +25,8 @@ import { kitProblems, type KitProblem } from './validate';
 export interface LoadedKit {
   kit: KitDefinition;
   forms: FormDefinition[];
+  /** Per form code: the form it is through its versions (see `identitiesOf`). */
+  lineage: Record<string, string>;
 }
 
 const AUDIT_KIT = 'onboarding.kit';
@@ -61,6 +63,7 @@ export async function loadKit(
   return {
     kit: kitDefinition.parse(kit.definition),
     forms: rows.map((r) => formDefinition.parse(r.definition)),
+    lineage: Object.fromEntries(rows.map((r) => [r.code, r.lineage])),
   };
 }
 
@@ -124,7 +127,9 @@ export async function readKitConfiguration(s: ScopedSession): Promise<KitConfigu
     kit: loaded?.kit ?? EMPTY_KIT,
     forms: loaded?.forms ?? [],
     problems: loaded ? kitProblems(loaded.kit, loaded.forms) : [],
-    reveals: Object.fromEntries(await revealStandings(s.tx, s.actor.orgId)),
+    reveals: loaded
+      ? Object.fromEntries(await revealStandings(s.tx, s.actor.orgId, identitiesOf(loaded)))
+      : {},
     fits: loaded ? await readFits(s, loaded) : {},
   };
 }
@@ -225,6 +230,7 @@ async function writeForm(
   }
   await s.tx.insert(onboardingKitForms).values({
     ...values,
+    ...(open ? { lineage: open.lineage } : {}),
     orgId,
     code: form.code,
     effectiveFrom: today,
@@ -258,7 +264,7 @@ async function closeForm(s: ScopedSession, code: string, today: string) {
 }
 
 async function current(s: ScopedSession, today: string): Promise<LoadedKit> {
-  return (await loadKit(s.tx, s.actor.orgId, today)) ?? { kit: EMPTY_KIT, forms: [] };
+  return (await loadKit(s.tx, s.actor.orgId, today)) ?? { kit: EMPTY_KIT, forms: [], lineage: {} };
 }
 
 export async function saveKitCover(s: ScopedSession, input: unknown): Promise<void> {
@@ -297,7 +303,7 @@ export async function saveKitForm(
     await closeForm(s, replaced, today);
   }
   await writeForm(s, form, order, today);
-  await proposeReveals(s, [form]);
+  await proposeReveals(s, [form], (await current(s, today)).kit.answers);
   await s.audit({
     action: 'onboarding.kit.form.save',
     entityType: AUDIT_KIT,
@@ -352,7 +358,7 @@ export async function writeKitFile(s: ScopedSession, file: KitFile, today: strin
   for (const [index, form] of file.forms.entries()) {
     await writeForm(s, form, (index + 1) * 10, today);
   }
-  await proposeReveals(s, file.forms);
+  await proposeReveals(s, file.forms, file.kit.answers);
 }
 
 export async function importKit(s: ScopedSession, input: unknown): Promise<{ forms: number }> {

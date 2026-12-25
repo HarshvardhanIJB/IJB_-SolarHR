@@ -24,12 +24,14 @@ import {
   priorExperiences,
 } from '@solarhr/db';
 import { getFieldCipher } from '@solarhr/core';
-import { formatRupees } from '@solarhr/core/templates';
+import { formatRupees, hashMergeData, type MergeData } from '@solarhr/core/templates';
 import { managerOf } from '@solarhr/module-org';
 import { DRAFT_PURPOSE, TAX_HEADS_PURPOSE, TAX_PREVIOUS_PURPOSE } from '../permissions';
 import { sessionToday, trustedSession, type CaseAccess } from '../context';
 import { formNotes } from '../form-state';
 import { taxHeadsAsOf } from '../settings';
+import { sealedAs } from './answers';
+import type { AnswerDef } from './model';
 import { shareText } from '../nominations';
 import type { Party } from './model';
 import type { KitData, KitRow } from './render';
@@ -52,6 +54,8 @@ export const KIT_ANSWERS_PURPOSE = 'onboarding_kit_answers.values';
 export interface LoadOptions {
   /** The sealed answers a print carries in full (`identity.pan`). Nothing is opened in full otherwise. */
   full?: ReadonlySet<string>;
+  /** The company's own questions, for the ones whose answers are sealed. */
+  answers?: readonly AnswerDef[];
 }
 
 const mask = (last4: string) => `•••• ${last4}`;
@@ -70,12 +74,18 @@ const yesNo = (value: boolean | null | undefined) =>
   value === null || value === undefined ? null : value ? 'yes' : 'no';
 
 /** Two rows that would share a name are told apart by their place in the list. */
+/**
+ * A row's key goes where the row's words must not: an office signer's sheet, the stored record of
+ * what was printed, a field's name on a screen. It is a keyed hash of what names the row, so it
+ * stays the same while the row does and says nothing.
+ */
 function keyed(rows: { key: string; fields: KitRow['fields'] }[]): KitRow[] {
   const seen = new Map<string, number>();
   return rows.map((row) => {
-    const n = (seen.get(row.key) ?? 0) + 1;
-    seen.set(row.key, n);
-    return n === 1 ? row : { ...row, key: `${row.key}|${n}` };
+    const key = `r${hashMergeData({ row: row.key } as MergeData).slice(0, 20)}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    return { ...row, key: n === 1 ? key : `${key}-${n}` };
   });
 }
 
@@ -620,7 +630,17 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
   for (const [key, value] of Object.entries(extra.values ?? {})) set(key, value);
   Object.assign(data.rows, extra.rows);
   const own = await readOwnAnswers(access);
-  for (const values of Object.values(own)) Object.assign(data.values, values);
+  const defs = new Map((options.answers ?? []).map((def) => [`own.${def.key}`, def]));
+  for (const values of Object.values(own)) {
+    Object.assign(data.values, values);
+    // Opened like the built-in sealed values, for the fingerprint; a page shows the mask unless the
+    // form is approved to print it and the reader may have it.
+    for (const [key, value] of Object.entries(values)) {
+      const def = defs.get(key.split('#')[0]!);
+      const secret = def && sealedAs(def);
+      if (secret && value) data.masked[key] = secret === 'amount' ? '••••' : mask(last4Of(value));
+    }
+  }
   return data;
 }
 

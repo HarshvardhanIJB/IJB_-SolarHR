@@ -142,21 +142,27 @@ export type PrintableInFull = (typeof PRINTABLE_IN_FULL)[number];
 export const isPrintableInFull = (ref: string): ref is PrintableInFull =>
   (PRINTABLE_IN_FULL as readonly string[]).includes(ref);
 
-/** The sealed value a table column shows, if it shows one. */
+/**
+ * The sealed value a table column shows, if it shows one. A company answer counts by its name:
+ * whether it is sealed is the validator's to say, against the kit's own questions.
+ */
 export const sealedColumnRef = (
   source: string | undefined,
   column: { answer?: string | undefined; field?: string | undefined },
-): PrintableInFull | null => {
-  if (column.answer) return isPrintableInFull(column.answer) ? column.answer : null;
+): string | null => {
+  if (column.answer)
+    return isPrintableInFull(column.answer) || column.answer.startsWith(OWN) ? column.answer : null;
   return source === 'taxHeads' && column.field === 'amount' ? 'tax.heads' : null;
 };
 
-/** The sealed values a form asks to print in full. */
-export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): PrintableInFull[] => [
+/** The sealed values a form asks to print in full: built-in ones and the company's own. */
+export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): string[] => [
   ...new Set(
-    form.blocks.flatMap((b): PrintableInFull[] => {
+    form.blocks.flatMap((b): string[] => {
       if (b.kind === 'fields')
-        return b.fields.flatMap((f) => (f.full && isPrintableInFull(f.answer) ? [f.answer] : []));
+        return b.fields.flatMap((f) =>
+          f.full && (isPrintableInFull(f.answer) || f.answer.startsWith(OWN)) ? [f.answer] : [],
+        );
       if (b.kind !== 'table') return [];
       return b.columns.flatMap((c) => {
         const ref = c.full ? sealedColumnRef(b.source, c) : null;
@@ -170,7 +176,11 @@ export const fullAskedBy = (form: Pick<FormDefinition, 'blocks'>): PrintableInFu
 const BUILTIN_NAMES: ReadonlySet<string> = new Set(
   BUILTIN_ANSWERS.map((x) => x.key.slice(x.key.indexOf('.') + 1).toLowerCase()),
 );
-export const copiesBuiltin = (ownName: string): boolean => BUILTIN_NAMES.has(ownName.toLowerCase());
+/** Other names a second, unmasked copy of a sealed number of the record would go by. */
+const NUMBERS_OF_THE_RECORD =
+  /aadhaar|aadhar|^pan(no|num|number|card|cardnumber)?$|^(bank)?account(no|num|number)$|^bankaccount$|^uan(no|number)?$|^(esic|esi|passport|licence|license)(no|num|number)$/;
+export const copiesBuiltin = (ownName: string): boolean =>
+  BUILTIN_NAMES.has(ownName.toLowerCase()) || NUMBERS_OF_THE_RECORD.test(ownName.toLowerCase());
 export const builtinAnswer = (key: string): BuiltinAnswer | undefined => byKey.get(key);
 
 /** Lists of the record a table can print, with the columns each row has. */
@@ -236,6 +246,10 @@ export interface AnswerInfo {
   options: { value: string; label: string }[];
 }
 
+/** What a company's own answer is sealed as, if it is: money always is. */
+export const sealedAs = (def: Pick<AnswerDef, 'type' | 'secret'>): SecretKind | null =>
+  def.secret ?? (def.type === 'money' ? 'amount' : null);
+
 export function answerInfo(ref: string, own: readonly AnswerDef[]): AnswerInfo | null {
   const key = ownKey(ref);
   if (key !== null) {
@@ -248,7 +262,7 @@ export function answerInfo(ref: string, own: readonly AnswerDef[]): AnswerInfo |
           by: def.by,
           perRow: def.perRow ?? false,
           required: def.required ?? false,
-          secret: null,
+          secret: sealedAs(def),
           section: null,
           options: def.options ?? [],
         }

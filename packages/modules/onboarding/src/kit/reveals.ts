@@ -1,5 +1,5 @@
-import { and, asc, eq } from '@solarhr/db/orm';
-import { onboardingKitReveals, type Executor } from '@solarhr/db';
+import { and, asc, eq, isNull } from '@solarhr/db/orm';
+import { onboardingKitForms, onboardingKitReveals, type Executor } from '@solarhr/db';
 import {
   ConflictError,
   defineApprovalEntity,
@@ -8,8 +8,8 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { KIT_REVEAL_ENTITY } from '../permissions';
-import { builtinAnswer, fullAskedBy } from './answers';
-import type { FormDefinition } from './model';
+import { answerInfo, fullAskedBy } from './answers';
+import type { AnswerDef, FormDefinition } from './model';
 
 /*
  * Which sealed values (identity numbers, the bank account, declared tax amounts) a joining form prints
@@ -25,6 +25,23 @@ export interface RevealStanding {
   waiting: string[] | null;
 }
 
+/**
+ * What an approval is for: one form through its versions, at one revision. A form retired and made
+ * again under the same code, or given a new revision, asks again.
+ */
+export interface FormIdentity {
+  lineage: string;
+  revision: string;
+}
+
+export const identitiesOf = (kit: {
+  forms: readonly FormDefinition[];
+  lineage: Readonly<Record<string, string>>;
+}): Map<string, FormIdentity> =>
+  new Map(
+    kit.forms.map((f) => [f.code, { lineage: kit.lineage[f.code]!, revision: f.revision ?? '' }]),
+  );
+
 async function rows(ex: Executor, orgId: string) {
   return ex
     .select()
@@ -37,9 +54,12 @@ async function rows(ex: Executor, orgId: string) {
 export async function revealStandings(
   ex: Executor,
   orgId: string,
+  identities: ReadonlyMap<string, FormIdentity>,
 ): Promise<Map<string, RevealStanding>> {
   const out = new Map<string, RevealStanding>();
   for (const row of await rows(ex, orgId)) {
+    const form = identities.get(row.formCode);
+    if (form?.lineage !== row.lineage || form.revision !== row.revision) continue;
     const standing = out.get(row.formCode) ?? { approved: [], waiting: null };
     if (row.status === 'approved') standing.approved = row.identifiers;
     if (row.status === 'pending') standing.waiting = row.identifiers;
@@ -51,18 +71,19 @@ export async function revealStandings(
 export async function approvedFullOf(
   ex: Executor,
   orgId: string,
+  identities: ReadonlyMap<string, FormIdentity>,
 ): Promise<Map<string, ReadonlySet<string>>> {
-  const standings = await revealStandings(ex, orgId);
+  const standings = await revealStandings(ex, orgId, identities);
   return new Map([...standings].map(([code, s]) => [code, new Set(s.approved)]));
 }
 
 const same = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-const words = (refs: readonly string[]) =>
+const words = (refs: readonly string[], answers: readonly AnswerDef[]) =>
   refs
     .map((ref) =>
-      ref === 'tax.heads' ? 'declared deductions' : (builtinAnswer(ref)?.label ?? ref),
+      ref === 'tax.heads' ? 'declared deductions' : (answerInfo(ref, answers)?.label ?? ref),
     )
     .join(', ');
 
@@ -70,9 +91,18 @@ const words = (refs: readonly string[]) =>
 export async function proposeReveals(
   s: ScopedSession,
   forms: readonly FormDefinition[],
+  answers: readonly AnswerDef[],
 ): Promise<void> {
   const orgId = s.actor.orgId;
-  const standings = await revealStandings(s.tx, orgId);
+  const open = await s.tx
+    .select({ code: onboardingKitForms.code, lineage: onboardingKitForms.lineage })
+    .from(onboardingKitForms)
+    .where(and(eq(onboardingKitForms.orgId, orgId), isNull(onboardingKitForms.effectiveTo)));
+  const identities = identitiesOf({
+    forms,
+    lineage: Object.fromEntries(open.map((f) => [f.code, f.lineage])),
+  });
+  const standings = await revealStandings(s.tx, orgId, identities);
   for (const form of forms) {
     const asked = fullAskedBy(form).sort();
     const standing = standings.get(form.code) ?? { approved: [], waiting: null };
@@ -83,6 +113,7 @@ export async function proposeReveals(
       await s.tx.insert(onboardingKitReveals).values({
         orgId,
         formCode: form.code,
+        ...identities.get(form.code)!,
         identifiers: asked,
         status: 'approved',
         decidedBy: s.actor.userId,
@@ -107,6 +138,7 @@ export async function proposeReveals(
       .values({
         orgId,
         formCode: form.code,
+        ...identities.get(form.code)!,
         identifiers: asked,
         createdBy: s.actor.userId,
         updatedBy: s.actor.userId,
@@ -116,7 +148,7 @@ export async function proposeReveals(
       entityType: KIT_REVEAL_ENTITY,
       entityId: row!.id,
       makerId: s.actor.userId!,
-      title: `Joining form ${form.code}: print ${words(added)} in full`,
+      title: `Joining form ${form.code}: print ${words(added, answers)} in full`,
       facts: {},
     });
     await s.audit({

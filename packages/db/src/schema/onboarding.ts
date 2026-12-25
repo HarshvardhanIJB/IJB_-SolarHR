@@ -73,6 +73,8 @@ export const onboardingSettings = pgTable(
     reminderDays: integer('reminder_days').array().notNull(),
     /** The month a financial year starts in (4 = April): "joining part-way through a year". */
     fyStartMonth: integer('fy_start_month').notNull(),
+    /** The statutory layouts the company's lawyer has confirmed; the others print as drafts. */
+    confirmedForms: text('confirmed_forms').array().notNull().default([]),
     /** A nominee younger than this at the date of nomination needs a guardian. */
     minorAgeYears: integer('minor_age_years').notNull(),
     ...makers(),
@@ -533,6 +535,8 @@ export const onboardingKitForms = pgTable(
     id: id(),
     orgId: orgRef(),
     code: text('code').notNull(),
+    /** One form through its versions; a form made again under a retired code is another. */
+    lineage: uuid('lineage').notNull().defaultRandom(),
     title: text('title').notNull(),
     definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
     /** What the worker found when it counted the form's pages; null until it has, or after a change. */
@@ -671,6 +675,9 @@ export const onboardingKitReveals = pgTable(
     id: id(),
     orgId: orgRef(),
     formCode: text('form_code').notNull(),
+    /** Which form of that code, and which revision of it, was asked about. */
+    lineage: uuid('lineage').notNull(),
+    revision: text('revision').notNull().default(''),
     identifiers: jsonb('identifiers').$type<string[]>().notNull(),
     status: text('status').notNull().default('pending'),
     decidedBy: uuid('decided_by'),
@@ -681,7 +688,7 @@ export const onboardingKitReveals = pgTable(
   (t) => [
     index('onboarding_kit_reveals_form_idx').on(t.orgId, t.formCode, t.status),
     uniqueIndex('onboarding_kit_reveals_pending_uq')
-      .on(t.orgId, t.formCode)
+      .on(t.orgId, t.formCode, t.lineage, t.revision)
       .where(sql`${t.status} = 'pending'`),
     check(
       'onboarding_kit_reveals_status_ck',

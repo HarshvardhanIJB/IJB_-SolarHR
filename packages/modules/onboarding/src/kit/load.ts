@@ -1,3 +1,4 @@
+import { hashMergeData, type MergeData } from '@solarhr/core/templates';
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   onboardingItems,
@@ -23,7 +24,7 @@ import {
   type Printed,
 } from './printed';
 import { type ChecklistState, type KitData, type SignatureMark, printDate } from './render';
-import { approvedFullOf } from './reveals';
+import { approvedFullOf, identitiesOf } from './reveals';
 import { formStatusOf, ruleApplicability, type KitFormStatus, type RuleContext } from './status';
 import type { Applicability } from '../applicability';
 
@@ -83,6 +84,8 @@ export interface FormStanding {
   verified: boolean;
   /** Names what the joiner's page would show now: HR compares it with a scan. */
   fingerprint: string;
+  /** What HR's tick is bound to: the fingerprint and the copy under each signature. */
+  seal: string;
   /** The identity numbers this form may print in full (asked by the form and approved). */
   inFull: ReadonlySet<string>;
 }
@@ -119,7 +122,6 @@ const GIVEN_ITEM = new Set(['submitted', 'accepted', 'to_follow']);
 const tablesOf = (form: FormDefinition) => form.blocks.filter((b) => b.kind === 'table');
 
 /** The boxes a scan the joiner filed themself can fill: ink of theirs and of their witnesses. */
-const OWN_SCAN_PARTIES: ReadonlySet<Party> = new Set(['joiner', 'witness']);
 
 export interface LoadCaseOptions {
   /** A kit already read, when several cases are walked at once. */
@@ -135,7 +137,7 @@ export async function loadCaseKit(
   const tx = access.s.tx;
   const loaded = options.kit ?? (await loadKit(tx, orgId, await sessionToday(access.s)));
   if (!loaded) return null;
-  const data = await loadKitData(access, { full: SEALED });
+  const data = await loadKitData(access, { full: SEALED, answers: loaded.kit.answers });
   // The only pay condition a rule can ask is the case's own ESI fact, whose limit is the rule pack's.
   const ctx: RuleContext = { facts: caseFacts(access.row), values: data.values };
   const items = await tx
@@ -174,7 +176,7 @@ export async function loadCaseKit(
         ).map((u) => [u.id, u.name])
       : [],
   );
-  const approved = await approvedFullOf(tx, orgId);
+  const approved = await approvedFullOf(tx, orgId, identitiesOf(loaded));
   const now = Date.now();
   const [org] = await tx.select({ zone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const dateOf = (at: Date) => businessDate(org?.zone ?? 'Asia/Kolkata', at);
@@ -203,19 +205,28 @@ export async function loadCaseKit(
     const slots = signatureSlots(form).map((definition): SlotStanding => {
       const slot: SignatureSlot =
         form.signing === 'paper' ? { ...definition, how: 'paper' } : definition;
-      // A scan carries ink: never a box signed only online, and a scan the joiner filed
-      // themself never stands for an office signer's signature.
+      // A scan carries ink: never a box signed only online. A scan the joiner filed themself
+      // stands for their own box and nobody else's: not an office signer's, not a witness's.
       const usable =
         slot.how === 'online'
           ? []
-          : (OWN_SCAN_PARTIES.has(slot.party) ? [filed, own] : [filed]).filter(
+          : (slot.party === 'joiner' ? [filed, own] : [filed]).filter(
               (r): r is RenderRow =>
                 r !== undefined &&
                 // A sheet scanned at joining has a blank return line: nobody has signed it yet.
                 (!slot.atExit || 'exit.assetsReturned' in r.printed),
             );
-      const scan = usable.find((r) => changesOf(r, 'joiner', true).length === 0);
+      const stillGood = (r: RenderRow) => changesOf(r, 'joiner', true).length === 0;
       const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1);
+      // A signature made online and still good is not displaced by the joiner's own upload.
+      const signedOnline =
+        online !== undefined &&
+        (online.signState !== 'unsigned' ||
+          requestOf.get(online.signingRequestId ?? '')?.status === 'completed') &&
+        changesOf(online, slot.party, true, Boolean(slot.atExit)).length === 0;
+      const scan =
+        usable.find((r) => r === filed && stillGood(r)) ??
+        (signedOnline ? undefined : usable.find(stillGood));
       const render = scan ?? online ?? usable[0] ?? null;
 
       let slotState: SlotState = 'open';
@@ -339,12 +350,14 @@ export async function loadCaseKit(
     // The return line is signed long after joining: it neither holds the form open nor undoes it.
     const joining = slots.filter((s) => !s.slot.atExit);
     const signedAll = joining.every((s) => s.state === 'signed' || s.state === 'paper');
-    // HR's tick covers what was on the page and every signature under it, and falls with either.
+    // HR's tick covers what was on the page, every signature under it and the very copies those
+    // are on, and falls with any of them.
+    const seal = hashMergeData({
+      page: fingerprint,
+      copies: joining.map((x) => `${x.slot.id}=${x.render?.id ?? ''}`).join(','),
+    } as MergeData);
     const verified =
-      state?.verifiedAt != null &&
-      state.verifiedHash === fingerprint &&
-      signedAll &&
-      unique.length === 0;
+      state?.verifiedAt != null && state.verifiedHash === seal && signedAll && unique.length === 0;
     return {
       form,
       applies,
@@ -354,6 +367,7 @@ export async function loadCaseKit(
       state,
       verified,
       fingerprint,
+      seal,
       inFull: new Set(fullAskedBy(form).filter((ref) => approved.get(form.code)?.has(ref))),
       status: formStatusOf({
         applies,

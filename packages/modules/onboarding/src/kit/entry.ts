@@ -174,6 +174,22 @@ export const completeMyKitScan = (
 const hr = (s: ScopedSession, caseId: string, permission: string, lock = false) =>
   staffAccess(s, caseId, permission, { lock });
 
+/**
+ * HR writing on somebody's case: never their own (a rehired member of HR has a case too), as
+ * `partiesFor` keeps every other signer off their own.
+ */
+async function hrWrite(s: ScopedSession, caseId: string, permission: string) {
+  const access = await hr(s, caseId, permission, true);
+  const userId = requireStaff(s);
+  const [person] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, userId)));
+  if (access.row.candidateUserId === userId || (person && access.row.personId === person.id))
+    throw new NotFoundError();
+  return access;
+}
+
 export async function getCaseKit(s: ScopedSession, caseId: string): Promise<KitViewOrNone> {
   return kit.kitView(await hr(s, caseId, p['onboarding.case.read']), 'hr');
 }
@@ -228,7 +244,7 @@ export async function saveCaseKitAnswers(
   caseId: string,
   values: Record<string, string | null>,
 ) {
-  return kit.saveAnswers(await hr(s, caseId, p['onboarding.case.manage'], true), 'hr', values);
+  return kit.saveAnswers(await hrWrite(s, caseId, p['onboarding.case.manage']), 'hr', values);
 }
 
 /** HR signs HR's box. */
@@ -239,7 +255,7 @@ export async function prepareCaseSignature(
   slot: string,
   deps: DocumentDeps = {},
 ) {
-  const access = await hr(s, caseId, p['onboarding.case.manage'], true);
+  const access = await hrWrite(s, caseId, p['onboarding.case.manage']);
   const loaded = await loadCaseKit(access);
   const found = loaded?.standings
     .find((f) => f.form.code === code)
@@ -256,7 +272,7 @@ export async function requestCaseKitScan(
   deps: DocumentDeps = {},
 ) {
   return kit.requestScanUpload(
-    await hr(s, caseId, p['onboarding.case.manage'], true),
+    await hrWrite(s, caseId, p['onboarding.case.manage']),
     code,
     file,
     deps,
@@ -271,7 +287,7 @@ export async function completeCaseKitScan(
   deps: DocumentDeps = {},
 ) {
   return kit.completeScanUpload(
-    await hr(s, caseId, p['onboarding.case.manage'], true),
+    await hrWrite(s, caseId, p['onboarding.case.manage']),
     code,
     intentId,
     deps,
@@ -279,7 +295,7 @@ export async function completeCaseKitScan(
 }
 
 export async function verifyCaseForm(s: ScopedSession, caseId: string, code: string, on: boolean) {
-  return kit.setVerified(await hr(s, caseId, p['onboarding.item.verify'], true), code, on);
+  return kit.setVerified(await hrWrite(s, caseId, p['onboarding.item.verify']), code, on);
 }
 
 export async function setCaseChecklistRow(
@@ -291,7 +307,7 @@ export async function setCaseChecklistRow(
 ) {
   const ticks = input.submitted !== undefined || input.verified !== undefined;
   const permission = ticks ? p['onboarding.item.verify'] : p['onboarding.case.manage'];
-  return kit.setChecklistRow(await hr(s, caseId, permission, true), code, row, input);
+  return kit.setChecklistRow(await hrWrite(s, caseId, permission), code, row, input);
 }
 
 export async function setCaseWitness(
@@ -301,7 +317,7 @@ export async function setCaseWitness(
   slot: string,
   userId: string | null,
 ) {
-  return kit.setWitness(await hr(s, caseId, p['onboarding.case.manage'], true), code, slot, userId);
+  return kit.setWitness(await hrWrite(s, caseId, p['onboarding.case.manage']), code, slot, userId);
 }
 
 /** Colleagues who can be asked to witness online: names only. */
@@ -635,8 +651,22 @@ export async function signCaseKit(
     .where(and(eq(onboardingCases.orgId, s.actor.orgId), eq(onboardingCases.id, caseId)))
     .for('update');
   if (!row || row.status === 'cancelled') throw new NotFoundError();
+  const access = partyCase(s, row, userId);
+  // Being asked once is not enough: the signer still holds this part on the day they sign it.
+  const page = await kit.renderOfCase(access, renderId);
+  if (page.signerUserId !== userId) throw new NotFoundError();
+  if (page.party === 'hr') {
+    await hrWrite(s, caseId, p['onboarding.case.manage']);
+  } else {
+    const { parties, witnessSlots } = await partiesFor(s, await signer(s), row);
+    const held =
+      page.party === 'witness'
+        ? witnessSlots.has(`${page.formCode}#${page.slot}`)
+        : parties.includes(page.party as Party);
+    if (!held) throw new NotFoundError();
+  }
   // `signRender` refuses every page that is not waiting for this very person.
-  return kit.signRender(partyCase(s, row, userId), renderId, input, deps);
+  return kit.signRender(access, renderId, input, deps);
 }
 
 /** The page waiting for this signer, to read before signing. */

@@ -756,8 +756,10 @@ export function partData(
   const out = emptyKitData();
   for (const [key, value] of Object.entries(data.values)) {
     const ref = key.split('#')[0]!;
-    if (PART_HEAD.includes(ref) || answerInfo(ref, own)?.by === party || (atExit && isExit(ref)))
+    if (PART_HEAD.includes(ref) || answerInfo(ref, own)?.by === party || (atExit && isExit(ref))) {
       out.values[key] = value;
+      if (data.masked[key] !== undefined) out.masked[key] = data.masked[key];
+    }
   }
   for (const block of partBlocks(form, party, own, atExit)) {
     if (block.kind !== 'table' || !block.source) continue;

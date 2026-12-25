@@ -156,13 +156,14 @@ const answers: KitDefinition['answers'] = [
   },
   {
     key: 'previousTan',
+    secret: 'pan',
     label: 'Tax account number of the earlier employer',
     type: 'text',
     by: 'joiner',
   },
   { key: 'rentMonthly', label: 'Rent a month', type: 'money', by: 'joiner' },
   { key: 'landlord', label: 'Name of the landlord', type: 'text', by: 'joiner' },
-  { key: 'landlordTax', label: 'Landlord tax number', type: 'text', by: 'joiner' },
+  { key: 'landlordTax', label: 'Landlord tax number', type: 'text', by: 'joiner', secret: 'pan' },
   { key: 'loanInterest', label: 'Home loan interest this year', type: 'money', by: 'joiner' },
   {
     key: 'taxNoted',
@@ -341,7 +342,7 @@ const personalSheet: FormDefinition = {
         { label: 'Last post', field: 'designation', width: 2 },
         { label: 'From', field: 'from' },
         { label: 'To', field: 'to' },
-        { label: 'Last yearly pay', answer: 'own.lastPay' },
+        { label: 'Last yearly pay', answer: 'own.lastPay', full: true },
         { label: 'Why you left', field: 'reason', width: 3 },
       ],
     },
@@ -891,7 +892,7 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
     columns: 1,
     fields: [
       { answer: 'tax.previousEmployer', label: 'Name' },
-      { answer: 'own.previousTan', label: 'Tax account number' },
+      { answer: 'own.previousTan', label: 'Tax account number', full: true },
       { answer: 'tax.previousIncome', label: 'Pay earned', full: true },
       { answer: 'tax.previousTaxDeducted', label: 'Tax deducted', full: true },
     ],
@@ -900,10 +901,10 @@ const taxForm = form('SUN-F10', 'Your tax choice and declaration', 'By law, inco
   {
     kind: 'fields',
     fields: [
-      { answer: 'own.rentMonthly', label: 'Rent a month' },
+      { answer: 'own.rentMonthly', label: 'Rent a month', full: true },
       { answer: 'own.landlord', label: 'Landlord' },
-      { answer: 'own.landlordTax', label: 'Landlord tax number' },
-      { answer: 'own.loanInterest', label: 'Loan interest' },
+      { answer: 'own.landlordTax', label: 'Landlord tax number', full: true },
+      { answer: 'own.loanInterest', label: 'Loan interest', full: true },
     ],
   },
   heading('Investments and expenses'),

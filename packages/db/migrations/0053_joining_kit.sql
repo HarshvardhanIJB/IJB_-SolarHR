@@ -16,6 +16,7 @@ CREATE TABLE "onboarding_kit_forms" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"code" text NOT NULL,
+	"lineage" uuid DEFAULT gen_random_uuid() NOT NULL,
 	"title" text NOT NULL,
 	"definition" jsonb NOT NULL,
 	"fit" jsonb,
@@ -67,6 +68,8 @@ CREATE TABLE "onboarding_kit_reveals" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"form_code" text NOT NULL,
+	"lineage" uuid NOT NULL,
+	"revision" text DEFAULT '' NOT NULL,
 	"identifiers" jsonb NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"decided_by" uuid,
@@ -110,6 +113,7 @@ CREATE TABLE "onboarding_kits" (
 );
 --> statement-breakpoint
 ALTER TABLE "onboarding_kits" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "onboarding_settings" ADD COLUMN "confirmed_forms" text[] DEFAULT '{}' NOT NULL;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_answers" ADD CONSTRAINT "onboarding_kit_answers_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_answers" ADD CONSTRAINT "onboarding_kit_answers_case_id_onboarding_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."onboarding_cases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "onboarding_kit_forms" ADD CONSTRAINT "onboarding_kit_forms_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -129,7 +133,7 @@ CREATE INDEX "onboarding_kit_renders_case_idx" ON "onboarding_kit_renders" USING
 CREATE INDEX "onboarding_kit_renders_queue_idx" ON "onboarding_kit_renders" USING btree ("render_state","updated_at");--> statement-breakpoint
 CREATE INDEX "onboarding_kit_renders_signer_idx" ON "onboarding_kit_renders" USING btree ("org_id","signer_user_id","sign_state");--> statement-breakpoint
 CREATE INDEX "onboarding_kit_reveals_form_idx" ON "onboarding_kit_reveals" USING btree ("org_id","form_code","status");--> statement-breakpoint
-CREATE UNIQUE INDEX "onboarding_kit_reveals_pending_uq" ON "onboarding_kit_reveals" USING btree ("org_id","form_code") WHERE "onboarding_kit_reveals"."status" = 'pending';--> statement-breakpoint
+CREATE UNIQUE INDEX "onboarding_kit_reveals_pending_uq" ON "onboarding_kit_reveals" USING btree ("org_id","form_code","lineage","revision") WHERE "onboarding_kit_reveals"."status" = 'pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "onboarding_kit_states_case_form_uq" ON "onboarding_kit_states" USING btree ("case_id","form_code");--> statement-breakpoint
 CREATE UNIQUE INDEX "onboarding_kits_open_uq" ON "onboarding_kits" USING btree ("org_id") WHERE "onboarding_kits"."effective_to" is null;--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "onboarding_kit_answers" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("onboarding_kit_answers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("onboarding_kit_answers"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
@@ -176,6 +180,8 @@ BEGIN
   IF NEW.org_id IS DISTINCT FROM OLD.org_id
     OR NEW.form_code IS DISTINCT FROM OLD.form_code
     OR NEW.identifiers IS DISTINCT FROM OLD.identifiers
+    OR NEW.lineage IS DISTINCT FROM OLD.lineage
+    OR NEW.revision IS DISTINCT FROM OLD.revision
     OR NEW.created_by IS DISTINCT FROM OLD.created_by THEN
     RAISE EXCEPTION 'what was asked to print in full never changes: propose again' USING ERRCODE = 'check_violation';
   END IF;

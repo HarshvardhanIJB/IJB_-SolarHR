@@ -77,7 +77,7 @@ ask('joiner', 'clinicFamily', 'Clinic for your family');
 ask('joiner', 'insuranceNomineeName', 'Insurance nominee');
 ask('joiner', 'insuranceNomineeRelation', 'Insurance nominee relationship');
 ask('joiner', 'insuranceNomineeAddress', 'Insurance nominee address');
-ask('joiner', 'previousTan', 'Earlier employer tax account');
+ask('joiner', 'previousTan', 'Earlier employer tax account', 'text', { secret: 'pan' });
 ask('joiner', 'previousFrom', 'Earlier employment from', 'date');
 ask('joiner', 'previousTo', 'Earlier employment to', 'date');
 ask('joiner', 'previousDeductions', 'Levy and fund already taken', 'money');
@@ -85,11 +85,11 @@ choice('joiner', 'wageCertificate', 'Earlier tax certificate', ['attached', 'lat
 ask('joiner', 'rentMonthly', 'Rent a month', 'money');
 choice('joiner', 'cityKind', 'Kind of city', ['metro', 'other']);
 ask('joiner', 'landlord', 'Landlord');
-ask('joiner', 'landlordTax', 'Landlord tax number');
+ask('joiner', 'landlordTax', 'Landlord tax number', 'text', { secret: 'pan' });
 ask('joiner', 'rentedAddress', 'Rented home', 'multiline');
 ask('joiner', 'loanInterest', 'Home loan interest', 'money');
 ask('joiner', 'lender', 'Lender');
-ask('joiner', 'lenderTax', 'Lender tax number');
+ask('joiner', 'lenderTax', 'Lender tax number', 'text', { secret: 'pan' });
 ask('joiner', 'travelClaim', 'Leave travel claim', 'money');
 choice('joiner', 'propertyUse', 'Use of the property', ['self', 'let']);
 ask('joiner', 'policyRead', 'Read and accepted', 'yesno', row);
@@ -447,7 +447,7 @@ const personal = form(
         of('Last post', 'designation'),
         of('From', 'from'),
         of('To', 'to'),
-        asked('Yearly pay', 'lastPay'),
+        { ...asked('Yearly pay', 'lastPay'), full: true },
         of('Why left', 'reason'),
       ],
       { source: 'experience', minRows: 3 },
@@ -917,34 +917,34 @@ const tax = form(10, 'Tax choice and declaration', [
   heading('2. Earlier employer this year'),
   fields(
     ['tax.previousEmployer', 'Employer'],
-    ['own.previousTan', 'Their tax account'],
+    ['own.previousTan', 'Their tax account', 'full'],
     ['own.previousFrom', 'From'],
     ['own.previousTo', 'To'],
     ['tax.previousIncome', 'Pay taxed', 'full'],
     ['tax.previousTaxDeducted', 'Tax taken', 'full'],
-    ['own.previousDeductions', 'Levy and fund taken'],
+    ['own.previousDeductions', 'Levy and fund taken', 'full'],
   ),
   ticks('Certificate', 'own.wageCertificate', [
     ['Attached', 'attached'],
     ['Will follow', 'later'],
   ]),
   heading('3. Rent'),
-  fields(['own.rentMonthly', 'Monthly rent']),
+  fields(['own.rentMonthly', 'Monthly rent', 'full']),
   ticks('City', 'own.cityKind', [
     ['Metro', 'metro'],
     ['Elsewhere', 'other'],
   ]),
   fields(
     ['own.landlord', 'Landlord'],
-    ['own.landlordTax', 'Landlord tax number'],
+    ['own.landlordTax', 'Landlord tax number', 'full'],
     ['own.rentedAddress', 'Home rented'],
   ),
   heading('4. Home loan and travel'),
   fields(
-    ['own.loanInterest', 'Interest payable'],
+    ['own.loanInterest', 'Interest payable', 'full'],
     ['own.lender', 'Lender'],
-    ['own.lenderTax', 'Lender tax number'],
-    ['own.travelClaim', 'Travel claim'],
+    ['own.lenderTax', 'Lender tax number', 'full'],
+    ['own.travelClaim', 'Travel claim', 'full'],
   ),
   ticks('Property', 'own.propertyUse', [
     ['Lived in', 'self'],

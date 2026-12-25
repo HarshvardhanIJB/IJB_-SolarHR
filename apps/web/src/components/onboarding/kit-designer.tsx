@@ -646,7 +646,11 @@ function AnswerEditor({ answer, set }: { answer: AnswerDef; set: (next: AnswerDe
         <Pick
           label={t('questionType')}
           value={answer.type}
-          onChange={(v) => set({ ...answer, type: v as AnswerDef['type'] })}
+          onChange={(v) => {
+            const next = { ...answer, type: v as AnswerDef['type'] };
+            delete next.secret;
+            set(next);
+          }}
           options={ANSWER_TYPES.map((v) => ({ value: v, label: t(`type.${v}`) }))}
         />
         <Pick
@@ -656,6 +660,22 @@ function AnswerEditor({ answer, set }: { answer: AnswerDef; set: (next: AnswerDe
           options={FILLERS.map((p) => ({ value: p, label: t(`party.${p}`) }))}
         />
       </div>
+      {(answer.type === 'text' || answer.type === 'number') && (
+        <Pick
+          label={t('sealed')}
+          value={answer.secret ?? 'none'}
+          onChange={(v) => {
+            const next = { ...answer };
+            if (v === 'none') delete next.secret;
+            else next.secret = v as NonNullable<AnswerDef['secret']>;
+            set(next);
+          }}
+          options={(['none', 'pan', 'aadhaar', 'bank_account'] as const).map((v) => ({
+            value: v,
+            label: t(`sealedAs.${v}`),
+          }))}
+        />
+      )}
       {answer.type === 'choice' && (
         <Area
           label={t('choices')}

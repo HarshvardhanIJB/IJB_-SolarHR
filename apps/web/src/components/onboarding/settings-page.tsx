@@ -118,6 +118,13 @@ function useSave() {
 
 // ------------------------------------------------------------------------------------ numbers
 
+const STATUTORY_FORMS = [
+  'pf_declaration',
+  'pf_nomination',
+  'gratuity_nomination',
+  'esi_declaration',
+] as const;
+
 function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: boolean }) {
   const t = useT('settings.numbers');
   const s = config.settings;
@@ -126,6 +133,7 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
   const [reminders, setReminders] = useState(s.reminderDays.join(', '));
   const [fy, setFy] = useState(String(s.fyStartMonth));
   const [minor, setMinor] = useState(String(s.minorAgeYears));
+  const [confirmed, setConfirmed] = useState<string[]>(s.confirmedForms);
   const update = trpc.onboarding.settings.update.useMutation();
   const { done, fail } = useSave();
   return (
@@ -178,6 +186,23 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
           />
         </Field>
       </div>
+      <fieldset className="flex flex-col gap-2" data-testid="settings-confirmed-forms">
+        <legend className="text-callout font-medium">{t('confirmed')}</legend>
+        <p className="text-caption text-text-2">{t('confirmedHint')}</p>
+        {STATUTORY_FORMS.map((kind) => (
+          <Checkbox
+            key={kind}
+            checked={confirmed.includes(kind)}
+            disabled={!canEdit}
+            onCheckedChange={(v) =>
+              setConfirmed((list) =>
+                v === true ? [...list, kind] : list.filter((k) => k !== kind),
+              )
+            }
+            label={t(`statutory.${kind}`)}
+          />
+        ))}
+      </fieldset>
       {canEdit && (
         <Button
           variant="primary"
@@ -186,6 +211,7 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
           onClick={() =>
             update
               .mutateAsync({
+                confirmedForms: confirmed as (typeof STATUTORY_FORMS)[number][],
                 toFollowDays: Number(toFollow),
                 dueDaysBeforeJoining: Number(due),
                 reminderDays: reminders

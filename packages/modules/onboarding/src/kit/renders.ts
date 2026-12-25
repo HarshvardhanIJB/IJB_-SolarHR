@@ -53,11 +53,25 @@ export async function processKitRender(
   const orgId = claimed.orgId;
   try {
     await withScope(db, systemActor(orgId), async (s) => {
+      // The case is held while its page is made, so a cancellation waits or has already happened.
       const [row] = await s.tx
         .select()
         .from(onboardingCases)
-        .where(eq(onboardingCases.id, claimed.caseId));
+        .where(eq(onboardingCases.id, claimed.caseId))
+        .for('update');
       if (!row || !row.legalEntityId) throw new NotFoundError('errors.onboarding.noLegalEntity');
+      const [fresh] = await s.tx
+        .select({ superseded: onboardingKitRenders.superseded })
+        .from(onboardingKitRenders)
+        .where(eq(onboardingKitRenders.id, claimed.id));
+      // Taken back since it was asked for: no file, and above all no request to sign it.
+      if (row.status === 'cancelled' || fresh?.superseded !== false) {
+        await s.tx
+          .update(onboardingKitRenders)
+          .set({ renderState: 'failed' })
+          .where(eq(onboardingKitRenders.id, claimed.id));
+        return;
+      }
       const html = await getFieldCipher().decrypt(claimed.htmlEnc!, {
         orgId,
         purpose: KIT_PURPOSE_HTML,

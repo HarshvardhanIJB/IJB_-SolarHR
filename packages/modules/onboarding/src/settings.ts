@@ -10,7 +10,13 @@ import {
 } from '@solarhr/db';
 import { NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { conditionSchema, parseConditions, type Condition } from './applicability';
-import { AUDIT, onboardingPermissions as p, WORDING_KINDS, type WordingKind } from './permissions';
+import {
+  AUDIT,
+  FORM_TEMPLATES,
+  onboardingPermissions as p,
+  WORDING_KINDS,
+  type WordingKind,
+} from './permissions';
 import { requirePermission, requireStaff, sessionToday } from './context';
 import { addDays } from './state';
 import { SECTION_KEYS } from './steps';
@@ -33,12 +39,17 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'errors.onboarding.badDa
 
 // -------------------------------------------------------------------------------------- numbers
 
+type Statutory = keyof typeof FORM_TEMPLATES;
+const STATUTORY_KINDS = Object.keys(FORM_TEMPLATES) as [Statutory, ...Statutory[]];
+
 export const settingsInput = z.strictObject({
   toFollowDays: z.number().int().min(1).max(365),
   dueDaysBeforeJoining: z.number().int().min(0).max(60),
   reminderDays: z.array(z.number().int().min(0).max(60)).min(1).max(5),
   fyStartMonth: z.number().int().min(1).max(12),
   minorAgeYears: z.number().int().min(1).max(25),
+  /** The statutory layouts the company's lawyer has confirmed. Left out, they stay as they were. */
+  confirmedForms: z.array(z.enum(STATUTORY_KINDS)).max(STATUTORY_KINDS.length).optional(),
 });
 export type SettingsInput = z.input<typeof settingsInput>;
 

@@ -4,6 +4,7 @@ import {
   copiesBuiltin,
   isPrintableInFull,
   ownKey,
+  sealedAs,
   sealedColumnRef,
 } from './answers';
 import {
@@ -36,6 +37,13 @@ function blockProblems(
 ): KitProblem[] {
   const out: KitProblem[] = [];
   const problem = (code: string, value: string) => out.push({ form, code, value });
+  /** A value that may be marked to print in full: a sealed built-in, or a sealed company answer. */
+  const sealable = (name: string) => {
+    const own = ownKey(name);
+    if (own === null) return isPrintableInFull(name);
+    const def = kit.answers.find((a) => a.key === own);
+    return Boolean(def && sealedAs(def));
+  };
   const ref = (name: string) => {
     if (!answerInfo(name, kit.answers)) problem('unknownAnswer', name);
   };
@@ -52,7 +60,7 @@ function blockProblems(
     case 'fields':
       block.fields.forEach((f) => {
         ref(f.answer);
-        if (f.full && !isPrintableInFull(f.answer)) problem('fullNotSealed', f.answer);
+        if (f.full && !sealable(f.answer)) problem('fullNotSealed', f.answer);
       });
       break;
     case 'ticks':
@@ -64,7 +72,8 @@ function blockProblems(
       if (block.source && !source) problem('unknownList', block.source);
       for (const column of block.columns) {
         if (column.answer) ref(column.answer);
-        if (column.full && !sealedColumnRef(block.source, column))
+        const sealed = column.full ? sealedColumnRef(block.source, column) : null;
+        if (column.full && !(sealed && (sealed === 'tax.heads' || sealable(sealed))))
           problem('fullNotSealed', column.answer ?? column.field ?? column.label);
         if (column.field && !source?.fields.includes(column.field))
           problem('unknownColumn', column.field);
@@ -118,6 +127,13 @@ export function kitProblems(kit: KitDefinition, forms: readonly FormDefinition[]
   for (const answer of kit.answers) {
     // The record already holds it, or asks for it in the standard steps: one answer, one place.
     if (copiesBuiltin(answer.key)) out.push({ form: '', code: 'copiesBuiltin', value: answer.key });
+    // Only a written value can be sealed, and only money as an amount.
+    if (
+      answer.secret &&
+      (!['text', 'number', 'money'].includes(answer.type) ||
+        (answer.secret === 'amount') !== (answer.type === 'money'))
+    )
+      out.push({ form: '', code: 'secretType', value: answer.key });
     if (answer.type === 'choice' && !(answer.options && answer.options.length > 0))
       out.push({ form: '', code: 'choiceNeedsOptions', value: answer.key });
   }

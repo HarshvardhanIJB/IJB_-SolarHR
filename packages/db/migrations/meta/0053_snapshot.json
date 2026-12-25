@@ -1,5 +1,5 @@
 {
-  "id": "cba37bc3-0777-4bde-8b25-702f5a7ada59",
+  "id": "3956edd1-25f7-4734-bd40-5f4a68acb6f9",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -31925,6 +31925,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "lineage": {
+          "name": "lineage",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
         "title": {
           "name": "title",
           "type": "text",
@@ -32440,6 +32447,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "lineage": {
+          "name": "lineage",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
         "identifiers": {
           "name": "identifiers",
           "type": "jsonb",
@@ -32531,6 +32551,18 @@
             },
             {
               "expression": "form_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lineage",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revision",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -33011,6 +33043,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "confirmed_forms": {
+          "name": "confirmed_forms",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "minor_age_years": {
           "name": "minor_age_years",

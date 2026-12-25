@@ -83,6 +83,8 @@
       "duplicateStatutory": "Two forms stand for the same declaration",
       "paperOnly": "This box is signed on paper",
       "notLeaving": "This box is signed when the person leaves, once their exit clearance is open",
+      "caseCancelled": "This joiner’s case was cancelled",
+      "verifiedCopy": "HR has checked this form: take the check back before filing another copy",
       "joinerFirst": "The joiner signs first",
       "badValue": "That answer is not in the form asked for",
       "notYourQuestion": "That question is for someone else",
@@ -926,6 +928,14 @@
       "fyHint": "1 to 12 (4 is April). Decides who joins part-way through a year.",
       "minor": "Age below which a nominee needs a guardian",
       "minorHint": "In years.",
+      "confirmed": "Statutory layouts your lawyer has confirmed",
+      "confirmedHint": "A layout not ticked prints as a draft of the company’s own copy.",
+      "statutory": {
+        "pf_declaration": "Provident fund declaration (Form 11)",
+        "pf_nomination": "Fund and pension nomination (Form 2)",
+        "gratuity_nomination": "Gratuity nomination (Form F)",
+        "esi_declaration": "ESI declaration (Form 1)"
+      },
       "save": "Save numbers",
       "saved": "Numbers saved"
     },
@@ -1399,6 +1409,13 @@
       "choicesHint": "One per line, as value=Label",
       "required": "Required",
       "perRow": "Asked for each row of a table",
+      "sealed": "Kept sealed as",
+      "sealedAs": {
+        "none": "Not sealed",
+        "pan": "A tax number",
+        "aadhaar": "An identity number",
+        "bank_account": "A bank account number"
+      },
       "type": {
         "text": "Short text",
         "multiline": "Long text",
@@ -1430,6 +1447,7 @@
       "copiesBuiltin": "The record already holds this: use the built-in answer",
       "standsForNeedsJoiner": "A form that stands for a declaration needs a box for the joiner",
       "exitSlotParty": "A box signed at exit is for office staff, not the joiner or a witness",
+      "secretType": "Only a written value can be sealed, and money is sealed as an amount",
       "fullNotSealed": "Only sealed numbers and amounts are marked to print in full"
     }
   }
