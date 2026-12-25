@@ -296,6 +296,10 @@
       "release_reaches_no_one": {
         "title": "A released payslip will reach no one",
         "text": "These people can no longer sign in, and there is no sign-in or no personal email on record to tell them by. Add the email to their record before the run is paid, or hand them the payslip yourself."
+      },
+      "tax_nil_months": {
+        "title": "Months with no pay counted for tax",
+        "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
       }
     },
     "detail": {
