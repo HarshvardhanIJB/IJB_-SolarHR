@@ -583,8 +583,15 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     ).toEqual({ rendered: 0, failed: 0 });
     const reopened = reopenedMidway!;
     expect(await versions()).toBe(drawnBefore);
-    // The statement issued before is left as it was, and nothing is queued any more.
-    expect((await stored()).statementState).toBe('ready');
+    // Nothing is queued or ready, and staff get no file of the figures reopened.
+    expect((await stored()).statementState).toBe('none');
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          downloadStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
+        ),
+      ),
+    ).toMatch(/statementNotReady/);
     expect(reopened.status).toBe('draft');
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();

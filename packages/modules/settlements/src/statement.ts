@@ -327,14 +327,11 @@ const letterEntityOf = (entity: typeof legalEntities.$inferSelect | undefined) =
 const approvedFigures = (row: SettlementRow) =>
   (row.status === 'approved' || row.status === 'paid') && row.approvedDigest !== null;
 
-/**
- * A queued drawing that no longer has approved figures to draw: the statement issued before it, if
- * any, is left as it was.
- */
+/** A queued drawing that no longer has approved figures to draw is not made at all. */
 async function dropDrawing(s: ScopedSession, row: SettlementRow): Promise<void> {
   await s.tx
     .update(settlements)
-    .set({ statementState: row.statementDocumentId ? 'ready' : 'none' })
+    .set({ statementState: 'none' })
     .where(and(eq(settlements.id, row.id), eq(settlements.statementState, 'queued')));
 }
 
