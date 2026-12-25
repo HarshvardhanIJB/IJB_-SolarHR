@@ -23034,6 +23034,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "loss_of_pay_refusal": {
+          "name": "loss_of_pay_refusal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "legal_entity_id": {
           "name": "legal_entity_id",
           "type": "uuid",

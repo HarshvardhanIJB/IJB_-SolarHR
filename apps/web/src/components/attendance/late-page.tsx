@@ -195,6 +195,13 @@ function PersonCard({
     onError: failed,
   });
   const listed = (dates: readonly string[]) => dates.map((x) => formatDay(x, locale)).join(', ');
+  // An error code, `errors.<module>.<name>`, in the words of that module.
+  const words = useTranslations();
+  const refusalWords = (code: string) => {
+    const [, module, name] = code.split('.');
+    const key = `${module}.errors.${name}`;
+    return words.has(key as never) ? words(key as never) : words('attendance.errors.generic');
+  };
   const counted = person.arrivals.filter((a) => a.state !== 'not_counted').length;
   const split = (d: Deduction) =>
     [
@@ -238,8 +245,13 @@ function PersonCard({
         )}
         {d.needsReview.length > 0 && <Badge tone="negative">{t('needsReview')}</Badge>}
       </div>
-      {d.status === 'confirmed' && d.lopMilli > 0 && !d.lopRecorded && (
+      {d.status === 'confirmed' && d.lopMilli > 0 && !d.lopRecorded && !d.lopRefusal && (
         <p className="text-callout text-text-2">{t('lopWaiting')}</p>
+      )}
+      {d.status === 'confirmed' && d.lopRefusal && (
+        <p className="text-callout text-warning-ink" data-testid="lop-refused">
+          {t('lopRefused', { reason: refusalWords(d.lopRefusal) })}
+        </p>
       )}
       {d.needsReview.length > 0 && (
         <ul className="text-callout text-warning-ink" data-testid="deduction-changes">

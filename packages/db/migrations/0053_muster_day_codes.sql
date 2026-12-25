@@ -35,6 +35,7 @@ CREATE TABLE "attendance_late_decisions" (
 	"reversed_at" timestamp with time zone,
 	"reversal_adjustment_id" uuid,
 	"reversal_loss_of_pay_id" uuid,
+	"loss_of_pay_refusal" text,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
 	"created_by" uuid,

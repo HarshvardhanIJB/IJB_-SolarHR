@@ -78,6 +78,8 @@ export interface LateDeductionView {
   needsReview: LateChange[];
   /** False while the loss-of-pay part waits for the leave part's approval. */
   lopRecorded: boolean;
+  /** The error code the loss-of-pay part was last refused with, while it stays unrecorded. */
+  lopRefusal: string | null;
   /** Why a proposal cannot be confirmed now. */
   blocked: LateBlock | null;
 }
@@ -221,7 +223,17 @@ async function build(
     };
     let rule = latest(calendar);
     let range: Range = calendar;
-    if (!rule || rule.month === 'cycle') {
+    // Asking for the cycle costs queries, so only where it could matter: a rule near these days
+    // counts by cycle (the cycle holding the first of the month starts at most 31 days before it),
+    // or a decision of a cycle that started then is still to be shown.
+    const before = addDays(calendar.from, -31);
+    const byCycle = rule
+      ? rule.month === 'cycle'
+      : latest({ from: before, to: calendar.to })?.month === 'cycle' ||
+        decisions.some(
+          (d) => d.personId === personId && d.monthFrom >= before && d.monthFrom < calendar.from,
+        );
+    if (byCycle) {
       // The cycle holding the first of the month ends in that month. Its own dates are looked at:
       // someone who left or joined inside it may have none, or only some, in the calendar month.
       const cycle = await cycleFor(t, { personId, date: calendar.from });
@@ -405,6 +417,7 @@ async function build(
         giveBackStatus: standing.giveBackStatus,
         needsReview: changes,
         lopRecorded: d.lossOfPayId !== null,
+        lopRefusal: d.lossOfPayId === null ? d.lossOfPayRefusal : null,
         blocked: null,
       };
     };
@@ -463,6 +476,7 @@ async function build(
         giveBackStatus: null,
         needsReview: [],
         lopRecorded: false,
+        lopRefusal: null,
         blocked,
       });
     }
@@ -712,7 +726,7 @@ async function recordLoss(
   });
   await t.tx
     .update(attendanceLateDecisions)
-    .set({ lossOfPayId: made.id, updatedAt: new Date() })
+    .set({ lossOfPayId: made.id, lossOfPayRefusal: null, updatedAt: new Date() })
     .where(
       and(
         eq(attendanceLateDecisions.orgId, s.actor.orgId),
@@ -722,12 +736,15 @@ async function recordLoss(
 }
 
 /**
- * Records the loss of pay of confirmed decisions whose leave part has since been approved. One that
- * fails is left for the next run and does not stop the rest. Takes a trusted session; returns how
- * many were recorded.
+ * Records the loss of pay of confirmed decisions whose leave part has since been approved. One the
+ * leave module refuses keeps the reason on its row, for the review screen; it is tried again on the
+ * next run and does not stop the rest. Takes a trusted session.
  */
-export async function settleLateLossOfPay(s: ScopedSession): Promise<number> {
-  if (!lateLedgerInUse()?.recordLossOfPay) return 0;
+export async function settleLateLossOfPay(
+  s: ScopedSession,
+): Promise<{ recorded: number; refused: number }> {
+  const result = { recorded: 0, refused: 0 };
+  if (!lateLedgerInUse()?.recordLossOfPay) return result;
   const waiting = () =>
     and(
       eq(attendanceLateDecisions.orgId, s.actor.orgId),
@@ -741,7 +758,6 @@ export async function settleLateLossOfPay(s: ScopedSession): Promise<number> {
     .from(attendanceLateDecisions)
     .where(waiting())
     .orderBy(asc(attendanceLateDecisions.personId), asc(attendanceLateDecisions.createdAt));
-  let recorded = 0;
   for (const { id: decisionId, personId } of found) {
     await s.tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`attendance:late:${s.actor.orgId}:${personId}`}))`,
@@ -770,12 +786,23 @@ export async function settleLateLossOfPay(s: ScopedSession): Promise<number> {
           after: { personId, workDate: row.workDate, lopMilli: row.lopMilli },
         });
       });
-      recorded += 1;
+      result.recorded += 1;
     } catch (error) {
+      result.refused += 1;
       console.error('[attendance] late loss of pay not recorded', row.id, (error as Error).name);
+      const why = error instanceof DomainError ? error.code : 'errors.attendance.lateLopFailed';
+      await s.tx
+        .update(attendanceLateDecisions)
+        .set({ lossOfPayRefusal: why, updatedAt: new Date() })
+        .where(
+          and(
+            eq(attendanceLateDecisions.orgId, s.actor.orgId),
+            eq(attendanceLateDecisions.id, row.id),
+          ),
+        );
     }
   }
-  return recorded;
+  return result;
 }
 
 /** Takes a proposed deduction through the leave module's ways in and keeps the decision. */

@@ -6,7 +6,14 @@ import {
   attendancePunches,
   employments,
 } from '@solarhr/db';
-import { approveRequest, rejectRequest, systemActor, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  ConflictError,
+  rejectRequest,
+  systemActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -18,6 +25,7 @@ import {
   lateReview,
   openLateDeductions,
   recomputeForPeople,
+  registerCycleProvider,
   registerLateLedger,
   reverseLateDeduction,
   setClockOverride,
@@ -209,11 +217,13 @@ describe.skipIf(!gate.available)('late-arrival decisions (database)', () => {
   it('takes loss of pay only once the leave part is approved, and nothing when it is refused', async () => {
     const real = lateLedgerInUse()!;
     const recorded: { ref: string; milliDays: number }[] = [];
+    let refusing = false;
     registerLateLedger({
       ...real,
       // Half a day of leave is left: the other half is loss of pay.
       availableMilli: async () => 500,
       recordLossOfPay: async (_s, entry) => {
+        if (refusing) throw new ConflictError('errors.attendance.periodClosed');
         recorded.push(entry);
         return { id: '00000000-0000-4000-8000-0000000000bb' };
       },
@@ -223,13 +233,13 @@ describe.skipIf(!gate.available)('late-arrival decisions (database)', () => {
       await lateOn('head', '2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04');
       await confirm('head', '2026-06', 1);
       expect(recorded).toEqual([]);
-      expect(await settle()).toBe(0);
+      expect(await settle()).toEqual({ recorded: 0, refused: 0 });
       expect((await openFor('head', '2026-05-26', '2026-06-25')).map((x) => x.kind)).toEqual([
         'awaiting_approval',
       ]);
 
       await reject((await rows('head'))[0]!.leaveAdjustmentId!);
-      expect(await settle()).toBe(0);
+      expect(await settle()).toEqual({ recorded: 0, refused: 0 });
       expect(recorded).toEqual([]);
       expect((await review('head', '2026-06'))!.deductions.map((d) => d.status)).toEqual([
         'proposed',
@@ -241,14 +251,26 @@ describe.skipIf(!gate.available)('late-arrival decisions (database)', () => {
       expect((await openFor('head', '2026-05-26', '2026-06-25')).map((x) => x.kind)).toEqual([
         'awaiting_loss_of_pay',
       ]);
-      expect(await settle()).toBe(1);
-      expect(await settle()).toBe(0);
+      // Refused: counted, shown with its reason, and the close keeps waiting.
+      refusing = true;
+      expect(await settle()).toEqual({ recorded: 0, refused: 1 });
+      expect((await review('head', '2026-06'))!.deductions[0]).toMatchObject({
+        lopRecorded: false,
+        lopRefusal: 'errors.attendance.periodClosed',
+      });
+      expect((await openFor('head', '2026-05-26', '2026-06-25')).map((x) => x.kind)).toEqual([
+        'awaiting_loss_of_pay',
+      ]);
+      refusing = false;
+      expect(await settle()).toEqual({ recorded: 1, refused: 0 });
+      expect(await settle()).toEqual({ recorded: 0, refused: 0 });
       expect(recorded).toEqual([
         expect.objectContaining({ ref: `attendance.late:${made.id}`, milliDays: 500 }),
       ]);
       expect((await review('head', '2026-06'))!.deductions[0]).toMatchObject({
         status: 'confirmed',
         lopRecorded: true,
+        lopRefusal: null,
       });
       expect(await openFor('head', '2026-05-26', '2026-06-25')).toEqual([]);
     } finally {
@@ -304,5 +326,18 @@ describe.skipIf(!gate.available)('late-arrival decisions (database)', () => {
       ),
     );
     expect((await review('lead', '2026-05'))!.deductions[0]!.status).toBe('reversed');
+
+    // With no rule anywhere near and nothing decided, the cycle is not even asked for.
+    let asked = 0;
+    registerCycleProvider(async () => {
+      asked += 1;
+      return null;
+    });
+    try {
+      expect(await review('director', '2026-09')).toBeUndefined();
+      expect(asked).toBe(0);
+    } finally {
+      registerAttendanceBridge();
+    }
   });
 });

@@ -47,7 +47,8 @@
     "badName": "Give it a name.",
     "codeTaken": "That code is already used.",
     "versionOrder": "The new version must start after the latest one.",
-    "codesClosed": "A new version cannot start on or before a day that is already closed.",
+    "codesClosed": "Day codes cannot start on or before a day that is already closed.",
+    "lateLopFailed": "The loss of pay could not be recorded.",
     "inUse": "It is still used by a roster assignment.",
     "badWeekday": "Check the weekly off days.",
     "badWeeks": "Choose at least one week of the month.",
@@ -631,6 +632,7 @@
     "ruleChanged": "The rule changed during this month: each arrival is judged by the rule of its day.",
     "ruleOff": "The late-arrival rule is now switched off. What was decided under it is shown below.",
     "lopWaiting": "Loss of pay follows once the leave change is approved.",
+    "lopRefused": "Loss of pay was refused. {reason} Give this deduction back.",
     "change": {
       "no_longer_due": "The arrivals no longer make this deduction due.",
       "arrivals_changed": "The arrivals in this group are now {dates}.",

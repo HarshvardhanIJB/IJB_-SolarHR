@@ -57,6 +57,7 @@ import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
+import { saveDemoCodes } from './muster';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 import { logWeeks } from './timesheets';
 
@@ -1227,6 +1228,7 @@ export const timeChapter: Chapter = {
   key: 'time',
   dependsOn: ['people', 'exits'],
   order: [
+    'day codes saved',
     'periods closed',
     'periods kept',
     'late deductions confirmed',
@@ -1239,6 +1241,7 @@ export const timeChapter: Chapter = {
     registerLeaveSeams();
     const line = await timeline(ctx);
     await ensureCalendars(ctx, tally, line);
+    await saveDemoCodes(ctx, tally);
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
     let closingWaits = false;

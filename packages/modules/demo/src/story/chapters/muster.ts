@@ -1,5 +1,10 @@
-import { eq } from '@solarhr/db/orm';
-import { attendanceCodeSets, statutoryMusterFiles, statutoryMusterLayouts } from '@solarhr/db';
+import { and, desc, eq } from '@solarhr/db/orm';
+import {
+  attendanceCodeSets,
+  periodClosePeriods,
+  statutoryMusterFiles,
+  statutoryMusterLayouts,
+} from '@solarhr/db';
 import { saveCodeSet, type DayCode } from '@solarhr/module-attendance';
 import {
   MUSTER_FORMAT,
@@ -9,9 +14,11 @@ import {
   type MusterColumn,
   type MusterLayout,
 } from '@solarhr/module-statutory';
+import { addDays } from '../clock';
 import { timeline } from '../timeline';
 import { realTimeStore } from './joiners';
 import { HR, part, type Chapter } from './shared';
+import type { StoryContext, Tally } from '../context';
 
 /*
  * The demo company's own day codes and monthly muster, all invented: HR saves the codes, lays the
@@ -102,22 +109,41 @@ const LAYOUT: MusterLayout = {
   ],
 };
 
+/** The first day of the demo's company codes, on a site with nothing closed yet. */
+const CODES_FROM = '2026-04-01';
+
+/**
+ * The company's day codes. The time chapter calls this before it closes its first period, so that
+ * closed cycles carry them; on a site that has closed periods already they start after the last.
+ */
+export async function saveDemoCodes(ctx: StoryContext, tally: Tally): Promise<void> {
+  await part(tally, 'the company’s day codes', async () => {
+    const have = await ctx.db
+      .select({ id: attendanceCodeSets.id })
+      .from(attendanceCodeSets)
+      .where(eq(attendanceCodeSets.orgId, ctx.orgId))
+      .limit(1);
+    if (have.length > 0) return;
+    const [closed] = await ctx.db
+      .select({ to: periodClosePeriods.toDate })
+      .from(periodClosePeriods)
+      .where(and(eq(periodClosePeriods.orgId, ctx.orgId), eq(periodClosePeriods.status, 'closed')))
+      .orderBy(desc(periodClosePeriods.toDate))
+      .limit(1);
+    const effectiveFrom = closed && closed.to >= CODES_FROM ? addDays(closed.to, 1) : CODES_FROM;
+    await ctx.as(HR, (s) => saveCodeSet(s, { effectiveFrom, codes: CODES }));
+    tally.add('day codes saved');
+  });
+}
+
 export const musterChapter: Chapter = {
   key: 'muster',
   dependsOn: ['people', 'time'],
-  order: ['day codes saved', 'muster layouts saved', 'musters made'],
+  order: ['muster layouts saved', 'musters made'],
   async run(ctx, tally) {
     const line = await timeline(ctx);
-    await part(tally, 'the company’s day codes', async () => {
-      const have = await ctx.db
-        .select({ id: attendanceCodeSets.id })
-        .from(attendanceCodeSets)
-        .where(eq(attendanceCodeSets.orgId, ctx.orgId))
-        .limit(1);
-      if (have.length > 0) return;
-      await ctx.as(HR, (s) => saveCodeSet(s, { effectiveFrom: '2026-04-01', codes: CODES }));
-      tally.add('day codes saved');
-    });
+    // Normally saved by the time chapter already.
+    await saveDemoCodes(ctx, tally);
     await part(tally, 'the muster layout', async () => {
       const have = await ctx.db
         .select({ id: statutoryMusterLayouts.id })

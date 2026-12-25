@@ -36,7 +36,9 @@ export async function runLateSettleSweep(
   const result = { recorded: 0, errors: 0 };
   for (const org of await db.select({ id: orgs.id }).from(orgs)) {
     try {
-      result.recorded += await withScope(db, systemActor(org.id), settleLateLossOfPay);
+      const settled = await withScope(db, systemActor(org.id), settleLateLossOfPay);
+      result.recorded += settled.recorded;
+      result.errors += settled.refused;
     } catch {
       result.errors += 1;
     }

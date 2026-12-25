@@ -47,12 +47,6 @@ export async function codeSetOn(s: ScopedSession, date: string): Promise<CodeSet
 const inForce = (sets: readonly CodeSetRow[], date: string): CodeSetRow | undefined =>
   [...sets].reverse().find((v) => v.effectiveFrom <= date);
 
-/** The codes of any date: the version in force on it, the default set before the first. */
-export async function codesByDate(s: ScopedSession): Promise<(date: string) => readonly DayCode[]> {
-  const sets = await allSets(s);
-  return (date) => inForce(sets, date)?.codes ?? DEFAULT_DAY_CODES;
-}
-
 /** The last day of any closed period, or null. */
 async function closedThrough(s: ScopedSession): Promise<string | null> {
   const [row] = await s.tx
@@ -97,10 +91,11 @@ export async function saveCodeSet(
       (begun && input.effectiveFrom === latest.effectiveFrom)
     )
       throw new ConflictError('errors.attendance.versionOrder');
-    const closed = await closedThrough(s);
-    if (closed && input.effectiveFrom <= closed)
-      throw new ConflictError('errors.attendance.codesClosed');
   }
+  // The first set as much as any other: no day of a closed period, of any entity, is rewritten.
+  const closed = await closedThrough(s);
+  if (closed && input.effectiveFrom <= closed)
+    throw new ConflictError('errors.attendance.codesClosed');
   const [row] = await s.tx
     .insert(attendanceCodeSets)
     .values({

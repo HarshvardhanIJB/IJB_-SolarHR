@@ -1022,13 +1022,17 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       } finally {
         registerAttendanceBridge();
       }
+      const [made] = await db()
+        .select()
+        .from(attendanceLateDecisions)
+        .where(eq(attendanceLateDecisions.personId, fx.persons.head));
       expect(recorded).toEqual([
         expect.objectContaining({
           personId: fx.persons.head,
           date: '2026-09-04',
           milliDays: 500,
           // One reference per decision: a repeat of it adds nothing.
-          ref: expect.stringMatching(/^attendance\.late:[0-9a-f-]{36}$/),
+          ref: `attendance.late:${made!.id}`,
         }),
       ]);
     });

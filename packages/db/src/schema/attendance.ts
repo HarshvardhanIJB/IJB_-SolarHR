@@ -495,6 +495,8 @@ export const attendanceLateDecisions = pgTable(
     reversedAt: timestamp('reversed_at', { withTimezone: true }),
     reversalAdjustmentId: uuid('reversal_adjustment_id'),
     reversalLossOfPayId: uuid('reversal_loss_of_pay_id'),
+    /** Why the leave module last refused the loss-of-pay part; cleared once it is recorded. */
+    lossOfPayRefusal: text('loss_of_pay_refusal'),
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),
     ...makers(),

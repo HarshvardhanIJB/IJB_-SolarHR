@@ -9,8 +9,9 @@ import {
 } from '@solarhr/db';
 import { NotFoundError, type ScopedSession } from '@solarhr/core';
 import {
+  DEFAULT_DAY_CODES,
   codeForDay,
-  codesByDate,
+  codeSetOn,
   eachDate,
   legendOf,
   loadDirectory,
@@ -87,9 +88,9 @@ export async function musterData(
     : [];
   const figuresOf = new Map(figures.map((x) => [x.personId, x]));
 
-  // Each day is written with the codes in force on it; the legend and totals follow the last day's.
-  const codesOn = await codesByDate(t);
-  const codes = [...codesOn(to)];
+  // One set for the whole sheet, the one in force on the last day: cells, totals and legend must
+  // speak of the same codes. The attendance screens write each day with its own date's.
+  const codes = (await codeSetOn(t, to))?.codes ?? [...DEFAULT_DAY_CODES];
 
   const taken = ids.length ? await leaveTaken(t, { from, to, personIds: ids }) : null;
   const types = await listLeaveTypes(t, { asOf: to, includeInactive: true });
@@ -250,7 +251,7 @@ export async function musterData(
       // A half day is half worked at most: the other half, unless it is leave, was not; with half a
       // day of leave and nothing worked, the second half was not either.
       else if (record.status === 'half_day') absentBlank += 0.5;
-      return codeForDay(codesOn(date), record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
+      return codeForDay(codes, record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
     });
 
     const exit = exitOf.get(id);
