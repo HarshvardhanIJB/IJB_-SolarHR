@@ -74,6 +74,8 @@ describe.skipIf(!gate.available)('e-signature (database)', () => {
           mediaType: 'application/pdf',
           bytes: await samplePdf(title),
           expiresOn: undefined,
+          // A person's own file (the first version is an upload, as the assertion below expects).
+          source: 'upload',
         },
         deps,
       ),

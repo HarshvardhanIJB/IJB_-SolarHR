@@ -4,18 +4,13 @@ import {
   benefitEnrolments,
   benefitPolicies,
   benefitPremiumRecoveries,
+  benefitWindows,
+  employments,
   payrollRunPeople,
   payrollRuns,
+  settlements,
 } from '@solarhr/db';
-import {
-  ConflictError,
-  NotFoundError,
-  ScopedSession,
-  getFieldCipher,
-  submitForApproval,
-  systemActor,
-} from '@solarhr/core';
-import { payGroupsOfPeople } from '@solarhr/module-payroll-run';
+import { ConflictError, NotFoundError, submitForApproval, type ScopedSession } from '@solarhr/core';
 import { z } from 'zod';
 import { AUDIT, ENROLMENT_ENTITY } from './constants';
 import {
@@ -46,7 +41,7 @@ export interface OutstandingPremium {
   amountPaise: bigint;
   /** A write-off (or another change) on this policy is waiting for approval. */
   waiting: boolean;
-  /** The leaving month's pay run is locked (or none will ever include it). */
+  /** Their final pay is locked, so an unpaid share can be written off without a statement. */
   canWriteOff: boolean;
 }
 
@@ -64,45 +59,57 @@ interface Owed {
 }
 
 /**
- * Whether the pay of a leaving month has had its chance: a locked run of that month took the person
- * in, or they are in no pay group for it, so none ever will.
+ * Whether the final pay of a leaver has had its chance. It is judged on their last employment alone:
+ * a locked run of the leaving month, locked after the exit was recorded, computed that employment in
+ * full (a bonus or other one-off run does not count), or their final settlement has been paid.
+ * Where they have a settlement that has not been paid, only a run locked after it was approved can
+ * have carried it. Nothing is read from pay groups: one that is inactive or has no settings today may
+ * have them tomorrow, so that no run will ever take them is for HR to state.
  */
-async function leavingMonthSettled(
+async function finalPayLocked(
   s: ScopedSession,
-  personId: string,
-  legalEntityId: string | null,
+  employmentId: string,
   leftOn: string,
 ): Promise<boolean> {
-  const from = monthStart(leftOn);
-  const to = monthEnd(leftOn);
-  const [taken] = await s.tx
+  const [exit] = await s.tx
+    .select({ recordedAt: employments.updatedAt })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.id, employmentId)));
+  const [settlement] = await s.tx
+    .select({ status: settlements.status, approvedAt: settlements.approvedAt })
+    .from(settlements)
+    .where(
+      and(
+        eq(settlements.orgId, s.actor.orgId),
+        eq(settlements.employmentId, employmentId),
+        ne(settlements.status, 'cancelled'),
+      ),
+    );
+  if (settlement?.status === 'paid') return true;
+  if (settlement && !settlement.approvedAt) return false;
+  const since = later(exit!.recordedAt, settlement?.approvedAt ?? null);
+  const [run] = await s.tx
     .select({ id: payrollRunPeople.id })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
     .where(
       and(
         eq(payrollRuns.orgId, s.actor.orgId),
-        eq(payrollRunPeople.personId, personId),
+        eq(payrollRunPeople.employmentId, employmentId),
         inArray(payrollRuns.status, ['locked', 'paid']),
         inArray(payrollRuns.kind, ['regular', 'supplementary']),
-        gte(payrollRuns.periodTo, from),
-        lte(payrollRuns.periodFrom, to),
+        gte(payrollRuns.periodTo, monthStart(leftOn)),
+        lte(payrollRuns.periodFrom, monthEnd(leftOn)),
+        gte(payrollRuns.lockedAt, since),
         ne(payrollRunPeople.state, 'excluded'),
-        ne(payrollRunPeople.mode, 'release'),
+        eq(payrollRunPeople.mode, 'full'),
       ),
     )
     .limit(1);
-  if (taken) return true;
-  if (!legalEntityId) return true;
-  const system = new ScopedSession(s.tx, systemActor(s.actor.orgId), getFieldCipher());
-  const groups = await payGroupsOfPeople(system, {
-    legalEntityId,
-    periodFrom: from,
-    periodTo: to,
-    personIds: [personId],
-  });
-  return !groups.get(personId)?.length;
+  return run !== undefined;
 }
+
+const later = (a: Date, b: Date | null): Date => (b && b > a ? b : a);
 
 /**
  * What each leaver still owes, one entry per person and policy (those who owe nothing are left out).
@@ -153,7 +160,7 @@ async function owedByLeavers(s: ScopedSession, personId?: string): Promise<Owed[
         .find(
           (r) => r.d.policyId === policyId && chains.get(r.d.employmentId)?.lastId === chain.lastId,
         )!.d;
-      const settled = await leavingMonthSettled(s, d.personId, legalEntityId, leftOn);
+      const settled = await finalPayLocked(s, chain.lastId, leftOn);
       const key = `${d.personId}:${policyId}`;
       const had = out.get(key);
       out.set(key, {
@@ -208,7 +215,12 @@ export async function listOutstanding(s: ScopedSession): Promise<OutstandingPrem
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 }
 
-export const writeOffInput = z.object({ personId: z.uuid(), policyId: z.uuid() });
+export const writeOffInput = z.object({
+  personId: z.uuid(),
+  policyId: z.uuid(),
+  /** Why no pay run will ever take this person's last month, where HR says so. */
+  noPayRunReason: z.string().trim().min(10).max(300).optional(),
+});
 export type WriteOffInput = z.input<typeof writeOffInput>;
 
 /** HR asks to write off what a leaver never paid on a policy. A second person approves it. */
@@ -223,7 +235,8 @@ export async function proposeWriteOff(
   await lockPremiums(s, input.personId);
   const owed = (await owedByLeavers(s, input.personId)).find((x) => x.policyId === input.policyId);
   if (!owed) throw new ConflictError('errors.benefits.nothingOutstanding');
-  if (!owed.settled) throw new ConflictError('errors.benefits.writeOffTooEarly');
+  if (!owed.settled && !input.noPayRunReason)
+    throw new ConflictError('errors.benefits.writeOffTooEarly');
   const today = await orgToday(s.tx, s.actor.orgId);
   const [waiting] = await s.tx
     .select({ id: benefitEnrolments.id })
@@ -243,6 +256,23 @@ export async function proposeWriteOff(
     .where(
       and(eq(benefitEnrolments.orgId, s.actor.orgId), eq(benefitEnrolments.id, owed.enrolmentId)),
     );
+  // The statement is kept where the approver reads HR's reasons: a note on the record's window,
+  // dated on the day of leaving so that it never opens one.
+  const [stated] = owed.settled
+    ? []
+    : await s.tx
+        .insert(benefitWindows)
+        .values({
+          orgId: s.actor.orgId,
+          personId: input.personId,
+          policyId: input.policyId,
+          reason: 'hr',
+          note: input.noPayRunReason!,
+          opensOn: owed.leftOn,
+          closesOn: owed.leftOn,
+          createdBy: s.actor.userId,
+        })
+        .returning({ id: benefitWindows.id });
   const [row] = await s.tx
     .insert(benefitEnrolments)
     .values({
@@ -254,6 +284,7 @@ export async function proposeWriteOff(
       policyId: input.policyId,
       versionId: last!.versionId,
       windowReason: 'hr',
+      windowId: stated?.id ?? null,
       effectiveFrom: today,
       annualPremiumPaise: 0n,
       annualEmployeePaise: 0n,
@@ -270,6 +301,8 @@ export async function proposeWriteOff(
       personId: input.personId,
       policyId: input.policyId,
       amountPaise: owed.amountPaise.toString(),
+      // That a reason was given, not the words: they stay on the record.
+      noPayRunStated: stated !== undefined,
     },
   });
   const name = (await personNames(s, [input.personId])).get(input.personId)?.fullName ?? '';
@@ -298,6 +331,8 @@ export async function applyWriteOff(
     personId: string;
     policyId: string;
     writeOffPaise: bigint;
+    /** Set where HR stated that no pay run will take the last month. */
+    windowId: string | null;
   },
 ): Promise<void> {
   await lockPremiums(s, request.personId);
@@ -306,6 +341,8 @@ export async function applyWriteOff(
   );
   if (owed?.amountPaise !== request.writeOffPaise)
     throw new ConflictError('errors.benefits.writeOffChanged');
+  if (!owed.settled && request.windowId === null)
+    throw new ConflictError('errors.benefits.writeOffTooEarly');
   await s.tx.insert(benefitPremiumRecoveries).values(
     owed.due
       .filter((x) => x.owed > 0n)

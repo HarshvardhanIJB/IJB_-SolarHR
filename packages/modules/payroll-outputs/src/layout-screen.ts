@@ -14,6 +14,7 @@ import { loadRegisterPeople } from './register';
 import {
   assemblePayslip,
   matchCode,
+  paperOf,
   payslipBody,
   previewLines,
   registerTable,
@@ -234,7 +235,10 @@ export async function previewDocument(
     sampleSource().period.from,
   );
   return {
-    html: page(table.title, registerTableHtml(table), { frame: 'logo_name' }),
+    html: page(table.title, registerTableHtml(table), {
+      frame: 'logo_name',
+      page: paperOf(table),
+    }),
     landscape: true,
     page: layout.page,
   };

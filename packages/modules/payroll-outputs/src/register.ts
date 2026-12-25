@@ -33,6 +33,7 @@ import {
   groupTotals,
   inr,
   monthLabel,
+  paperOf,
   parseDocumentLayout,
   registerColumns,
   registerState,
@@ -721,7 +722,7 @@ export async function makeRegisterFiles(
     const html = buildDocumentHtml({
       title: company.table?.title ?? `Salary register ${monthLabel(view.run.periodFrom)}`,
       bodyHtml: company.table ? registerTableHtml(company.table) : registerHtml(view),
-      ...(company.table ? { frame: 'logo_name' as const } : {}),
+      ...(company.table ? { frame: 'logo_name' as const, page: paperOf(company.table) } : {}),
       entity: head.letter,
       logoDataUri: head.logo,
       letterheadDataUri: head.letterhead,
@@ -730,6 +731,7 @@ export async function makeRegisterFiles(
     const pdf = await deps.renderer.render({
       html,
       footerLeft: `${head.name} · Salary register ${month}`,
+      ...(company.table ? { page: paperOf(company.table) } : {}),
     });
     await storeOutputFile(
       s,

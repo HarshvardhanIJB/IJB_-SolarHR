@@ -1,3 +1,4 @@
+import { closeRemovableFileOwners } from '@solarhr/core/documents';
 import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
 import {
   FORMER_PAYMENT_CHECK,
@@ -50,6 +51,7 @@ import { learningRouter } from './learning';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
+import { reportsRouter } from './reports';
 import { rules } from './rules';
 import { settlements } from './settlements';
 import { signing } from './signing';
@@ -61,6 +63,8 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// Every module is loaded: none may claim more files as removable from here on.
+closeRemovableFileOwners();
 
 export const appRouter = router({
   health,
@@ -113,6 +117,7 @@ export const appRouter = router({
   performance: performanceRouter,
   engagement: engagementRouter,
   learning: learningRouter,
+  reports: reportsRouter,
 });
 
 export type AppRouter = typeof appRouter;

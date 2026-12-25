@@ -1,9 +1,10 @@
-import { and, eq, gt, inArray, isNotNull, lte, or, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, isNotNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   orgs,
   people,
   periodClosePeriods,
+  timesheetReminders,
   timesheetSettings,
   timesheetVersions,
   timesheetWeeks,
@@ -127,16 +128,12 @@ async function waiting(s: ScopedSession, at: Date): Promise<Task[]> {
 }
 
 /*
- * Draft and sent-back weeks that a period closed since the last sweep has closed altogether. Looking
- * only at what closed since keeps the nightly work from growing with old weeks; a day of overlap
- * costs nothing, since a thing is said once.
+ * Draft and sent-back weeks that attendance has closed altogether and that are not dealt with yet:
+ * a sent-back week still has its request open, a draft has not told its person. A task that failed
+ * is therefore still here the next night, however long ago its period closed, and a week dealt with
+ * drops out, so the nightly work does not grow with old weeks.
  */
 async function closeOut(s: ScopedSession): Promise<Task[]> {
-  const [settings] = await s.tx
-    .select({ sweptAt: timesheetSettings.closedSweptAt })
-    .from(timesheetSettings)
-    .where(eq(timesheetSettings.orgId, s.actor.orgId));
-  const since = settings?.sweptAt ? new Date(settings.sweptAt.getTime() - 86_400_000) : null;
   const rows = await s.tx
     .select({ week: timesheetWeeks, version: timesheetVersions, userId: people.userId })
     .from(timesheetWeeks)
@@ -152,12 +149,24 @@ async function closeOut(s: ScopedSession): Promise<Task[]> {
       and(
         eq(timesheetWeeks.orgId, s.actor.orgId),
         inArray(timesheetWeeks.status, ['draft', 'sent_back']),
+        or(
+          eq(timesheetWeeks.status, 'sent_back'),
+          and(
+            // Without a login there is nobody to tell.
+            isNotNull(people.userId),
+            sql`not exists (select 1 from ${timesheetReminders} where ${and(
+              eq(timesheetReminders.orgId, timesheetWeeks.orgId),
+              eq(timesheetReminders.kind, 'closed'),
+              eq(timesheetReminders.personId, timesheetWeeks.personId),
+              eq(timesheetReminders.weekStart, timesheetWeeks.weekStart),
+            )})`,
+          ),
+        ),
         sql`exists (select 1 from ${periodClosePeriods} where ${and(
           eq(periodClosePeriods.orgId, timesheetWeeks.orgId),
           eq(periodClosePeriods.status, 'closed'),
           lte(periodClosePeriods.fromDate, timesheetWeeks.weekEnd),
           sql`${periodClosePeriods.toDate} >= ${timesheetWeeks.weekStart}`,
-          since ? gt(periodClosePeriods.closedAt, since) : undefined,
         )})`,
       ),
     );
@@ -229,8 +238,8 @@ export async function runTimesheetReminders(
             result.failed.push(`${task.kind}:${task.weekStart}:${task.personId}`);
           }
         }
-        // The sweep's mark moves on once its weeks have been read: one that fails is recorded and
-        // stepped over, so it never makes each night's sweep longer than the last.
+        // When the sweep last read the closed weeks. Nothing depends on it: what is still to be
+        // done is read from the weeks themselves.
         if (gather === closeOut) {
           await withScope(db, actor, (s) =>
             s.tx

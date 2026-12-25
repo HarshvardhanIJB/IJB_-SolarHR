@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Response } from '@playwright/test';
+import type { Request, Response } from '@playwright/test';
 import { expect, hydrated, test, type Page } from '../auth/fixtures';
 import { PEOPLE, siteCookie } from './env';
 import { allowedFor } from './sweep-allowed';
@@ -323,13 +324,37 @@ async function viewOf(page: Page): Promise<string> {
 const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0]!.slice(0, 160);
 
+const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+/** What the Next processes hold, largest first (the sweep's own server is among them). */
+function serverMemory(): string {
+  try {
+    const sizes = execFileSync('ps', ['-axo', 'rss=,command='], {
+      encoding: 'utf8',
+      maxBuffer: 4_000_000,
+    })
+      .split('\n')
+      .filter((line) => /next-server|next dev/.test(line))
+      .map((line) => Math.round(parseInt(line, 10) / 1024))
+      .sort((a, b) => b - a);
+    return sizes.length ? `${sizes.slice(0, 3).join(' + ')} MB` : 'not found';
+  } catch {
+    return 'unknown';
+  }
+}
+
 class Sweep {
   readonly report: Report;
   private readonly phrases = emptyPhrases();
   private readonly seenPaths = new Set<string>();
   private readonly seenRecords = new Set<string>();
   private queue: Item[] = [];
-  private inflight = 0;
+  /** API calls under way. */
+  private readonly pending = new Set<Request>();
+  private started = 0;
+  /** How long each screen took to open, and the one being opened now. */
+  private readonly times: { path: string; ms: number }[] = [];
+  private opening: { path: string; at: number } | null = null;
   /** Where the screen being looked at was linked from. */
   private from = 'navigation';
   private cursor = 0;
@@ -345,11 +370,9 @@ class Sweep {
     // Requests to the API still under way: a screen is read only once none is left.
     const api = (url: string) => new URL(url).pathname.startsWith('/api/trpc/');
     page.on('request', (request) => {
-      if (api(request.url())) this.inflight += 1;
+      if (api(request.url())) this.pending.add(request);
     });
-    const done = (request: { url: () => string }) => {
-      if (api(request.url())) this.inflight = Math.max(0, this.inflight - 1);
-    };
+    const done = (request: Request) => this.pending.delete(request);
     page.on('requestfinished', done);
     page.on('requestfailed', done);
   }
@@ -398,8 +421,42 @@ class Sweep {
     let quiet = 0;
     while (Date.now() < until && quiet < 500) {
       await this.page.waitForTimeout(100);
-      quiet = this.inflight === 0 ? quiet + 100 : 0;
+      quiet = this.pending.size === 0 ? quiet + 100 : 0;
     }
+  }
+
+  /** Opens a screen and waits for its data, keeping how long it took. */
+  private async open(path: string) {
+    this.opening = { path, at: Date.now() };
+    await this.page.goto(path, { timeout: 60_000 });
+    await this.settle();
+    this.times.push({ path, ms: Date.now() - this.opening.at });
+    this.opening = null;
+  }
+
+  /**
+   * What was going on when a screen failed, so that a screen that once would not load can be
+   * explained: how far in, what came before, what the server was still asked for and how it was.
+   */
+  private async facts(): Promise<string> {
+    const facts = [`${((Date.now() - this.started) / MINUTE).toFixed(1)} min in`];
+    facts.push(`${this.times.length} screens opened before`);
+    if (this.opening) facts.push(`${seconds(Date.now() - this.opening.at)} on this load`);
+    const took = (t: { path: string; ms: number }) => `${t.path} ${seconds(t.ms)}`;
+    const last = this.times.at(-1);
+    if (last) facts.push(`last ${took(last)}`);
+    const slowest = [...this.times].sort((a, b) => b.ms - a.ms).slice(0, 3);
+    if (slowest.length) facts.push(`slowest ${slowest.map(took).join(', ')}`);
+    const waiting = [...this.pending].map((r) => new URL(r.url()).pathname.split('/').at(-1));
+    if (waiting.length) facts.push(`waiting for ${waiting.slice(0, 4).join(' ')}`);
+    const at = Date.now();
+    const health = await this.page.request.get('/api/health', { timeout: 30_000 }).then(
+      (r) => `${r.status()} in ${seconds(Date.now() - at)}`,
+      () => 'gave no answer in 30 s',
+    );
+    facts.push(`health ${health}`, `server ${serverMemory()}`);
+    this.opening = null;
+    return facts.join('; ');
   }
 
   private late() {
@@ -430,6 +487,7 @@ class Sweep {
 
   async run() {
     const start = Date.now();
+    this.started = start;
     const candidate = this.report.person === 'candidate';
     await this.signIn();
     const navigation = candidate ? await this.candidateNavigation() : await this.navigation();
@@ -445,7 +503,7 @@ class Sweep {
       try {
         await this.visit(item);
       } catch (error) {
-        this.report.errors.push(`${item.path}: ${firstLine(error)}`);
+        this.report.errors.push(`${item.path}: ${firstLine(error)} [${await this.facts()}]`);
       }
     }
     this.deadline = start + BUDGET;
@@ -478,8 +536,7 @@ class Sweep {
 
   private async visit(item: Item) {
     this.from = item.from ?? 'navigation';
-    await this.page.goto(item.path, { timeout: 60_000 });
-    await this.settle();
+    await this.open(item.path);
     const at = this.path();
     this.report.screens.push(at === item.path ? at : `${item.path}>${at}`);
     await this.record(await viewOf(this.page));
@@ -591,11 +648,10 @@ class Sweep {
           continue;
         }
         try {
-          await page.goto(path, { timeout: 60_000 });
-          await this.settle();
+          await this.open(path);
           await this.record('phone');
         } catch (error) {
-          this.report.errors.push(`phone ${path}: ${firstLine(error)}`);
+          this.report.errors.push(`phone ${path}: ${firstLine(error)} [${await this.facts()}]`);
         }
       }
     } finally {

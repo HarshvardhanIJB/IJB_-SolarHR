@@ -11,7 +11,7 @@ import {
   type PayslipLayout,
   type RegisterLayout,
 } from './layout-model';
-import { cellText, printPlan, registerTable, registerTableHtml } from './register-layout';
+import { cellText, paperOf, printPlan, registerTable, registerTableHtml } from './register-layout';
 import { oneSheetType } from './sheet-fit';
 import type { StoredLine } from './register';
 
@@ -235,7 +235,7 @@ describe('a company’s salary register', () => {
     // Each sheet fits across a landscape A4 page inside its margins (297 less 36 millimetres).
     for (const sheet of sheets) expect(total(sheet.widths)).toBeLessThanOrEqual(261);
     const html = registerTableHtml(t);
-    expect(html).toContain('@page { size: A4 landscape; }');
+    expect(paperOf(t)).toEqual({ size: 'A4', orientation: 'landscape' });
     expect(html.match(/<table class="sheet"/g)).toHaveLength(sheets.length);
     expect(html).not.toContain('anywhere');
     expect(html).not.toContain('break-all');
@@ -251,7 +251,7 @@ describe('a company’s salary register', () => {
     expect(plan.typeSize).toBeGreaterThanOrEqual(MIN_TYPE_PT);
     expect(plan.typeSize).toBeLessThanOrEqual(7);
     expect(total(plan.sheets[0]!.widths)).toBeLessThanOrEqual(420 - 36);
-    expect(registerTableHtml(t)).toContain('@page { size: A3 landscape; }');
+    expect(paperOf(t)).toEqual({ size: 'A3', orientation: 'landscape' });
   });
 
   it('will not shrink the type under the smallest: it carries on and says why', () => {

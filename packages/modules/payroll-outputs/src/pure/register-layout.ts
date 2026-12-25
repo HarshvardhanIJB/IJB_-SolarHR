@@ -523,8 +523,11 @@ export function printPlan(table: RegisterTable): PrintPlan {
   };
 }
 
-/** Until core's page option is on this branch, the one place the register's paper is set. */
-const pageRule = (page: RegisterLayout['page']) => `@page { size: ${page} landscape; }`;
+/** The paper to ask core to draw and print the register on: the company's, on its side. */
+export const paperOf = (table: Pick<RegisterTable, 'paper'>) => ({
+  size: table.paper.page,
+  orientation: 'landscape' as const,
+});
 
 export function registerTableHtml(table: RegisterTable): string {
   const cls = (c: TableColumn) => `${c.kind === 'text' ? '' : 'n'}${c.shade ? ' s' : ''}`.trim();
@@ -554,7 +557,6 @@ export function registerTableHtml(table: RegisterTable): string {
           `Printed over ${plan.sheets.length} sheets: on one ${table.paper.page} sheet the type would be ${plan.tooSmall} pt, under the ${MIN_TYPE_PT} pt smallest.`,
         ];
   return `<style>
-${pageRule(table.paper.page)}
 .sr { font-size: ${plan.typeSize}pt; color: #000; }
 .sr h1 { font-size: 11pt; text-align: center; margin: 0 0 2px; }
 .sr .days { text-align: center; margin: 0 0 6px; }

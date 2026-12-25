@@ -27,6 +27,7 @@ export type GroupView = All['payrollRun']['groups']['list'][number];
 export function useErrorText() {
   const t = useTranslations('payrollRun.errors');
   const th = useTranslations('hiring.errors.approvals');
+  const tr = useTranslations('rules.errors.rules');
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
@@ -40,9 +41,11 @@ export function useErrorText() {
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       if (message === 'errors.core.notFound') return t('notFound');
       if (message === 'errors.core.makerChecker') return th('makerChecker');
+      // A lock refused over a rule value reopened since the run was sent.
+      if (message === 'errors.rules.unverifiedInUse') return tr('unverifiedInUse');
       return t('generic');
     },
-    [t, th],
+    [t, th, tr],
   );
 }
 

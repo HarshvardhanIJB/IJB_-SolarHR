@@ -66,7 +66,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
   const renderer = createChromiumPdfRenderer();
   const db = () => t.client.db;
   // Every page handed to the renderer, as it was handed.
-  const drawn: { html: string }[] = [];
+  const drawn: Parameters<typeof renderer.render>[0][] = [];
   const spy = {
     fontCss: renderer.fontCss,
     render: (input: Parameters<typeof renderer.render>[0]) => {
@@ -213,9 +213,10 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const pdf = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
     );
-    // The page handed to the renderer says its paper: one sheet of A3 on its side.
+    // The renderer and the page it is handed both say the paper: one sheet of A3 on its side.
     const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
-    expect(register.html).toContain('@page { size: A3 landscape; }');
+    expect(register.page).toEqual({ size: 'A3', orientation: 'landscape' });
+    expect(register.html).toContain('@page { size: A3 landscape; margin: 0; }');
     expect(register.html.match(/<table class="sheet"/g)).toHaveLength(1);
     const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
     for (const page of pages) {
@@ -260,7 +261,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     // The stored file was drawn in the layout that no longer applies: the sweep draws it again.
     await sweep();
     const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
-    expect(register.html).toContain('@page { size: A4 landscape; }');
+    expect(register.page).toEqual({ size: 'A4', orientation: 'landscape' });
+    expect(register.html).toContain('@page { size: A4 landscape; margin: 0; }');
     const sheets = register.html.match(/<table class="sheet"/g)!.length;
     expect(sheets).toBeGreaterThan(1);
     const pdf = await as(st, st.preparer, (s) =>

@@ -88,6 +88,44 @@ export function compareWithAttendance(
   return 'within';
 }
 
+const lineOf = (e: EntryInput): string => `${e.date}|${e.projectCode}|${e.taskId ?? ''}`;
+
+/**
+ * Hours typed on `closed` days beyond what was sent: a new line whole, a line that grew by what it
+ * grew. They are kept, shown as not submitted and never counted. `kept`: what earlier sends set aside.
+ */
+export function unsentHours(
+  written: readonly EntryInput[],
+  sent: readonly EntryInput[],
+  closed: ReadonlySet<string>,
+  kept: readonly EntryInput[],
+): (EntryInput & { leftOut: boolean })[] {
+  const was = new Map(sent.map((e) => [lineOf(e), e]));
+  const out = new Map(kept.map((e) => [lineOf(e), { ...e, leftOut: true }]));
+  for (const e of written) {
+    if (!closed.has(e.date)) continue;
+    const before = was.get(lineOf(e));
+    const more = e.minutes - (before?.minutes ?? 0);
+    if (more <= 0) continue;
+    const note = before && (before.note ?? '') === (e.note ?? '') ? null : e.note;
+    out.set(lineOf(e), { ...e, minutes: more, note, leftOut: true });
+  }
+  return [...out.values()];
+}
+
+/** One line for each day, project and task, as the grid holds them: a cell shows the whole. */
+export function oneLineEach<T extends EntryInput>(entries: readonly T[]): T[] {
+  const out = new Map<string, T>();
+  for (const e of entries) {
+    const had = out.get(lineOf(e));
+    out.set(
+      lineOf(e),
+      had ? { ...had, minutes: had.minutes + e.minutes, note: had.note ?? e.note } : e,
+    );
+  }
+  return [...out.values()];
+}
+
 type DayLines = { entries: readonly EntryInput[]; breaks: readonly BreakInput[] };
 
 function shapeOf(date: string, lines: DayLines, marks: boolean): string {
@@ -130,18 +168,19 @@ export function weekChanges(
 ): LineChange[] {
   const changes: LineChange[] = [];
   for (const date of dates) {
+    // Only what counts is compared: hours left out of a line are not part of it.
     const keyed = (entries: readonly EntryInput[]) =>
       new Map(
-        entries
-          .filter((e) => e.date === date)
-          .map((e) => [`${e.projectCode}|${e.taskId ?? ''}`, e]),
+        oneLineEach(
+          entries.filter((e) => e.date === date).map((e) => (e.leftOut ? { ...e, minutes: 0 } : e)),
+        ).map((e) => [`${e.projectCode}|${e.taskId ?? ''}`, e]),
       );
     const old = keyed(before.entries);
     const now = keyed(after.entries);
     for (const key of [...new Set([...old.keys(), ...now.keys()])].sort()) {
       const was = old.get(key);
       const is = now.get(key);
-      const counts = (e: EntryInput | undefined) => (e && !e.leftOut ? e.minutes : 0);
+      const counts = (e: EntryInput | undefined) => e?.minutes ?? 0;
       if (counts(was) === counts(is) && (was?.note ?? '') === (is?.note ?? '')) continue;
       const of = (is ?? was)!;
       changes.push({

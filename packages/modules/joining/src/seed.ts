@@ -257,6 +257,8 @@ async function seedPolicies(db: Database, orgId: string, deps: DocumentDeps) {
         const { document } = await storeDocument(
           s,
           {
+            // a file HR uploads, as the upload path would store it: named explicitly, because a file stored with no source is the system's.
+            source: 'upload',
             typeKey: DOCUMENT_TYPES.policy,
             ownerEntityType: 'joining.policy',
             ownerEntityId: policyId,

@@ -215,6 +215,8 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
             ownerEntityId,
             ...scope,
             bytes: await samplePdf('first'),
+            // A person's own file: these documents are meant to take versions from people.
+            source: 'upload',
           },
           deps,
         ),

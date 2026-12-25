@@ -68,6 +68,8 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   payroll: (c) => c.payrollRun.runs.list(),
   'my-payslips': (c) => c.payrollOutputs.slips.mine(),
   'cost-reports': (c) => c.payrollOutputs.cost.settings(),
+  dashboard: (c) => c.reports.dashboards(),
+  reports: (c) => c.reports.list(),
   compliance: (c) => c.statutory.calendar.entities(),
   settlements: (c) => c.settlements.settlement.list({}),
   bonus: (c) => c.settlements.bonus.list(),
