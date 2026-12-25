@@ -65,6 +65,12 @@ if (Number.isFinite(pinned) && Number.isFinite(real) && allowed) {
     },
   });
 
+  // A production server whose clock is moved says so, once, on its error stream (Playwright copies that
+  // into the test log): the date it now reads, so a run shows that the later date really held.
+  if (process.env.NODE_ENV === 'production') {
+    console.warn(`[pinned date] this process reads ${new Date().toISOString()} as now`);
+  }
+
   // A page that is rendered on the server and again in the browser prints the same day only if both clocks
   // agree (a mismatch makes React rebuild the page). Every browser context a test worker opens therefore
   // gets the same pinned clock, running at the real speed (an init script that shifts `Date`). Only in test

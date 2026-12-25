@@ -343,9 +343,7 @@ jobs:
             .map((groups) => ({ lane: groups.join('-'), groups: groups.join(' '), people: '', later: '' }));
           if (chosen.groups.includes(SWEEP)) {
             for (const later of ['', 'true']) {
-              // TRIAL ONLY (removed before the full proving run): two sign-in sets, so four lanes.
-              const trial = ['admin', 'officeadmin former candidate'];
-              for (const people of SWEEP_LANES.filter((lane) => trial.includes(lane))) {
+              for (const people of SWEEP_LANES) {
                 const lane = `sweep-${people.replace(/ /g, '-')}${later ? '-later' : ''}`;
                 include.push({ lane, groups: SWEEP, people, later });
               }
@@ -667,9 +665,45 @@ jobs:
             echo "::notice title=DIAG $1::$text"
           }
           note peak "least free: $(sed -E 's/.*avail=([0-9]+)MB.*/\1/' "$M" | sort -n | head -1) MB. Largest next-server: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s next-server[^|]*' "$M" | sort -n | tail -1). Largest process of all: $(grep -o '[0-9]*MB pid=[0-9]* age=[0-9]*s [^|]*' "$M" | sort -n | tail -1)"
-          note memory "$(awk 'NR % 12 == 1' "$M" | cut -c1-200 | tail -14)"
-          note sweep "$(grep -h 'screens opened\|: slowest \|errors: \|min in;\|Ready in\|▲ Next\|Starting\.\.\.' "$L" | sort -u | head -12)"
-          note oom "$(sudo dmesg -T 2> /dev/null | grep -i 'out of memory\|oom-kill\|killed process' | tail -5)"
+          note sweep "$(grep -h -E '^[a-z]+: ([0-9]+ screens opened|slowest )' "$L" | sort -u | head -12)"
+          note date "Runner's real clock when the lane ended: $(date -u +%Y-%m-%dT%H:%M:%SZ). $(grep -h 'pinned date' "$L" | sort -u | head -4)"
+      # PROVING RUN ONLY (removed in the next commit): every line the allow-list does not name, by
+      # sign-in, in pieces a notice can hold.
+      - name: Proving run, the lines the allow-list does not name
+        if: always()
+        run: |
+          L="$RUNNER_TEMP/tests.log"
+          touch "$L"
+          cd "$RUNNER_TEMP"
+          sed 's/\x1b\[[0-9;]*m//g' "$L" | awk '
+            /^[[:space:]]*Error: [a-z]+: [0-9]+ screens opened; not allowed \([0-9]+\):[[:space:]]*$/ {
+              who = $2; sub(":", "", who); on = 1; next
+            }
+            on && /^[[:space:]]*$/ { on = 0; next }
+            on {
+              line = $0; sub(/^[[:space:]]+/, "", line); key = who " | " substr(line, 1, 420)
+              if (!(key in seen)) { seen[key] = 1; print key }
+            }
+          ' > lines.txt || true
+          # Pieces of at most 3,300 characters, whole lines only.
+          rm -f lines-part-*
+          awk -v max=3300 '
+            size + length($0) + 1 > max && size > 0 { part += 1; size = 0 }
+            { print > sprintf("lines-part-%02d", part + 1); size += length($0) + 1 }
+          ' lines.txt
+          pieces=$(find . -maxdepth 1 -name 'lines-part-*' | grep -c '' || true)
+          echo "::notice title=DIAG found::$(grep -c '' lines.txt || true) line(s) in $pieces piece(s). By sign-in: $(cut -d' ' -f1 lines.txt | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+          shown=0
+          for piece in lines-part-*; do
+            [ -f "$piece" ] || continue
+            shown=$((shown + 1))
+            if [ "$shown" -gt 9 ]; then break; fi
+            text="$(cat "$piece")"
+            text="${text//'%'/'%25'}"
+            text="${text//$'\r'/'%0D'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::notice title=DIAG lines $shown of $pieces::$text"
+          done
       # Logs need a signed-in reader; annotations do not. The last lines of whatever step failed are
       # put on the run page (and in the annotations API), so a session can read why without the log.
       - name: Why it failed (last lines of the failed step)
