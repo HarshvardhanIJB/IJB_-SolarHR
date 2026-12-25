@@ -39,55 +39,57 @@ function targetLayout(): PayslipLayout {
     ...DEFAULT_PAYSLIP_LAYOUT,
     rulesNote: undefined,
     design: 'boxed',
-    title: 'PAYSLIP: {month}-{year}',
+    title: 'WAGE NOTE: {month}-{year}',
     frame: 'logo',
-    headerHeading: 'Employee Details',
+    headerHeading: 'Person in brief',
     header: [
-      [{ source: 'titledName', label: 'Employee Name', empty: '' }],
-      [{ source: 'employer', label: 'Employer Name', empty: '' }],
-      two(['employeeCode', 'Employee Code'], ['daysInMonth', 'Days in Month']),
-      two(['designation', 'Designation'], ['presentDays', 'Present Days']),
-      two(['uan', 'UAN Number'], ['arrearDays', 'Arrear days']),
+      [{ source: 'titledName', label: 'Worker’s name', empty: '' }],
+      [{ source: 'employer', label: 'Paying office', empty: '' }],
+      two(['employeeCode', 'Worker number'], ['daysInMonth', 'Calendar days']),
+      two(['designation', 'Post held'], ['presentDays', 'Days worked']),
+      two(['uan', 'Fund number'], ['arrearDays', 'Back-paid days']),
       [
-        { source: 'esic', label: 'ESIC Number', empty: 'NA' },
-        { source: 'weeklyOffs', label: 'Weekly Off', empty: '' },
+        { source: 'esic', label: 'Cover number', empty: 'NA' },
+        { source: 'weeklyOffs', label: 'Rest days', empty: '' },
       ],
-      two(['pan', 'PAN Number'], ['location', 'Location']),
+      two(['pan', 'Tax number'], ['location', 'Based at']),
     ],
-    amountHeading: 'Amount',
+    earningsHeading: 'Paid for',
+    deductionsHeading: 'Held back',
+    amountHeading: 'Rupees',
     earnings: [
-      row('Basic + DA', ['earning.basic', 'earning.da']),
-      row('House Rent Allowance', ['earning.hra']),
-      row('Conveyance Allowance', ['earning.conveyance']),
-      row('Child Edu. Allowance', ['earning.child_education']),
-      row('LTA Allowance', ['earning.lta']),
-      row('Telephone/Internet Allow.', ['earning.telephone', 'earning.internet']),
-      row('Special Allowance', ['earning.special']),
-      row('Bonus (Statutory)', ['earning.bonus_statutory']),
-      row('Business Visit Allowance', ['earning.business_visit'], { empty: 'blank' }),
+      row('Base + index pay', ['earning.basic', 'earning.da']),
+      row('Rented home top-up', ['earning.hra']),
+      row('Commute top-up', ['earning.conveyance']),
+      row('Schooling help (kids)', ['earning.child_education']),
+      row('Home-visit fare', ['earning.lta']),
+      row('Phone & data repayment', ['earning.telephone', 'earning.internet']),
+      row('Flexible top-up', ['earning.special']),
+      row('Yearly bonus (law)', ['earning.bonus_statutory']),
+      row('Away-day payment', ['earning.business_visit'], { empty: 'blank' }),
     ],
     deductions: [
-      row('PF Contribution', ['pf.employee', 'pf.voluntary']),
-      row('ESIC Contribution', ['esi.employee']),
-      row('Professional Tax', ['pt.employee']),
-      row('Mediclaim', ['deduction.mediclaim']),
-      row('Income Tax', ['tds']),
-      row('Others', [], { other: true }),
+      row('Retirement saving', ['pf.employee', 'pf.voluntary']),
+      row('State health cover', ['esi.employee']),
+      row('Work tax (state)', ['pt.employee']),
+      row('Health plan', ['deduction.mediclaim']),
+      row('Tax at source', ['tds']),
+      row('Anything else', [], { other: true }),
     ],
-    gross: { label: 'Gross Salary (A)', decimals: 0 },
-    totalDeductions: { label: 'Total Deductions (B)', decimals: 0 },
-    net: { label: 'Net Salary (A-B)', decimals: 0 },
+    gross: { label: 'All earnings (A)', decimals: 0 },
+    totalDeductions: { label: 'All held back (B)', decimals: 0 },
+    net: { label: 'Paid home (A-B)', decimals: 0 },
     symbol: false,
-    words: { show: true, label: 'In words', style: 'rupees_first' },
+    words: { show: true, label: 'Spelt out', style: 'rupees_first' },
     leave: [
-      { label: 'Opening leave Balance', types: ['EL', 'CL', 'CO'], measure: 'opening' },
-      { label: 'EL', types: ['EL'], measure: 'opening' },
-      { label: 'Consumed', types: ['EL'], measure: 'taken' },
-      { label: 'CL', types: ['CL'], measure: 'opening' },
-      { label: 'Consumed', types: ['CL'], measure: 'taken' },
-      { label: 'Comp off', types: ['CO'], measure: 'opening' },
-      { label: 'Consumed', types: ['CO'], measure: 'taken' },
-      { label: 'Closing leave Balance', types: ['EL', 'CL', 'CO'], measure: 'closing' },
+      { label: 'Leave at the start', types: ['EL', 'CL', 'CO'], measure: 'opening' },
+      { label: 'Earned', types: ['EL'], measure: 'opening' },
+      { label: 'Used', types: ['EL'], measure: 'taken' },
+      { label: 'Casual', types: ['CL'], measure: 'opening' },
+      { label: 'Used', types: ['CL'], measure: 'taken' },
+      { label: 'Time off', types: ['CO'], measure: 'opening' },
+      { label: 'Used', types: ['CO'], measure: 'taken' },
+      { label: 'Leave at the end', types: ['EL', 'CL', 'CO'], measure: 'closing' },
     ],
     sections: { ytd: false, employer: false, tax: false, notes: false, bank: false },
   };
@@ -162,15 +164,18 @@ describe('the default payslip layout', () => {
           rulesNote,
         }),
       );
-    expect(drawn(undefined)).not.toContain('not yet verified');
+    // Notes switched off: what applies still prints, only the closing line goes.
+    expect(drawn(undefined)).toContain('not yet verified: Alpha rule, Beta rule.');
+    expect(drawn(undefined)).not.toContain('computer-generated');
     expect(drawn(undefined, true)).toContain('not yet verified: Alpha rule, Beta rule.');
     const count = '2 rules used in this calculation are not yet verified.';
     expect(drawn({ at: 'foot', as: 'count' })).toContain(count);
     expect(drawn({ at: 'foot', as: 'count' })).not.toContain('Alpha rule');
     const under = drawn({ at: 'under_net', as: 'count' });
     // Under the net pay's words, above the leave strip.
-    expect(under.indexOf('In words')).toBeLessThan(under.indexOf(count));
-    expect(under.indexOf(count)).toBeLessThan(under.indexOf('Opening leave Balance'));
+    expect(under.indexOf('Spelt out')).toBeGreaterThanOrEqual(0);
+    expect(under.indexOf('Spelt out')).toBeLessThan(under.indexOf(count));
+    expect(under.indexOf(count)).toBeLessThan(under.indexOf('Leave at the start'));
   });
   it('is a valid layout', () => {
     expect(parseDocumentLayout('payslip', DEFAULT_PAYSLIP_LAYOUT)).toEqual(DEFAULT_PAYSLIP_LAYOUT);
@@ -184,29 +189,29 @@ describe('a company’s boxed payslip', () => {
   it('prints the company’s fields, rows, totals, words and leave strip, in order', () => {
     expect(text(payslipBody(slip, layout))).toBe(
       [
-        'PAYSLIP: October-2026',
-        'Employee Details',
-        'Employee Name: Dr. Sample Person',
-        'Employer Name: Sample Works Private Limited',
-        'Employee Code | S001 | Days in Month | 31',
-        'Designation | Site Engineer | Present Days | 24.5',
-        'UAN Number | XXXXXXXX4321 | Arrear days | 1',
-        'ESIC Number | NA | Weekly Off | 5',
-        'PAN Number | XXXXXX123X | Location | Pune',
-        'Earnings | Amount | Deductions | Amount',
-        'Basic + DA | 32,000 | PF Contribution | 1,800',
-        'House Rent Allowance | 12,000 | ESIC Contribution | 0',
-        'Conveyance Allowance | 1,600 | Professional Tax | 200',
-        'Child Edu. Allowance | 0 | Mediclaim | 0',
-        'LTA Allowance | 0 | Income Tax | 2,500',
-        'Telephone/Internet Allow. | 0 | Others | 1,000',
-        'Special Allowance | 8,400',
-        'Bonus (Statutory) | 0',
-        'Business Visit Allowance',
-        'Gross Salary (A) | 54,000 | Total Deductions (B) | 5,500',
-        'Net Salary (A-B) | 48,500',
-        'In words Rupees Forty-Eight Thousand Five Hundred Only',
-        'Opening leave Balance | EL | Consumed | CL | Consumed | Comp off | Consumed | Closing leave Balance',
+        'WAGE NOTE: October-2026',
+        'Person in brief',
+        'Worker’s name: Dr. Sample Person',
+        'Paying office: Sample Works Private Limited',
+        'Worker number | S001 | Calendar days | 31',
+        'Post held | Site Engineer | Days worked | 24.5',
+        'Fund number | XXXXXXXX4321 | Back-paid days | 1',
+        'Cover number | NA | Rest days | 5',
+        'Tax number | XXXXXX123X | Based at | Pune',
+        'Paid for | Rupees | Held back | Rupees',
+        'Base + index pay | 32,000 | Retirement saving | 1,800',
+        'Rented home top-up | 12,000 | State health cover | 0',
+        'Commute top-up | 1,600 | Work tax (state) | 200',
+        'Schooling help (kids) | 0 | Health plan | 0',
+        'Home-visit fare | 0 | Tax at source | 2,500',
+        'Phone & data repayment | 0 | Anything else | 1,000',
+        'Flexible top-up | 8,400',
+        'Yearly bonus (law) | 0',
+        'Away-day payment',
+        'All earnings (A) | 54,000 | All held back (B) | 5,500',
+        'Paid home (A-B) | 48,500',
+        'Spelt out Rupees Forty-Eight Thousand Five Hundred Only',
+        'Leave at the start | Earned | Used | Casual | Used | Time off | Used | Leave at the end',
         '17 | 12 | 1 | 4 | 0.5 | 1 | 0 | 17',
       ].join(' | ') + ' |',
     );
@@ -234,7 +239,7 @@ describe('a company’s boxed payslip', () => {
     const shown = text(payslipBody(sampleSlip(lines), layout));
     // The earnings side has no "other" row of the company's: one is added.
     expect(shown).toContain('Other earnings | 700');
-    expect(shown).toContain('Gross Salary (A) | 54,700');
+    expect(shown).toContain('All earnings (A) | 54,700');
     expect(
       unmappedCodes(
         layout.earnings,
@@ -259,26 +264,42 @@ describe('a company’s boxed payslip', () => {
       ),
     };
     expect(text(payslipBody(sampleSlip([...SAMPLE_LINES, arrears]), withRow))).toContain(
-      'Basic + DA | 32,500',
+      'Base + index pay | 32,500',
     );
   });
 
   it('masks identifiers unless the full values are given', () => {
     expect(payslipBody(slip, layout)).toContain('XXXXXX123X');
     const shown = text(payslipBody(slip, layout, { pan: 'ABCPE1234F', uan: '100200300400' }));
-    expect(shown).toContain('PAN Number | ABCPE1234F');
-    expect(shown).toContain('UAN Number | 100200300400');
+    expect(shown).toContain('Tax number | ABCPE1234F');
+    expect(shown).toContain('Fund number | 100200300400');
     expect(shown).not.toContain('XXXXXX123X');
   });
 
   it('says when a slip is not the month’s own', () => {
-    expect(slipTitle(slip, layout)).toBe('PAYSLIP: October-2026');
+    expect(slipTitle(slip, layout)).toBe('WAGE NOTE: October-2026');
     expect(slipTitle({ ...slip, kind: 'off_cycle' }, layout)).toBe(
-      'PAYSLIP: October-2026 (Off-cycle payslip)',
+      'WAGE NOTE: October-2026 (Off-cycle payslip)',
     );
     expect(slipTitle({ ...slip, releasedFrom: '2026-10-01' }, layout)).toBe(
-      'PAYSLIP: October-2026 (held pay released)',
+      'WAGE NOTE: October-2026 (held pay released)',
     );
+  });
+});
+
+describe('what a slip must say', () => {
+  it('cannot be switched off: held pay released, paid after leaving, rules not verified', () => {
+    const released = assemblePayslip({
+      ...sampleSource(),
+      kind: 'supplementary',
+      releasedFrom: '2026-10-01',
+    });
+    const left = assemblePayslip({ ...sampleSource(), afterExit: { exitDate: '2026-09-30' } });
+    const off = targetLayout();
+    expect(text(payslipBody(released, off))).toContain('releases pay that was held from');
+    expect(text(payslipBody(left, off))).toContain('You left on 30 Sep 2026.');
+    // Nothing applies to an ordinary slip, so nothing is printed.
+    expect(payslipBody(sampleSlip(), off)).not.toContain('class="notes"');
   });
 });
 
@@ -322,7 +343,7 @@ describe('rounding', () => {
       net: { ...layout.net, decimals: 2 as const },
     };
     expect(roundingGaps(exact, exact)).toEqual([]);
-    const gross = roundingGaps(layout, layout).find((g) => g.total === 'Gross Salary (A)')!;
+    const gross = roundingGaps(layout, layout).find((g) => g.total === 'All earnings (A)')!;
     // Rows of .40 lose what the total keeps.
     expect(gross.printed - gross.rows).toBeGreaterThan(0n);
     expect(gross.printed % 100n).toBe(0n);

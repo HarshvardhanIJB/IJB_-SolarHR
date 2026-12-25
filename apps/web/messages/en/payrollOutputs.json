@@ -39,6 +39,7 @@
     "notReady": "This has not been made yet.",
     "layoutUnchanged": "The payslip layout has not changed, so there is nothing to make again.",
     "nothingInFull": "The layout in use prints no number in full.",
+    "nothingToReprint": "No layout approved since this run was locked would draw its register differently.",
     "layoutTooWide": "That register cannot be read on one sheet. Choose A3, or carry it onto further sheets.",
     "layoutDate": "Choose the date it applies from.",
     "layoutNotWaiting": "This layout change has already been decided.",
@@ -239,7 +240,9 @@
     },
     "byDepartment": "By department",
     "headcount": "People",
-    "noDepartment": "No department"
+    "noDepartment": "No department",
+    "reprint": "Reprint in current layout",
+    "reprintNote": "Drawn now in the layout that applies today, and marked a reprint. The register as issued is unchanged."
   },
   "bank": {
     "title": "Bank files and payments",

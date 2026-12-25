@@ -8,6 +8,7 @@ import {
   type ColumnSource,
   type LayoutColumn,
   type RegisterLayout,
+  tiesToPayments,
 } from '@solarhr/module-payroll-outputs/pure';
 import { Banner, Checkbox } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
@@ -152,6 +153,13 @@ export function RegisterEditor({
           />
         </div>
       </Section>
+      {!tiesToPayments(value) && (
+        <div data-testid="register-untied">
+          <Banner tone="warning" title={t('untiedTitle')}>
+            {t('untied')}
+          </Banner>
+        </div>
+      )}
       <Section title={t('columnsTitle')} hint={t('columnsHint')}>
         {missing.length > 0 && (
           <Banner tone="info" title={t('noSourceTitle')}>
@@ -234,7 +242,9 @@ export function RegisterEditor({
                     <PickField
                       label={tf('shows')}
                       value={source.total}
-                      options={(['gross', 'deductions', 'net', 'employer'] as const).map((v) => ({
+                      options={(
+                        ['gross', 'deductions', 'net', 'employer', 'released', 'paid'] as const
+                      ).map((v) => ({
                         value: v,
                         label: t(`total.${v}`),
                       }))}

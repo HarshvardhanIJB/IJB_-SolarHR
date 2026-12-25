@@ -11,12 +11,16 @@ import { trpc } from '../../trpc/client';
  * frame that runs no script, and printed or saved as PDF from the browser.
  */
 
-function CopyDialog({
+/** A page the server drew, shown to be printed. */
+export function CopyDialog({
   copy,
   onClose,
+  note,
 }: {
   copy: { html: string; title: string } | undefined;
   onClose: () => void;
+  /** What the dialog says about the page; left out, the note about numbers in full. */
+  note?: string;
 }) {
   const t = useTranslations('payDocuments.fullCopy');
   const frame = useRef<HTMLIFrameElement>(null);
@@ -24,7 +28,7 @@ function CopyDialog({
     <Dialog open={copy !== undefined} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         title={copy?.title ?? t('open')}
-        description={t('note')}
+        description={note ?? t('note')}
         size="lg"
         footer={
           <>

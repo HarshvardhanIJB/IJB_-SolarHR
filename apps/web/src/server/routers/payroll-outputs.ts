@@ -10,6 +10,7 @@ import {
   downloadPayslip,
   exportJournal,
   exportRegister,
+  reprintRegister,
   fullPayslip,
   generateBankFiles,
   getJournal,
@@ -102,6 +103,10 @@ const register = router({
   export: registerRead
     .input(z.object({ runId: id, format: z.enum(['xlsx', 'pdf']) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => exportRegister(s, input))),
+  /** A locked run's register in the layout that applies now, as a page to print, marked a reprint. */
+  reprint: registerRead
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => reprintRegister(s, input))),
 });
 
 const layouts = router({

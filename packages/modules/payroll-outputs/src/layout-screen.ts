@@ -7,7 +7,7 @@ import { listComponents } from '@solarhr/module-compensation';
 import { listLeaveTypes } from '@solarhr/module-leave';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { can, delegated, require_ } from './context';
-import { canPropose, draftLayout, layoutInForce } from './document-layouts';
+import { canPropose, draftLayout, layoutInForce, requireReadableEntity } from './document-layouts';
 import { figureSourced } from './figure-sources';
 import { previewPage } from './page';
 import { loadRegisterPeople } from './register';
@@ -197,7 +197,7 @@ export async function previewDocument(
   input: { document: 'payslip' | 'register'; legalEntityId: string | null; layout: unknown },
   deps: { store?: ObjectStore } = {},
 ): Promise<{ html: string; landscape: boolean; page: 'A4' | 'A3' }> {
-  require_(s, 'payroll.doclayout.read');
+  await requireReadableEntity(s, input.legalEntityId);
   const frame = await previewFrame(s, input.legalEntityId, deps.store);
   const page = (title: string, bodyHtml: string, more: object = {}, paper: PageFields = {}) =>
     previewPage(

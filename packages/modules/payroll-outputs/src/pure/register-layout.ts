@@ -280,12 +280,15 @@ function columnsOf(c: LayoutColumn, context: Context): Spec[] {
         {
           ...base(c),
           kind: 'money',
-          of: (p) =>
-            amount(
+          of: (p) => {
+            if (source.total === 'released') return amount(p.releasedNet);
+            if (source.total === 'paid') return amount(p.payNet);
+            return amount(
               source.total === 'employer'
                 ? p.totals.employerContributions
                 : p.totals[TOTAL_EFFECT[source.total]],
-            ),
+            );
+          },
         },
       ];
     case 'figure':

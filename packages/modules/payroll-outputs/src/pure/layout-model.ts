@@ -271,7 +271,8 @@ const columnSource = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     type: z.literal('total'),
-    total: z.enum(['gross', 'deductions', 'net', 'employer']),
+    /** `released`: held pay this run releases; `paid`: what this run pays, the bank file's figure. */
+    total: z.enum(['gross', 'deductions', 'net', 'employer', 'released', 'paid']),
   }),
   z.strictObject({
     type: z.literal('figure'),
@@ -350,6 +351,11 @@ export const registerLayoutSchema = z
   );
 export type RegisterLayout = z.infer<typeof registerLayoutSchema>;
 
+/** Whether a register shows what its run pays, so that it can be tied to the bank file. */
+export const tiesToPayments = (layout: RegisterLayout) =>
+  layout.design === 'standard' ||
+  layout.columns.some((c) => c.source.type === 'total' && c.source.total === 'paid');
+
 export const settlementLayoutSchema = z
   .strictObject({
     document: z.literal('settlement'),
@@ -368,6 +374,8 @@ export const settlementLayoutSchema = z
     otherEarningsLabel: label,
     otherDeductionsLabel: label,
     heldLabel: label,
+    /** What payroll pays now: printed whenever the table's net is not that amount. */
+    paidLabel: label.default('Paid to you by payroll'),
     recoverableLabel: label,
     gross: total,
     totalDeductions: total,
@@ -482,6 +490,7 @@ export const DEFAULT_SETTLEMENT_LAYOUT: SettlementLayout = {
   otherEarningsLabel: 'Other earnings',
   otherDeductionsLabel: 'Other deductions',
   heldLabel: 'Pay held earlier, paid now',
+  paidLabel: 'Paid to you by payroll',
   recoverableLabel: 'Due from you separately (not deducted)',
   gross: { label: 'Gross', decimals: 2 },
   totalDeductions: { label: 'Total deductions', decimals: 2 },

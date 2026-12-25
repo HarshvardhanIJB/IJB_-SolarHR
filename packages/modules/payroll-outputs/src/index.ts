@@ -40,6 +40,7 @@ export {
   loadRegisterPeople,
   registerHtml,
   registerWorkbook,
+  reprintRegister,
   type RegisterView,
 } from './register';
 export {
@@ -99,7 +100,11 @@ export {
   canPropose,
   documentLayoutsResource,
   draftLayout,
+  identifiersPermitted,
   layoutById,
+  layoutForRun,
+  requireReadableEntity,
+  pickForRun,
   layoutInForce,
   listLayoutVersions,
   pendingLayouts,

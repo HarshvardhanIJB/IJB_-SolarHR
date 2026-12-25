@@ -118,6 +118,12 @@ export function SettlementEditor({
           onChange={(heldLabel) => set({ heldLabel })}
         />
         <TextField
+          label={t('paidLabel')}
+          hint={t('paidHint')}
+          value={value.paidLabel}
+          onChange={(paidLabel) => set({ paidLabel })}
+        />
+        <TextField
           label={t('recoverableLabel')}
           value={value.recoverableLabel}
           onChange={(recoverableLabel) => set({ recoverableLabel })}

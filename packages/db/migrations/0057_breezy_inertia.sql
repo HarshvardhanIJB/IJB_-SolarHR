@@ -50,8 +50,13 @@ BEGIN
      (OLD.org_id, OLD.document, OLD.legal_entity_id, OLD.effective_from, OLD.layout, OLD.created_by) THEN
     RAISE EXCEPTION 'a document layout cannot be edited' USING ERRCODE = 'check_violation';
   END IF;
-  IF OLD.status <> 'pending' AND NEW.status IS DISTINCT FROM OLD.status THEN
-    RAISE EXCEPTION 'a decided layout stays decided' USING ERRCODE = 'check_violation';
+  IF OLD.status <> 'pending'
+     AND (NEW.status, NEW.decided_by, NEW.decided_at)
+         IS DISTINCT FROM (OLD.status, OLD.decided_by, OLD.decided_at) THEN
+    RAISE EXCEPTION 'a decided layout stays decided, by whom and when' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.status = 'pending' AND (NEW.decided_by IS NOT NULL OR NEW.decided_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'a waiting layout has no decision' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.status = 'approved'
      AND (NEW.decided_by IS NULL OR NEW.decided_by IS NOT DISTINCT FROM NEW.created_by) THEN

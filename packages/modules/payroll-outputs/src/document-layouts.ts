@@ -11,6 +11,7 @@ import {
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
+import { payrollRunNow, payrollRunToday } from '@solarhr/module-payroll-run';
 import { AUDIT, LAYOUT_ENTITY } from './constants';
 import { namesOfUsers, require_ } from './context';
 import { payrollOutputsPermissions as p } from './permissions';
@@ -20,6 +21,7 @@ import {
   oneSheetType,
   parseDocumentLayout,
   type DocumentLayout,
+  type FullIdentifier,
   type LayoutDocument,
   type LayoutOf,
 } from './pure';
@@ -46,14 +48,19 @@ type Row = typeof payrollDocumentLayouts.$inferSelect;
 
 /** The version that applies: the entity's own before the company-wide one, the latest date first. */
 export function pickLayout<
-  T extends { legalEntityId: string | null; effectiveFrom: string; decidedAt: Date | null },
+  T extends {
+    legalEntityId: string | null;
+    effectiveFrom: string;
+    decidedAt: Date | null;
+    createdAt?: Date;
+  },
 >(rows: readonly T[], legalEntityId: string | null, date: string): T | null {
   const usable = rows.filter(
     (r) =>
       r.effectiveFrom <= date && (r.legalEntityId === null || r.legalEntityId === legalEntityId),
   );
   const rank = (r: T) =>
-    `${r.legalEntityId === null ? 0 : 1}|${r.effectiveFrom}|${r.decidedAt?.toISOString() ?? ''}`;
+    `${r.legalEntityId === null ? 0 : 1}|${r.effectiveFrom}|${r.decidedAt?.toISOString() ?? ''}|${r.createdAt?.toISOString() ?? ''}`;
   return usable.reduce<T | null>((best, r) => (!best || rank(r) > rank(best) ? r : best), null);
 }
 
@@ -97,6 +104,61 @@ export async function approvedLayouts(s: ScopedSession, document: LayoutDocument
 }
 
 /**
+ * The layout a run's register is issued in: approved by the time the run was locked, for its month.
+ * One approved later, or dated back, leaves the runs already locked as they were issued.
+ */
+export function pickForRun<
+  T extends {
+    legalEntityId: string | null;
+    effectiveFrom: string;
+    decidedAt: Date | null;
+    createdAt?: Date;
+  },
+>(
+  rows: readonly T[],
+  run: { legalEntityId: string; periodTo: string; lockedAt: Date | null },
+): T | null {
+  const { lockedAt } = run;
+  const issued = lockedAt
+    ? rows.filter((r) => r.decidedAt !== null && r.decidedAt <= lockedAt)
+    : rows;
+  return pickLayout(issued, run.legalEntityId, run.periodTo);
+}
+
+export async function layoutForRun<D extends LayoutDocument>(
+  s: ScopedSession,
+  document: D,
+  run: { legalEntityId: string; periodTo: string; lockedAt: Date | null },
+): Promise<LayoutInForce<D>> {
+  const row = pickForRun(await approvedLayouts(s, document), run);
+  return row
+    ? { id: row.id, layout: parseDocumentLayout(document, row.layout) }
+    : { id: null, layout: defaultLayout(document) };
+}
+
+/**
+ * Which identifiers a paper may print in full is a permission, not part of how it looks: it follows
+ * the newest approved decision that covers the entity today, whatever month the paper is for. So
+ * turning it off reaches every earlier month, and a later company-wide "off" beats an entity's own
+ * earlier "on".
+ */
+export async function identifiersPermitted(
+  s: ScopedSession,
+  document: 'payslip' | 'settlement',
+  legalEntityId: string,
+): Promise<FullIdentifier[]> {
+  const today = await payrollRunToday(s, payrollRunNow());
+  const order = (r: Row) => `${r.decidedAt?.toISOString() ?? ''}|${r.createdAt.toISOString()}`;
+  const newest = (await approvedLayouts(s, document))
+    .filter(
+      (r) =>
+        r.effectiveFrom <= today && (r.legalEntityId === null || r.legalEntityId === legalEntityId),
+    )
+    .reduce<Row | null>((best, r) => (!best || order(r) > order(best) ? r : best), null);
+  return newest ? [...parseDocumentLayout(document, newest.layout).fullIdentifiers] : [];
+}
+
+/**
  * The layout a document of this date is drawn with. No permission check: documents are drawn by the
  * jobs and by the module's own checked procedures.
  */
@@ -126,6 +188,37 @@ export interface LayoutVersionView {
   layout: DocumentLayout;
 }
 
+/** Refuses a reader another entity's layout, or a page drawn with its name and pictures. */
+export async function requireReadableEntity(
+  s: ScopedSession,
+  legalEntityId: string | null,
+): Promise<void> {
+  require_(s, 'payroll.doclayout.read');
+  if (
+    legalEntityId &&
+    !(await s.allows(documentLayoutsResource, p['payroll.doclayout.read'], {
+      orgId: s.actor.orgId,
+      legalEntityId,
+    }))
+  )
+    throw new AccessDeniedError();
+}
+
+/** The rows of entities this reader may read; a company-wide layout applies to every entity. */
+async function readable(s: ScopedSession, rows: readonly Row[]): Promise<Row[]> {
+  const seen = new Map<string, boolean>();
+  for (const { legalEntityId } of rows)
+    if (legalEntityId && !seen.has(legalEntityId))
+      seen.set(
+        legalEntityId,
+        await s.allows(documentLayoutsResource, p['payroll.doclayout.read'], {
+          orgId: s.actor.orgId,
+          legalEntityId,
+        }),
+      );
+  return rows.filter((r) => r.legalEntityId === null || seen.get(r.legalEntityId));
+}
+
 export interface PendingLayout extends LayoutVersionView {
   approvalRequestId: string | null;
 }
@@ -133,7 +226,7 @@ export interface PendingLayout extends LayoutVersionView {
 /** Every proposal waiting for its second person, of any document and entity. */
 export async function pendingLayouts(s: ScopedSession): Promise<PendingLayout[]> {
   require_(s, 'payroll.doclayout.read');
-  const rows = await s.tx
+  const waiting = await s.tx
     .select()
     .from(payrollDocumentLayouts)
     .where(
@@ -143,6 +236,7 @@ export async function pendingLayouts(s: ScopedSession): Promise<PendingLayout[]>
       ),
     )
     .orderBy(asc(payrollDocumentLayouts.createdAt));
+  const rows = await readable(s, waiting);
   if (rows.length === 0) return [];
   const names = await namesOfUsers(
     s,
@@ -182,7 +276,10 @@ export async function listLayoutVersions(
       ),
     )
     .orderBy(desc(payrollDocumentLayouts.createdAt));
-  const mine = rows.filter((r) => r.legalEntityId === input.legalEntityId);
+  const mine = await readable(
+    s,
+    rows.filter((r) => r.legalEntityId === input.legalEntityId),
+  );
   const names = await namesOfUsers(s, [
     ...mine.map((r) => r.createdBy),
     ...mine.map((r) => r.decidedBy),
@@ -263,7 +360,6 @@ export async function proposeLayout(
     );
   if (waiting.some((w) => w.legalEntityId === input.legalEntityId))
     throw new ConflictError('errors.payrollOutputs.layoutWaiting');
-  const before = await layoutInForce(s, input.document, input.legalEntityId, input.effectiveFrom);
   const [row] = await s.tx
     .insert(payrollDocumentLayouts)
     .values({
@@ -277,13 +373,13 @@ export async function proposeLayout(
     })
     .returning();
   const full = identifiersOf(layout);
-  const added = full.filter((i) => !identifiersOf(before.layout).includes(i));
   await submitForApproval(s, {
     entityType: LAYOUT_ENTITY,
     entityId: row!.id,
     makerId: s.actor.userId,
-    title: added.length
-      ? `Change the ${WORDS[input.document]} layout, printing ${added.join(', ')} in full`
+    // Named whenever the proposal prints them: approving it is what permits it, whatever its date.
+    title: full.length
+      ? `Change the ${WORDS[input.document]} layout, printing ${full.join(', ')} in full`
       : `Change the ${WORDS[input.document]} layout`,
     facts: input.legalEntityId ? { legalEntityId: input.legalEntityId } : {},
   });

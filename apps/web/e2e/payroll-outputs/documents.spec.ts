@@ -35,6 +35,23 @@ const paper = (page: Page) => page.frameLocator('[data-testid="preview"] iframe'
 const storedIds = () =>
   JSON.parse(readFileSync(IDS_FILE, 'utf8')) as OutputsIds & { logins: OutputsLogins };
 
+/**
+ * The accessibility scan, the preview included. The preview runs nothing (`sandbox=""`), so the
+ * scanner's own pass inside it never answers and the test hangs. For the scan only, the same page is
+ * loaded again with scripts allowed: every node is still checked by every rule.
+ */
+async function scan(page: Page, name: string) {
+  await page.locator('[data-testid="preview"] iframe').evaluate(
+    (frame: HTMLIFrameElement) =>
+      new Promise<void>((loaded) => {
+        frame.addEventListener('load', () => loaded(), { once: true });
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('srcdoc', frame.srcdoc);
+      }),
+  );
+  await expectNoAxeViolations(page, name);
+}
+
 /** Tab, and nothing else, until the control has the focus. */
 async function tabOnto(page: Page, control: Locator) {
   await expect(control).toBeVisible();
@@ -246,8 +263,6 @@ test('the screen and its preview in the dark theme', async ({ browser, baseURL, 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('radio', { name: 'Our own' }).click();
   await expect(page.getByTestId('header-rows')).toBeVisible();
-  // Scanned before the preview opens: its frame runs no script, so the scan cannot enter it.
-  await expectNoAxeViolations(page, 'layout screen, dark');
   await page.getByRole('button', { name: 'Show preview' }).click();
   await expect(paper(page)).toContainText('Staff details');
   // The paper stays white in a dark app: it is what prints.
@@ -256,6 +271,7 @@ test('the screen and its preview in the dark theme', async ({ browser, baseURL, 
     'rgb(255, 255, 255)',
   );
   await noSideScroll(page);
+  await scan(page, 'layout screen and preview, dark');
   await maker.context.close();
 });
 

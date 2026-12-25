@@ -32,6 +32,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollOutputs.register.get': (c) => c.payrollOutputs.register.get({ runId: ID }),
   'payrollOutputs.register.export': (c) =>
     c.payrollOutputs.register.export({ runId: ID, format: 'xlsx' }),
+  'payrollOutputs.register.reprint': (c) => c.payrollOutputs.register.reprint({ runId: ID }),
   'payrollOutputs.layouts.list': (c) => c.payrollOutputs.layouts.list(),
   'payrollOutputs.layouts.save': (c) =>
     c.payrollOutputs.layouts.save({
@@ -113,6 +114,7 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.slips.forRun',
     'payrollOutputs.register.get',
     'payrollOutputs.register.export',
+    'payrollOutputs.register.reprint',
     'payrollOutputs.layouts.list',
     'payrollOutputs.bank.accounts',
     'payrollOutputs.bank.files',
@@ -133,6 +135,7 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.outputs.status',
     'payrollOutputs.register.get',
     'payrollOutputs.register.export',
+    'payrollOutputs.register.reprint',
     'payrollOutputs.cost.report',
     'payrollOutputs.cost.export',
     'payrollOutputs.cost.settings',

@@ -127,13 +127,19 @@ export function statementSheetBody(
     ? `<tr><td colspan="4">${esc([layout.words.label, inWords(net, layout.words.style, layout.net.decimals)].filter(Boolean).join(' '))}</td></tr>`
     : '';
 
-  const beyond = [
-    ...d.held.map((h) => ({ label: `${layout.heldLabel}: ${h.label}`, amount: h.amount })),
-    ...(d.recoverable > 0n ? [{ label: layout.recoverableLabel, amount: d.recoverable }] : []),
-  ];
-  const position = beyond.length
-    ? `<table>${beyond.map((b) => `<tr><td>${esc(b.label)}</td><td class="n">${figure(layout.net, b.amount)}</td></tr>`).join('')}<tr class="total"><td>${d.net < 0n ? 'Net position: you owe' : 'Net position'}</td><td class="n">${figure(layout.net, d.net < 0n ? -d.net : d.net)}</td></tr></table>`
-    : '';
+  // What payroll pays now is printed whenever the table's net is not that amount: held pay paid
+  // with it, and anything the person still owes, are named beside it.
+  const line = (label: string, amount: bigint, strong = false) =>
+    `<tr${strong ? ' class="total"' : ''}><td>${esc(label)}</td><td class="n">${figure(layout.net, amount)}</td></tr>`;
+  const owes = d.recoverable > 0n;
+  const position =
+    d.held.length > 0 || owes || d.payable !== net
+      ? `<table>${d.held.map((h) => line(`${layout.heldLabel}: ${h.label}`, h.amount)).join('')}${line(layout.paidLabel, d.payable, true)}${
+          owes
+            ? `${line(layout.recoverableLabel, d.recoverable)}${line(d.net < 0n ? 'Net position: you owe' : 'Net position', d.net < 0n ? -d.net : d.net, true)}`
+            : ''
+        }</table>`
+      : '';
   const notes = layout.notes ? d.notes.map((n) => `<p class="note">${esc(n)}</p>`).join('') : '';
   const signatures = layout.signatures.length
     ? `<div class="signatures">${layout.signatures.map((s) => `<div>${esc(s)}</div>`).join('')}</div>`

@@ -6,6 +6,7 @@ import {
   employmentDetails,
   employments,
   orgs,
+  people,
   settlementRecoveries,
   settlements,
 } from '@solarhr/db';
@@ -543,6 +544,11 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
   });
 
   it('reopens an approved settlement with a reason, for a fresh check and approval (review 1)', async () => {
+    // A statement drawn of the approved figures goes with them.
+    await as(st, st.preparer, (s) => requestStatement(s, { id: settlementId }));
+    expect(
+      await renderQueuedStatements(db(), t.orgId, { renderer: fakeRenderer, store: store.store }),
+    ).toEqual({ rendered: 1, failed: 0 });
     expect(
       await refusal(
         as(st, st.preparer, (s) => reopenSettlement(s, { id: settlementId, reason: '' })),
@@ -555,6 +561,21 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();
     expect(reopened.approvedDigest).toBeNull();
+    expect(reopened.statementState).toBe('none');
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          downloadStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
+        ),
+      ),
+    ).toMatch(/statementNotReady/);
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          fullStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
+        ),
+      ),
+    ).toMatch(/statementNotReady/);
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(view.trail.map((e) => e.action)).toContain('reopened');
     // The usual three different people again.
@@ -863,6 +884,9 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         `Taken (B) ${money(result!.totals.deductions, 0, false)}`,
         `To be paid (A less B) ${money(net, 0, false)}`,
         `Amount in words: ${inWords(net, 'rupees_last', 0)}`,
+        // Something is owed, so what payroll pays is said under the table.
+        `Paid to you by payroll ${money(result!.totals.payable, 0, false)}`,
+        `Due from you separately (not deducted) ${money(result!.totals.recoverable, 0, false)}`,
         'Made by',
         'Checked by',
         'Received by',
@@ -941,6 +965,29 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       ]);
       expect(JSON.stringify(audits.map((a) => a.metadata))).not.toMatch(PAN);
     });
+  });
+
+  it('gives a sign-in no longer linked to the leaver nothing of their statement', async () => {
+    const chetan = st.employees.chetan;
+    const link = (userId: string | null) =>
+      db().update(people).set({ userId }).where(eq(people.id, chetanId));
+    expect(await as(st, chetan, (s) => myStatements(s))).toHaveLength(1);
+    await link(null);
+    try {
+      // The settlement still names the old sign-in; the person's record does not.
+      expect(await as(st, chetan, (s) => myStatements(s))).toEqual([]);
+      for (const open of [
+        () => as(st, chetan, (s) => fullStatement(s, { id: settlementId }, { store: store.store })),
+        () =>
+          as(st, chetan, (s) => downloadStatement(s, { id: settlementId }, { store: store.store })),
+        () => as(st, chetan, (s) => fullStatementOffered(s, { id: settlementId })),
+      ])
+        expect(await refusal(open())).toMatch(
+          /AccessDenied|accessDenied|NotFound|notFound|errors\.core/i,
+        );
+    } finally {
+      await link(chetan.userId);
+    }
   });
 
   it('never writes an amount into the audit trail', async () => {

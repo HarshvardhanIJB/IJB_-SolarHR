@@ -29,6 +29,7 @@ import { getObjectStore } from '@solarhr/core/storage';
 import { buildDocumentHtml, entityImages, type PdfRenderer } from '@solarhr/core/templates';
 import {
   fullValuesFor,
+  identifiersPermitted,
   layoutById,
   layoutInForce,
   OWN_REVEAL,
@@ -399,21 +400,38 @@ async function renderOne(
   });
 }
 
+/**
+ * The statement is the signed-in person's own: the person's record names this sign-in now. The one
+ * saved when the settlement was opened no longer counts (a sign-in since unlinked from the leaver,
+ * or given to someone else, is not them).
+ */
+async function ownStatement(s: ScopedSession, row: { personId: string }): Promise<boolean> {
+  if (!s.actor.userId) return false;
+  const [person] = await trustedSession(s)
+    .tx.select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
+  return person?.userId === s.actor.userId;
+}
+
 /** The person themself (own statement) or payroll with figure rights within scope. */
-async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
+async function openable(
+  s: ScopedSession,
+  id: string,
+): Promise<{ row: SettlementRow; own: boolean }> {
   const t = trustedSession(s);
   const [row] = await t.tx
     .select()
     .from(settlements)
     .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, id)));
   if (!row) throw new NotFoundError();
-  const own = row.personUserId !== null && row.personUserId === s.actor.userId;
+  const own = await ownStatement(s, row);
   if (own) {
     if (!hasPermission(s.actor, p['settlements.statement.own'])) throw new AccessDeniedError();
     if (row.status !== 'paid') throw new NotFoundError();
-    return row;
+    return { row, own };
   }
-  return loadFor(s, id, p['settlements.settlement.figures']);
+  return { row: await loadFor(s, id, p['settlements.settlement.figures']), own };
 }
 
 /**
@@ -421,8 +439,8 @@ async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
  * Staff open someone else's statement only with a reason (3 to 200 characters), logged with the
  * download, the same rule as revealing the figures on screen.
  */
-function staffReason(s: ScopedSession, row: { personUserId: string | null }, reason?: string) {
-  if (row.personUserId !== null && row.personUserId === s.actor.userId) return null;
+function staffReason(own: boolean, reason?: string) {
+  if (own) return null;
   const text = reason?.trim() ?? '';
   if (text.length < 3 || text.length > 200)
     throw new ValidationError('errors.settlements.revealReason');
@@ -434,8 +452,8 @@ export async function downloadStatement(
   input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
-  const row = await openable(s, input.id);
-  const reason = staffReason(s, row, input.reason);
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
   if (!row.statementDocumentId || row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
   const link = await requestDownload(
@@ -463,8 +481,8 @@ export async function readStatementFile(
   input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<Buffer> {
-  const row = await openable(s, input.id);
-  const reason = staffReason(s, row, input.reason);
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
   if (!row.statementDocumentId || row.statementState !== 'ready')
     throw new ConflictError('errors.settlements.statementNotReady');
   const file = await readDocument(
@@ -492,32 +510,30 @@ function wantedInFull(layout: SettlementLayout) {
 }
 
 /**
- * The paper of a full copy: the one the stored statement was drawn as, printing in full what the
- * layout in force now says to. Turning the setting off takes effect at once.
+ * The paper of a full copy: the one the stored statement was drawn as, printing in full what is
+ * permitted today, which is not tied to the leaving date.
  */
 async function fullCopyPaper(s: ScopedSession, row: SettlementRow) {
-  const { layout: now } = await layoutInForce(
-    s,
-    'settlement',
-    row.legalEntityId,
-    row.lastWorkingDay,
-  );
   const id = row.statementLayoutId;
   const drawn = id ? await layoutById(s, 'settlement', id) : defaultLayout('settlement');
-  const layout: SettlementLayout = { ...drawn, fullIdentifiers: now.fullIdentifiers };
+  const fullIdentifiers = await identifiersPermitted(s, 'settlement', row.legalEntityId);
+  const layout: SettlementLayout = { ...drawn, fullIdentifiers };
   return { id, layout, wanted: wantedInFull(layout) };
 }
+
+/** A statement of the figures as they stand: drawn, and the settlement still approved or paid. */
+const hasStatement = (row: SettlementRow) =>
+  row.statementState === 'ready' && (row.status === 'approved' || row.status === 'paid');
 
 /** Whether to offer the full copy to this reader: the layout has one and they may see it. */
 export async function fullStatementOffered(
   s: ScopedSession,
   input: { id: string },
 ): Promise<boolean> {
-  const row = await openable(s, input.id);
-  if (row.statementState !== 'ready') return false;
+  const { row, own } = await openable(s, input.id);
+  if (!hasStatement(row)) return false;
   const { wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) return false;
-  const own = row.personUserId !== null && row.personUserId === s.actor.userId;
   return (
     own ||
     wanted.every((id) =>
@@ -536,10 +552,9 @@ export async function fullStatement(
   input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ html: string; title: string }> {
-  const row = await openable(s, input.id);
-  const reason = staffReason(s, row, input.reason);
-  if (row.statementState !== 'ready')
-    throw new ConflictError('errors.settlements.statementNotReady');
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
+  if (!hasStatement(row)) throw new ConflictError('errors.settlements.statementNotReady');
   const { id: layoutId, layout, wanted } = await fullCopyPaper(s, row);
   if (wanted.length === 0) throw new ConflictError('errors.settlements.nothingInFull');
   // Anyone but the person themself holds the right to reveal every number the paper prints in
@@ -610,12 +625,19 @@ export async function myStatements(
 ): Promise<{ id: string; lastWorkingDay: string; paidOn: string | null; ready: boolean }[]> {
   if (!s.actor.userId || !hasPermission(s.actor, p['settlements.statement.own'])) return [];
   const rows = await trustedSession(s)
-    .tx.select()
+    .tx.select({
+      id: settlements.id,
+      lastWorkingDay: settlements.lastWorkingDay,
+      paidOn: settlements.paidOn,
+      statementState: settlements.statementState,
+    })
     .from(settlements)
+    // Whose it is now, by the person's record.
+    .innerJoin(people, eq(people.id, settlements.personId))
     .where(
       and(
         eq(settlements.orgId, s.actor.orgId),
-        eq(settlements.personUserId, s.actor.userId),
+        eq(people.userId, s.actor.userId),
         inArray(settlements.status, ['paid']),
       ),
     )

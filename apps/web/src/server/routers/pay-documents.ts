@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { corePermissions as core, getBranding, proposeBrandingChange } from '@solarhr/core';
 import {
   layoutInForce,
+  requireReadableEntity,
   layoutScreenData,
   listLayoutVersions,
   pendingLayouts,
@@ -59,14 +60,15 @@ export const payDocuments = router({
   current: permissionProcedure('payroll.doclayout.read')
     .input(z.object({ document, legalEntityId: entity }))
     .query(({ ctx, input }) =>
-      ctx.scope(async (s) =>
-        layoutInForce(
+      ctx.scope(async (s) => {
+        await requireReadableEntity(s, input.legalEntityId);
+        return layoutInForce(
           s,
           input.document,
           input.legalEntityId,
           await payrollRunToday(s, payrollRunNow()),
-        ),
-      ),
+        );
+      }),
     ),
   preview: permissionProcedure('payroll.doclayout.read')
     .input(z.object({ document, legalEntityId: entity, layout }))

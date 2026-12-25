@@ -242,7 +242,9 @@
       "gross": "Gross pay",
       "deductions": "Total deductions",
       "net": "Net pay",
-      "employer": "Employer’s contributions"
+      "employer": "Employer’s contributions",
+      "released": "Held pay released",
+      "paid": "Paid by this run"
     },
     "split": "Split with dates when a rule changes inside the month",
     "ctcLines": "Employer lines counted in {name}",
@@ -254,7 +256,9 @@
     "summaryLabel": "Summary line {n}",
     "summaryOf": "Figure on line {n}",
     "people": "Number of employees",
-    "addSummary": "Add a summary line"
+    "addSummary": "Add a summary line",
+    "untiedTitle": "This register will not tie to the bank file",
+    "untied": "It has no column for what the run pays. A run that releases held pay, or holds somebody’s, then pays a different total. Add a column for “Paid by this run”."
   },
   "settlement": {
     "standardTitle": "Standard statement",
@@ -276,7 +280,9 @@
     "signaturesTitle": "Signatures",
     "signaturesHint": "Up to four lines to sign on, at the foot.",
     "signature": "Signature {n}",
-    "addSignature": "Add a signature line"
+    "addSignature": "Add a signature line",
+    "paidLabel": "Heading for what payroll pays",
+    "paidHint": "Printed under the table whenever the pay differs from the table’s net."
   },
   "rounding": {
     "title": "Printed rows may not add up to the printed total",

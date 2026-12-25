@@ -5,10 +5,18 @@ import {
   auditLog,
   leaveTypes,
   legalEntities,
+  payrollDocumentLayouts,
   payrollPayslips,
   people,
 } from '@solarhr/db';
-import { approveRequest, proposeBrandingChange, systemActor, withScope } from '@solarhr/core';
+import {
+  approveRequest,
+  proposeBrandingChange,
+  systemActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
+import { payrollRunNow, payrollRunToday } from '@solarhr/module-payroll-run';
 import { postLedgerEntry } from '@solarhr/module-leave';
 import { proposeIdentifier } from '@solarhr/module-people';
 import {
@@ -21,10 +29,16 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LAYOUT_ENTITY } from './constants';
-import { layoutInForce, proposeLayout } from './document-layouts';
+import {
+  layoutInForce,
+  listLayoutVersions,
+  pendingLayouts,
+  proposeLayout,
+  requireReadableEntity,
+} from './document-layouts';
 import { runOutputsSweep } from './outputs';
 import { fullPayslip, openPayslip, readPayslipFile, regeneratePayslip } from './payslips';
-import { exportRegister } from './register';
+import { exportRegister, reprintRegister } from './register';
 import { pdfImages, pdfPages, pdfText, testPng } from './pdf-text';
 import ExcelJS from 'exceljs';
 import {
@@ -139,12 +153,16 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const salt = [...st.prefix].reduce((a, c) => a + c.charCodeAt(0), 0);
     return `ZZZY${String.fromCharCode(65 + (salt % 26))}8004Q`;
   };
-  const propose = async (layout: unknown, document: 'payslip' | 'register') =>
+  const propose = async (
+    layout: unknown,
+    document: 'payslip' | 'register',
+    over: { from?: string; entity?: string } = {},
+  ) =>
     as(st, st.preparer, (s) =>
       proposeLayout(s, {
         document,
-        legalEntityId: null,
-        effectiveFrom: '2026-08-01',
+        legalEntityId: over.entity ?? null,
+        effectiveFrom: over.from ?? '2026-08-01',
         layout,
       }),
     );
@@ -193,7 +211,6 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
           createdBy: null,
         });
     });
-    await lockAugust(st);
 
     const staff = async (name: string, roleKey: string) =>
       (await createCompStaff(t, { name, roleKey })).actor();
@@ -221,7 +238,7 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await t?.drop();
   });
 
-  it('is in force only once a second person approves it', async () => {
+  it('is in force only once a second person approves it', { timeout: 180_000 }, async () => {
     const payslip = await propose(boxedExample(), 'payslip');
     const register = await propose(columnsExample(), 'register');
     expect((await inForce('payslip')).id).toBeNull();
@@ -242,6 +259,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await decide(st, st.approver, LAYOUT_ENTITY, register.id);
     expect((await inForce('payslip')).id).toBe(payslip.id);
     expect((await inForce('register')).id).toBe(register.id);
+    // August is locked now, with both approved: its register is issued in them.
+    await lockAugust(st);
   });
 
   it('draws the slip in the company’s fields, rows and order, identifiers masked', async () => {
@@ -423,17 +442,25 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     const { id } = await propose(onA4, 'register');
     await decide(st, st.approver, LAYOUT_ENTITY, id);
-    // The stored file was drawn in the layout that no longer applies: the sweep draws it again.
+    // Approved after August was locked: the register as issued is not drawn again.
+    const before = drawn.filter((d) => d.html.includes('class="sr"')).length;
     await sweep();
-    const register = drawn.filter((d) => d.html.includes('class="sr"')).at(-1)!;
-    expect(register.page).toEqual({ size: 'A4', orientation: 'landscape' });
-    expect(register.html).toContain('@page { size: A4 landscape; margin: 16mm 18mm 24mm 18mm; }');
-    const sheets = register.html.match(/<table class="sheet"/g)!.length;
-    expect(sheets).toBeGreaterThan(1);
-    const pdf = await as(st, st.preparer, (s) =>
+    expect(drawn.filter((d) => d.html.includes('class="sr"'))).toHaveLength(before);
+    const issued = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
     );
-    const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
+    expect(Math.abs((await pdfPages(await fetched(issued.url)))[0]!.width - 1191)).toBeLessThan(3);
+    // Asked for, it is drawn in today's layout and says on its face that it is a reprint.
+    const reprint = await as(st, st.preparer, (s) =>
+      reprintRegister(s, { runId: st.runs.aug! }, { store: store.store }),
+    );
+    expect(reprint.html).toContain('It is not the register as issued.');
+    expect(reprint.html).toContain('@page { size: A4 landscape; margin: 16mm 18mm 24mm 18mm; }');
+    const sheets = reprint.html.match(/<table class="sheet"/g)!.length;
+    expect(sheets).toBeGreaterThan(1);
+    const pages = await pdfPages(
+      await renderer.render({ html: reprint.html, page: { size: 'A4', orientation: 'landscape' } }),
+    );
     for (const page of pages) {
       // A4 on its side: Chromium's page is 842.9 by 595.9 points, within a point of ISO's.
       expect(Math.abs(page.width - 842)).toBeLessThanOrEqual(2);
@@ -461,10 +488,16 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     const row = await slipRow();
     await as(st, st.preparer, (s) => regeneratePayslip(s, { slipId: row.id }));
     await sweep();
-    const pdf = await as(st, st.preparer, (s) =>
-      exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),
+    const reprint = await as(st, st.preparer, (s) =>
+      reprintRegister(s, { runId: st.runs.aug! }, { store: store.store }),
     );
-    await expectTop(await fetched(pdf.url), 'letterhead');
+    await expectTop(
+      await renderer.render({
+        html: reprint.html,
+        page: { size: 'A3', orientation: 'landscape' },
+      }),
+      'letterhead',
+    );
     await expectTop(await slipBytes(), 'letterhead');
   });
 
@@ -601,5 +634,78 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     await expect(
       as(st, st.employees.asha, (s) => fullPayslip(s, { slipId: row.id }, { store: store.store })),
     ).rejects.toThrow('errors.payrollOutputs.nothingInFull');
+  });
+
+  it('follows the newest decision covering the entity for identifiers, whatever the month', async () => {
+    const row = await slipRow();
+    const own = () =>
+      as(st, st.employees.asha, (s) => fullPayslip(s, { slipId: row.id }, { store: store.store }));
+    const today = await as(st, st.preparer, (s) => payrollRunToday(s, payrollRunNow()));
+    const approve = async (fullIdentifiers: 'pan'[], over: { from?: string; entity?: string }) => {
+      const { id } = await propose({ ...boxedExample(), fullIdentifiers }, 'payslip', over);
+      await decide(st, st.approver, LAYOUT_ENTITY, id);
+    };
+
+    // On for the slip's own months, then off from today: the August slip follows today's answer.
+    await approve(['pan'], {});
+    expect((await own()).html).toContain(fullPan());
+    await approve([], { from: today });
+    await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
+
+    // An entity's own "on" does not outlive a later company-wide "off".
+    await approve(['pan'], { entity: st.team.fx.entityId });
+    expect((await own()).html).toContain(fullPan());
+    await approve([], { from: today });
+    await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
+    expect(fullPanDrawn()).toBe(false);
+  });
+
+  it('shows a reader limited to one entity no other entity’s layouts', async () => {
+    const other = await (
+      await createCompStaff(t, {
+        name: 'Lila Elsewhere',
+        roleKey: 'payroll',
+        scope: { entity: 'DHE' },
+      })
+    ).actor();
+    const versions = (actor: Actor) =>
+      as(st, actor, (s) =>
+        listLayoutVersions(s, { document: 'payslip', legalEntityId: st.team.fx.entityId }),
+      );
+    expect((await versions(st.preparer)).length).toBeGreaterThan(0);
+    expect(await versions(other)).toEqual([]);
+    await propose(boxedExample(), 'payslip', { entity: st.team.fx.entityId });
+    const waiting = async (actor: Actor) =>
+      (await as(st, actor, (s) => pendingLayouts(s))).filter(
+        (w) => w.legalEntityId === st.team.fx.entityId,
+      );
+    expect(await waiting(st.preparer)).toHaveLength(1);
+    expect(await waiting(other)).toEqual([]);
+    await expect(
+      as(st, other, (s) => requireReadableEntity(s, st.team.fx.entityId)),
+    ).rejects.toThrow();
+  });
+
+  it('keeps a decision as it was made: who decided, and when, cannot be rewritten', async () => {
+    const [row] = await db()
+      .select()
+      .from(payrollDocumentLayouts)
+      .where(eq(payrollDocumentLayouts.status, 'approved'))
+      .limit(1);
+    for (const change of [
+      { decidedBy: st.preparer.userId! },
+      { decidedAt: new Date('2020-01-01') },
+      { status: 'rejected' },
+    ]) {
+      const said = await db()
+        .update(payrollDocumentLayouts)
+        .set(change)
+        .where(eq(payrollDocumentLayouts.id, row!.id))
+        .then(
+          () => 'NOT REFUSED',
+          (e: Error & { cause?: { message?: string } }) => `${e.message} ${e.cause?.message}`,
+        );
+      expect(said, JSON.stringify(change)).toMatch(/stays decided/);
+    }
   });
 });

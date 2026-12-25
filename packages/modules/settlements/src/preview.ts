@@ -1,7 +1,12 @@
-import { AccessDeniedError, hasPermission, type ScopedSession } from '@solarhr/core';
+import type { ScopedSession } from '@solarhr/core';
 import type { ObjectStore } from '@solarhr/core/storage';
 import { buildDocumentHtml } from '@solarhr/core/templates';
-import { draftLayout, previewFrame, previewPage } from '@solarhr/module-payroll-outputs';
+import {
+  draftLayout,
+  previewFrame,
+  previewPage,
+  requireReadableEntity,
+} from '@solarhr/module-payroll-outputs';
 import { pageOf } from '@solarhr/module-payroll-outputs/pure';
 import { sampleStatement, statementDocumentBody } from './pure';
 
@@ -11,7 +16,7 @@ export async function previewStatement(
   input: { legalEntityId: string | null; layout: unknown },
   deps: { store?: ObjectStore } = {},
 ): Promise<{ html: string; landscape: boolean; page: 'A4' | 'A3' }> {
-  if (!hasPermission(s.actor, 'payroll.doclayout.read')) throw new AccessDeniedError();
+  await requireReadableEntity(s, input.legalEntityId);
   const layout = draftLayout('settlement', input.layout);
   const frame = await previewFrame(s, input.legalEntityId, deps.store);
   return {

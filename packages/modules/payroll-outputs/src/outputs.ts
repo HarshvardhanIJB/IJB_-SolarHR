@@ -170,10 +170,10 @@ export async function runOutputsSweep(
       // Register files the lock-time pass could not draw (no renderer then), and those drawn in a
       // register layout that no longer applies to their month.
       const due = await withScope(db, systemActor(orgId), registersToDraw);
-      for (const { runId, redraw } of due)
-        await withScope(db, systemActor(orgId), (s) =>
-          makeRegisterFiles(s, runId, deps, { redraw }),
-        ).catch(() => undefined);
+      for (const runId of due)
+        await withScope(db, systemActor(orgId), (s) => makeRegisterFiles(s, runId, deps)).catch(
+          () => undefined,
+        );
       const out = await withScope(db, systemActor(orgId), (s) =>
         renderQueuedSlips(s, { ...deps, renderer: deps.renderer! }),
       );

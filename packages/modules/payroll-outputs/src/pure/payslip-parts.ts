@@ -172,7 +172,8 @@ export function rulesHtml(d: PayslipData, form: 'list' | 'count'): string {
   return `<p>${said} Payroll will correct any difference in a later month.</p>`;
 }
 
-export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null): string {
+/** What a slip must say where it applies: why it is unusual, and what is not yet verified. */
+function mustSay(d: PayslipData, rules: 'list' | 'count' | null): string {
   return [
     d.releasedFrom
       ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
@@ -181,26 +182,28 @@ export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null): strin
       ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
       : '',
     rules ? rulesHtml(d, rules) : '',
-    `<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`,
   ].join('');
 }
 
-/** The notes a layout prints: under the net pay, and at the foot of the slip. */
+export function notesHtml(d: PayslipData, rules: 'list' | 'count' | null): string {
+  return `${mustSay(d, rules)}<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`;
+}
+
+/**
+ * The notes a layout prints: under the net pay, and at the foot of the slip. A layout places them
+ * and may switch off the closing line, but what applies to a slip cannot be removed.
+ */
 export function slipNotes(
   d: PayslipData,
   layout: Pick<PayslipLayout, 'sections' | 'rulesNote'>,
 ): { underNet: string; foot: string } {
-  const placed = layout.rulesNote;
-  // With the other notes, where it always was.
-  const among = placed?.at !== 'under_net' && layout.sections.notes;
-  const block = layout.sections.notes
-    ? `<div class="notes">${notesHtml(d, among ? (placed?.as ?? 'list') : null)}</div>`
-    : '';
-  const alone =
-    placed && !among && d.unverifiedRules.length
-      ? `<div class="notes">${rulesHtml(d, placed.as)}</div>`
-      : '';
-  return placed?.at === 'under_net'
-    ? { underNet: alone, foot: block }
-    : { underNet: '', foot: block + alone };
+  const under = layout.rulesNote?.at === 'under_net';
+  const form = layout.rulesNote?.as ?? 'list';
+  const among = under ? null : form;
+  const said = layout.sections.notes ? notesHtml(d, among) : mustSay(d, among);
+  const rules = under ? rulesHtml(d, form) : '';
+  return {
+    underNet: rules ? `<div class="notes">${rules}</div>` : '',
+    foot: said ? `<div class="notes">${said}</div>` : '',
+  };
 }

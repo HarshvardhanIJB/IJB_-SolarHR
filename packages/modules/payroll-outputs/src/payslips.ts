@@ -48,7 +48,7 @@ import {
 } from './context';
 import { seatsOf, type GatheredRun } from './gather';
 import { fullValuesFor } from './document-facts';
-import { layoutById, layoutInForce } from './document-layouts';
+import { identifiersPermitted, layoutById, layoutInForce } from './document-layouts';
 import { previewPage } from './page';
 import { unitNames } from './names';
 import { keepAccessForRelease } from './release-access';
@@ -584,13 +584,12 @@ async function layoutDrawnWith(
 
 /**
  * The paper of a full copy: the one the stored file was drawn as (same fields, order, labels and
- * totals), printing in full what the layout in force now says to. Turning the setting off takes
- * effect at once.
+ * totals), printing in full what is permitted today, which is not tied to the slip's month.
  */
 async function fullCopyPaper(s: ScopedSession, row: SlipRow) {
   const drawn = await layoutDrawnWith(s, row);
-  const { layout: now } = await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo);
-  const layout: PayslipLayout = { ...drawn.layout, fullIdentifiers: now.fullIdentifiers };
+  const fullIdentifiers = await identifiersPermitted(s, 'payslip', row.legalEntityId);
+  const layout: PayslipLayout = { ...drawn.layout, fullIdentifiers };
   return { id: drawn.id, layout, wanted: printedInFull(layout) };
 }
 
