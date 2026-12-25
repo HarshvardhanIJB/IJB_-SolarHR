@@ -120,6 +120,7 @@ function Policy() {
               />
             ))}
           </fieldset>
+          {!shown.paper && <p className="text-callout text-text-2">{t('noPaper')}</p>}
           {!shown.typed && !shown.drawn && (
             <p className="text-callout text-negative" role="alert">
               {t('needOnline')}

@@ -22,7 +22,11 @@ import {
 } from '@solarhr/core';
 import { completeUpload, requestDownload, requestUpload } from '@solarhr/core/documents';
 import type { DocumentDeps } from '@solarhr/core/documents';
-import { cancelSigningRequest, signDocument } from '@solarhr/core/esign';
+import {
+  assertSignatureMethodAccepted,
+  cancelSigningRequest,
+  signDocument,
+} from '@solarhr/core/esign';
 import { getObjectStore } from '@solarhr/core/storage';
 import { AUDIT, CASE_OWNER_TYPE, DOCUMENT_TYPES, onboardingPermissions as p } from '../permissions';
 import {
@@ -933,6 +937,8 @@ export async function completeScanUpload(
   chosen?: string,
 ): Promise<void> {
   stillOpen(access);
+  // A scan is a signature on paper: refused where the company does not count one.
+  await assertSignatureMethodAccepted(access.s, 'paper');
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
   const line = returnSlot(access, standing, chosen);

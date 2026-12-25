@@ -1,4 +1,10 @@
-import { AccessDeniedError, defineResource, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ConflictError,
+  defineResource,
+  NotFoundError,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   documentsResource,
   readDocument,
@@ -8,7 +14,8 @@ import {
   type DocumentTypeRow,
 } from '@solarhr/core/documents';
 import { eq, and } from '@solarhr/db/orm';
-import { payrollPayslips, people, settlements, taxProofs } from '@solarhr/db';
+import { onboardingKitRenders, payrollPayslips, people, settlements, taxProofs } from '@solarhr/db';
+import { getCaseKitFile } from '@solarhr/module-onboarding';
 import { personCondition } from '@solarhr/module-people';
 import { downloadPayslip, readPayslipFile } from '@solarhr/module-payroll-outputs';
 import { downloadStatement, readStatementFile } from '@solarhr/module-settlements';
@@ -36,13 +43,18 @@ interface Opener {
     reason: string | undefined,
     deps: DocumentDeps,
   ): Promise<{ url: string; fileName: string }>;
-  /** The bytes for a bundle. */
-  read(
+  /** The bytes for a bundle, where the module hands them over itself. */
+  read?(
     s: ScopedSession,
     held: Held,
     reason: string,
     deps: DocumentDeps,
   ): Promise<{ bytes: Buffer; fileName: string }>;
+  /**
+   * Or: runs the module's check and returns a session that may read the stored file, so every
+   * version and signature is read as for any other document.
+   */
+  unlock?(s: ScopedSession, held: Held, deps: DocumentDeps): Promise<ScopedSession>;
   /** Staff must say why before the module shows it. */
   needsReason: boolean;
 }
@@ -143,13 +155,52 @@ const taxProof: Opener = {
   },
 };
 
+/** A joining form filed with identity numbers in full: a type no role opens directly. */
+const IDENTITY_FORM_TYPE = 'onboarding_identity_form';
+
+async function kitFile(s: ScopedSession, held: Held, deps: DocumentDeps) {
+  const [render] = await s.tx
+    .select({ id: onboardingKitRenders.id, caseId: onboardingKitRenders.caseId })
+    .from(onboardingKitRenders)
+    .where(
+      and(
+        eq(onboardingKitRenders.orgId, s.actor.orgId),
+        eq(onboardingKitRenders.documentId, held.document.id),
+      ),
+    )
+    .limit(1);
+  if (!render) throw new NotFoundError();
+  // Onboarding's own rule: the case in scope and every number on the page one they may reveal.
+  const file = await getCaseKitFile(s, render.caseId, render.id, deps);
+  if (file.state !== 'ready') throw new ConflictError('errors.vault.notReady');
+  return { url: file.url, fileName: file.fileName };
+}
+
+const identityForm: Opener = {
+  needsReason: false,
+  // Listed for who sees the case's forms; opening asks the kit, which may still refuse.
+  mayOpen: async (s, _personId, held) =>
+    can(s, 'onboarding.case.read') &&
+    coversEntity(s, 'onboarding.document.read', held.document.legalEntityId ?? ''),
+  link: (s, held, _reason, deps) => kitFile(s, held, deps),
+  unlock: async (s, held, deps) => {
+    await kitFile(s, held, deps);
+    return delegated(s, [
+      'onboarding.identity_form.file_access',
+      'documents.document.read',
+      'documents.sensitive.read',
+    ]);
+  },
+};
+
 const OPENERS: Record<string, Opener> = {
   'payroll.payslip': payslip,
   'settlements.settlement': statement,
   'tax.declaration': taxProof,
 };
 
-export const openerOf = (held: Held): Opener | undefined => OPENERS[held.document.ownerEntityType];
+export const openerOf = (held: Held): Opener | undefined =>
+  held.type.key === IDENTITY_FORM_TYPE ? identityForm : OPENERS[held.document.ownerEntityType];
 
 /** The same decision the source module makes, without reading the file. */
 export async function mayOpen(s: ScopedSession, personId: string, held: Held): Promise<boolean> {

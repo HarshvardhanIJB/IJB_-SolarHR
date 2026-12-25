@@ -84,7 +84,9 @@ function stateOf(
       ? 'awaiting_verification'
       : 'present';
   }
-  const form = records.forms.find((entry) => entry.kind === rule.sourceKey);
+  // The product's own declaration or the company form that stands for it: the signed one counts.
+  const entries = records.forms.filter((entry) => entry.kind === rule.sourceKey);
+  const form = entries.find((entry) => entry.signState !== 'unsigned') ?? entries[0];
   if (!form || !form.documentId) return 'missing';
   if (rule.needsSignature && form.signState === 'unsigned') return 'unsigned';
   return rule.needsVerification && form.itemStatus !== 'accepted'

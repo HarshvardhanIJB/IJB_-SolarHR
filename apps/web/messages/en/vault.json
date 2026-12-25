@@ -186,7 +186,8 @@
     "preset_screenOnly": "Drawn only",
     "needOnline": "Keep typed or drawn on: offers and letters can only be signed on screen.",
     "reason": "Why is this changing?",
-    "propose": "Ask for approval"
+    "propose": "Ask for approval",
+    "noPaper": "With paper off no scan can be filed, so a joining-form box that is signed on paper only cannot be filled."
   },
   "checklist": {
     "title": "What a file should contain",

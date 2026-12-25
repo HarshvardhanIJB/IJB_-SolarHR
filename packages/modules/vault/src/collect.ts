@@ -9,6 +9,7 @@ import {
   onboardingForms,
   onboardingItemDocuments,
   onboardingItems,
+  onboardingKitRenders,
 } from '@solarhr/db';
 import { EXPORT_OWNER_TYPE } from './constants';
 import { uuidList } from './context';
@@ -25,6 +26,8 @@ export interface HeldDocument extends Held {
   /** An electronic signature, or a form HR recorded as signed on paper. */
   signed: boolean;
   onPaper: boolean;
+  /** A page of the company's joining kit (a print, a signed form or a scan). */
+  kit: boolean;
   versions: number;
 }
 
@@ -141,6 +144,22 @@ export async function collect(s: ScopedSession, personIds: readonly string[]): P
     if (form.signState !== 'unsigned') signed.add(form.documentId);
   }
 
+  const renders = await s.tx
+    .select({
+      documentId: onboardingKitRenders.documentId,
+      signState: onboardingKitRenders.signState,
+    })
+    .from(onboardingKitRenders)
+    .innerJoin(onboardingCases, eq(onboardingCases.id, onboardingKitRenders.caseId))
+    .where(ofCases);
+  const kit = new Set<string>();
+  for (const render of renders) {
+    if (!render.documentId) continue;
+    kit.add(render.documentId);
+    if (render.signState === 'paper') paper.add(render.documentId);
+    if (render.signState !== 'unsigned') signed.add(render.documentId);
+  }
+
   const byId = new Map<string, DocumentRow>(rows.map((row) => [row.id, row]));
   const held: HeldDocument[] = [];
   for (const link of links.rows) {
@@ -153,6 +172,7 @@ export async function collect(s: ScopedSession, personIds: readonly string[]): P
       type,
       signed: signed.has(document.id),
       onPaper: paper.has(document.id),
+      kit: kit.has(document.id),
       versions: count.get(document.id) ?? 0,
     });
   }
@@ -161,5 +181,34 @@ export async function collect(s: ScopedSession, personIds: readonly string[]): P
       a.document.createdAt.getTime() - b.document.createdAt.getTime() ||
       a.document.id.localeCompare(b.document.id),
   );
+  // A company form that stands for a statutory declaration is that declaration once signed.
+  const standIns = await s.tx.execute<{
+    person_id: string;
+    kind: string;
+    document_id: string;
+    sign_state: string;
+    item_status: string | null;
+  }>(sql`
+    select c.person_id, f.stands_for as kind, r.document_id, r.sign_state, i.status as item_status
+      from onboarding_kit_renders r
+      join onboarding_cases c on c.id = r.case_id
+      join lateral (
+        select k.definition->>'standsFor' as stands_for from onboarding_kit_forms k
+         where k.org_id = r.org_id and k.code = r.form_code
+         order by k.effective_from desc limit 1
+      ) f on f.stands_for is not null
+      left join onboarding_items i on i.case_id = r.case_id and i.key = f.stands_for
+     where r.org_id = ${orgId}::uuid and c.person_id in (${uuidList(personIds)})
+       and r.sign_state <> 'unsigned' and r.superseded = false and r.document_id is not null
+       and (r.purpose = 'paper' or r.party = 'joiner')`);
+  for (const row of standIns.rows) {
+    forms.push({
+      personId: row.person_id,
+      kind: row.kind,
+      documentId: row.document_id,
+      signState: row.sign_state,
+      itemStatus: row.item_status ?? 'not_started',
+    });
+  }
   return { documents: held, items: [...items.values()], forms };
 }

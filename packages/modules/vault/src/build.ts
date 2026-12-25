@@ -156,7 +156,7 @@ async function gatherPerson(
   const name = pathNamer();
   let signatureCount = 0;
   for (const held of (await collect(s, [personId])).documents) {
-    const group = groupOf(held.document.ownerEntityType, held.type.key);
+    const group = groupOf(held.document.ownerEntityType, held.type.key, held.kit);
     if (!(await mayOpen(s, personId, held))) {
       omitted[group] = (omitted[group] ?? 0) + 1;
       continue;
@@ -164,31 +164,40 @@ async function gatherPerson(
     const opener = openerOf(held);
     const read: { bytes: Buffer; fileName: string; version: number | null; created: Date }[] = [];
     let evidence: SignatureEvidence[] = [];
-    if (opener) {
-      const file = await opener.read(s, held, `Records export: ${row.reason}`.slice(0, 200), deps);
-      read.push({ ...file, version: null, created: held.document.createdAt });
-    } else {
-      const versions = await s.tx
-        .select({ id: documentVersions.id })
-        .from(documentVersions)
-        .where(
-          and(
-            eq(documentVersions.orgId, s.actor.orgId),
-            eq(documentVersions.documentId, held.document.id),
-            isNull(documentVersions.purgedAt),
-          ),
-        )
-        .orderBy(asc(documentVersions.versionNo));
-      for (const { id } of versions) {
-        const file = await readDocument(s, held.document.id, { versionId: id }, deps);
-        read.push({
-          bytes: file.bytes,
-          fileName: file.version.fileName,
-          version: file.version.versionNo,
-          created: file.version.createdAt,
-        });
+    try {
+      if (opener?.read) {
+        const why = `Records export: ${row.reason}`.slice(0, 200);
+        const file = await opener.read(s, held, why, deps);
+        read.push({ ...file, version: null, created: held.document.createdAt });
+      } else {
+        const reader = opener?.unlock ? await opener.unlock(s, held, deps) : s;
+        const versions = await reader.tx
+          .select({ id: documentVersions.id })
+          .from(documentVersions)
+          .where(
+            and(
+              eq(documentVersions.orgId, s.actor.orgId),
+              eq(documentVersions.documentId, held.document.id),
+              isNull(documentVersions.purgedAt),
+            ),
+          )
+          .orderBy(asc(documentVersions.versionNo));
+        for (const { id } of versions) {
+          const file = await readDocument(reader, held.document.id, { versionId: id }, deps);
+          read.push({
+            bytes: file.bytes,
+            fileName: file.version.fileName,
+            version: file.version.versionNo,
+            created: file.version.createdAt,
+          });
+        }
+        evidence = await evidenceOf(reader, person.name, held);
       }
-      evidence = await evidenceOf(s, person.name, held);
+    } catch (error) {
+      // The module's own check said no after all: counted as left out, not a failed export.
+      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+      omitted[group] = (omitted[group] ?? 0) + 1;
+      continue;
     }
     const lines = evidence.map(signatureLine);
     for (const file of read) {

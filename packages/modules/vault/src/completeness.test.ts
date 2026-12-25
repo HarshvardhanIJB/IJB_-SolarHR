@@ -92,6 +92,10 @@ describe('completeness of a file', () => {
     expect(state(r, { forms: [form('unsigned', 'in_progress')] })).toBe('unsigned');
     expect(state(r, { forms: [form('paper', 'submitted')] })).toBe('awaiting_verification');
     expect(state(r, { forms: [form('signed', 'accepted')] })).toBe('present');
+    // A company form standing for the declaration, signed, beats the product's unsigned one.
+    expect(state(r, { forms: [form('unsigned', 'in_progress'), form('paper', 'accepted')] })).toBe(
+      'present',
+    );
   });
 
   it('counts as gaps everything but present and not visible', () => {

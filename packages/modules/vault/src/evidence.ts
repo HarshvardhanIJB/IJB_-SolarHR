@@ -1,7 +1,14 @@
 import type { ScopedSession } from '@solarhr/core';
 import { listDocumentSignatures, type SignatureEvidence } from '@solarhr/core/esign';
 import { and, asc, eq } from '@solarhr/db/orm';
-import { documentVersions, onboardingForms, onboardingItems, users } from '@solarhr/db';
+import {
+  documentVersions,
+  onboardingForms,
+  onboardingItems,
+  onboardingKitRenders,
+  onboardingKitStates,
+  users,
+} from '@solarhr/db';
 import type { HeldDocument } from './collect';
 
 /*
@@ -64,6 +71,43 @@ async function paperEvidence(
       scanSha256: version?.sha256 ?? null,
       verifiedByName: checked ? await nameOf(s, row.decidedBy) : null,
       verifiedAt: checked ? row.decidedAt : null,
+    });
+  }
+  const scans = await s.tx
+    .select({
+      render: onboardingKitRenders,
+      verifiedAt: onboardingKitStates.verifiedAt,
+      verifiedBy: onboardingKitStates.verifiedBy,
+    })
+    .from(onboardingKitRenders)
+    .leftJoin(
+      onboardingKitStates,
+      and(
+        eq(onboardingKitStates.caseId, onboardingKitRenders.caseId),
+        eq(onboardingKitStates.formCode, onboardingKitRenders.formCode),
+      ),
+    )
+    .where(
+      and(
+        eq(onboardingKitRenders.orgId, s.actor.orgId),
+        eq(onboardingKitRenders.documentId, held.document.id),
+        eq(onboardingKitRenders.signState, 'paper'),
+      ),
+    )
+    .orderBy(asc(onboardingKitRenders.createdAt));
+  for (const scan of scans) {
+    out.push({
+      reference: null,
+      documentTitle: scan.render.title,
+      // A return line filed by itself is signed by whoever the sheet names.
+      signerName: scan.render.signedName || 'As named on the sheet',
+      roleLabel: null,
+      method: 'paper',
+      signedAt: scan.render.signedAt ?? scan.render.createdAt,
+      filedByName: await nameOf(s, scan.render.recordedBy),
+      scanSha256: version?.sha256 ?? null,
+      verifiedByName: scan.verifiedAt ? await nameOf(s, scan.verifiedBy) : null,
+      verifiedAt: scan.verifiedAt,
     });
   }
   return out;

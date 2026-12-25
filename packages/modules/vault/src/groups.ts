@@ -35,6 +35,8 @@ const BY_OWNER: Record<string, FileGroup> = {
   'offboarding.exit_letter': 'exit',
 };
 
-export function groupOf(ownerType: string, typeKey: string): FileGroup {
+export function groupOf(ownerType: string, typeKey: string, kit = false): FileGroup {
+  // The company's own joining kit is filed under the same types as the statutory forms.
+  if (kit) return 'joining';
   return BY_TYPE[typeKey] ?? BY_OWNER[ownerType] ?? 'other';
 }

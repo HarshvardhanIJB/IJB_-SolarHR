@@ -75,6 +75,7 @@ import {
   readSettings,
   registerKitSource,
   registerLeavingPeople,
+  assistedRecordPaperForm,
   requestCaseKitScan,
   requestMyKitScan,
   retireKitForm,
@@ -1192,6 +1193,42 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     expect(
       await codeOf(as(elsewhere, (s) => saveCaseKitAnswers(s, caseId, { 'own.hrContact': 'x' }))),
     ).toBe('errors.core.notFound');
+  });
+
+  it('files nothing signed on paper where the company does not count paper', async () => {
+    const caseId = await caseIdOf('office');
+    const bytes = tinyPdf();
+    const ticket = await as(hr, (s) =>
+      requestCaseKitScan(
+        s,
+        caseId,
+        F08,
+        { fileName: 'late.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+        deps(),
+      ),
+    );
+    await putBytes(ticket.intentId, bytes);
+    // An approved policy with paper off (the vault's two-user change has its own tests).
+    const [policy] = await q<{ id: string }>(
+      `insert into signature_policy_changes
+         (org_id, typed_accepted, drawn_accepted, paper_accepted, status, reason,
+          created_by, decided_by, decided_at)
+       select org_id, true, true, false, 'approved', 'A test of the refusal',
+              gen_random_uuid(), gen_random_uuid(), now()
+         from onboarding_cases where id = $1
+       returning id`,
+      [caseId],
+    );
+    try {
+      expect(
+        await codeOf(as(hr, (s) => completeCaseKitScan(s, caseId, F08, ticket.intentId, deps()))),
+      ).toBe('errors.esign.paperRefused');
+      expect(
+        await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'))),
+      ).toBe('errors.esign.paperRefused');
+    } finally {
+      await q(`delete from signature_policy_changes where id = $1`, [policy!.id]);
+    }
   });
 
   it('gives the manager of the seat their own part and nothing of the joiner’s answers', async () => {

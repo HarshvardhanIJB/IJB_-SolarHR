@@ -104,7 +104,7 @@ export async function getPersonFile(
   const checklist = checkFile(rules, records, today, visible);
   const groups = FILE_GROUPS.map((key) => {
     const inGroup = records.documents.filter(
-      (held) => groupOf(held.document.ownerEntityType, held.type.key) === key,
+      (held) => groupOf(held.document.ownerEntityType, held.type.key, held.kit) === key,
     );
     return {
       key,
@@ -175,8 +175,10 @@ export interface FileSignature {
 async function signaturesOf(s: ScopedSession, personId: string, documentId: string) {
   const person = await visiblePerson(s, personId);
   const held = await heldInFile(s, personId, documentId);
-  if (openerOf(held)) return [];
-  return evidenceOf(s, person.name, held);
+  const opener = openerOf(held);
+  if (opener?.read) return [];
+  const reader = opener?.unlock ? await opener.unlock(s, held, {}) : s;
+  return evidenceOf(reader, person.name, held);
 }
 
 export async function fileSignatures(
