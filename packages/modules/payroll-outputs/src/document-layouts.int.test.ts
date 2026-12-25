@@ -219,9 +219,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(register.html.match(/<table class="sheet"/g)).toHaveLength(1);
     const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
     for (const page of pages) {
-      // A3 on its side, in points.
-      expect(Math.round(page.width)).toBe(1191);
-      expect(Math.round(page.height)).toBe(842);
+      // A3 on its side, in points, to Chromium's rounding.
+      expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
+      expect(Math.abs(page.height - 842)).toBeLessThanOrEqual(2);
       // Nothing runs off the sheet: the right margin (18 mm) is left.
       expect(page.right).toBeLessThanOrEqual(page.width - 45);
     }
@@ -268,7 +268,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     const pages = await pdfPages(Buffer.from(await (await fetch(pdf.url)).arrayBuffer()));
     for (const page of pages) {
-      expect([Math.round(page.width), Math.round(page.height)]).toEqual([842, 595]);
+      // A4 on its side: Chromium's page is 842.9 by 595.9 points, within a point of ISO's.
+      expect(Math.abs(page.width - 842)).toBeLessThanOrEqual(2);
+      expect(Math.abs(page.height - 595)).toBeLessThanOrEqual(2);
       expect(page.right).toBeLessThanOrEqual(page.width - 45);
     }
     // Whose row it is, on every sheet, each word whole.
