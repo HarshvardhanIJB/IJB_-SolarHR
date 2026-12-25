@@ -96,6 +96,7 @@ import {
   type MusterColumn,
   type MusterLayout,
 } from './index';
+import { MUSTER_MARGIN_MM } from './muster-render';
 import { pdfPages } from './pdf-pages';
 import { seedStatutory } from './seed';
 
@@ -783,8 +784,8 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         const pages = await pdfPages(
           await renderer.render({
             html: musterHtml(view.document, renderer.fontCss),
-            headerRight: ['A4'],
-            page: { size: 'A4', landscape: true },
+            header: { right: ['A4'] },
+            page: { size: 'A4', orientation: 'landscape', marginMm: MUSTER_MARGIN_MM },
           }),
         );
         expect(pages.flatMap((p) => p.outside)).toEqual([]);

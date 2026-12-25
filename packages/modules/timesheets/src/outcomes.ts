@@ -16,25 +16,30 @@ type Outcome = 'approved' | 'sent_back' | 'rejected' | 'draft';
 
 async function settle(context: ApprovalOutcomeContext, outcome: Outcome): Promise<void> {
   const { trusted, request, comment } = context;
+  const thisVersion = and(
+    eq(timesheetVersions.orgId, trusted.actor.orgId),
+    eq(timesheetVersions.id, request.entityId),
+  );
+  // The week is held before its version, as every write by its person holds it.
+  const [of] = await trusted.tx
+    .select({ weekId: timesheetVersions.weekId })
+    .from(timesheetVersions)
+    .where(thisVersion);
+  if (!of) throw new ConflictError('errors.timesheets.notWaiting');
+  const [week] = await trusted.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(eq(timesheetWeeks.id, of.weekId))
+    .for('update');
   const [version] = await trusted.tx
     .select()
     .from(timesheetVersions)
-    .where(
-      and(
-        eq(timesheetVersions.orgId, trusted.actor.orgId),
-        eq(timesheetVersions.id, request.entityId),
-      ),
-    )
+    .where(thisVersion)
     .for('update');
   // A request the maker withdraws after it was sent back finds the version still `sent_back`.
   if (!version || !['submitted', 'sent_back'].includes(version.status)) {
     throw new ConflictError('errors.timesheets.notWaiting');
   }
-  const [week] = await trusted.tx
-    .select()
-    .from(timesheetWeeks)
-    .where(eq(timesheetWeeks.id, version.weekId))
-    .for('update');
   if (!week) throw new ConflictError('errors.timesheets.notWaiting');
   // Sent back after the close it could never be sent again: approve or reject only.
   if (outcome === 'sent_back') {

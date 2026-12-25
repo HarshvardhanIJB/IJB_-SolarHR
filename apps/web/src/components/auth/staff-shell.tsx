@@ -51,6 +51,8 @@ import {
   Heart,
   Megaphone,
   MessageCircleQuestion,
+  LayoutDashboard,
+  Table2,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -121,6 +123,8 @@ const ICONS: Record<string, ReactNode> = {
   'my-benefits': <HeartPulse />,
   benefits: <HeartPulse />,
   'cost-reports': <Gauge />,
+  dashboard: <LayoutDashboard />,
+  reports: <Table2 />,
   compliance: <ShieldCheck />,
   settlements: <FileClock />,
   bonus: <Wallet />,

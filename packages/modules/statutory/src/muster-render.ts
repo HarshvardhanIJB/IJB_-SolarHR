@@ -103,7 +103,9 @@ export async function musterWorkbook(doc: MusterDocument): Promise<Buffer> {
 const esc = (text: string) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-/** Landscape sheets in points, less the 8 mm margins at each side. */
+/** The muster's own margins: narrow, and deeper at the top for the control lines of each page. */
+export const MUSTER_MARGIN_MM = { top: 18, right: 8, bottom: 14, left: 8 };
+/** Landscape sheets in points, less the margins at each side. */
 const PAGE_WIDTH = { A3: 1140, A4: 790 } as const;
 /** The width of one character of the 7 pt text, near enough to plan the columns. */
 const CHAR = 4.9;
@@ -163,7 +165,6 @@ export function musterHtml(doc: MusterDocument, fontCss: string): string {
   const sheet = (columns: number[], n: number) =>
     `<table class="grid${n > 0 ? ' next' : ''}" style="width:${columns.reduce((w, i) => w + widths[i]!, 0)}pt"><colgroup>${columns.map((i) => `<col style="width:${widths[i]}pt">`).join('')}</colgroup><thead><tr>${columns.map((i) => cell('th', doc.headings[i]!, i)).join('')}</tr></thead><tbody>${doc.rows.map((row) => `<tr>${columns.map((i) => cell('td', row[i] ?? '', i)).join('')}</tr>`).join('')}</tbody></table>`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>${fontCss}
-@page{size:${doc.paper} landscape}
 body{margin:0;font-family:Inter,-apple-system,'Segoe UI',Arial,sans-serif;font-size:7pt;line-height:1.3;font-variant-numeric:tabular-nums}
 table{border-collapse:collapse} h1{font-size:11pt;margin:0} p{margin:2px 0}
 .head{width:100%} .head td{vertical-align:top} .control{text-align:right} .params th{text-align:left;padding-right:8px}

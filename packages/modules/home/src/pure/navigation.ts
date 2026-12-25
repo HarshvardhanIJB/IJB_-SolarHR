@@ -303,6 +303,19 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/company/celebrations',
     anyOf: ['people.celebrations.read'],
   },
+  // Numbers and lists (WP-60): a dashboard for the roles that have one, reports for those who open any.
+  {
+    id: 'dashboard',
+    group: 'organisation',
+    href: '/staff/dashboard',
+    anyOf: [
+      'reports.dashboard.hr',
+      'reports.dashboard.director',
+      'reports.dashboard.manager',
+      'reports.dashboard.payroll',
+    ],
+  },
+  { id: 'reports', group: 'organisation', href: '/staff/reports', anyOf: ['reports.report.read'] },
   // Hiring
   {
     id: 'requisitions',
