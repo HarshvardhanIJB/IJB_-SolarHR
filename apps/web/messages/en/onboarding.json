@@ -1092,6 +1092,7 @@
     },
     "scan": {
       "title": "Upload the form signed on paper",
+      "lineTitle": "Upload the signed sheet for “{box}”",
       "hint": "A PDF or a clear photo, up to 8 MB",
       "done": "The signed copy is filed",
       "wrong": {

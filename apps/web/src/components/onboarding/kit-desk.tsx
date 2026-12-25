@@ -301,6 +301,21 @@ function FormPanel({ caseId, form }: { caseId: string; form: KitForm }) {
               return result.state === 'ready' ? result.url : null;
             }}
           />
+          {slot.returnLine && manage && slot.how !== 'online' && slot.state !== 'signed' && (
+            <ScanUpload
+              line={slot.title}
+              request={(f) => requestScan.mutateAsync({ caseId, code: form.code, file: f })}
+              complete={async (intentId) => {
+                await completeScan.mutateAsync({
+                  caseId,
+                  code: form.code,
+                  intentId,
+                  slot: slot.id,
+                });
+                refresh();
+              }}
+            />
+          )}
           {slot.party === 'witness' && manage && (
             <Witness caseId={caseId} code={form.code} slot={slot.id} chosen={form.witnesses} />
           )}

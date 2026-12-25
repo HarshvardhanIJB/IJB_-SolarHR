@@ -167,22 +167,31 @@ function sealed(previous: KitDefinition | undefined, incoming: KitDefinition) {
   }
   const asked: AnswerDef[] = [];
   const answers = incoming.answers.map((answer): AnswerDef => {
-    const own = sealedAs(answer);
-    if (own) {
-      seals[answer.key] = own;
-      return answer;
-    }
     const before = previous?.answers.find((a) => a.key === answer.key);
-    // Opened already, with a second person's approval.
-    if (before?.secret === 'none' && !seals[answer.key]) return answer;
-    const kind =
-      seals[answer.key] ?? (answer.secret === 'none' ? looksSealed({ ...answer }) : null);
-    if (!kind) return answer;
-    if (!['text', 'multiline', 'number', 'money'].includes(answer.type))
-      throw new ValidationError('errors.onboarding.kit.secretType', answer.key);
+    const written = ['text', 'multiline', 'number', 'money'].includes(answer.type);
+    if (answer.secret === 'none') {
+      // The stored definition says "not sealed" only once a second person has agreed to it.
+      if (before?.secret === 'none') return answer;
+      if (!written && !seals[answer.key]) return answer;
+    } else {
+      const own = sealedAs(answer);
+      if (own) {
+        seals[answer.key] = own;
+        return answer;
+      }
+      if (!seals[answer.key]) return answer;
+    }
+    // Asked to be open, or sealed until now: it stays as it was until somebody else approves.
+    asked.push(answer);
+    const kind = seals[answer.key] ?? looksSealed(answer);
+    if (!kind) {
+      const { secret, ...rest } = answer;
+      void secret;
+      return rest;
+    }
+    if (!written) throw new ValidationError('errors.onboarding.kit.secretType', answer.key);
     const carried = kind === 'amount' && answer.type !== 'money' ? 'pan' : kind;
     seals[answer.key] = carried;
-    asked.push(answer);
     return { ...answer, secret: carried };
   });
   return { definition: { ...incoming, answers, seals }, asked };

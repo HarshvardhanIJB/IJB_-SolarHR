@@ -31,6 +31,8 @@ export interface KitSlotView {
   signedOn: string | null;
   /** What changed since the page was made, in words. */
   changed: string[];
+  /** A box signed on leaving: HR may file a scan of it on its own. */
+  returnLine: boolean;
   /** The page waiting for this viewer's signature. */
   renderId: string | null;
 }

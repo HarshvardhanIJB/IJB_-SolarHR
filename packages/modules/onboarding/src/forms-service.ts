@@ -47,6 +47,7 @@ import { listItemDocuments } from './files';
 import { loadSettings } from './settings';
 import { dataProblems } from './sections-forms';
 import { submitSection } from './sections';
+import { releaseLostParts } from './kit/entry';
 import { runKitSweep } from './kit/renders';
 
 /*
@@ -310,6 +311,14 @@ export async function processForm(
         .from(onboardingCases)
         .where(eq(onboardingCases.id, claimed.caseId));
       if (!row || !row.legalEntityId) throw new NotFoundError('errors.onboarding.noLegalEntity');
+      // Nothing is asked to be signed on a case that was cancelled while the page waited.
+      if (row.status === 'cancelled') {
+        await s.tx
+          .update(onboardingForms)
+          .set({ renderState: 'failed', superseded: true })
+          .where(eq(onboardingForms.id, claimed.id));
+        return;
+      }
       const data = JSON.parse(
         await getFieldCipher().decrypt(claimed.dataEnc, { orgId, purpose: FORM_DATA_PURPOSE }),
       ) as MergeData;
@@ -407,6 +416,8 @@ export async function runFormSweep(
     if (outcome === 'ready') result.ready += 1;
     if (outcome === 'failed') result.failed += 1;
   }
+  // Nobody who has lost a part is left holding a page to sign.
+  await releaseLostParts(db);
   // The same pass makes the pages of the company's own joining forms.
   const kit = await runKitSweep(db, deps, { limit });
   return { ready: result.ready + kit.ready, failed: result.failed + kit.failed };

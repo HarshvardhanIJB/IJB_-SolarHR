@@ -394,6 +394,7 @@ export function useWhilePreparing(slots: readonly KitSlot[], refetch: () => void
 export function ScanUpload({
   request,
   complete,
+  line,
 }: {
   request: (file: {
     fileName: string;
@@ -401,6 +402,8 @@ export function ScanUpload({
     sizeBytes: number;
   }) => Promise<{ intentId: string; url: string; headers: Record<string, string> }>;
   complete: (intentId: string) => Promise<void>;
+  /** The one box this scan is of, when it is not of the whole form. */
+  line?: string;
 }) {
   const t = useT('kit.scan');
   const errorText = useOnboardingError();
@@ -435,7 +438,7 @@ export function ScanUpload({
         compact
         camera
         accept={acceptFor(SCAN_TYPES)}
-        title={t('title')}
+        title={line ? t('lineTitle', { box: line }) : t('title')}
         hint={t('hint')}
         onFiles={(files) => void upload(files)}
         disabled={busy}

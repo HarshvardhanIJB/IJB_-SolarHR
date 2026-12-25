@@ -161,9 +161,11 @@ const desk = router({
       ctx.scope((s) => requestCaseKitScan(s, input.caseId, input.code, input.file)),
     ),
   completeScan: permissionProcedure(MANAGE)
-    .input(z.object({ caseId: id, code, intentId: id }))
+    .input(z.object({ caseId: id, code, intentId: id, slot: z.string().max(40).optional() }))
     .mutation(({ ctx, input }) =>
-      ctx.scope((s) => completeCaseKitScan(s, input.caseId, input.code, input.intentId)),
+      ctx.scope((s) =>
+        completeCaseKitScan(s, input.caseId, input.code, input.intentId, {}, input.slot),
+      ),
     ),
   verify: permissionProcedure(VERIFY)
     .input(z.object({ caseId: id, code, on: z.boolean(), seen: z.string().max(64).optional() }))

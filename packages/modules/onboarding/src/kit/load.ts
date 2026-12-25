@@ -237,13 +237,11 @@ export async function loadCaseKit(
           .length === 0;
       const online = mine.filter((r) => r.purpose === 'sign' && r.slot === slot.id).at(-1);
       // Signed online and still good: the joiner's own upload does not take its place, only a scan
-      // HR accepted. An office signer's box counts only what was signed through the kit, which
-      // checks on the day that they still hold the part.
-      const officeParty = slot.party !== 'joiner' && slot.party !== 'witness';
+      // HR accepted. Every signature on a kit page was checked when it was made, whichever screen.
       const signedOnline =
         online !== undefined &&
         (online.signState !== 'unsigned' ||
-          (!officeParty && requestOf.get(online.signingRequestId ?? '')?.status === 'completed')) &&
+          requestOf.get(online.signingRequestId ?? '')?.status === 'completed') &&
         changesOf(online, slot.party, true, Boolean(slot.atExit)).length === 0;
       const scan =
         usable.find((r) => r !== own && stillGood(r)) ??
@@ -260,7 +258,7 @@ export async function loadCaseKit(
         const wholeForm = render.purpose === 'paper' && !render.slot;
         const party: Party = wholeForm ? 'joiner' : slot.party;
         if (render.signState !== 'unsigned') signedAt = render.signedAt;
-        else if (request?.status === 'completed' && !officeParty) {
+        else if (request?.status === 'completed') {
           signedAt = request.completedAt;
           signedName = signerNames.get(render.signerUserId ?? '') ?? '';
         }

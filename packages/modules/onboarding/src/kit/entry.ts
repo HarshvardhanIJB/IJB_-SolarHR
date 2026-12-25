@@ -2,18 +2,24 @@ import { and, desc, eq, gte, inArray, isNull, ne, or } from '@solarhr/db/orm';
 import {
   employments,
   onboardingCases,
+  onboardingKitRenders,
   onboardingKitStates,
   people,
+  signingRequests,
   type Database,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   hasPermission,
+  loadActor,
   NotFoundError,
+  systemActor,
   withScope,
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
 import type { DocumentDeps } from '@solarhr/core/documents';
+import { cancelSigningRequest } from '@solarhr/core/esign';
 import { managerOf, reportsOf } from '@solarhr/module-org';
 import {
   candidateAccess,
@@ -285,12 +291,15 @@ export async function completeCaseKitScan(
   code: string,
   intentId: string,
   deps: DocumentDeps = {},
+  /** The return line the scan is of, when HR says. */
+  slot?: string,
 ) {
   return kit.completeScanUpload(
     await hrWrite(s, caseId, p['onboarding.case.manage']),
     code,
     intentId,
     deps,
+    slot,
   );
 }
 
@@ -642,6 +651,98 @@ export async function prepareMyPartSignature(
   return kit.prepareSignature(access, code, slot, access.userId, deps);
 }
 
+/** Refuses unless the session's own user still holds the part the page waits for. */
+async function assertHoldsPart(
+  s: ScopedSession,
+  row: CaseRow,
+  page: { party: string | null; formCode: string | null; slot: string | null },
+): Promise<void> {
+  if (page.party === 'hr') {
+    await hrWrite(s, row.id, p['onboarding.case.manage']);
+    return;
+  }
+  const { parties, witnessSlots } = await partiesFor(s, await signer(s), row);
+  const held =
+    page.party === 'witness'
+      ? witnessSlots.has(`${page.formCode}#${page.slot}`)
+      : parties.includes(page.party as Party);
+  if (!held) throw new NotFoundError();
+}
+
+/**
+ * The platform's own signing screen, when the request is for a joining form: the same checks, and
+ * the signature recorded on the page, so that there is one account of who signed. Null for any
+ * other request.
+ */
+export async function signKitRequest(
+  s: ScopedSession,
+  requestId: string,
+  input: SignFormInput,
+  deps: DocumentDeps = {},
+): Promise<{ versionId: string } | null> {
+  const [page] = await s.tx
+    .select({
+      id: onboardingKitRenders.id,
+      caseId: onboardingKitRenders.caseId,
+      party: onboardingKitRenders.party,
+    })
+    .from(onboardingKitRenders)
+    .where(
+      and(
+        eq(onboardingKitRenders.orgId, s.actor.orgId),
+        eq(onboardingKitRenders.signingRequestId, requestId),
+      ),
+    );
+  if (!page) return null;
+  if (page.party !== 'joiner') return signCaseKit(s, page.caseId, page.id, input, deps);
+  const access = await candidateAccess(s, page.caseId, { lock: true });
+  return kit.signRender(access, page.id, input, deps);
+}
+
+/**
+ * Takes back the pages waiting for an office signer or a witness who no longer holds the part, with
+ * their signing requests. Nothing announces a changed role or seat, so the worker looks.
+ */
+export async function releaseLostParts(db: Database): Promise<number> {
+  const waiting = await db
+    .select({ page: onboardingKitRenders, row: onboardingCases })
+    .from(onboardingKitRenders)
+    .innerJoin(onboardingCases, eq(onboardingCases.id, onboardingKitRenders.caseId))
+    .innerJoin(signingRequests, eq(signingRequests.id, onboardingKitRenders.signingRequestId))
+    .where(
+      and(
+        eq(onboardingKitRenders.purpose, 'sign'),
+        ne(onboardingKitRenders.party, 'joiner'),
+        eq(onboardingKitRenders.signState, 'unsigned'),
+        eq(onboardingKitRenders.superseded, false),
+        eq(signingRequests.status, 'pending'),
+      ),
+    );
+  let released = 0;
+  for (const { page, row } of waiting) {
+    const actor = await loadActor(db, { orgId: row.orgId, userId: page.signerUserId! });
+    try {
+      if (!actor.active) throw new NotFoundError();
+      await withScope(db, actor, (s) => assertHoldsPart(s, row, page));
+      continue;
+    } catch (error) {
+      if (!(error instanceof NotFoundError || error instanceof AccessDeniedError)) throw error;
+    }
+    await withScope(db, systemActor(row.orgId), async (s) => {
+      await s.tx
+        .update(onboardingKitRenders)
+        .set({ superseded: true })
+        .where(eq(onboardingKitRenders.id, page.id));
+      await cancelSigningRequest(s, {
+        requestId: page.signingRequestId!,
+        reason: 'The signer no longer holds this part.',
+      });
+    });
+    released += 1;
+  }
+  return released;
+}
+
 /** Signs a page waiting for the signed-in staff member (HR's box, or another signer's part). */
 export async function signCaseKit(
   s: ScopedSession,
@@ -661,16 +762,7 @@ export async function signCaseKit(
   // Being asked once is not enough: the signer still holds this part on the day they sign it.
   const page = await kit.renderOfCase(access, renderId);
   if (page.signerUserId !== userId) throw new NotFoundError();
-  if (page.party === 'hr') {
-    await hrWrite(s, caseId, p['onboarding.case.manage']);
-  } else {
-    const { parties, witnessSlots } = await partiesFor(s, await signer(s), row);
-    const held =
-      page.party === 'witness'
-        ? witnessSlots.has(`${page.formCode}#${page.slot}`)
-        : parties.includes(page.party as Party);
-    if (!held) throw new NotFoundError();
-  }
+  await assertHoldsPart(s, row, page);
   // `signRender` refuses every page that is not waiting for this very person.
   return kit.signRender(access, renderId, input, deps);
 }

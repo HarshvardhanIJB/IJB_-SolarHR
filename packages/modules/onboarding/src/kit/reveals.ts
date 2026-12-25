@@ -1,10 +1,13 @@
-import { and, asc, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, asc, eq, inArray, isNull, like } from '@solarhr/db/orm';
 import {
+  approvalRequests,
+  onboardingCases,
   onboardingForms,
   onboardingKitForms,
   onboardingKitReveals,
   onboardingKits,
   onboardingSettings,
+  signingRequests,
   type Executor,
 } from '@solarhr/db';
 import { cancelSigningRequest } from '@solarhr/core/esign';
@@ -13,6 +16,7 @@ import {
   ConflictError,
   defineApprovalEntity,
   submitForApproval,
+  withdrawRequestAsSystem,
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
@@ -191,24 +195,34 @@ export async function proposeConfirmation(
   }
 }
 
-/** The pages nobody has signed yet are made again: they were drawn under the old setting. */
+/**
+ * The pages nobody has signed yet, on cases still being worked, are made again: they were drawn
+ * under the old setting. A signature that arrives while this runs wins: the request is closed
+ * first, which waits for a signer who holds it, and the row is changed only while still unsigned.
+ */
 export async function redrawUnsigned(
   s: ScopedSession,
   kinds: readonly (keyof typeof FORM_TEMPLATES)[],
 ): Promise<void> {
   if (kinds.length === 0) return;
   const trusted = trustedSession(s);
+  const unsigned = and(
+    eq(onboardingForms.signState, 'unsigned'),
+    eq(onboardingForms.superseded, false),
+  );
   const rows = await trusted.tx
-    .select()
+    .select({ id: onboardingForms.id, signingRequestId: onboardingForms.signingRequestId })
     .from(onboardingForms)
+    .innerJoin(onboardingCases, eq(onboardingCases.id, onboardingForms.caseId))
     .where(
       and(
         eq(onboardingForms.orgId, s.actor.orgId),
         inArray(onboardingForms.kind, [...kinds]),
-        eq(onboardingForms.signState, 'unsigned'),
-        eq(onboardingForms.superseded, false),
+        inArray(onboardingCases.status, ['open', 'in_review']),
+        unsigned,
       ),
     );
+  const redrawn: string[] = [];
   for (const row of rows) {
     if (row.signingRequestId) {
       try {
@@ -217,18 +231,65 @@ export async function redrawUnsigned(
           reason: 'The layout’s standing changed.',
         });
       } catch {
-        // Already closed.
+        // Declined, run out or already taken back; a completed one is signed and stays.
+        const [request] = await trusted.tx
+          .select({ status: signingRequests.status })
+          .from(signingRequests)
+          .where(eq(signingRequests.id, row.signingRequestId));
+        if (request?.status === 'completed') continue;
       }
     }
-    await trusted.tx
+    const [changed] = await trusted.tx
       .update(onboardingForms)
-      .set({
-        renderState: 'queued',
-        renderAttempts: 0,
-        signingRequestId: null,
-        documentId: null,
-      })
-      .where(eq(onboardingForms.id, row.id));
+      .set({ renderState: 'queued', renderAttempts: 0, signingRequestId: null, documentId: null })
+      .where(and(eq(onboardingForms.id, row.id), unsigned))
+      .returning({ id: onboardingForms.id });
+    if (changed) redrawn.push(changed.id);
+  }
+  if (redrawn.length === 0) return;
+  await s.audit({
+    action: 'onboarding.form.redraw',
+    entityType: AUDIT,
+    entityId: s.actor.orgId,
+    metadata: { kinds: [...kinds], forms: redrawn },
+  });
+}
+
+/** Unticking a layout takes back what was still waiting for a second person. */
+export async function withdrawConfirmations(
+  s: ScopedSession,
+  keep: readonly (keyof typeof FORM_TEMPLATES)[],
+): Promise<void> {
+  const trusted = trustedSession(s);
+  const waiting = await trusted.tx
+    .select({ id: onboardingKitReveals.id, subject: onboardingKitReveals.formCode })
+    .from(onboardingKitReveals)
+    .where(
+      and(
+        eq(onboardingKitReveals.orgId, s.actor.orgId),
+        eq(onboardingKitReveals.status, 'pending'),
+        like(onboardingKitReveals.formCode, `${LAYOUT}%`),
+      ),
+    );
+  for (const row of waiting) {
+    if ((keep as readonly string[]).includes(row.subject.slice(LAYOUT.length))) continue;
+    const [request] = await trusted.tx
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.orgId, s.actor.orgId),
+          eq(approvalRequests.entityType, KIT_REVEAL_ENTITY),
+          eq(approvalRequests.entityId, row.id),
+          eq(approvalRequests.status, 'pending'),
+        ),
+      );
+    if (!request) continue;
+    await withdrawRequestAsSystem(trusted, request.id, {
+      comment: 'The layout’s tick was taken back.',
+      causedBy: { entityType: 'onboarding_settings', entityId: s.actor.orgId },
+      closedBy: 'hr',
+    });
   }
 }
 
@@ -395,6 +456,8 @@ export function registerKitRevealApproval(): void {
   defineApprovalEntity({
     entityType: KIT_REVEAL_ENTITY,
     subject: 'none',
+    // A confirmation whose tick was taken back falls away without its maker.
+    systemWithdrawable: true,
     noSubjectReason:
       'Which numbers a company form prints is how the paper looks, not anything about one person.',
     readPermission: 'onboarding.settings.manage',

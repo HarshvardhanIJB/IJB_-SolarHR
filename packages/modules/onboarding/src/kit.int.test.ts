@@ -56,6 +56,9 @@ import {
   getMySignedForm,
   importKit,
   listMyKitParts,
+  shapeKinds,
+  prepareMyForm,
+  signKitRequest,
   getCaseKitFile,
   measureForm,
   prepareCaseSignature,
@@ -570,6 +573,15 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     }
     return values;
   }
+
+  /** The signing request core holds for a kit page. */
+  const requestOf = async (renderId: string) =>
+    (
+      await q<{ signing_request_id: string }>(
+        `select signing_request_id from onboarding_kit_renders where id = $1`,
+        [renderId],
+      )
+    )[0]!.signing_request_id;
 
   /** HR's tick as the screen gives it: it names what was on the screen. */
   const tick = async (who: Parameters<typeof as>[0], caseId: string, code: string) =>
@@ -2226,7 +2238,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect((await printed('yard', TQ(13))).join('')).toContain(squash('Stores sign on return'));
 
       // HR checks the joining form, then files the return line's scan: the tick stays.
-      const filed = async () => {
+      const filed = async (slot?: string) => {
         const bytes = tinyPdf();
         const ticket = await as(hr, (s) =>
           requestCaseKitScan(
@@ -2238,7 +2250,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           ),
         );
         await putBytes(ticket.intentId, bytes);
-        await as(hr, (s) => completeCaseKitScan(s, caseId, TQ(13), ticket.intentId, deps()));
+        await as(hr, (s) => completeCaseKitScan(s, caseId, TQ(13), ticket.intentId, deps(), slot));
       };
       const form = async () =>
         formOf((await as(hr, (s) => getCaseKit(s, caseId))) as KitView, TQ(13));
@@ -2251,6 +2263,37 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       await filed();
       expect((await form()).verified).toBe(true);
       expect((await form()).slots.find((x) => x.id === 'itReturn')!.state).toBe('paper');
+
+      // Two boxes on leaving: the scan goes to the one HR names, not to the first of them.
+      const two = fullShapeKit();
+      const gear = two.forms.find((f) => f.code === TQ(13))!;
+      gear.blocks = [
+        ...gear.blocks,
+        {
+          kind: 'signatures',
+          slots: [
+            {
+              id: 'handover',
+              party: 'hr',
+              title: 'Desk signs on return',
+              how: 'either',
+              lines: ['name', 'date'],
+              atExit: true,
+            },
+          ],
+        },
+      ];
+      await as(approver, (s) => importKit(s, two));
+      await filed('handover');
+      expect(
+        await q(
+          `select slot from onboarding_kit_renders
+            where case_id = $1 and form_code = $2 and purpose = 'paper' and not superseded
+            order by created_at desc limit 1`,
+          [caseId, TQ(13)],
+        ),
+      ).toEqual([{ slot: 'handover' }]);
+      await as(approver, (s) => importKit(s, fullShapeKit()));
     }, 180_000);
   });
 
@@ -2437,6 +2480,15 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect(await codeOf(as(sam, (s) => signCaseKit(s, caseId, renderId, typed, deps())))).toBe(
         'errors.core.notFound',
       );
+      // Nor on the platform's own screen; and the worker takes the request back.
+      const requestId = await requestOf(renderId);
+      expect(await codeOf(as(sam, (s) => signKitRequest(s, requestId, typed, deps())))).toBe(
+        'errors.core.notFound',
+      );
+      await sweep();
+      expect(await q(`select status from signing_requests where id = $1`, [requestId])).toEqual([
+        { status: 'cancelled' },
+      ]);
     }, 180_000);
 
     it('keeps a question sealed, and a layout a draft, until a second person approves', async () => {
@@ -2457,13 +2509,15 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           where r.form_code = 'answer:landlordPan' and q.status = 'pending'`,
       );
       expect(waiting).toHaveLength(1);
-      expect(await codeOf(as(approver, (s) => approveRequest(s, waiting[0]!.id)))).toBeDefined();
+      expect(await codeOf(as(approver, (s) => approveRequest(s, waiting[0]!.id)))).toBe(
+        'errors.approvals.makerChecker',
+      );
       await as(hr2, (s) => approveRequest(s, waiting[0]!.id));
       const opened = await as(approver, (s) => readKitConfiguration(s));
       expect(opened.kit.answers.find((a) => a.key === 'landlordPan')!.secret).toBe('none');
 
       const settings = await as(approver, (s) => readSettings(s));
-      const change = (confirmedForms: ('pf_nomination' | 'gratuity_nomination')[]) =>
+      const change = (confirmedForms: ('pf_nomination' | 'esi_declaration')[]) =>
         as(approver, (s) =>
           updateSettings(s, {
             toFollowDays: settings.toFollowDays,
@@ -2485,6 +2539,16 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect((await as(approver, (s) => readSettings(s))).confirmedForms).toEqual([
         'pf_nomination',
       ]);
+      // Unticking takes back what was still waiting.
+      await change(['pf_nomination', 'esi_declaration']);
+      await change(['pf_nomination']);
+      expect(
+        await q(
+          `select q.status, r.status as kit from approval_requests q
+             join onboarding_kit_reveals r on r.id = q.entity_id
+            where r.form_code = 'layout:esi_declaration'`,
+        ),
+      ).toEqual([{ status: 'withdrawn', kit: 'withdrawn' }]);
     }, 180_000);
 
     it('asks again when a form goes back to an approved revision with other content', async () => {
@@ -2524,28 +2588,34 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       }
     });
 
-    it('leaves HR’s box to the kit’s own route, which checks who holds it', async () => {
+    it('counts what the holder signs on the platform’s own screen, checked the same way', async () => {
       const actor = await cand('clerk');
       const caseId = await caseIdOf('clerk');
       await prepareMySignature(t.client.db, actor, TQ(5), 'joiner', deps());
       await sweep();
       const mine = formOf(await myKit('clerk'), TQ(5)).slots.find((x) => x.id === 'joiner')!;
-      await signMyKit(t.client.db, actor, mine.renderId!, typed, deps());
+      await as(actor, async (s) =>
+        signKitRequest(s, await requestOf(mine.renderId!), typed, deps()),
+      );
       const { renderId } = await as(hr, (s) =>
         prepareCaseSignature(s, caseId, TQ(5), 'hr', deps()),
       );
+      // Two passes: the second looks at the page the first one made, and leaves it alone.
       await sweep();
-      const [row] = await q<{ signing_request_id: string }>(
-        `select signing_request_id from onboarding_kit_renders where id = $1`,
-        [renderId],
-      );
-      await as(hr, (s) =>
-        signDocument(s, { requestId: row!.signing_request_id, ...typed }, deps()),
-      );
-      const box = (await desk(caseId)).forms
-        .find((f) => f.code === TQ(5))!
-        .slots.find((x) => x.id === 'hr')!;
-      expect(box.state).not.toBe('signed');
+      await sweep();
+      const requestId = await requestOf(renderId);
+      await as(hr, (s) => signKitRequest(s, requestId, typed, deps()));
+      const slots = (await desk(caseId)).forms.find((f) => f.code === TQ(5))!.slots;
+      expect(slots.map((x) => [x.id, x.state])).toEqual([
+        ['joiner', 'signed'],
+        ['hr', 'signed'],
+      ]);
+      // A request that is not for a joining form is core's own.
+      expect(
+        await as(hr, (s) =>
+          signKitRequest(s, '00000000-0000-0000-0000-000000000000', typed, deps()),
+        ),
+      ).toBeNull();
     }, 180_000);
 
     it('shows a signer what they themselves entered on the sheet they sign', async () => {
@@ -2559,6 +2629,19 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
         'ready',
       );
       expect((await pagesOfRender(renderId)).join('')).toContain('50100234567');
+      // Once signed, staff with the account rights can open it too, and nobody without them.
+      await as(hr, (s) => signCaseKit(s, caseId, renderId, typed, deps()));
+      const banker = await reader('kit_sheet_bank', [
+        'people.bank.read',
+        'sensitive.bank_account.reveal',
+      ]);
+      const bare = await reader('kit_sheet_bare', []);
+      expect((await as(banker, (s) => getCaseKitFile(s, caseId, renderId, deps()))).state).toBe(
+        'ready',
+      );
+      expect(await codeOf(as(bare, (s) => getCaseKitFile(s, caseId, renderId, deps())))).toBe(
+        'errors.core.accessDenied',
+      );
     }, 180_000);
 
     it('holds no lock while a page is drawn: a save made meanwhile goes through', async () => {
@@ -2581,6 +2664,141 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect(swept.failed).toBe(0);
       expect(saved).toBeGreaterThan(0);
     }, 60_000);
+
+    it('keeps the shape check on a question declared not sealed until a second person agrees', async () => {
+      const actor = await cand('clerk');
+      const caseId = await caseIdOf('clerk');
+      await saveMyKitAnswers(t.client.db, actor, { 'own.landlord': '50100234567' });
+      const file = fullShapeKit();
+      file.kit.answers.find((a) => a.key === 'landlord')!.secret = 'none';
+      await as(approver, (s) => importKit(s, file));
+      const shown = async () =>
+        (await as(hr, (s) => previewCaseKit(s, caseId, TQ(10), deps()))).html;
+      expect(await shown()).not.toContain('50100234567');
+      const [asked] = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = 'answer:landlord' and q.status = 'pending'`,
+      );
+      await as(hr2, (s) => approveRequest(s, asked!.id));
+      expect(await shown()).toContain('50100234567');
+    }, 180_000);
+
+    it('finds a sealed number however it is written', () => {
+      const found = (value: string) => shapeKinds('text', value).sort();
+      expect(found('A/c 50100234567')).toEqual(['bank_account']);
+      expect(found('1234.5678.9012')).toEqual(['aadhaar']);
+      expect(found('50100234567 and 1234 5678 9012')).toEqual(['aadhaar', 'bank_account']);
+      expect(found('card ABCDE 1234 F')).toEqual(['pan']);
+      for (const plain of [
+        '+91 98765 43210',
+        '98765 43210, 91234 56780',
+        '01/07/2026 - 31/03/2027',
+        'Flat 12, Sector 4, Pune 411045',
+      ])
+        expect(found(plain), plain).toEqual([]);
+    });
+
+    const declaration = async (
+      kind: 'gratuity_nomination' | 'pf_declaration' | 'pf_nomination',
+    ) => {
+      const [row] = await q<{
+        id: string;
+        document_id: string;
+        signing_request_id: string;
+        render_state: string;
+        superseded: boolean;
+      }>(
+        `select id, document_id, signing_request_id, render_state, superseded from onboarding_forms
+          where case_id = $1 and kind = $2 order by created_at desc limit 1`,
+        [await caseIdOf('clerk'), kind],
+      );
+      return row!;
+    };
+    /** Ticks one more layout, and returns the request that waits for a second person. */
+    const confirm = async (kind: 'gratuity_nomination' | 'pf_declaration') => {
+      const now = await as(approver, (s) => readSettings(s));
+      await as(approver, (s) =>
+        updateSettings(s, {
+          toFollowDays: now.toFollowDays,
+          dueDaysBeforeJoining: now.dueDaysBeforeJoining,
+          reminderDays: now.reminderDays,
+          fyStartMonth: now.fyStartMonth,
+          minorAgeYears: now.minorAgeYears,
+          confirmedForms: [...now.confirmedForms, kind] as ('pf_nomination' | typeof kind)[],
+        }),
+      );
+      const [asked] = await q<{ id: string }>(
+        `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
+          where r.form_code = $1 and q.status = 'pending'`,
+        [`layout:${kind}`],
+      );
+      return asked!.id;
+    };
+
+    it('prints the notice in the file, and draws it again when the layout is confirmed', async () => {
+      await prepareMyForm(t.client.db, await cand('clerk'), 'gratuity_nomination');
+      await sweep();
+      const draft = await declaration('gratuity_nomination');
+      const text = async (documentId: string) =>
+        (await pdfPages(await bytesOfDocument(documentId))).join('');
+      expect(await text(draft.document_id)).toContain(squash('This is not the statutory form'));
+      const asked = await confirm('gratuity_nomination');
+      await as(hr2, (s) => approveRequest(s, asked));
+      expect((await declaration('gratuity_nomination')).render_state).toBe('queued');
+      await sweep();
+      const drawn = await declaration('gratuity_nomination');
+      expect(drawn.document_id).not.toBe(draft.document_id);
+      expect(await text(drawn.document_id)).not.toContain(squash('This is not the statutory form'));
+      expect(
+        await q(`select status from signing_requests where id = $1`, [draft.signing_request_id]),
+      ).toEqual([{ status: 'cancelled' }]);
+      const logged = await q<{ action: string; before: unknown; after: unknown }>(
+        `select action, before, after from audit_log
+          where action in ('onboarding.settings.confirm_layout', 'onboarding.form.redraw')
+          order by seq desc limit 2`,
+      );
+      expect(logged.map((x) => x.action).sort()).toEqual([
+        'onboarding.form.redraw',
+        'onboarding.settings.confirm_layout',
+      ]);
+      const change = logged.find((x) => x.action === 'onboarding.settings.confirm_layout')!;
+      expect(JSON.stringify(change.before)).not.toContain('gratuity_nomination');
+      expect(JSON.stringify(change.after)).toContain('gratuity_nomination');
+    }, 180_000);
+
+    it('leaves a declaration alone when a signature lands while it is being redrawn', async () => {
+      await prepareMyForm(t.client.db, await cand('clerk'), 'pf_declaration');
+      await sweep();
+      const ready = await declaration('pf_declaration');
+      const asked = await confirm('pf_declaration');
+      // A signer holds the row, signed but not yet committed, while the approval redraws.
+      const signer = await t.client.pool.connect();
+      let approving: Promise<unknown>;
+      try {
+        await signer.query('begin');
+        await signer.query(
+          `update onboarding_forms set sign_state = 'signed', signed_at = now() where id = $1`,
+          [ready.id],
+        );
+        approving = as(hr2, (s) => approveRequest(s, asked));
+        await expect
+          .poll(
+            async () =>
+              (
+                await q(
+                  `select 1 from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+                )
+              ).length,
+          )
+          .toBeGreaterThan(0);
+        await signer.query('commit');
+      } finally {
+        signer.release();
+      }
+      await approving;
+      expect(await declaration('pf_declaration')).toEqual(ready);
+    }, 180_000);
 
     it('keeps HR off writing on their own case', async () => {
       const caseId = await caseIdOf('clerk');
@@ -2611,6 +2829,36 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       expect(await codeOf(as(hr, (s) => verifyCaseForm(s, caseId, TQ(12), false)))).toBe(
         'errors.onboarding.kit.caseCancelled',
       );
+    }, 180_000);
+
+    it('asks nothing more of a cancelled case, whatever a layout’s standing', async () => {
+      const caseId = await caseIdOf('clerk');
+      await prepareMyForm(t.client.db, await cand('clerk'), 'pf_nomination');
+      await sweep();
+      const ready = await declaration('pf_nomination');
+      await as(hr, (s) => cancelCase(s, caseId, 'The offer was withdrawn.'));
+      expect((await declaration('pf_nomination')).superseded).toBe(true);
+      // Unticking redraws at once, and passes this case by.
+      const now = await as(approver, (s) => readSettings(s));
+      await as(approver, (s) =>
+        updateSettings(s, {
+          toFollowDays: now.toFollowDays,
+          dueDaysBeforeJoining: now.dueDaysBeforeJoining,
+          reminderDays: now.reminderDays,
+          fyStartMonth: now.fyStartMonth,
+          minorAgeYears: now.minorAgeYears,
+          confirmedForms: [],
+        }),
+      );
+      await sweep();
+      expect((await declaration('pf_nomination')).document_id).toBe(ready.document_id);
+      expect(
+        await q(
+          `select 1 from onboarding_forms f join signing_requests r on r.id = f.signing_request_id
+            where f.case_id = $1 and r.status = 'pending'`,
+          [caseId],
+        ),
+      ).toEqual([]);
     }, 180_000);
   });
 });

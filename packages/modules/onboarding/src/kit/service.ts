@@ -38,7 +38,15 @@ import { dataProblems } from '../sections-forms';
 import { submitSection } from '../sections';
 import { kitFormFor, refreshKitSections } from './statutory';
 import { notifySigners, notifyWitness } from './notices';
-import { answerInfo, ownKey, sealedAs, type AnswerInfo, type PrintableInFull } from './answers';
+import {
+  answerInfo,
+  ownKey,
+  sealedAs,
+  shapeKinds,
+  type AnswerInfo,
+  type PrintableInFull,
+  type Sealing,
+} from './answers';
 import { KIT_ANSWERS_PURPOSE, readOwnAnswers } from './data';
 import {
   type AnswerDef,
@@ -156,20 +164,32 @@ const REVEAL: Record<PrintableInFull, readonly string[]> = {
 const NONE: ReadonlySet<string> = new Set();
 
 /** The rights that guard a company's own sealed answer: those of the built-in values of its kind. */
-const OF_KIND: Record<string, readonly string[]> = {
+const OF_KIND: Record<Sealing, readonly string[]> = {
   amount: ['sensitive.salary.reveal'],
   pan: identifier('pan'),
   aadhaar: identifier('aadhaar'),
   bank_account: ['people.bank.read', 'sensitive.bank_account.reveal'],
 };
 
-/** What a sealed value takes to be seen; nothing for one the kit no longer describes. */
-function rightsFor(ref: string, answers: readonly AnswerDef[]): readonly string[] | undefined {
+/**
+ * What a sealed value takes to be seen; nothing for one the kit no longer describes. A company
+ * question sealed for what was written in it takes what every number found there takes; if the case
+ * no longer holds such a number, what any of them would.
+ */
+function rightsFor(
+  ref: string,
+  answers: readonly AnswerDef[],
+  written: readonly string[],
+): readonly string[] | undefined {
   const own = ownKey(ref);
   if (own === null) return REVEAL[ref as PrintableInFull];
   const def = answers.find((a) => a.key === own);
-  const kind = def && sealedAs(def);
-  return kind ? OF_KIND[kind] : undefined;
+  if (!def) return undefined;
+  const named = sealedAs(def);
+  if (named) return OF_KIND[named];
+  const found = written.flatMap((value) => shapeKinds(def.type, value));
+  const kinds = found.length > 0 ? found : (['pan', 'aadhaar', 'bank_account'] as const);
+  return [...new Set(kinds.flatMap((kind) => OF_KIND[kind]))];
 }
 
 /**
@@ -180,6 +200,7 @@ async function mayReveal(
   access: CaseAccess,
   refs: Iterable<string>,
   answers: readonly AnswerDef[],
+  values: Readonly<Record<string, string | null | undefined>>,
 ): Promise<Set<string>> {
   const out = new Set<string>();
   for (const ref of refs) {
@@ -187,7 +208,10 @@ async function mayReveal(
       out.add(ref);
       continue;
     }
-    const needed = rightsFor(ref, answers);
+    const written = Object.entries(values).flatMap(([key, value]) =>
+      value && (key === ref || key.startsWith(`${ref}#`)) ? [value] : [],
+    );
+    const needed = rightsFor(ref, answers, written);
     if (!needed) continue;
     let all = true;
     for (const permission of needed) {
@@ -403,6 +427,7 @@ export function slotView(standing: FormStanding, viewer: string): KitSlotView[] 
       signedBy: s.signedBy?.name ?? null,
       signedOn: s.signedBy?.on ?? null,
       changed: s.changed,
+      returnLine: Boolean(s.slot.atExit),
       renderId: s.state === 'ready' && s.render?.signerUserId === viewer ? s.render.id : null,
     }));
 }
@@ -479,6 +504,7 @@ export async function kitView(access: CaseAccess, party: 'joiner' | 'hr'): Promi
     access,
     new Set(kit.renders.flatMap((r) => r.inFull)),
     kit.kit.answers,
+    kit.data.values,
   );
   const view: KitView = {
     configured: true,
@@ -547,6 +573,7 @@ export async function requestPrint(
     access,
     new Set(standings.flatMap((s) => [...s.inFull])),
     kit.kit.answers,
+    kit.data.values,
   );
   const fullOf = (s: FormStanding) => new Set([...s.inFull].filter((ref) => allowed.has(ref)));
   const ctx = await context(access, kit, deps);
@@ -603,7 +630,15 @@ export async function renderFile(
       render.signerUserId === access.userId;
     const allowed = theirSheet
       ? new Set(render.inFull)
-      : await mayReveal(access, render.inFull, defined?.kit.answers ?? []);
+      : await mayReveal(
+          access,
+          render.inFull,
+          defined?.kit.answers ?? [],
+          Object.assign({}, ...Object.values(await readOwnAnswers(access))) as Record<
+            string,
+            string
+          >,
+        );
     if (allowed.size !== render.inFull.length) throw new AccessDeniedError();
     reader = delegated(access.writer, [p['onboarding.identity_form.file_access']]);
     await access.s.audit({
@@ -770,7 +805,7 @@ export async function signRender(
   renderId: string,
   input: SignFormInput,
   deps: DocumentDeps = {},
-): Promise<{ signedAt: string }> {
+): Promise<{ signedAt: string; versionId: string }> {
   const render = await renderOfCase(access, renderId);
   if (render.purpose !== 'sign' || render.signerUserId !== access.userId) throw new NotFoundError();
   if (render.superseded) throw new ConflictError('errors.onboarding.formStale');
@@ -819,7 +854,7 @@ export async function signRender(
       ...new Set(signatureSlots(standing.form).map((slot) => slot.party)),
     ]);
   }
-  return { signedAt: now.toISOString() };
+  return { signedAt: now.toISOString(), versionId: signed.versionId };
 }
 
 // ------------------------------------------------------------------------------------ paper
@@ -831,13 +866,20 @@ function stillOpen(access: CaseAccess): void {
 }
 
 /**
- * The return line when that is all an upload can be for: HR, filing it after their check of the
- * joining form, which stands as it was.
+ * The return line an upload is for, if it is for one alone: the line HR chose, or, once their check
+ * of the joining form stands, the first that nobody has signed.
  */
-const returnSlot = (access: CaseAccess, standing: FormStanding) =>
-  standing.verified && access.via === 'hr'
-    ? (standing.slots.find((s) => s.slot.atExit && s.due)?.slot ?? null)
-    : null;
+function returnSlot(access: CaseAccess, standing: FormStanding, chosen?: string) {
+  if (access.via !== 'hr') return null;
+  const lines = standing.slots.filter((x) => x.slot.atExit && x.due);
+  if (chosen) {
+    const line = lines.find((x) => x.slot.id === chosen);
+    if (!line) throw new NotFoundError();
+    return line.slot;
+  }
+  if (!standing.verified) return null;
+  return (lines.find((x) => !x.mark) ?? lines[0])?.slot ?? null;
+}
 
 /** HR has checked the copy on file: a new one is taken only after that tick is taken back. */
 function notChecked(standing: FormStanding): void {
@@ -888,11 +930,12 @@ export async function completeScanUpload(
   code: string,
   intentId: string,
   deps: DocumentDeps = {},
+  chosen?: string,
 ): Promise<void> {
   stillOpen(access);
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
-  const line = returnSlot(access, standing);
+  const line = returnSlot(access, standing, chosen);
   if (!line) notChecked(standing);
   const [intent] = await access.s.tx
     .select({

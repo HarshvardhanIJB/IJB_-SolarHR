@@ -18,7 +18,7 @@ import {
   type WordingKind,
 } from './permissions';
 import { requirePermission, requireStaff, sessionToday } from './context';
-import { proposeConfirmation, redrawUnsigned } from './kit/reveals';
+import { proposeConfirmation, redrawUnsigned, withdrawConfirmations } from './kit/reveals';
 import { addDays } from './state';
 import { SECTION_KEYS } from './steps';
 
@@ -90,6 +90,7 @@ export async function updateSettings(s: ScopedSession, raw: SettingsInput): Prom
     .where(eq(onboardingSettings.orgId, s.actor.orgId))
     .returning();
   await proposeConfirmation(s, added);
+  if (asked) await withdrawConfirmations(s, asked);
   await redrawUnsigned(s, removed as Statutory[]);
   await s.audit({
     action: 'onboarding.settings.update',
