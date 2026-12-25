@@ -20,6 +20,8 @@ export interface BundleFile {
   created: string;
   expires: string;
   signatures: string[];
+  /** Said beside the file, for example that it was removed from the person's file. */
+  note: string;
 }
 
 export interface BundleInfo {
@@ -33,6 +35,8 @@ export interface BundleInfo {
   summary: [string, string][];
   /** Records held that the requester could not open, counted by group. */
   omitted: Record<string, number>;
+  /** Listed but not included: each carries an identity or account number in full. */
+  withheld: { title: string; typeName: string; group: string; sha256: string[] }[];
 }
 
 export interface BundlePart {
@@ -79,6 +83,8 @@ export function splitIntoParts(sizes: readonly number[], partBytes: number): num
   });
 }
 
+const WITHHELD_NOTE = 'withheld: holds identity or account numbers in full';
+
 export function indexOf(
   info: BundleInfo,
   files: readonly BundleFile[],
@@ -104,20 +110,38 @@ export function indexOf(
       'Created',
       'Expires',
       'Signatures',
+      'Note',
     ],
-    files.map((file, i) => [
-      partOf[i]!,
-      file.path,
-      entries[i]!.sha256,
-      file.bytes.length,
-      file.group,
-      file.typeName,
-      file.title,
-      file.version ?? '',
-      file.created,
-      file.expires,
-      file.signatures.join('; '),
-    ]),
+    [
+      ...files.map((file, i) => [
+        partOf[i]!,
+        file.path,
+        entries[i]!.sha256,
+        file.bytes.length,
+        file.group,
+        file.typeName,
+        file.title,
+        file.version ?? '',
+        file.created,
+        file.expires,
+        file.signatures.join('; '),
+        file.note,
+      ]),
+      ...info.withheld.map((held) => [
+        '',
+        '',
+        held.sha256.join(' '),
+        '',
+        held.group,
+        held.typeName,
+        held.title,
+        '',
+        '',
+        '',
+        '',
+        WITHHELD_NOTE,
+      ]),
+    ],
   );
   const json = JSON.stringify(
     {
@@ -132,6 +156,7 @@ export function indexOf(
         created: file.created,
         expires: file.expires || null,
         signatures: file.signatures,
+        note: file.note || null,
       })),
     },
     null,

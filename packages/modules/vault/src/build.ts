@@ -13,27 +13,19 @@ import {
   storeDocument,
   type DocumentDeps,
 } from '@solarhr/core/documents';
+import { sha256Hex } from '@solarhr/core/storage';
 import { buildEvidencePdf, type SignatureEvidence } from '@solarhr/core/esign';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
 import {
   documents,
   documentTypes,
-  documentVersions,
   employmentDetails,
   employments,
   orgs,
-  payrollOutputFiles,
-  payrollRuns,
-  statutoryChallans,
-  statutoryFilingFiles,
-  statutoryFilings,
-  statutoryMusterFiles,
-  statutoryRegisterFiles,
   vaultExports,
   type Database,
   type VaultExportPart,
 } from '@solarhr/db';
-import { downloadFile, downloadMuster, downloadRegister } from '@solarhr/module-statutory';
 import {
   listBankAccounts,
   listIdentifiers,
@@ -53,7 +45,7 @@ import {
 import { coversEntity, delegated, need } from './context';
 import { evidenceOf, nameOf } from './evidence';
 import { rightsOf, type ExportRow } from './exports';
-import { groupOf } from './groups';
+import { periodRecords } from './plan';
 import { visiblePerson } from './person-file';
 import { mayOpen, openerOf } from './sources';
 
@@ -151,38 +143,42 @@ async function gatherPerson(
     ...(await identifierLines(s, personId, row.inFull, row.reason)),
   ];
 
+  const plan = row.plan;
   const files: BundleFile[] = [];
-  const omitted: Record<string, number> = {};
+  const omitted: Record<string, number> = { ...plan.omitted };
   const name = pathNamer();
+  const listedAt = new Date(plan.at);
   let signatureCount = 0;
-  for (const held of (await collect(s, [personId])).documents) {
-    const group = groupOf(held.document.ownerEntityType, held.type.key, held.kit);
-    if (!(await mayOpen(s, personId, held))) {
+  const heldNow = new Map(
+    (await collect(s, [personId])).documents.map((held) => [held.document.id, held]),
+  );
+  for (const planned of plan.files) {
+    const group = planned.group;
+    const leftOut = () => {
       omitted[group] = (omitted[group] ?? 0) + 1;
+    };
+    const held = heldNow.get(planned.documentId);
+    if (!held || !(await mayOpen(s, personId, held))) {
+      leftOut();
       continue;
     }
     const opener = openerOf(held);
-    const read: { bytes: Buffer; fileName: string; version: number | null; created: Date }[] = [];
+    const read: { bytes: Buffer; fileName: string; version: number; created: Date }[] = [];
     let evidence: SignatureEvidence[] = [];
     try {
       if (opener?.read) {
         const why = `Records export: ${row.reason}`.slice(0, 200);
         const file = await opener.read(s, held, why, deps);
-        read.push({ ...file, version: null, created: held.document.createdAt });
+        const approved = planned.versions[0]!;
+        // Made again since it was listed: not what was approved.
+        if (sha256Hex(file.bytes) !== approved.sha256) {
+          leftOut();
+          continue;
+        }
+        read.push({ ...file, version: approved.versionNo, created: held.document.createdAt });
       } else {
         const reader = opener?.unlock ? await opener.unlock(s, held, deps) : s;
-        const versions = await reader.tx
-          .select({ id: documentVersions.id })
-          .from(documentVersions)
-          .where(
-            and(
-              eq(documentVersions.orgId, s.actor.orgId),
-              eq(documentVersions.documentId, held.document.id),
-              isNull(documentVersions.purgedAt),
-            ),
-          )
-          .orderBy(asc(documentVersions.versionNo));
-        for (const { id } of versions) {
+        for (const { id } of planned.versions) {
           const file = await readDocument(reader, held.document.id, { versionId: id }, deps);
           read.push({
             bytes: file.bytes,
@@ -191,201 +187,54 @@ async function gatherPerson(
             created: file.version.createdAt,
           });
         }
-        evidence = await evidenceOf(reader, person.name, held);
+        evidence = (await evidenceOf(reader, person.name, held)).filter(
+          (one) => one.signedAt <= listedAt,
+        );
       }
     } catch (error) {
-      // The module's own check said no after all: counted as left out, not a failed export.
+      // The module's own check says no now: counted as left out, not a failed export.
       if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
-      omitted[group] = (omitted[group] ?? 0) + 1;
+      leftOut();
       continue;
     }
     const lines = evidence.map(signatureLine);
+    const note = planned.removed ? 'removed from the file, still held' : '';
     for (const file of read) {
-      const suffix = file.version === null ? '' : ` v${file.version}`;
       files.push({
         path: name(
           group,
-          `${day(file.created)} ${held.document.title}${suffix}${extensionOf(file.fileName)}`,
+          `${day(file.created)} ${planned.title} v${file.version}${extensionOf(file.fileName)}`,
         ),
         bytes: file.bytes,
         group,
-        title: held.document.title,
-        typeName: held.type.name,
-        documentId: held.document.id,
+        title: planned.title,
+        typeName: planned.typeName,
+        documentId: planned.documentId,
         version: file.version,
         created: day(file.created),
         expires: held.document.expiresOn ?? '',
         signatures: lines,
+        note,
       });
     }
     for (const one of evidence) {
       signatureCount += 1;
       files.push({
-        path: name(
-          'evidence',
-          `${day(one.signedAt)} ${held.document.title} - ${one.signerName}.pdf`,
-        ),
+        path: name('evidence', `${day(one.signedAt)} ${planned.title} - ${one.signerName}.pdf`),
         bytes: await buildEvidencePdf(one),
         group: 'evidence',
-        title: held.document.title,
+        title: planned.title,
         typeName: 'Signature evidence',
-        documentId: held.document.id,
+        documentId: planned.documentId,
         version: null,
         created: day(one.signedAt),
         expires: '',
         signatures: [signatureLine(one)],
+        note,
       });
     }
   }
   return { files, summary, omitted, signatures: signatureCount };
-}
-
-interface PeriodRecord {
-  documentId: string;
-  group: 'registers' | 'returns' | 'challans' | 'pay_register';
-  /**
-   * The source module's own gate: its permission, scope and file checks. It throws where the
-   * requester may not have the file, and the record is then counted as left out.
-   */
-  allowed: (s: ScopedSession, deps: DocumentDeps) => Promise<unknown>;
-  /** The file's own right, added for the read once the module has said yes. */
-  delegate: boolean;
-}
-
-async function periodRecords(s: ScopedSession, row: ExportRow): Promise<PeriodRecord[]> {
-  const orgId = s.actor.orgId;
-  const entity = row.legalEntityId!;
-  const from = row.periodFrom!;
-  const to = row.periodTo!;
-  const out: PeriodRecord[] = [];
-  const registers = await s.tx
-    .select({ id: statutoryRegisterFiles.id, documentId: statutoryRegisterFiles.documentId })
-    .from(statutoryRegisterFiles)
-    .where(
-      and(
-        eq(statutoryRegisterFiles.orgId, orgId),
-        eq(statutoryRegisterFiles.legalEntityId, entity),
-        eq(statutoryRegisterFiles.status, 'ready'),
-        gte(statutoryRegisterFiles.month, from),
-        lte(statutoryRegisterFiles.month, to),
-      ),
-    )
-    .orderBy(asc(statutoryRegisterFiles.madeAt));
-  for (const r of registers) {
-    out.push({
-      documentId: r.documentId!,
-      group: 'registers',
-      delegate: true,
-      allowed: (session, deps) => downloadRegister(session, { fileId: r.id }, deps),
-    });
-  }
-  const musters = await s.tx
-    .select({ id: statutoryMusterFiles.id, documentId: statutoryMusterFiles.documentId })
-    .from(statutoryMusterFiles)
-    .where(
-      and(
-        eq(statutoryMusterFiles.orgId, orgId),
-        eq(statutoryMusterFiles.legalEntityId, entity),
-        eq(statutoryMusterFiles.status, 'ready'),
-        lte(statutoryMusterFiles.periodFrom, to),
-        gte(statutoryMusterFiles.periodTo, from),
-      ),
-    )
-    .orderBy(asc(statutoryMusterFiles.madeAt));
-  for (const r of musters) {
-    out.push({
-      documentId: r.documentId!,
-      group: 'registers',
-      delegate: true,
-      allowed: (session, deps) => downloadMuster(session, { fileId: r.id }, deps),
-    });
-  }
-  const returns = await s.tx
-    .select({ id: statutoryFilingFiles.id, documentId: statutoryFilingFiles.documentId })
-    .from(statutoryFilingFiles)
-    .innerJoin(statutoryFilings, eq(statutoryFilings.id, statutoryFilingFiles.filingId))
-    .where(
-      and(
-        eq(statutoryFilingFiles.orgId, orgId),
-        eq(statutoryFilingFiles.status, 'generated'),
-        eq(statutoryFilings.legalEntityId, entity),
-        lte(statutoryFilings.periodFrom, to),
-        gte(statutoryFilings.periodTo, from),
-      ),
-    )
-    .orderBy(asc(statutoryFilingFiles.madeAt));
-  for (const r of returns) {
-    out.push({
-      documentId: r.documentId,
-      group: 'returns',
-      delegate: true,
-      // The statutory module checks the file against its filing before handing it over.
-      allowed: (session, deps) => downloadFile(session, { fileId: r.id }, deps),
-    });
-  }
-  const challans = await s.tx
-    .select({ documentId: statutoryChallans.proofDocumentId })
-    .from(statutoryChallans)
-    .where(
-      and(
-        eq(statutoryChallans.orgId, orgId),
-        eq(statutoryChallans.legalEntityId, entity),
-        inArray(statutoryChallans.status, ['pending', 'confirmed']),
-        gte(statutoryChallans.eventDate, from),
-        lte(statutoryChallans.eventDate, to),
-      ),
-    )
-    .orderBy(asc(statutoryChallans.recordedAt));
-  for (const r of challans) {
-    if (!r.documentId) continue;
-    out.push({
-      documentId: r.documentId,
-      group: 'challans',
-      // A proof is opened by the document store's own rule, under the requester's own right.
-      delegate: false,
-      allowed: async (session) => {
-        if (!coversEntity(session, 'statutory.filing.read', entity)) throw new AccessDeniedError();
-      },
-    });
-  }
-  const pay = await s.tx
-    .select({
-      documentId: payrollOutputFiles.documentId,
-      runId: payrollOutputFiles.runId,
-      kind: payrollOutputFiles.kind,
-    })
-    .from(payrollOutputFiles)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollOutputFiles.runId))
-    .where(
-      and(
-        eq(payrollOutputFiles.orgId, orgId),
-        inArray(payrollOutputFiles.kind, ['register_xlsx', 'register_pdf']),
-        eq(payrollRuns.legalEntityId, entity),
-        lte(payrollRuns.periodFrom, to),
-        gte(payrollRuns.periodTo, from),
-      ),
-    )
-    .orderBy(asc(payrollOutputFiles.createdAt));
-  // A register made again replaces the one before: the last of each format per run.
-  const latest = new Map(pay.map((r) => [`${r.runId}:${r.kind}`, r.documentId]));
-  for (const documentId of latest.values()) {
-    out.push({
-      documentId,
-      group: 'pay_register',
-      delegate: true,
-      // The payroll module's rule for its register: both rights, and the run in scope.
-      allowed: async (session) => {
-        for (const permission of [
-          'payroll.register.read',
-          'payroll.result.read',
-          'payroll.run.read',
-        ]) {
-          if (!coversEntity(session, permission, entity)) throw new AccessDeniedError();
-        }
-      },
-    });
-  }
-  return out;
 }
 
 async function gatherPeriod(
@@ -394,47 +243,69 @@ async function gatherPeriod(
   deps: DocumentDeps,
 ): Promise<Gathered> {
   if (!coversEntity(s, 'vault.export.request', row.legalEntityId!)) throw new AccessDeniedError();
+  const plan = row.plan;
   const files: BundleFile[] = [];
-  const omitted: Record<string, number> = {};
+  const omitted: Record<string, number> = { ...plan.omitted };
   const name = pathNamer();
-  const seen = new Set<string>();
-  for (const record of await periodRecords(s, row)) {
-    if (seen.has(record.documentId)) continue;
-    seen.add(record.documentId);
+  const records = new Map(
+    (
+      await periodRecords(s, {
+        legalEntityId: row.legalEntityId!,
+        periodFrom: row.periodFrom!,
+        periodTo: row.periodTo!,
+      })
+    ).map((record) => [record.documentId, record]),
+  );
+  for (const planned of plan.files) {
+    const leftOut = () => {
+      omitted[planned.group] = (omitted[planned.group] ?? 0) + 1;
+    };
+    const record = records.get(planned.documentId);
     const [found] = await s.tx
       .select({ document: documents, type: documentTypes })
       .from(documents)
       .innerJoin(documentTypes, eq(documentTypes.id, documents.documentTypeId))
-      .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, record.documentId)));
-    if (!found || found.document.status === 'purged') continue;
-    try {
-      await record.allowed(s, deps);
-    } catch (error) {
-      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
-      omitted[record.group] = (omitted[record.group] ?? 0) + 1;
+      .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, planned.documentId)));
+    if (!record || !found || found.document.status === 'purged') {
+      leftOut();
       continue;
     }
-    const access = delegated(s, [
-      'documents.document.read',
-      'documents.sensitive.read',
-      ...(record.delegate && found.type.readPermission ? [found.type.readPermission] : []),
-    ]);
-    const file = await readDocument(access, record.documentId, {}, deps);
-    files.push({
-      path: name(
-        record.group,
-        `${day(file.version.createdAt)} ${found.document.title}${extensionOf(file.version.fileName)}`,
-      ),
-      bytes: file.bytes,
-      group: record.group,
-      title: found.document.title,
-      typeName: found.type.name,
-      documentId: record.documentId,
-      version: file.version.versionNo,
-      created: day(file.version.createdAt),
-      expires: found.document.expiresOn ?? '',
-      signatures: [],
-    });
+    try {
+      await record.allowed(s, deps);
+      // Without a right of the module's own to add, the requester reads with exactly theirs.
+      const access = record.delegate
+        ? delegated(s, [
+            'documents.document.read',
+            'documents.sensitive.read',
+            ...(found.type.readPermission ? [found.type.readPermission] : []),
+          ])
+        : s;
+      const file = await readDocument(
+        access,
+        planned.documentId,
+        { versionId: planned.versions[0]!.id },
+        deps,
+      );
+      files.push({
+        path: name(
+          planned.group,
+          `${day(file.version.createdAt)} ${planned.title}${extensionOf(file.version.fileName)}`,
+        ),
+        bytes: file.bytes,
+        group: planned.group,
+        title: planned.title,
+        typeName: planned.typeName,
+        documentId: planned.documentId,
+        version: file.version.versionNo,
+        created: day(file.version.createdAt),
+        expires: found.document.expiresOn ?? '',
+        signatures: [],
+        note: planned.removed ? 'removed from the file, still held' : '',
+      });
+    } catch (error) {
+      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+      leftOut();
+    }
   }
   return {
     files,
@@ -527,6 +398,7 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
       identifiers: row.inFull ? 'in full' : 'masked',
       summary: found.summary,
       omitted: found.omitted,
+      withheld: row.plan.withheld,
     };
     return { gathered: found, info: header };
   });
@@ -584,6 +456,7 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
       metadata: {
         identifiers: row.inFull ? 'in full' : 'masked',
         omitted: gathered.omitted,
+        withheld: row.plan.withheld.length,
         parts: stored.map((part) => part.sha256),
         files: bundle.entries.map((entry) => ({
           path: entry.path,

@@ -60,7 +60,7 @@ describe('signed PDF', () => {
     expect(pdf.pageTexts[0]).not.toContain('Signed electronically');
   });
 
-  it('replaces characters the built-in font cannot draw instead of failing', async () => {
+  it('prints what the font cannot draw as code points, never as a question mark', async () => {
     const signed = await buildSignedPdf(await samplePdf('x'), {
       reference: 'ESG-TEST000000000003',
       title: 'Letter',
@@ -69,6 +69,11 @@ describe('signed PDF', () => {
       placement: 'last_page',
       entries: [entry(1, { signerName: 'अनन्या Demo', typedName: 'अनन्या Demo' })],
     });
-    expect((await inspectPdf(signed)).pages).toBe(2);
+    const pdf = await inspectPdf(signed);
+    expect(pdf.pages).toBe(2);
+    const certificate = pdf.pageTexts[1]!;
+    expect(certificate).toContain('[U+0905]');
+    expect(certificate).toContain('code point');
+    expect(pdf.pageTexts.join(' ')).not.toContain('?');
   });
 });

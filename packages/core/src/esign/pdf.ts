@@ -57,29 +57,65 @@ const MUTED = rgb(0.431, 0.431, 0.451);
 const RULE = rgb(0.78, 0.78, 0.8);
 const A4: [number, number] = [595.28, 841.89];
 
-function safe(font: PDFFont, text: string): string {
+/**
+ * The text as the font can set it, losing nothing: a character the font lacks becomes `[U+XXXX]`,
+ * never "?". `lossless` is true when nothing had to be replaced.
+ */
+export function printableText(font: PDFFont, text: string): { text: string; lossless: boolean } {
   const supported = new Set(font.getCharacterSet());
-  return [...text].map((char) => (supported.has(char.codePointAt(0)!) ? char : '?')).join('');
+  let lossless = true;
+  const out = [...text]
+    .map((char) => {
+      const code = char.codePointAt(0)!;
+      if (code === 9 || code === 10 || code === 13) return ' ';
+      if (supported.has(code)) return char;
+      lossless = false;
+      return `[U+${code.toString(16).toUpperCase().padStart(4, '0')}]`;
+    })
+    .join('');
+  return { text: out, lossless };
 }
+
+/** Said on a page that had to print code points. */
+export const CODE_POINT_NOTE =
+  'This page’s font cannot set every character. Each such character is printed as its code point in square brackets, for example [U+0930]. The stored record holds the text as it was entered.';
 
 function utc(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-function wrap(font: PDFFont, text: string, size: number, width: number): string[] {
+/** Lines of at most `width`: by words, and inside a word that is wider than a whole line. */
+export function wrapLines(font: PDFFont, text: string, size: number, width: number): string[] {
+  const fits = (value: string) => font.widthOfTextAtSize(value, size) <= width;
   const lines: string[] = [];
   let line = '';
-  for (const word of safe(font, text).split(/\s+/)) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) > width && line) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = candidate;
+  for (const word of printableText(font, text).text.split(/ +/)) {
+    const joined = line ? `${line} ${word}` : word;
+    if (fits(joined)) {
+      line = joined;
+      continue;
+    }
+    if (line) lines.push(line);
+    line = '';
+    for (const char of word) {
+      if (line && !fits(line + char)) {
+        lines.push(line);
+        line = '';
+      }
+      line += char;
     }
   }
   if (line) lines.push(line);
   return lines;
+}
+
+/**
+ * A name in a signature box, where there is room for one short line: as it is, or a pointer to the
+ * certificate page, which prints it whole. Never cut in the middle of a code point.
+ */
+function boxed(font: PDFFont, text: string, length: number): string {
+  const printed = printableText(font, text);
+  return printed.lossless ? printed.text.slice(0, length) : 'Name: see the certificate page';
 }
 
 async function drawBlock(
@@ -108,7 +144,7 @@ async function drawBlock(
       height: image.height * scale,
     });
   } else {
-    page.drawText(safe(fonts.script, entry.typedName ?? entry.signerName).slice(0, 30), {
+    page.drawText(boxed(fonts.script, entry.typedName ?? entry.signerName, 30), {
       x,
       y: y + 42,
       size: 17,
@@ -122,14 +158,14 @@ async function drawBlock(
     thickness: 0.6,
     color: INK,
   });
-  page.drawText(safe(fonts.bold, entry.signerName).slice(0, 34), {
+  page.drawText(boxed(fonts.bold, entry.signerName, 34), {
     x,
     y: y + 21,
     size: 8.5,
     font: fonts.bold,
     color: INK,
   });
-  page.drawText(safe(fonts.regular, entry.roleLabel).slice(0, 38), {
+  page.drawText(boxed(fonts.regular, entry.roleLabel, 38), {
     x,
     y: y + 11,
     size: 7.5,
@@ -162,7 +198,7 @@ export async function buildSignedPdf(original: Uint8Array, input: StampInput): P
       font: fonts.bold,
       color: INK,
     });
-    blockPage.drawText(safe(fonts.regular, input.title).slice(0, 90), {
+    blockPage.drawText(printableText(fonts.regular, input.title).text.slice(0, 90), {
       x: 48,
       y: A4[1] - 100,
       size: 10,
@@ -189,8 +225,10 @@ export async function buildSignedPdf(original: Uint8Array, input: StampInput): P
   let y = A4[1] - 64;
   const left = 48;
   const textWidth = A4[0] - 2 * left;
+  let replaced = false;
   const line = (text: string, size: number, font: PDFFont, color = INK, gap = 6) => {
-    for (const part of wrap(font, text, size, textWidth)) {
+    if (!printableText(font, text).lossless) replaced = true;
+    for (const part of wrapLines(font, text, size, textWidth)) {
       cert.drawText(part, { x: left, y, size, font, color });
       y -= size + gap;
     }
@@ -251,6 +289,11 @@ export async function buildSignedPdf(original: Uint8Array, input: StampInput): P
     MUTED,
     3,
   );
+
+  if (replaced) {
+    y -= 6;
+    line(CODE_POINT_NOTE, 8, fonts.regular, MUTED, 3);
+  }
 
   const manifest: Manifest = {
     v: 1,

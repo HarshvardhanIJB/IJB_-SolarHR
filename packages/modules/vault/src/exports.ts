@@ -15,6 +15,7 @@ import { personCondition } from '@solarhr/module-people';
 import { z } from 'zod';
 import { EXPORT_ENTITY, EXPORT_FILE_ACCESS } from './constants';
 import { can, coversEntity, delegated, inScope, myPersonIds, need, userOf } from './context';
+import { planPeriod, planPerson } from './plan';
 
 /*
  * Asking for a bundle, the second user's decision, and fetching it. Every export is approved. The
@@ -94,6 +95,7 @@ export async function requestExport(
       inFull: input.inFull,
       reason: input.reason,
       requestedBy: me,
+      plan: await planPerson(s, person.id, input.inFull),
     };
   } else {
     const [entity] = await s.tx
@@ -115,6 +117,15 @@ export async function requestExport(
       inFull: input.inFull,
       reason: input.reason,
       requestedBy: me,
+      plan: await planPeriod(
+        s,
+        {
+          legalEntityId: entity.id,
+          periodFrom: `${input.fromMonth}-01`,
+          periodTo: lastDay(input.toMonth),
+        },
+        input.inFull,
+      ),
     };
   }
   const [row] = await s.tx.insert(vaultExports).values(values).returning();
@@ -130,6 +141,8 @@ export async function requestExport(
       periodTo: row!.periodTo,
       identifiers: row!.inFull ? 'in full' : 'masked',
       reason: row!.reason,
+      listed: row!.plan.files.map((file) => file.documentId),
+      withheld: row!.plan.withheld.length,
     },
   });
   const approval = await submitForApproval(s, {
@@ -208,6 +221,9 @@ export interface ExportView {
   parts: { part: number; fileName: string; sha256: string; sizeBytes: number }[];
   files: number;
   omitted: Record<string, number>;
+  /** What the second user approves: the files by group, and how many are withheld. */
+  listed: Record<string, number>;
+  withheld: number;
 }
 
 /** Own requests, and for an approver everyone's; never one about the viewer themselves. */
@@ -266,7 +282,12 @@ export async function listExports(
         sizeBytes: part.sizeBytes,
       })),
       files: row.manifest?.files.length ?? 0,
-      omitted: row.manifest?.omitted ?? {},
+      omitted: row.manifest?.omitted ?? row.plan.omitted,
+      listed: row.plan.files.reduce<Record<string, number>>(
+        (by, file) => ({ ...by, [file.group]: (by[file.group] ?? 0) + 1 }),
+        {},
+      ),
+      withheld: row.plan.withheld.length,
     };
   });
 }

@@ -5,6 +5,7 @@ import type { ScopedSession } from '../access/scope';
 import {
   entityTypesAlwaysHiddenFromSubject,
   entityTypesHiddenFromSubject,
+  entityTypesWithHiddenSql,
   findApprovalEntity,
   type ApprovalRequestRow,
 } from './registry';
@@ -77,7 +78,15 @@ export function notHiddenFromSubject(user: string): SQL {
     always.length === 0
       ? sql`${approvalRequests.status} = 'approved'`
       : sql`(${approvalRequests.status} = 'approved' and ${approvalRequests.entityType} not in (${list(always)}))`;
-  return sql`(${approvalRequests.entityType} not in (${list(hidden)}) or ${approved}
+  const stored = sql`(${approvalRequests.entityType} not in (${list(hidden)}) or ${approved}
      or ${approvalRequests.makerId} = ${user}::uuid or ${approvalRequests.submittedBy} = ${user}::uuid
      or ${notSubjectOfRequest(sql`${user}::uuid`)})`;
+  // Further subjects of one request (two people on one held document): never shown to them either.
+  const further = entityTypesWithHiddenSql().map(
+    (def) => sql`(${approvalRequests.entityType} <> ${def.entityType}
+      or ${approvalRequests.makerId} = ${user}::uuid
+      or ${approvalRequests.submittedBy} = ${user}::uuid
+      or not (${def.sql(sql`${user}::uuid`)}))`,
+  );
+  return sql.join([stored, ...further], sql` and `);
 }

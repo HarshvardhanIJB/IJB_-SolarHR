@@ -1,6 +1,6 @@
 import { defineApprovalEntity } from '@solarhr/core';
-import { eq } from '@solarhr/db/orm';
-import { legalHolds } from '@solarhr/db';
+import { eq, sql } from '@solarhr/db/orm';
+import { approvalRequests, legalHolds, people } from '@solarhr/db';
 import { registerRemovableFileOwner } from '@solarhr/core/documents';
 import { EXPORT_ENTITY, EXPORT_OWNER_TYPE, POLICY_ENTITY, RELEASE_ENTITY } from './constants';
 import { decideExport } from './exports';
@@ -35,11 +35,18 @@ export function registerVaultModule(): void {
     // A hold on one document can be about more than one person: all of them are its subjects.
     currentSubjects: async (s, request) => {
       const [hold] = await s.tx
-        .select({ personIds: legalHolds.personIds })
+        .select({ personIds: legalHolds.personIds, partyUserIds: legalHolds.partyUserIds })
         .from(legalHolds)
         .where(eq(legalHolds.id, request.entityId));
-      return hold?.personIds ?? [];
+      // The parties to a held case are refused as approvers like the people themselves.
+      return hold ? [...hold.personIds, ...hold.partyUserIds] : [];
     },
+    hiddenFromSql: (user) => sql`exists (
+      select 1 from ${legalHolds}
+       where ${legalHolds.id} = ${approvalRequests.entityId}
+         and (${user} = any(${legalHolds.partyUserIds}) or exists (
+           select 1 from ${people}
+            where ${people.id} = any(${legalHolds.personIds}) and ${people.userId} = ${user})))`,
     readPermission: 'vault.hold.release',
     onApproved: ({ session, trusted, request }) =>
       approveHoldRelease(session, trusted, request.entityId),

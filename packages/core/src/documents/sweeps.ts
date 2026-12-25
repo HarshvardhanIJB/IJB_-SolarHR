@@ -200,6 +200,17 @@ export async function runRetentionSweep(
           ),
         )
         .for('update');
+      // Kept without knowing whose it is: said aloud, so the owner type gets mapped.
+      const unplaced = await s.tx.execute<{ type: string }>(sql`
+        select distinct owner_entity_type as type from documents
+         where org_id = ${org.id}::uuid and status in ('active', 'deleted') and purged_at is null
+           and retention_until <= ${today} and not document_owner_is_mapped(owner_entity_type)
+           and document_is_held(id)`);
+      for (const row of unplaced.rows) {
+        console.warn(
+          `[documents] retention: ${row.type} is mapped to no person; kept under a hold`,
+        );
+      }
       if (due.length === 0) return;
       await s.tx
         .update(documents)

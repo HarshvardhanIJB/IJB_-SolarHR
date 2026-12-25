@@ -20,7 +20,8 @@
     "unsupportedType": "This file type is not accepted here. Use {types}.",
     "tooLarge": "The file is too large. The limit is {max}.",
     "empty": "The file is empty.",
-    "mustBeKept": "This document has to be kept and cannot be removed."
+    "mustBeKept": "This document has to be kept and cannot be removed.",
+    "keptUnmapped": "This document is kept: the product does not know whose records these are, and a legal hold stands."
   },
   "loading": "Loading…",
   "emptyTitle": "No documents yet",

@@ -68,7 +68,7 @@ export async function removeGeneratedDocument(
     throw new ConflictError('errors.documents.notGenerated');
   const held = versions.filter((version) => !version.purgedAt);
   if (held.length === 0 && document.status === 'purged') return { versions: 0 };
-  await assertNotHeld(s, document.id);
+  await assertNotHeld(s, document);
   const store = deps.store ?? getObjectStore();
   const now = (deps.now ?? (() => new Date()))();
   // The object first: if that fails nothing is recorded as gone.

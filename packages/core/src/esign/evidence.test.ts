@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { buildEvidencePdf, printableText, type SignatureEvidence } from './evidence';
+import { buildEvidencePdf, type SignatureEvidence } from './evidence';
+import { printableText, wrapLines } from './pdf';
 
 const evidence: SignatureEvidence = {
   reference: 'ESG-KTWB-ZHQD-XNPL',
@@ -26,6 +27,14 @@ describe('signature evidence', () => {
       lossless: false,
     });
     expect(printableText(font, 'Zoë Demo?')).toEqual({ text: 'Zoë Demo?', lossless: true });
+  });
+
+  it('breaks a name too long for one line instead of losing its end', async () => {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const lines = wrapLines(font, 'अ'.repeat(60), 10, 200);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join('')).toBe('[U+0905]'.repeat(60));
   });
 
   it('makes the same bytes for the same signature, so a listed hash stays true', async () => {

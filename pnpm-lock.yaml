@@ -1970,6 +1970,9 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-offboarding':
+        specifier: workspace:*
+        version: link:../offboarding
       '@solarhr/module-onboarding':
         specifier: workspace:*
         version: link:../onboarding

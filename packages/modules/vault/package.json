@@ -17,6 +17,7 @@
   "dependencies": {
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
+    "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-people": "workspace:*",

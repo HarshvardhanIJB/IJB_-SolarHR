@@ -4,6 +4,7 @@ import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from 'pdf
 import type { ScopedSession } from '../access/scope';
 import { loadReadable } from '../documents/service';
 import { NotFoundError } from '../errors';
+import { CODE_POINT_NOTE, printableText, wrapLines } from './pdf';
 
 /*
  * The evidence page of one signature: who, when, how, the drawn image, from where, what was signed
@@ -39,25 +40,6 @@ const A4: [number, number] = [595.28, 841.89];
 const LEFT = 56;
 const WIDTH = A4[0] - 2 * LEFT;
 
-/**
- * The text as the font can set it, losing nothing: a character the font lacks becomes `[U+XXXX]`.
- * `lossless` is true when nothing had to be replaced.
- */
-export function printableText(font: PDFFont, text: string): { text: string; lossless: boolean } {
-  const supported = new Set(font.getCharacterSet());
-  let lossless = true;
-  const out = [...text]
-    .map((char) => {
-      const code = char.codePointAt(0)!;
-      if (code === 9 || code === 10 || code === 13) return ' ';
-      if (supported.has(code)) return char;
-      lossless = false;
-      return `[U+${code.toString(16).toUpperCase().padStart(4, '0')}]`;
-    })
-    .join('');
-  return { text: out, lossless };
-}
-
 const stamp = (at: Date) => `${at.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 
 const METHOD_WORDS = {
@@ -87,28 +69,8 @@ export async function buildEvidencePdf(input: SignatureEvidence): Promise<Uint8A
   };
   /** Wraps by words, and inside a word that is wider than the line (a hash, a long device name). */
   const write = (value: string, size: number, font: PDFFont, color = INK) => {
-    const printed = printableText(font, value);
-    if (!printed.lossless) replaced = true;
-    const fits = (text: string) => font.widthOfTextAtSize(text, size) <= WIDTH;
-    const lines: string[] = [];
-    let line = '';
-    for (const word of printed.text.split(/ +/)) {
-      const joined = line ? `${line} ${word}` : word;
-      if (fits(joined)) {
-        line = joined;
-        continue;
-      }
-      if (line) lines.push(line);
-      line = '';
-      for (const char of word) {
-        if (!fits(line + char)) {
-          lines.push(line);
-          line = '';
-        }
-        line += char;
-      }
-    }
-    if (line) lines.push(line);
+    if (!printableText(font, value).lossless) replaced = true;
+    const lines = wrapLines(font, value, size, WIDTH);
     for (const text of lines) {
       room(size + 5);
       page.drawText(text, { x: LEFT, y, size, font, color });
@@ -169,12 +131,7 @@ export async function buildEvidencePdf(input: SignatureEvidence): Promise<Uint8A
   }
   if (replaced) {
     y -= 6;
-    write(
-      'This page’s font cannot set every character. Each such character is printed as its code point in square brackets, for example [U+0930]. The stored record holds the text as it was entered.',
-      9,
-      regular,
-      MUTED,
-    );
+    write(CODE_POINT_NOTE, 9, regular, MUTED);
   }
   return pdf.save({ useObjectStreams: false });
 }

@@ -101,7 +101,7 @@
   "export": {
     "personTitle": "Export the file of {name}",
     "periodTitle": "Export a period’s statutory records",
-    "description": "A second user has to approve. The bundle is made with the rights you have at that moment.",
+    "description": "A second user approves the list of files as it stands now. It is made with the rights you have at that moment; nothing added later joins it.",
     "ask": "Ask for approval",
     "asked": "Sent for approval.",
     "entity": "Legal entity",
@@ -109,8 +109,8 @@
     "to": "To month",
     "reason": "Reason",
     "reasonHint": "The approver and the audit log see this.",
-    "inFull": "Print identity numbers in full",
-    "inFullHint": "Only numbers you may reveal. The approver sees that you asked for this."
+    "inFull": "Include identity and account numbers in full",
+    "inFullHint": "Without this, files that may hold them (identity proofs, statutory forms, pay documents, returns, registers) are left out and listed. The approver sees which you chose."
   },
   "exports": {
     "title": "Exports",
@@ -122,7 +122,9 @@
     "contents": "{count, plural, one {# file} other {# files}}, available until {date}",
     "omitted": "Left out because the person who asked may not open them: {list}",
     "download": "Download",
-    "downloadPart": "Download part {part}"
+    "downloadPart": "Download part {part}",
+    "listed": "{count, plural, one {# record} other {# records}} listed: {list}",
+    "withheld": "{count, plural, one {# file is} other {# files are}} left out of this masked export because it may hold identity or account numbers in full. The index names each one."
   },
   "exportStatus": {
     "pending": "Waiting for approval",
@@ -233,6 +235,8 @@
     "settlements_revealReason": "Give a reason of 3 to 200 characters.",
     "payrollOutputs_notReady": "That payslip is not ready yet.",
     "settlements_statementNotReady": "That statement is not ready yet.",
-    "vault_exportOwnFile": "You cannot export your own file here. Ask a colleague to."
+    "vault_exportOwnFile": "You cannot export your own file here. Ask a colleague to.",
+    "documents_keptUnmapped": "This document is kept: the product does not know whose records these are, and a legal hold stands.",
+    "vault_partyToCase": "You are part of the case this hold covers. Ask a colleague."
   }
 }

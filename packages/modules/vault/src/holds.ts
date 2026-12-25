@@ -7,6 +7,8 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { lockForHold } from '@solarhr/core/documents';
+import { getExit } from '@solarhr/module-offboarding';
+import { getCaseView } from '@solarhr/module-onboarding';
 import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
 import {
   documents,
@@ -142,6 +144,9 @@ export async function placeHold(s: ScopedSession, raw: HoldInput): Promise<{ hol
   if (target.personIds.some((id) => mine.includes(id)) || target.partyUserIds.includes(me)) {
     throw new ValidationError('errors.vault.holdOnYourself');
   }
+  if (input.targetKind === 'onboarding_case' || input.targetKind === 'exit_case') {
+    if (!(await opensCase(s, input.targetKind, input.targetId))) throw new NotFoundError();
+  }
   // Outside the placer's scope is "not found", like the record itself.
   if (!(await inScope(s, 'vault.hold.place', target))) throw new NotFoundError();
   const [row] = await s.tx
@@ -151,6 +156,7 @@ export async function placeHold(s: ScopedSession, raw: HoldInput): Promise<{ hol
       targetKind: input.targetKind,
       targetId: input.targetId,
       personIds: target.personIds,
+      partyUserIds: target.partyUserIds.filter((id): id is string => id !== null),
       legalEntityId: target.legalEntityId,
       label: target.label,
       reason: input.reason,
@@ -283,6 +289,7 @@ export async function requestHoldRelease(
   const input = releaseInput.parse(raw);
   const hold = await lockHold(s, input.holdId);
   if (!(await inScope(s, 'vault.hold.place', hold))) throw new NotFoundError();
+  if (hold.partyUserIds.includes(me)) throw new ValidationError('errors.vault.partyToCase');
   if (hold.releasedAt) throw new ConflictError('errors.vault.holdReleased');
   if (hold.releaseStatus === 'pending') throw new ConflictError('errors.vault.releaseOpen');
   await s.tx
@@ -329,6 +336,7 @@ export async function approveHoldRelease(
   const me = userOf(session);
   const hold = await lockHold(session, holdId);
   if (!(await inScope(session, 'vault.hold.release', hold))) throw new AccessDeniedError();
+  if (hold.partyUserIds.includes(me)) throw new ValidationError('errors.vault.partyToCase');
   if (hold.releasedAt || hold.releaseStatus !== 'pending') {
     throw new ConflictError('errors.vault.alreadyDecided');
   }
@@ -374,9 +382,32 @@ export interface HoldableCase {
   openedOn: Date;
 }
 
-/** The joining and exit cases of one person, to place a hold on. */
+/**
+ * Whether the caller can open this case on its own module's screen: an exit still unannounced, or
+ * a case outside their scope, is not there.
+ */
+async function opensCase(
+  s: ScopedSession,
+  kind: HoldableCase['kind'],
+  id: string,
+): Promise<boolean> {
+  try {
+    if (kind === 'exit_case') await getExit(s, id);
+    else await getCaseView(s, id);
+    return true;
+  } catch (error) {
+    if (error instanceof AccessDeniedError || error instanceof NotFoundError) return false;
+    throw error;
+  }
+}
+
+/** The joining and exit cases of one person that the caller could open, to place a hold on. */
 export async function casesOfPerson(s: ScopedSession, personId: string): Promise<HoldableCase[]> {
   need(s, 'vault.hold.place');
+  // Never one's own: what is being prepared about a person is not for them to see.
+  if ((await myPersonIds(s)).includes(personId)) return [];
+  const about = { personIds: [personId], legalEntityId: null };
+  if (!(await inScope(s, 'vault.hold.place', about))) throw new NotFoundError();
   const joining = await s.tx
     .select({ id: onboardingCases.id, openedOn: onboardingCases.createdAt })
     .from(onboardingCases)
@@ -385,8 +416,13 @@ export async function casesOfPerson(s: ScopedSession, personId: string): Promise
     .select({ id: exitCases.id, openedOn: exitCases.createdAt })
     .from(exitCases)
     .where(and(eq(exitCases.orgId, s.actor.orgId), eq(exitCases.personId, personId)));
-  return [
+  const found: HoldableCase[] = [
     ...joining.map((row) => ({ kind: 'onboarding_case' as const, ...row })),
     ...exits.map((row) => ({ kind: 'exit_case' as const, ...row })),
   ];
+  const open: HoldableCase[] = [];
+  for (const one of found) {
+    if (await opensCase(s, one.kind, one.id)) open.push(one);
+  }
+  return open;
 }

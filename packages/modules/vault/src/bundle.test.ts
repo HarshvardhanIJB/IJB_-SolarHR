@@ -13,6 +13,9 @@ const info: BundleInfo = {
   identifiers: 'masked',
   summary: [['Name', 'Asha Demo']],
   omitted: {},
+  withheld: [
+    { title: 'PAN card', typeName: 'Identity proof', group: 'identity', sha256: ['f'.repeat(64)] },
+  ],
 };
 
 const file = (path: string, text: string): BundleFile => ({
@@ -26,6 +29,7 @@ const file = (path: string, text: string): BundleFile => ({
   created: '2026-12-01',
   expires: '',
   signatures: ['Asha Demo, drawn, 2026-12-01'],
+  note: '',
 });
 
 describe('export bundles', () => {
@@ -44,7 +48,11 @@ describe('export bundles', () => {
       expect(listed.signatures).toEqual(['Asha Demo, drawn, 2026-12-01']);
     }
     expect(entries.map((e) => e.sha256)).toEqual(index.files.map((f) => f.sha256));
-    expect(await zip.file('index.csv')!.async('string')).toContain(entries[1]!.sha256);
+    const csv = await zip.file('index.csv')!.async('string');
+    expect(csv).toContain(entries[1]!.sha256);
+    // What a masked export leaves out is named, never carried.
+    expect(csv).toContain('PAN card');
+    expect(csv).toContain('withheld: holds identity or account numbers in full');
   });
 
   it('splits what is over the part size, with the one index in every part', async () => {

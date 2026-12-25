@@ -17,7 +17,7 @@ import { assertUploadAllowed, isSupportedMediaType } from './media';
 import { documentPermissions as p, documentsResource, documentTypesResource } from './permissions';
 import { resolveDocumentOwner } from './owners';
 import { getVirusScanner, type VirusScanner } from './scan';
-import { assertNotHeld } from './holds';
+import { assertNotHeld, isHeldForRemoval, keptError } from './holds';
 
 /*
  * Document store service (CORE-08). Every function takes the caller's ScopedSession, so scope
@@ -1095,7 +1095,7 @@ export async function deleteDocument(
   if (reason.trim().length < 3) throw new ValidationError('errors.documents.reasonRequired');
   const before = await lockWith(s, documentId, p['documents.document.delete']);
   if (before.status !== 'active') throw new ConflictError('errors.documents.notActive');
-  await assertNotHeld(s, documentId);
+  await assertNotHeld(s, before);
   const [after] = await s.tx
     .update(documents)
     .set({ status: 'deleted', deletedAt: new Date(), updatedBy: s.actor.userId })
@@ -1184,12 +1184,15 @@ export async function confirmPurge(
   // Every document is checked before the first object is removed: a stored file cannot be put
   // back when a later one of the batch turns out to be held or not due.
   const batch: DocumentRow[] = [];
+  const held: DocumentRow[] = [];
   for (const documentId of new Set(input.documentIds)) {
     const document = await lockWith(s, documentId, p['documents.retention.purge']);
     if (document.status !== 'purge_due') throw new ConflictError('errors.documents.notDueForPurge');
-    await assertNotHeld(s, document.id);
+    if (await isHeldForRemoval(s, document.id)) held.push(document);
     batch.push(document);
   }
+  // All of them are named, so the rest can be confirmed again without guessing.
+  if (held.length > 0) throw keptError(held);
   let purged = 0;
   for (const document of batch) {
     const versions = await versionsOf(s, document.id);

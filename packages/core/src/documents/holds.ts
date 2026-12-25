@@ -1,6 +1,7 @@
 import { sql } from '@solarhr/db/orm';
 import type { ScopedSession } from '../access/scope';
 import { ConflictError } from '../errors';
+import { COMPANY_DOCUMENT_OWNERS, PERSON_DOCUMENT_OWNERS } from './person-links';
 
 /*
  * Legal holds, as every removal path sees them. A hold is placed and released by the vault module;
@@ -29,19 +30,46 @@ export async function isDocumentHeld(s: ScopedSession, documentId: string): Prom
 }
 
 /**
- * Refuses to delete or purge a held document. The message does not say "hold": the person a hold
- * is about may be the one asking, and must not learn of it here.
+ * Refuses to delete or purge a held document, naming which. The message does not say whom a hold
+ * is about: the person may be the one asking, and must not learn of it here.
  */
 export class MustBeKeptError extends ConflictError {
-  constructor() {
-    super('errors.documents.mustBeKept');
+  constructor(
+    readonly documentIds: readonly string[],
+    code = 'errors.documents.mustBeKept',
+  ) {
+    super(code, `${code}: ${documentIds.join(', ')}`);
   }
 }
 
-/** Call before any stored object of the document is removed. */
-export async function assertNotHeld(s: ScopedSession, documentId: string): Promise<void> {
+const MAPPED = new Set<string>([...PERSON_DOCUMENT_OWNERS, ...COMPANY_DOCUMENT_OWNERS]);
+
+/** Whether the product knows whom documents of this owner type are about. */
+export const isMappedOwner = (ownerEntityType: string): boolean => MAPPED.has(ownerEntityType);
+
+/** The refusal for held documents; one of an unmapped kind is said to be exactly that. */
+export function keptError(
+  held: readonly { id: string; ownerEntityType: string }[],
+): MustBeKeptError {
+  const unmapped = held.some((one) => !isMappedOwner(one.ownerEntityType));
+  return new MustBeKeptError(
+    held.map((one) => one.id),
+    unmapped ? 'errors.documents.keptUnmapped' : 'errors.documents.mustBeKept',
+  );
+}
+
+/** Takes the removers' lock, so no hold lands between this check and the removal. */
+export async function isHeldForRemoval(s: ScopedSession, documentId: string): Promise<boolean> {
   await s.tx.execute(
     sql`select pg_advisory_xact_lock_shared(hashtextextended(${lockKey(s.actor.orgId)}, 0))`,
   );
-  if (await isDocumentHeld(s, documentId)) throw new MustBeKeptError();
+  return isDocumentHeld(s, documentId);
+}
+
+/** Call before any stored object of the document is removed. */
+export async function assertNotHeld(
+  s: ScopedSession,
+  document: { id: string; ownerEntityType: string },
+): Promise<void> {
+  if (await isHeldForRemoval(s, document.id)) throw keptError([document]);
 }

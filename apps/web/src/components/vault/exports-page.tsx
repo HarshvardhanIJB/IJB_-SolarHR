@@ -81,6 +81,19 @@ function ExportCard({ row }: { row: ExportView }) {
       <p className="text-callout text-text-2">
         {t('asked', { name: row.requestedByName, date: onDay(row.createdAt) })}
       </p>
+      {Object.keys(row.listed).length > 0 && (
+        <p className="text-callout text-text-2" data-testid="export-listed">
+          {t('listed', {
+            count: Object.values(row.listed).reduce((sum, n) => sum + n, 0),
+            list: Object.entries(row.listed)
+              .map(([group, count]) => `${tg(group)} ${count}`)
+              .join(', '),
+          })}
+        </p>
+      )}
+      {row.withheld > 0 && (
+        <p className="text-callout text-text-2">{t('withheld', { count: row.withheld })}</p>
+      )}
       {row.status === 'ready' && row.expiresAt && (
         <p className="text-callout text-text-2">
           {t('contents', { count: row.files, date: onDay(row.expiresAt) })}

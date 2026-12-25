@@ -85,6 +85,11 @@ export const legalHolds = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
+    /** Users who are parties to a held case (who raised an exit): they never release it. */
+    partyUserIds: uuid('party_user_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     /** For the overview per legal entity; null for a record with none. */
     legalEntityId: uuid('legal_entity_id'),
     /** A name for lists: the person, the case, or the document's title. */
@@ -163,6 +168,26 @@ export interface VaultExportManifest {
   rights: string;
 }
 
+export interface VaultPlannedFile {
+  documentId: string;
+  group: string;
+  title: string;
+  typeName: string;
+  /** Removed from the file, still held. */
+  removed: boolean;
+  versions: { id: string; versionNo: number; sha256: string }[];
+}
+
+/** The list drawn up when the export is asked for: what the second user approves. */
+export interface VaultExportPlan {
+  at: string;
+  files: VaultPlannedFile[];
+  /** Left out of a masked export because it carries numbers in full. */
+  withheld: { title: string; typeName: string; group: string; sha256: string[] }[];
+  /** Held but not openable by the requester, by group. */
+  omitted: Record<string, number>;
+}
+
 export interface VaultExportPart {
   documentId: string;
   fileName: string;
@@ -189,6 +214,7 @@ export const vaultExports = pgTable(
     /** Identifiers printed in full in the index, where the requester may reveal them. */
     inFull: boolean('in_full').notNull().default(false),
     reason: text('reason').notNull(),
+    plan: jsonb('plan').$type<VaultExportPlan>().notNull(),
     /** A name for lists: the person, or the entity and the months. */
     label: text('label').notNull(),
     /** pending | approved | running | ready | failed | rejected | withdrawn | expired */
