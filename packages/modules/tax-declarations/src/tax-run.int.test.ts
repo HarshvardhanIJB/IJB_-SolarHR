@@ -116,6 +116,23 @@ const taxOn = (taxable: bigint, table: [bigint | null, bigint][]) => {
 };
 const rupeeUp = (x: bigint) => ((x + 99n) / 100n) * 100n;
 
+/*
+ * The director's rent is declared from August, the first month this system paid them: rent for a
+ * month with no pay on record blocks the person (the engine cannot work out the exemption).
+ */
+const RENT = {
+  from: '2026-08-01',
+  to: '2027-03-31',
+  city: 'mumbai',
+  monthlyRent: '3000000',
+  landlordPan: 'ZZZPZ0001Z',
+} as const;
+const DIRECTOR: DeclarationDataInput = {
+  claims: { investments: '15000000', health_self: '2500000' },
+  rent: [RENT],
+  homeLoanInterest: '20000000',
+};
+
 describe.skipIf(!gate.available)('the pay run and the yearly declaration (database)', () => {
   let t: SeededTestDatabase;
   let team: PayrollTeam;
@@ -184,9 +201,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   /**
    * The year's house rent exemption, worked out here: the least of the allowance received, the rent
    * over a tenth of basic pay, and half of basic pay (Mumbai). The team joined the payroll in August,
-   * so eight months of pay (August to March) carry both. The rent months are the engine's: with no
-   * earlier month recorded it also takes April to July's rent, which have no pay here (twelve months);
-   * once a month is recorded it lists only recorded months, and April to July are gone (eight).
+   * so eight months of pay (August to March) carry the allowance, the basic pay and the rent.
    */
   const rentExemption = (
     basic: bigint,
@@ -307,19 +322,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   });
 
   it('August, before the cut-off, takes the declared amounts under each regime', async () => {
-    await declare(director, 'old', {
-      claims: { investments: '15000000', health_self: '2500000' },
-      rent: [
-        {
-          from: '2026-04-01',
-          to: '2027-03-31',
-          city: 'mumbai',
-          monthlyRent: '3000000',
-          landlordPan: 'ZZZPZ0001Z',
-        },
-      ],
-      homeLoanInterest: '20000000',
-    });
+    await declare(director, 'old', DIRECTOR);
     await declare(head, 'new', {
       claims: { nps_employer: '5000000' },
       previousEmployer: {
@@ -331,7 +334,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       },
     });
     // Proofs, and payroll's decisions, already made before August is computed.
-    const rent = 'rent:2026-04-01:2027-03-31:mumbai';
+    const rent = `rent:${RENT.from}:${RENT.to}:${RENT.city}`;
     for (const itemKey of ['investments', 'health_self', rent])
       await uploadProofForTest(db(), director, store, { taxYear: '2026-27', itemKey });
     for (const itemKey of ['nps_employer', 'previous_employer'])
@@ -384,8 +387,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     expect(d.line('old', 'income.house_property')).toBe(-20_000_000n);
     const basic = d.month('earning.basic');
     const hra = d.month('earning.hra');
-    // Pins the engine's known first-run behaviour (12 rent months): fixed on `claude/tax-first-year`.
-    const exempt = rentExemption(basic, hra, 3_000_000n, 12n);
+    const exempt = rentExemption(basic, hra, 3_000_000n, 8n);
     expect(exempt).toBeGreaterThan(0n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
     expect(d.line('old', 'salary.gross')).toBe(8n * d.gross);
@@ -513,7 +515,6 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
     // The home-loan interest was never proved: it counts as nothing.
     expect(d.line('old', 'income.house_property')).toBe(0n);
     // The rent accepted: ₹20,000 a month of the ₹30,000 declared.
-    // Pins the engine's known first-run behaviour (8 rent months): fixed on `claude/tax-first-year`.
     const exempt = rentExemption(d.month('earning.basic'), d.month('earning.hra'), 2_000_000n, 8n);
     expect(d.line('old', 'exempt.hra.1')).toBe(exempt);
     expect(exempt).toBeLessThan(augDirector.line('old', 'exempt.hra.1'));
@@ -554,20 +555,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   });
 
   it('a declaration changed after the run was computed makes it stale until computed again', async () => {
-    await declare(director, 'old', {
-      claims: { investments: '15000000', health_self: '2500000' },
-      rent: [
-        {
-          from: '2026-04-01',
-          to: '2027-03-31',
-          city: 'mumbai',
-          monthlyRent: '3000000',
-          landlordPan: 'ZZZPZ0001Z',
-        },
-      ],
-      homeLoanInterest: '20000000',
-      parentsSenior: true,
-    });
+    await declare(director, 'old', { ...DIRECTOR, parentsSenior: true });
     const stale = (await as(preparer, (s) => getRun(s, { runId: sepRun }))).stale;
     expect(stale).toEqual([
       {
@@ -576,6 +564,25 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       },
     ]);
     expect((await compute(sepRun)).stale).toEqual([]);
+  });
+
+  it('rent declared for a month with no pay on record blocks the person, by name', async () => {
+    const withRentFrom = async (from: string) => {
+      await declare(director, 'old', { ...DIRECTOR, rent: [{ ...RENT, from }] });
+      await compute(sepRun);
+      const { checks } = await as(preparer, (s) => runChecks(s, { runId: sepRun }));
+      return checks.find((c) => c.key === 'engine_blocked')?.items ?? [];
+    };
+    expect(await withRentFrom('2026-04-01')).toContainEqual(
+      expect.objectContaining({
+        personName: team.fx.names.director,
+        detail: expect.stringContaining('TAX_HISTORY_INCOMPLETE'),
+      }),
+    );
+    await expect(as(preparer, (s) => sendForVerification(s, { runId: sepRun }))).rejects.toThrow(
+      'errors.payrollRun.blockingChecks',
+    );
+    expect(await withRentFrom(RENT.from)).toEqual([]);
   });
 
   it('never turns a declaration it may not read into a quiet, wrong tax', async () => {

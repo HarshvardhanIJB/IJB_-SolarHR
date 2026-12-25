@@ -256,7 +256,8 @@ export async function projectTaxYear(
     months.push({
       month: slot.month,
       payDate: slot.payDate,
-      tds: sheet.tds.amount,
+      // What is deducted: less than the month's computed tax where net pay cannot cover it.
+      tds: sheet.monthRecord.tds,
       actual: false,
       proofsOnly: sheet.proofsOnly,
     });
