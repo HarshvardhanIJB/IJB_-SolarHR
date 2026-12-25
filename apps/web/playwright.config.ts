@@ -74,6 +74,29 @@ if (process.env.E2E_PIN_NOW) {
     process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} ${preload}`.trim();
 }
 
+// On GitHub the `demo` group opens a built app (`next build` once for the run, in demo mode, then
+// `next start`) instead of a dev server, which compiles every screen when it is first opened: on a loaded
+// runner the first sign-in page alone passed the 15 seconds the tests wait. E2E_BUILT_APP=true is set
+// only by .github/workflows/e2e.yml, for that group. Unset (the laptop, every other group), nothing here
+// changes.
+// A production server has no default settings: it stops at start-up, naming what is missing. The demo
+// database is seeded by the release step as a development process, so the built server needs the very
+// values that step used, or it could not read what the seed encrypted. They are the development defaults
+// in packages/core/src/env.ts (`developmentDefaults`), read from there and nowhere repeated: APP_URL and
+// DATABASE_URL (both replaced per server below), S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID,
+// S3_SECRET_ACCESS_KEY, S3_FORCE_PATH_STYLE, BETTER_AUTH_SECRET, AUTH_ORG_SLUG, FIELD_ENCRYPTION_KEYS,
+// BLIND_INDEX_KEY and SEED_PASSWORD. A value the caller gave wins. They go into this process's settings
+// so the servers and the test workers hold the same ones (the site-password cookie a test makes is keyed
+// with BETTER_AUTH_SECRET).
+const builtApp = process.env.E2E_BUILT_APP === 'true';
+if (builtApp) {
+  const { mergeEnvSource } = await import('@solarhr/core');
+  const settings = mergeEnvSource({ ...process.env, NODE_ENV: 'development' });
+  for (const [name, value] of Object.entries(settings)) {
+    if (name !== 'NODE_ENV' && !process.env[name]) process.env[name] = value;
+  }
+}
+
 // Demo mode (project `demo`): its own server and database (demo mode turns the staff second
 // factor off for the organisation; the other projects need it on). Started only when the project
 // is asked for (`--project=demo`, or E2E_DEMO=true), so the other projects pay nothing for it.
@@ -2723,7 +2746,11 @@ export default defineConfig({
     ...(demoRun
       ? [
           {
-            command: `pnpm --filter @solarhr/module-demo e2e:prepare && pnpm exec next dev --port ${demoPort}`,
+            // A built app (see `builtApp` above) is started as a deployment starts it; the release step
+            // before it still runs as a development process, as it does for the dev server.
+            command: builtApp
+              ? `pnpm --filter @solarhr/module-demo e2e:prepare && NODE_ENV=production pnpm exec next start --port ${demoPort}`
+              : `pnpm --filter @solarhr/module-demo e2e:prepare && pnpm exec next dev --port ${demoPort}`,
             url: `http://localhost:${demoPort}/api/health`,
             reuseExistingServer: false,
             timeout: 600_000,
