@@ -1,11 +1,13 @@
 # The gate every branch passes, as jobs side by side. Every one must be green for the run to be green.
 #   lint:   lint and typecheck.
 #   build:  the production build (no database).
-#   tests:  one job per group of Vitest projects (.github/scripts/test-jobs.mjs holds the groups). Each
-#           has its own fresh database migrated from zero, real Postgres and MinIO, headless Chromium
-#           (some tests render PDFs) and the PostgreSQL 17 client. One of them also proves "the schema
-#           and the migrations agree". Each prints its suite durations at the end.
-#   union:  proves that every test file runs in exactly one of the test jobs.
+#   tests:  one job per group of Vitest projects, and the demo package in parts, one per test file that
+#           runs the whole demo story (.github/scripts/test-jobs.mjs holds the table). Each has its own
+#           fresh database migrated from zero, real Postgres and MinIO, headless Chromium (some tests
+#           render PDFs) and the PostgreSQL 17 client. One of them also proves "the schema and the
+#           migrations agree". Each checks that Vitest picks exactly its files, and prints its suite
+#           durations at the end.
+#   union:  proves that every test file is in exactly one of the test jobs.
 # Together they are `pnpm check` + `pnpm build`: the same tests, each run once. They were one job of 34 to
 # 45 minutes; split, no job should be near its 45-minute limit on a slow runner. To rebalance, read the
 # "Durations" notices of a run and move a project in .github/scripts/test-jobs.mjs.
@@ -285,14 +287,18 @@ jobs:
         run: echo "::notice title=Runner::$(nproc) processors, $(free -g | awk '/^Mem/ {print $2}') GB memory"
       - name: Install (frozen lockfile)
         run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/step.log"
-      # Before the slow steps, so a mistake in the table of jobs stops the job in its first minutes.
-      - name: This job's projects
-        id: projects
+      # Before the slow steps, so a mistake in the table of jobs stops the job in its first minutes. The
+      # second listing asks Vitest what it would run with this job's arguments: it must be the job's files.
+      - name: This job's test files
+        id: files
         run: |
           pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
           flags="$(node .github/scripts/test-jobs.mjs flags '${{ matrix.job }}' "$RUNNER_TEMP/listing.json" 2>&1 | tee "$RUNNER_TEMP/step.log")"
           echo "flags=$flags" >> "$GITHUB_OUTPUT"
-          echo "::notice title=Projects, ${{ matrix.job }}::$flags"
+          echo "::notice title=Arguments, ${{ matrix.job }}::${flags:0:1500}"
+          pnpm exec vitest list --filesOnly --json="$RUNNER_TEMP/own.json" $flags 2>&1 | tee "$RUNNER_TEMP/step.log"
+          node .github/scripts/test-jobs.mjs verify '${{ matrix.job }}' "$RUNNER_TEMP/listing.json" "$RUNNER_TEMP/own.json" 2>&1 |
+            tee "$RUNNER_TEMP/step.log"
       # Offer letters and other documents are rendered to PDF by headless Chromium, in tests too.
       - name: Playwright version
         id: playwright
@@ -336,11 +342,11 @@ jobs:
             git status --porcelain | tee "$RUNNER_TEMP/step.log"
             exit 1
           fi
-      # `pnpm test` is `vitest run` (the lint job checks that it still is); here with this job's projects.
+      # `pnpm test` is `vitest run` (the lint job checks that it still is); here with this job's arguments.
       # No retry, nothing skipped. The json reporter's file is what the next step reads.
       - name: Tests
         run: |
-          pnpm exec vitest run ${{ steps.projects.outputs.flags }} \
+          pnpm exec vitest run ${{ steps.files.outputs.flags }} \
             --reporter=default --reporter=github-actions --reporter=json \
             --outputFile.json="$RUNNER_TEMP/results.json" 2>&1 | tee "$RUNNER_TEMP/step.log"
       # So the next rebalance is a reading, not a guess: this job's time by package and its slowest files.
