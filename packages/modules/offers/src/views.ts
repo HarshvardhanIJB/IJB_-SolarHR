@@ -17,6 +17,7 @@ import {
   AccessDeniedError,
   ConflictError,
   getFieldCipher,
+  getVisibleRequest,
   hasPermission,
   NotFoundError,
   revealPermission,
@@ -324,6 +325,21 @@ const shownDetail = (kind: string, detail: Record<string, unknown>): Record<stri
     (SHOWN_DETAIL[kind] ?? []).filter((key) => key in detail).map((key) => [key, detail[key]]),
   );
 
+/**
+ * Whether the viewer may open an approval request. Not everyone who may read an offer may read its
+ * approval (its maker, its approvers and approval readers may), and a screen that is handed the
+ * reference asks for it.
+ */
+async function mayOpenRequest(s: ScopedSession, requestId: string): Promise<boolean> {
+  try {
+    await getVisibleRequest(s, requestId);
+    return true;
+  } catch (error) {
+    if (error instanceof NotFoundError) return false;
+    throw error;
+  }
+}
+
 export async function canActOn(
   s: ScopedSession,
   permission: string,
@@ -437,7 +453,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       ? approvals.get(`${OFFER_EXTENSION_APPROVAL}:${extension.id}`)
       : undefined;
   const reveal = await canActOn(s, revealPermission('salary'), offer);
-  const approval =
+  const latest =
     state === 'withdrawal_pending' && withdrawal
       ? { requestId: withdrawal.id, status: withdrawal.status, kind: 'withdrawal' as const }
       : extending
@@ -449,6 +465,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
               kind: 'offer' as const,
             }
           : null;
+  const approval = latest && (await mayOpenRequest(s, latest.requestId)) ? latest : null;
 
   // The newest of what gives or takes a revision's hold on its seat (the events are newest first).
   const hold = events.find((e) =>
