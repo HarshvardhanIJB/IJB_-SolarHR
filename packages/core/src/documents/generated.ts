@@ -5,6 +5,7 @@ import { AccessDeniedError, ConflictError, ValidationError } from '../errors';
 import { getObjectStore } from '../storage';
 import { documentPermissions as p, documentsResource } from './permissions';
 import type { DocumentDeps } from './service';
+import { assertNotHeld } from './holds';
 
 /*
  * Removing a file a module made for itself and no longer keeps (a report export past its date). The
@@ -67,6 +68,7 @@ export async function removeGeneratedDocument(
     throw new ConflictError('errors.documents.notGenerated');
   const held = versions.filter((version) => !version.purgedAt);
   if (held.length === 0 && document.status === 'purged') return { versions: 0 };
+  await assertNotHeld(s, document.id);
   const store = deps.store ?? getObjectStore();
   const now = (deps.now ?? (() => new Date()))();
   // The object first: if that fails nothing is recorded as gone.

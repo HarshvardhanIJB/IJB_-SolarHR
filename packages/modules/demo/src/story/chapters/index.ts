@@ -22,6 +22,7 @@ import { statutoryChapter } from './statutory';
 import { taxChapter } from './tax';
 import { timeChapter } from './time';
 import { timesheetsChapter } from './timesheets';
+import { vaultChapter } from './vault';
 
 export type { Chapter } from './shared';
 
@@ -78,6 +79,8 @@ export const CHAPTERS: Chapter[] = [
   reportsChapter,
   // After the story's own leave and pay: the company's leave rules, invented.
   leaveRulesChapter,
+  // Needs only the people: a checklist, one legal hold and one approved export.
+  vaultChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

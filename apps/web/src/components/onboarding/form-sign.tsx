@@ -19,6 +19,7 @@ import { BOX } from './fields';
 import { useFlow, type FormKind } from './flow';
 import { errorCode, useOnboardingError, useT } from './hooks';
 import { useUserActive } from '../../lib/user-activity';
+import { useSignatureMethods } from '../signature-methods';
 
 interface FormStatus {
   id: string | null;
@@ -51,7 +52,7 @@ export function FormSignPanel({
   const form = ((query.data?.data ?? {}) as { form?: FormStatus }).form;
   const [html, setHtml] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [method, setMethod] = useState<'typed' | 'drawn'>('typed');
+  const { method, setMethod, offered } = useSignatureMethods();
   const [name, setName] = useState('');
   const [agree, setAgree] = useState(false);
   const [ink, setInk] = useState(false);
@@ -231,16 +232,15 @@ export function FormSignPanel({
       )}
       {html && ready && (
         <div className="flex flex-col gap-4" data-testid="sign-panel">
-          <SegmentedControl
-            aria-label={t('method')}
-            value={method}
-            onValueChange={setMethod}
-            options={[
-              { value: 'typed', label: t('typed') },
-              { value: 'drawn', label: t('drawn') },
-            ]}
-            fullWidth
-          />
+          {offered.length > 1 && (
+            <SegmentedControl
+              aria-label={t('method')}
+              value={method}
+              onValueChange={setMethod}
+              options={offered.map((value) => ({ value, label: t(value) }))}
+              fullWidth
+            />
+          )}
           {method === 'typed' ? (
             <Field label={t('typedLabel')} hint={t('typedHint')}>
               <Input

@@ -68,3 +68,43 @@ test('keyboard: find a person with the palette and reveal a value with a reason'
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('masked-pan')).toBeVisible();
 });
+
+/**
+ * The person's file in the records vault, by keyboard only: find the person, open their file, ask
+ * for an export with a reason, and look at the legal-hold dialog and leave it again.
+ */
+test('keyboard: open a person’s file, ask for an export and leave the hold dialog', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/staff/vault');
+  await expect(page.getByRole('heading', { name: 'Records vault', exact: true })).toBeVisible();
+
+  await skipToContent(page);
+  await tabTo(page, (label) => label.endsWith('|input'));
+  await page.keyboard.type('Isha Demo');
+  await expect(page.getByTestId('vault-found').getByRole('link')).toHaveText([
+    'Isha Demo-Banerjee',
+  ]);
+  await tabTo(page, (label) => label.includes('|Isha Demo-Banerjee|'));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/staff\/vault\/people\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('checklist')).toBeVisible();
+
+  await skipToContent(page);
+  await tabTo(page, (label) => label.startsWith('|Ask for an export|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await tabTo(page, (label) => label.endsWith('|textarea'));
+  await page.keyboard.type('Checking the file before the audit');
+  await tabTo(page, (label) => label.startsWith('|Ask for approval|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Sent for approval.').first()).toBeVisible();
+
+  await tabTo(page, (label) => label.startsWith('|Place a hold|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});

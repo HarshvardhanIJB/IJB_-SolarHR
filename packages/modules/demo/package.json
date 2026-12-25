@@ -55,7 +55,8 @@
     "@solarhr/module-travel": "workspace:*",
     "pg": "8.23.1",
     "zod": "4.6.7",
-    "@solarhr/module-reports": "workspace:*"
+    "@solarhr/module-reports": "workspace:*",
+    "@solarhr/module-vault": "workspace:*"
   },
   "devDependencies": {
     "tsx": "4.23.15",

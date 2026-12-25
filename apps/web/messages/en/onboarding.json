@@ -66,6 +66,11 @@
     "core": {
       "accessDenied": "You don't have permission to do that.",
       "notFound": "That was not found."
+    },
+    "esign": {
+      "typedRefused": "A typed name is not accepted as a signature here. Draw your signature instead.",
+      "drawnRefused": "A drawn signature is not accepted here. Type your full name instead.",
+      "paperRefused": "A signature on paper is not accepted here. Ask the person to sign on screen."
     }
   },
   "problems": {

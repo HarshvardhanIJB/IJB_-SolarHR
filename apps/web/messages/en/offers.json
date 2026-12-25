@@ -70,7 +70,12 @@
     "invalidAppointment": "Check the details of the appointment letter.",
     "invalidSettings": "Check the settings: reminders must come before the validity ends.",
     "noLegalEntity": "The seat has no legal entity for the letterhead.",
-    "useApproval": "Take the proposal back out of approval first."
+    "useApproval": "Take the proposal back out of approval first.",
+    "esign": {
+      "typedRefused": "A typed name is not accepted as a signature here. Draw your signature instead.",
+      "drawnRefused": "A drawn signature is not accepted here. Type your full name instead.",
+      "paperRefused": "A signature on paper is not accepted here. Ask the person to sign on screen."
+    }
   },
   "workspace": {
     "subtitle": "{opening} · {number}",

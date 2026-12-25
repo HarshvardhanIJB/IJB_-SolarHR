@@ -27,6 +27,7 @@ import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from
 import { notifySafely } from '../documents/safe-notify';
 import { getObjectStore, sha256Hex } from '../storage';
 import { DEFAULT_CONSENT_TEXT, esignEvents, esignPermissions as p } from './events';
+import { assertSignatureMethodAccepted } from './policy';
 import { buildSignedPdf, readManifest, type SignedEntry } from './pdf';
 
 /*
@@ -392,6 +393,7 @@ export async function signDocument(
   if (request.expiresAt <= now) throw new ConflictError('errors.esign.expired');
   if (mine.status === 'waiting') throw new ConflictError('errors.esign.notYourTurn');
   if (mine.status !== 'pending') throw new ConflictError('errors.esign.alreadyDecided');
+  await assertSignatureMethodAccepted(s, input.method);
 
   let artefactSha: string;
   let typedName: string | null = null;

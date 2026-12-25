@@ -1,0 +1,31 @@
+{
+  "name": "@solarhr/module-vault",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./reference": "./src/reference.ts",
+    "./seed": "./src/seed.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/seed-run.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-onboarding": "workspace:*",
+    "@solarhr/module-payroll-outputs": "workspace:*",
+    "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-settlements": "workspace:*",
+    "@solarhr/module-tax-declarations": "workspace:*",
+    "jszip": "3.10.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
+}

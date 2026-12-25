@@ -9,6 +9,7 @@ import {
   type NavEntryDef,
 } from '@solarhr/module-home/pure';
 import {
+  Archive,
   ArrowLeftRight,
   Award,
   Banknote,
@@ -165,6 +166,7 @@ const ICONS: Record<string, ReactNode> = {
   'go-live': <ListChecks />,
   backup: <ShieldCheck />,
   'company-setup': <Building2 />,
+  vault: <Archive />,
   security: <ShieldCheck />,
   access: <KeyRound />,
   roles: <ListChecks />,

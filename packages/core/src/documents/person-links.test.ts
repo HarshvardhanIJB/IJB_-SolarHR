@@ -1,0 +1,106 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { COMPANY_DOCUMENT_OWNERS, PERSON_DOCUMENT_OWNERS } from './person-links';
+
+/*
+ * A legal hold on a person, and the person's file, find documents through the view
+ * `document_persons`. This reads every place a document is filed under an owner type and fails
+ * for one nobody has said is about a person or about the company.
+ */
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+
+const sources = (dir: string): string[] => {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (entry === 'node_modules' || entry === '.next') return [];
+    if (statSync(path).isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry) &&
+      !/(\.test|\.fixture|testing|fixtures|test-support)\.tsx?$/.test(entry)
+      ? [path]
+      : [];
+  });
+};
+
+const PACKAGES = [
+  'packages/core/src',
+  'apps/web/src',
+  'apps/worker/src',
+  ...readdirSync(join(root, 'packages/modules')).map((name) => `packages/modules/${name}/src`),
+];
+
+/** `OWNER = 'a.b'` and `AUDIT = { key: 'a.b' }` constants of some files. */
+function constantsOf(files: readonly string[]): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    for (const [, name, value] of text.matchAll(
+      /\bconst (\w+)(?::\s*string)?\s*=\s*'([a-z_]+(?:\.[a-z_]+)+)'/g,
+    )) {
+      found.set(name!, value!);
+    }
+    for (const [, name, body] of text.matchAll(/\bconst (\w+)\s*=\s*\{([^{}]*)\}/g)) {
+      for (const [, key, value] of body!.matchAll(/(\w+):\s*'([a-z_]+(?:\.[a-z_]+)+)'/g)) {
+        found.set(`${name}.${key}`, value!);
+      }
+    }
+  }
+  return found;
+}
+
+/** A value handed on from somewhere else, or a schema: it names no new owner type. */
+const PASSED_ON =
+  /^(input|target|requested|existing|document|documents|claimed|row|request|values|intent|documentUploadIntents|z|string|text|options|owner|data)\b/;
+
+function filedUnder(): { types: Set<string>; unknown: string[] } {
+  const files = PACKAGES.map((dir) => sources(join(root, dir)));
+  const everywhere = constantsOf(files.flat());
+  const types = new Set<string>();
+  const unknown: string[] = [];
+  for (const own of files) {
+    const local = constantsOf(own);
+    for (const file of own) {
+      const text = readFileSync(file, 'utf8');
+      const uses = [
+        ...text.matchAll(/\bownerEntityType:\s*('[^']*'|[A-Za-z_][\w.]*)/g),
+        ...text.matchAll(/\bregisterDocumentOwner\(\s*('[^']*'|[A-Za-z_][\w.]*)/g),
+      ];
+      for (const [, expression] of uses) {
+        const value = expression!.startsWith("'")
+          ? expression!.slice(1, -1)
+          : (local.get(expression!) ?? everywhere.get(expression!));
+        if (value) types.add(value);
+        else if (!PASSED_ON.test(expression!) && expression !== 'ownerEntityType') {
+          unknown.push(`${file.slice(root.length)}: ${expression}`);
+        }
+      }
+    }
+  }
+  return { types, unknown };
+}
+
+describe('document owner types and the person they are about', () => {
+  const known = new Set<string>([...PERSON_DOCUMENT_OWNERS, ...COMPANY_DOCUMENT_OWNERS]);
+
+  it('has every owner type a document is filed under in one of the two lists', () => {
+    const { types, unknown } = filedUnder();
+    expect(types.size).toBeGreaterThan(20);
+    expect(unknown).toEqual([]);
+    expect([...types].filter((type) => !known.has(type)).sort()).toEqual([]);
+  });
+
+  it('has a branch in the view for every owner type that is about one person', () => {
+    const migrations = join(root, 'packages/db/migrations');
+    const view = readdirSync(migrations)
+      .filter((name) => name.endsWith('.sql'))
+      .map((name) => readFileSync(join(migrations, name), 'utf8'))
+      .find((text) => text.includes('CREATE VIEW document_persons'));
+    expect(view, 'no migration creates document_persons').toBeDefined();
+    const body = view!.slice(view!.indexOf('CREATE VIEW document_persons'));
+    const missing = PERSON_DOCUMENT_OWNERS.filter((type) => !body.includes(`'${type}'`));
+    expect(missing).toEqual([]);
+  });
+});

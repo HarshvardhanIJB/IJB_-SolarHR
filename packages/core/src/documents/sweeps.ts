@@ -195,6 +195,8 @@ export async function runRetentionSweep(
             inArray(documents.status, ['active', 'deleted']),
             lte(documents.retentionUntil, today),
             isNull(documents.purgedAt),
+            // What a legal hold covers is not even offered for purging.
+            sql`not document_is_held(${documents.id})`,
           ),
         )
         .for('update');

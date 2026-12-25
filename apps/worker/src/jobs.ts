@@ -51,6 +51,7 @@ import { registerStatutoryJobs } from './statutory-jobs';
 import { registerReportsJobs } from './reports-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 import { registerTimesheetJobs } from './timesheets-jobs';
+import { registerVaultJobs } from './vault-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -124,6 +125,7 @@ export interface JobDeps {
     learningCertificates?: string;
     helpdeskSweep?: string;
     timesheetReminders?: string;
+    vaultExports?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -361,6 +363,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerLearningJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
   await registerReportsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerVaultJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

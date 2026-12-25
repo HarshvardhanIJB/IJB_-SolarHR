@@ -21,6 +21,7 @@
 export type OpenProcedure = 'checked' | 'own' | 'reference' | 'candidate' | 'public';
 
 export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
+  'vault.signatureMethods': 'reference',
   'access.account.recoveryLink': 'own',
   'access.changes.get': 'checked',
   'access.invitation.accept': 'public',

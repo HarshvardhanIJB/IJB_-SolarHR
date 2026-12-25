@@ -17,6 +17,7 @@ import { assertUploadAllowed, isSupportedMediaType } from './media';
 import { documentPermissions as p, documentsResource, documentTypesResource } from './permissions';
 import { resolveDocumentOwner } from './owners';
 import { getVirusScanner, type VirusScanner } from './scan';
+import { assertNotHeld } from './holds';
 
 /*
  * Document store service (CORE-08). Every function takes the caller's ScopedSession, so scope
@@ -581,7 +582,7 @@ export async function readDocument(
 export async function requestDownload(
   s: ScopedSession,
   documentId: string,
-  options: { versionId?: string } = {},
+  options: { versionId?: string; noStore?: boolean } = {},
   deps: DocumentDeps = {},
 ): Promise<{ url: string; expiresInSeconds: number; fileName: string; version: PublicVersion }> {
   const { document, type } = await loadReadable(s, documentId);
@@ -591,6 +592,7 @@ export async function requestDownload(
     expiresInSeconds: SIGNED_URL_TTL_SECONDS,
     fileName: version.fileName,
     contentType: version.mediaType,
+    ...(options.noStore ? { noStore: true } : {}),
   });
   await s.audit({
     action: 'document.download',
@@ -749,6 +751,10 @@ export async function storeDocument(
   deps: DocumentDeps = {},
 ): Promise<{ document: DocumentRow; version: DocumentVersionRow }> {
   const type = await getDocumentTypeByKey(s, input.typeKey);
+  // An archive is only ever one the product made: a person never files one.
+  if (input.mediaType === 'application/zip' && input.source === 'upload') {
+    throw new ValidationError('errors.documents.mediaTypeNotAllowed');
+  }
   assertUploadAllowed(type, { mediaType: input.mediaType, size: input.bytes.length }, input.bytes);
   validateExpiry(type, input.expiresOn);
   // A new version never changes who the document is about: the existing record decides.
@@ -815,6 +821,9 @@ export async function requestUpload(
   requested: RequestUploadInput,
   deps: DocumentDeps = {},
 ): Promise<UploadTicket> {
+  if (requested.mediaType === 'application/zip') {
+    throw new ValidationError('errors.documents.mediaTypeNotAllowed');
+  }
   const type = await getDocumentTypeByKey(s, requested.typeKey);
   let input = requested;
   if (requested.documentId) {
@@ -1086,6 +1095,7 @@ export async function deleteDocument(
   if (reason.trim().length < 3) throw new ValidationError('errors.documents.reasonRequired');
   const before = await lockWith(s, documentId, p['documents.document.delete']);
   if (before.status !== 'active') throw new ConflictError('errors.documents.notActive');
+  await assertNotHeld(s, documentId);
   const [after] = await s.tx
     .update(documents)
     .set({ status: 'deleted', deletedAt: new Date(), updatedBy: s.actor.userId })
@@ -1175,6 +1185,8 @@ export async function confirmPurge(
   for (const documentId of new Set(input.documentIds)) {
     const document = await lockWith(s, documentId, p['documents.retention.purge']);
     if (document.status !== 'purge_due') throw new ConflictError('errors.documents.notDueForPurge');
+    // Before any object is removed: nothing under a legal hold is purged.
+    await assertNotHeld(s, document.id);
     const versions = await versionsOf(s, document.id);
     for (const version of versions) {
       if (version.purgedAt) continue;

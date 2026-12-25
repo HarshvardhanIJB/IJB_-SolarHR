@@ -19,6 +19,8 @@ export const supportedMediaTypes = [
   'image/gif',
   'text/plain',
   'text/csv',
+  // Only for bundles the product makes itself (the vault's exports); no upload type allows it.
+  'application/zip',
   ...OOXML,
 ] as const;
 
@@ -37,6 +39,8 @@ export function contentMatchesMediaType(bytes: Uint8Array, mediaType: string): b
       return startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     case 'image/jpeg':
       return startsWith(bytes, [0xff, 0xd8, 0xff]);
+    case 'application/zip':
+      return startsWith(bytes, [0x50, 0x4b, 0x03, 0x04]);
     case 'image/gif':
       return startsWith(bytes, [0x47, 0x49, 0x46, 0x38]);
     case 'image/webp':
