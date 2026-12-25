@@ -577,7 +577,8 @@ export function registerTableHtml(table: RegisterTable): string {
 .sr .s { background: #E8E8ED; }
 .sr thead { display: table-header-group; }
 .sr tr { break-inside: avoid; }
-.sr tr.total td { font-weight: 700; }
+/* The label and the figures of the totals stay on one line, whatever the machine's rounding. */
+.sr tr.total td { font-weight: 700; white-space: nowrap; }
 .sr .summary { width: auto; min-width: 45%; break-inside: avoid; }
 .sr .note { margin: 0 0 3px; }
 </style>

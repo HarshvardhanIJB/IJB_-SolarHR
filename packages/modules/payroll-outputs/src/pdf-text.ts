@@ -29,7 +29,7 @@ export async function pdfPages(
     const page = await pdf.getPage(n);
     const [x0, y0, x1, y1] = page.view as [number, number, number, number];
     const items = (await page.getTextContent()).items.flatMap((item) =>
-      'str' in item && item.str.trim()
+      'str' in item && item.str
         ? [{ text: item.str, x: item.transform[4]!, y: item.transform[5]!, width: item.width }]
         : [],
     );
@@ -45,7 +45,10 @@ export async function pdfPages(
       } else lines[lines.length - 1] += `${item.x - end > 1 ? ' ' : ''}${item.text}`;
       end = item.x + item.width;
     }
-    const right = Math.max(0, ...items.map((item) => item.x + item.width - x0));
+    // Blank spans stay in the lines (they are the spaces) but are not ink: one may stretch across
+    // the gap in a footer and past where anything is printed.
+    const ink = items.filter((item) => item.text.trim());
+    const right = Math.max(0, ...ink.map((item) => item.x + item.width - x0));
     pages.push({ width: x1 - x0, height: y1 - y0, right, lines });
   }
   await task.destroy();
