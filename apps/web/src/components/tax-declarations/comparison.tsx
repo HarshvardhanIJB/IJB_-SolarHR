@@ -36,6 +36,13 @@ export function RegimeComparison({
 
   return (
     <div className="flex flex-col gap-4" data-testid="tax-comparison">
+      {data.rentMonthsWithoutPay > 0 && (
+        <Banner tone="warning" title={t('rentWithoutPayTitle')}>
+          <span data-testid="tax-rent-without-pay">
+            {t('rentWithoutPay', { count: data.rentMonthsWithoutPay })}
+          </span>
+        </Banner>
+      )}
       {data.recovery && (
         <Banner
           tone="warning"

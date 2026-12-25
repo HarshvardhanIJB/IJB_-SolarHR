@@ -97,6 +97,8 @@ test('declare, choose a regime, send a proof, verify it and see the deduction', 
     await expect(review).toContainText('Savings, insurance and investments');
     await expect(review).toContainText('Rent, Apr 2026 to Mar 2027, Mumbai');
     await expect(review).toContainText('₹30,000.00 a month');
+    // Rent from April, and this system has paid this team nothing before October: said, not assumed.
+    await expect(review.getByTestId('tax-rent-without-pay')).toContainText('no pay on record');
     await expect(review.getByTestId('annual-old')).toHaveText(MONEY);
     await expectNoAxeViolations(mine, 'declaration review');
     await mine.getByRole('button', { name: 'Submit declaration' }).click();

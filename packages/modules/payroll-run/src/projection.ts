@@ -54,6 +54,11 @@ export interface TaxProjection {
   sheet: TaxSheet | null;
   /** Why no month could be computed (the run's own problem codes). */
   problems: string[];
+  /**
+   * Earlier months with rent declared and no pay on record. Above zero, the pay run blocks the
+   * person, and the figures here leave those months' pay and rent out.
+   */
+  rentMonthsWithoutPay: number;
 }
 
 export interface ProjectionInput {
@@ -155,7 +160,8 @@ export async function projectTaxYear(
     }
     month = addMonths(month, 1);
   }
-  if (slots.length === 0) return { months: [], sheet: null, problems: ['NO_PAY_MONTHS'] };
+  if (slots.length === 0)
+    return { months: [], sheet: null, problems: ['NO_PAY_MONTHS'], rentMonthsWithoutPay: 0 };
 
   const earlier: EarlierRow[] = [
     ...((
@@ -204,7 +210,7 @@ export async function projectTaxYear(
   }
   if (todo.length === 0) {
     months.sort((a, b) => (a.month < b.month ? -1 : 1));
-    return { months, sheet: lastSheet, problems: [] };
+    return { months, sheet: lastSheet, problems: [], rentMonthsWithoutPay: 0 };
   }
   const first = todo[0]!;
   const last = todo[todo.length - 1]!;
@@ -214,10 +220,11 @@ export async function projectTaxYear(
   );
   const comp = await compensationOf(s, last.slot.run, last.member.employmentId, { from });
   if (comp.problems.length > 0 || !comp.statutory)
-    return { months, sheet: lastSheet, problems: [...comp.problems] };
+    return { months, sheet: lastSheet, problems: [...comp.problems], rentMonthsWithoutPay: 0 };
 
   const base: RunEnv = await loadEnv(s, first.slot.run, { withSnapshot: false });
   let firstSheet: TaxSheet | null = null;
+  let rentMonthsWithoutPay = 0;
   for (const { slot, member } of todo) {
     const env: RunEnv = { ...base, policy: readPolicy(base.book, slot.payDate) };
     const tax = await taxFactsOf(s, env, member, slot.run, { declaredBy: input.declaredBy });
@@ -251,7 +258,13 @@ export async function projectTaxYear(
         months,
         sheet: lastSheet,
         problems: result.issues.filter((i) => i.severity === 'blocking').map((i) => i.code),
+        rentMonthsWithoutPay,
       };
+    // A blocked month still has a sheet: what blocks it is said, never left inside the figures.
+    const gap = result.issues.find(
+      (i) => i.code === 'TAX_HISTORY_INCOMPLETE' && i.severity === 'blocking',
+    );
+    rentMonthsWithoutPay = Math.max(rentMonthsWithoutPay, Number(gap?.params?.['rentMonths'] ?? 0));
     firstSheet ??= sheet;
     months.push({
       month: slot.month,
@@ -273,5 +286,5 @@ export async function projectTaxYear(
     });
   }
   months.sort((a, b) => (a.month < b.month ? -1 : 1));
-  return { months, sheet: firstSheet, problems: [] };
+  return { months, sheet: firstSheet, problems: [], rentMonthsWithoutPay };
 }

@@ -51,6 +51,8 @@ export type Comparison =
       difference: string;
       new: RegimeSide;
       old: RegimeSide;
+      /** Earlier months with rent declared and no pay on record: the pay run blocks the person. */
+      rentMonthsWithoutPay: number;
       /** Where the monthly deduction rises because unverified amounts stop counting. */
       recovery: { fromMonth: string; before: string; after: string } | null;
     };
@@ -157,6 +159,7 @@ export async function compareRegimes(
     lower: taxNew < taxOld ? 'new' : taxOld < taxNew ? 'old' : 'equal',
     difference: String(taxNew > taxOld ? taxNew - taxOld : taxOld - taxNew),
     ...sides,
+    rentMonthsWithoutPay: Math.max(newer.rentMonthsWithoutPay, older.rentMonthsWithoutPay),
     recovery,
   };
 }
