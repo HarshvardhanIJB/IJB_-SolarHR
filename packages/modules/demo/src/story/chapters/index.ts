@@ -31,6 +31,12 @@ export type { Chapter } from './shared';
  * Exits run before time and pay (a leaver's days stop at the last working day, and the pay chapter
  * settles the leaving month); the stock check's late recovery needs the settlement paid, so it runs
  * after pay.
+ *
+ * Adding a chapter: the package that adds it declares its own `statementBudget` beside its key. Push
+ * once without one; the test job's notice "Demo story statements" names the chapter with its count and
+ * "no budget yet". Set the budget to that count plus about ten percent. A package that makes another
+ * chapter send more raises that chapter's budget in the same commit and says why. A count far above
+ * what the chapter shows is usually one query per person or per day: batch it before raising anything.
  */
 export const CHAPTERS: Chapter[] = [
   peopleChapter,
