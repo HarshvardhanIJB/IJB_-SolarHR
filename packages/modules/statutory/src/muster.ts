@@ -31,7 +31,7 @@ import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
 import { delegated, orgDays, require_, type FileDeps } from './context';
 import { sha256 } from './hash';
 import { musterData, type MusterPeriod } from './muster-data';
-import { MUSTER_MARGIN_MM, musterHeaderLines, musterHtml, musterWorkbook } from './muster-render';
+import { musterHeaderLines, musterHtml, musterPage, musterWorkbook } from './muster-render';
 import {
   addDaysIso,
   buildMuster,
@@ -455,7 +455,7 @@ export async function runMusterSweep(
             html,
             footerLeft: entity.legalName,
             header: { right: musterHeaderLines(doc) },
-            page: { size: doc.paper, orientation: 'landscape', marginMm: MUSTER_MARGIN_MM },
+            page: musterPage(doc),
           }),
         );
         const stored = await store(

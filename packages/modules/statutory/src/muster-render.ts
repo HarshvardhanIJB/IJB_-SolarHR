@@ -1,3 +1,4 @@
+import { pageRule, type PageSpec } from '@solarhr/core/templates';
 import type { MusterDocument } from './pure';
 
 /*
@@ -105,6 +106,13 @@ const esc = (text: string) =>
 
 /** The muster's own margins: narrow, and deeper at the top for the control lines of each page. */
 export const MUSTER_MARGIN_MM = { top: 18, right: 8, bottom: 14, left: 8 };
+
+/** The page a muster prints on: stated once, and read by both its HTML's page rule and the renderer call. */
+export const musterPage = (doc: Pick<MusterDocument, 'paper'>): PageSpec => ({
+  size: doc.paper,
+  orientation: 'landscape',
+  marginMm: MUSTER_MARGIN_MM,
+});
 /** Landscape sheets in points, less the margins at each side. */
 const PAGE_WIDTH = { A3: 1140, A4: 790 } as const;
 /** The width of one character of the 7 pt text, near enough to plan the columns. */
@@ -168,6 +176,7 @@ export function musterHtml(doc: MusterDocument, fontCss: string): string {
   const sheet = (columns: number[], n: number) =>
     `<table class="grid${n > 0 ? ' next' : ''}" style="width:${columns.reduce((w, i) => w + widths[i]!, 0)}pt"><colgroup>${columns.map((i) => `<col style="width:${widths[i]}pt">`).join('')}</colgroup><thead><tr>${columns.map((i) => cell('th', doc.headings[i]!, i)).join('')}</tr></thead><tbody>${doc.rows.map((row) => `<tr>${columns.map((i) => cell('td', row[i] ?? '', i)).join('')}</tr>`).join('')}</tbody></table>`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>${fontCss}
+${pageRule(musterPage(doc))}
 body{margin:0;font-family:Inter,-apple-system,'Segoe UI',Arial,sans-serif;font-size:7pt;line-height:1.3;font-variant-numeric:tabular-nums}
 table{border-collapse:collapse} h1{font-size:11pt;margin:0} p{margin:2px 0}
 .head{width:100%} .head td{vertical-align:top} .params th{text-align:left;padding-right:8px}
