@@ -69,7 +69,8 @@ const SEPTEMBER: OpeningMonth = {
   basicSalary: 50_000_00n,
   hraReceived: 20_000_00n,
   gross: 99_999_00n,
-  bonusWage: 50_000_00n,
+  // Under the wage the bonus is counted up to, so that all of it counts.
+  bonusWage: 6_000_00n,
   paidDays: '18',
   regime: 'new',
   esiCovered: false,
@@ -178,7 +179,15 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     const applied = sheet.regimes.find((x) => x.regime === sheet.regime.applied)!;
     const soFar = applied.lines.find((l) => l.key === 'salary.current.ytd')!.amount as bigint;
     expect(soFar).toBeGreaterThanOrEqual(AUGUST.taxableSalary + SEPTEMBER.taxableSalary);
-    expect(r.bonus!.months.map((m) => m.periodFrom)).toContain('2026-09-01');
+    // Both months' wages and days count: ₹12,000 at the demo's 8.33 %, to the rupee.
+    const counted = r.bonus!.months.map((m) => [m.periodFrom, m.countedWage, m.daysWorked]);
+    expect(counted).toEqual([
+      ['2026-08-01', 6_000_00n, '31'],
+      ['2026-09-01', 6_000_00n, '18'],
+    ]);
+    expect(r.bonus!.daysWorked).toBe('49');
+    expect(r.bonus!.bonus).toBe(1_000_00n);
+    expect(r.items.find((i) => i.code === 'bonus')?.amount).toBe(1_000_00n);
   });
 
   it('is paid by the month’s run, which pays no salary for it either', async () => {

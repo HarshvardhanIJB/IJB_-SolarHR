@@ -27,7 +27,7 @@ import {
   type SettlementLeave,
   type SettlementRecovery,
 } from '@solarhr/payroll';
-import { addDays, type RuleBook } from '@solarhr/rules';
+import { addDays, daysInMonth, parseDate, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
 import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
 import { gratuityPaidFor, serviceOf } from './service';
@@ -428,6 +428,22 @@ export async function gatherFacts(
           })
         : undefined,
   };
+  // The leaving month brought in with pay: the calculation pays none of it, so the bonus takes its
+  // wage and days from the figures. A register may count more days than the month has (thirty for
+  // February): held to the month.
+  let finalMonthPaid: SettlementInput['finalMonthPaid'];
+  if (lockedFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds && m.gross > 0n)) {
+    const paid = bonusMonths?.find((m) => m.periodFrom === monthStart(lwd));
+    if (paid) {
+      const { year, month } = parseDate(lwd);
+      const days = daysInMonth(year, month);
+      finalMonthPaid = {
+        bonusWage: paid.bonusWage,
+        daysWorked: Number(paid.daysWorked) > days ? String(days) : paid.daysWorked,
+      };
+    }
+  }
+
   const input: SettlementInput | null = preview.input
     ? {
         base: preview.input,
@@ -438,6 +454,7 @@ export async function gatherFacts(
         notice: { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays },
         leave,
         bonusMonths,
+        ...(finalMonthPaid ? { finalMonthPaid } : {}),
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
         recoveries: recoveryList,
         policy: policy.policy,
