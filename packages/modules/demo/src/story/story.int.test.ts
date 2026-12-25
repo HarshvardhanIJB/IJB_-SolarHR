@@ -9,6 +9,7 @@ import {
   listInbox,
   loadActor,
   myAccess,
+  systemActor,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -21,6 +22,7 @@ import {
   listRunPayslips,
   openPayslip,
 } from '@solarhr/module-payroll-outputs';
+import { leaveTaken, periodBalances } from '@solarhr/module-leave';
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
@@ -420,6 +422,35 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
     }
+  });
+
+  it('debits every approved day of leave that keeps a balance', async () => {
+    // The muster's "other changes" must never be hiding a request and a ledger that disagree.
+    const range = { from: '2026-04-01', to: '2027-03-31' };
+    const tracked = ['CL', 'SL', 'EL', 'CO', 'OH'];
+    const everyone = await one<{ id: string }>('select id from people');
+    const personIds = everyone.map((x) => x.id);
+    const [approved, statements] = await withScope(
+      t.client.db,
+      systemActor(orgId),
+      async (s) =>
+        [
+          await leaveTaken(s, { ...range, personIds }),
+          await periodBalances(s, { ...range, personIds }),
+        ] as const,
+    );
+    const want: Record<string, number> = {};
+    for (const d of approved.days)
+      if (tracked.includes(d.typeCode))
+        want[`${d.personId} ${d.typeCode}`] =
+          (want[`${d.personId} ${d.typeCode}`] ?? 0) + d.milliDays;
+    const got = Object.fromEntries(
+      statements
+        .filter((x) => tracked.includes(x.typeCode) && x.takenMilli !== 0)
+        .map((x) => [`${x.personId} ${x.typeCode}`, x.takenMilli]),
+    );
+    expect(Object.keys(want).length).toBeGreaterThan(0);
+    expect(got).toEqual(want);
   });
 
   it('shows the late-arrival rule on four planned cases and no others', async () => {

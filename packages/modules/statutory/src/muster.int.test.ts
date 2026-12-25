@@ -53,6 +53,8 @@ import {
 } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import {
+  periodBalances,
+  leaveTaken,
   applyForLeave,
   balancesFor,
   ledgerFor,
@@ -295,6 +297,33 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       }
     expect(balances).toBeGreaterThan(0);
   };
+  /**
+   * What was approved is what was debited, for every type that keeps a balance: "other changes"
+   * must never be hiding a request and a ledger that disagree.
+   */
+  const debited = async (sheet: MusterData) => {
+    const query = {
+      from: sheet.from,
+      to: sheet.to,
+      personIds: sheet.people.map((x) => x.personId),
+    };
+    const [approved, statements] = await as(
+      hr,
+      async (s) => [await leaveTaken(s, query), await periodBalances(s, query)] as const,
+    );
+    const tracked = ['CL', 'SL', 'EL'];
+    const want: Record<string, number> = {};
+    for (const d of approved.days)
+      if (tracked.includes(d.typeCode))
+        want[`${d.personId} ${d.typeCode}`] =
+          (want[`${d.personId} ${d.typeCode}`] ?? 0) + d.milliDays;
+    const got = Object.fromEntries(
+      statements
+        .filter((x) => tracked.includes(x.typeCode) && x.takenMilli !== 0)
+        .map((x) => [`${x.personId} ${x.typeCode}`, x.takenMilli]),
+    );
+    expect(got).toEqual(want);
+  };
   /** For every person and type, "leave used" is that type's days in the same sheet's grid. */
   const usedIsShown = (sheet: MusterData) => {
     const full: Record<string, string> = { SH: 'CL', ML: 'SL', AL: 'EL', NP: 'LOP', OL: 'BL' };
@@ -491,17 +520,16 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
         { now: early },
       ),
     );
-    await approve(login.lead, sandwiched.id, early);
+    // Dev sits under a vacant seat, so the head decides.
+    await approve(login.head, sandwiched.id, early);
     const [asked] = await db()
       .select()
       .from(leaveRequests)
       .where(eq(leaveRequests.id, sandwiched.id));
     await db()
       .update(leaveRequests)
-      .set({
-        milliDays: 4000,
-        breakdown: asked!.breakdown.map((d) => ({ ...d, portion: 'full', milliDays: 1000 })),
-      })
+      // The breakdown is what says which days count; the days asked for stay as they were.
+      .set({ breakdown: asked!.breakdown.map((d) => ({ ...d, portion: 'full', milliDays: 1000 })) })
       .where(eq(leaveRequests.id, sandwiched.id));
     pin(() => NOW);
 
@@ -708,6 +736,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const whole = await rowsOf();
       addsUp(whole);
       usedIsShown(whole);
+      await debited(whole);
       // Bereavement leave keeps no balance, and is used all the same: the weekend it counted shows
       // as leave, so the grid and the column say the same four days.
       const dev = whole.people.find((p) => p.personId === fx.persons.dev)!;
@@ -755,6 +784,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       expect(head.other['EL']).toBe(-3500);
       expect(head.encashed!['EL']).toBe(1000);
       addsUp(sheet);
+      await debited(sheet);
     });
 
     it('takes days, loss of pay and payable days from period close, before and after it', async () => {
@@ -1126,6 +1156,7 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       expect(bala.taken).toEqual({ CL: 500 });
       expect(bala.other['CL']).toBe(0);
       addsUp(sheet);
+      await debited(sheet);
       await expect(
         as(login.lead, (s) =>
           confirmLateDeduction(
