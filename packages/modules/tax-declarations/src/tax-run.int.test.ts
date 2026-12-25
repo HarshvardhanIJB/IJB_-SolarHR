@@ -567,7 +567,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
   });
 
   /** Payroll accepts a rent line: September counts accepted amounts only. */
-  const acceptRent = async (line: DeclarationDataInput['rent'][number]) => {
+  const acceptRent = async (line: NonNullable<DeclarationDataInput['rent']>[number]) => {
     const personId = team.fx.persons.director;
     const itemKey = `rent:${line.from}:${line.to}:${line.city}`;
     await uploadProofForTest(db(), director, store, { taxYear: '2026-27', itemKey });
