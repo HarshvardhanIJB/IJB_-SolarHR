@@ -453,7 +453,7 @@ async function organisationPart(
 }
 
 async function punchPart(s: ScopedSession, now: Date): Promise<HomeData['punch']> {
-  const status = await punchStatus(s, { now });
+  const status = await punchStatus(s, { now, checkIns: false });
   const first = status.punches.find((p) => p.direction === 'in');
   const last = status.punches.at(-1);
   const { notice } = status.capture;

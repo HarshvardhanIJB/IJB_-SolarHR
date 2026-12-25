@@ -61,28 +61,31 @@ export interface NoticeState {
 
 /** The notice in force and whether the person's latest acceptance is of this wording and period. */
 export async function noticeState(s: ScopedSession, personId: string): Promise<NoticeState> {
-  const retentionDays = await retentionDaysOf(s);
-  const [latest] = await s.tx
+  // One read: the period, beside the person's latest acceptance where there is one.
+  const [row] = await s.tx
     .select({
+      retentionDays: attendanceLocationSettings.retentionDays,
       version: attendanceLocationNotices.textVersion,
       days: attendanceLocationNotices.retentionDays,
     })
-    .from(attendanceLocationNotices)
-    .where(
+    .from(attendanceLocationSettings)
+    .leftJoin(
+      attendanceLocationNotices,
       and(
-        eq(attendanceLocationNotices.orgId, s.actor.orgId),
+        eq(attendanceLocationNotices.orgId, attendanceLocationSettings.orgId),
         eq(attendanceLocationNotices.personId, personId),
       ),
     )
+    .where(eq(attendanceLocationSettings.orgId, s.actor.orgId))
     .orderBy(desc(attendanceLocationNotices.acceptedAt), desc(attendanceLocationNotices.createdAt))
     .limit(1);
   return {
-    retentionDays,
+    retentionDays: row?.retentionDays ?? null,
     version: LOCATION_NOTICE_VERSION,
     accepted:
-      retentionDays !== null &&
-      latest?.version === LOCATION_NOTICE_VERSION &&
-      latest.days === retentionDays,
+      row !== undefined &&
+      row.version === LOCATION_NOTICE_VERSION &&
+      row.days === row.retentionDays,
   };
 }
 

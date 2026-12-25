@@ -99,8 +99,10 @@ test('the notice, a punch outside, a field day with a check-in, and the managerâ
   await open(page, '/staff/attendance');
   await expect(page.getByRole('heading', { name: 'Field check-ins' })).toBeVisible();
   await expect(page.getByText('nothing is captured between check-ins')).toBeVisible();
-  await page.getByLabel('Place').fill('Demo substation gate');
-  await page.getByLabel('Note').fill('Met the utility engineer about the metering');
+  await page.getByLabel('Place', { exact: true }).fill('Demo substation gate');
+  await page
+    .getByLabel('Note', { exact: true })
+    .fill('Met the utility engineer about the metering');
   await page
     .getByTestId('check-in-photo-input')
     .setInputFiles({ name: 'site.png', mimeType: 'image/png', buffer: PICTURE });

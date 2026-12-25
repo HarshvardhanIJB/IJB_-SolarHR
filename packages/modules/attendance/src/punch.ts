@@ -471,7 +471,8 @@ export interface PunchStatus {
 
 export async function punchStatus(
   s: ScopedSession,
-  options: { now?: Date } = {},
+  /** `checkIns: false` for a screen that shows none (the home card): they are not read. */
+  options: { now?: Date; checkIns?: boolean } = {},
 ): Promise<PunchStatus> {
   if (!can(s, p['attendance.punch.self'])) throw new AccessDeniedError();
   const at = options.now ?? clockNow();
@@ -491,7 +492,7 @@ export async function punchStatus(
       .catch(() => false);
   }
   const notice = capture.locationCheck === 'off' ? null : await noticeState(s, personId);
-  const fieldDay = await isFieldDay(s, personId, day.date, rows);
+  const fieldDay = options.checkIns !== false && (await isFieldDay(s, personId, day.date, rows));
   const checkIns = fieldDay ? await checkInsOn(s, personId, day.date) : [];
   return {
     personId,
