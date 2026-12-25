@@ -1480,6 +1480,12 @@ importers:
       '@solarhr/db':
         specifier: workspace:*
         version: link:../../db
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
+      '@solarhr/module-compensation':
+        specifier: workspace:*
+        version: link:../compensation
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
@@ -1498,22 +1504,16 @@ importers:
       '@solarhr/payroll':
         specifier: workspace:*
         version: link:../../payroll
+      exceljs:
+        specifier: 4.4.0
+        version: 4.4.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@solarhr/module-attendance':
-        specifier: workspace:*
-        version: link:../attendance
-      '@solarhr/module-compensation':
-        specifier: workspace:*
-        version: link:../compensation
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close
-      exceljs:
-        specifier: 4.4.0
-        version: 4.4.0
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438

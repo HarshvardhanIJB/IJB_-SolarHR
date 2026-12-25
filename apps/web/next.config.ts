@@ -59,6 +59,10 @@ const nextConfig: NextConfig = {
   // A second dev server on the same checkout (browser tests of demo mode) needs its own folder.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   outputFileTracingRoot: repoRoot,
+  // The document typeface is read at run time (core `pdf/fonts`): keep it with a traced build.
+  outputFileTracingIncludes: {
+    '/**': ['../../packages/core/node_modules/@fontsource-variable/inter/files/inter-latin*.woff2'],
+  },
   turbopack: { root: repoRoot },
   poweredByHeader: false,
   agentRules: false,

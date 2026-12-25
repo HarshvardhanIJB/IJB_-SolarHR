@@ -578,6 +578,7 @@
     "reasonRequired": "Write a reason of 3 to 200 characters.",
     "runDiffers": "This run's figures for a leaver differ from the approved settlement: reopen the settlement, compute it again and have it approved.",
     "stale": "Something changed since it was computed: compute it again first.",
+    "nothingInFull": "The layout in use prints no number in full.",
     "statementNotReady": "The statement is not ready yet.",
     "verifierIsPreparer": "You prepared this settlement: a second person checks it.",
     "yearNotEnded": "The accounting year has not ended yet.",

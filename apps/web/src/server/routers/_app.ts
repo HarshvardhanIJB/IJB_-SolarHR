@@ -43,8 +43,10 @@ import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
 import { joining } from './joining';
+import { joiningKit } from './joining-kit';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { payDocuments } from './pay-documents';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { helpdeskRouter } from './helpdesk';
@@ -96,10 +98,12 @@ export const appRouter = router({
   offers,
   onboarding,
   joining,
+  joiningKit,
   leave,
   periodClose,
   payrollRun,
   payrollOutputs,
+  payDocuments,
   statutory,
   expenses,
   pettyCash,

@@ -7,7 +7,9 @@ export { DEMO_LAYOUTS, DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from './demo-l
 export { gatherRun, figuresOf, type GatheredRun } from './gather';
 export {
   downloadPayslip,
+  fullPayslip,
   listRunPayslips,
+  OWN_REVEAL,
   myLatestPayslip,
   myPayslips,
   openPayslip,
@@ -38,6 +40,7 @@ export {
   loadRegisterPeople,
   registerHtml,
   registerWorkbook,
+  reprintRegister,
   type RegisterView,
 } from './register';
 export {
@@ -86,6 +89,55 @@ export {
   type Dimension,
 } from './cost';
 export { unitNames, type UnitNames } from './names';
+export {
+  layoutScreenData,
+  previewDocument,
+  previewFrame,
+  type LayoutScreenData,
+  type PayLineChoice,
+} from './layout-screen';
+export {
+  canPropose,
+  documentLayoutsResource,
+  draftLayout,
+  identifiersPermitted,
+  layoutById,
+  layoutForRun,
+  requireReadableEntity,
+  pickForRun,
+  layoutInForce,
+  listLayoutVersions,
+  pendingLayouts,
+  pickLayout,
+  proposeLayout,
+  type PendingLayout,
+  type LayoutInForce,
+  type LayoutVersionView,
+} from './document-layouts';
+export {
+  fullValuesFor,
+  periodFacts,
+  type FactsRequest,
+  type MaskedValues,
+  type PeriodFacts,
+} from './document-facts';
+export {
+  byPerson,
+  leaveFigures,
+  leaveForPeriod,
+  registerLeaveBalanceSource,
+  type LeaveBalanceSource,
+  type PeriodBalanceRow,
+} from './leave-source';
+export { registerTitleSource, titlesFor, type TitleSource } from './title-source';
+export { previewPage } from './page';
+export {
+  figureSourced,
+  registerFigureSource,
+  resetFigureSources,
+  type FigureSource,
+  type SourcedFigure,
+} from './figure-sources';
 export { seedPayrollOutputs } from './seed';
 export { registerPayrollOutputsModule };
 

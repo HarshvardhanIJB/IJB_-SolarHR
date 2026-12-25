@@ -8,11 +8,13 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { joiningKitChapter } from './joining-kit';
 import { openingChapter, openingFiguresChapter } from './opening';
 import { learningChapter } from './learning';
 import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
 import { payChapter } from './pay';
+import { payDocumentsChapter } from './pay-documents';
 import { peopleChapter } from './people';
 import { pettyCashChapter } from './petty-cash';
 import { profilesChapter } from './profiles';
@@ -53,6 +55,8 @@ export const CHAPTERS: Chapter[] = [
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
+  // Before pay: the month's register is written in the company's own layout.
+  payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
   // Before pay: the runs use what people declared.
@@ -83,6 +87,8 @@ export const CHAPTERS: Chapter[] = [
   reportsChapter,
   // After the story's own leave and pay: the company's leave rules, invented.
   leaveRulesChapter,
+  // After the joiners: the company's own joining forms (they signed the product's before these).
+  joiningKitChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

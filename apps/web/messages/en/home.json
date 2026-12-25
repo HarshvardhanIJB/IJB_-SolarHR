@@ -727,9 +727,17 @@
         "name": "Template change",
         "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
       },
+      "onboarding_kit_reveal": {
+        "name": "Joining form change",
+        "needs": "{count, plural, one {# joining form change} other {# joining form changes}} to decide"
+      },
       "unknown": {
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
+      },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
       },
       "payroll_bank_file_release": {
         "name": "Bank file release",

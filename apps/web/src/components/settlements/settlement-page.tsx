@@ -49,6 +49,7 @@ import {
 } from './hooks';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
+import { FullStatement } from '../pay-documents/full-copy';
 import { LoadError } from '../load-error';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
@@ -485,6 +486,8 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         </Button>
       ),
     );
+  if (view.can.seeFigures && view.statementState === 'ready')
+    buttons.push(<FullStatement key="full-copy" id={view.id} reason={reason} />);
   if (view.can.cancel)
     buttons.push(
       <Button

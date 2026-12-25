@@ -266,6 +266,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/payroll/bank-files/${id}`,
   },
+  // A change to how the payslip, register or statement looks: decided where its preview is.
+  'payroll.document_layout_change': {
+    key: 'payroll_document_layout',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settings/documents?change=${id}`,
+  },
   // Decided on its own screen, never inline or in bulk: the entity id is the challan record, and the
   // page behind this address finds its obligation and opens the filing page with the record on it.
   'statutory.challan': {
@@ -442,6 +448,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'timesheets_week',
     module: 'timesheets',
     screen: (id) => `/staff/timesheets/review/${id}`,
+  },
+  // Which identity numbers a company's joining form prints in full.
+  'onboarding.kit_reveal': {
+    key: 'onboarding_kit_reveal',
+    module: 'joining',
+    screen: () => '/staff/hiring/onboarding/forms',
   },
   'templates.template_version': {
     key: 'templates_template_version',
