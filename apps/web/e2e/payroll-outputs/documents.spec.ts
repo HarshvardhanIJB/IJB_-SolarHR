@@ -1,11 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { expect, expectNoAxeViolations, test, type Page } from '../auth/fixtures';
-import { MAKER_STATE, VIEWER_STATE } from './env';
+import { ASHA_STATE, IDS_FILE, MAKER_STATE, NOW, VIEWER_STATE } from './env';
 import { expectNoRawKeys, open, session } from './helpers';
+import {
+  closeOutputsDb,
+  drawSlipInCompanyLayout,
+  pinClocks,
+  removeCompanyLayout,
+  slipId,
+  type OutputsIds,
+  type OutputsLogins,
+} from './support';
 
 /*
  * The layout screen: payroll sets out a payslip of the company's own, sees it drawn on invented
  * people, sends it for approval, and the HR administrator sees the same preview and turns it down,
- * so no layout is left in force for the other checks. The same screen at 360 px only reads.
+ * so no layout is left in force for the other checks. The same screen at 360 px only reads. An
+ * employee then opens a payslip drawn in an approved layout (put back afterwards).
  */
 
 const SCREEN = '/staff/payroll/settings/documents';
@@ -71,6 +82,44 @@ test('a company’s own payslip is set out and previewed', async ({ browser, bas
   await expect(approver.page.getByText('The standard layout is in force today.')).toBeVisible();
   await approver.context.close();
   await maker.context.close();
+});
+
+test('an employee sees the company’s payslip on screen, and Print prints that page', async ({
+  browser,
+  baseURL,
+  viewport,
+}) => {
+  const ids = JSON.parse(readFileSync(IDS_FILE, 'utf8')) as OutputsIds & { logins: OutputsLogins };
+  const slip = await slipId(ids.runs.aug, ids.persons.asha);
+  pinClocks(new Date(NOW));
+  try {
+    await drawSlipInCompanyLayout(ids.logins, ids.entityId, slip);
+    const asha = await session(browser, baseURL!, ASHA_STATE, viewport!);
+    const { page } = asha;
+    await open(page, `/staff/me/payslips/${slip}`);
+    const shown = page.frameLocator('[data-testid="payslip-paper"] iframe').locator('body');
+    await expect(shown).toContainText('Staff details');
+    await expect(shown).toContainText('In hand (A less B)');
+    await expect(page.getByTestId('payslip-sheet')).toHaveCount(0);
+    await noSideScroll(page);
+
+    // Which window is asked to print, and what it holds.
+    await page.evaluate(() => {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        '[data-testid="payslip-paper"] iframe',
+      )!.contentWindow!;
+      const note = (what: string) => (document.body.dataset.printed = what);
+      frame.print = () => note(frame.document.body.innerText);
+      window.print = () => note('the app around the slip');
+    });
+    await page.getByRole('button', { name: 'Print', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-printed', /staff details/i);
+    await asha.context.close();
+  } finally {
+    await removeCompanyLayout(ids.logins, ids.entityId, slip);
+    pinClocks(null);
+    await closeOutputsDb();
+  }
 });
 
 test('the logo of a legal entity has its own tab', async ({ browser, baseURL, viewport }) => {

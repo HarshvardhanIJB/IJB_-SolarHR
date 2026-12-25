@@ -48,7 +48,7 @@ import {
 } from './context';
 import { seatsOf, type GatheredRun } from './gather';
 import { fullValuesFor } from './document-facts';
-import { layoutInForce } from './document-layouts';
+import { layoutById, layoutInForce } from './document-layouts';
 import { printPage } from './page';
 import { unitNames } from './names';
 import { keepAccessForRelease } from './release-access';
@@ -636,6 +636,35 @@ export async function fullPayslip(
   return { html, title };
 }
 
+/**
+ * The slip in the company layout its stored file was drawn with (the one in force where no file is
+ * made yet), so nobody sees one payslip on screen and gets another on paper. Identifiers masked.
+ */
+async function companyPage(
+  s: ScopedSession,
+  row: SlipRow,
+  data: PayslipData,
+  store?: ObjectStore,
+): Promise<string | null> {
+  const id = row.documentId
+    ? row.documentLayoutId
+    : (await layoutInForce(s, 'payslip', row.legalEntityId, row.periodTo)).id;
+  if (!id) return null;
+  const layout = await layoutById(s, 'payslip', id);
+  const head = await letterheadOf(s, row.legalEntityId, store ?? getObjectStore());
+  return printPage(
+    buildDocumentHtml({
+      title: slipTitle(data, layout),
+      bodyHtml: payslipBody(data, layout),
+      frame: layout.frame,
+      entity: head.letter,
+      logoDataUri: head.logo,
+      letterheadDataUri: head.letterhead,
+      fontCss: '',
+    }),
+  );
+}
+
 /** Whether a slip's file was drawn with the code and the company layout that apply to it now. */
 async function layoutIsCurrent(s: ScopedSession, row: SlipRow): Promise<boolean> {
   if (row.layoutVersion !== PAYSLIP_LAYOUT_VERSION) return false;
@@ -688,6 +717,11 @@ export interface PayslipView {
   hasFile: boolean;
   /** A copy with identifiers in full can be drawn for this reader. */
   fullCopy: boolean;
+  /**
+   * The slip as a page, where a company layout draws it: the screen shows and prints this. Null
+   * where the product's own layout applies, which the screen draws itself.
+   */
+  paper: string | null;
   /** Deductions only partly taken this month, with what waits and why. */
   carried: { label: string; taken: string; carried: string; reason: string }[];
 }
@@ -706,6 +740,7 @@ function toView(
   d: PayslipData,
   layoutCurrent: boolean,
   fullCopy: boolean,
+  paper: string | null,
 ): PayslipView {
   return {
     id: row.id,
@@ -747,6 +782,7 @@ function toView(
     layoutCurrent,
     hasFile: row.documentId !== null,
     fullCopy,
+    paper,
   };
 }
 
@@ -794,6 +830,7 @@ async function openable(s: ScopedSession, slipId: string): Promise<SlipRow> {
 export async function openPayslip(
   s: ScopedSession,
   input: { slipId: string },
+  deps: { store?: ObjectStore } = {},
 ): Promise<PayslipView> {
   const row = await openable(s, input.slipId);
   const data = await unsealJson<PayslipData>(s, SEAL.slip, row.dataEnc);
@@ -803,7 +840,13 @@ export async function openPayslip(
     entityId: row.id,
     metadata: { runId: row.runId, own: await ownSlip(s, row) },
   });
-  return toView(row, data, await layoutIsCurrent(s, row), await mayDrawInFull(s, row));
+  return toView(
+    row,
+    data,
+    await layoutIsCurrent(s, row),
+    await mayDrawInFull(s, row),
+    await companyPage(s, row, data, deps.store),
+  );
 }
 
 /** A short-lived signed link to the PDF (audited here and by the document store). */

@@ -9,10 +9,12 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { roles, users, payrollPayments } from '@solarhr/db';
+import { approvalRequests, roles, users, payrollPayments } from '@solarhr/db';
 import { createTestClient } from '@solarhr/db/testing';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { proposeBankAccount } from '@solarhr/module-people';
+import { proposeLayout, regeneratePayslip } from '@solarhr/module-payroll-outputs';
+import { boxedExample } from '@solarhr/module-payroll-outputs/pure';
 import { actorByEmail, REVIEWER_EMAIL } from '@solarhr/module-compensation/testing';
 import { removePayrollTeam } from '@solarhr/module-payroll-run/testing';
 import {
@@ -105,7 +107,8 @@ export async function removeOutputsData(): Promise<void> {
     const runs = sql`(select id from payroll_runs where pay_group_id in ${groups})`;
     const files = sql`(select id from payroll_bank_files where run_id in ${runs})`;
     const docs = sql`(select id from documents where org_id = ${org} and legal_entity_id in ${entity} and owner_entity_type like 'payroll.%')`;
-    const requests = sql`(select id from approval_requests where entity_type = 'payroll.bank_file_release' and entity_id::text in (select id::text from payroll_bank_files where run_id in ${runs}))`;
+    const layouts = sql`(select id::text from payroll_document_layouts where legal_entity_id in ${entity})`;
+    const requests = sql`(select id from approval_requests where (entity_type = 'payroll.bank_file_release' and entity_id::text in (select id::text from payroll_bank_files where run_id in ${runs})) or (entity_type = 'payroll.document_layout_change' and entity_id::text in ${layouts}))`;
     for (const table of ['approval_actions', 'approval_assignments', 'approval_request_steps'])
       await tx.execute(sql`delete from ${sql.raw(table)} where request_id in ${requests}`);
     await tx.execute(sql`delete from approval_requests where id in ${requests}`);
@@ -115,6 +118,7 @@ export async function removeOutputsData(): Promise<void> {
     await tx.execute(sql`delete from payroll_payments where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_bank_files where id in ${files}`);
     await tx.execute(sql`delete from payroll_payslips where run_id in ${runs}`);
+    await tx.execute(sql`delete from payroll_document_layouts where legal_entity_id in ${entity}`);
     await tx.execute(sql`delete from payroll_register_rows where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_output_files where run_id in ${runs}`);
     await tx.execute(sql`delete from payroll_outputs where run_id in ${runs}`);
@@ -240,4 +244,59 @@ export async function slipId(runId: string, personId: string): Promise<string> {
     .where(and(eq(payrollPayslips.runId, runId), eq(payrollPayslips.personId, personId)));
   if (!row) throw new Error('no payslip');
   return row.id;
+}
+
+/** The logins the setup signed in, for work done through the services. */
+export interface OutputsLogins {
+  maker: string;
+  viewer: string;
+}
+
+async function redrawSlip(maker: Actor, slip: string): Promise<void> {
+  await withScope(database().db, maker, (s) => regeneratePayslip(s, { slipId: slip }));
+  await runWorkerOnce();
+}
+
+/**
+ * A company payslip layout for this package's own entity, sent by the maker and approved by the
+ * second person, and one slip drawn in it. `removeCompanyLayout` puts both back.
+ */
+export async function drawSlipInCompanyLayout(
+  logins: OutputsLogins,
+  entityId: string,
+  slip: string,
+): Promise<void> {
+  const { db } = database();
+  const maker = await actorOf(logins.maker);
+  const { id } = await withScope(db, maker, (s) =>
+    proposeLayout(s, {
+      document: 'payslip',
+      legalEntityId: entityId,
+      effectiveFrom: '2026-08-01',
+      layout: boxedExample(),
+    }),
+  );
+  const [request] = await db
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.entityType, 'payroll.document_layout_change'),
+        eq(approvalRequests.entityId, id),
+      ),
+    );
+  await withScope(db, await actorOf(logins.viewer), (s) => approveRequest(s, request!.id));
+  await redrawSlip(maker, slip);
+}
+
+export async function removeCompanyLayout(
+  logins: OutputsLogins,
+  entityId: string,
+  slip: string,
+): Promise<void> {
+  await database().db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(sql`delete from payroll_document_layouts where legal_entity_id = ${entityId}`);
+  });
+  await redrawSlip(await actorOf(logins.maker), slip);
 }

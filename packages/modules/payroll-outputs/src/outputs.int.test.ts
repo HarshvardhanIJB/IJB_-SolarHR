@@ -248,6 +248,8 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(T(slip.totals.net)).toBe(T(slip.totals.gross) - T(slip.totals.deductions));
       expect(slip.netInWords).toBe(amountInWords(T(slip.totals.net)));
       expect(slip.bank).toMatch(/^Demo Bank X+\d{4}$/);
+      // The product's own layout: the screen draws the slip itself.
+      expect(slip.paper).toBeNull();
       expect(slip.tax).not.toBeNull();
       expect(slip.unverifiedRules.length).toBeGreaterThan(0);
       expect(mine[0]).toMatchObject({ month: '2026-08-01', kind: 'regular', net: slip.totals.net });

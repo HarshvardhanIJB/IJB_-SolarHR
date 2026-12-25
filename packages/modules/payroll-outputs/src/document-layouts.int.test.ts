@@ -209,6 +209,18 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect((await slipRow()).documentLayoutId).toBe((await inForce('payslip')).id);
   });
 
+  it('shows on screen the very page the stored slip was drawn from', async () => {
+    const row = await slipRow();
+    const view = await as(st, st.employees.asha, (s) =>
+      openPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    const body = (html: string) => html.slice(html.indexOf('<body>'), html.indexOf('</body>'));
+    const printed = drawn.find((d) => body(d.html) === body(view.paper!));
+    expect(printed, 'the screen’s page is one the renderer was handed').toBeDefined();
+    expect(view.paper).toContain('Staff details');
+    expect(view.paper).not.toContain(fullPan());
+  });
+
   it('draws the register in the company’s columns, as PDF and as a spreadsheet', async () => {
     const pdf = await as(st, st.preparer, (s) =>
       exportRegister(s, { runId: st.runs.aug!, format: 'pdf' }, { store: store.store }),

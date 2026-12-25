@@ -63,6 +63,25 @@ export interface LayoutInForce<D extends LayoutDocument> {
   layout: LayoutOf<D>;
 }
 
+/** One version by id, whatever applies now: what a stored file was drawn with. */
+export async function layoutById<D extends LayoutDocument>(
+  s: ScopedSession,
+  document: D,
+  id: string,
+): Promise<LayoutOf<D>> {
+  const [row] = await s.tx
+    .select({ layout: payrollDocumentLayouts.layout })
+    .from(payrollDocumentLayouts)
+    .where(
+      and(
+        eq(payrollDocumentLayouts.orgId, s.actor.orgId),
+        eq(payrollDocumentLayouts.id, id),
+        eq(payrollDocumentLayouts.document, document),
+      ),
+    );
+  return row ? parseDocumentLayout(document, row.layout) : defaultLayout(document);
+}
+
 /** Every approved version of a document, for `pickLayout`. No permission check. */
 export async function approvedLayouts(s: ScopedSession, document: LayoutDocument): Promise<Row[]> {
   return s.tx

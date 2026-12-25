@@ -3,10 +3,12 @@
 import { Banner, Button, Page, PageHeader, Skeleton, toast } from '@solarhr/ui';
 import { Download, Printer } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useRef } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { PayslipSheet } from './payslip-sheet';
 import { FullPayslip } from '../pay-documents/full-copy';
+import { PagePreview } from '../pay-documents/preview';
 import { saveLink, useErrorText, useMonthLabel } from './hooks';
 
 /** One payslip: on screen, to print, to download. Opening is audited. `back` says where it was opened from. */
@@ -29,6 +31,7 @@ export function SlipPage({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const data = slip.data;
+  const paper = useRef<HTMLIFrameElement>(null);
   return (
     <Page width="content">
       <PageHeader
@@ -52,7 +55,14 @@ export function SlipPage({
                 {t('download')}
               </Button>
               {data.fullCopy && <FullPayslip slipId={slipId} />}
-              <Button variant="primary" leading={<Printer />} onClick={() => window.print()}>
+              <Button
+                variant="primary"
+                leading={<Printer />}
+                // A company's own slip prints as the page on screen; the standard one as before.
+                onClick={() =>
+                  data.paper ? paper.current?.contentWindow?.print() : window.print()
+                }
+              >
                 {t('print')}
               </Button>
             </>
@@ -64,7 +74,17 @@ export function SlipPage({
       {data && !data.hasFile && <Banner tone="info" title={t('fileComing')} />}
       {data && (
         <div className="mx-auto max-w-[820px]">
-          <PayslipSheet slip={data} />
+          {data.paper ? (
+            <PagePreview
+              html={data.paper}
+              landscape={false}
+              page="A4"
+              frameRef={paper}
+              testId="payslip-paper"
+            />
+          ) : (
+            <PayslipSheet slip={data} />
+          )}
         </div>
       )}
     </Page>

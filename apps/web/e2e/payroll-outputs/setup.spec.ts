@@ -59,7 +59,8 @@ setup('remove earlier data, make the story and sign in', async ({ browser, baseU
     releaser: staff.releaser!.id,
     employees: { asha: staff.asha!.id, bala: staff.bala!.id, chetan: staff.chetan!.id },
   });
-  writeFileSync(IDS_FILE, JSON.stringify(ids));
+  const logins = { maker: staff.maker!.id, viewer: staff.viewer!.id };
+  writeFileSync(IDS_FILE, JSON.stringify({ ...ids, logins }));
   await closeOutputsDb();
   await closeOrgDb();
 });
