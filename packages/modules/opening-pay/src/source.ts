@@ -23,6 +23,23 @@ const PREPARES = [
   'settlements.bonus.prepare',
 ];
 
+/**
+ * The product's own reading, for a question another module puts to a pay preview (what a day of
+ * leave is worth, whether ESI covers a person): a system session, often on the asking user's own
+ * transaction, which the database cannot tell from that user. So it is said for the length of one
+ * read, in a savepoint, and taken back. Only a system actor says it; a session that merely has no
+ * user says nothing and is told nothing. Nothing read this way leaves the calculation.
+ */
+function reading<R>(s: ScopedSession, read: (tx: ScopedSession['tx']) => Promise<R>): Promise<R> {
+  if (s.actor.kind !== 'system') return read(s.tx);
+  return s.tx.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.opening_pay_reading', 'system', true)`);
+    const out = await read(tx);
+    await tx.execute(sql`select set_config('app.opening_pay_reading', '', true)`);
+    return out;
+  });
+}
+
 const idList = (ids: readonly string[]) =>
   sql`array[${sql.join(
     ids.map((id) => sql`${id}::uuid`),
@@ -44,8 +61,10 @@ export async function coverage(
 ): Promise<Map<string, ApprovedCover[]>> {
   const out = new Map<string, ApprovedCover[]>();
   if (query.personIds.length === 0) return out;
-  const { rows } = await s.tx.execute<Mark>(
-    sql`select * from opening_pay_marks(${s.actor.orgId}::uuid, ${query.taxYear.label}, ${idList(query.personIds)})`,
+  const { rows } = await reading(s, (tx) =>
+    tx.execute<Mark>(
+      sql`select * from opening_pay_marks(${s.actor.orgId}::uuid, ${query.taxYear.label}, ${idList(query.personIds)})`,
+    ),
   );
   for (const row of rows) if (row.id === null) out.set(row.person_id, []);
   for (const row of rows)
@@ -65,8 +84,10 @@ export async function monthsOfVersions(
 ): Promise<Map<string, OpeningMonth[]>> {
   const out = new Map<string, OpeningMonth[]>();
   if (query.versionIds.length === 0) return out;
-  const { rows } = await s.tx.execute<{ id: string; sealed: string }>(
-    sql`select * from opening_pay_data(${s.actor.orgId}::uuid, ${idList(query.versionIds)})`,
+  const { rows } = await reading(s, (tx) =>
+    tx.execute<{ id: string; sealed: string }>(
+      sql`select * from opening_pay_data(${s.actor.orgId}::uuid, ${idList(query.versionIds)})`,
+    ),
   );
   for (const row of rows) out.set(row.id, await unsealMonths(s, row.sealed));
   return out;

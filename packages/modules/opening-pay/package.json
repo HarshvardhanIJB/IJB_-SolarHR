@@ -29,7 +29,9 @@
   },
   "devDependencies": {
     "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-benefits": "workspace:*",
     "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-leave-pay": "workspace:*",
     "@solarhr/module-period-close": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "tsx": "4.23.15"

@@ -1,6 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ensureSettlementPacks } from '@solarhr/module-settlements';
+import { openingPaySource } from './source';
+import { valueByPay } from '@solarhr/module-leave-pay';
+import { determineEsi } from '@solarhr/module-benefits';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
-import { openingPayBatches, openingPayRecords, openingPaySettings, people } from '@solarhr/db';
+import {
+  openingPayBatches,
+  openingPayRecords,
+  openingPaySettings,
+  people,
+  auditLog,
+} from '@solarhr/db';
 import { approveRequest, rejectRequest, systemActor, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -30,6 +40,8 @@ import {
   setPayrollRunClockOverride,
   verifyRun,
   wageHistory,
+  registerOpeningPaySource,
+  resetOpeningPaySource,
 } from '@solarhr/module-payroll-run';
 import {
   addTeamKyc,
@@ -593,6 +605,90 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       }),
     );
     expect(none.problems).toEqual([]);
+  });
+
+  it('tells a session with no user, or a user without the right, nothing', async () => {
+    const [record] = await db()
+      .select({ id: openingPayRecords.id })
+      .from(openingPayRecords)
+      .where(
+        and(
+          eq(openingPayRecords.personId, personId('director')),
+          eq(openingPayRecords.status, 'approved'),
+        ),
+      );
+    // A request that merely has no user set: an ordinary actor, not the system.
+    const nobody: Actor = { ...employee, userId: null, grants: [] };
+    for (const actor of [nobody, employee]) {
+      const marks = await as(actor, (s) =>
+        s.tx.execute(
+          sql`select * from opening_pay_marks(${t.orgId}::uuid, '2026-27', array[${personId('director')}::uuid])`,
+        ),
+      );
+      const data = await as(actor, (s) =>
+        s.tx.execute(
+          sql`select * from opening_pay_data(${t.orgId}::uuid, array[${record!.id}::uuid])`,
+        ),
+      );
+      expect([marks.rows, data.rows]).toEqual([[], []]);
+    }
+  });
+
+  it('gives leave valuing and the ESI question a figure and a yes or no, and nothing else', async () => {
+    await ensureSettlementPacks(db(), t.orgId, { withDemoValues: true });
+    // Both put their question as the system on the asking user's own transaction, and HR may not
+    // read the figures. Each reads them to compute only.
+    const ask = () =>
+      as(team.hr, async (s) => {
+        const day = await valueByPay(s as unknown as Parameters<typeof valueByPay>[0], {
+          personId: personId('director'),
+          milliDays: 1000,
+          date: '2027-03-15',
+        });
+        const esi = await determineEsi(
+          s,
+          {
+            personId: personId('director'),
+            legalEntityId: team.fx.entityId,
+            joinedOn: '2024-04-01',
+          } as Parameters<typeof determineEsi>[1],
+          '2027-03-15',
+        );
+        // The reading is taken back with the question: the same transaction is told nothing after.
+        const after = await s.tx.execute(
+          sql`select id from opening_pay_data(${t.orgId}::uuid,
+                array(select id from opening_pay_records where person_id = ${personId('director')}::uuid))`,
+        );
+        return { day, esi, after: after.rows };
+      });
+    const printed: unknown[] = [];
+    const spies = (['log', 'info', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String))),
+    );
+    const seen = new Set((await db().select({ id: auditLog.id }).from(auditLog)).map((r) => r.id));
+    let answered: Awaited<ReturnType<typeof ask>>;
+    let without: Awaited<ReturnType<typeof ask>>;
+    try {
+      answered = await ask();
+      resetOpeningPaySource();
+      without = await ask();
+    } finally {
+      registerOpeningPaySource(openingPaySource);
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    // A figure and the rule versions behind it; a yes or no. No marker, no opening amount.
+    expect(Object.keys(answered.day).sort()).toEqual(['amount', 'versionIds']);
+    expect(answered.esi).toBe(without.esi);
+    expect(['covered', 'not_covered']).toContain(answered.esi);
+    expect(answered.after).toEqual([]);
+    const trail = (await db().select().from(auditLog)).filter((row) => !seen.has(row.id));
+    const said = JSON.stringify([answered, trail, printed], (_k, v: unknown) =>
+      typeof v === 'bigint' ? String(v) : v,
+    );
+    expect(trail.map((row) => row.action)).toContain('benefits.esi.check');
+    expect(said).not.toMatch(/OPENING_PAY|brought.?in|ytd|paidOutside/i);
+    for (const amount of [deducted('director'), monthly.director.taxable])
+      expect(said).not.toContain(String(amount));
   });
 
   it('refuses a month a locked run holds, and replaces earlier months with a new version', async () => {

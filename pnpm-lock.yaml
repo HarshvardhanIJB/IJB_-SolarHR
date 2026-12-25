@@ -1435,9 +1435,15 @@ importers:
       '@solarhr/module-attendance':
         specifier: workspace:*
         version: link:../attendance
+      '@solarhr/module-benefits':
+        specifier: workspace:*
+        version: link:../benefits
       '@solarhr/module-leave':
         specifier: workspace:*
         version: link:../leave
+      '@solarhr/module-leave-pay':
+        specifier: workspace:*
+        version: link:../leave-pay
       '@solarhr/module-period-close':
         specifier: workspace:*
         version: link:../period-close

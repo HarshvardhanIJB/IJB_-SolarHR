@@ -118,8 +118,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       OR public.tax_prepares_run_of(p_org, w.person) OR public.opening_pay_reaches(p_org, w.person, ARRAY[
         'opening_pay.figures.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare',
         'go_live.checklist.read'])
-      -- The product's own work, with no one signed in: a preview for a question another module asks.
-      OR (nullif(current_setting('app.user_id', true), '') IS NULL
+      -- The product reading for itself (a pay preview another module asks for): said by its reader for
+      -- that one read. A session that merely has no user set says nothing, and is told nothing.
+      OR (current_setting('app.opening_pay_reading', true) = 'system'
         AND p_org = nullif(current_setting('app.org_id', true), '')::uuid)
   ),
   seen AS (
@@ -149,7 +150,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
         'settlements.settlement.prepare', 'settlements.bonus.prepare'])
       OR public.opening_pay_entity_prepares(p_org, r.legal_entity_id)
-      OR (nullif(current_setting('app.user_id', true), '') IS NULL
+      OR (current_setting('app.opening_pay_reading', true) = 'system'
         AND p_org = nullif(current_setting('app.org_id', true), '')::uuid)
       OR (public.tax_user_reaches(p_org, 'opening_pay.figures.read', r.person_id)
         AND public.tax_user_holds(p_org, 'sensitive.salary.reveal')))
