@@ -43,6 +43,8 @@ import {
 import { DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from './demo-layouts';
 import { OutputsError, runOutputsSweep } from './outputs';
 import { exportRegister, getRegister, loadRegisterPeople } from './register';
+// main's default register, verbatim (see that file for how to refresh it).
+import * as before from './register.frozen';
 import {
   downloadPayslip,
   listRunPayslips,
@@ -113,8 +115,17 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
   let store: TestObjectStore;
   let st: Story;
   const renderer = createChromiumPdfRenderer();
+  // Every page handed to the renderer, as it was handed.
+  const drawn: Parameters<typeof renderer.render>[0][] = [];
+  const spy = {
+    fontCss: renderer.fontCss,
+    render: (input: Parameters<typeof renderer.render>[0]) => {
+      drawn.push(input);
+      return renderer.render(input);
+    },
+  };
   const db = () => t.client.db;
-  const deps = () => ({ renderer, store: store.store });
+  const deps = () => ({ renderer: spy, store: store.store });
   const people = (runId: string) => as(st, st.preparer, (s) => loadRegisterPeople(s, runId));
   const runId = () => st.runs.aug!;
   const slipOf = async (id: string, personKey: 'asha' | 'bala' | 'chetan' | 'director' | 'dev') => {
@@ -227,6 +238,27 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       const text = (await pdfText(await fetchFile(pdf.url))).join(' ');
       expect(text).toContain('Salary register');
       expect(text).toContain('locked by');
+    });
+
+    it('draws the default register exactly as before a company could set its own', async () => {
+      const view = await as(st, st.preparer, (s) => getRegister(s, { runId: runId() }));
+      // The page made at lock: main's body, on the paper it always had.
+      const sent = drawn.find((d) => d.html.includes('<div class="reg">'))!;
+      expect(sent.html).toContain(before.registerHtml(view));
+      expect(sent.page).toBeUndefined();
+      // The spreadsheet, cell for cell.
+      const link = await as(st, st.preparer, (s) =>
+        exportRegister(s, { runId: runId(), format: 'xlsx' }, { store: store.store }),
+      );
+      const was = await as(st, st.preparer, (s) => before.registerWorkbook(s, view));
+      const cells = async (bytes: Buffer) => {
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes as never);
+        const rows: unknown[] = [];
+        book.getWorksheet('Register')!.eachRow((row) => rows.push(row.values));
+        return rows;
+      };
+      expect(await cells(await fetchFile(link.url))).toEqual(await cells(was.bytes));
     });
   });
 
