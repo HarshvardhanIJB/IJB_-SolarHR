@@ -1,0 +1,12 @@
+# Records vault (audit and dispute readiness): handoff
+
+**What:** legal holds, a signature-method policy, a person's file with completeness, approved zip exports, a vault overview. Screens `/staff/vault` (`/people/[id]`, `/holds`, `/exports`, `/settings`), tRPC `vault.*`, worker queue `vault.exports`, package `@solarhr/module-vault` (jszip 3.10.2, as recruitment), demo chapter `vault`.
+**Tables** (one migration, `records_vault`): `signature_policy_changes`, `legal_holds`, `file_checklist_items`, `vault_exports`. Hand-written SQL: view `document_persons` (closed to the app), functions `person_documents`, `document_person_ids`, `document_is_held`, triggers. Keep them word for word when renumbering.
+**Permissions** `vault.file.read`, `checklist.manage`, `hold.place|release`, `export.request|approve`, `policy.manage`: hr_admin all; director file.read, hold.release, export.approve; hr_executive file.read. All three approvals go to a director (fallback hr_admin).
+**Core changes:** holds on every removal path (`documents/holds.ts`; a purge batch is checked whole before any file goes), `esign/policy.ts` asked by `signDocument`, `esign/evidence.ts`, `application/zip` for system-made files only, `noStore` signed links, approval entities may be `hiddenFromSubject: 'always'`.
+**A new owner type** of documents goes in `documents/person-links.ts` and, if about one person, a branch of the view; `person-links.test.ts` fails until it does.
+**Not done, waits for the joining kit on main:** `assertSignatureMethodAccepted(s, 'paper')` in `recordPaperForm` and the kit's `completeScanUpload`; the kit's paper signatures on the file and evidence pages; its documents against the hold view. Until then "paper off" refuses nothing.
+**Parties to a case:** nobody places a hold on their own joining case or an exit case they raised. When absence cases land, say the same of whoever raised or decided one.
+**Limits:** evidence pages print `[U+XXXX]` for characters the PDF font lacks (Indian scripts among them); the signing certificate core already stamps still prints `?`. A hold on a person covers documents about them, not company-wide registers that list them (hold the file itself). Bundles are built in memory. Settlements take no signature today.
+**An auditor role would need:** expiring login with 2FA, entity+period scope, read-only, no reveals, every read audited, sees approved exports only.
+**Pictures:** the new sidebar entry "Records vault" changes laptop baselines; none updated.

@@ -23,7 +23,7 @@ const tones: Record<string, 'positive' | 'negative' | 'accent' | 'neutral'> = {
 /** Bundles asked for: who asked, why, what a second user decided, and the download. */
 export function ExportsPage() {
   const t = useNs('vault.exports');
-  const can = useCan();
+  const { can } = useCan();
   const list = trpc.vault.exports.list.useQuery(undefined, {
     retry: false,
     // Look again while the worker may still be making one.

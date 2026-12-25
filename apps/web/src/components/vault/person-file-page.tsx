@@ -37,7 +37,7 @@ export function PersonFilePage({ personId }: { personId: string }) {
   const tg = useNs('vault.groups');
   const th = useNs('vault.hold');
   const te = useNs('vault.employment');
-  const can = useCan();
+  const { can } = useCan();
   const file = trpc.vault.file.useQuery({ personId }, { retry: false });
   const cases = trpc.vault.holds.cases.useQuery(
     { personId },

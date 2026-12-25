@@ -26,7 +26,7 @@ const WINDOWS = ['30', '60', '90', '180'] as const;
 /** The vault at a glance, per legal entity, and the way into one person's file. */
 export function VaultOverviewPage() {
   const t = useNs('vault.overview');
-  const can = useCan();
+  const { can } = useCan();
   const [days, setDays] = useState<string>('60');
   const [query, setQuery] = useState('');
   const overview = trpc.vault.overview.useQuery({ days: Number(days) }, { retry: false });

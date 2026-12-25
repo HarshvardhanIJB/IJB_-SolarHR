@@ -129,7 +129,9 @@ export const fileChecklistItems = pgTable(
     employmentType: employmentType('employment_type').notNull(),
     label: text('label').notNull(),
     /** document_type | onboarding_item | onboarding_form */
-    sourceKind: text('source_kind').notNull(),
+    sourceKind: text('source_kind')
+      .$type<'document_type' | 'onboarding_item' | 'onboarding_form'>()
+      .notNull(),
     /** A document type key, an onboarding item key or a form kind. */
     sourceKey: text('source_key').notNull(),
     needsSignature: boolean('needs_signature').notNull().default(false),

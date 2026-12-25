@@ -36,7 +36,7 @@ const PRESETS: { key: string; methods: Methods }[] = [
 
 export function VaultSettingsPage() {
   const t = useNs('vault.settings');
-  const can = useCan();
+  const { can } = useCan();
   return (
     <Page width="reading">
       <PageHeader title={t('title')} />

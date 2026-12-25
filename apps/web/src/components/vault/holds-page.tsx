@@ -26,7 +26,7 @@ import { onDay, useVaultFail, VaultLinks, type Hold } from './shared';
 /** The legal holds that stand: what they cover, who placed them and why. */
 export function HoldsPage() {
   const t = useNs('vault.holds');
-  const can = useCan();
+  const { can } = useCan();
   const [released, setReleased] = useState(false);
   const holds = trpc.vault.holds.list.useQuery({ includeReleased: released }, { retry: false });
   return (
