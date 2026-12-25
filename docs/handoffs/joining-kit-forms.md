@@ -10,6 +10,7 @@
 **At exit** a signature box marked `atExit` opens once assets reports a clearance. A signer of such a box reads who is leaving under their own name, with `assets.recovery.read` delegated for that one read, cut to the cases they sign.
 **Follow-ups for assets and offboarding** (1) Neither tells IT when a clearance opens, nor links to the return line. (2) A leaver with no onboarding case has no form to sign.
 **Margins and footer** core draws the footer 5.6 mm from the edge and takes no margin; the 10 mm test leaves out that one line until core's option lands.
+**Page breaks** any block but the first may say `newPage`; a table that must break still repeats its header.
 **Page fit** each form (and the cover) may state `layout: { pages, typeSize, rowHeight }`; floors 7.5 pt and 4.5 mm. The worker counts the pages (`kit/fit.ts`, column `fit`) and the designer says if it runs over and what setting would hold it. A print that runs over for a real joiner is counted too and shown on HR's kit view (`page_counts`). A warning only: nothing blocks a form that does not fit.
 **Full shape** `kit-full-shape.fixture.ts` is a pack of the real one's structure, by configuration. The record holds one "earlier member" flag, so the pension question is the company's own.
 **Not built** HR cannot answer a joiner's kit questions for them; no photograph embedded; employee code blank until conversion; no sidebar entry for the signers' queue; a kit form is not a condition of verifying the case.

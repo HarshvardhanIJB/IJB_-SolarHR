@@ -1335,6 +1335,7 @@
       "slotParty": "Who signs",
       "slotHow": "How",
       "atExit": "Signed when the person leaves",
+      "newPage": "Start on a new page",
       "fit": {
         "checking": "Checking the page count",
         "fits": "Prints on {pages, plural, one {# page} other {# pages}}",

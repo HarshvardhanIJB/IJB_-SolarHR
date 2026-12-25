@@ -128,20 +128,26 @@ const checklistRow = z.strictObject({
 });
 export type KitChecklistRow = z.infer<typeof checklistRow>;
 
+/** What any block may say about where it goes: `newPage` starts it on a new page, as paper does. */
+const placed = { newPage: z.boolean().optional() };
+
 export const blockSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('heading'), text: short(200) }),
+  z.strictObject({ ...placed, kind: z.literal('heading'), text: short(200) }),
   z.strictObject({
+    ...placed,
     kind: z.literal('text'),
     text: short(6000),
     /** `note`: a boxed instruction. */
     note: z.boolean().optional(),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('fields'),
     columns: z.union([z.literal(1), z.literal(2)]).optional(),
     fields: z.array(fieldRef).min(1).max(30),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('ticks'),
     label: wording(200),
     answer: answerRef,
@@ -150,6 +156,7 @@ export const blockSchema = z.discriminatedUnion('kind', [
     other: z.strictObject({ label: short(120), answer: answerRef.optional() }).optional(),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('table'),
     /** The list in the record the rows come from; none for a table of fixed rows only. */
     source: z.string().max(30).optional(),
@@ -160,6 +167,7 @@ export const blockSchema = z.discriminatedUnion('kind', [
     numbered: z.boolean().optional(),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('strike'),
     /** Sentences; one is struck out when the answer is not among `keepWhen`. */
     lines: z
@@ -174,6 +182,7 @@ export const blockSchema = z.discriminatedUnion('kind', [
       .max(12),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('checklist'),
     rows: z.array(checklistRow).min(1).max(40),
     headings: z.strictObject({
@@ -185,6 +194,7 @@ export const blockSchema = z.discriminatedUnion('kind', [
     }),
   }),
   z.strictObject({
+    ...placed,
     kind: z.literal('index'),
     headings: z.strictObject({
       code: short(60),
@@ -193,8 +203,9 @@ export const blockSchema = z.discriminatedUnion('kind', [
       status: short(30),
     }),
   }),
-  z.strictObject({ kind: z.literal('photo'), label: short(120) }),
+  z.strictObject({ ...placed, kind: z.literal('photo'), label: short(120) }),
   z.strictObject({
+    ...placed,
     kind: z.literal('signatures'),
     slots: z.array(signatureSlot).min(1).max(6),
   }),

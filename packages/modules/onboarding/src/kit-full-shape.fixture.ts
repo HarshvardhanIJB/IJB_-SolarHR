@@ -175,10 +175,6 @@ const MARITAL: Option[] = [
   ['Married', 'married'],
   ['Other', 'widowed', 'divorced', 'undisclosed'],
 ];
-const HONORIFIC = '{{choose:person.gender|male=Mr|female=Ms|other=Mx}}';
-const RELATION =
-  '{{choose:person.relationWord|son=son|daughter=daughter|spouse=spouse|child=child}}';
-
 const who = fields(
   ['person.fullName', 'Name of employee'],
   ['job.employeeCode', 'Staff number'],
@@ -186,6 +182,24 @@ const who = fields(
   ['job.department', 'Team'],
   ['job.joiningDate', 'First day'],
 );
+
+/** Each form's second title line, as long as the paper's. */
+const SUBTITLES = [
+  'Record of papers on and before day one',
+  'Confirming that work has begun here',
+  'The company’s main record of each person',
+  'For pay, site money and claims repaid',
+  'Consent to checks and to holding your data',
+  'Declaration under the provident fund and pension schemes, for a new member',
+  'Nomination of those who receive the balance',
+  'Nomination under the gratuity law, in the form the rules set out',
+  'Only where monthly pay is within the ceiling the law sets',
+  'Tax to be deducted and provisional savings',
+  'Secrets, project records and ownership of what’s made',
+  'Handbook and policies every starter signs',
+  'Log of equipment, digital access and protective gear given out',
+  'Declaration on safety, health and being posted',
+];
 
 const form = (
   n: number,
@@ -195,6 +209,7 @@ const form = (
 ): FormDefinition => ({
   code: `TQ-${String(n).padStart(2, '0')}`,
   title,
+  subtitle: SUBTITLES[n - 1]!,
   revision: '3',
   departmentLabel: 'PEOPLE DESK',
   applicability: 'Everyone',
@@ -209,22 +224,32 @@ type Check = [key: string, description: string, requirement: string, document?: 
 const EXPERIENCED = [{ fact: 'firstJob' as const, op: 'eq' as const, value: false }];
 const SITE = [{ fact: 'postingKind' as const, op: 'eq' as const, value: 'site' as const }];
 const CHECKS: Check[] = [
-  ['letters', 'Signed offer and appointment letters', 'Always'],
-  ['pan', 'Tax card copy', 'Always', 'pan_card'],
-  ['uid', 'National identity card copy', 'Always', 'aadhaar_card'],
-  ['photoId', 'Second photo identity', 'Site staff or optional'],
-  ['address', 'Proof of both addresses', 'Always', 'address_proof'],
-  ['photos', 'Recent colour photographs', 'Always', 'photograph'],
-  ['school', 'School and trade certificates', 'Always'],
-  ['degree', 'Degree and marksheets', 'Always', 'highest_qualification'],
-  ['skills', 'Trade or safety certificates', 'Engineers'],
-  ['cheque', 'Cancelled cheque or passbook page', 'Always', 'bank_proof'],
-  ['relieving', 'Release letter of the last employer', 'Experienced', 'relieving_letter'],
-  ['resigned', 'Acceptance of resignation', 'Experienced'],
-  ['slips', 'Three recent salary slips', 'Experienced', 'recent_payslips'],
-  ['taxsheet', 'Earlier income and tax sheet', 'Joined mid-year', 'previous_income_statement'],
-  ['fundcard', 'Fund passbook and insurance card', 'Experienced'],
-  ['fitness', 'Fitness for work at height', 'Site staff', 'site_fitness'],
+  ['letters', 'Signed offer and appointment letters, both copies', 'Always'],
+  ['pan', 'Tax card copy, signed, needed for payroll deductions', 'Always', 'pan_card'],
+  ['uid', 'National identity card copy, signed, for the fund', 'Always', 'aadhaar_card'],
+  ['photoId', 'Second photo identity, such as a driving licence', 'Site staff or optional'],
+  ['address', 'Proof of both addresses, such as a bill', 'Always', 'address_proof'],
+  ['photos', 'Recent colour photographs, four copies, plain background', 'Always', 'photograph'],
+  ['school', 'School and trade certificates with all mark sheets', 'Always'],
+  ['degree', 'Degree and marksheets for each study year', 'Always', 'highest_qualification'],
+  ['skills', 'Trade or safety certificates, if you hold', 'Engineers'],
+  ['cheque', 'Cancelled cheque or passbook page showing your name', 'Always', 'bank_proof'],
+  ['relieving', 'Release letter of the last employer, signed', 'Experienced', 'relieving_letter'],
+  ['resigned', 'Acceptance of resignation if the release is pending', 'Experienced'],
+  [
+    'slips',
+    'Three recent salary slips and the last appointment letter',
+    'Experienced',
+    'recent_payslips',
+  ],
+  [
+    'taxsheet',
+    'Earlier income and tax sheet from the previous employer, signed',
+    'Joined mid-year',
+    'previous_income_statement',
+  ],
+  ['fundcard', 'Fund passbook and insurance card from earlier employment, if any', 'Experienced'],
+  ['fitness', 'Fitness for work at height, certified by a doctor', 'Site staff', 'site_fitness'],
 ];
 
 const documents = form(1, 'Papers handed in', [
@@ -256,7 +281,9 @@ const documents = form(1, 'Papers handed in', [
       ...(requirement === 'Site staff' ? { appliesWhen: SITE } : {}),
     })),
   },
-  text('What I hand in is genuine. Whatever is still owed will follow within three weeks.'),
+  text(
+    'I say that every paper I have handed to the company is genuine and is my own. Anything still listed as pending above I will bring within three weeks of joining, and I know that any false paper may end my appointment.',
+  ),
   signatures(
     sign('joiner', 'joiner', 'Handed in by'),
     sign('hr', 'hr', 'Checked for the company', ['name', 'code', 'date']),
@@ -264,10 +291,12 @@ const documents = form(1, 'Papers handed in', [
 ]);
 
 const report = form(2, 'Report for duty', [
-  text('To the head of people, {{job.entity}}.'),
+  text(
+    'To the head of people, {{job.entity}}, at the North office, 1 Sample Road, Sample Nagar, Pune – 411001, India, by the tank.',
+  ),
   text('Subject: reporting for the post of {{job.designation}}. Dear Sir or Madam,'),
   text(
-    `Following your letter {{own.offerRef}} of {{own.offerDate}}, I, ${HONORIFIC} {{person.fullName}}, ${RELATION} of {{person.parentOrSpouseName}}, report on {{job.joiningDate}} at {{job.reportedTime}} hours.`,
+    'Following your letter {{own.offerRef}} of {{own.offerDate}}, I, {{choose:person.gender|male=Mr|female=Ms|other=Mx}} {{person.fullName}}, {{choose:person.relationWord|son=son|daughter=daughter|spouse=spouse|child=child}} of {{person.parentOrSpouseName}}, report on {{job.joiningDate}} at {{job.reportedTime}} hours today for duty at {{job.entity}} and ask to be taken on.',
   ),
   {
     kind: 'ticks',
@@ -280,7 +309,9 @@ const report = form(2, 'Report for duty', [
     ]),
     other: { label: 'Site name', answer: 'own.siteName' },
   },
-  text('I accept the terms of my appointment and will keep the company’s rules as they stand.'),
+  text(
+    'I accept every term of my appointment letter and will keep the company’s rules as they stand, together with its conduct code and its health and safety standards, as these may change from time to time. Please take this report on record, and enter me for my induction, the attendance record and the monthly salary run from today.',
+  ),
   heading('Posting particulars'),
   fields(
     ['person.fullName', 'Name in capitals'],
@@ -330,7 +361,10 @@ const personal = form(
   'Personal particulars',
   [
     { kind: 'photo', label: 'Photograph here' },
-    text('Give name and birth date as your identity papers have them.', true),
+    text(
+      'Give every detail of yourself, your family, your study and your earlier work in full. Your name and birth date must match your identity papers. Blood group and two emergency contacts are needed for cover and site safety.',
+      true,
+    ),
     heading('1. Identity'),
     fields(
       ['person.fullName', 'Name as on identity card'],
@@ -382,7 +416,7 @@ const personal = form(
       ],
       { source: 'family', minRows: 4, numbered: true },
     ),
-    heading('5. Qualifications'),
+    { ...heading('5. Qualifications'), newPage: true },
     table(
       [
         col('Level'),
@@ -429,7 +463,9 @@ const personal = form(
       ['Some', 'yes'],
     ]),
     fields(['legal.details', 'Which matter']),
-    text('These particulars are true and complete; a false one may end my employment.'),
+    text(
+      'I declare that these particulars are true and complete, so far as I know and believe them. I understand that if any fact is found to be wrong, hidden or left out, the company may end my employment at once and without any notice.',
+    ),
     signatures(
       sign('joiner', 'joiner', 'Employee', ['name', 'place', 'date']),
       sign('hr', 'hr', 'Record checked and entered by'),
@@ -439,7 +475,10 @@ const personal = form(
 );
 
 const bank = form(4, 'Salary account mandate', [
-  text('Attach a cancelled cheque or passbook page showing name, account and branch code.', true),
+  text(
+    'Attach a cancelled cheque or passbook page showing name, account and branch code, or a bank statement signed by the bank that shows the same. Pay, site money and travel claims are credited only to an account held in your own name, and never to anyone else’s account at all.',
+    true,
+  ),
   heading('1. Employee'),
   who,
   fields(['identity.pan', 'Tax card number', 'full'], ['own.bankMobile', 'Mobile the bank knows']),
@@ -459,10 +498,18 @@ const bank = form(4, 'Salary account mandate', [
   ]),
   ticks('Open a new one', 'own.needsAccount', YES_NO),
   heading('3. Mandate'),
-  text('Pay, claims and final dues may be credited to the account above.'),
-  text('1. The details are mine; a wrong figure is at my risk.'),
-  text('2. Lawful deductions and recoveries may be taken before credit.'),
-  text('3. I will give a fortnight’s notice of any change.'),
+  text(
+    'I allow the company to send my net pay, travel and site claims, advances settled, bonus and the whole of my final dues straight into the account written above, which is mine.',
+  ),
+  text(
+    '1. The details are mine and are right. The company need not answer for any pay that is late or goes astray because a figure I gave, or a code I copied, is wrong in any way.',
+  ),
+  text(
+    '2. Lawful deductions for tax, fund, insurance and local levies may be taken before credit, as may just recoveries of salary advanced, site money not accounted for, short notice, or equipment and gear not handed back, as policy and law allow me to be charged.',
+  ),
+  text(
+    '3. I will give payroll a written fortnight’s notice of any change to this account, before the monthly cut-off, so that no credit goes astray for me.',
+  ),
   ticks('Cheque attached', 'own.chequeSeen', YES_NO),
   signatures(
     sign('joiner', 'joiner', 'Mandate of'),
@@ -499,15 +546,27 @@ const screening = form(5, 'Screening and data consent', [
     { source: 'references', minRows: 3, numbered: true },
   ),
   heading('3. Screening'),
-  text('I allow the company and its agency to check the following about me:'),
-  text('Studies and certificates; past posts, pay and reason for leaving.'),
-  text('Identity papers and addresses; court and public records.'),
-  text('Those who answer in good faith are free of claims from me.'),
+  text(
+    'Of my own free will I allow the company, and the screening agency it chooses, to make a full check of what I have told it, including the following:',
+  ),
+  text('Studies and certificates, including degrees and trade papers, with their issuers.'),
+  text('Past posts, how long I held each, my pay, conduct and why I left, with referees.'),
+  text('Identity papers and addresses, both the present one and the permanent one.'),
+  text(
+    'Court, police and regulatory records, and public lists of barred persons, as far as the work and sites require.',
+  ),
+  text(
+    'Nobody who gives facts about me in good faith, whether the company, its agency, an old employer, a college or a referee, will face any claim from me for having done so.',
+  ),
   heading('4. Personal data'),
-  text('I consent to my data being held and used for employment, payroll and safety only.'),
-  ticks('', 'consent.data', [['I consent to the use of my data', 'yes']]),
-  ticks('', 'consent.background', [['I consent to screening', 'yes']]),
-  text('I may see and correct what is held, and may complain to the people desk.'),
+  text(
+    'Under the data protection law in force I give my clear and informed consent, freely and for the stated purposes only, to the company collecting, keeping, using and passing on my personal details, including the sensitive ones such as identity papers, bank particulars, health and insurance records, attendance by fingerprint and the results of screening, for running my employment, paying me, making filings the law asks, arranging group cover and my safety at work, issuing passes to client sites, keeping its systems safe and also answering audits.',
+  ),
+  ticks('', 'consent.data', [['I consent to the use of my data as set out above', 'yes']]),
+  ticks('', 'consent.background', [['I consent to screening, too', 'yes']]),
+  text(
+    'I know that I may ask to see what is held about me, have mistakes put right, and take any complaint about it to the people desk.',
+  ),
   heading('For the screening desk'),
   fields(['own.checkStartedOn', 'Started on']),
   ticks('Outcome', 'own.checkResult', [
@@ -521,16 +580,16 @@ const fund = form(
   6,
   'Provident fund declaration (Form 11)',
   [
-    text('Every new member of a covered workplace completes this.', true),
-    fields(['person.fullName', '1. Name of member']),
-    ticks('2. The relative named is', 'person.relativeRelation', [
+    text(
+      'Every new member of a covered workplace completes this. Check that your name, birth date and identity numbers agree with the fund’s records.',
+      true,
+    ),
+    fields(['person.fullName', '1. Name of member, as on identity card']),
+    ticks('2. Relative named', 'person.relativeRelation', [
       ['Father', 'father'],
       ['Spouse', 'spouse', 'husband'],
     ]),
-    fields(
-      ['person.parentOrSpouseName', 'Name of that relative'],
-      ['person.dateOfBirth', '3. Born on'],
-    ),
+    fields(['person.parentOrSpouseName', 'Their name'], ['person.dateOfBirth', '3. Born on, date']),
     ticks('3. Gender', 'person.gender', [
       ['Male', 'male'],
       ['Female', 'female'],
@@ -542,39 +601,59 @@ const fund = form(
       ['Widowed', 'widowed'],
       ['Divorced', 'divorced'],
     ]),
-    fields(['person.email', '5. Email'], ['person.mobile', '5. Mobile']),
-    ticks('6. In the fund before', 'pf.previousMember', YES_NO),
-    ticks('7. In the pension scheme before', 'own.pensionBefore', YES_NO),
-    heading('8. Earlier employment'),
-    fields(
-      ['identity.uan', 'a) Universal number', 'full'],
-      ['pf.previousAccount', 'b) Earlier account', 'full'],
-      ['pf.dateOfLeaving', 'c) Left on'],
-      ['pf.schemeCertificateNo', 'd) Certificate or order number'],
+    fields(['person.email', '5. Email address'], ['person.mobile', '5. Mobile number, India']),
+    ticks(
+      '6. Were you earlier a member of the provident fund scheme?',
+      'pf.previousMember',
+      YES_NO,
     ),
-    heading('9. Worker from abroad'),
-    ticks('a) From abroad', 'pf.internationalWorker', YES_NO),
+    ticks('7. Were you earlier a member of the pension scheme?', 'own.pensionBefore', YES_NO),
+    heading('8. Details of earlier employment, where item 6 or 7 is yes'),
     fields(
-      ['pf.country', 'b) Country'],
+      ['identity.uan', 'a) Universal account number, UAN', 'full'],
+      ['pf.previousAccount', 'b) Earlier fund account number', 'full'],
+      ['pf.dateOfLeaving', 'c) Date of leaving the earlier employer, day'],
+      [
+        'pf.schemeCertificateNo',
+        'd) Scheme certificate or pension payment order number, if one issued',
+      ],
+    ),
+    heading('9. International worker details'),
+    ticks('a) Do you come from abroad?', 'pf.internationalWorker', YES_NO),
+    fields(
+      ['pf.country', 'b) If so, the country you come from, by its name'],
       ['identity.passport', 'c) Passport'],
       ['identity.passportExpiry', 'c) Valid to'],
     ),
-    heading('10. Records'),
+    heading('10. Identity records, copies attached, signed'),
     fields(
       ['bank.account', 'a) Bank account', 'full'],
       ['bank.ifsc', 'a) Branch code'],
-      ['identity.aadhaar', 'b) Identity number', 'full'],
+      ['identity.aadhaar', 'b) Identity number, 12 digits', 'full'],
       ['identity.pan', 'c) Tax card number', 'full'],
     ),
     heading('Undertaking'),
-    text('1. What I state is true. 2. My identity number may be verified.'),
-    text('3. Move my earlier balance to this account. 4. I will report changes.'),
+    text('1. I certify that every particular given above is true, as far as I know and believe.'),
+    text('2. I allow the fund to use my identity number to verify me for any service.'),
+    text(
+      '3. Please move my earlier balance and service record, where there is one, from the old account shown above to the new one opened here, which can be done only after my earlier employer’s approved identity details have been checked and signed digitally by the present employer.',
+    ),
+    text(
+      '4. If any of the details above should change, I will tell the employer of it without any delay whatever.',
+    ),
     heading('Declaration of the employer'),
     text(
-      `A. ${HONORIFIC} {{person.fullName}} joined on {{job.joiningDate}} with number {{own.fundNumber}}.`,
+      'A. Member {{choose:person.gender|male=Mr|female=Ms|other=Mx}} {{person.fullName}}, of this company, joined on {{job.joiningDate}} with fund number {{own.fundNumber}}.',
+    ),
+    text(
+      'B. If the person belonged to no fund or pension scheme before this, the number newly given is now:',
     ),
     fields(['identity.uan', 'B. Universal number allotted', 'full']),
-    ticks('C. Records verified on the portal', 'own.kycUploaded', YES_NO),
+    ticks(
+      'C. Records verified on the portal: where the person was a member before, their identity details have been uploaded and checked',
+      'own.kycUploaded',
+      YES_NO,
+    ),
     signatures(
       sign('joiner', 'joiner', 'Member', ['place', 'date']),
       sign('hr', 'hr', 'Signatory and seal', ['name', 'designation', 'date']),
@@ -605,9 +684,9 @@ const nomination = form(
       ['job.joiningDate', 'Joined on'],
       ['address.permanent', 'Permanent home'],
     ),
-    heading('Part A: fund'),
+    heading('Part A: nomination for provident fund money'),
     text(
-      'I name the persons below to receive my balance on my death, replacing any earlier naming.',
+      'I hereby name, or cancel any naming I made before and name afresh, the person or persons set out below to receive whatever stands to my credit in the provident fund if I should die at any time.',
     ),
     table(
       [
@@ -626,18 +705,21 @@ const nomination = form(
       kind: 'strike',
       lines: [
         {
-          text: 'I have no family as the scheme means it; if I gain one this naming lapses.',
+          text: '1. I certify that I have no family in the sense the fund scheme gives that word, and that if I should come to have one later, this naming stands cancelled.',
           answer: 'own.hasNoFamily',
           keepWhen: ['yes'],
         },
         {
-          text: 'My {{choose:own.dependentParents|father=father|mother=mother|both=parents}} depends on me.',
+          text: '2. I certify that my {{choose:own.dependentParents|father=father|mother=mother|both=parents}} is or are reliant on me. (Cross out.)',
           answer: 'own.dependentParents',
           keepWhen: ['father', 'mother', 'both'],
         },
       ],
     },
-    heading('Part B: family for pension'),
+    heading('Part B: family details for the employees’ pension scheme'),
+    text(
+      'Below are the members of my family, partner and children, who would be entitled to draw a widow’s, widower’s or child’s pension under the scheme on my death.',
+    ),
     table(
       [
         of('Member of family', 'name'),
@@ -647,7 +729,9 @@ const nomination = form(
       ],
       { source: 'pensionFamily', minRows: 4, numbered: true },
     ),
-    heading('Single pension nominee (only with no family)'),
+    heading(
+      'Naming for a monthly pension, used only where there is no family as the scheme defines (one person)',
+    ),
     fields(
       ['own.pensionNomineeName', 'Name and address'],
       ['own.pensionNomineeBorn', 'Born on'],
@@ -656,7 +740,8 @@ const nomination = form(
     signatures(
       sign('joiner', 'joiner', 'Subscriber'),
       sign('hr', 'hr', 'Employer certificate', ['date'], {
-        statement: 'This declaration was signed before me.',
+        statement:
+          'Certified that the member signed the above declaration here in my presence today.',
       }),
     ),
   ],
@@ -667,16 +752,20 @@ const gratuity = form(
   8,
   'Gratuity nomination (Form F)',
   [
-    text('To {{job.entity}}.'),
     text(
-      `1. I, ${HONORIFIC} {{person.fullName}}, name the persons below for my gratuity, in the shares shown.`,
+      'To {{job.entity}}, at its corporate office, North office, 1 Sample Road, Sample Nagar, Pune – 411001, India, by the tank.',
     ),
-    text('2. Each person named belongs to my family as the gratuity law means it.'),
+    text(
+      '1. I, {{choose:person.gender|male=Mr|female=Ms|other=Mx}} {{person.fullName}}, whose particulars appear in the statement below, name by this paper the person or persons set out below to receive any gratuity that becomes due after my death, and also any that stands to my credit if I die before it falls due or before it has been paid, and I direct that the whole of it be paid to them in the shares shown against their names.',
+    ),
+    text(
+      '2. I certify that each person named here is a member of my family as the gratuity law defines that word in the section which sets out who counts.',
+    ),
     {
       kind: 'strike',
       lines: [
         {
-          text: '3. I have no family as that law means it.',
+          text: '3. I have no family in the sense the gratuity law gives to that word in its definitions. (Strike line out where it does not apply.)',
           answer: 'own.hasNoFamily',
           keepWhen: ['yes'],
         },
@@ -686,11 +775,11 @@ const gratuity = form(
           keepWhen: ['father', 'mother', 'neither'],
         },
         {
-          text: '4b. My husband’s parents do not depend on my husband.',
+          text: '4b. My husband’s parents do not depend on my husband. (Strike out whatever does not apply.)',
           answer: 'own.inLawsDependent',
           keepWhen: ['no'],
         },
-        { text: '5. This naming replaces any earlier one.' },
+        { text: '5. This naming replaces any earlier one made.' },
       ],
     },
     heading('Nominees'),
@@ -732,7 +821,7 @@ const gratuity = form(
     signatures(
       sign('joiner', 'joiner', 'Signature or thumb mark', ['place', 'date']),
       sign('hr', 'hr', 'Employer: verified and recorded', ['date'], {
-        statement: 'A copy was handed to the employee.',
+        statement: 'Certified that particulars were verified and recorded. Copy handed over: yes.',
       }),
     ),
   ],
@@ -743,10 +832,13 @@ const insurance = form(
   9,
   'State insurance particulars',
   [
-    text('Only for pay within the insurance ceiling.', true),
-    ticks('Cover', 'job.esiApplies', [
-      ['Applies', 'yes'],
-      ['Does not apply', 'no'],
+    text(
+      'If your monthly gross pay is above the ceiling now in force for state insurance, tick that cover does not apply and sign below here.',
+      true,
+    ),
+    ticks('Insurance cover status', 'job.esiApplies', [
+      ['Applies, fill in below', 'yes'],
+      ['Does not apply, pay above ceiling', 'no'],
     ]),
     heading('1. Insured person'),
     fields(
@@ -816,7 +908,12 @@ const tax = form(10, 'Tax choice and declaration', [
     ['New regime', 'new'],
     ['Old regime', 'old'],
   ]),
-  text('Only the old regime uses sections 3 to 5.'),
+  text(
+    'New regime: the default, with lower rates and the standard deduction only; claims for rent, travel and the listed savings and expenses are not allowed.',
+  ),
+  text(
+    'Old regime: the usual slab rates, under which rent relief, travel, home loan interest and the listed savings and expenses may be claimed below.',
+  ),
   heading('2. Earlier employer this year'),
   fields(
     ['tax.previousEmployer', 'Employer'],
@@ -864,16 +961,31 @@ const tax = form(10, 'Tax choice and declaration', [
     {
       source: 'taxHeads',
       rows: [
-        head('savings', '80C', 'Savings and tuition', '1.5 lakh'),
-        head('pension_contribution', '80CCD', 'Pension account', '50 thousand'),
-        head('medical_insurance', '80D', 'Health cover', 'By age'),
-        head('education_loan_interest', '80E', 'Study loan interest', 'Actual'),
-        head('donations', '80G', 'Gifts and others', 'As the law says'),
+        head(
+          'savings',
+          '80C',
+          'Savings such as fund, policies, children’s fees and home loan principal',
+          '1.5 lakh',
+        ),
+        head(
+          'pension_contribution',
+          '80CCD',
+          'Extra payment into the national pension scheme account',
+          '50 thousand',
+        ),
+        head('medical_insurance', '80D', 'Health insurance premium for self and family', 'By age'),
+        head('education_loan_interest', '80E', 'Interest on a study loan', 'Actual'),
+        head(
+          'donations',
+          '80G',
+          'Gifts to approved funds and other reliefs for disability',
+          'As the law says',
+        ),
       ],
     },
   ),
   text(
-    `I, {{person.fullName}}, ${RELATION} of {{person.parentOrSpouseName}}, certify this, and will prove it in time.`,
+    'I, {{person.fullName}}, {{choose:person.relationWord|son=son|daughter=daughter|spouse=spouse|child=child}} of {{person.parentOrSpouseName}}, certify that what is stated above is full and correct. I understand that proof of every sum declared must reach payroll before the year’s last cut-off, failing which the tax will be worked out again and taken from later pay.',
   ),
   ticks('Noted in payroll', 'own.taxNoted', YES_NO),
   signatures(
@@ -883,17 +995,27 @@ const tax = form(10, 'Tax choice and declaration', [
 ]);
 
 const secrecy = form(11, 'Confidence and ownership undertaking', [
-  text('Made on {{kit.today}} by {{person.fullName}}, of {{address.current}}, for {{job.entity}}.'),
   text(
-    '1. Meaning: anything of the company’s work, clients, designs, prices or people not made public.',
+    'This undertaking on secrecy, ownership of work and return of property is made on {{kit.today}} by {{choose:person.gender|male=Mr|female=Ms|other=Mx}} {{person.fullName}}, living at {{address.current}}, hereafter called the employee, in favour of {{job.entity}}, whose registered corporate office is at 1 Sample Road, Sample Nagar, Pune, called the company.',
   ),
   text(
-    '2. Use: for my duties only; nothing copied, pictured or passed to an outsider or a private account.',
+    '1. What is confidential. Confidential information means every fact about the company that is not public, whether a technical, commercial, money or working matter, that I am told or come across in my job, among them plant layouts, wiring drawings, yield studies, monitoring data, land and access papers, tenders, power sale contracts, prices of panels and parts, partner and client details, factory methods and staff records.',
   ),
-  text('3. Ownership: what I make at work is the company’s, and I assign it.'),
-  text('4. Others’ secrets: I bring none from an earlier employer.'),
-  text('5. Return: on leaving I hand back every file, device and card, and wipe copies.'),
-  text('6. These duties outlast my employment; the courts of the head office decide disputes.'),
+  text(
+    '2. Keeping it secret. I will keep all of it strictly to myself, use it only to do the work given to me, and will not show, photograph, copy, send or pass it to anyone without the right to have it, whether a rival, a supplier or a private account.',
+  ),
+  text(
+    '3. Ownership of what I make. Every design, drawing, procedure, tracker, piece of code, method, report, invention, mark or other work that I think of, make or improve, alone or with others, while employed or with the company’s means, belongs to the company alone, as work made for it, and I hand over to it for good all rights and interest in that work anywhere in the world, without further payment.',
+  ),
+  text(
+    '4. Nothing from before. I say that I have carried in nothing, and shall neither carry nor use, any private drawing, supplier price list, bid form, client list or trade secret that belongs to an old employer or any other person while I work here.',
+  ),
+  text(
+    '5. Giving things back. As soon as my employment ends, or sooner if asked, I will return every paper and file, drawing, computer, storage device, pass and copy of confidential matter in any form that I hold, and will erase for good any work files on a device of my own.',
+  ),
+  text(
+    '6. Lasting effect and law. These duties carry on after my employment ends. I accept that breaking them may do the company harm that money cannot mend, so that it may ask a court to stop me as well as claim damages and take action at work, under Indian law, where its head office sits.',
+  ),
   signatures(
     sign('joiner', 'joiner', 'Accepted by', ['name', 'code', 'date']),
     sign('witness', 'witness', 'Witness', ['name', 'designation', 'place', 'date']),
@@ -901,42 +1023,74 @@ const secrecy = form(11, 'Confidence and ownership undertaking', [
 ]);
 
 const POLICIES: [string, string, string][] = [
-  ['handbook', 'Staff handbook', 'Hours, probation, conduct and leaving'],
-  ['ethics', 'Ethics and gifts', 'Honest dealing and no bribes'],
-  ['respect', 'Respect at work', 'Harassment and the committee'],
-  ['safety', 'Health and safety', 'Gear, site rules and reporting'],
-  ['leave', 'Leave and attendance', 'Entitlements, records and rotation'],
-  ['systems', 'Use of systems', 'Passwords, devices and data'],
-  ['interest', 'Conflicts and second jobs', 'No rival work or hidden vendor ties'],
-  ['travel', 'Travel and expenses', 'Limits, advances and papers'],
+  [
+    'handbook',
+    'Staff handbook',
+    'Main working rules: hours, probation, conduct at sites, discipline, and how employment ends here',
+  ],
+  [
+    'ethics',
+    'Ethics and gifts',
+    'Honest dealing with vendors and contractors, no bribes or favours whatever',
+  ],
+  [
+    'respect',
+    'Respect at work',
+    'No tolerance of sexual harassment, the law behind it, and the committee process',
+  ],
+  [
+    'safety',
+    'Health and safety',
+    'Safety steps on sites and in the factory, protective gear and reporting',
+  ],
+  ['leave', 'Leave and attendance', 'Leave due, how attendance is recorded, and holiday list'],
+  [
+    'systems',
+    'Use of systems',
+    'Passwords, care of devices, email and cloud use, and data protection',
+  ],
+  [
+    'interest',
+    'Conflicts and second jobs',
+    'No unapproved side work, rival solar business or vendor link that is hidden',
+  ],
+  [
+    'travel',
+    'Travel and expenses',
+    'Approval limits, how site money is settled and the papers needed',
+  ],
 ];
 
 const policies = form(12, 'Policies read', [
   who,
-  text('I have had these, read them and will follow them and their later changes.'),
+  text(
+    'I confirm that I have been given, or shown where to find, the policies, handbooks and legal frameworks listed below, that I have read and understood each of them, and that I will keep to them and to later changes announced.',
+  ),
   table([col('Policy'), col('Covers'), asked('Agreed', 'policyRead', [['Yes', 'yes']])], {
     numbered: true,
     rows: fixed(...POLICIES),
   }),
   heading('Induction and interests'),
-  ticks('Conduct briefing', 'own.conductBriefing', [
-    ['Policy shared', 'shared'],
-    ['Session booked', 'booked'],
+  ticks('Harassment awareness induction status', 'own.conductBriefing', [
+    ['Policy handed over or sent digitally', 'shared'],
+    ['Awareness session booked', 'booked'],
   ]),
-  ticks('Outside interest or relative here', 'own.conflict', [
+  ticks('Outside directorships, vendor ties or relatives working here', 'own.conflict', [
     ['Nothing to declare', 'no'],
-    ['Yes, written note attached', 'yes'],
+    ['Yes, separate written disclosure attached here', 'yes'],
   ]),
-  text('A breach of these may end my employment.'),
+  text(
+    'I understand that breaking any of these, and above all the rules on bribes, harassment, safety, second jobs or the use of information, may lead to strict action at work, which can go as far as ending my employment without notice.',
+  ),
   signatures(sign('joiner', 'joiner', 'Acknowledged by'), sign('hr', 'hr', 'Briefed by')),
 ]);
 
 const HARDWARE: [string, string, string][] = [
   ['computer', 'Computer and charger', 'Computer'],
-  ['extras', 'Bag and accessories', 'Accessory'],
-  ['phone', 'Phone and number card', 'Phone'],
+  ['extras', 'Bag and accessories, mouse', 'Accessory'],
+  ['phone', 'Phone and number card, official', 'Phone'],
   ['card', 'Staff card and cord', 'Staff card'],
-  ['pass', 'Office or site pass', 'Gate pass'],
+  ['pass', 'Office or site pass or badge', 'Gate pass'],
 ];
 const CATEGORIES = HARDWARE.map((h) => h[2]);
 
@@ -994,10 +1148,10 @@ const handover = form(13, 'Equipment, access and gear', [
     ),
     {
       rows: fixed(
-        ['helmet', 'Hard hat'],
-        ['vest', 'Bright vest'],
-        ['shoes', 'Insulated shoes'],
-        ['gloves', 'Goggles and gloves'],
+        ['helmet', 'Hard hat to the national standard'],
+        ['vest', 'Bright vest, high visibility'],
+        ['shoes', 'Insulated shoes for electrical work, rated'],
+        ['gloves', 'Goggles and insulating gloves'],
         ['other', 'Meter, harness or tablet'],
       ),
     },
@@ -1020,17 +1174,25 @@ const handover = form(13, 'Equipment, access and gear', [
     {
       rows: fixed(
         ['mail', 'Mail and office suite'],
-        ['attendance', 'Attendance portal'],
-        ['drive', 'Project drive and drawing tools'],
+        ['attendance', 'Attendance portal and time record system'],
+        ['drive', 'Project drive, drawing tools'],
         ['plant', 'Plant and purchase portals'],
       ),
     },
   ),
   heading('4. Custody'),
-  text('1. I have received the above in good order and will look after it.'),
-  text('2. No unapproved software, no shared password or pass.'),
-  text('3. Loss or damage is reported at once.'),
-  text('4. All returns on leaving, else its worth may be taken from my dues.'),
+  text(
+    '1. I confirm that I have received the equipment and gear listed above in good working order, and take full charge of keeping it safe.',
+  ),
+  text(
+    '2. I will not put unapproved software on them, get round their security, or share my passwords or site pass.',
+  ),
+  text(
+    '3. A missing, stolen or damaged company item, or a security event, I will report at once to the desk.',
+  ),
+  text(
+    '4. All returns on leaving or transfer: I will give back every item, card and returnable gear in working order, else the company may take its reduced replacement value from my final settlement and other dues.',
+  ),
   signatures(sign('joiner', 'joiner', 'Received by'), sign('it', 'it', 'Issued by')),
   heading('Return clearance (at exit)'),
   ticks('Everything returned', 'exit.assetsReturned', YES_NO),
@@ -1039,12 +1201,36 @@ const handover = form(13, 'Equipment, access and gear', [
 ]);
 
 const RULES: [string, string, string][] = [
-  ['gear', 'Protective gear', 'I wear hat, vest, shoes and task gloves in every work area.'],
-  ['live', 'Live circuits', 'I never touch a live circuit without permit and lock.'],
-  ['height', 'Height and lifting', 'I use a harness aloft and keep clear of loads.'],
-  ['sober', 'Fit for duty', 'I never report under drink or drugs, and smoke only where allowed.'],
-  ['road', 'Driving', 'I keep site speed limits and drive only with a licence.'],
-  ['report', 'Reporting', 'I report injury, near miss and heat strain at once.'],
+  [
+    'gear',
+    'Protective gear',
+    'I will wear a hard hat, bright vest and safety shoes, and the gloves or goggles my task needs, at every moment inside an active site or factory.',
+  ],
+  [
+    'live',
+    'Live circuits',
+    'I will never touch live AC or DC wiring, inverters, transformers or a substation without a work permit, a lock and tag check and the competence required for it.',
+  ],
+  [
+    'height',
+    'Height and lifting',
+    'I will clip on a full harness above head height, respect fenced trenches and stay out from under any load a crane is lifting during panel work.',
+  ],
+  [
+    'sober',
+    'Fit for duty',
+    'I know that turning up under the influence of drink or drugs, or smoking outside marked places, leads to removal from site at once and end of employment.',
+  ],
+  [
+    'road',
+    'Driving',
+    'I will keep within the speed limits inside a solar park, wear a belt or helmet, and never drive a company or site vehicle without a valid licence and permission.',
+  ],
+  [
+    'report',
+    'Reporting',
+    'I will report at once any unsafe state, near miss, injury, snake seen, or sign of heat strain, to the site safety officer and manager.',
+  ],
 ];
 
 const safety = form(14, 'Site safety undertaking', [
@@ -1054,16 +1240,24 @@ const safety = form(14, 'Site safety undertaking', [
     source: 'emergency',
     minRows: 1,
   }),
-  text('Our work has high voltage, heavy loads, trenches and heat; nobody is to be hurt.'),
+  text(
+    'Our promise of no harm: the company builds large solar plants, with high voltage electrical work, heavy loads, trenching and long days outdoors. Every person who visits or is posted to a site or the workshop must keep to each one of its safety standards at all times, without any exception.',
+  ),
   heading('1. Safety rules'),
   table([col('Pillar'), col('My commitment'), asked('Agreed', 'safetyAgreed', [['Yes', 'yes']])], {
     numbered: true,
     rows: fixed(...RULES),
   }),
   heading('2. Fitness and movement'),
-  text('1. I am fit for my duties and have disclosed any fit, giddiness or heart trouble.'),
-  text('2. I may be visiting, deputed or moved between office, workshop and sites.'),
-  text('3. I attend the safety induction before entering a live area.'),
+  text(
+    '1. Fitness. I say that I am fit in body and mind to do the duties given to me, and have no condition that I have not told the company, such as uncontrolled fits, bad giddiness at height or a serious heart ailment, that could put me or others at risk.',
+  ),
+  text(
+    '2. Moving with the work. I accept that, as the company’s projects lie across the state and the rest of the country, my job may call for site visits, long postings or a move between the office, the workshop and any project, at short notice if need be, as the business needs, under its travel and site allowance rules.',
+  ),
+  text(
+    '3. Induction. I will first complete the safety induction before going into any live work area of a project.',
+  ),
   ticks('Induction', 'own.inductionState', [
     ['Completed', 'done'],
     ['Booked', 'booked'],
@@ -1101,10 +1295,14 @@ export const fullShapeKit = (): KitFile =>
       footer: 'Confidential: people desk. Invented test kit.',
       cover: {
         title: 'Joining pack',
-        subtitle: 'New starter sheet, completed by the people desk',
+        subtitle: 'New starter sheet, completed by the people desk before the first day',
         layout: PAPER(),
         blocks: [
-          text('Complete every form that applies. Attach copies and bring the originals.', true),
+          text(
+            'Complete every form that applies to you, in capital letters or on your screen. The name, birth date and father’s or partner’s name you give should be written exactly as your identity card, tax card and bank records show them, so that nothing is held up at the fund or in the first salary run. Attach signed copies and bring the originals.',
+            true,
+          ),
+          heading('New starter details, filled in by the people desk'),
           fields(
             ['person.fullName', 'Employee name'],
             ['job.employeeCode', 'Number'],
@@ -1130,11 +1328,14 @@ export const fullShapeKit = (): KitFile =>
             ]),
             other: { label: 'Site', answer: 'own.siteName' },
           },
-          heading('Forms enclosed'),
+          heading('Forms enclosed with this pack, in order'),
           {
             kind: 'index',
             headings: { code: 'Code', title: 'Form', applicability: 'Applies to', status: 'Done' },
           },
+          text(
+            'North office: 1 Sample Road, Sample Nagar, near the old water tank, Pune – 411001, India. Workshop unit: Plot 2, Sample Estate, behind the Sample Depot, Sample Village Road, Pune – 411045, India.',
+          ),
         ],
       },
       answers,

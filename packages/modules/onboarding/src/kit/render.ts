@@ -513,6 +513,7 @@ ol.strike { margin: 0 0 0.45em; padding-left: 0; list-style: none; }
   margin-bottom: 2px; }
 .line { display: inline-block; margin: 1px 10px 0 0; }
 .keep { break-inside: avoid; }
+.new-page { break-before: page; }
 .stamp { margin: 3px 0 0; font-size: 0.8em; color: #55555A; clear: both; }
 `;
 
@@ -557,23 +558,33 @@ const densityOf = (layout: PageLayout | undefined) =>
  * is kept with the block before it, and the code line with whatever ends the form.
  */
 function bodyOf(blocks: readonly Block[], draw: (block: Block) => string, end: string): string {
-  const chunks: { html: string[]; signed: boolean }[] = [];
+  const chunks: { html: string[]; signed: boolean; newPage: boolean }[] = [];
   for (const block of blocks) {
     const last = chunks.at(-1);
     if (block.kind === 'signatures' && last) {
       last.html.push(draw(block));
       last.signed = true;
     } else {
-      chunks.push({ html: [draw(block)], signed: block.kind === 'signatures' });
+      chunks.push({
+        html: [draw(block)],
+        signed: block.kind === 'signatures',
+        // The first block is at the top of a page already.
+        newPage: Boolean(block.newPage) && chunks.length > 0,
+      });
     }
   }
   chunks.at(-1)?.html.push(end);
   return chunks
-    .map((chunk, i) =>
-      chunk.signed || i === chunks.length - 1
-        ? `<div class="keep">${chunk.html.join('\n')}</div>`
-        : chunk.html.join('\n'),
-    )
+    .map((chunk, i) => {
+      const classes = [
+        chunk.signed || i === chunks.length - 1 ? 'keep' : '',
+        chunk.newPage ? 'new-page' : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const html = chunk.html.join('\n');
+      return classes ? `<div class="${classes}">${html}</div>` : html;
+    })
     .join('\n');
 }
 

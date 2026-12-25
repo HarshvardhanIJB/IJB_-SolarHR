@@ -817,6 +817,18 @@ export function BlockList({
             answers={answers}
             set={(next) => onChange(blocks.map((b, i) => (i === index ? next : b)))}
           />
+          {index > 0 && block.kind !== 'signatures' && (
+            <Checkbox
+              checked={block.newPage ?? false}
+              onCheckedChange={(v) => {
+                const next = { ...block };
+                if (v === true) next.newPage = true;
+                else delete next.newPage;
+                onChange(blocks.map((b, i) => (i === index ? next : b)));
+              }}
+              label={t('newPage')}
+            />
+          )}
         </Card>
       ))}
       <div className="flex flex-wrap gap-2" role="group" aria-label={t('addBlock')}>

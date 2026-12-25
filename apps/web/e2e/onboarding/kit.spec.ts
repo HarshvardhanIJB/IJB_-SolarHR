@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import type { Browser, Page } from '@playwright/test';
 import {
   demoKitFile,
+  saveKitForm,
   saveMyKitAnswers,
   saveMySection,
   submitMyItem,
 } from '@solarhr/module-onboarding';
 import { expect, expectNoAxeViolations, hydrated, setTheme, settle, test } from '../auth/fixtures';
 import { CANDIDATES, ONB_APPROVER_STATE, ONB_HR_STATE, onbCandidateState, PEOPLE } from './env';
-import { actorById, closeOnboardingDb, database_, makeForms, query, readEnv } from './support';
+import { actorById, as, closeOnboardingDb, database_, makeForms, query, readEnv } from './support';
 
 /*
  * The company's own joining forms: HR imports the invented demo kit and changes a form on the
@@ -107,6 +108,22 @@ function kitFile() {
   return file;
 }
 
+/** A form stated to fill one page that cannot: more lines than the smallest setting holds. */
+const LINES = Array.from({ length: 90 }, () => 'A line of wording.').join('\n');
+const LONG_FORM = {
+  code: 'SUN-F16',
+  title: 'A long notice',
+  applicability: 'Everyone',
+  layout: { pages: 1 },
+  blocks: [{ kind: 'text' as const, text: LINES }],
+};
+
+/** One choice of a designer's list. */
+async function choose(page: Page, field: string, option: string) {
+  await page.getByRole('combobox', { name: field }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+
 async function sign(page: Page, slot: string) {
   const row = page.getByTestId(`slot-${slot}`);
   await page.getByTestId(`prepare-${slot}`).click();
@@ -162,10 +179,48 @@ test.describe("a company's own joining forms", () => {
     await page.getByTestId('block-0').getByRole('textbox').fill('Welcome, {{person.fullName}}.');
     await page.getByTestId('add-signatures').click();
     await page.getByTestId('block-1').getByLabel('Words above the box').fill('Read by');
+    // A box for office staff can be one signed at exit.
+    await choose(page, 'Who signs', 'IT');
+    await expect(
+      page.getByRole('checkbox', { name: 'Signed when the person leaves' }),
+    ).toBeVisible();
+    await choose(page, 'Who signs', 'The joiner');
+    // The pages the form is meant to fill, at what setting, and a block that starts a new one.
+    await choose(page, 'Pages it fills', '1 page');
+    await choose(page, 'Type size', '9 pt');
+    await choose(page, 'Row height', '5 mm');
+    await page.getByTestId('add-text').click();
+    await page.getByTestId('block-2').getByRole('textbox').fill(LINES);
+    await page
+      .getByTestId('block-2')
+      .getByRole('checkbox', { name: 'Start on a new page' })
+      .click();
     await settle(page);
     await scan(page, 'designer editor light');
     await page.getByTestId('kit-save-form').click();
     await expect(page.getByTestId('form-row-SUN-F15')).toBeVisible();
+    // The worker counts its pages; the list then says it cannot fit, on a desk and on a phone.
+    await makeForms();
+    await page.reload();
+    await hydrated(page);
+    await expect(page.getByTestId('fit-SUN-F15')).toContainText('even at the smallest setting');
+    await settle(page);
+    await scan(page, 'designer fit warning');
+    const narrow = await session(browser, baseURL!, ONB_APPROVER_STATE, true);
+    await narrow.page.goto('/staff/hiring/onboarding/forms');
+    await expect(narrow.page.getByTestId('fit-SUN-F15')).toContainText('meant for 1');
+    expect(await fitsTheWidth(narrow.page), 'the designer scrolls sideways').toBe(true);
+    await settle(narrow.page);
+    await scan(narrow.page, 'designer fit warning phone');
+    await narrow.page.getByTestId('edit-SUN-F15').click();
+    await expect(narrow.page.getByRole('combobox', { name: 'Pages it fills' })).toBeVisible();
+    await expect(narrow.page.getByRole('combobox', { name: 'Row height' })).toBeVisible();
+    await expect(narrow.page.getByRole('checkbox', { name: 'Start on a new page' })).toBeVisible();
+    expect(await fitsTheWidth(narrow.page), 'the form editor scrolls sideways').toBe(true);
+    await settle(narrow.page);
+    await scan(narrow.page, 'designer editor phone');
+    await narrow.context.close();
+
     await page.getByRole('button', { name: 'Remove A notice of our own' }).click();
     await expect(page.getByTestId('form-row-SUN-F15')).toHaveCount(0);
 
@@ -269,5 +324,34 @@ test.describe("a company's own joining forms", () => {
     await settle(dark.page);
     await scan(dark.page, 'HR forms dark');
     await dark.context.close();
+
+    // A form meant for one page that this joiner's print takes more for: HR is told, at both sizes.
+    const [admin] = await query<{ id: string }>(`select id from users where name = $1`, [
+      PEOPLE.approver,
+    ]);
+    await as(await actorById(admin!.id), (s) => saveKitForm(s, { form: LONG_FORM }));
+    const desk = await session(browser, baseURL!, ONB_HR_STATE, false);
+    await desk.page.goto(`/staff/hiring/onboarding/${caseId}/forms`);
+    await desk.page.getByTestId(`index-${LONG_FORM.code}`).getByRole('button').click();
+    await desk.page.getByTestId(`desk-print-${LONG_FORM.code}`).click();
+    await expect
+      .poll(async () => {
+        const made = await query(`select 1 from onboarding_kit_renders where form_code = $1`, [
+          LONG_FORM.code,
+        ]);
+        return made.length;
+      })
+      .toBeGreaterThan(0);
+    await makeForms();
+    await desk.context.close();
+    for (const phone of [false, true]) {
+      const told = await session(browser, baseURL!, ONB_HR_STATE, phone);
+      await told.page.goto(`/staff/hiring/onboarding/${caseId}/forms`);
+      await expect(told.page.getByTestId('kit-overruns')).toContainText(LONG_FORM.code);
+      expect(await fitsTheWidth(told.page), 'HR’s forms page scrolls sideways').toBe(true);
+      await settle(told.page);
+      await scan(told.page, phone ? 'HR overrun warning phone' : 'HR overrun warning');
+      await told.context.close();
+    }
   });
 });
