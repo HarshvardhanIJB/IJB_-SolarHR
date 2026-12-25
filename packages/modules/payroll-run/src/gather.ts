@@ -113,6 +113,23 @@ export interface Member {
   dateOfBirth: string | null;
 }
 
+type Narrowing = { gradeCodes?: string[] | undefined; departmentIds?: string[] | undefined };
+
+/** The membership rule of a pay group for a period: employed any day of it, in the entity, within the narrowing. */
+function inGroup(
+  f: EmploymentFacts,
+  run: Pick<RunRow, 'legalEntityId' | 'periodFrom' | 'periodTo'>,
+  narrowing: Narrowing,
+): boolean {
+  return (
+    f.legalEntityId === run.legalEntityId &&
+    f.startDate <= run.periodTo &&
+    (f.endDate === null || f.endDate >= run.periodFrom) &&
+    (!narrowing.gradeCodes?.length || narrowing.gradeCodes.includes(f.gradeCode)) &&
+    (!narrowing.departmentIds?.length || narrowing.departmentIds.includes(f.departmentId))
+  );
+}
+
 /** The people a pay group pays for a period: employed any day of it, in the group's entity, within its narrowing. */
 export async function loadMembers(
   s: ScopedSession,
@@ -126,14 +143,7 @@ export async function loadMembers(
     'compensation.payroll_input.read',
   );
   return facts
-    .filter(
-      (f: EmploymentFacts) =>
-        f.legalEntityId === run.legalEntityId &&
-        f.startDate <= run.periodTo &&
-        (f.endDate === null || f.endDate >= run.periodFrom) &&
-        (!narrowing.gradeCodes?.length || narrowing.gradeCodes.includes(f.gradeCode)) &&
-        (!narrowing.departmentIds?.length || narrowing.departmentIds.includes(f.departmentId)),
-    )
+    .filter((f: EmploymentFacts) => inGroup(f, run, narrowing))
     .map((f) => ({
       employmentId: f.employmentId,
       personId: f.personId,
@@ -651,6 +661,133 @@ export function compensationOf(
 }
 
 /** Earlier locked rows of people, newest periods last, decoded for assembly. */
+export interface TaxMonthFacts {
+  /** Periods (first day) of locked regular runs of a pay group the person belonged to for that period. */
+  groupLockedPeriods: string[];
+  /** Months ('YYYY-MM') the person was employed in but in no pay group. */
+  monthsWithoutPayGroup: string[];
+}
+
+/**
+ * Tax first year (missing month): for each person, which earlier periods of this tax year their own
+ * pay group locked a regular run for (so a period without their row is known to have paid nothing),
+ * and the calendar months they were employed in but in no pay group (nobody decided their pay).
+ * Membership is judged month by month with the rule a run uses, so a transfer is judged against the
+ * group the person was in then. Reads only; `legalEntityId` limits both to one employer (after exit).
+ */
+export async function taxMonthFactsOf(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodFrom'>,
+  taxYear: { start: string; end: string },
+  personIds: readonly string[],
+  options: { legalEntityId?: string } = {},
+): Promise<Map<string, TaxMonthFacts>> {
+  const out = new Map<string, TaxMonthFacts>();
+  if (personIds.length === 0) return out;
+  const wanted = new Set(personIds);
+  for (const id of personIds) out.set(id, { groupLockedPeriods: [], monthsWithoutPayGroup: [] });
+  const facts = async (date: string) =>
+    (
+      await employmentFactsList(
+        delegated(s, READ_GRANTS.comp),
+        date,
+        'compensation.payroll_input.read',
+      )
+    ).filter((f: EmploymentFacts) => wanted.has(f.personId));
+
+  // Locked regular runs of the year before this period, and who each one's group took.
+  const locked = await s.tx
+    .select({
+      periodFrom: payrollRuns.periodFrom,
+      periodTo: payrollRuns.periodTo,
+      payGroupId: payrollRuns.payGroupId,
+      legalEntityId: payrollRuns.legalEntityId,
+    })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.kind, 'regular'),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        gte(payrollRuns.periodFrom, taxYear.start),
+        sql`${payrollRuns.periodFrom} <= ${taxYear.end}`,
+        sql`${payrollRuns.periodFrom} < ${run.periodFrom}`,
+        ...(options.legalEntityId ? [eq(payrollRuns.legalEntityId, options.legalEntityId)] : []),
+      ),
+    )
+    .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.payGroupId));
+  for (const r of locked) {
+    const narrowing = (await settingsOn(s, r.payGroupId, r.periodTo))?.narrowing ?? {};
+    for (const f of await facts(r.periodTo))
+      if (inGroup(f, r, narrowing)) {
+        const list = out.get(f.personId)!.groupLockedPeriods;
+        if (!list.includes(r.periodFrom)) list.push(r.periodFrom);
+      }
+  }
+
+  // Calendar months employed in no pay group: the active groups with settings for the month's last
+  // day (the groups a run could be created for) and their membership rule.
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id, legalEntityId: payrollPayGroups.legalEntityId })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.active, true),
+        ...(options.legalEntityId
+          ? [eq(payrollPayGroups.legalEntityId, options.legalEntityId)]
+          : []),
+      ),
+    )
+    .orderBy(asc(payrollPayGroups.id));
+  const runMonth = monthOf(run.periodFrom);
+  for (
+    let m = monthOf(taxYear.start);
+    m < runMonth && `${m}-01` <= taxYear.end;
+    m = addMonths(m, 1)
+  ) {
+    const month = payPeriodOf(m);
+    const span = { periodFrom: month.from, periodTo: month.to };
+    const employed = (await facts(span.periodTo)).filter(
+      (f) =>
+        f.startDate <= span.periodTo &&
+        (f.endDate === null || f.endDate >= span.periodFrom) &&
+        (!options.legalEntityId || f.legalEntityId === options.legalEntityId),
+    );
+    if (employed.length === 0) continue;
+    const covered = new Set<string>();
+    for (const g of groups) {
+      const version = await settingsOn(s, g.id, span.periodTo);
+      if (!version) continue;
+      for (const f of employed)
+        if (inGroup(f, { ...span, legalEntityId: g.legalEntityId }, version.narrowing ?? {}))
+          covered.add(f.personId);
+    }
+    for (const f of employed)
+      if (!covered.has(f.personId)) {
+        const list = out.get(f.personId)!.monthsWithoutPayGroup;
+        if (!list.includes(m)) list.push(m);
+      }
+  }
+  return out;
+}
+
+/** The tax-month facts as assembly arguments (nothing when there are none). */
+export function taxMonthArgs(facts: TaxMonthFacts | undefined): {
+  groupLockedPeriods?: string[];
+  monthsWithoutPayGroup?: string[];
+} {
+  if (!facts) return {};
+  return {
+    ...(facts.groupLockedPeriods.length > 0
+      ? { groupLockedPeriods: facts.groupLockedPeriods }
+      : {}),
+    ...(facts.monthsWithoutPayGroup.length > 0
+      ? { monthsWithoutPayGroup: facts.monthsWithoutPayGroup }
+      : {}),
+  };
+}
+
 export async function loadEarlier(
   s: ScopedSession,
   run: Pick<RunRow, 'id' | 'periodFrom'>,

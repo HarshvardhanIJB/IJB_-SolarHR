@@ -70,6 +70,11 @@ export interface TaxSheet {
   };
   /** Only proof-verified claims counted this period (policy cut-off reached). */
   readonly proofsOnly: boolean;
+  /**
+   * Months ('YYYY-MM') the person's pay group locked its run without paying them: counted as months
+   * with no pay (no HRA, so no rent in the HRA test). Absent when there are none.
+   */
+  readonly nilPayMonths?: readonly string[];
   readonly comparison: RegimeComparison;
   /** Both regimes, `new` first. */
   readonly regimes: readonly RegimeComputation[];

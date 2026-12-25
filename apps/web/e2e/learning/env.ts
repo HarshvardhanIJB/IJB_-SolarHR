@@ -29,6 +29,8 @@ export const STORY = {
   heightChecks: `Height checks ${SUFFIX}`,
   /** Done by passing its assessment. */
   ladder: `Ladder safety ${SUFFIX}`,
+  /** Attended before it was assigned: counted by HR. */
+  gate: `Gate checks ${SUFFIX}`,
   rule: `Height checks for technicians ${SUFFIX}`,
   item: 'Ladder checklist',
   place: `Yard ${SUFFIX}`,
@@ -45,4 +47,6 @@ export interface Ids {
   persons: Record<'lead' | 'asha' | 'bala' | 'dev', string>;
   trainings: { heightChecks: string; ladder: string };
   sessions: { asha: string; bala: string };
+  /** Sessions held two days ago, before the training was given to the person. */
+  held: { asha: string; bala: string };
 }

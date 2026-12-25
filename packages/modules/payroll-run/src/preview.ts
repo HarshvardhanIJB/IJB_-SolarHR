@@ -26,6 +26,8 @@ import {
   loadMembers,
   loadOneOffs,
   taxFactsOf,
+  taxMonthArgs,
+  taxMonthFactsOf,
   textToMilli,
   timeFactsOf,
   type DeclarationReader,
@@ -180,6 +182,9 @@ export async function previewPersonPay(
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
   });
+  const taxMonths = (await taxMonthFactsOf(s, run, env.taxYear, [member.personId])).get(
+    member.personId,
+  );
 
   // The registered sources, asked inside a savepoint that is always rolled back.
   const skip = new Set(input.skipSources ?? []);
@@ -236,6 +241,7 @@ export async function previewPersonPay(
     taxYear: env.taxYear,
     esiPeriodNumber: env.esiPeriodNumber,
     earlier,
+    ...taxMonthArgs(taxMonths),
     noLongerOwed: await codesNoLongerOwed(s, [earlier]),
     oneOffEarnings: oneOffs.earnings,
     deductions: oneOffs.deductions,

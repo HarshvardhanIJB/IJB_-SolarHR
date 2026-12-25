@@ -1,0 +1,1 @@
+ALTER TABLE "learning_settings" ADD COLUMN "credit_months" integer DEFAULT 12 NOT NULL;

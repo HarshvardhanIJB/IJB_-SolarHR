@@ -6,6 +6,7 @@ import {
   learningAttempts,
   learningCourseItems,
   learningNominations,
+  learningRules,
   learningSessions,
   learningTrainings,
   type COMPLETION_KINDS,
@@ -36,7 +37,7 @@ import {
 import { findTraining, readSettings, type TrainingCategory } from './catalogue';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
-import { assignmentState, type AssignmentState } from './pure';
+import { addMonths, assignmentState, inForce, type AssignmentState } from './pure';
 
 export type CompletionKind = (typeof COMPLETION_KINDS)[number];
 
@@ -71,7 +72,9 @@ export async function dueSoonDays(s: ScopedSession): Promise<number> {
 /**
  * Attendance that counted for nothing, by open assignment: the person came to a session held before
  * the assignment was made. Not for a training with an assessment (the pass completes it), nor a
- * session that already counted or came before the last time the training was completed.
+ * session that already counted or came before the last time the training was completed, nor one
+ * older than the training's repeat interval (a setting where no rule repeats it): counted, it would
+ * be due again at once.
  */
 export async function uncountedAttendance(
   s: ScopedSession,
@@ -113,12 +116,26 @@ export async function uncountedAttendance(
     .where(and(eq(learningAssessments.orgId, s.actor.orgId), eq(learningAssessments.active, true)));
   const assessed = new Set(tests.map((t) => t.trainingId));
   const timezone = await orgTimezone(s);
+  const today = await orgToday(s);
+  const rules = await s.tx
+    .select()
+    .from(learningRules)
+    .where(eq(learningRules.orgId, s.actor.orgId));
+  const fallback = (await readSettings(s))?.creditMonths ?? 0;
   for (const open of rows) {
     if (open.completedOn || open.cancelledOn || assessed.has(open.trainingId)) continue;
     const same = rows.filter(
       (r) => r.personId === open.personId && r.trainingId === open.trainingId,
     );
     const counted = new Set(same.map((r) => r.completionRef));
+    const repeats = rules.flatMap((rule) =>
+      rule.trainingId === open.trainingId &&
+      rule.repeatMonths !== null &&
+      (rule.id === open.ruleId || inForce(rule, today))
+        ? [rule.repeatMonths]
+        : [],
+    );
+    const months = repeats.length > 0 ? Math.min(...repeats) : fallback;
     const lastDone = same.reduce(
       (last, r) => ((r.completedOn ?? '') > last ? r.completedOn! : last),
       '',
@@ -127,7 +144,8 @@ export async function uncountedAttendance(
       if (a.personId !== open.personId || a.trainingId !== open.trainingId) continue;
       const heldOn = businessDate(timezone, a.startsAt);
       // In order of date, so the latest one that qualifies is kept.
-      if (heldOn < open.assignedOn && heldOn > lastDone && !counted.has(a.sessionId)) {
+      const fresh = addMonths(heldOn, months) > today;
+      if (fresh && heldOn < open.assignedOn && heldOn > lastDone && !counted.has(a.sessionId)) {
         found.set(open.id, { sessionId: a.sessionId, heldOn });
       }
     }
@@ -329,13 +347,14 @@ export async function assignTraining(
   const ids = [...new Set(input.personIds)];
   if (ids.length === 0) throw new ValidationError('errors.learning.nobodyChosen');
   const seats = await seatedPeople(s, today);
+  const own = await ownPersonOrNull(s);
   let assigned = 0;
   let skipped = 0;
   for (const personId of ids) {
     await requireInScope(s, personId, p['learning.assignment.manage']);
     // The job closes what is open for someone with no seat, so none is opened for them.
     if (!seats.has(personId)) throw new ValidationError('errors.learning.noSeat');
-    const [latest] = await s.tx
+    const rows = await s.tx
       .select()
       .from(learningAssignments)
       .where(
@@ -345,11 +364,16 @@ export async function assignTraining(
           eq(learningAssignments.trainingId, input.trainingId),
         ),
       )
-      .orderBy(desc(learningAssignments.cycle))
-      .limit(1);
-    if (latest && !latest.completedOn && !latest.cancelledOn) {
+      .orderBy(desc(learningAssignments.cycle));
+    // Any open round, not only the last: an earlier one can have been opened again.
+    if (rows.some((row) => !row.completedOn && !row.cancelledOn)) {
       skipped += 1;
       continue;
+    }
+    const latest = rows[0];
+    // Given again after it was taken back is somebody else's decision, never one's own.
+    if (own?.personId === personId && latest?.cancelledOn) {
+      throw new AccessDeniedError('errors.learning.ownAssignment');
     }
     // Always a new row, also after one that was closed: its own dates, attempts and progress.
     const [made] = await s.tx
@@ -394,6 +418,9 @@ export async function cancelAssignment(s: ScopedSession, id: string): Promise<vo
     .where(and(eq(learningAssignments.orgId, s.actor.orgId), eq(learningAssignments.id, id)));
   if (!row) throw new NotFoundError();
   await requireInScope(s, row.personId, p['learning.assignment.manage']);
+  if ((await ownPersonOrNull(s))?.personId === row.personId) {
+    throw new AccessDeniedError('errors.learning.ownAssignment');
+  }
   if (row.source === 'rule' || row.completedOn || row.cancelledOn) {
     throw new ConflictError('errors.learning.cannotCancel');
   }
