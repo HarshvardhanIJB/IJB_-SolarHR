@@ -64,9 +64,9 @@ export async function syncCompOffCredits(
   );
   if (!type) return summary;
   const exported = await exportHolidayWorkClaims(t, input);
-  // Worked minutes are on the claim; read them only when a type sets bands by hours.
+  // Worked minutes are on the claim; read them only when the type sets bands by hours.
   const minutes = new Map<string, number>(
-    exported.compOffCredits.length === 0
+    exported.compOffCredits.length === 0 || !readTypeRules(type.version!.rules).compOff
       ? []
       : (await holidayWorkClaims(t, { ...input, status: ['approved'] })).map((c) => [
           c.id,

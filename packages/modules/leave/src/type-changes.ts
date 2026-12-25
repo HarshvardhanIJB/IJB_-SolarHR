@@ -19,6 +19,7 @@ import {
 } from './leave-types';
 import { leavePermissions as p } from './permissions';
 import { trustedSession } from './person';
+import { reopen } from './reopen';
 import { typeChangesResource } from './resources';
 
 /*
@@ -49,7 +50,8 @@ export async function submitLeaveType(
       and(
         eq(leaveTypeChanges.orgId, s.actor.orgId),
         eq(leaveTypeChanges.typeCode, code),
-        eq(leaveTypeChanges.status, 'pending'),
+        // A sent-back change is still open: its maker may resubmit it.
+        inArray(leaveTypeChanges.status, ['pending', 'sent_back']),
       ),
     );
   if (open) throw new ConflictError('errors.leave.changeWaiting');
@@ -98,7 +100,7 @@ export interface TypeChangeView {
 /** Changes waiting for a second person. Needs `leave.type.read`. */
 export async function listTypeChanges(s: ScopedSession): Promise<TypeChangeView[]> {
   const rows = await s.list(typeChangesResource, {
-    where: eq(leaveTypeChanges.status, 'pending'),
+    where: inArray(leaveTypeChanges.status, ['pending', 'sent_back']),
     orderBy: [desc(leaveTypeChanges.createdAt)],
     limit: 50,
   });
@@ -133,11 +135,21 @@ export async function listTypeChanges(s: ScopedSession): Promise<TypeChangeView[
 
 /** Declares the rules-change approval once, at import. */
 export function registerTypeChangeApproval(): void {
+  const current = async (t: ScopedSession, id: string) => {
+    const [row] = await t.tx
+      .select()
+      .from(leaveTypeChanges)
+      .where(eq(leaveTypeChanges.id, id))
+      .for('update');
+    if (!row) throw new ValidationError('errors.leave.notFound');
+    return reopen(row, () => t.update(typeChangesResource, id, { status: 'pending' }));
+  };
   const close = async (
     t: ScopedSession,
     id: string,
     status: 'rejected' | 'sent_back' | 'withdrawn',
   ) => {
+    if (status !== 'withdrawn') await current(t, id);
     await t.update(typeChangesResource, id, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({
@@ -146,12 +158,7 @@ export function registerTypeChangeApproval(): void {
     noSubjectReason: 'A leave type applies to everyone who may take it, not to one person.',
     readPermission: p['leave.type.read'],
     onApproved: async ({ trusted, request }) => {
-      const [row] = await trusted.tx
-        .select()
-        .from(leaveTypeChanges)
-        .where(eq(leaveTypeChanges.id, request.entityId))
-        .for('update');
-      if (!row) throw new ValidationError('errors.leave.notFound');
+      const row = await current(trusted, request.entityId);
       await saveLeaveType(trusted, row.change as unknown as SaveLeaveTypeInput);
       await trusted.update(typeChangesResource, row.id, {
         status: 'approved',

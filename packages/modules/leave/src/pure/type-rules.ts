@@ -130,8 +130,16 @@ export function readTypeRules(value: unknown): TypeRules {
   return parsed.success ? parsed.data : {};
 }
 
-/** The rules that move balances or money: a second person approves a change to them. */
+/**
+ * The rules that move balances or money, change the days a request takes, or change who approves it:
+ * a second person approves a change to them.
+ */
 export const MONEY_RULES = [
+  'sandwich',
+  'dayUnit',
+  'daysPerOccasion',
+  'statutory',
+  'twoApprovals',
   'daysWorked',
   'pause',
   'yearEnd',

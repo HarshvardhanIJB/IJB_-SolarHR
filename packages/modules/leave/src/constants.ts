@@ -15,7 +15,11 @@ export const CALENDAR_ENTITY = 'leave.holiday_calendar';
 /** A request of a type that needs two approvals. */
 export const TWO_STEP_ENTITY = 'leave.request_two_step';
 /** A request HR files although a rule refuses it; a second person approves. */
+/** A posting away from base: it earns rotation leave, so a second person approves it. */
+export const POSTING_ENTITY = 'leave.posting';
 export const OVERRIDE_ENTITY = 'leave.override';
+/** The same for leave that takes two approvals as it is. */
+export const OVERRIDE_TWO_STEP_ENTITY = 'leave.override_two_step';
 export const YEAR_END_ENTITY = 'leave.year_end';
 export const ENCASHMENT_ENTITY = 'leave.encashment';
 export const TYPE_CHANGE_ENTITY = 'leave.type_change';

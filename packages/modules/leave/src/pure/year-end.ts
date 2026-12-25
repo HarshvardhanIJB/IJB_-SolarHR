@@ -2,12 +2,12 @@ import type { TypeRules } from './type-rules';
 
 /*
  * What happens to a balance when the leave year ends: it lapses, or carries forward up to a cap with
- * the excess lapsing or paid out. Leave taken after the year end but before the year is closed is
- * taken from the old balance first.
+ * the excess lapsing or paid out. Leave of the new year is never taken from days the year end will
+ * move, so it changes nothing here even when the year is closed late.
  */
 
 export interface YearEndAmounts {
-  /** What was left at the end of the year and has not been used since. */
+  /** What the old year still holds: nothing taken in the new year comes out of it. */
   closingMilli: number;
   carryMilli: number;
   lapseMilli: number;
@@ -18,12 +18,10 @@ export function yearEndAmounts(input: {
   rule: NonNullable<TypeRules['yearEnd']>;
   /** The policy's balance cap for the grade, in thousandths (0 = none). */
   policyCapMilli: number;
-  /** The balance on the last day of the year. */
+  /** What the old year still holds. */
   balanceAtEndMilli: number;
-  /** Leave taken (less leave given back) since the year ended. */
-  usedSinceMilli: number;
 }): YearEndAmounts {
-  const closing = Math.max(0, input.balanceAtEndMilli - Math.max(0, input.usedSinceMilli));
+  const closing = Math.max(0, input.balanceAtEndMilli);
   if (input.rule.mode === 'lapse') {
     return { closingMilli: closing, carryMilli: 0, lapseMilli: closing, encashMilli: 0 };
   }

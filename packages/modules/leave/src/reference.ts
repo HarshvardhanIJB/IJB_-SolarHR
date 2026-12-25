@@ -16,6 +16,8 @@ import {
   ENCASHMENT_ENTITY,
   FITNESS_DOCUMENT_TYPE,
   OVERRIDE_ENTITY,
+  OVERRIDE_TWO_STEP_ENTITY,
+  POSTING_ENTITY,
   SUPPORTING_DOCUMENT_TYPE,
   TWO_STEP_ENTITY,
   TYPE_CHANGE_ENTITY,
@@ -70,10 +72,16 @@ const WORKFLOWS: { entityType: string; name: string; steps: Step[] }[] = [
     name: 'Leave with two approvals (manager, then HR)',
     steps: [manager, hr('HR approval')],
   },
+  // An override keeps the route the request would have had, and adds its own approval.
   {
     entityType: OVERRIDE_ENTITY,
-    name: 'Leave outside the rules (a second HR approver)',
-    steps: [hr('Second approver')],
+    name: 'Leave outside the rules (manager, then a second HR approver)',
+    steps: [manager, hr('Second approver')],
+  },
+  {
+    entityType: OVERRIDE_TWO_STEP_ENTITY,
+    name: 'Leave outside the rules that takes two approvals (manager, HR, second approver)',
+    steps: [manager, hr('HR approval'), hr('Second approver')],
   },
   {
     entityType: YEAR_END_ENTITY,
@@ -88,6 +96,11 @@ const WORKFLOWS: { entityType: string; name: string; steps: Step[] }[] = [
   {
     entityType: TYPE_CHANGE_ENTITY,
     name: 'Leave rules that move balances or money (a second approver)',
+    steps: [hr('Second approver')],
+  },
+  {
+    entityType: POSTING_ENTITY,
+    name: 'Posting away from base (a second approver)',
     steps: [hr('Second approver')],
   },
   {

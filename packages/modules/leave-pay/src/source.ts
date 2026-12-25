@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, or } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, or } from '@solarhr/db/orm';
 import { alias } from '@solarhr/db/pg-core';
 import {
   leaveEncashments,
@@ -7,7 +7,14 @@ import {
   payrollRuns,
 } from '@solarhr/db';
 import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
-import { debitEncashment, openAmount, personFacts } from '@solarhr/module-leave';
+import {
+  claimEncashments,
+  debitEncashment,
+  markEncashmentPaid,
+  openAmount,
+  personFacts,
+  releaseEncashment,
+} from '@solarhr/module-leave';
 import {
   paidReleaseWhere,
   type PayrollInputItem,
@@ -83,28 +90,11 @@ export const leaveEncashmentSource: PayrollInputSource = {
     }
     if (!sealed && purpose === 'compute') {
       // Claimed by this run alone: whoever is no longer in it gives up their rows.
-      await t.tx
-        .update(leaveEncashments)
-        .set({ payRunId: null })
-        .where(
-          and(
-            eq(leaveEncashments.orgId, orgId),
-            eq(leaveEncashments.payRunId, run.id),
-            eq(leaveEncashments.status, 'approved'),
-            isNull(leaveEncashments.debitedAt),
-          ),
-        );
-      if (rows.length > 0) {
-        await t.tx
-          .update(leaveEncashments)
-          .set({ payRunId: run.id })
-          .where(
-            inArray(
-              leaveEncashments.id,
-              rows.map((r) => r.id),
-            ),
-          );
-      }
+      await claimEncashments(
+        t,
+        run.id,
+        rows.map((r) => r.id),
+      );
     }
     for (const row of rows) {
       const entry = component.get(row.componentKey);
@@ -182,13 +172,8 @@ export const debitOnLock: RunHook = async (s, event) => {
   const t = trusted(s);
   for (const row of await carriedBy(t, event.runId)) {
     if (row.state === 'included') await debitEncashment(t, row.id, s.actor.userId);
-    else if (row.state !== 'held') {
-      // Left out of the run: the days stay held and a later run takes them.
-      await t.tx
-        .update(leaveEncashments)
-        .set({ payRunId: null })
-        .where(and(eq(leaveEncashments.id, row.id), isNull(leaveEncashments.debitedAt)));
-    }
+    // Left out of the run: the days stay held and a later run takes them.
+    else if (row.state !== 'held') await releaseEncashment(t, row.id);
   }
   for (const id of await releasedBy(t, event)) await debitEncashment(t, id, s.actor.userId);
 };
@@ -200,24 +185,5 @@ export const markPaidByRun: RunHook = async (s, event) => {
     ...carried.filter((x) => x.state !== 'held').map((x) => x.id),
     ...(await releasedBy(t, event)),
   ];
-  for (const id of ids) {
-    const done = await t.tx
-      .update(leaveEncashments)
-      .set({ status: 'paid', paidAt: new Date() })
-      .where(
-        and(
-          eq(leaveEncashments.id, id),
-          eq(leaveEncashments.status, 'approved'),
-          isNotNull(leaveEncashments.debitedAt),
-        ),
-      )
-      .returning({ id: leaveEncashments.id });
-    if (done.length === 0) continue;
-    await t.audit({
-      action: 'leave.encashment.paid',
-      entityType: 'leave.encashment',
-      entityId: id,
-      metadata: { runId: event.runId },
-    });
-  }
+  for (const id of ids) await markEncashmentPaid(t, id, event.runId);
 };

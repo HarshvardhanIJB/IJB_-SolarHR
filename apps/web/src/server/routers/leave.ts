@@ -72,6 +72,7 @@ import {
   savePosting,
   submitYearEnd,
   typeRulesSchema,
+  visiblePeopleIds,
   HOLIDAY_KINDS,
   HOLIDAY_SCOPES,
   LEAVE_CATEGORIES,
@@ -222,7 +223,12 @@ const settings = router({
     })),
   ),
   save: settingsManage
-    .input(z.object({ absenceAlertDays: z.number().int().min(1).max(90).nullable() }))
+    .input(
+      z.object({
+        absenceAlertDays: z.number().int().min(1).max(90).nullable().optional(),
+        postingBackdateDays: z.number().int().min(0).max(365).nullable().optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),
   yearStarts: typeRead.query(({ ctx }) => ctx.scope((s) => listYearStarts(s))),
   proposeYearStart: settingsManage
@@ -239,9 +245,10 @@ const settings = router({
         baseLocationId: id,
         fromDate: date,
         toDate: date.nullable(),
+        reason: z.string().max(500).nullable().optional(),
       }),
     )
-    .mutation(({ ctx, input }) => ctx.scope((s) => savePosting(s, input))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => savePosting(s, input, { now: serverNow() }))),
   endPosting: settingsManage
     .input(z.object({ id, toDate: date }))
     .mutation(({ ctx, input }) => ctx.scope((s) => endPosting(s, input))),
@@ -257,7 +264,14 @@ const settings = router({
         .from(people)
         .where(and(eq(people.orgId, s.actor.orgId), eq(people.active, true)))
         .orderBy(people.fullName);
-      return { locations: places, people: staff };
+      const seen = new Set(
+        await visiblePeopleIds(
+          s,
+          staff.map((x) => x.id),
+          'leave.balance.read',
+        ),
+      );
+      return { locations: places, people: staff.filter((x) => seen.has(x.id)) };
     }),
   ),
 });

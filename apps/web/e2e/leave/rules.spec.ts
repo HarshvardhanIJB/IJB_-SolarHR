@@ -85,10 +85,11 @@ test('HR reads and changes the rules of a type', async ({ browser, viewport }) =
   const sheet = page.getByRole('dialog');
   const rules = sheet.getByTestId('type-rules');
   await expect(rules.getByLabel('Notice', { exact: true })).toHaveValue('7');
-  const sandwich = rules.getByRole('switch', { name: 'Sandwich rule' });
-  await sandwich.focus();
+  // A rule that changes no days and no approver is saved at once.
+  const joined = rules.getByRole('switch', { name: 'Longest stretch counts joined requests' });
+  await joined.focus();
   await page.keyboard.press('Space');
-  await expect(sandwich).toBeChecked();
+  await expect(joined).toBeChecked();
   await expectNoAxeViolations(page, 'type-rules');
   await sheet.getByTestId('save-type').focus();
   await page.keyboard.press('Enter');

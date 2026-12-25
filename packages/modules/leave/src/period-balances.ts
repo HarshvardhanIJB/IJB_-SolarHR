@@ -1,9 +1,13 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { leaveLedgerEntries, leaveRequests, leaveTypes } from '@solarhr/db';
-import { ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  ValidationError,
+  hasPermission,
+  type ScopedSession,
+} from '@solarhr/core';
 import { leavePermissions as p } from './permissions';
-import { trustedSession } from './person';
-import { ledgerResource } from './resources';
+import { trustedSession, visiblePeopleIds } from './person';
 import {
   bridgeStands,
   isDate,
@@ -64,14 +68,19 @@ export async function periodBalances(
   if (!isDate(input.from) || !isDate(input.to) || input.to < input.from) {
     throw new ValidationError('errors.leave.badRange');
   }
-  const scope = await s.where(ledgerResource, p['leave.balance.read']);
-  if (input.personIds.length === 0) return [];
-  const rows = await s.tx
+  if (!hasPermission(s.actor, p['leave.balance.read'])) throw new AccessDeniedError();
+  // The person is checked against the reader's scope, not each entry: whoever may see them sees
+  // entries stamped with the units they belonged to before.
+  const seen = await visiblePeopleIds(s, input.personIds, p['leave.balance.read']);
+  if (seen.length === 0) return [];
+  const t = trustedSession(s);
+  const rows = await t.tx
     .select()
     .from(leaveLedgerEntries)
-    .where(and(scope, inArray(leaveLedgerEntries.personId, [...input.personIds])));
+    .where(
+      and(eq(leaveLedgerEntries.orgId, s.actor.orgId), inArray(leaveLedgerEntries.personId, seen)),
+    );
   if (rows.length === 0) return [];
-  const t = trustedSession(s);
   const types = await t.tx.select().from(leaveTypes).where(eq(leaveTypes.orgId, s.actor.orgId));
   // Every request of the people seen: the debited ones give their days, the others say which
   // neighbours still stand.

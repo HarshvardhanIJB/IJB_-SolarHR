@@ -546,6 +546,8 @@ export const leaveSettings = pgTable(
     orgId: orgRef(),
     /** Tell HR after this many working days absent without leave; null = never. */
     absenceAlertDays: integer('absence_alert_days'),
+    /** A posting that began more than this many days ago needs a reason; null = any past start. */
+    postingBackdateDays: integer('posting_backdate_days'),
     ...makers(),
     ...timestamps(),
   },
@@ -619,6 +621,11 @@ export const leaveRotationPostings = pgTable(
       .references(() => locations.id),
     fromDate: date('from_date').notNull(),
     toDate: date('to_date'),
+    /** A posting earns leave, so it counts only once a second person approves it. */
+    status: text('status').notNull().default('pending'),
+    /** Why a posting is recorded so long after it began. */
+    reason: text('reason'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),
     ...makers(),
@@ -631,6 +638,10 @@ export const leaveRotationPostings = pgTable(
       sql`${t.toDate} is null or ${t.toDate} >= ${t.fromDate}`,
     ),
     check('leave_rotation_postings_places_ck', sql`${t.siteLocationId} <> ${t.baseLocationId}`),
+    check(
+      'leave_rotation_postings_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+    ),
     orgIsolation(t.orgId),
   ],
 );

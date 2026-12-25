@@ -1,12 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
-import { orgs } from '@solarhr/db';
+import { and, eq, isNull } from '@solarhr/db/orm';
+import { orgs, people, roleAssignments } from '@solarhr/db';
 import {
   databaseTestGate,
   createSeededTestDatabase,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
+import { addEmployeeLogin, grantRole, seedLeaveForTest } from '@solarhr/module-leave/testing';
 import { runAccrual } from '@solarhr/module-leave';
 import { withScope } from '@solarhr/core';
 import { listPayrollInputSources } from '@solarhr/module-payroll-run';
@@ -290,6 +292,35 @@ describe.skipIf(!gate.available)('leave router permissions (database)', () => {
     ]) {
       expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
     }
+  });
+
+  it('offers HR of one department only its people, and no year end of the company', async () => {
+    const everyone = await as('hradmin').leave.settings.choices();
+    const [unlinked] = await t.client.db
+      .select({ id: people.id })
+      .from(people)
+      .where(and(eq(people.orgId, t.orgId), isNull(people.userId)))
+      .limit(1);
+    const narrow = await addEmployeeLogin(t, {
+      name: 'Department Demo-Admin',
+      personId: unlinked!.id,
+      roleKey: 'hr_admin',
+    });
+    await t.client.db
+      .update(roleAssignments)
+      .set({ scopeType: 'department', scopeRef: randomUUID() })
+      .where(eq(roleAssignments.userId, narrow.userId!));
+    const caller = createCaller(
+      contextFor({
+        userId: narrow.userId!,
+        orgId: t.orgId,
+        userType: 'staff',
+        twoFactorEnabled: true,
+      }),
+    );
+    const offered = await caller.leave.settings.choices();
+    expect(offered.people.length).toBeLessThan(everyone.people.length);
+    expect(await code(caller.leave.yearEnd.propose())).toBe('FORBIDDEN');
   });
 
   it('lets HR read the screens’ procedures, an employee see their own balances and a manager only their team’s', async () => {

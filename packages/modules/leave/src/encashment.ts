@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNull, sql, isNotNull } from '@solarhr/db/orm';
 import {
   approvalRequests,
   leaveEncashments,
@@ -28,6 +28,7 @@ import { leavePermissions as p } from './permissions';
 import { orgToday, ownPerson, personFacts, trustedSession, visiblePeopleIds } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { encashmentsResource } from './resources';
+import { reopen } from './reopen';
 import { readLeaveSettings } from './settings';
 import { unclosedYearEndMilli } from './year-end';
 import { availableMilli, encashableMilli, leaveYearOf, readTypeRules } from './pure';
@@ -103,9 +104,15 @@ export async function heldEncashmentMilli(
   personId: string,
   leaveTypeId: string,
   excludeId?: string,
+  /** Only holds made in the leave year that starts here, or before it. */
+  madeUpTo?: string,
 ): Promise<number> {
   const rows = await t.tx
-    .select({ id: leaveEncashments.id, milli: leaveEncashments.milliDays })
+    .select({
+      id: leaveEncashments.id,
+      milli: leaveEncashments.milliDays,
+      yearFrom: leaveEncashments.yearFrom,
+    })
     .from(leaveEncashments)
     .where(
       and(
@@ -116,7 +123,9 @@ export async function heldEncashmentMilli(
         isNull(leaveEncashments.debitedAt),
       ),
     );
-  return rows.filter((r) => r.id !== excludeId).reduce((sum, r) => sum + r.milli, 0);
+  return rows
+    .filter((r) => r.id !== excludeId && (madeUpTo === undefined || r.yearFrom <= madeUpTo))
+    .reduce((sum, r) => sum + r.milli, 0);
 }
 
 async function waitingLeaveMilli(
@@ -300,6 +309,66 @@ export async function requestEncashment(
   return { id: row.id };
 }
 
+/** Encashments still waiting for a pay run: approved and not yet taken from the balance. */
+const unpaid = (t: ScopedSession) =>
+  and(
+    eq(leaveEncashments.orgId, t.actor.orgId),
+    eq(leaveEncashments.status, 'approved'),
+    isNull(leaveEncashments.debitedAt),
+  );
+
+/** A pay run takes these encashments and gives up any other it held before. */
+export async function claimEncashments(
+  t: ScopedSession,
+  runId: string,
+  ids: readonly string[],
+): Promise<void> {
+  await t.tx
+    .update(leaveEncashments)
+    .set({ payRunId: null })
+    .where(and(unpaid(t), eq(leaveEncashments.payRunId, runId)));
+  if (ids.length === 0) return;
+  await t.tx
+    .update(leaveEncashments)
+    .set({ payRunId: runId })
+    .where(and(unpaid(t), inArray(leaveEncashments.id, [...ids])));
+}
+
+/** Left out of its run: the days stay held and a later run takes them. */
+export async function releaseEncashment(t: ScopedSession, id: string): Promise<void> {
+  await t.tx
+    .update(leaveEncashments)
+    .set({ payRunId: null })
+    .where(and(unpaid(t), eq(leaveEncashments.id, id)));
+}
+
+/** The run that carried it has been paid. Only one whose days are taken; a second call adds nothing. */
+export async function markEncashmentPaid(
+  t: ScopedSession,
+  id: string,
+  runId: string,
+): Promise<void> {
+  const done = await t.tx
+    .update(leaveEncashments)
+    .set({ status: 'paid', paidAt: new Date() })
+    .where(
+      and(
+        eq(leaveEncashments.orgId, t.actor.orgId),
+        eq(leaveEncashments.id, id),
+        eq(leaveEncashments.status, 'approved'),
+        isNotNull(leaveEncashments.debitedAt),
+      ),
+    )
+    .returning({ id: leaveEncashments.id });
+  if (done.length === 0) return;
+  await t.audit({
+    action: 'leave.encashment.paid',
+    entityType: AUDIT.encashment,
+    entityId: id,
+    metadata: { runId },
+  });
+}
+
 /**
  * Takes an approved encashment's days out of the balance: called when the pay run that pays it is
  * locked. A second call adds nothing.
@@ -472,11 +541,21 @@ export async function listEncashments(s: ScopedSession): Promise<EncashmentView[
 
 /** Declares the encashment approval once, at import. */
 export function registerEncashmentApproval(): void {
+  const current = async (t: ScopedSession, id: string) => {
+    const [row] = await t.tx
+      .select()
+      .from(leaveEncashments)
+      .where(and(eq(leaveEncashments.orgId, t.actor.orgId), eq(leaveEncashments.id, id)))
+      .for('update');
+    if (!row) throw new ValidationError('errors.leave.notFound');
+    return reopen(row, () => t.update(encashmentsResource, id, { status: 'pending' }));
+  };
   const close = async (
     t: ScopedSession,
     id: string,
     status: 'rejected' | 'sent_back' | 'withdrawn',
   ) => {
+    if (status !== 'withdrawn') await current(t, id);
     await t.update(encashmentsResource, id, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({
@@ -486,17 +565,7 @@ export function registerEncashmentApproval(): void {
     // A leaver's request is closed by the nightly job.
     systemWithdrawable: true,
     onApproved: async ({ trusted, request }) => {
-      const [row] = await trusted.tx
-        .select()
-        .from(leaveEncashments)
-        .where(
-          and(
-            eq(leaveEncashments.orgId, trusted.actor.orgId),
-            eq(leaveEncashments.id, request.entityId),
-          ),
-        )
-        .for('update');
-      if (!row) throw new ValidationError('errors.leave.notFound');
+      const row = await current(trusted, request.entityId);
       if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
       // What could have changed since it was asked: days taken, requested or about to lapse.
       const option = (

@@ -15,8 +15,9 @@ import {
   ConflictError,
   ValidationError,
   defineApprovalEntity,
-  hasPermission,
+  grantsFor,
   submitForApproval,
+  withdrawRequest,
   type ScopedSession,
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
@@ -28,6 +29,7 @@ import { listLeaveTypes } from './leave-types';
 import { ledgerLines, postLedgerEntry, type LedgerRow } from './ledger';
 import { notifyHr } from './notify-hr';
 import { leavePermissions as p } from './permissions';
+import { reopen } from './reopen';
 import { orgToday, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
 import { yearEndRunsResource, yearEndLinesResource } from './resources';
@@ -49,16 +51,57 @@ import {
  * so running it twice adds nothing.
  */
 
-/** Days taken or taken back, less days given back, after a date. */
-function usedSince(rows: readonly LedgerRow[], date: string): number {
-  return rows
-    .filter(
-      (r) =>
-        r.effectiveOn > date &&
-        (r.kind === 'debit' ||
-          (r.kind === 'adjustment' && (r.sourceType === 'request_release' || r.milliDays < 0))),
-    )
-    .reduce((sum, r) => sum - r.milliDays, 0);
+/**
+ * What changed the old year's balance after it ended: leave of the old year given back, and days of
+ * the old year paid out by a later run. Leave of the new year is not counted: it cannot use days the
+ * year end moves.
+ */
+async function changedAfterMilli(
+  t: ScopedSession,
+  rows: readonly LedgerRow[],
+  year: LeaveYear,
+): Promise<number> {
+  const later = rows.filter((r) => r.effectiveOn > year.to && r.sourceId);
+  const released = later.filter(
+    (r) => r.kind === 'adjustment' && r.sourceType === 'request_release',
+  );
+  const paid = later.filter((r) => r.kind === 'debit' && r.sourceType === 'encashment');
+  const oldRequests =
+    released.length === 0
+      ? []
+      : await t.tx
+          .select({ id: leaveRequests.id })
+          .from(leaveRequests)
+          .where(
+            and(
+              eq(leaveRequests.orgId, t.actor.orgId),
+              inArray(
+                leaveRequests.id,
+                released.map((r) => r.sourceId!),
+              ),
+              lte(leaveRequests.fromDate, year.to),
+            ),
+          );
+  const oldHolds =
+    paid.length === 0
+      ? []
+      : await t.tx
+          .select({ id: leaveEncashments.id })
+          .from(leaveEncashments)
+          .where(
+            and(
+              eq(leaveEncashments.orgId, t.actor.orgId),
+              inArray(
+                leaveEncashments.id,
+                paid.map((r) => r.sourceId!),
+              ),
+              lte(leaveEncashments.yearFrom, year.from),
+            ),
+          );
+  const mine = new Set([...oldRequests, ...oldHolds].map((r) => r.id));
+  return [...released, ...paid]
+    .filter((r) => mine.has(r.sourceId!))
+    .reduce((sum, r) => sum + r.milliDays, 0);
 }
 
 /** Days of the old year still waiting for a decision: they are neither carried nor lapsed yet. */
@@ -96,18 +139,27 @@ async function amountsFor(
   const rows = await ledgerLines(t, input.personId, input.leaveTypeId);
   const atEnd = rows.filter((x) => x.row.effectiveOn <= input.year.to);
   if (atEnd.length === 0) return null;
-  // Days spoken for (waiting requests, encashment not yet paid) are not the year end's to move.
+  // Days of the old year spoken for (waiting requests, encashment asked then and not yet paid) are
+  // not the year end's to move. Days asked for in the new year are the new year's.
   const spoken =
     (await waitingMilli(t, input.personId, input.leaveTypeId, input.year.to)) +
+    (await heldEncashmentMilli(t, input.personId, input.leaveTypeId, undefined, input.year.from));
+  const old =
+    sumBalance(atEnd.map((x) => x.line)) +
+    (await changedAfterMilli(
+      t,
+      rows.map((x) => x.row),
+      input.year,
+    )) -
+    spoken;
+  // Never more than the whole balance still holds, so a close can never take it below nothing.
+  const all =
+    sumBalance(rows.map((x) => x.line)) -
     (await heldEncashmentMilli(t, input.personId, input.leaveTypeId));
   return yearEndAmounts({
     rule: input.rule,
     policyCapMilli: input.capMilli,
-    balanceAtEndMilli: sumBalance(atEnd.map((x) => x.line)) - spoken,
-    usedSinceMilli: usedSince(
-      rows.map((x) => x.row),
-      input.year.to,
-    ),
+    balanceAtEndMilli: Math.min(old, all),
   });
 }
 
@@ -196,8 +248,9 @@ export async function proposeYearEnd(
   s: ScopedSession,
   options: { now?: Date } = {},
 ): Promise<YearEndProposal> {
-  if (!hasPermission(s.actor, p['leave.year_end.manage'])) throw new AccessDeniedError();
+  requireOrgWide(s, p['leave.year_end.manage']);
   const t = trustedSession(s);
+  const mine = await peopleOf(t, [s.actor.userId]);
   const today = await orgToday(s, options.now ?? clockNow());
   const settings = await readLeaveSettings(t);
   const year = previousLeaveYear(today, settings.yearStarts);
@@ -214,8 +267,12 @@ export async function proposeYearEnd(
       ),
     );
   if (open && open.status !== 'draft') {
-    return { ...result, runId: open.id };
+    if (open.status !== 'sent_back') return { ...result, runId: open.id };
+    // Preparing again replaces one that was sent back to whoever prepares. One resubmitted is
+    // waiting for its decision, and one sent by somebody else is theirs to resubmit or withdraw.
+    if (!(await withdrawSentBack(s, open.id))) return { ...result, runId: open.id };
   }
+  const draft = open?.status === 'draft' ? open : undefined;
 
   const types = (await listLeaveTypes(t, { asOf: year.to })).filter(
     (x) => readTypeRules(x.version?.rules).yearEnd,
@@ -248,6 +305,7 @@ export async function proposeYearEnd(
   const lines: (typeof leaveYearEndLines.$inferInsert)[] = [];
   for (const holder of holders) {
     const type = types.find((x) => x.id === holder.typeId)!;
+    if (mine.has(holder.personId)) continue;
     if (await isClosed(t, holder.personId, holder.typeId, year.from)) continue;
     const seat = directory.seatOf(holder.personId, year.to);
     // A person who has left is settled, not carried forward.
@@ -278,12 +336,12 @@ export async function proposeYearEnd(
       createdBy: s.actor.userId,
     });
   }
-  if (open) {
-    await t.tx.delete(leaveYearEndLines).where(eq(leaveYearEndLines.runId, open.id));
+  if (draft) {
+    await t.tx.delete(leaveYearEndLines).where(eq(leaveYearEndLines.runId, draft.id));
   }
-  if (lines.length === 0) return { ...result, runId: open?.id ?? null };
+  if (lines.length === 0) return { ...result, runId: draft?.id ?? null };
   const runId =
-    open?.id ??
+    draft?.id ??
     (
       await t.tx
         .insert(leaveYearEndRuns)
@@ -303,7 +361,7 @@ export async function proposeYearEnd(
     entityId: runId,
     metadata: { yearFrom: year.from, lines: lines.length },
   });
-  if (!open) {
+  if (!draft) {
     await notifyHr(t, {
       event: leaveEvents.yearEndReady,
       vars: { year: year.to },
@@ -314,15 +372,55 @@ export async function proposeYearEnd(
   return { ...result, runId, lines: lines.length };
 }
 
+/** Which of these people are the logins named: nobody decides a line about themself. */
+async function peopleOf(
+  t: ScopedSession,
+  userIds: readonly (string | null)[],
+): Promise<Set<string>> {
+  const ids = userIds.filter((x): x is string => !!x);
+  if (ids.length === 0) return new Set();
+  const rows = await t.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, t.actor.orgId), inArray(people.userId, ids)));
+  return new Set(rows.map((r) => r.id));
+}
+
+/**
+ * A year end is proposed for the whole company, so it takes the right over the whole company: a
+ * narrower one would send on lines its holder cannot see.
+ */
+function requireOrgWide(s: ScopedSession, permission: string): void {
+  if (!grantsFor(s.actor, permission).some((g) => g.scopeType === 'all')) {
+    throw new AccessDeniedError();
+  }
+}
+
 /** Sends a draft proposal to a second person. Needs `leave.year_end.manage`. */
 export async function submitYearEnd(
   s: ScopedSession,
   runId: string,
   options: { now?: Date } = {},
 ): Promise<void> {
-  if (!hasPermission(s.actor, p['leave.year_end.manage'])) throw new AccessDeniedError();
+  requireOrgWide(s, p['leave.year_end.manage']);
   const run = await s.get(yearEndRunsResource, runId);
   if (run.status !== 'draft') throw new ConflictError('errors.leave.notDraft');
+  // The sender's own lines are left for a proposal somebody else sends.
+  const t = trustedSession(s);
+  const mine = await peopleOf(t, [s.actor.userId]);
+  if (mine.size > 0) {
+    await t.tx
+      .delete(leaveYearEndLines)
+      .where(
+        and(eq(leaveYearEndLines.runId, runId), inArray(leaveYearEndLines.personId, [...mine])),
+      );
+  }
+  const [left] = await t.tx
+    .select({ id: leaveYearEndLines.id })
+    .from(leaveYearEndLines)
+    .where(eq(leaveYearEndLines.runId, runId))
+    .limit(1);
+  if (!left) throw new ConflictError('errors.leave.onlyOwnLines');
   await s.update(yearEndRunsResource, runId, { status: 'pending' });
   await submitForApproval(
     s,
@@ -384,7 +482,11 @@ export async function listYearEnds(s: ScopedSession): Promise<YearEndRunView[]> 
   const nameOf = new Map(names.map((n) => [n.id, n.name]));
   const typeOf = new Map(types.map((n) => [n.id, n.name]));
   const approvals = await t.tx
-    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .select({
+      id: approvalRequests.id,
+      entityId: approvalRequests.entityId,
+      status: approvalRequests.status,
+    })
     .from(approvalRequests)
     .where(
       and(
@@ -397,13 +499,17 @@ export async function listYearEnds(s: ScopedSession): Promise<YearEndRunView[]> 
       ),
     )
     .orderBy(asc(approvalRequests.createdAt));
-  const approvalOf = new Map(approvals.map((a) => [a.entityId, a.id]));
+  const approvalOf = new Map(approvals.map((a) => [a.entityId, a]));
   return runs.map((run) => ({
     id: run.id,
     yearFrom: run.yearFrom,
     yearTo: run.yearTo,
-    status: run.status,
-    approvalRequestId: approvalOf.get(run.id) ?? null,
+    // Resubmitted, it waits again, though the run itself is only told at the decision.
+    status:
+      run.status === 'sent_back' && approvalOf.get(run.id)?.status === 'pending'
+        ? 'pending'
+        : run.status,
+    approvalRequestId: approvalOf.get(run.id)?.id ?? null,
     lines: lines
       .filter((l) => l.runId === run.id)
       .map((l) => ({
@@ -427,6 +533,8 @@ async function applyRun(
   t: ScopedSession,
   runId: string,
   actorUserId: string | null,
+  /** Whoever prepared, sent and approves: their own lines are not posted by this run. */
+  involved: readonly (string | null)[],
 ): Promise<void> {
   const [run] = await t.tx
     .select()
@@ -434,7 +542,9 @@ async function applyRun(
     .where(and(eq(leaveYearEndRuns.orgId, t.actor.orgId), eq(leaveYearEndRuns.id, runId)))
     .for('update');
   if (!run) throw new ValidationError('errors.leave.notFound');
-  if (run.status !== 'pending') throw new ConflictError('errors.leave.notPending');
+  const now = await reopen(run, () => t.update(yearEndRunsResource, run.id, { status: 'pending' }));
+  if (now.status !== 'pending') throw new ConflictError('errors.leave.notPending');
+  const own = await peopleOf(t, [...involved, run.createdBy]);
   const today = await orgToday(t);
   const year = { from: run.yearFrom, to: run.yearTo };
   // What lapses does so on the last day of the year.
@@ -456,7 +566,7 @@ async function applyRun(
     const type = types.find((x) => x.id === line.leaveTypeId);
     const rule = readTypeRules(type?.version?.rules).yearEnd;
     const seat = directory.seatOf(line.personId, run.yearTo);
-    if (!type || !rule || !seat) continue;
+    if (!type || !rule || !seat || own.has(line.personId)) continue;
     const policy = readLeavePolicy(book, {
       gradeCode: seat.gradeCode,
       typeCode: type.code,
@@ -516,21 +626,30 @@ async function applyRun(
     }
     // The days to be paid are held; they leave the balance with the pay run that pays them.
     if (value && !('problem' in value)) {
-      await t.tx.insert(leaveEncashments).values({
-        orgId: t.actor.orgId,
-        personId: line.personId,
-        leaveTypeId: line.leaveTypeId,
-        milliDays: line.encashMilli,
-        amountEnc: await sealAmount(t, value.amount),
-        componentKey: component!,
-        ruleVersionIds: value.versionIds,
-        source: 'year_end',
-        yearFrom: run.yearFrom,
-        status: 'approved',
-        decidedAt: new Date(),
-        legalEntityId: line.legalEntityId,
-        departmentId: line.departmentId,
-        createdBy: actorUserId,
+      const [made] = await t.tx
+        .insert(leaveEncashments)
+        .values({
+          orgId: t.actor.orgId,
+          personId: line.personId,
+          leaveTypeId: line.leaveTypeId,
+          milliDays: line.encashMilli,
+          amountEnc: await sealAmount(t, value.amount),
+          componentKey: component!,
+          ruleVersionIds: value.versionIds,
+          source: 'year_end',
+          yearFrom: run.yearFrom,
+          status: 'approved',
+          decidedAt: new Date(),
+          legalEntityId: line.legalEntityId,
+          departmentId: line.departmentId,
+          createdBy: actorUserId,
+        })
+        .returning({ id: leaveEncashments.id });
+      await t.audit({
+        action: 'leave.encashment.create',
+        entityType: AUDIT.encashment,
+        entityId: made!.id,
+        after: { personId: line.personId, milliDays: line.encashMilli, source: 'year_end' },
       });
     }
     await t.tx
@@ -548,6 +667,30 @@ async function applyRun(
   });
 }
 
+/** Withdraws a proposal sent back to this person, so that a new one can be prepared. */
+async function withdrawSentBack(s: ScopedSession, runId: string): Promise<boolean> {
+  const t = trustedSession(s);
+  const [approval] = await t.tx
+    .select({
+      id: approvalRequests.id,
+      status: approvalRequests.status,
+      makerId: approvalRequests.makerId,
+    })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, YEAR_END_ENTITY),
+        eq(approvalRequests.entityId, runId),
+      ),
+    );
+  if (approval?.status !== 'sent_back' || approval.makerId !== s.actor.userId) return false;
+  await withdrawRequest(s, approval.id, {
+    comment: 'Replaced by a new year-end proposal.',
+  });
+  return true;
+}
+
 /** Declares the year-end approval once, at import. */
 export function registerYearEndApproval(): void {
   const close = async (
@@ -555,6 +698,10 @@ export function registerYearEndApproval(): void {
     id: string,
     status: 'rejected' | 'sent_back' | 'withdrawn',
   ) => {
+    if (status !== 'withdrawn') {
+      const [run] = await t.tx.select().from(leaveYearEndRuns).where(eq(leaveYearEndRuns.id, id));
+      if (run) await reopen(run, () => t.update(yearEndRunsResource, id, { status: 'pending' }));
+    }
     await t.update(yearEndRunsResource, id, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({
@@ -563,7 +710,11 @@ export function registerYearEndApproval(): void {
     noSubjectReason: 'A year-end proposal covers every person with a balance, not one of them.',
     readPermission: p['leave.year_end.read'],
     onApproved: async ({ session, trusted, request }) =>
-      applyRun(trusted, request.entityId, session.actor.userId),
+      applyRun(trusted, request.entityId, session.actor.userId, [
+        session.actor.userId,
+        request.makerId,
+        request.submittedBy,
+      ]),
     onRejected: async ({ trusted, request }) => close(trusted, request.entityId, 'rejected'),
     onSentBack: async ({ trusted, request }) => close(trusted, request.entityId, 'sent_back'),
     onWithdrawn: async ({ trusted, request }) => close(trusted, request.entityId, 'withdrawn'),

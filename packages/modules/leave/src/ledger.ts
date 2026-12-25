@@ -34,6 +34,7 @@ import {
   type LedgerLine,
   type YearStart,
 } from './pure';
+import { reopen } from './reopen';
 
 /*
  * The balance ledger (LVE-03). Entries are only ever added (a trigger refuses edits and deletes); a
@@ -468,6 +469,15 @@ async function decorate<R extends { id: string; personId: string; leaveTypeId: s
 
 export { decorate as decorateWithApproval };
 
+/** An adjustment sent back and resubmitted is pending again before it is decided. */
+async function reopenAdjustment(t: ScopedSession, id: string): Promise<void> {
+  const [row] = await t.tx
+    .select({ status: leaveAdjustments.status })
+    .from(leaveAdjustments)
+    .where(and(eq(leaveAdjustments.orgId, t.actor.orgId), eq(leaveAdjustments.id, id)));
+  if (row) await reopen(row, () => t.update(adjustmentsResource, id, { status: 'pending' }));
+}
+
 /** Declares the adjustment approval entity once, at import. */
 export function registerAdjustmentApproval(): void {
   defineApprovalEntity({
@@ -475,6 +485,7 @@ export function registerAdjustmentApproval(): void {
     subject: 'person',
     readPermission: p['leave.adjustment.read'],
     onApproved: async ({ session, trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       const [row] = await trusted.tx
         .select()
         .from(leaveAdjustments)
@@ -517,12 +528,14 @@ export function registerAdjustmentApproval(): void {
       });
     },
     onRejected: async ({ trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       await trusted.update(adjustmentsResource, request.entityId, {
         status: 'rejected',
         decidedAt: new Date(),
       });
     },
     onSentBack: async ({ trusted, request }) => {
+      await reopenAdjustment(trusted, request.entityId);
       await trusted.update(adjustmentsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {

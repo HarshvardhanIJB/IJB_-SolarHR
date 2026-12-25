@@ -1,5 +1,10 @@
 import { and, eq } from '@solarhr/db/orm';
-import { leaveYearStarts, locations, payrollAdjustmentTypes } from '@solarhr/db';
+import {
+  leaveRotationPostings,
+  leaveYearStarts,
+  locations,
+  payrollAdjustmentTypes,
+} from '@solarhr/db';
 import {
   listEncashments,
   listLeaveTypes,
@@ -12,7 +17,6 @@ import {
   runRotationGrants,
   saveLeaveSettings,
   saveLeaveType,
-  savePosting,
   type SaveLeaveTypeInput,
   type TypeRules,
 } from '@solarhr/module-leave';
@@ -234,15 +238,16 @@ export const leaveRulesChapter: Chapter = {
     if (home && site && person && posted.length === 0) {
       await part(tally, 'a posting away from base', async () => {
         const start = addDays(ctx.today, -POSTED_DAYS);
-        await ctx.as(HR, (s) =>
-          savePosting(s, {
-            personId: person.personId,
-            siteLocationId: site.id,
-            baseLocationId: home.id,
-            fromDate: start > person.startDate ? start : person.startDate,
-            toDate: null,
-          }),
-        );
+        // Seeded as history, approved as it is written: on the settings screen it takes two people.
+        await ctx.db.insert(leaveRotationPostings).values({
+          orgId: ctx.orgId,
+          personId: person.personId,
+          siteLocationId: site.id,
+          baseLocationId: home.id,
+          fromDate: start > person.startDate ? start : person.startDate,
+          toDate: null,
+          status: 'approved',
+        });
         tally.add('postings recorded');
       });
     }

@@ -32,6 +32,7 @@ import {
   MAX_RANGE_DAYS,
   OVERRIDABLE_PROBLEMS,
   OVERRIDE_ENTITY,
+  OVERRIDE_TWO_STEP_ENTITY,
   REQUEST_ENTITY,
   REQUEST_OWNER_TYPE,
   TWO_STEP_ENTITY,
@@ -55,6 +56,7 @@ import {
   trustedSession,
   visiblePeopleIds,
 } from './person';
+import { reopen } from './reopen';
 import { policyBook, readLeavePolicy, type LeavePolicy } from './policy';
 import {
   availableMilli,
@@ -386,6 +388,7 @@ export async function evaluateLeave(
     personId,
     facts,
     typeCode: type.code,
+    gradeCode: seat.gradeCode,
     rules,
     maxConsecutiveMilli: policy.maxConsecutiveMilli,
     subject: subjectOf(count.totalMilli),
@@ -679,6 +682,16 @@ async function fileRequest(
   return row;
 }
 
+/** The signed-in person, if the login is a person's: nobody sets the rules aside for themself. */
+async function ownPersonId(s: ScopedSession): Promise<string | null> {
+  if (!s.actor.userId) return null;
+  const [row] = await trustedSession(s)
+    .tx.select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  return row?.id ?? null;
+}
+
 /** What a request for another person would count and which rules refuse it. Needs `leave.request.override`. */
 export async function previewOverride(
   s: ScopedSession,
@@ -687,6 +700,9 @@ export async function previewOverride(
 ): Promise<LeavePreview> {
   if (!hasPermission(s.actor, p['leave.request.override'])) throw new AccessDeniedError();
   await requireVisiblePerson(s, input.personId, p['leave.request.read']);
+  if (input.personId === (await ownPersonId(s))) {
+    throw new ValidationError('errors.leave.ownOverride');
+  }
   const at = options.now ?? clockNow();
   const result = await evaluateLeave(trustedSession(s), input.personId, input, {
     today: await orgToday(s, at),
@@ -718,12 +734,14 @@ export async function overrideOptions(
     .from(leaveTypes)
     .where(and(eq(leaveTypes.orgId, s.actor.orgId), eq(leaveTypes.active, true)))
     .orderBy(leaveTypes.sortOrder);
-  return { people: staff.filter((x) => visible.has(x.id)), types };
+  const own = await ownPersonId(s);
+  return { people: staff.filter((x) => visible.has(x.id) && x.id !== own), types };
 }
 
 /**
  * HR files leave for a person although a rule refuses it, saying why. The rules set aside are kept on
- * the request, and a second person approves. Needs `leave.request.override`.
+ * the request, which goes the way it would have gone and then to a second HR approver. Never one's
+ * own. Needs `leave.request.override`.
  */
 export async function overrideLeave(
   s: ScopedSession,
@@ -741,6 +759,9 @@ export async function overrideLeave(
     throw new ValidationError('errors.leave.overrideReason');
   }
   await requireVisiblePerson(s, input.personId, p['leave.request.read']);
+  if (input.personId === (await ownPersonId(s))) {
+    throw new ValidationError('errors.leave.ownOverride');
+  }
   await lockPerson(s, input.personId);
   const t = trustedSession(s);
   const today = await orgToday(s, at);
@@ -753,7 +774,7 @@ export async function overrideLeave(
     input,
     reason,
     result,
-    entityType: OVERRIDE_ENTITY,
+    entityType: result.twoApprovals ? OVERRIDE_TWO_STEP_ENTITY : OVERRIDE_ENTITY,
     title: `Leave outside the rules, ${input.fromDate} to ${input.toDate}`,
     now: at,
     override: {
@@ -800,7 +821,12 @@ export async function extendLeave(
 // ---------------------------------------------------------------------------------------------
 // Cancelling
 
-const REQUEST_ENTITIES = [REQUEST_ENTITY, TWO_STEP_ENTITY, OVERRIDE_ENTITY];
+const REQUEST_ENTITIES = [
+  REQUEST_ENTITY,
+  TWO_STEP_ENTITY,
+  OVERRIDE_ENTITY,
+  OVERRIDE_TWO_STEP_ENTITY,
+];
 
 async function approvalOf(
   s: ScopedSession,
@@ -1399,7 +1425,7 @@ async function lockRequest(t: ScopedSession, id: string): Promise<LeaveRequestRo
 
 /** Declares the request and cancellation approval entities once, at import. */
 export function registerRequestApprovals(): void {
-  // One set of handlers for the three routes a request can be decided by. Each is declared by name.
+  // One set of handlers for the four routes a request can be decided by. Each is declared by name.
   const handlers = requestDecision();
   defineApprovalEntity({
     entityType: REQUEST_ENTITY,
@@ -1419,7 +1445,28 @@ export function registerRequestApprovals(): void {
     readPermission: p['leave.request.read'],
     ...handlers,
   });
+  defineApprovalEntity({
+    entityType: OVERRIDE_TWO_STEP_ENTITY,
+    subject: 'person',
+    readPermission: p['leave.request.read'],
+    ...handlers,
+  });
   defineCancellationDecision();
+}
+
+/** The request a decision is about, pending again if it was sent back and resubmitted. */
+async function decidedRequest(t: ScopedSession, id: string): Promise<LeaveRequestRow> {
+  const row = await lockRequest(t, id);
+  return reopen(row, () => t.update(requestsResource, id, { status: 'pending' }));
+}
+
+/** The same for a request to end leave early. */
+async function reopenCancellation(t: ScopedSession, id: string): Promise<void> {
+  const [row] = await t.tx
+    .select({ status: leaveCancellations.status })
+    .from(leaveCancellations)
+    .where(and(eq(leaveCancellations.orgId, t.actor.orgId), eq(leaveCancellations.id, id)));
+  if (row) await reopen(row, () => t.update(cancellationsResource, id, { status: 'pending' }));
 }
 
 type RequestHandlers = Pick<
@@ -1430,7 +1477,7 @@ type RequestHandlers = Pick<
 function requestDecision(): RequestHandlers {
   return {
     onApproved: async ({ session, trusted, request }) => {
-      const row = await lockRequest(trusted, request.entityId);
+      const row = await decidedRequest(trusted, request.entityId);
       if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
       // The decision may come days after the request: check again what could have changed.
       const [version] = await trusted.tx
@@ -1525,12 +1572,13 @@ function requestDecision(): RequestHandlers {
       await notifyPerson(trusted, row.personId, 'approved', row.fromDate, row.toDate);
     },
     onRejected: async ({ trusted, request }) => {
-      const row = await lockRequest(trusted, request.entityId);
+      const row = await decidedRequest(trusted, request.entityId);
       await trusted.update(requestsResource, row.id, { status: 'rejected', decidedAt: new Date() });
       await releaseBridges(trusted, row, { today: await orgToday(trusted), actorUserId: null });
       await notifyPerson(trusted, row.personId, 'rejected', row.fromDate, row.toDate);
     },
     onSentBack: async ({ trusted, request }) => {
+      await decidedRequest(trusted, request.entityId);
       await trusted.update(requestsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {
@@ -1550,6 +1598,7 @@ function defineCancellationDecision(): void {
     subject: 'person',
     readPermission: p['leave.request.read'],
     onApproved: async ({ session, trusted, request }) => {
+      await reopenCancellation(trusted, request.entityId);
       const [cancellation] = await trusted.tx
         .select()
         .from(leaveCancellations)
@@ -1591,12 +1640,14 @@ function defineCancellationDecision(): void {
       await notifyPerson(trusted, row.personId, 'ended early', cancellation.cancelFrom, row.toDate);
     },
     onRejected: async ({ trusted, request }) => {
+      await reopenCancellation(trusted, request.entityId);
       await trusted.update(cancellationsResource, request.entityId, {
         status: 'rejected',
         decidedAt: new Date(),
       });
     },
     onSentBack: async ({ trusted, request }) => {
+      await reopenCancellation(trusted, request.entityId);
       await trusted.update(cancellationsResource, request.entityId, { status: 'sent_back' });
     },
     onWithdrawn: async ({ trusted, request }) => {

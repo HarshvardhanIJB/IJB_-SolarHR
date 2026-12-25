@@ -34,6 +34,50 @@ function checkRange(from: string, to: string): void {
   }
 }
 
+/** Two writers for one person's date wait for each other, so neither passes the one-day limit. */
+async function lockLossOfPay(t: ScopedSession, personId: string): Promise<void> {
+  await t.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:lop:' + personId}, 0))`,
+  );
+}
+
+/**
+ * What a date can still lose once unpaid leave of `milli` is approved for it. A penalty or a
+ * converted absence already there gives way: approved leave is the truer record of the day, and a
+ * date never loses more than one day of pay.
+ */
+async function makeRoom(
+  t: ScopedSession,
+  input: { personId: string; date: string; milli: number; createdBy: string | null },
+): Promise<number> {
+  const rows = await t.tx
+    .select()
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.personId, input.personId),
+        eq(leaveLossOfPay.workDate, input.date),
+      ),
+    );
+  const reversed = new Set(rows.map((r) => r.reversesId));
+  const standing = rows.filter((r) => r.kind === 'entry' && !reversed.has(r.id));
+  let taken = standing.reduce((sum, r) => sum + r.milliDays, 0);
+  if (taken + input.milli <= MILLI_PER_DAY) return input.milli;
+  for (const entry of standing.filter((r) => r.source !== 'unpaid_leave')) {
+    // Dated on the day itself, which the caller knows is open, so no period counts the date twice.
+    await insertReversal(
+      t,
+      entry,
+      input.date,
+      input.createdBy,
+      'Replaced by approved unpaid leave.',
+    );
+    taken -= entry.milliDays;
+  }
+  return Math.min(input.milli, MILLI_PER_DAY - taken);
+}
+
 /** One entry per counted day of an approved unpaid request. A repeated call adds nothing. */
 export async function recordLeaveLossOfPay(
   t: ScopedSession,
@@ -47,8 +91,28 @@ export async function recordLeaveLossOfPay(
   createdBy: string | null,
 ): Promise<number> {
   const days = request.breakdown.filter((d) => d.milliDays > 0);
+  await lockLossOfPay(t, request.personId);
+  const mine = await t.tx
+    .select({ date: leaveLossOfPay.workDate })
+    .from(leaveLossOfPay)
+    .where(
+      and(
+        eq(leaveLossOfPay.orgId, t.actor.orgId),
+        eq(leaveLossOfPay.requestId, request.id),
+        eq(leaveLossOfPay.kind, 'entry'),
+      ),
+    );
+  const recorded = new Set(mine.map((x) => x.date));
   let added = 0;
   for (const day of days) {
+    if (recorded.has(day.date)) continue;
+    const milliDays = await makeRoom(t, {
+      personId: request.personId,
+      date: day.date,
+      milli: day.milliDays,
+      createdBy,
+    });
+    if (milliDays <= 0) continue;
     const inserted = await t.tx
       .insert(leaveLossOfPay)
       .values({
@@ -57,7 +121,7 @@ export async function recordLeaveLossOfPay(
         kind: 'entry',
         source: 'unpaid_leave',
         workDate: day.date,
-        milliDays: day.milliDays,
+        milliDays,
         effectiveOn: day.date,
         requestId: request.id,
         legalEntityId: request.legalEntityId,
@@ -75,7 +139,7 @@ export async function recordLeaveLossOfPay(
         after: {
           personId: request.personId,
           workDate: day.date,
-          milliDays: day.milliDays,
+          milliDays,
           source: 'unpaid_leave',
         },
       });
@@ -196,6 +260,7 @@ export async function convertAbsenceToLossOfPay(
   const today = await orgToday(s, options.now);
   if (input.date > today) throw new ValidationError('errors.leave.badDate');
   await assertPeriodOpen(t, { personId: input.personId, date: input.date });
+  await lockLossOfPay(t, input.personId);
   const [record] = await dailyRecords(t, {
     personIds: [input.personId],
     from: input.date,
@@ -278,10 +343,7 @@ export async function recordPenaltyLossOfPay(
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
   if (s.actor.userId && person?.userId === s.actor.userId) throw new AccessDeniedError();
-  // One penalty at a time per person, so two cannot both pass the one-day limit.
-  await t.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${'leave:lop:' + input.personId}, 0))`,
-  );
+  await lockLossOfPay(t, input.personId);
   const [made] = await t.tx
     .select()
     .from(leaveLossOfPay)

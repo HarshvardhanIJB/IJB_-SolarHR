@@ -185,7 +185,7 @@ describe('asking ahead', () => {
 
 describe('the year end', () => {
   it('carries up to the cap and pays out or lapses the excess', () => {
-    const at = { policyCapMilli: 45000, balanceAtEndMilli: 38500, usedSinceMilli: 0 };
+    const at = { policyCapMilli: 45000, balanceAtEndMilli: 38500 };
     expect(
       yearEndAmounts({ ...at, rule: { mode: 'carry', capDays: 30, excess: 'encash' } }),
     ).toEqual({ closingMilli: 38500, carryMilli: 30000, lapseMilli: 0, encashMilli: 8500 });
@@ -196,23 +196,10 @@ describe('the year end', () => {
       yearEndAmounts({ ...at, rule: { mode: 'carry', capDays: null, excess: 'lapse' } }),
     ).toMatchObject({ carryMilli: 38500, lapseMilli: 0 });
   });
-  it('takes leave used since the year ended from the old balance first', () => {
+  it('moves nothing where the old year holds nothing', () => {
     expect(
-      yearEndAmounts({
-        rule: { mode: 'lapse' },
-        policyCapMilli: 0,
-        balanceAtEndMilli: 3000,
-        usedSinceMilli: 1000,
-      }),
-    ).toMatchObject({ lapseMilli: 2000 });
-    expect(
-      yearEndAmounts({
-        rule: { mode: 'lapse' },
-        policyCapMilli: 0,
-        balanceAtEndMilli: 1000,
-        usedSinceMilli: 4000,
-      }),
-    ).toMatchObject({ lapseMilli: 0 });
+      yearEndAmounts({ rule: { mode: 'lapse' }, policyCapMilli: 0, balanceAtEndMilli: -500 }),
+    ).toEqual({ closingMilli: 0, carryMilli: 0, lapseMilli: 0, encashMilli: 0 });
   });
   it('keeps what must stay and the yearly limit when paying out on request', () => {
     const input = {
@@ -367,6 +354,18 @@ describe('compensatory days', () => {
 });
 
 describe('site rotation', () => {
+  it('never counts a day that has earned a block, whatever has changed since', () => {
+    const dayAt = () => 'counts' as const;
+    const spent = [{ from: '2026-01-11', to: '2026-01-20' }];
+    // Ten days before and nine after: not enough until the tenth unspent day.
+    expect(
+      rotationCycles({ from: '2026-01-01', upTo: '2026-01-20', cycleDays: 15, dayAt, spent }),
+    ).toEqual([]);
+    expect(
+      rotationCycles({ from: '2026-01-01', upTo: '2026-01-25', cycleDays: 15, dayAt, spent }),
+    ).toEqual([{ number: 1, from: '2026-01-01', to: '2026-01-25' }]);
+  });
+
   it('earns a block for each unbroken cycle; one day away starts again', () => {
     const run = (away: string[]) =>
       rotationCycles({
@@ -466,7 +465,18 @@ describe('stored rules', () => {
     expect(typeRulesSchema.safeParse({ yearEnd: { mode: 'lapse', capDays: 3 } }).success).toBe(
       false,
     );
-    expect(moneyRulesChanged({ sandwich: true }, {})).toBe(false);
+    expect(moneyRulesChanged({ notWith: ['EL'] }, {})).toBe(false);
+    // Each of these changes the days taken or who approves.
+    for (const rules of [
+      { sandwich: true },
+      { dayUnit: 'calendar' },
+      { daysPerOccasion: 5 },
+      { statutory: 'maternity' },
+      { twoApprovals: true },
+    ] as const) {
+      expect(moneyRulesChanged({}, rules)).toBe(true);
+      expect(moneyRulesChanged(rules, {})).toBe(true);
+    }
     expect(moneyRulesChanged({}, { yearEnd: { mode: 'lapse' } })).toBe(true);
   });
   it('reads nothing from an empty or unreadable object', () => {

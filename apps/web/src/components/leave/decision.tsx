@@ -25,12 +25,13 @@ export function useDecidable(entityType: string): Set<string> {
   return new Set((inbox.data ?? []).map((item) => item.requestId));
 }
 
-/** The requests the user may decide among the three routes a leave request can take. */
+/** The requests the user may decide among the four routes a leave request can take. */
 export function useDecidableRequests(): Set<string> {
   const plain = useDecidable('leave.request');
   const two = useDecidable('leave.request_two_step');
   const override = useDecidable('leave.override');
-  return new Set([...plain, ...two, ...override]);
+  const overrideTwo = useDecidable('leave.override_two_step');
+  return new Set([...plain, ...two, ...override, ...overrideTwo]);
 }
 
 /** Approve and reject for one approval request. The engine refuses the maker; the buttons show only for deciders. */

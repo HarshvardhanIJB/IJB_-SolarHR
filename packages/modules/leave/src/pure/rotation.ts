@@ -21,13 +21,20 @@ export function rotationCycles(input: {
   upTo: string;
   cycleDays: number;
   dayAt: (date: string) => RotationDay;
+  /**
+   * Stretches that already earned a block. A day earns once, so they are passed over, however the
+   * cycle length or the attendance record has changed since.
+   */
+  spent?: readonly { from: string; to: string }[];
 }): RotationCycle[] {
   const out: RotationCycle[] = [];
   let start: string | null = null;
   let run = 0;
   let number = 0;
   for (let date = input.from; date <= input.upTo; date = addDays(date, 1)) {
-    const day = input.dayAt(date);
+    const day = input.spent?.some((x) => date >= x.from && date <= x.to)
+      ? 'neutral'
+      : input.dayAt(date);
     if (day === 'neutral') continue;
     if (day === 'breaks') {
       start = null;

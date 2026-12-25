@@ -1,6 +1,7 @@
 import '@solarhr/module-org';
 import '@solarhr/module-people';
 import { registerEncashmentApproval } from './encashment';
+import { registerPostingApproval } from './postings';
 import { registerYearStartApproval } from './settings';
 import { registerTypeChangeApproval } from './type-changes';
 import { registerAdjustmentApproval } from './ledger';
@@ -18,6 +19,7 @@ export function registerLeaveModule(): void {
   registerEncashmentApproval();
   registerTypeChangeApproval();
   registerYearStartApproval();
+  registerPostingApproval();
   registerCalendarApproval();
   registerLeaveSeams();
   void holidayImportSpec;

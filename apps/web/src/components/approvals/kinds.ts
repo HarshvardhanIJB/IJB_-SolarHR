@@ -71,6 +71,16 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     screen: to('/staff/leave/requests'),
   },
   'leave.override': { key: 'leave_override', module: 'leave', screen: to('/staff/leave/requests') },
+  'leave.override_two_step': {
+    key: 'leave_override_two_step',
+    module: 'leave',
+    screen: to('/staff/leave/requests'),
+  },
+  'leave.posting': {
+    key: 'leave_posting',
+    module: 'leave',
+    screen: to('/staff/leave/settings'),
+  },
   'leave.type_change': {
     key: 'leave_type_change',
     module: 'leave',

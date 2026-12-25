@@ -22,7 +22,7 @@ import { accrualHeldForGoLive } from './jobs';
 import { AUDIT } from './constants';
 import { leaveEvents } from './events';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
-import { postLedgerEntry } from './ledger';
+import { ledgerLines, postLedgerEntry } from './ledger';
 import { notifyHr } from './notify-hr';
 import { leavePermissions as p } from './permissions';
 import { orgToday, personFacts, trustedSession } from './person';
@@ -60,8 +60,8 @@ const ATTENDED = new Set(['present', 'half_day', 'on_duty']);
 const AWAY = new Set(['absent', 'on_leave']);
 
 /**
- * Credits a block of rotation leave for every cycle completed in a posting HR recorded. Cycles are
- * counted from the posting's first day, so a later run never counts them differently.
+ * Credits a block of rotation leave for every cycle completed in an approved posting. Cycles are
+ * counted from the posting's first day, over the days that have not earned a block yet.
  */
 export async function runRotationGrants(
   s: ScopedSession,
@@ -82,6 +82,8 @@ export async function runRotationGrants(
     .where(
       and(
         eq(leaveRotationPostings.orgId, s.actor.orgId),
+        // Only what a second person approved earns anything.
+        eq(leaveRotationPostings.status, 'approved'),
         lte(leaveRotationPostings.fromDate, yesterday),
       ),
     )
@@ -109,11 +111,16 @@ export async function runRotationGrants(
         if (status && ATTENDED.has(status)) return 'counts';
         return status && AWAY.has(status) ? 'breaks' : 'neutral';
       };
+      // Read again for each posting: one entered twice over the same days earns them once.
+      const spent = (await ledgerLines(t, posting.personId, type.id))
+        .filter((x) => x.row.sourceType === 'rotation')
+        .map((x) => x.row.explanation[0]!.params as { from: string; to: string });
       for (const cycle of rotationCycles({
         from: posting.fromDate,
         upTo,
         cycleDays: rule.daysAtSite,
         dayAt,
+        spent,
       })) {
         // A block does not add to the next: it lapses when the next could be earned.
         const expiresOn = addDays(cycle.to, rule.daysAtSite);
@@ -314,30 +321,60 @@ export interface LeaveRulesJobResult {
   alerts: number;
   proposals: number;
   errors: number;
+  /** Which part failed, for which organisation, and the kind of error. */
+  failed: { orgId: string; part: string; error: string }[];
 }
 
-/** Nightly: rotation blocks, absence alerts and the year-end proposal, organisation by organisation. */
+/**
+ * Nightly, organisation by organisation: leavers' unpaid encashments, rotation blocks, absence alerts
+ * and the year-end proposal. Each is its own transaction, so one failing undoes none of the others,
+ * and each failure is returned by name for the worker to log.
+ */
 export async function runLeaveRulesJob(
   db: Database,
   options: { now: Date },
 ): Promise<LeaveRulesJobResult> {
-  const result: LeaveRulesJobResult = { orgs: 0, granted: 0, alerts: 0, proposals: 0, errors: 0 };
+  const result: LeaveRulesJobResult = {
+    orgs: 0,
+    granted: 0,
+    alerts: 0,
+    proposals: 0,
+    errors: 0,
+    failed: [],
+  };
   for (const org of await db.select({ id: orgs.id }).from(orgs)) {
     result.orgs += 1;
-    try {
-      await withScope(db, systemActor(org.id), async (s) => {
-        await closeLeaversEncashments(trustedSession(s), await orgToday(s, options.now));
-        // Like accrual, grants wait until a company going live has brought its balances over.
-        if (!(await accrualHeldForGoLive(s))) {
-          result.granted += (await runRotationGrants(s, options)).granted;
-        }
-        result.alerts += (await runAbsenceAlerts(s, options)).alerts;
-        const proposal = await proposeYearEnd(s, options);
-        if (proposal.lines > 0) result.proposals += 1;
-      });
-    } catch {
-      result.errors += 1;
-    }
+    const part = async (name: string, work: (s: ScopedSession) => Promise<void>) => {
+      try {
+        await withScope(db, systemActor(org.id), work);
+      } catch (error) {
+        result.errors += 1;
+        // The kind of error only: a message may carry a person's details.
+        const kind = error instanceof Error ? error.name : 'unknown';
+        const code = (error as { code?: unknown } | null)?.code;
+        result.failed.push({
+          orgId: org.id,
+          part: name,
+          error: typeof code === 'string' ? `${kind} ${code}` : kind,
+        });
+      }
+    };
+    await part('leavers', async (s) => {
+      await closeLeaversEncashments(trustedSession(s), await orgToday(s, options.now));
+    });
+    await part('rotation', async (s) => {
+      // Like accrual, grants wait until a company going live has brought its balances over.
+      if (await accrualHeldForGoLive(s)) return;
+      const { granted } = await runRotationGrants(s, options);
+      result.granted += granted;
+    });
+    await part('absences', async (s) => {
+      const { alerts } = await runAbsenceAlerts(s, options);
+      result.alerts += alerts;
+    });
+    await part('year-end', async (s) => {
+      if ((await proposeYearEnd(s, options)).lines > 0) result.proposals += 1;
+    });
   }
   return result;
 }

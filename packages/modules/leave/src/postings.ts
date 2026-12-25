@@ -1,22 +1,32 @@
-import { and, desc, eq } from '@solarhr/db/orm';
-import { attendanceLocations, leaveRotationPostings, locations, people } from '@solarhr/db';
+import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  attendanceLocations,
+  leaveRotationPostings,
+  locations,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
   NotFoundError,
   ValidationError,
+  defineApprovalEntity,
   distanceMeters,
   hasPermission,
+  submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
-import { AUDIT } from './constants';
+import { AUDIT, POSTING_ENTITY } from './constants';
 import { listLeaveTypes } from './leave-types';
 import { leavePermissions as p } from './permissions';
 import { orgToday, requireVisiblePerson, trustedSession } from './person';
+import { reopen } from './reopen';
 import { postingsResource } from './resources';
-import { isDate, readTypeRules } from './pure';
+import { readLeaveSettings } from './settings';
+import { addDays, isDate, readTypeRules } from './pure';
 
 /*
  * Postings away from base, as HR records them: who, which site, which base, from and to. Site
@@ -67,10 +77,35 @@ export interface PostingInput {
   baseLocationId: string;
   fromDate: string;
   toDate: string | null;
+  /** Needed when the posting began longer ago than the settings allow without one. */
+  reason?: string | null;
 }
 
-/** Records a posting. Needs `leave.settings.manage`; a person has one posting at a time. */
-export async function savePosting(s: ScopedSession, input: PostingInput): Promise<{ id: string }> {
+const REASON_MIN = 10;
+const REASON_MAX = 500;
+/** A posting that still stands, or may yet. */
+const OPEN = ['pending', 'approved', 'sent_back'];
+
+/** Nobody records, ends or approves their own posting: it earns them leave. */
+async function refuseOwn(s: ScopedSession, personId: string): Promise<void> {
+  const [row] = await trustedSession(s)
+    .tx.select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, personId)));
+  if (s.actor.userId && row?.userId === s.actor.userId) {
+    throw new ValidationError('errors.leave.ownPosting');
+  }
+}
+
+/**
+ * Records a posting, which counts once a second person approves it. Needs `leave.settings.manage`;
+ * a person has one posting at a time.
+ */
+export async function savePosting(
+  s: ScopedSession,
+  input: PostingInput,
+  options: { now?: Date } = {},
+): Promise<{ id: string }> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
   if (!isDate(input.fromDate) || (input.toDate !== null && !isDate(input.toDate))) {
     throw new ValidationError('errors.leave.badDate');
@@ -82,7 +117,18 @@ export async function savePosting(s: ScopedSession, input: PostingInput): Promis
     throw new ValidationError('errors.leave.postingAtBase');
   }
   await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
+  await refuseOwn(s, input.personId);
+  const at = options.now ?? clockNow();
   const t = trustedSession(s);
+  const reason = input.reason?.trim() || null;
+  const allowed = (await readLeaveSettings(t)).postingBackdateDays ?? 0;
+  const earliest = addDays(await orgToday(s, at), -allowed);
+  if (
+    input.fromDate < earliest &&
+    (!reason || reason.length < REASON_MIN || reason.length > REASON_MAX)
+  ) {
+    throw new ValidationError('errors.leave.postingReason');
+  }
   const places = await t.tx
     .select({ id: locations.id })
     .from(locations)
@@ -98,6 +144,7 @@ export async function savePosting(s: ScopedSession, input: PostingInput): Promis
       and(
         eq(leaveRotationPostings.orgId, s.actor.orgId),
         eq(leaveRotationPostings.personId, input.personId),
+        inArray(leaveRotationPostings.status, OPEN),
       ),
     );
   const overlaps = mine.some(
@@ -111,7 +158,13 @@ export async function savePosting(s: ScopedSession, input: PostingInput): Promis
     input.fromDate,
   );
   const row = await s.create(postingsResource, {
-    ...input,
+    personId: input.personId,
+    siteLocationId: input.siteLocationId,
+    baseLocationId: input.baseLocationId,
+    fromDate: input.fromDate,
+    toDate: input.toDate,
+    reason,
+    status: 'pending',
     legalEntityId: seat?.legalEntityId ?? null,
     departmentId: seat?.departmentId ?? null,
   });
@@ -119,18 +172,35 @@ export async function savePosting(s: ScopedSession, input: PostingInput): Promis
     action: 'leave.posting.save',
     entityType: AUDIT.settings,
     entityId: row.id,
-    after: { ...input },
+    after: { ...input, reason },
   });
+  await submitForApproval(
+    s,
+    {
+      entityType: POSTING_ENTITY,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title: `Posting away from base, from ${input.fromDate}`,
+      facts: {
+        subjectId: input.personId,
+        ...(seat?.legalEntityId ? { legalEntityId: seat.legalEntityId } : {}),
+        ...(seat?.departmentId ? { departmentId: seat.departmentId } : {}),
+      },
+    },
+    { now: at },
+  );
   return { id: row.id };
 }
 
-/** Sets the last day of a posting. Needs `leave.settings.manage`. */
+/** Sets the last day of an approved posting, which only ever takes days away. Needs `leave.settings.manage`. */
 export async function endPosting(
   s: ScopedSession,
   input: { id: string; toDate: string },
 ): Promise<void> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
   const row = await s.get(postingsResource, input.id);
+  await refuseOwn(s, row.personId);
+  if (row.status !== 'approved') throw new ConflictError('errors.leave.postingNotApproved');
   if (!isDate(input.toDate) || input.toDate < row.fromDate) {
     throw new ValidationError('errors.leave.badRange');
   }
@@ -147,6 +217,49 @@ export async function endPosting(
   });
 }
 
+/** Declares the posting approval once, at import. */
+export function registerPostingApproval(): void {
+  const current = async (t: ScopedSession, id: string) => {
+    const [row] = await t.tx
+      .select()
+      .from(leaveRotationPostings)
+      .where(and(eq(leaveRotationPostings.orgId, t.actor.orgId), eq(leaveRotationPostings.id, id)))
+      .for('update');
+    if (!row) throw new ValidationError('errors.leave.notFound');
+    return reopen(row, () => t.update(postingsResource, id, { status: 'pending' }));
+  };
+  const close = async (
+    t: ScopedSession,
+    id: string,
+    status: 'rejected' | 'sent_back' | 'withdrawn',
+  ) => {
+    if (status !== 'withdrawn') await current(t, id);
+    await t.update(postingsResource, id, { status, decidedAt: new Date() });
+  };
+  defineApprovalEntity({
+    entityType: POSTING_ENTITY,
+    subject: 'person',
+    readPermission: p['leave.balance.read'],
+    onApproved: async ({ trusted, request }) => {
+      const row = await current(trusted, request.entityId);
+      if (row.status !== 'pending') throw new ConflictError('errors.leave.notPending');
+      await trusted.update(postingsResource, row.id, {
+        status: 'approved',
+        decidedAt: new Date(),
+      });
+      await trusted.audit({
+        action: 'leave.posting.approve',
+        entityType: AUDIT.settings,
+        entityId: row.id,
+        after: { personId: row.personId, fromDate: row.fromDate, toDate: row.toDate },
+      });
+    },
+    onRejected: async ({ trusted, request }) => close(trusted, request.entityId, 'rejected'),
+    onSentBack: async ({ trusted, request }) => close(trusted, request.entityId, 'sent_back'),
+    onWithdrawn: async ({ trusted, request }) => close(trusted, request.entityId, 'withdrawn'),
+  });
+}
+
 export interface PostingView {
   id: string;
   personId: string;
@@ -159,6 +272,9 @@ export interface PostingView {
   distanceKm: number | null;
   /** The policy's figure, when the line is under it. A hint only. */
   underKm: number | null;
+  status: string;
+  reason: string | null;
+  approvalRequestId: string | null;
 }
 
 /** Postings in scope, newest first. Needs `leave.balance.read`. */
@@ -188,6 +304,21 @@ export async function listPostings(
     .map((x) => readTypeRules(x.version?.rules).rotation?.distanceKm)
     .filter((x): x is number => x !== undefined);
   const limit = limits.length > 0 ? Math.max(...limits) : null;
+  const approvals = await t.tx
+    .select({ id: approvalRequests.id, entityId: approvalRequests.entityId })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, POSTING_ENTITY),
+        inArray(
+          approvalRequests.entityId,
+          rows.map((r) => r.id),
+        ),
+      ),
+    )
+    .orderBy(asc(approvalRequests.createdAt));
+  const approvalOf = new Map(approvals.map((a) => [a.entityId, a.id]));
   return rows.map((row) => {
     const site = points.get(row.siteLocationId);
     const base = points.get(row.baseLocationId);
@@ -202,6 +333,9 @@ export async function listPostings(
       toDate: row.toDate,
       distanceKm: km,
       underKm: km !== null && limit !== null && km < limit ? limit : null,
+      status: row.status,
+      reason: row.reason,
+      approvalRequestId: approvalOf.get(row.id) ?? null,
     };
   });
 }

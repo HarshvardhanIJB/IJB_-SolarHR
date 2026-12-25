@@ -44,7 +44,10 @@ export function SettingsPage() {
       {current.data && (
         <div className="flex flex-col gap-8">
           <YearStarts today={current.data.today} />
-          <AbsenceForm initial={current.data.absenceAlertDays} />
+          <AbsenceForm
+            initial={current.data.absenceAlertDays}
+            backdate={current.data.postingBackdateDays}
+          />
           <Postings today={current.data.today} />
         </div>
       )}
@@ -144,12 +147,13 @@ function YearStarts({ today }: { today: string }) {
   );
 }
 
-function AbsenceForm({ initial }: { initial: number | null }) {
+function AbsenceForm({ initial, backdate }: { initial: number | null; backdate: number | null }) {
   const t = useTranslations('leave.settings');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const save = trpc.leave.settings.save.useMutation();
   const [days, setDays] = useState(initial === null ? '' : String(initial));
+  const [late, setLate] = useState(backdate === null ? '' : String(backdate));
   const [failure, setFailure] = useState<string | null>(null);
   return (
     <Card>
@@ -160,7 +164,10 @@ function AbsenceForm({ initial }: { initial: number | null }) {
           e.preventDefault();
           setFailure(null);
           try {
-            await save.mutateAsync({ absenceAlertDays: days === '' ? null : Number(days) });
+            await save.mutateAsync({
+              absenceAlertDays: days === '' ? null : Number(days),
+              postingBackdateDays: late === '' ? null : Number(late),
+            });
             await utils.leave.invalidate();
             toast({ tone: 'positive', title: t('saved') });
           } catch (error) {
@@ -175,6 +182,13 @@ function AbsenceForm({ initial }: { initial: number | null }) {
             value={days}
             onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
             placeholder={t('never')}
+          />
+        </Field>
+        <Field label={t('backdateDays')} hint={t('backdateHint')}>
+          <Input
+            inputMode="numeric"
+            value={late}
+            onChange={(e) => setLate(e.target.value.replace(/\D/g, ''))}
           />
         </Field>
         <Button type="submit" variant="primary" className="self-start" loading={save.isPending}>
@@ -198,6 +212,8 @@ function Postings({ today }: { today: string }) {
   });
   const save = trpc.leave.settings.savePosting.useMutation();
   const end = trpc.leave.settings.endPosting.useMutation();
+  const decidable = useDecidable('leave.posting');
+  const [reason, setReason] = useState('');
   const [personId, setPersonId] = useState('');
   const [site, setSite] = useState('');
   const [base, setBase] = useState('');
@@ -229,9 +245,10 @@ function Postings({ today }: { today: string }) {
                 baseLocationId: base,
                 fromDate: from,
                 toDate: to || null,
+                reason: reason || null,
               });
               await utils.leave.settings.invalidate();
-              toast({ tone: 'positive', title: t('saved') });
+              toast({ tone: 'positive', title: t('postingSent') });
             } catch (error) {
               setFailure(errorText(error));
             }
@@ -260,6 +277,9 @@ function Postings({ today }: { today: string }) {
           </Field>
           <Field label={t('to')} hint={t('toHint')}>
             <DatePicker value={to || null} today={today} onValueChange={(d) => setTo(d ?? '')} />
+          </Field>
+          <Field label={t('reason')} hint={t('reasonHint')}>
+            <Input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <Button
             type="submit"
@@ -291,8 +311,19 @@ function Postings({ today }: { today: string }) {
                   : t('distance', { km: posting.distanceKm })}
                 {posting.underKm !== null && ` · ${t('underDistance', { km: posting.underKm })}`}
               </span>
+              <span className="text-text-2">
+                {t(`postingStates.${posting.status}`)}
+                {posting.reason && ` · ${posting.reason}`}
+              </span>
             </span>
-            {access.settings && !posting.toDate && (
+            {posting.approvalRequestId && decidable.has(posting.approvalRequestId) && (
+              <DecisionButtons
+                requestId={posting.approvalRequestId}
+                subject={posting.personName}
+                onDone={() => void utils.leave.invalidate()}
+              />
+            )}
+            {access.settings && !posting.toDate && posting.status === 'approved' && (
               <Button
                 size="sm"
                 loading={end.isPending}

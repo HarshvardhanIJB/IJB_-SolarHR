@@ -48,6 +48,9 @@ CREATE TABLE "leave_rotation_postings" (
 	"base_location_id" uuid NOT NULL,
 	"from_date" date NOT NULL,
 	"to_date" date,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"reason" text,
+	"decided_at" timestamp with time zone,
 	"legal_entity_id" uuid,
 	"department_id" uuid,
 	"created_by" uuid,
@@ -55,7 +58,8 @@ CREATE TABLE "leave_rotation_postings" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "leave_rotation_postings_dates_ck" CHECK ("leave_rotation_postings"."to_date" is null or "leave_rotation_postings"."to_date" >= "leave_rotation_postings"."from_date"),
-	CONSTRAINT "leave_rotation_postings_places_ck" CHECK ("leave_rotation_postings"."site_location_id" <> "leave_rotation_postings"."base_location_id")
+	CONSTRAINT "leave_rotation_postings_places_ck" CHECK ("leave_rotation_postings"."site_location_id" <> "leave_rotation_postings"."base_location_id"),
+	CONSTRAINT "leave_rotation_postings_status_ck" CHECK ("leave_rotation_postings"."status" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back'))
 );
 --> statement-breakpoint
 ALTER TABLE "leave_rotation_postings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -63,6 +67,7 @@ CREATE TABLE "leave_settings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"absence_alert_days" integer,
+	"posting_backdate_days" integer,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -181,8 +186,7 @@ CREATE POLICY "org_isolation" ON "leave_settings" AS PERMISSIVE FOR ALL TO "sola
 CREATE POLICY "org_isolation" ON "leave_type_changes" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_type_changes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_type_changes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_year_end_lines" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_year_end_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_year_end_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "leave_year_end_runs" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_year_end_runs"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_year_end_runs"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "leave_year_starts" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_year_starts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_year_starts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
---> statement-breakpoint
+CREATE POLICY "org_isolation" ON "leave_year_starts" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("leave_year_starts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("leave_year_starts"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- >>> hand-written: leave rules guards (keep this block when the migration is renumbered)
 -- What was asked for cannot be edited, and a status only moves the legal way.
 CREATE FUNCTION leave_encashment_guard() RETURNS trigger
@@ -313,6 +317,26 @@ CREATE TRIGGER leave_type_changes_guard_ck
 CREATE TRIGGER leave_type_changes_fixed_ck
   BEFORE UPDATE ON leave_type_changes
   FOR EACH ROW EXECUTE FUNCTION leave_type_change_fixed();
+--> statement-breakpoint
+-- A posting keeps who, where and from when; only its end and its decision change.
+CREATE FUNCTION leave_posting_fixed() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.person_id <> OLD.person_id OR NEW.site_location_id <> OLD.site_location_id
+     OR NEW.base_location_id <> OLD.base_location_id OR NEW.from_date <> OLD.from_date THEN
+    RAISE EXCEPTION 'a posting cannot be edited' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER leave_rotation_postings_guard_ck
+  BEFORE UPDATE ON leave_rotation_postings
+  FOR EACH ROW EXECUTE FUNCTION leave_change_guard();
+--> statement-breakpoint
+CREATE TRIGGER leave_rotation_postings_fixed_ck
+  BEFORE UPDATE ON leave_rotation_postings
+  FOR EACH ROW EXECUTE FUNCTION leave_posting_fixed();
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON leave_settings, leave_year_starts, leave_type_changes, leave_rotation_postings, leave_year_end_runs, leave_encashments, leave_absence_alerts FROM solarhr_app;
 -- <<< hand-written

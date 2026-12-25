@@ -1,5 +1,5 @@
 {
-  "id": "e16b34fe-fd89-4389-a2a5-2c8a226cf366",
+  "id": "a8198284-a841-4f0e-a2bc-fe6d20d8285e",
   "prevId": "88d10728-e089-4639-b293-47df04c7978d",
   "version": "7",
   "dialect": "postgresql",
@@ -27698,6 +27698,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "legal_entity_id": {
           "name": "legal_entity_id",
           "type": "uuid",
@@ -27842,6 +27861,10 @@
         "leave_rotation_postings_places_ck": {
           "name": "leave_rotation_postings_places_ck",
           "value": "\"leave_rotation_postings\".\"site_location_id\" <> \"leave_rotation_postings\".\"base_location_id\""
+        },
+        "leave_rotation_postings_status_ck": {
+          "name": "leave_rotation_postings_status_ck",
+          "value": "\"leave_rotation_postings\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')"
         }
       },
       "isRLSEnabled": false
@@ -27865,6 +27888,12 @@
         },
         "absence_alert_days": {
           "name": "absence_alert_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posting_backdate_days": {
+          "name": "posting_backdate_days",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

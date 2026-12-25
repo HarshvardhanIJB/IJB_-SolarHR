@@ -32,6 +32,11 @@ export async function registerLeaveJobs(
     console.info(
       `[worker] leave rules blocks=${rules.granted} absences=${rules.alerts} proposals=${rules.proposals} errors=${rules.errors}`,
     );
+    for (const failure of rules.failed) {
+      console.error(
+        `[worker] leave rules failed part=${failure.part} org=${failure.orgId} error=${failure.error}`,
+      );
+    }
     return result;
   });
   await boss.createQueue(LEAVE_COMP_OFF_QUEUE, { policy: 'stately', retryLimit: 1 });

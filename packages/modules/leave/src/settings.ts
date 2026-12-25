@@ -13,6 +13,7 @@ import { now as clockNow } from './clock';
 import { AUDIT, YEAR_START_ENTITY } from './constants';
 import { leavePermissions as p } from './permissions';
 import { orgToday, trustedSession } from './person';
+import { reopen } from './reopen';
 import { yearStartsResource } from './resources';
 import { isDate, leaveYearOf, type YearStart } from './pure';
 
@@ -24,6 +25,8 @@ import { isDate, leaveYearOf, type YearStart } from './pure';
 
 export interface LeaveSettings {
   absenceAlertDays: number | null;
+  /** Days a posting may be recorded after it began without a reason; null = none. */
+  postingBackdateDays: number | null;
   /** Approved changes of the leave year's first month, oldest first; none = the calendar year. */
   yearStarts: YearStart[];
 }
@@ -39,35 +42,54 @@ export async function readLeaveSettings(s: ScopedSession): Promise<LeaveSettings
     .from(leaveYearStarts)
     .where(and(eq(leaveYearStarts.orgId, s.actor.orgId), eq(leaveYearStarts.status, 'approved')))
     .orderBy(asc(leaveYearStarts.effectiveFrom));
-  return { absenceAlertDays: row?.absenceAlertDays ?? null, yearStarts: starts };
+  return {
+    absenceAlertDays: row?.absenceAlertDays ?? null,
+    postingBackdateDays: row?.postingBackdateDays ?? null,
+    yearStarts: starts,
+  };
 }
 
-/** Needs `leave.settings.manage`. */
+/** Saves what is given and leaves the rest. Needs `leave.settings.manage`. */
 export async function saveLeaveSettings(
   s: ScopedSession,
-  input: { absenceAlertDays: number | null },
+  input: { absenceAlertDays?: number | null; postingBackdateDays?: number | null },
 ): Promise<void> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
-  const days = input.absenceAlertDays;
+  const t = trustedSession(s);
+  const before = await readLeaveSettings(t);
+  const after = {
+    absenceAlertDays:
+      input.absenceAlertDays === undefined ? before.absenceAlertDays : input.absenceAlertDays,
+    postingBackdateDays:
+      input.postingBackdateDays === undefined
+        ? before.postingBackdateDays
+        : input.postingBackdateDays,
+  };
+  const days = after.absenceAlertDays;
   if (days !== null && (!Number.isInteger(days) || days < 1 || days > 90)) {
     throw new ValidationError('errors.leave.badAbsenceDays');
   }
-  const t = trustedSession(s);
-  const before = (await readLeaveSettings(t)).absenceAlertDays;
+  const back = after.postingBackdateDays;
+  if (back !== null && (!Number.isInteger(back) || back < 0 || back > 365)) {
+    throw new ValidationError('errors.leave.badBackdateDays');
+  }
   const [row] = await t.tx
     .insert(leaveSettings)
-    .values({ orgId: s.actor.orgId, absenceAlertDays: days, createdBy: s.actor.userId })
+    .values({ orgId: s.actor.orgId, ...after, createdBy: s.actor.userId })
     .onConflictDoUpdate({
       target: leaveSettings.orgId,
-      set: { absenceAlertDays: days, updatedBy: s.actor.userId, updatedAt: new Date() },
+      set: { ...after, updatedBy: s.actor.userId, updatedAt: new Date() },
     })
     .returning({ id: leaveSettings.id });
   await s.audit({
     action: 'leave.settings.save',
     entityType: AUDIT.settings,
     entityId: row!.id,
-    before: { absenceAlertDays: before },
-    after: { absenceAlertDays: days },
+    before: {
+      absenceAlertDays: before.absenceAlertDays,
+      postingBackdateDays: before.postingBackdateDays,
+    },
+    after,
   });
 }
 
@@ -158,11 +180,21 @@ export async function listYearStarts(s: ScopedSession): Promise<YearStartView[]>
 
 /** Declares the leave-year approval once, at import. */
 export function registerYearStartApproval(): void {
+  const current = async (t: ScopedSession, id: string) => {
+    const [row] = await t.tx
+      .select()
+      .from(leaveYearStarts)
+      .where(eq(leaveYearStarts.id, id))
+      .for('update');
+    if (!row) throw new ValidationError('errors.leave.notFound');
+    return reopen(row, () => t.update(yearStartsResource, id, { status: 'pending' }));
+  };
   const close = async (
     t: ScopedSession,
     id: string,
     status: 'rejected' | 'sent_back' | 'withdrawn',
   ) => {
+    if (status !== 'withdrawn') await current(t, id);
     await t.update(yearStartsResource, id, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({
@@ -171,12 +203,7 @@ export function registerYearStartApproval(): void {
     noSubjectReason: 'The leave year is one setting of the whole company.',
     readPermission: p['leave.type.read'],
     onApproved: async ({ trusted, request }) => {
-      const [row] = await trusted.tx
-        .select()
-        .from(leaveYearStarts)
-        .where(eq(leaveYearStarts.id, request.entityId))
-        .for('update');
-      if (!row) throw new ValidationError('errors.leave.notFound');
+      const row = await current(trusted, request.entityId);
       // Approved too late, it would move a year that has begun.
       const current = leaveYearOf(
         await orgToday(trusted),

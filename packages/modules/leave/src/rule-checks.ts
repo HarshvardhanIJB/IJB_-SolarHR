@@ -5,8 +5,9 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import type { PersonCalendar } from './calendar';
 import { COUNTRY, MATERNITY_PACK, type MaternityCase, MATERNITY_CASES } from './constants';
 import { listLeaveTypes, typeIneligibility } from './leave-types';
+import { heldEncashmentMilli } from './encashment';
 import { ledgerLines } from './ledger';
-import { policyBook } from './policy';
+import { policyBook, readLeavePolicy } from './policy';
 import {
   availableMilli,
   bridgeStands,
@@ -21,6 +22,7 @@ import {
   type TypeRules,
 } from './pure';
 import type { PersonFacts } from './person';
+import { unclosedYearEndMilli } from './year-end';
 
 /*
  * The checks of the company's rules on a leave type (notice, joined requests, what must be used up
@@ -117,6 +119,7 @@ export interface RuleCheckInput {
   personId: string;
   facts: PersonFacts;
   typeCode: string;
+  gradeCode: string | null;
   /** The rules in force for the request, maternity figures already applied. */
   rules: TypeRules;
   maxConsecutiveMilli: number;
@@ -190,6 +193,7 @@ export async function checkTypeRules(
 
   // Paid leave that has to be used up first.
   const left: string[] = [];
+  const book = (rules.afterExhausted ?? []).length > 0 ? await policyBook(t) : null;
   for (const code of rules.afterExhausted ?? []) {
     const other = types.find((x) => x.code === code);
     if (!other?.version || typeIneligibility(other.version, input.facts)) continue;
@@ -205,9 +209,23 @@ export async function checkTypeRules(
           eq(leaveRequests.status, 'pending'),
         ),
       );
-    // Approved leave is already debited; only what still waits is taken off.
-    const pending = waiting.reduce((sum, r) => sum + r.milli, 0);
-    const usable = availableMilli(lines, subject.fromDate) - pending;
+    const policy = readLeavePolicy(book!, {
+      gradeCode: input.gradeCode,
+      typeCode: code,
+      date: subject.fromDate,
+    });
+    // The same figure a request for that type is checked against: approved leave is already
+    // debited, and days waiting, held to be paid or about to lapse cannot be taken either.
+    const usable =
+      availableMilli(lines, subject.fromDate) -
+      waiting.reduce((sum, r) => sum + r.milli, 0) -
+      (await heldEncashmentMilli(t, input.personId, other.id)) -
+      (await unclosedYearEndMilli(t, {
+        personId: input.personId,
+        leaveTypeId: other.id,
+        capMilli: policy?.capMilli ?? 0,
+        from: subject.fromDate,
+      }));
     const smallest = other.version.halfDaysAllowed ? 500 : 1000;
     if (usable >= smallest) left.push(`${other.name} (${usable / 1000})`);
   }

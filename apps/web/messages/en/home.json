@@ -853,6 +853,14 @@
         "name": "Leave outside the rules",
         "needs": "{count, plural, one {# leave request outside the rules} other {# leave requests outside the rules}} to decide"
       },
+      "leave_override_two_step": {
+        "name": "Leave outside the rules with two approvals",
+        "needs": "{count, plural, one {# leave request outside the rules with two approvals} other {# leave requests outside the rules with two approvals}} to decide"
+      },
+      "leave_posting": {
+        "name": "Posting away from base",
+        "needs": "{count, plural, one {# posting away from base} other {# postings away from base}} to decide"
+      },
       "leave_year_end": {
         "name": "Leave year end",
         "needs": "{count, plural, one {# leave year end} other {# leave year ends}} to decide"
