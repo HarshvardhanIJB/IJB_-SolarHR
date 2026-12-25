@@ -273,6 +273,46 @@ describe('opening months in a pay calculation', () => {
     ]);
   });
 
+  it('pay no component of a run month that was brought in, then or as arrears later', () => {
+    // A flat allowance: paid in full whatever the days, unless the month is paid elsewhere.
+    const salary: AssembleArgs['salary'] = [
+      {
+        effectiveFrom: '2026-04-01',
+        components: [
+          {
+            name: 'conveyance',
+            formula: '2800',
+            pay: { category: 'conveyance', prorate: false, taxable: true },
+          },
+        ],
+        variables: {},
+      },
+    ];
+    const june = { from: '2026-06-01', to: '2026-06-30', payDate: '2026-06-30' };
+    const own = { salary, salaryRange: salary, legalEntityId: 'north' };
+    const outside = assemble({ ...own, period: june, opening: [month('2026-06')] });
+    expect(outside.salary[0]!.components[0]!.pay!.prorate).toBe(true);
+    expect(outside.time.lopDays).toBe('30');
+    expect(outside.tax.ytdTaxableSalary).toBe(100_000n);
+    expect(assemble({ ...own, period: june }).salary).toEqual(salary);
+
+    // July: the June row paid nothing and is not revised, or the allowance would come as arrears.
+    const nil = locked('2026-06-01', '2026-06-30');
+    const row: EarlierRow = {
+      ...nil,
+      input: {
+        ...nil.input,
+        salary: outside.salary,
+        time: { lopDays: '30' },
+      },
+      result: { ...nil.result, facts: { time: { payableDays: '0' } } } as EarlierRow['result'],
+    };
+    const later = assemble({ ...own, earlier: [row], opening: [month('2026-06')] });
+    expect(later.history).toEqual([]);
+    // A month of no pay that the product itself worked out stays open to revision.
+    expect(assemble({ ...own, earlier: [row] }).history).toHaveLength(1);
+  });
+
   it('never count a month the product’s own rows hold', () => {
     const input = assemble({
       opening: [month('2026-04'), month('2026-05'), month('2026-06')],

@@ -44,7 +44,6 @@ import {
   at,
   closeAttendancePeriod,
   creditLeave,
-  lockAugust,
   pinAllClocks,
   seedSettlementsForTest,
   startStory,
@@ -73,6 +72,8 @@ const SEPTEMBER: OpeningMonth = {
   regime: 'new',
   esiCovered: false,
 };
+/** And for August, the month before. */
+const AUGUST: OpeningMonth = { ...SEPTEMBER, month: '2026-08', paidDays: '31' };
 
 describe.skipIf(!gate.available)('a settlement of a month brought in (database)', () => {
   let t: SeededTestDatabase;
@@ -87,22 +88,22 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     store = await createTestObjectStore();
     await seedSettlementsForTest(t);
     await seedPeopleRequests(t.client.db, t.orgId);
+    // The product has locked no run yet: September is the first month it could pay.
     st = await startStory(t, { prefix: 'FNB' });
-    await lockAugust(st);
     chetanId = st.team.fx.persons.chetan;
     const entity = st.team.fx.entityId;
     const figures: ApprovedCover = {
       id: '00000000-0000-4000-8000-000000000001',
       legalEntityId: entity,
       kind: 'figures',
-      months: [SEPTEMBER.month],
+      months: ['2026-04', '2026-05', '2026-06', '2026-07', AUGUST.month, SEPTEMBER.month],
     };
-    // Everyone else is stated to have had nothing before August.
+    // Everyone else is stated to have had nothing before September.
     const nothing: ApprovedCover = {
       id: '00000000-0000-4000-8000-000000000002',
       legalEntityId: entity,
       kind: 'no_earlier_pay',
-      months: ['2026-04', '2026-05', '2026-06', '2026-07'],
+      months: ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08'],
     };
     registerOpeningPaySource({
       coverage: async (_s, query) =>
@@ -111,7 +112,7 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
         new Map(
           query.versionIds
             .filter((id) => id === figures.id)
-            .map((id) => [id, [SEPTEMBER]] as const),
+            .map((id) => [id, [AUGUST, SEPTEMBER]] as const),
         ),
       monthsBetween: async (_s, query) =>
         (!query.personIds || query.personIds.includes(chetanId)) &&
@@ -162,7 +163,7 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     const sheet = r.engine.taxSheet!;
     const applied = sheet.regimes.find((x) => x.regime === sheet.regime.applied)!;
     const soFar = applied.lines.find((l) => l.key === 'salary.current.ytd')!.amount as bigint;
-    expect(soFar).toBeGreaterThanOrEqual(SEPTEMBER.taxableSalary);
+    expect(soFar).toBeGreaterThanOrEqual(AUGUST.taxableSalary + SEPTEMBER.taxableSalary);
     expect(r.bonus!.months.map((m) => m.periodFrom)).toContain('2026-09-01');
   });
 

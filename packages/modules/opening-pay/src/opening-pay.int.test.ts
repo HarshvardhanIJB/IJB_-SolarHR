@@ -821,6 +821,13 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
           from legal_entities e where e.id = ${entity}::uuid`,
     );
     const { code: entityCode, other } = found[0]!;
+    // The grant settlements gives payroll (this database seeds no settlements module).
+    await db().execute(
+      sql`insert into role_permissions (org_id, role_id, permission)
+          select org_id, id, 'settlements.bonus.prepare' from roles
+          where org_id = ${t.orgId}::uuid and key = 'payroll'
+          on conflict do nothing`,
+    );
     const aPreparer = await (
       await createCompStaff(t, {
         name: 'Esha Entity Demo-Opening',
@@ -909,6 +916,16 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       as(aPreparer, (s) =>
         s.tx.execute(sql`select id from opening_pay_data(${t.orgId}::uuid, array[${id}::uuid])`),
       );
+    // The one exception, older than this reach: while an open run of the first entity still holds
+    // them, whoever prepares it reads their whole year, because the run works its tax from it.
+    expect((await data(bRecord!.id)).rows).toEqual([{ id: bRecord!.id }]);
+    await as(preparer, (s) =>
+      excludePerson(s, {
+        runId: marRun,
+        personId: personId('director'),
+        reason: 'Moved to the other company.',
+      }),
+    );
     expect((await data(aRecord!.id)).rows).toEqual([{ id: aRecord!.id }]);
     expect((await data(bRecord!.id)).rows).toEqual([]);
     expect(

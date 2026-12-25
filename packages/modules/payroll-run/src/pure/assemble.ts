@@ -232,6 +232,18 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
   return { input: corrected, result: row.result, pin: row.result.pin };
 }
 
+/**
+ * A salary version with every pay component prorated, so that a month with no days pays none of
+ * them (a component paid in full whatever the days would otherwise be paid a second time). A full
+ * month, which daily rates are worked out on, comes to the same.
+ */
+const allProrated = (version: SalaryVersion): SalaryVersion => ({
+  ...version,
+  components: version.components.map((c) =>
+    c.pay ? { ...c, pay: { ...c.pay, prorate: true } } : c,
+  ),
+});
+
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;
   const notes: AssemblyNotes = {
@@ -252,13 +264,31 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   const reversalsNow: { payPeriodFrom: string; milli: number }[] = [];
   const employedDays = employedDaysIn(period, args.joiningDate, args.exitDate);
   const afterExit = args.afterExit ?? null;
+  // The months paid before this product paid them: never one the product's own rows hold.
+  const firstLocked = new Map<string, string>();
+  for (const r of earlier) {
+    // Only a month the product paid in full, this tax year: a one-off beside the salary, a row with
+    // no result, or a row of an earlier year does not stand for the month's pay.
+    if (!r.legalEntityId || r.mode !== 'full' || r.result.status !== 'ok') continue;
+    // Nor one that paid no day: it stands for no month's pay, so brought-in figures still count.
+    if (r.result.facts.time?.payableDays === '0') continue;
+    if (r.input.period.from < args.taxYear.start || r.input.period.from > args.taxYear.end)
+      continue;
+    const month = monthOf(r.input.period.from);
+    const had = firstLocked.get(r.legalEntityId);
+    if (had === undefined || month < had) firstLocked.set(r.legalEntityId, month);
+  }
   // A month brought in with pay in it was paid by the old system: a leaver's last month is often
   // one. It is computed like a one-off row (no salary), so that its other items can still be paid.
+  // Only a month that counts as brought in: one before this product first paid them there.
   const paidOutside =
     !afterExit &&
     (args.opening ?? []).some(
       (m) =>
-        m.month === monthOf(period.from) && m.legalEntityId === args.legalEntityId && m.gross > 0n,
+        m.month === monthOf(period.from) &&
+        m.legalEntityId === args.legalEntityId &&
+        m.gross > 0n &&
+        m.month < (firstLocked.get(m.legalEntityId) ?? '9999-99'),
     );
   const mode: RunMode = paidOutside ? 'one_off' : args.mode;
   notes.paidOutside = paidOutside;
@@ -289,12 +319,29 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       .map(([periodFrom, milli]) => ({ periodFrom, days: milliToText(milli) }));
   }
 
-  // History: the earlier periods whose pay can change.
+  // History: the earlier periods whose pay can change. A month brought in that a run computed
+  // without salary is not one: its pay was never this product's to revise.
+  const revisable = earlier.filter(
+    (r) =>
+      !(
+        r.result.facts.time?.payableDays === '0' &&
+        (args.opening ?? []).some(
+          (m) =>
+            m.month === monthOf(r.input.period.from) &&
+            m.legalEntityId === r.legalEntityId &&
+            m.gross > 0n,
+        )
+      ),
+  );
   const named = [...lateLop.map((l) => l.periodFrom), ...reversalsNow.map((r) => r.payPeriodFrom)];
   const picked =
     mode === 'one_off'
       ? []
-      : selectHistory(earlier, { salaryRange: args.salaryRange, named, currentFrom: period.from });
+      : selectHistory(revisable, {
+          salaryRange: args.salaryRange,
+          named,
+          currentFrom: period.from,
+        });
   const paid = new Set(picked.map((r) => r.input.period.from));
   for (const l of lateLop)
     if (!paid.has(l.periodFrom))
@@ -329,20 +376,6 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
         r.input.period.from <= args.taxYear.end &&
         r.input.period.from <= period.from,
   );
-  // The months paid before this product paid them: never one the product's own rows hold.
-  const firstLocked = new Map<string, string>();
-  for (const r of earlier) {
-    // Only a month the product paid in full, this tax year: a one-off beside the salary, a row with
-    // no result, or a row of an earlier year does not stand for the month's pay.
-    if (!r.legalEntityId || r.mode !== 'full' || r.result.status !== 'ok') continue;
-    // Nor one that paid no day: it stands for no month's pay, so brought-in figures still count.
-    if (r.result.facts.time?.payableDays === '0') continue;
-    if (r.input.period.from < args.taxYear.start || r.input.period.from > args.taxYear.end)
-      continue;
-    const month = monthOf(r.input.period.from);
-    const had = firstLocked.get(r.legalEntityId);
-    if (had === undefined || month < had) firstLocked.set(r.legalEntityId, month);
-  }
   const opening = countedOpeningMonths(args.opening ?? [], {
     taxYear: args.taxYear,
     // The run's own month counts with the earlier ones where the old system paid it.
@@ -522,7 +555,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       joiningDate: args.joiningDate,
       ...(args.exitDate ? { exitDate: args.exitDate } : {}),
     },
-    salary: afterExit ? [] : args.salary,
+    salary: afterExit ? [] : paidOutside ? args.salary.map(allProrated) : args.salary,
     statutory,
     time: {
       lopDays: lopText,
