@@ -4,6 +4,7 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
+import { payableDays } from '@solarhr/module-period-close';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
 import { attendanceCounts } from './pure/day-counts';
@@ -30,7 +31,7 @@ async function monthPeople(
   s: ScopedSession,
   legalEntityId: string,
   month: string,
-): Promise<{ people: RegisterPerson[]; runs: number }> {
+): Promise<{ people: RegisterPerson[]; runs: number; closes: CloseUsed[] }> {
   const { to } = monthBounds(month);
   const runs = await delegated(s, ['payroll.run.read']).list(runsResource, {
     where: and(
@@ -48,7 +49,34 @@ async function monthPeople(
     if (stored.length === 0) throw new ConflictError('errors.statutory.outputsPending');
     all.push(...stored);
   }
-  return { people: all, runs: runs.length };
+  // The closes the runs were paid from, the regular run's first.
+  const closes = [...runs]
+    .sort((a, b) => Number(b.kind === 'regular') - Number(a.kind === 'regular'))
+    .flatMap((r) =>
+      r.attendancePeriodId && r.snapshotVersion !== null
+        ? [{ periodId: r.attendancePeriodId, version: r.snapshotVersion }]
+        : [],
+    );
+  return { people: all, runs: runs.length, closes };
+}
+
+type CloseUsed = { periodId: string; version: number };
+
+/** Each person's paid days as period close holds them in the closes the runs were paid from. */
+async function paidDays(
+  s: ScopedSession,
+  closes: readonly CloseUsed[],
+  personIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const close of closes) {
+    const { people } = await payableDays(delegated(s, ['period.snapshot.read']), {
+      ...close,
+      personIds,
+    });
+    for (const p of people) if (!out.has(p.personId)) out.set(p.personId, Number(p.paidDays));
+  }
+  return out;
 }
 
 /** One row per person for the month (people in several runs of the month are added together). */
@@ -75,7 +103,7 @@ export async function registerData(
   s: ScopedSession,
   input: { legalEntityId: string; month: string; kind: RegisterKind },
 ): Promise<RegisterData & { runs: number }> {
-  const { people, runs } = await monthPeople(s, input.legalEntityId, input.month);
+  const { people, runs, closes } = await monthPeople(s, input.legalEntityId, input.month);
   const grouped = merge(people);
   const ordered = [...grouped.values()].sort((a, b) => a[0]!.name.localeCompare(b[0]!.name));
   const { to } = monthBounds(input.month);
@@ -140,6 +168,7 @@ export async function registerData(
     const codes = ids.length
       ? await dayCodesFor(s, { personIds: ids, from: input.month, to })
       : null;
+    const paid = await paidDays(s, closes, ids);
     for (const mine of ordered) {
       const first = mine[0]!;
       const mineRecords = records.filter((r) => r.personId === first.personId);
@@ -155,9 +184,9 @@ export async function registerData(
           : '';
       });
       Object.assign(row, attendanceCounts(mineRecords.map((r) => ({ status: r.status }))));
-      // One rule for a paid day: period close's, as the locked run paid it.
-      const paid = mine.find((p) => p.time)?.time?.payableDays;
-      row['payable'] = paid === undefined ? '' : Number(paid);
+      // One rule for a paid day: period close's, from the close the pay was made on. (A run's own
+      // payable days are its pay basis, which can be the pay month, a fixed number or working days.)
+      row['payable'] = paid.get(first.personId) ?? '';
       rows.push(row);
     }
   } else {
