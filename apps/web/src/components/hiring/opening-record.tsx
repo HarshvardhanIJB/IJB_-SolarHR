@@ -42,6 +42,7 @@ import {
   type RouterOutputs,
 } from './hooks';
 import { NoAccess } from './no-access';
+import { openingTabs } from './opening-tabs';
 
 type Opening = RouterOutputs['hiring']['openings']['get'];
 
@@ -167,12 +168,7 @@ export function OpeningRecord({ id }: { id: string }) {
             </>
           ) : undefined,
         }}
-        tabs={[
-          { value: 'content', label: t('tabs.content') },
-          { value: 'preview', label: t('tabs.preview') },
-          { value: 'links', label: t('tabs.links') },
-          { value: 'applications', label: t('tabs.applications') },
-        ]}
+        tabs={openingTabs(can).map((value) => ({ value, label: t(`tabs.${value}`) }))}
       >
         <TabPanel value="content">
           <div className="flex flex-col gap-4">
