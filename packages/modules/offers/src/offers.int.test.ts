@@ -4,6 +4,7 @@ import { createChromiumPdfRenderer, type ChromiumPdfRenderer } from '@solarhr/co
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   approveRequest,
+  getRequestDetail,
   businessDate,
   rejectRequest,
   systemActor,
@@ -823,6 +824,20 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(await as(outside, (s) => listOffers(s))).toHaveLength(0);
     const offer = await as('hradmin', (s) => getOfferForApplication(s, apps.main!.id));
     expect(await codeOf(as(outside, (s) => getOfferById(s, offer!.id)))).toBeDefined();
+  });
+
+  it('gives the approval reference only to someone who may open the request', async () => {
+    const offer = (await as(maker, (s) => getOfferForApplication(s, apps.main!.id)))!;
+    expect(offer.approval).not.toBeNull();
+    const request = offer.approval!.requestId;
+    expect((await as(approver, (s) => getOfferById(s, offer.id))).approval?.requestId).toBe(
+      request,
+    );
+    // A hiring manager may read the offer and is neither its maker nor one of its approvers.
+    expect((await as(reader, (s) => getOfferById(s, offer.id))).approval).toBeNull();
+    expect(await codeOf(as(reader, (s) => getRequestDetail(s, request)))).toBe(
+      'errors.core.notFound',
+    );
   });
 
   it('refuses every service to someone without the permission', async () => {
