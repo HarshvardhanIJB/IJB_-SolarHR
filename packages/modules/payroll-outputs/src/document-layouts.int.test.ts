@@ -317,7 +317,8 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(labels.indexOf('Code')).toBeLessThan(labels.indexOf('Name'));
     const totals = all.find((n) => n > headings && textOf(n, 1) === table.totalsLabel)!;
     const people = all.filter((n) => n > headings && n < totals);
-    expect(people).toHaveLength(6);
+    // Seven on the run, the held one included: the register lists them all, though six have slips.
+    expect(people).toHaveLength(7);
     expect(sheet.getRow(totals).getCell(1).font?.bold).toBe(true);
     // A money column (net pay) adds up to its total, to the paisa.
     const net = labels.indexOf('In hand') + 1;
@@ -332,15 +333,15 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     );
     expect(filled.filter((p) => p === 'solid').length).toBeGreaterThan(0);
     expect(filled.filter((p) => p !== 'solid').length).toBeGreaterThan(0);
+    // What is blank is said under the table, not left to be guessed.
+    expect(all.some((n) => textOf(n, 1).startsWith('Blank: the product does not hold'))).toBe(true);
     // The summary box under the table: each label, with its figure beside it.
     for (const item of table.summary) {
       const row = rowOf(item.label);
       expect(row, item.label).toBeGreaterThan(totals);
-      const cells = (sheet.getRow(row).values as unknown[]).slice(2).map(String);
-      expect(
-        cells.some((c) => /^-?\d/.test(c)),
-        `a figure beside ${item.label}`,
-      ).toBe(true);
+      // The figure sits after the label. Insurance has no source yet, so its place is blank.
+      if (item.label === 'Insurance') expect(textOf(row, 4)).toBe('');
+      else expect(textOf(row, 4), `a figure beside ${item.label}`).toMatch(/^\d/);
     }
   });
 
