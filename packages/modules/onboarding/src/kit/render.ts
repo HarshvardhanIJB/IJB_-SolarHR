@@ -462,7 +462,9 @@ ${fontCss}
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 :root { --type: ${TYPE_SIZE.standard}pt; --row: ${ROW_HEIGHT.standard}mm; }
-body { margin: 0; color: #1D1D1F; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
+/* The bundled face, placed the same on every machine: without geometric precision a Linux renderer
+   rounds each letter to whole pixels, and a form that fills one page here runs to two there. */
+body { margin: 0; color: #1D1D1F; font-family: Inter, sans-serif; text-rendering: geometricPrecision;
   font-size: var(--type); line-height: 1.3; font-variant-numeric: tabular-nums; }
 .form { font-size: var(--type); }
 .form + .form, .form.break { break-before: page; }

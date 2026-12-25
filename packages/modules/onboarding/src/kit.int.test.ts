@@ -1945,6 +1945,35 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       return [...new Set(words.filter(Boolean))];
     };
 
+    /** The names of the faces a PDF carries, without the subset's six letters. */
+    const facesOf = (bytes: Uint8Array) =>
+      new Set(
+        [
+          ...Buffer.from(bytes)
+            .toString('latin1')
+            .matchAll(/\/(?:FontName|BaseFont)\s*\/([^\s/<>[\]()]+)/g),
+        ].map((match) => match[1]!.replace(/^[A-Z]{6}\+/, '')),
+      );
+
+    it('prints the pack in the bundled face, whatever the machine has', async () => {
+      // A page with nothing on it but core's footer line, to know which face that line brings.
+      const footer = facesOf(
+        await renderer.render({
+          html: '<!doctype html><html><body></body></html>',
+          footerLeft: 'Confidential',
+        }),
+      );
+      const { renderId } = await printMyKit(t.client.db, await cand('yard'), null, deps());
+      await sweep();
+      const [row] = await q<{ document_id: string }>(
+        `select document_id from onboarding_kit_renders where id = $1`,
+        [renderId],
+      );
+      const faces = [...facesOf(await bytesOfDocument(row!.document_id))];
+      expect(faces.some((face) => face.startsWith('Inter'))).toBe(true);
+      expect(faces.filter((face) => !face.startsWith('Inter') && !footer.has(face))).toEqual([]);
+    }, 180_000);
+
     it('prints the whole pack inside its margins, with no word broken', async () => {
       const TEN_MM = (10 / 25.4) * 72;
       const lines = new Set<string>();
