@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
@@ -75,7 +76,7 @@ import { withBrought } from './returns';
 import { seedOpeningPay } from './seed';
 import { SEAL } from './constants';
 import { ensureSettlementPacks } from '@solarhr/module-settlements';
-import { openingPaySource } from './source';
+import { coverage as readCoverage, monthsOfVersions, openingPaySource } from './source';
 import { valueByPay } from '@solarhr/module-leave-pay';
 import { determineEsi } from '@solarhr/module-benefits';
 
@@ -643,6 +644,47 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     }
   });
 
+  it('never says the marker for a user, and the marker opens no other organisation', async () => {
+    const held = await db()
+      .select({ id: openingPayRecords.id })
+      .from(openingPayRecords)
+      .where(
+        and(
+          eq(openingPayRecords.personId, personId('director')),
+          eq(openingPayRecords.status, 'approved'),
+        ),
+      );
+    const versionIds = held.map((r) => r.id);
+    // Through the reader itself: were it to say the marker for anyone, these would be answered.
+    const through = (actor: Actor) =>
+      as(actor, async (s) => {
+        const months = await monthsOfVersions(s, { versionIds });
+        const covers = await readCoverage(s, {
+          personIds: [personId('director')],
+          taxYear: { label: '2026-27' },
+        });
+        return [months.size, covers.size];
+      });
+    expect(await through(systemActor(t.orgId))).toEqual([1, 1]);
+    const nobody: Actor = { ...employee, userId: null, grants: [] };
+    for (const actor of [employee, nobody]) expect(await through(actor)).toEqual([0, 0]);
+
+    // The marker said outright: it opens the session's own organisation and no other.
+    const marked = (orgId: string) =>
+      as(systemActor(orgId), async (s) => {
+        await s.tx.execute(sql`select set_config('app.opening_pay_reading', 'system', true)`);
+        const marks = await s.tx.execute(
+          sql`select * from opening_pay_marks(${t.orgId}::uuid, '2026-27', array[${personId('director')}::uuid])`,
+        );
+        const data = await s.tx.execute(
+          sql`select id from opening_pay_data(${t.orgId}::uuid, array[${versionIds[0]}::uuid])`,
+        );
+        return [marks.rows.length > 0, data.rows.length > 0];
+      });
+    expect(await marked(t.orgId)).toEqual([true, true]);
+    expect(await marked(randomUUID())).toEqual([false, false]);
+  });
+
   it('gives leave valuing and the ESI question a figure and a yes or no, and nothing else', async () => {
     await ensureSettlementPacks(db(), t.orgId, { withDemoValues: true });
     // Both put their question as the system on the asking user's own transaction, and HR may not
@@ -1201,5 +1243,41 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     await expect(as(aPreparer, (s) => wageHistory(s, ask))).rejects.toThrow(
       'errors.openingPay.withheld',
     );
+  });
+
+  it('answers the ESI question from a brought-in month that was covered, as the run does', async () => {
+    // Head is paid above the wage ceiling: only cover earlier in the contribution period holds them.
+    const ask = () =>
+      as(team.hr, (s) =>
+        determineEsi(
+          s,
+          {
+            personId: personId('head'),
+            legalEntityId: team.fx.entityId,
+            joinedOn: '2024-04-01',
+          } as Parameters<typeof determineEsi>[1],
+          '2027-03-27',
+        ),
+      );
+    const runDeductsEsi = async () => {
+      await compute(marRun);
+      const sheet = await as(preparer, (s) =>
+        getPersonSheet(s, { runId: marRun, personId: personId('head') }),
+      );
+      return sheet.sections
+        .flatMap((x) => x.lines)
+        .some((l) => l.code === 'esi.employee' && BigInt(l.amount) > 0n);
+    };
+    expect([await ask(), await runDeductsEsi()]).toEqual(['not_covered', false]);
+
+    const covered = await upload(
+      'head-covered.xlsx',
+      rowsFor('head', MONTHS).map((row) => ({ ...row, esiCovered: true })),
+    );
+    expect(covered.errors).toEqual([]);
+    const sent = await as(preparer, (s) => submitBatch(s, covered.batchId));
+    await approve(sent.approvalRequestId);
+
+    expect([await ask(), await runDeductsEsi()]).toEqual(['covered', true]);
   });
 });

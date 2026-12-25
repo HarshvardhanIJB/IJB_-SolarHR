@@ -55,7 +55,7 @@
     "covered": "Months brought in",
     "empty": "Nobody worked here in an earlier month of this tax year.",
     "missingBanner": "{count, plural, one {# person cannot have tax worked out yet} other {# people cannot have tax worked out yet}}",
-    "missingText": "Bring in what they were paid in the months before this product, or record that there was no earlier pay. A second person approves either.",
+    "missingText": "Bring in what they were paid in the months before this product, or record that there was no earlier pay. A second person approves either. Where an earlier month's run here is not locked yet, lock that run instead.",
     "noEarlierPay": "Record no earlier pay",
     "selected": "{count, plural, one {# person chosen} other {# people chosen}}",
     "statementTitle": "No earlier pay this year",

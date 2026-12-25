@@ -48,7 +48,7 @@ export const ISSUE_WORDS: Record<string, string> = {
   INTERNAL_ERROR: 'The calculation failed for this person.',
   NOT_EMPLOYED_IN_PERIOD: 'Not employed during this period.',
   OPENING_PAY_MISSING:
-    'Pay and tax of earlier months of this tax year are missing, so no pay was worked.',
+    'Pay and tax of earlier months of this tax year are missing, so no pay was worked. Lock an earlier run that is still open, or add those months under Opening pay, then compute again.',
   OPENING_PAY_WITHHELD:
     'Pay brought in for earlier months could not be read by whoever calculated this run, so no pay was worked.',
   DECLARATION_WITHHELD:

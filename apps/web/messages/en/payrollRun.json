@@ -300,7 +300,7 @@
       },
       "opening_pay_missing": {
         "title": "Earlier pay of this tax year is missing",
-        "text": "These people worked here in earlier months of the tax year, and what they were paid and what was deducted then has not been brought in. Their tax is not worked out until it is approved, or until a second person approves that there was no earlier pay."
+        "text": "These people worked here in earlier months of the tax year and their pay for those months is not on record, so their tax is not worked out. If an earlier month's run is not locked yet, lock it and compute this run again. Where they were paid elsewhere, or not paid, bring the months in under Opening pay or record that there was no earlier pay (also for the new company after a move); a second person approves either."
       },
       "opening_pay_gap": {
         "title": "Tax so far this year left out some months",

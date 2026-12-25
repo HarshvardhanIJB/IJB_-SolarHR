@@ -29,6 +29,9 @@ const PREPARES = [
  * transaction, which the database cannot tell from that user. So it is said for the length of one
  * read, in a savepoint, and taken back. Only a system actor says it; a session that merely has no
  * user says nothing and is told nothing. Nothing read this way leaves the calculation.
+ *
+ * One system read at a time on a connection: two at once would take back each other's marker, and
+ * one would be told "withheld". Callers await each in turn; never put them in `Promise.all`.
  */
 function reading<R>(s: ScopedSession, read: (tx: ScopedSession['tx']) => Promise<R>): Promise<R> {
   if (s.actor.kind !== 'system') return read(s.tx);
