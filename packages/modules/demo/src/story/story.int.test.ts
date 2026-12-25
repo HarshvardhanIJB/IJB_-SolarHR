@@ -456,6 +456,38 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     for (const release of releases) expect(release.n).toBe(1);
   });
 
+  it('the company payslip an employee first sees has real leave and a masked PF number', async () => {
+    const [run] = await one<{ id: string }>(
+      `select r.id from payroll_runs r
+         join payroll_pay_groups g on g.id = r.pay_group_id
+         join legal_entities e on e.id = g.legal_entity_id
+        where e.code = 'DHE' and r.kind = 'regular' and r.status = 'paid'
+        order by r.period_from desc limit 1`,
+    );
+    const payroll = await actor('payroll');
+    const slips = await withScope(t.client.db, payroll, async (s) => {
+      const out: { uan: string; strip: number[] }[] = [];
+      for (const slip of await listRunPayslips(s, { runId: run!.id })) {
+        const { paper } = await openPayslip(s, { slipId: slip.id });
+        expect(paper, 'this entity has a payslip of its own').toBeTruthy();
+        const strip = /<table class="leave">(.*?)<\/table>/s.exec(paper!)?.[1] ?? '';
+        out.push({
+          uan: /PF number \(UAN\)<\/td><td>([^<]*)<\/td>/.exec(paper!)?.[1] ?? '',
+          strip: [...strip.matchAll(/<td class="n">([^<]*)<\/td>/g)].map((m) => Number(m[1])),
+        });
+      }
+      return out;
+    });
+    // The strip reads: brought in, earned, used, casual, used, days off, used, carried out.
+    const took = slips.filter((x) => x.strip[2]! + x.strip[4]! + x.strip[6]! > 0);
+    expect(took.length, 'somebody took leave that month').toBeGreaterThan(0);
+    for (const x of took) {
+      expect(x.strip[0], 'brought in').toBeGreaterThan(0);
+      expect(x.strip[7], 'carried out').toBeGreaterThan(0);
+    }
+    expect(took.some((x) => /^X+\d{4}$/.test(x.uan))).toBe(true);
+  });
+
   it("the leaver's month ties: payslip, register, bank file and settlement statement", async () => {
     const [leaver] = await one<{ id: string; person: string; run: string | null; status: string }>(
       `select s.id, s.person_id as person, s.paid_run_id as run, s.status

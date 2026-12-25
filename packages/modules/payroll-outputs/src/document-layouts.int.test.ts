@@ -3,11 +3,14 @@ import {
   approvalRequests,
   attendanceDailyRecords,
   auditLog,
+  leaveTypes,
   legalEntities,
   payrollPayslips,
   people,
 } from '@solarhr/db';
-import { approveRequest, proposeBrandingChange } from '@solarhr/core';
+import { approveRequest, proposeBrandingChange, systemActor, withScope } from '@solarhr/core';
+import { postLedgerEntry } from '@solarhr/module-leave';
+import { proposeIdentifier } from '@solarhr/module-people';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -144,6 +147,38 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       .set({ userId: st.employees.asha.userId })
       .where(eq(people.id, st.team.fx.persons.asha));
     await addDebitAccount(st);
+    // Before the month is locked, what an employee would expect to see on their first company slip:
+    // a PF number, leave brought into the month and two days of it taken.
+    const asha = st.team.fx.persons.asha;
+    const uan = await as(st, st.team.hr, (s) =>
+      proposeIdentifier(s, asha, {
+        kind: 'uan',
+        value: '100000009004',
+        effectiveFrom: '2026-01-01',
+      }),
+    );
+    await as(st, st.approver, (s) => approveRequest(s, uan.approvalRequestId));
+    const [earned] = await db()
+      .select({ id: leaveTypes.id })
+      .from(leaveTypes)
+      .where(and(eq(leaveTypes.orgId, t.orgId), eq(leaveTypes.code, 'EL')));
+    // As the leave module writes them: an opening balance, and a debit dated on the day of leave.
+    await withScope(db(), systemActor(t.orgId), async (s) => {
+      for (const entry of [
+        { kind: 'opening', sourceType: 'opening', milliDays: 12_000, effectiveOn: '2026-07-01' },
+        { kind: 'debit', sourceType: 'request', milliDays: -2_000, effectiveOn: '2026-08-18' },
+      ] as const)
+        await postLedgerEntry(s, {
+          ...entry,
+          personId: asha,
+          leaveTypeId: earned!.id,
+          idempotencyKey: `layouts-test:${entry.kind}`,
+          explanation: [{ code: 'test_entry', params: {}, versionIds: [] }],
+          legalEntityId: st.team.fx.entityId,
+          departmentId: st.team.fx.departmentId,
+          createdBy: null,
+        });
+    });
     await lockAugust(st);
 
     const staff = async (name: string, roleKey: string) =>
@@ -222,6 +257,11 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect(text).not.toContain(fullPan());
     expect(fullPanDrawn()).toBe(false);
     expect(text).not.toContain('Net pay');
+    // The employee's own figures, not blanks: the PF number masked, and the month's leave.
+    expect(text).toContain('XXXXXXXX9004');
+    expect(text).not.toContain('100000009004');
+    // Brought in, earned, used, casual, used, days off, used, carried out.
+    expect(text).toContain('Leave carried out 12 12 2 0 0 0 0 10');
     // The row that takes whatever no other row names is there, so nothing can be lost.
     expect(text).toContain('Everything else earned');
     const [entity] = await db()
