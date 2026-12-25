@@ -455,6 +455,9 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
       reprintRegister(s, { runId: st.runs.aug! }, { store: store.store }),
     );
     expect(reprint.html).toContain('It is not the register as issued.');
+    console.info(
+      `[layouts] register after a later layout: not redrawn; reprint says "${/Reprint, drawn on [^<]*/.exec(reprint.html)![0]}"`,
+    );
     expect(reprint.html).toContain('@page { size: A4 landscape; margin: 16mm 18mm 24mm 18mm; }');
     const sheets = reprint.html.match(/<table class="sheet"/g)!.length;
     expect(sheets).toBeGreaterThan(1);
@@ -654,6 +657,16 @@ describe.skipIf(!gate.available)('a company’s own layouts (database)', () => {
     expect((await own()).html).toContain(fullPan());
     await approve([], { from: today });
     await expect(own()).rejects.toThrow('errors.payrollOutputs.nothingInFull');
+    // The old slip, opened after the setting was switched off: masked on screen and in the file.
+    const opened = await as(st, st.employees.asha, (s) =>
+      openPayslip(s, { slipId: row.id }, { store: store.store }),
+    );
+    const file = await slipText();
+    expect(opened.paper).not.toContain(fullPan());
+    expect(file).not.toContain(fullPan());
+    console.info(
+      `[layouts] August slip after "off": full copy refused; screen shows PAN ${/X{4,}\d{3}[A-Z]/.exec(opened.paper!)![0]}, file ${/X{4,}\d{3}[A-Z]/.exec(file)![0]}`,
+    );
 
     // An entity's own "on" does not outlive a later company-wide "off".
     await approve(['pan'], { entity: st.team.fx.entityId });

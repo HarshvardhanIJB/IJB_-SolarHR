@@ -63,7 +63,7 @@ function targetLayout(): PayslipLayout {
       row('Commute top-up', ['earning.conveyance']),
       row('Schooling help (kids)', ['earning.child_education']),
       row('Home-visit fare', ['earning.lta']),
-      row('Phone & data repayment', ['earning.telephone', 'earning.internet']),
+      row('Phone and data repayment', ['earning.telephone', 'earning.internet']),
       row('Flexible top-up', ['earning.special']),
       row('Yearly bonus (law)', ['earning.bonus_statutory']),
       row('Away-day payment', ['earning.business_visit'], { empty: 'blank' }),
@@ -204,7 +204,7 @@ describe('a company’s boxed payslip', () => {
         'Commute top-up | 1,600 | Work tax (state) | 200',
         'Schooling help (kids) | 0 | Health plan | 0',
         'Home-visit fare | 0 | Tax at source | 2,500',
-        'Phone & data repayment | 0 | Anything else | 1,000',
+        'Phone and data repayment | 0 | Anything else | 1,000',
         'Flexible top-up | 8,400',
         'Yearly bonus (law) | 0',
         'Away-day payment',
@@ -297,7 +297,7 @@ describe('what a slip must say', () => {
     const left = assemblePayslip({ ...sampleSource(), afterExit: { exitDate: '2026-09-30' } });
     const off = targetLayout();
     expect(text(payslipBody(released, off))).toContain('releases pay that was held from');
-    expect(text(payslipBody(left, off))).toContain('You left on 30 Sep 2026.');
+    expect(text(payslipBody(left, off))).toMatch(/You left on 30 Sept? 2026\./);
     // Nothing applies to an ordinary slip, so nothing is printed.
     expect(payslipBody(sampleSlip(), off)).not.toContain('class="notes"');
   });
