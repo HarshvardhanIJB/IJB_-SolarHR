@@ -63,13 +63,13 @@ export async function companyWorkbook(table: RegisterTable, head: WorkbookHead):
   const sheet = workbook.addWorksheet('Register', {
     pageSetup: {
       orientation: 'landscape',
-      // ExcelJS types only some paper numbers; 8 is A3 and 9 is A4.
-      paperSize: (table.paper.page === 'A3' ? 8 : 9) as ExcelJS.PaperSize,
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 0,
     },
   });
+  // ExcelJS's types name only some paper numbers: 8 is A3 and 9 is A4.
+  Object.assign(sheet.pageSetup, { paperSize: table.paper.page === 'A3' ? 8 : 9 });
   const last = Math.max(table.columns.length, 1);
 
   const line = (value: string, font: Partial<ExcelJS.Font> = {}, height?: number) => {
