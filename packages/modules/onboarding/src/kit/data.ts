@@ -237,9 +237,11 @@ export async function loadKitData(access: CaseAccess, options: LoadOptions = {})
   set('person.spouseName', relative('spouse'));
   const parentOrSpouse = notes.relativeName ?? relative('father') ?? relative('spouse');
   set('person.parentOrSpouseName', parentOrSpouse);
+  // The provident fund step notes it as the statutory form words it (`Father`, `Husband`).
   set(
     'person.relativeRelation',
-    notes.relativeRelation ?? (relative('father') ? 'father' : parentOrSpouse ? 'spouse' : null),
+    notes.relativeRelation?.toLowerCase() ??
+      (relative('father') ? 'father' : parentOrSpouse ? 'spouse' : null),
   );
   // What a letter strikes its "son / daughter / spouse of" down to.
   const relation = data.values['person.relativeRelation'];

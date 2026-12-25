@@ -19,6 +19,7 @@ import {
   candidateAccess,
   delegated,
   DOCUMENT_GRANTS,
+  LEAVING_GRANTS,
   onboardingCasesResource,
   requirePermission,
   requireStaff,
@@ -467,15 +468,28 @@ export async function listMyKitParts(s: ScopedSession): Promise<KitPartSummary[]
     .where(theirs)
     .orderBy(desc(onboardingCases.joiningDate))
     .limit(200);
-  // A person leaving may have joined long ago: their return line must not fall off the list.
-  const leaving = await readLeavingPeople(trustedSession(s));
+  // A person leaving may have joined long ago: their return line must not fall off the list. Only
+  // someone who signs a return line asks who is leaving, and only about the cases they sign.
+  const atExit = new Set(
+    defined.forms.flatMap((form) =>
+      signatureSlots(form).flatMap((slot) => (slot.atExit ? [slot.party] : [])),
+    ),
+  );
+  const signs = [...atExit].flatMap((party) => [...(me.permitted[party as PermittedParty] ?? [])]);
+  const leaving = signs.length === 0 ? [] : await readLeavingPeople(delegated(s, LEAVING_GRANTS));
   const exiting =
     leaving.length === 0
       ? []
       : await s.tx
           .select()
           .from(onboardingCases)
-          .where(and(theirs, inArray(onboardingCases.personId, leaving)));
+          .where(
+            and(
+              theirs,
+              inArray(onboardingCases.id, signs),
+              inArray(onboardingCases.personId, leaving),
+            ),
+          );
   const rows = [...new Map([...exiting, ...recent].map((row) => [row.id, row])).values()];
   const out: KitPartSummary[] = [];
   for (const row of rows) {

@@ -271,7 +271,8 @@ function cellHtml(
     // A sealed column (the declared amounts) holds its masked form beside the value.
     const open =
       column.full && scope.inFull.has('tax.heads') ? row.source.sealed?.[column.field] : undefined;
-    text = open ?? value ?? '';
+    // A line of the record holds its dates as they are stored.
+    text = open ?? printDate(value ?? '');
   }
   if (column.options) return `<td>${tickList(column.options, value)}</td>`;
   if (!column.answer && !(column.field && row.source)) {
@@ -317,7 +318,7 @@ function tableBlock(scope: Scope, block: Extract<Block, { kind: 'table' }>): str
           .join('')}</tr>`,
     )
     .join('');
-  return `<table class="grid"><colgroup>${cols}</colgroup><tr>${head}</tr>${body}</table>`;
+  return `<table class="grid"><colgroup>${cols}</colgroup><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function checklistBlock(
@@ -332,7 +333,7 @@ function checklistBlock(
       return `<tr><td>${n + 1}</td><td>${escapeHtml(row.description)}</td><td>${escapeHtml(row.requirement)}</td><td class="center">${box(s?.submitted ?? false)}</td><td class="center">${box(s?.verified ?? false)}</td><td>${escapeHtml(remarks)}</td></tr>`;
     })
     .join('');
-  return `<table class="grid checklist"><tr><th>#</th><th>${escapeHtml(h.description)}</th><th>${escapeHtml(h.requirement)}</th><th>${escapeHtml(h.submitted)}</th><th>${escapeHtml(h.verified)}</th><th>${escapeHtml(h.remarks)}</th></tr>${rows}</table>`;
+  return `<table class="grid checklist"><thead><tr><th>#</th><th>${escapeHtml(h.description)}</th><th>${escapeHtml(h.requirement)}</th><th>${escapeHtml(h.submitted)}</th><th>${escapeHtml(h.verified)}</th><th>${escapeHtml(h.remarks)}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function indexBlock(
@@ -348,7 +349,7 @@ function indexBlock(
         }</td></tr>`,
     )
     .join('');
-  return `<table class="grid index"><tr><th>${escapeHtml(h.code)}</th><th>${escapeHtml(h.title)}</th><th>${escapeHtml(h.applicability)}</th><th>${escapeHtml(h.status)}</th></tr>${rows}</table>`;
+  return `<table class="grid index"><thead><tr><th>${escapeHtml(h.code)}</th><th>${escapeHtml(h.title)}</th><th>${escapeHtml(h.applicability)}</th><th>${escapeHtml(h.status)}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 const LINE_LABELS: Record<SignatureSlot['lines'][number], string> = {
@@ -467,13 +468,14 @@ table.sheet > thead > tr > td, table.sheet > tbody > tr > td { padding: 0; borde
 .head .code b { font-size: 10.5pt; }
 h1 { font-size: 13pt; font-weight: 600; margin: 0; }
 .subtitle { color: #55555A; margin-bottom: 8px; }
-h2 { font-size: 10.5pt; font-weight: 600; margin: 10px 0 4px; }
+h2 { font-size: 10.5pt; font-weight: 600; margin: 10px 0 4px; break-after: avoid; }
 p { margin: 0 0 7px; orphans: 3; widows: 3; }
-p.note { border: 1px solid #C7C7CC; padding: 6px 8px; }
+p.note { border: 1px solid #C7C7CC; padding: 6px 8px; display: flow-root; }
 table.fields, table.grid { margin: 0 0 9px; }
 table.grid th, table.grid td, table.fields td { border: 1px solid #C7C7CC; padding: 4px 6px;
   text-align: left; vertical-align: top; overflow-wrap: break-word; }
 table.grid th { background: #F2F2F4; font-weight: 600; }
+table.grid td { height: 22px; }
 table.grid tr, table.fields tr { break-inside: avoid; }
 table.grid td.center { text-align: center; }
 table.fields td.label { color: #55555A; width: 22%; }
@@ -488,7 +490,7 @@ table.fields.c1 td.label { width: 34%; }
 .photo { float: right; width: 30mm; height: 38mm; border: 1px solid #8E8E93; margin: 0 0 6px 10px;
   display: flex; align-items: center; justify-content: center; text-align: center; font-size: 8pt;
   color: #55555A; padding: 4px; }
-ol.strike { margin: 0 0 7px; padding-left: 18px; }
+ol.strike { margin: 0 0 7px; padding-left: 0; list-style: none; }
 .signatures { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; break-inside: avoid;
   clear: both; }
 .slot { flex: 1 1 28%; min-width: 45mm; }
@@ -498,7 +500,8 @@ ol.strike { margin: 0 0 7px; padding-left: 18px; }
   font-size: 8pt; color: #55555A; margin-bottom: 3px; }
 .signed { min-height: 40px; border-bottom: 1px solid #1D1D1F; font-size: 8.5pt; margin-bottom: 3px; }
 .line { margin-top: 3px; }
-.stamp { margin: 10px 0 0; font-size: 7.5pt; color: #55555A; clear: both; }
+.tail { break-inside: avoid; }
+.stamp { margin: 4px 0 0; font-size: 7.5pt; color: #55555A; clear: both; }
 `;
 
 function header(ctx: RenderContext, form: FormDefinition | null): string {
@@ -553,11 +556,13 @@ function formSection(ctx: RenderContext, item: RenderForm): string {
     inFull: item.inFull ?? NOTHING,
   };
   const drawn = item.referenceOnly ? { ...item, marks: {} } : item;
-  const body = item.form.blocks.map((b) => renderBlock(scope, b, drawn)).join('\n');
+  const blocks = item.form.blocks.map((b) => renderBlock(scope, b, drawn));
+  const last = blocks.pop() ?? '';
+  const body = blocks.join('\n');
   const notice = item.referenceOnly ? `<p class="note">${REFERENCE_COPY}</p>` : '';
   return sheet(
     header(ctx, item.form),
-    `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}${stampLine(item.form, item.stamp)}`,
+    `${titleBlock(item.form.title, item.form.subtitle)}${notice}${body}<div class="tail">${last}${stampLine(item.form, item.stamp)}</div>`,
   );
 }
 
