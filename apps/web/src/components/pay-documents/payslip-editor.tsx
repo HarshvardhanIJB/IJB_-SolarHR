@@ -4,6 +4,7 @@ import {
   FULL_IDENTIFIERS,
   PAYSLIP_FIELDS,
   type PayslipLayout,
+  unaddedLeave,
 } from '@solarhr/module-payroll-outputs/pure';
 import { Banner, Checkbox } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
@@ -138,6 +139,11 @@ export function PayslipEditor({
       </>
     );
   const earningChoices = setup.lines.filter((l) => l.effect === 'earning');
+  const credited = setup.leaveTypes.filter((l) => l.credited);
+  const unadded = unaddedLeave(
+    value.leave,
+    credited.map((l) => l.code),
+  ).map((code) => credited.find((l) => l.code === code)!.name);
   const deductionChoices = setup.lines.filter((l) => l.effect === 'deduction');
   return (
     <>
@@ -228,6 +234,13 @@ export function PayslipEditor({
         <WordsFields value={value.words} onChange={(words) => set({ words })} />
       </Section>
       <Section title={t('leaveTitle')} hint={t('leaveHint')}>
+        {unadded.length > 0 && (
+          <div data-testid="leave-unadded">
+            <Banner tone="warning" title={t('unaddedTitle')}>
+              {t('unadded', { types: unadded.join(', ') })}
+            </Banner>
+          </div>
+        )}
         <ol className="flex flex-col gap-3" data-testid="leave-columns">
           {value.leave.map((column, i) => {
             const patch = (next: Partial<typeof column>) =>

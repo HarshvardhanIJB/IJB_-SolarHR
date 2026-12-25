@@ -10,6 +10,7 @@ import {
   inWords,
   money,
   parseDocumentLayout,
+  unaddedLeave,
   unmappedCodes,
   type LineRow,
   type PayslipLayout,
@@ -278,6 +279,34 @@ describe('a company’s boxed payslip', () => {
     expect(slipTitle({ ...slip, releasedFrom: '2026-10-01' }, layout)).toBe(
       'PAYSLIP: October-2026 (held pay released)',
     );
+  });
+});
+
+describe('a strip with a column for what was credited', () => {
+  const column = (label: string, measure: 'opening' | 'credited' | 'taken' | 'closing') => ({
+    label,
+    types: ['EL'],
+    measure,
+  });
+  const strip = [column('Start', 'opening'), column('Used', 'taken'), column('End', 'closing')];
+  const added = [strip[0]!, column('Added', 'credited'), strip[1]!, strip[2]!];
+
+  it('adds up across: start, added, used, end', () => {
+    const layout = parseDocumentLayout('payslip', { ...targetLayout(), leave: added });
+    expect(text(payslipBody(sampleSlip(), layout))).toContain(
+      'Start | Added | Used | End | 12 | 1.5 | 1 | 12.5',
+    );
+  });
+
+  it('is named where it is left out and the type is credited, and not otherwise', () => {
+    expect(unaddedLeave(strip, ['EL', 'CL'])).toEqual(['EL']);
+    expect(unaddedLeave(added, ['EL'])).toEqual([]);
+    // A type that is never credited adds up without the column.
+    expect(unaddedLeave(strip, [])).toEqual([]);
+    // With no start to add from, there is nothing to add up.
+    expect(unaddedLeave(strip.slice(1), ['EL'])).toEqual([]);
+    // The company's own strip has no such column, and stays as it is.
+    expect(unaddedLeave(targetLayout().leave, ['EL'])).toEqual(['EL']);
   });
 });
 

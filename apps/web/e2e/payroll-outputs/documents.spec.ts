@@ -54,6 +54,8 @@ test('a company’s own payslip is set out and previewed', async ({ browser, bas
   await page.getByRole('radio', { name: 'Our own' }).click();
   await expect(page.getByTestId('header-rows')).toBeVisible();
   await expect(page.getByTestId('earning-rows').getByTestId('row').first()).toBeVisible();
+  // Earned leave accrues and the starting strip has no column for what was credited.
+  await expect(page.getByTestId('leave-unadded')).toContainText('will not add up across');
   await noSideScroll(page);
   await expectNoRawKeys(page, 'layout screen');
   await expectNoAxeViolations(page, 'layout screen');

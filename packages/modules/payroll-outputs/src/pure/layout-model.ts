@@ -84,6 +84,21 @@ export const LEAVE_MEASURES = [
 ] as const;
 export type LeaveMeasure = (typeof LEAVE_MEASURES)[number];
 
+/**
+ * The leave types a strip shows at the start and at the end but not what was credited between, so
+ * its row will not add up across in a month that credits them.
+ */
+export function unaddedLeave(
+  strip: readonly { measure: LeaveMeasure; types: readonly string[] }[],
+  credited: readonly string[],
+): string[] {
+  const shows = (measure: LeaveMeasure, code: string) =>
+    strip.some((column) => column.measure === measure && column.types.includes(code));
+  return credited.filter(
+    (code) => shows('opening', code) && shows('closing', code) && !shows('credited', code),
+  );
+}
+
 export const WORD_STYLES = ['rupees_first', 'rupees_last', 'bare'] as const;
 export type WordStyle = (typeof WORD_STYLES)[number];
 

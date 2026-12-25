@@ -82,7 +82,7 @@ export interface LayoutScreenData {
   lines: PayLineChoice[];
   /** Codes the last locked run actually paid: the ones a layout should not leave unnamed. */
   paid: PayLineChoice[];
-  leaveTypes: { code: string; name: string }[];
+  leaveTypes: { code: string; name: string; credited: boolean }[];
   sourced: { gratuityProvision: boolean; insuranceCost: boolean };
   entities: { id: string; name: string; canPropose: boolean }[];
   canProposeForAll: boolean;
@@ -146,6 +146,8 @@ export async function layoutScreenData(
     leaveTypes: (await listLeaveTypes(reading, { asOf: input.today })).map((t) => ({
       code: t.code,
       name: t.name,
+      // Days of it can be added during a month: by accrual, or earned as time off.
+      credited: Boolean(t.version?.accrues) || t.category === 'comp_off',
     })),
     sourced: {
       gratuityProvision: figureSourced('gratuityProvision'),

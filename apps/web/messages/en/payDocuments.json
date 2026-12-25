@@ -204,7 +204,9 @@
     "sizeTitle": "Size on paper",
     "sizeHint": "Smaller print fits a long payslip on one page.",
     "size": "Print size",
-    "percent": "{percent}%"
+    "percent": "{percent}%",
+    "unaddedTitle": "The strip will not add up across",
+    "unadded": "{types} can be added during a month, and no column shows it: the balance at the end will not be the balance at the start less what was taken. A column showing “Added in the month” makes it add up."
   },
   "register": {
     "standardTitle": "Standard register",
