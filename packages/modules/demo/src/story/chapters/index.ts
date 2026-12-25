@@ -9,6 +9,7 @@ import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { learningChapter } from './learning';
+import { musterChapter } from './muster';
 import { payChapter } from './pay';
 import { payDocumentsChapter } from './pay-documents';
 import { peopleChapter } from './people';
@@ -18,6 +19,7 @@ import { recordsChapter } from './records';
 import { reportsChapter } from './reports';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
+import { taxChapter } from './tax';
 import { timeChapter } from './time';
 import { timesheetsChapter } from './timesheets';
 
@@ -46,11 +48,15 @@ export const CHAPTERS: Chapter[] = [
   payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
+  // Before pay: the runs use what people declared.
+  taxChapter,
   payChapter,
   // After pay: the earlier cycle is paid by now, so the next ones can be opened.
   incentivesLateChapter,
   exitsLateChapter,
   statutoryChapter,
+  // After time: the company's day codes and this cycle's muster.
+  musterChapter,
   bonusChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.

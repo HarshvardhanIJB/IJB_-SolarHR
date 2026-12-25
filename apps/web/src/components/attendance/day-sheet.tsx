@@ -107,7 +107,7 @@ export function DaySheet({
         description={d?.person.name ?? ''}
         width="lg"
         footer={
-          own && d && !asking && !closed ? (
+          own && d && !asking && !closed && d.correction?.open !== false ? (
             <Button variant="primary" onClick={() => setAsking(true)} data-testid="ask-correction">
               {t('askCorrection')}
             </Button>
@@ -142,7 +142,7 @@ export function DaySheet({
             <div className="flex flex-wrap items-center gap-2">
               {record ? (
                 <Badge tone={STATUS_TONE[record.status as keyof typeof STATUS_TONE]}>
-                  {t(`status.${record.status as 'present'}`)}
+                  {d.code?.name ?? t(`status.${record.status as 'present'}`)}
                 </Badge>
               ) : (
                 <Badge tone="neutral">{t('noRecord')}</Badge>
@@ -154,6 +154,14 @@ export function DaySheet({
                 </Badge>
               ))}
             </div>
+
+            {own && d.correction && !closed && (
+              <p className="text-callout text-text-2" data-testid="correction-until">
+                {t(d.correction.open ? 'correctionUntil' : 'correctionClosed', {
+                  date: formatDay(d.correction.lastDay, locale, 'long'),
+                })}
+              </p>
+            )}
 
             {record && (
               <DescriptionList

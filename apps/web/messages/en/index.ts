@@ -25,6 +25,7 @@ import leave from './leave.json';
 import backup from './backup.json';
 import incentives from './incentives.json';
 import loans from './loans.json';
+import taxDeclarations from './taxDeclarations.json';
 import goLive from './goLive.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
@@ -77,6 +78,7 @@ const en = {
   backup,
   incentives,
   loans,
+  taxDeclarations,
   goLive,
   movements,
   offboarding,

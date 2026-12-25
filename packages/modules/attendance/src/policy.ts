@@ -1,11 +1,13 @@
 import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
-import { evaluateLookup, type Resolution, type RuleBook } from '@solarhr/rules';
+import { evaluateLookup, type Resolution, type RuleBook, type Value } from '@solarhr/rules';
 import { attendancePolicyPack } from './packs';
 import type { DayPolicy, StatutoryLimits } from './engine';
 import {
+  ANY,
   COUNTRY,
   HOLIDAY_WORK_OUTCOMES,
+  LATE_PACK,
   LOCATION_MODES,
   POLICY_PACK,
   SELFIE_MODES,
@@ -13,6 +15,8 @@ import {
   type LocationMode,
   type SelfieMode,
 } from './constants';
+import { WINDOW_UNITS, type WindowUnit } from './pure/correction';
+import { LATE_COUNTING, LATE_MONTHS, type LateRule } from './pure/late';
 
 /*
  * Reading the attendance policy. Every number comes from the rule versions in force on the date
@@ -97,15 +101,17 @@ export function readGradePolicy(
   book: RuleBook,
   gradeCode: string | null,
   date: string,
+  locationCode: string | null = null,
 ): GradePolicy | null {
   try {
     const resolution = book.resolve(POLICY_PACK, { date, scope: { country: COUNTRY } });
     // A missing grade reads the `default` row.
     const r = new Reader(resolution, gradeCode ?? '');
     const versionIds = [resolution.versionId];
+    const own = readOwnGrace(book, gradeCode, locationCode, date);
     return {
       day: {
-        graceMinutes: r.number('grace_minutes'),
+        graceMinutes: own?.minutes ?? r.number('grace_minutes'),
         earlyLeaveGraceMinutes: r.number('early_leave_grace_minutes'),
         halfDayMinMinutes: r.number('half_day_min_minutes'),
         fullDayMinMinutes: r.number('full_day_min_minutes'),
@@ -113,7 +119,7 @@ export function readGradePolicy(
         earlyHalfDayBeforeMinutes: r.number('early_half_day_before_minutes'),
         autoCheckoutEnabled: r.bool('auto_checkout'),
         autoCheckoutDelayMinutes: r.number('auto_checkout_delay_minutes'),
-        versionIds,
+        versionIds: own ? [...versionIds, own.versionId] : versionIds,
       },
       capture: {
         selfie: oneOf(r.text('selfie'), SELFIE_MODES, 'off'),
@@ -134,6 +140,96 @@ export function readGradePolicy(
   } catch {
     return null;
   }
+}
+
+/** Reads a field of the late pack for a grade and a location; `*` rows answer for any. */
+function lateReader(
+  book: RuleBook,
+  gradeCode: string | null,
+  locationCode: string | null,
+  date: string,
+): { versionId: string; value: (field: string) => Value | null } | null {
+  let resolution: Resolution;
+  try {
+    resolution = book.resolve(LATE_PACK, { date, scope: { country: COUNTRY } });
+  } catch {
+    return null;
+  }
+  const grade = gradeCode ?? ANY;
+  const location = locationCode ?? ANY;
+  return {
+    versionId: resolution.versionId,
+    value: (field) => {
+      try {
+        const table = resolution.lookup(field);
+        const keys = [
+          [grade, location],
+          [grade, ANY],
+          [ANY, location],
+          [ANY, ANY],
+        ].find((k) => table.rows.some((row) => row.keys[0] === k[0] && row.keys[1] === k[1]));
+        if (keys) return evaluateLookup(table, keys);
+        return table.default === undefined ? null : evaluateLookup(table, [ANY, ANY]);
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+const asNumber = (v: Value | null): number | null =>
+  v?.t === 'number' ? Number(v.v.n) / Number(v.v.d) : null;
+const asText = (v: Value | null): string | null => (v?.t === 'text' ? v.v : null);
+const asBoolean = (v: Value | null): boolean => v?.t === 'boolean' && v.v;
+
+function readOwnGrace(
+  book: RuleBook,
+  gradeCode: string | null,
+  locationCode: string | null,
+  date: string,
+): { minutes: number; versionId: string } | null {
+  const r = lateReader(book, gradeCode, locationCode, date);
+  const minutes = r ? asNumber(r.value('late_grace_minutes')) : null;
+  return r && minutes !== null ? { minutes, versionId: r.versionId } : null;
+}
+
+/** The late-arrival rule in force for a grade and location; null when there is none or it is off. */
+export function readLatePolicy(
+  book: RuleBook,
+  gradeCode: string | null,
+  locationCode: string | null,
+  date: string,
+): (LateRule & { versionIds: string[] }) | null {
+  const r = lateReader(book, gradeCode, locationCode, date);
+  if (!r) return null;
+  const every = asNumber(r.value('late_arrivals_per_deduction')) ?? 0;
+  const days = asNumber(r.value('late_deduction_days')) ?? 0;
+  if (every < 1 || days <= 0) return null;
+  const leaveType = (asText(r.value('late_leave_type')) ?? '').trim();
+  return {
+    every: Math.floor(every),
+    allowance: Math.max(0, Math.floor(asNumber(r.value('late_allowance_per_month')) ?? 0)),
+    counting: oneOf(asText(r.value('late_counting')) ?? '', LATE_COUNTING, 'after_allowance'),
+    includeEarlyExit: asBoolean(r.value('late_include_early_exit')),
+    deductionMilli: Math.round(days * 1000),
+    leaveTypeCode: leaveType === '' || leaveType.toLowerCase() === 'none' ? null : leaveType,
+    month: oneOf(asText(r.value('late_month')) ?? '', LATE_MONTHS, 'calendar'),
+    versionIds: [r.versionId],
+  };
+}
+
+/** How the correction window is counted; calendar days with no cut-off where the pack says nothing. */
+export function readCorrectionPolicy(
+  book: RuleBook,
+  gradeCode: string | null,
+  locationCode: string | null,
+  date: string,
+): { unit: WindowUnit; untilCutOff: boolean } {
+  const r = lateReader(book, gradeCode, locationCode, date);
+  return {
+    unit: oneOf(asText(r?.value('correction_window_unit') ?? null) ?? '', WINDOW_UNITS, 'calendar'),
+    untilCutOff: asBoolean(r?.value('correction_until_cutoff') ?? null),
+  };
 }
 
 /**

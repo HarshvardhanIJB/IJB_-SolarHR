@@ -130,7 +130,7 @@ export function PersonDaysSheet({
                       <Badge
                         tone={STATUS_TONE[day.status as keyof typeof STATUS_TONE] ?? 'neutral'}
                       >
-                        {ts(day.status as never)}
+                        {day.code ? `${day.code.code} · ${day.code.name}` : ts(day.status as never)}
                       </Badge>
                     </span>
                     <span className="num min-w-24 text-text-2">

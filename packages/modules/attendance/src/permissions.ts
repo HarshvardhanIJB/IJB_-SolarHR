@@ -19,6 +19,10 @@ export const attendancePermissions = definePermissions({
   'attendance.selfie.view': 'View punch selfies in scope (every view is audited)',
   'attendance.record.recompute': 'Recompute attendance days after an input changed',
   'attendance.policy.read': 'View the attendance policy by grade',
+  'attendance.code.manage': 'Set the codes and names that attendance days are shown with',
+  'attendance.late.read': 'See late arrivals and the deductions they would cost, in scope',
+  'attendance.late.decide': 'Confirm or set aside a deduction for late arrivals, in scope',
+  'attendance.late.reverse': 'Give back a confirmed deduction for late arrivals',
 });
 export type AttendancePermission = keyof typeof attendancePermissions;
 const p = attendancePermissions;
@@ -37,18 +41,21 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'attendance.holiday_work.read',
     'attendance.roster.read',
     'attendance.policy.read',
+    'attendance.late.read',
   ],
   payroll: [
     'attendance.record.read',
     'attendance.holiday_work.read',
     'attendance.holiday_work.export',
     'attendance.policy.read',
+    'attendance.late.read',
   ],
   director: [
     'attendance.record.read',
     'attendance.regularisation.read',
     'attendance.holiday_work.read',
     'attendance.policy.read',
+    'attendance.late.read',
   ],
   hiring_manager: [
     ['attendance.record.read', 'team'],
@@ -56,6 +63,8 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     ['attendance.holiday_work.read', 'team'],
     'attendance.roster.read',
     'attendance.policy.read',
+    ['attendance.late.read', 'team'],
+    ['attendance.late.decide', 'team'],
   ],
   interviewer: [
     'attendance.punch.self',

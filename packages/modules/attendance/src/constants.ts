@@ -2,6 +2,11 @@
  * Plain constants safe to import from browser code (no database, no server modules).
  */
 export const POLICY_PACK = 'attendance_policy';
+/** Late arrivals and the correction window, by grade and location. */
+export const LATE_PACK = 'attendance_late_policy';
+/** Lookup dimension holding the work location's code; `*` stands for any grade or location. */
+export const LOCATION_DIMENSION = 'location';
+export const ANY = '*';
 export const COUNTRY = 'IN';
 /** Lookup dimension holding the grade code (a `grades.code`). */
 export const GRADE_DIMENSION = 'grade';
@@ -21,6 +26,8 @@ export const AUDIT = {
   regularisation: 'attendance.regularisation',
   claim: 'attendance.holiday_work',
   selfie: 'attendance.selfie',
+  codeSet: 'attendance.code_set',
+  late: 'attendance.late_deduction',
 } as const;
 
 export const SELFIE_DOCUMENT_TYPE = 'attendance_selfie';

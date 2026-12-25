@@ -849,7 +849,7 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         }),
       );
       expect(await refusal(late())).toBe('errors.learning.attemptClosed');
-      // Assigned again it is a new round, with attempts of its own.
+      // The closed attempt did not use up the granted try.
       const fresh = await as(bala, (s) => startAttempt(s, posh));
       expect(fresh.attemptId).not.toBe(granted.attemptId);
       await as(bala, (s) => submitAttempt(s, { attemptId: fresh.attemptId, answers: {} }));
@@ -1358,6 +1358,126 @@ describe.skipIf(!gate.available)('learning (database)', () => {
       expect(await refusal(as(bala, (s) => startAttempt(s, harness)))).toBe(
         'errors.learning.alreadyPassed',
       );
+    });
+
+    it('gives no fresh attempts by taking a round back and giving it again', async () => {
+      pin('2029-07-01');
+      const winch = await training('Winch care');
+      await as(hr, (s) =>
+        saveAssessment(s, { trainingId: winch, passPercent: 60, attemptsAllowed: 1, active: true }),
+      );
+      await question(winch, {});
+      await assign('bala', winch, '2029-07-31');
+      const first = await as(bala, (s) => startAttempt(s, winch));
+      await as(bala, (s) => submitAttempt(s, { attemptId: first.attemptId, answers: {} }));
+      await as(lead, async (s) => cancelAssignment(s, (await rowOf('bala', winch)).id));
+      await as(lead, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.bala],
+          trainingId: winch,
+          dueOn: '2029-08-31',
+        }),
+      );
+      expect(await as(bala, (s) => myAssessment(s, winch))).toMatchObject({ attemptsUsed: 1 });
+      expect(await refusal(as(bala, (s) => startAttempt(s, winch)))).toBe(
+        'errors.learning.noAttemptsLeft',
+      );
+      // Only the training administrator gives another.
+      await as(hr, async (s) => grantAttempt(s, (await rowOf('bala', winch)).id));
+      await as(bala, (s) => startAttempt(s, winch));
+    });
+
+    it('lets nobody take back their own, or give it to themself again', async () => {
+      pin('2029-07-02');
+      const own = await addEmployeeLogin(t, {
+        name: team.names.chetan,
+        personId: team.persons.chetan,
+        roleKey: 'hr_admin',
+      });
+      const pulley = await training('Pulley care');
+      await assign('chetan', pulley, '2029-07-31');
+      const round = await rowOf('chetan', pulley);
+      expect(await refusal(as(own, (s) => cancelAssignment(s, round.id)))).toBe(
+        'errors.learning.ownAssignment',
+      );
+      await as(hr, (s) => cancelAssignment(s, round.id));
+      const again = as(own, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.chetan],
+          trainingId: pulley,
+          dueOn: '2029-08-31',
+        }),
+      );
+      expect(await refusal(again)).toBe('errors.learning.ownAssignment');
+    });
+
+    it('never opens a second round beside one opened again', async () => {
+      pin('2029-07-03');
+      const cable = await training('Cable care');
+      await assign('bala', cable, '2029-07-31');
+      const session = await yard(cable, '2029-07-04');
+      await as(hr, (s) => nominate(s, { sessionId: session, personIds: [team.persons.bala] }));
+      pin('2029-07-04', '13:00');
+      const mark = (attendance: 'attended' | null) =>
+        as(hr, (s) =>
+          markAttendance(s, {
+            sessionId: session,
+            marks: [{ personId: team.persons.bala, attendance }],
+          }),
+        );
+      await mark('attended');
+      await assign('bala', cable, '2029-08-31');
+      await as(hr, async (s) => cancelAssignment(s, (await rowOf('bala', cable)).id));
+      await mark(null);
+      expect(await assign('bala', cable, '2029-09-30')).toEqual({ assigned: 0, skipped: 1 });
+      const open = (await rowsOf(cable)).filter((r) => !r.completedOn && !r.cancelledOn);
+      expect(open.map((r) => r.cycle)).toEqual([1]);
+    });
+
+    it('counts no session older than the training would be good for', async () => {
+      pin('2029-07-05');
+      const winter = await training('Cold weather work');
+      const session = await yard(winter, '2029-07-06');
+      await as(hr, (s) => nominate(s, { sessionId: session, personIds: [team.persons.dev] }));
+      pin('2029-07-06', '13:00');
+      await as(hr, (s) =>
+        markAttendance(s, {
+          sessionId: session,
+          marks: [{ personId: team.persons.dev, attendance: 'attended' }],
+        }),
+      );
+      pin('2030-08-01');
+      await assign('dev', winter, '2030-08-31');
+      const round = await rowOf('dev', winter);
+      const seat = (await as(hr, (s) => getSession(s, session))).roster[0]!;
+      expect(seat.notCounted).toBeNull();
+      const credit = { assignmentId: round.id, sessionId: session };
+      expect(await refusal(as(hr, (s) => creditAttendance(s, credit)))).toBe(
+        'errors.learning.nothingToCredit',
+      );
+    });
+
+    it('takes a changed rule’s open rows along with it', async () => {
+      pin('2030-08-02');
+      const rule = (await as(hr, listRules)).find((r) => r.name === 'Rescue for technicians')!;
+      const changed = await as(hr, (s) =>
+        saveRule(s, {
+          replaces: rule.id,
+          name: rule.name,
+          trainingId: rule.trainingId,
+          gradeIds: [...rule.gradeIds],
+          departmentIds: [],
+          positionIds: [],
+          locationIds: [],
+          legalEntityIds: [...rule.legalEntityIds],
+          joinersOnly: false,
+          dueDays: 20,
+          joinerDueDays: null,
+          repeatMonths: null,
+          effectiveFrom: '2030-08-02',
+        }),
+      );
+      expect((await rowOf('asha', rule.trainingId)).ruleId).toBe(changed.id);
     });
   });
 });

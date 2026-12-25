@@ -20,6 +20,7 @@ import { buildDocumentHtml, entityImages, type LetterEntity } from '@solarhr/cor
 import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
 import { delegated, orgDays, require_, type FileDeps } from './context';
 import { sha256 } from './hash';
+import { runMusterSweep } from './muster';
 import { registerData } from './register-data';
 import { calendarEntitiesResource } from './resources';
 import {
@@ -419,6 +420,10 @@ export async function runRegisterSweep(
   const renderer = options.deps.renderer;
   const out = { rendered: 0, failed: 0 };
   if (!renderer) return out;
+  // The company muster's PDFs are drawn on the same pass.
+  const muster = await runMusterSweep(db, options);
+  out.rendered += muster.rendered;
+  out.failed += muster.failed;
   const queued = await db
     .select()
     .from(statutoryRegisterFiles)

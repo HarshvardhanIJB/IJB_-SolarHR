@@ -14,6 +14,7 @@ import {
   type TaxMonthRecord,
 } from '@solarhr/payroll';
 import type { Scope } from '@solarhr/rules';
+import type { DeclaredTax } from '../declarations';
 import { halfYearStart, monthOf, monthsBetween } from './calendar';
 import { milliToText, textToMilli } from './days';
 import type { RunKind } from './states';
@@ -28,7 +29,8 @@ import type { RunKind } from './states';
  *   time                         period close (payable days of the attendance period the pay group reads)
  *   year to date, history,       this module's own earlier locked runs
  *   carry-forwards, tax months
- *   tax regime and declarations  onboarding's joining declaration, else the tax pack's default regime
+ *   tax regime and declarations  the registered yearly declaration, else onboarding's joining one,
+ *                                else the tax pack's default regime with nothing declared
  *   one-offs                     approved adjustments and registered input sources
  *   policy                       the payroll policy pack
  */
@@ -75,6 +77,8 @@ export interface TaxFacts {
     professionalTax: bigint;
     tds: bigint;
   }[];
+  /** What only a yearly declaration carries (absent for the joining declaration or none). */
+  declared?: Omit<DeclaredTax, 'regime' | 'previousEmployers'>;
 }
 
 export interface AssembleArgs {
@@ -96,6 +100,14 @@ export interface AssembleArgs {
   /** `esi.contribution_period` for this pay date ("1" or "2"), when it could be read. */
   esiPeriodNumber: string | null;
   earlier: readonly EarlierRow[];
+  /**
+   * Tax first year (missing month): the periods (first day, as on the run) of locked regular runs of
+   * the pay group the person belonged to for that period, as payroll-run resolves membership. A
+   * period among them with no row of the person paid in it is a month known to have paid nothing.
+   */
+  groupLockedPeriods?: readonly string[];
+  /** Months ('YYYY-MM') of the tax year the person was employed in but in no pay group. */
+  monthsWithoutPayGroup?: readonly string[];
   /** Carried codes a source says are no longer owed (written off, closed): not taken again. */
   noLongerOwed?: ReadonlySet<string>;
   oneOffEarnings: readonly OneOffEarning[];
@@ -119,6 +131,8 @@ export interface AssemblyNotes {
   reversalsApplied: { payPeriodFrom: string; milli: number }[];
   /** Late loss of pay or reversals for periods this module never paid (cannot be applied). */
   unplaced: { payPeriodFrom: string; kind: 'late_lop' | 'reversal' }[];
+  /** Periods recorded for tax as months of nil pay (the group's run locked without the person). */
+  nilTaxPeriods: string[];
 }
 
 const ORDER = (a: EarlierRow, b: EarlierRow) =>
@@ -205,6 +219,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     historyRefs: [],
     reversalsApplied: [],
     unplaced: [],
+    nilTaxPeriods: [],
   };
   const earlier = [...args.earlier].filter((r) => r.mode !== 'release').sort(ORDER);
 
@@ -308,6 +323,26 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
         : rec,
     );
   }
+  // A period the person's own pay group locked without paying them is known: nil pay. Keyed like
+  // the records above (the run's first day); a real record of the period, from any run, wins.
+  const real = [...byPeriod.values()].sort((a, b) => (a.periodFrom < b.periodFrom ? -1 : 1));
+  for (const p of [...new Set(args.groupLockedPeriods ?? [])].sort()) {
+    if (p < args.taxYear.start || p > args.taxYear.end || p >= period.from) continue;
+    if (byPeriod.has(p)) continue;
+    // No regime of its own: the one applied before it, so the nil month never reads as a change.
+    const before = real.filter((r) => r.periodFrom < p).at(-1) ?? real[0];
+    byPeriod.set(p, {
+      periodFrom: p,
+      taxableSalary: 0n,
+      hraReceived: 0n,
+      basicSalary: 0n,
+      professionalTax: 0n,
+      tds: 0n,
+      regime: before?.regime ?? args.tax.regime,
+      nilPay: true,
+    });
+    notes.nilTaxPeriods.push(p);
+  }
   const months = [...byPeriod.values()].sort((a, b) => (a.periodFrom < b.periodFrom ? -1 : 1));
 
   // ESI: covered earlier in this contribution period.
@@ -346,18 +381,42 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     esi: { ...args.statutory.esi, coveredEarlierInPeriod: coveredEarlier },
   };
 
+  const declared = args.tax.declared;
   const details = {
     ...(args.tax.taxYear ? { taxYear: args.tax.taxYear } : {}),
-    ...(months.length > 0 ? { regimeSoFar: months.at(-1)!.regime, months } : {}),
+    ...(months.length > 0
+      ? {
+          // A regime payroll reopened is not held to the one applied so far: the engine would
+          // refuse the approved change.
+          ...(declared?.regimeReopened ? {} : { regimeSoFar: months.at(-1)!.regime }),
+          months,
+        }
+      : {}),
     ...(Object.keys(args.tax.claims).length > 0
       ? {
           claims: Object.fromEntries(
-            Object.entries(args.tax.claims).map(([head, declared]) => [head, { declared }]),
+            Object.entries(args.tax.claims).map(([head, amount]) => [
+              head,
+              declared?.claims[head] ?? { declared: amount },
+            ]),
           ),
         }
       : {}),
+    ...(declared && declared.rent.length > 0 ? { rent: declared.rent } : {}),
+    ...(declared?.selfOccupiedInterest
+      ? {
+          houseProperty: {
+            selfOccupiedInterest: declared.selfOccupiedInterest,
+            letOutIncome: 0n,
+          },
+        }
+      : {}),
+    ...(declared?.parentsSenior ? { parentsSenior: true } : {}),
     ...(args.tax.previousEmployers.length > 0
       ? { previousEmployers: args.tax.previousEmployers }
+      : {}),
+    ...((args.monthsWithoutPayGroup?.length ?? 0) > 0
+      ? { monthsWithoutPayGroup: [...new Set(args.monthsWithoutPayGroup)].sort() }
       : {}),
   };
 
@@ -395,7 +454,15 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       ...(Object.keys(details).length > 0 ? { details } : {}),
     },
     ytd: { professionalTax: ytdPt, ptBasisGrossBefore: ptBasis },
-    policy: args.policy,
+    policy: declared?.proofsFromMonth
+      ? {
+          ...args.policy,
+          tax: {
+            oneOffMethod: args.policy.tax?.oneOffMethod ?? 'tax_in_month',
+            proofsRequiredFromMonth: declared.proofsFromMonth,
+          },
+        }
+      : args.policy,
     history,
     ...(afterExit ? { afterExit: { panOnRecord: afterExit.panOnRecord } } : {}),
   };

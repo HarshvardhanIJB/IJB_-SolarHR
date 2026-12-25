@@ -21,8 +21,10 @@ export interface PdfRenderer {
   render(input: {
     html: string;
     footerLeft?: string;
-    /** Paper size and orientation; A4 portrait when left out. */
+    /** Paper size, orientation and margins; A4 portrait with a letter's margins when left out. */
     page?: PageSpec | undefined;
+    /** Lines at the top right of every page. The page number then sits under them. */
+    header?: { right?: readonly string[] | undefined } | undefined;
   }): Promise<Buffer>;
 }
 
