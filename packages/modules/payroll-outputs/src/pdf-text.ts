@@ -29,7 +29,7 @@ export async function pdfPages(
     const page = await pdf.getPage(n);
     const [x0, y0, x1, y1] = page.view as [number, number, number, number];
     const items = (await page.getTextContent()).items.flatMap((item) =>
-      'str' in item && item.str
+      'str' in item && item.str.trim()
         ? [{ text: item.str, x: item.transform[4]!, y: item.transform[5]!, width: item.width }]
         : [],
     );

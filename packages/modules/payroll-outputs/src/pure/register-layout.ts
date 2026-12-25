@@ -15,6 +15,7 @@ import {
   type RegisterFigure,
   type RegisterLayout,
 } from './layout-model';
+import { textEms } from './glyphs';
 import { sum } from './money';
 import { registerColumns, type LineEffect, type RegisterPerson, type StoredLine } from './register';
 
@@ -439,37 +440,42 @@ export function cellText(cell: TableCell, decimals: 0 | 2): string {
  * further sheets, each repeating whose row it is, or all on one, the type shrinking to fit.
  */
 
-/** Across the sheet inside its 18 mm side margins, with a little to spare, millimetres. */
+/** Across the sheet inside 18 mm side margins, with a little to spare, millimetres. */
 const ACROSS = { A4: 297 - 36 - 2, A3: 420 - 36 - 2 } as const;
 const MM_PER_PT = 0.3528;
-/** A cell's padding and rule, millimetres. */
-const CELL_MM = 0.9;
-/** Generous widths of one character, in ems of the type size. */
-const EM = { figure: 0.63, letter: 0.58, heading: 0.6 };
-/** A name longer than this wraps between its words. */
-const TEXT_RUN = 14;
+/** A cell's padding and rules, millimetres. */
+const CELL_MM = 1;
+/** A name wider than this, in ems, wraps between its words. */
+const TEXT_RUN = 8;
 
-/** The longest piece that cannot wrap: a line may break at a space, or after a slash. */
-const wordLength = (text: string) =>
-  Math.max(0, ...text.split(/\s+|(?<=\/)/).map((word) => word.length));
+/** The widest piece that cannot wrap: a line may break at a space, or after a slash. */
+const widestWord = (text: string, bold: boolean) =>
+  Math.max(0, ...text.split(/\s+|(?<=\/)/).map((word) => textEms(word, bold)));
 
-/** Lengths to assume for figures, where the real ones are not known yet. */
+/** Lengths to assume for figures, in characters, where the real ones are not known yet. */
 export interface FigureLengths {
   money: number;
   days: number;
 }
 
-/** What a column needs, in ems: its longest word, and its figures on one line. */
+/**
+ * What a column needs, in ems, from the text it will hold: the widest word of its heading, and its
+ * widest cell (a figure whole on one line; a name up to a length, then by its words). The heading
+ * and the totals row print bold and are measured so.
+ */
 function emsOf(table: RegisterTable, index: number, assumed?: FigureLengths): number {
   const column = table.columns[index]!;
-  const texts = [...table.rows, table.totals].map((r) => cellText(r[index]!, column.decimals));
+  const cell = (value: TableCell, bold: boolean) => {
+    const text = cellText(value, column.decimals);
+    return column.kind === 'text'
+      ? Math.max(widestWord(text, bold), Math.min(textEms(text, bold), TEXT_RUN))
+      : textEms(text, bold);
+  };
   const inCells =
-    column.kind === 'text'
-      ? texts.map((t) => Math.max(wordLength(t), Math.min(t.length, TEXT_RUN)) * EM.letter)
-      : assumed
-        ? [assumed[column.kind] * EM.figure]
-        : texts.map((t) => t.length * EM.figure);
-  return Math.max(wordLength(column.label) * EM.heading, ...inCells, 2 * EM.letter);
+    assumed && column.kind !== 'text'
+      ? [textEms('8'.repeat(assumed[column.kind]), true)]
+      : [...table.rows.map((r) => cell(r[index]!, false)), cell(table.totals[index]!, true)];
+  return Math.max(widestWord(column.label, true), ...inCells, 1);
 }
 
 /** The type, in points, at which every column would fit across one sheet of the paper. */
@@ -557,7 +563,8 @@ export function registerTableHtml(table: RegisterTable): string {
           `Printed over ${plan.sheets.length} sheets: on one ${table.paper.page} sheet the type would be ${plan.tooSmall} pt, under the ${MIN_TYPE_PT} pt smallest.`,
         ];
   return `<style>
-.sr { font-size: ${plan.typeSize}pt; color: #000; }
+/* Held to the printable width and centred, whether or not the page rule gives side margins. */
+.sr { font-size: ${plan.typeSize}pt; color: #000; max-width: ${ACROSS[table.paper.page]}mm; margin: 0 auto; }
 .sr h1 { font-size: 11pt; text-align: center; margin: 0 0 2px; }
 .sr .days { text-align: center; margin: 0 0 6px; }
 .sr .part { text-align: right; margin: 0 0 2px; }
