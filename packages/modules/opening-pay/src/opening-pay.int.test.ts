@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import { openingPayBatches, openingPayRecords, openingPaySettings, people } from '@solarhr/db';
-import { approveRequest, rejectRequest, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, rejectRequest, systemActor, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -571,6 +571,28 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       }),
     );
     expect(wages.map((w) => w.periodFrom.slice(0, 7))).toEqual([...MONTHS, '2027-02']);
+  });
+
+  it('gives the product’s own previews, with no one signed in, what a run would read', async () => {
+    // The ESI question of benefits and the valuing of leave preview a month as the system.
+    const preview = await as(systemActor(t.orgId), (s) =>
+      previewPersonPay(s, {
+        payGroupId: team.payGroupId,
+        month: '2027-03',
+        personId: personId('director'),
+      }),
+    );
+    expect(preview.problems).toEqual([]);
+    expect(preview.input!.tax.ytdTds).toBeGreaterThan(0n);
+    // Someone with nothing brought in is previewed as before.
+    const none = await as(systemActor(t.orgId), (s) =>
+      previewPersonPay(s, {
+        payGroupId: team.payGroupId,
+        month: '2027-03',
+        personId: personId('chetan'),
+      }),
+    );
+    expect(none.problems).toEqual([]);
   });
 
   it('refuses a month a locked run holds, and replaces earlier months with a new version', async () => {

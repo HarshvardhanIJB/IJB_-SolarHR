@@ -14,6 +14,7 @@ export function ComplianceNav() {
   const items = [
     { id: 'calendar', href: '/staff/compliance', show: access.calendar },
     { id: 'registers', href: '/staff/compliance/registers', show: access.registers },
+    { id: 'muster', href: '/staff/compliance/muster', show: access.muster },
     { id: 'settings', href: '/staff/compliance/settings', show: access.calendar },
   ].filter((i) => i.show);
   if (items.length < 2) return null;

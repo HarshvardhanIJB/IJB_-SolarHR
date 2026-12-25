@@ -78,6 +78,26 @@ export {
   type RegisterFileView,
   type TemplateRow,
 } from './registers';
+export {
+  downloadMuster,
+  listMusterFiles,
+  listMusterLayouts,
+  listMusterPeriods,
+  musterCodes,
+  musterEntities,
+  previewMuster,
+  requestMuster,
+  runMusterSweep,
+  saveMusterLayout,
+  saveMusterNote,
+  type MusterFileView,
+  type MusterLayoutRow,
+  type MusterView,
+} from './muster';
+export type { MusterPeriod } from './muster-data';
+export { musterHtml, musterWorkbook } from './muster-render';
+export { registerAttendanceBridge } from './attendance-bridge';
+export { LATE_CLOSE_ITEMS, registerLateCloseItems } from './close-items';
 export { runReminderSweep, type ReminderResult } from './reminders';
 export { loadSources, type SourceLoader, type Sources } from './sources';
 export type { FileDeps } from './context';

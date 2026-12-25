@@ -3,8 +3,8 @@ import { grades, rulePacks, ruleVersions } from '@solarhr/db';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import { systemActor, withScope } from '@solarhr/core';
 import { ruleRepository } from '@solarhr/module-rules';
-import { POLICY_PACK } from './constants';
-import { demoPolicyVersion } from './demo-policy';
+import { LATE_PACK, POLICY_PACK } from './constants';
+import { demoLateVersion, demoPolicyVersion } from './demo-policy';
 import { ATTENDANCE_PACKS } from './packs';
 
 /**
@@ -41,18 +41,27 @@ export async function ensureAttendancePacks(
       summary.packsAdded += 1;
     }
     if (!options.withDemoValues) return;
-    const gradeRows = await s.tx
-      .select({ code: grades.code })
-      .from(grades)
-      .where(eq(grades.orgId, orgId))
-      .orderBy(grades.rank);
-    const existing = await s.tx
-      .select({ id: ruleVersions.id })
-      .from(ruleVersions)
-      .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, POLICY_PACK)));
-    if (existing.length > 0) return;
-    await repo.saveVersion(demoPolicyVersion(gradeRows.map((g) => g.code)));
-    summary.versionsAdded += 1;
+    const hasVersion = async (packKey: string) =>
+      (
+        await s.tx
+          .select({ id: ruleVersions.id })
+          .from(ruleVersions)
+          .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, packKey)))
+          .limit(1)
+      ).length > 0;
+    if (!(await hasVersion(POLICY_PACK))) {
+      const gradeRows = await s.tx
+        .select({ code: grades.code })
+        .from(grades)
+        .where(eq(grades.orgId, orgId))
+        .orderBy(grades.rank);
+      await repo.saveVersion(demoPolicyVersion(gradeRows.map((g) => g.code)));
+      summary.versionsAdded += 1;
+    }
+    if (!(await hasVersion(LATE_PACK))) {
+      await repo.saveVersion(demoLateVersion());
+      summary.versionsAdded += 1;
+    }
   });
   return summary;
 }

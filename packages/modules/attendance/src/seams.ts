@@ -1,4 +1,5 @@
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import type { LeaveDayDetail } from './pure/day-codes';
 
 /*
  * Seams for later packages. Until they register, there are no holidays, no leave and no closed
@@ -46,6 +47,78 @@ export type PeriodLock = (
   query: { personId: string; date: string },
 ) => Promise<boolean>;
 
+/** Approved leave with the type of each day, for the codes days are shown with. */
+export type LeaveDetailProvider = (
+  s: ScopedSession,
+  query: LeaveQuery,
+) => Promise<readonly (LeaveDayDetail & { personId: string; date: string })[]>;
+
+/** The attendance period (cycle) holding a person's day, and its cut-off date; null without one. */
+export type CycleProvider = (
+  s: ScopedSession,
+  query: { personId: string; date: string },
+) => Promise<{ from: string; to: string; cutOffDate: string } | null>;
+
+/**
+ * The ways into the leave module that a late-arrival deduction needs. All are called with a trusted
+ * session after the caller's own right and scope were checked.
+ */
+export interface LateLedger {
+  /** What may still be taken from a leave type, less what already waits for approval; null: no such type. */
+  availableMilli(
+    s: ScopedSession,
+    input: { personId: string; leaveTypeCode: string },
+  ): Promise<number | null>;
+  /** Raises the balance deduction (decided by a second person there). `s` carries the maker. */
+  debitLeave(
+    s: ScopedSession,
+    input: { personId: string; leaveTypeCode: string; milliDays: number; reason: string },
+  ): Promise<{ id: string }>;
+  /** Raises the give-back of a deduction, decided the same way. */
+  creditLeave(
+    s: ScopedSession,
+    input: { personId: string; leaveTypeCode: string; milliDays: number; reason: string },
+  ): Promise<{ id: string }>;
+  /** Where each raised adjustment stands. */
+  debitStatuses(
+    s: ScopedSession,
+    raised: readonly { id: string; personId: string }[],
+  ): Promise<Map<string, string>>;
+  /**
+   * Loss of pay for a day attended; absent until the leave module offers it. A repeat with the same
+   * `ref` adds nothing.
+   */
+  recordLossOfPay?(
+    s: ScopedSession,
+    input: { personId: string; date: string; milliDays: number; reason: string; ref: string },
+  ): Promise<{ id: string }>;
+  reverseLossOfPay?(
+    s: ScopedSession,
+    input: { id: string; reason: string },
+  ): Promise<{ id: string }>;
+}
+
+let leaveDetailProvider: LeaveDetailProvider | null = null;
+let cycleProvider: CycleProvider | null = null;
+let lateLedger: LateLedger | null = null;
+
+export function registerLeaveDetailProvider(provider: LeaveDetailProvider | null): void {
+  leaveDetailProvider = provider;
+}
+export function registerCycleProvider(provider: CycleProvider | null): void {
+  cycleProvider = provider;
+}
+export function registerLateLedger(ledger: LateLedger | null): void {
+  lateLedger = ledger;
+}
+export const lateLedgerInUse = (): LateLedger | null => lateLedger;
+export async function leaveDetailFor(s: ScopedSession, query: LeaveQuery) {
+  return leaveDetailProvider && query.personIds.length > 0 ? leaveDetailProvider(s, query) : [];
+}
+export async function cycleFor(s: ScopedSession, query: { personId: string; date: string }) {
+  return cycleProvider ? cycleProvider(s, query) : null;
+}
+
 let holidayProvider: HolidayProvider | null = null;
 let leaveProvider: LeaveProvider | null = null;
 let periodLock: PeriodLock | null = null;
@@ -63,6 +136,9 @@ export function resetSeams(): void {
   holidayProvider = null;
   leaveProvider = null;
   periodLock = null;
+  leaveDetailProvider = null;
+  cycleProvider = null;
+  lateLedger = null;
 }
 
 export async function holidaysFor(

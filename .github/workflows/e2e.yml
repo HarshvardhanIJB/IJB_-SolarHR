@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help openpay sheets petty benefits engage learn analytics reports'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help openpay sheets petty benefits engage learn analytics reports muster'
         type: string
         default: all
       pin_now:
@@ -141,6 +141,7 @@ jobs:
             ['reports'],
             ['tax'],
             ['openpay'],
+            ['muster'],
           ];
           const ALL = LANES.flat();
           // The demo sweep: its own lanes, by demo sign-in (each runs at two dates; see the top).
@@ -535,6 +536,7 @@ jobs:
               reports) projects='reports*' only=E2E_REPORTS_ONLY ;;
               tax) projects='tax*' only=E2E_TAX_ONLY ;;
               openpay) projects='openpay*' only=E2E_OPENPAY_ONLY ;;
+              muster) projects='muster*' only=E2E_MUSTER_ONLY ;;
               demo) projects='demo demo-tour' only=E2E_DEMO ;;
               real) projects='real-site real-site-access real-site-access-phone real-site-access-screens real-site-access-screens-phone real-site-company' only=E2E_REAL ;;
               demo-sweep) projects='demo-sweep' ;;

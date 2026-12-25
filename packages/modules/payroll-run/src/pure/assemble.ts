@@ -244,16 +244,19 @@ export const isRecurringDeduction = (code: string): boolean =>
   RECURRING.some((key) => code.startsWith(`src.${key}.`));
 
 /**
- * A salary version with every pay component prorated, so that a month with no days pays none of
- * them (a component paid in full whatever the days would otherwise be paid a second time). A full
- * month, which daily rates are worked out on, comes to the same.
+ * A one-off row (off-cycle, supplementary one-off) pays only what was put on it. Every employed day
+ * is loss of pay, but a component paid in full whatever the days (a flat allowance) would still be
+ * paid, a second time in the month. So the structure is passed with every paid component prorated:
+ * none pays, while the full-month figures (the tax projection, full-month tests) stay as they are.
  */
-const allProrated = (version: SalaryVersion): SalaryVersion => ({
-  ...version,
-  components: version.components.map((c) =>
-    c.pay ? { ...c, pay: { ...c.pay, prorate: true } } : c,
-  ),
-});
+function payingNothing(version: SalaryVersion): SalaryVersion {
+  return {
+    ...version,
+    components: version.components.map((c) =>
+      c.pay ? { ...c, pay: { ...c.pay, prorate: true } } : c,
+    ),
+  };
+}
 
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;
@@ -566,7 +569,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       joiningDate: args.joiningDate,
       ...(args.exitDate ? { exitDate: args.exitDate } : {}),
     },
-    salary: afterExit ? [] : paidOutside ? args.salary.map(allProrated) : args.salary,
+    salary: afterExit ? [] : mode === 'one_off' ? args.salary.map(payingNothing) : args.salary,
     statutory,
     time: {
       lopDays: lopText,

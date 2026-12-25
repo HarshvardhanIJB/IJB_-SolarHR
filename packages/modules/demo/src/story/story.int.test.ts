@@ -24,6 +24,7 @@ import {
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
+import { MOST_TO_PEOPLE, ratiosOf, ratioText, secondsOf } from './release-on';
 import { runStory } from './story';
 
 /*
@@ -233,25 +234,24 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     expect(first.out).not.toContain('DEMO STORY');
   });
 
-  it('the first run of the story takes at most three minutes', () => {
+  // The seconds are printed only: they depend on the machine. What each chapter may ask of the
+  // database is in story-dates.int.test.ts.
+  it('pay and time take no more than five times as long as people in the first run', () => {
     const line = storyLines(first).find((l) => /chapters done in [\d.]+ s/.test(l)) ?? '';
     const seconds = Number(/done in ([\d.]+) s/.exec(line)?.[1] ?? NaN);
-    const slowest = storyLines(first)
-      .flatMap((l) => {
-        const m = /^Demo story: (\w+): .*\(([\d.]+) s\)$/.exec(l);
-        return m ? [{ key: m[1]!, seconds: Number(m[2]) }] : [];
-      })
-      .sort((a, b) => b.seconds - a.seconds)
-      .map((c) => `${c.key} ${c.seconds}`)
+    const slowest = [...secondsOf(first.out)]
+      .sort((a, b) => b[1] - a[1])
+      .map(([key, took]) => `${key} ${took}`)
       .join(', ');
     const steps = storyLines(first)
       .filter((l) => l.startsWith('Demo story: steps of '))
       .map((l) => l.slice('Demo story: steps of '.length));
     // A GitHub notice: readable on the run without its log.
     console.info(
-      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${steps.join('; ')}`,
+      `\n::notice title=Demo story time::${seconds} s (${slowest}); ${ratioText(first.out)}; ${steps.join('; ')}`,
     );
-    expect(seconds, slowest).toBeLessThanOrEqual(180);
+    for (const { key, ratio } of ratiosOf(first.out))
+      expect(ratio, `${key} to people; ${slowest}`).toBeLessThanOrEqual(MOST_TO_PEOPLE);
   });
 
   it('fills every area the demo used to leave empty', async () => {
@@ -420,6 +420,51 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       );
       for (const item of items) expect(item.makerId).not.toBe(me.userId);
     }
+  });
+
+  it('shows the late-arrival rule on four planned cases and no others', async () => {
+    // With no casual leave left the half day is loss of pay, which the leave module records.
+    const noLeaveLeft = {
+      decision: 'confirmed',
+      leave_milli: 0,
+      lop_milli: 500,
+      leave_debit: null,
+      reason: null,
+    };
+    const decisions = await one(
+      `select p.full_name as name, d.decision, d.leave_milli, d.lop_milli, d.reason,
+              a.status as leave_debit
+         from attendance_late_decisions d
+         join people p on p.id = d.person_id
+         left join leave_adjustments a on a.id = d.leave_adjustment_id
+        order by p.full_name`,
+    );
+    expect(decisions).toEqual([
+      {
+        name: 'Arjun Demo-Desai',
+        decision: 'dismissed',
+        leave_milli: 0,
+        lop_milli: 0,
+        leave_debit: null,
+        reason: 'Waived: the site bus ran late on those days.',
+      },
+      {
+        name: 'Rajesh Demo-Gupta',
+        decision: 'confirmed',
+        leave_milli: 500,
+        lop_milli: 0,
+        leave_debit: 'approved',
+        reason: null,
+      },
+      { name: 'Sneha Demo-Kulkarni', ...noLeaveLeft },
+    ]);
+    // Within the allowance: two late mornings, and nothing to decide (not listed above).
+    const [within] = await one<{ late: number }>(
+      `select count(*)::int as late from attendance_daily_records r
+         join people p on p.id = r.person_id
+        where p.full_name = 'Pooja Demo-Nair' and 'late' = any(r.flags)`,
+    );
+    expect(within!.late).toBe(2);
   });
 
   it('the payroll sign-in sees its one access change, asked by one person and approved by another', async () => {

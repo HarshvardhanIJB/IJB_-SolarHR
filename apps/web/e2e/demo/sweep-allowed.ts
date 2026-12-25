@@ -100,6 +100,12 @@ const STAFF = [
 export const ALLOWED: readonly Allowed[] = [
   // ------------------------------------------------------------------------------ rightly empty
   {
+    screen: '/staff/attendance/late',
+    text: 'No late arrivals to show',
+    sort: 'b',
+    why: 'The story punches a few late arrivals through each month. In the first days of a month, and for a manager whose own team arrived on time, there are none to show, which is what the screen should say.',
+  },
+  {
     screen: '/staff/me/tax',
     text: 'No proof yet',
     sort: 'b',

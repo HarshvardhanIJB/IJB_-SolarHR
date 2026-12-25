@@ -86,6 +86,7 @@ async function statements(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const openingChapter: Chapter = {
   key: 'opening',
+  statementBudget: 510,
   dependsOn: ['people'],
   order: ['people stated as paid nothing earlier'],
   run: statements,
@@ -165,6 +166,7 @@ const nextMonth = (month: string): string => {
 
 export const openingFiguresChapter: Chapter = {
   key: 'openingFigures',
+  statementBudget: 470,
   dependsOn: ['opening', 'pay'],
   order: ['sets of earlier months approved', 'sets of earlier months waiting'],
   async run(ctx, tally) {

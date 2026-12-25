@@ -1125,6 +1125,7 @@ async function organisation(ctx: StoryContext, tally: Tally) {
 
 export const profilesChapter: Chapter = {
   key: 'profiles',
+  statementBudget: 10_620,
   dependsOn: ['people'],
   order: ['profile sections filled', 'Aadhaar numbers recorded', 'documents filed'],
   async run(ctx, tally) {

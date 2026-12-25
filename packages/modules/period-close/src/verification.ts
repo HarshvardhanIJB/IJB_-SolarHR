@@ -16,6 +16,7 @@ import {
   notify,
   type ScopedSession,
 } from '@solarhr/core';
+import { dayCodesFor, type DailyRecord } from '@solarhr/module-attendance';
 import { lossOfPay } from '@solarhr/module-leave';
 import { loadSummaries, personCondition } from '@solarhr/module-people';
 import { AUDIT } from './constants';
@@ -498,6 +499,8 @@ export interface DayRow {
   firstInAt: string | null;
   lastOutAt: string | null;
   flags: string[];
+  /** The company's code for the day; null while it has saved none. */
+  code: { code: string; name: string } | null;
   /** Loss of pay recorded for the day (thousandths of a day). */
   lopMilli: number;
   issues: Issue[];
@@ -554,6 +557,15 @@ export async function personDays(
   for (const r of lop.reversalsOfDays)
     lopBy.set(r.originalWorkDate, (lopBy.get(r.originalWorkDate) ?? 0) - r.milliDays);
   const summaries = await summariesFor(t, state, [input.personId], at);
+  const codes = await dayCodesFor(t, {
+    personIds: [input.personId],
+    from: period.fromDate,
+    to: period.toDate,
+  });
+  const codeOf = (r: DailyRecord): DayRow['code'] => {
+    const found = codes?.of(input.personId, r.workDate, r);
+    return found ? { code: found.code, name: found.name } : null;
+  };
   const days = (state.records.get(input.personId) ?? []).map((r): DayRow => ({
     date: r.workDate,
     status: r.status,
@@ -566,6 +578,7 @@ export async function personDays(
     firstInAt: r.firstInAt ? r.firstInAt.toISOString() : null,
     lastOutAt: r.lastOutAt ? r.lastOutAt.toISOString() : null,
     flags: r.flags,
+    code: codeOf(r),
     lopMilli: Math.max(0, lopBy.get(r.workDate) ?? 0),
     issues: issues.filter((i) => i.date === r.workDate),
   }));

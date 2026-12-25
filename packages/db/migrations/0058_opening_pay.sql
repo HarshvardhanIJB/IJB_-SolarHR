@@ -118,6 +118,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       OR public.tax_prepares_run_of(p_org, w.person) OR public.opening_pay_reaches(p_org, w.person, ARRAY[
         'opening_pay.figures.read', 'settlements.settlement.prepare', 'settlements.bonus.prepare',
         'go_live.checklist.read'])
+      -- The product's own work, with no one signed in: a preview for a question another module asks.
+      OR (nullif(current_setting('app.user_id', true), '') IS NULL
+        AND p_org = nullif(current_setting('app.org_id', true), '')::uuid)
   ),
   seen AS (
     SELECT r.person_id, r.id, r.legal_entity_id, r.kind, r.version_no, r.months
@@ -146,6 +149,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       OR public.opening_pay_reaches(p_org, r.person_id, ARRAY[
         'settlements.settlement.prepare', 'settlements.bonus.prepare'])
       OR public.opening_pay_entity_prepares(p_org, r.legal_entity_id)
+      OR (nullif(current_setting('app.user_id', true), '') IS NULL
+        AND p_org = nullif(current_setting('app.org_id', true), '')::uuid)
       OR (public.tax_user_reaches(p_org, 'opening_pay.figures.read', r.person_id)
         AND public.tax_user_holds(p_org, 'sensitive.salary.reveal')))
 $$;

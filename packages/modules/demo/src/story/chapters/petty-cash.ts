@@ -347,6 +347,7 @@ async function open(ctx: StoryContext, tally: Tally, plan: FloatPlan) {
 
 export const pettyCashChapter: Chapter = {
   key: 'petty cash',
+  statementBudget: 1490,
   dependsOn: ['people'],
   order: ['floats opened', 'floats kept', 'vouchers', 'days closed'],
   async run(ctx, tally) {

@@ -2,6 +2,7 @@
 
 import {
   Badge,
+  Button,
   Chip,
   CollectionPage,
   DataTable,
@@ -11,16 +12,19 @@ import {
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useDecidable } from './decision';
+import { useDecidable, useDecidableRequests } from './decision';
 import {
   STATUS_TONE,
   formatDay,
   toDays,
+  useAccess,
   useErrorText,
   useMyPersonId,
   type RequestRow,
 } from './hooks';
+import { OverrideSheet } from './override-sheet';
 import { RequestSheet } from './request-sheet';
+import { useOrgToday } from '../org-today';
 import { LeaveSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
 
@@ -37,12 +41,25 @@ export function RequestsPage() {
   const list = trpc.leave.requests.list.useQuery(pendingOnly ? { status: ['pending'] } : {}, {
     retry: false,
   });
-  const decidable = useDecidable('leave.request');
+  const decidable = useDecidableRequests();
+  const access = useAccess();
+  const today = useOrgToday();
+  const [overriding, setOverriding] = useState(false);
   const decidableEarly = useDecidable('leave.cancellation');
   const myPerson = useMyPersonId();
   const rows = useMemo(() => list.data ?? [], [list.data]);
   const [selected, setSelected] = useState<RequestRow | null>(null);
 
+  const owes = (r: RequestRow) =>
+    r.fitnessDue ? (
+      <Badge tone={r.fitnessDue.overdue ? 'negative' : 'warning'} icon={false}>
+        {t('fitnessOwed')}
+      </Badge>
+    ) : r.medicalDue ? (
+      <Badge tone="warning" icon={false}>
+        {t('medicalOwed')}
+      </Badge>
+    ) : null;
   const needsYou = (r: RequestRow) =>
     (r.status === 'pending' &&
       r.approvalRequestId !== null &&
@@ -76,9 +93,12 @@ export function RequestsPage() {
       helper.accessor('status', {
         header: t('status'),
         cell: (c) => (
-          <Badge tone={STATUS_TONE[c.getValue() as keyof typeof STATUS_TONE]}>
-            {tr(`states.${c.getValue() as 'pending'}`)}
-          </Badge>
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS_TONE[c.getValue() as keyof typeof STATUS_TONE]}>
+              {tr(`states.${c.getValue() as 'pending'}`)}
+            </Badge>
+            {owes(c.row.original)}
+          </span>
         ),
         meta: {
           label: t('status'),
@@ -105,7 +125,15 @@ export function RequestsPage() {
   return (
     <>
       <CollectionPage
-        header={{ title: t('title'), subtitle: t('subtitle') }}
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          actions: access.override ? (
+            <Button onClick={() => setOverriding(true)} data-testid="new-override">
+              {t('override')}
+            </Button>
+          ) : undefined,
+        }}
         above={
           <>
             <LeaveSectionNav />
@@ -138,15 +166,18 @@ export function RequestsPage() {
                       {r.typeName} · {when(r)}
                     </span>
                   </span>
-                  <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
-                    {tr(`states.${r.status as 'pending'}`)}
-                  </Badge>
+                  {owes(r) ?? (
+                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
+                      {tr(`states.${r.status as 'pending'}`)}
+                    </Badge>
+                  )}
                 </span>
               )}
             />
           )
         }
       />
+      {overriding && <OverrideSheet today={today} onClose={() => setOverriding(false)} />}
       {selected && (
         <RequestSheet
           request={selected}

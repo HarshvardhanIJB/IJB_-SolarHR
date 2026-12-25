@@ -46,6 +46,7 @@ import { PERFORMANCE_CLOCK_FILE, PERF_ASHA_STATE } from './e2e/performance/env';
 import { HR_STATE as REV_HR_STATE } from './e2e/revisions/env';
 import { HR_STATE as LOAN_HR_STATE, PAYER_STATE as LOAN_PAYER_STATE } from './e2e/loans/env';
 import { REAL_SETUP_CODE } from './e2e/real-site/env';
+import { HR_STATE as MUSTER_HR_STATE } from './e2e/muster/env';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 
@@ -856,7 +857,7 @@ export default defineConfig({
       // Own project: it changes the data the screen checks read, so it runs after them.
       name: 'leave-flow',
       testMatch: /leave\/flow\.spec\.ts/,
-      dependencies: ['leave', 'leave-phone'],
+      dependencies: ['leave-rules-phone'],
       fullyParallel: false,
       use: {
         ...devices['Desktop Chrome'],
@@ -874,6 +875,37 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    // The company's leave rules on screen (a refusal, a type's rules, the year end), at both widths;
+    // one after the other, because each proposes the same leave year. They run between the screen
+    // checks and the story: they need this package's people, whom the keyboard path removes at its end.
+    {
+      name: 'leave-rules',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave', 'leave-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'leave-rules-phone',
+      testMatch: /leave\/rules\.spec\.ts/,
+      dependencies: ['leave-rules'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         locale: 'en-GB',
         actionTimeout: 20_000,
@@ -2220,6 +2252,67 @@ export default defineConfig({
         viewport: { width: 360, height: 780 },
         deviceScaleFactor: 2,
         hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Day codes, the company muster and late arrivals. `muster-setup` adds one person's late arrivals of last
+    // month and signs in an HR administrator; `muster` (1440 px) and `muster-phone` (360 px) read the four
+    // screens in light and dark, then `muster-flow` saves codes and a layout, makes the file and confirms a
+    // deduction, and `muster-keyboard` does the codes, the layout preview and "Confirm all" without a mouse. `muster-cleanup` (teardown) removes what was made. It changes the day codes every screen shows,
+    // so in the whole chain it runs after the other packages. E2E_MUSTER_ONLY=true skips them.
+    {
+      name: 'muster-setup',
+      testMatch: /muster\/setup\.spec\.ts/,
+      teardown: 'muster-cleanup',
+      dependencies: process.env.E2E_MUSTER_ONLY ? [] : ['shell', 'engage'],
+    },
+    { name: 'muster-cleanup', testMatch: /muster\/cleanup\.spec\.ts/ },
+    {
+      name: 'muster',
+      testMatch: /muster\/screens\.spec\.ts/,
+      dependencies: ['muster-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: MUSTER_HR_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-phone',
+      testMatch: /muster\/screens\.spec\.ts/,
+      dependencies: ['muster-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-keyboard',
+      testMatch: /muster\/keyboard\.spec\.ts/,
+      dependencies: ['muster-flow'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'muster-flow',
+      testMatch: /muster\/flow\.spec\.ts/,
+      dependencies: ['muster', 'muster-phone'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },

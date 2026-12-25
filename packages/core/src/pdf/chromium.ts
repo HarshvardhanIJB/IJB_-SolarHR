@@ -1,7 +1,7 @@
 import { chromium, type Browser } from 'playwright-core';
 import { escapeHtml } from '../templates/html';
 import type { PdfRenderer } from '../templates/generate';
-import { resolvePage, type PageSpec } from '../templates/layout';
+import { pageMargins, resolvePage, type PageSpec } from '../templates/layout';
 import { offlineFontCss } from './fonts';
 
 /*
@@ -34,8 +34,92 @@ export interface ChromiumPdfRenderer extends PdfRenderer {
   close(): Promise<void>;
 }
 
-const FOOTER_STYLE =
-  'font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: 0 18mm; display: flex; justify-content: space-between;';
+/**
+ * Running lines stay at least this far from the paper's edge (millimetres): many office printers
+ * do not print the outer five or so, and Chromium itself draws them about 6 mm from the edge.
+ */
+export const FRAME_INSET_MM = 10;
+/** The height of one running line (8 px text, tight line height), for what a margin must hold. */
+export const FRAME_LINE_MM = 2.5;
+/** How far Chromium's own placement is moved so the lines clear FRAME_INSET_MM (measured, see the margin tests). */
+const FOOTER_LIFT_MM = 5;
+const HEADER_DROP_MM = 5;
+
+export class PageFrameError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PageFrameError';
+  }
+}
+
+/** The running lines sit inside the side margins: their inset follows them. */
+function frameStyle(page?: PageSpec | undefined, extra = ''): string {
+  const { left, right } = pageMargins(page);
+  const inset = left === right ? `0 ${left}mm` : `0 ${right}mm 0 ${left}mm`;
+  return `font-family: Arial, Helvetica, sans-serif; font-size: 8px; line-height: ${FRAME_LINE_MM}mm; color: #6E6E73; width: 100%; padding: ${inset}; display: flex; justify-content: space-between;${extra}`;
+}
+
+/** The margins handed to Chromium, from the same source as the page rule. */
+export function pdfMargin(page?: PageSpec | undefined): {
+  top: string;
+  right: string;
+  bottom: string;
+  left: string;
+} {
+  const m = pageMargins(page);
+  return {
+    top: `${m.top}mm`,
+    right: `${m.right}mm`,
+    bottom: `${m.bottom}mm`,
+    left: `${m.left}mm`,
+  };
+}
+
+const PAGE_NUMBER = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
+
+/**
+ * The margins and the running header and footer. With no header lines this is a letter's margins,
+ * an empty header and the page number at the foot, now at least FRAME_INSET_MM from the edge.
+ * A footer is drawn only where the bottom margin can hold it clear of the edge; with a margin too
+ * small (a few millimetres, or none for full bleed) there is no running foot. Header lines that
+ * the top margin cannot hold are an error, not silently dropped: the caller states a taller margin.
+ */
+export function pdfFrame(input: {
+  footerLeft?: string | undefined;
+  page?: PageSpec | undefined;
+  header?: Parameters<PdfRenderer['render']>[0]['header'];
+  pageNumbers?: boolean | undefined;
+}) {
+  const right = input.header?.right ?? [];
+  const margins = pageMargins(input.page);
+  if (right.length > 0) {
+    const needed = FRAME_INSET_MM + (right.length + 1) * FRAME_LINE_MM;
+    if (margins.top < needed) {
+      throw new PageFrameError(
+        `${right.length} header lines and the page number need a top margin of at least ${needed} mm; the page states ${margins.top} mm`,
+      );
+    }
+  }
+  const footerFits = margins.bottom >= FRAME_INSET_MM + FRAME_LINE_MM;
+  if (input.pageNumbers === true && !footerFits) {
+    throw new PageFrameError(
+      `page numbers need a bottom margin of at least ${FRAME_INSET_MM + FRAME_LINE_MM} mm; the page states ${margins.bottom} mm`,
+    );
+  }
+  const footerStyleText = frameStyle(
+    input.page,
+    ` padding-bottom: ${FOOTER_LIFT_MM}mm; box-sizing: border-box;`,
+  );
+  return {
+    headerTemplate: right.length
+      ? `<div style="${frameStyle(input.page, ` padding-top: ${HEADER_DROP_MM}mm; box-sizing: border-box; flex-direction: column; align-items: flex-end;`)}">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
+      : '<div></div>',
+    footerTemplate: footerFits
+      ? `<div style="${footerStyleText}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`
+      : '<div></div>',
+    margin: pdfMargin(input.page),
+  };
+}
 
 export function createChromiumPdfRenderer(
   options: {
@@ -57,10 +141,10 @@ export function createChromiumPdfRenderer(
 
   return {
     fontCss: offlineFontCss(),
-    async render({ html, footerLeft, page }) {
+    async render(input) {
       active += 1;
       try {
-        return await renderOnce({ html, footerLeft, page });
+        return await renderOnce(input);
       } finally {
         active -= 1;
         if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
@@ -73,11 +157,9 @@ export function createChromiumPdfRenderer(
     html,
     footerLeft,
     page: pageSpec,
-  }: {
-    html: string;
-    footerLeft?: string | undefined;
-    page?: PageSpec | undefined;
-  }) {
+    header,
+    pageNumbers,
+  }: Parameters<PdfRenderer['render']>[0]) {
     const instance = await launch();
     const context = await instance.newContext({
       javaScriptEnabled: false,
@@ -98,9 +180,7 @@ export function createChromiumPdfRenderer(
         ...pdfPageOptions(pageSpec),
         printBackground: true,
         displayHeaderFooter: true,
-        headerTemplate: '<div></div>',
-        footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
-        margin: { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
+        ...pdfFrame({ footerLeft, page: pageSpec, header, pageNumbers }),
       });
       if (blocked) throw new RemoteResourceError(blocked);
       return Buffer.from(pdf);

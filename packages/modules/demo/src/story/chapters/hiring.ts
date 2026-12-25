@@ -698,6 +698,7 @@ async function hiringCosts(ctx: StoryContext, tally: Tally) {
 
 export const hiringChapter: Chapter = {
   key: 'hiring',
+  statementBudget: 2180,
   dependsOn: ['people'],
   order: [
     'candidates added',

@@ -10,6 +10,8 @@ import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { openingChapter, openingFiguresChapter } from './opening';
 import { learningChapter } from './learning';
+import { leaveRulesChapter } from './leave-rules';
+import { musterChapter } from './muster';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { pettyCashChapter } from './petty-cash';
@@ -31,6 +33,12 @@ export type { Chapter } from './shared';
  * Exits run before time and pay (a leaver's days stop at the last working day, and the pay chapter
  * settles the leaving month); the stock check's late recovery needs the settlement paid, so it runs
  * after pay.
+ *
+ * Adding a chapter: the package that adds it declares its own `statementBudget` beside its key. Push
+ * once without one; the test job's notice "Demo story statements" names the chapter with its count and
+ * "no budget yet". Set the budget to that count plus about ten percent. A package that makes another
+ * chapter send more raises that chapter's budget in the same commit and says why. A count far above
+ * what the chapter shows is usually one query per person or per day: batch it before raising anything.
  */
 export const CHAPTERS: Chapter[] = [
   peopleChapter,
@@ -54,6 +62,8 @@ export const CHAPTERS: Chapter[] = [
   incentivesLateChapter,
   exitsLateChapter,
   statutoryChapter,
+  // After time: the company's day codes and this cycle's muster.
+  musterChapter,
   bonusChapter,
   // After pay and bonus: these figures change no run already made.
   openingFiguresChapter,
@@ -71,6 +81,8 @@ export const CHAPTERS: Chapter[] = [
   learningChapter,
   // Independent: the one list of the reports screens that no other chapter gives a row.
   reportsChapter,
+  // After the story's own leave and pay: the company's leave rules, invented.
+  leaveRulesChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

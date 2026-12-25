@@ -21,8 +21,16 @@ export interface PdfRenderer {
   render(input: {
     html: string;
     footerLeft?: string;
-    /** Paper size and orientation; A4 portrait when left out. */
+    /** Paper size, orientation and margins; A4 portrait with a letter's margins when left out. */
     page?: PageSpec | undefined;
+    /** Lines at the top right of every page. The page number then sits under them. */
+    header?: { right?: readonly string[] | undefined } | undefined;
+    /**
+     * Ask for the page number explicitly: a page whose bottom margin cannot hold the foot line
+     * (under 12.5 mm) is then refused instead of printing without one. Left out, the foot line is
+     * drawn where the margin holds it and left out where it does not.
+     */
+    pageNumbers?: boolean | undefined;
   }): Promise<Buffer>;
 }
 

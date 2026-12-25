@@ -176,6 +176,7 @@ const HOUR = 3_600_000;
 
 export const helpdeskChapter: Chapter = {
   key: 'helpdesk',
+  statementBudget: 420,
   dependsOn: [],
   order: ['help requests', 'answers', 'committee members', 'grievances'],
   async run(ctx: StoryContext, tally: Tally): Promise<void> {

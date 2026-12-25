@@ -40,9 +40,52 @@ export function releaseOn(url: string, day: string): { status: number | null; ou
       NODE_ENV: 'development',
       DEMO_STORY_TODAY: day,
       DEMO_STORY_RENDER: 'true',
+      DEMO_STORY_STATEMENTS: 'true',
     },
     timeout: 900_000,
     maxBuffer: 64 * 1024 * 1024,
   });
   return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
 }
+
+/** The database statements each chapter sent, from a release's output (only `releaseOn` counts them). */
+export function statementsOf(out: string): Map<string, number> {
+  const line = /^Demo story: statements: (.*)$/m.exec(out)?.[1] ?? '';
+  return new Map(
+    line.split(', ').flatMap((part) => {
+      const m = /^(.+) (\d+)$/.exec(part);
+      return m ? [[m[1]!, Number(m[2])] as [string, number]] : [];
+    }),
+  );
+}
+
+/** The seconds each chapter took, from a release's output. */
+export function secondsOf(out: string): Map<string, number> {
+  return new Map(
+    [...out.matchAll(/^Demo story: ([^:\n]+): .*\(([\d.]+) s\)$/gm)].map(
+      (m) => [m[1]!, Number(m[2])] as [string, number],
+    ),
+  );
+}
+
+/**
+ * The most `pay` or `time` may take against `people` in the same run. A slow machine slows all three,
+ * so the ratios move far less than the seconds: 2.7 to 3.7 and 1.8 to 2.4 while the whole story ranged
+ * from 84 to 187 s, growing and on different machines. This sees what a statement budget cannot: work
+ * that sends no statements (encryption, the pay engine, drawing PDFs).
+ */
+export const MOST_TO_PEOPLE = 5;
+
+/** How long `pay` and `time` took against `people`, from a release's output. */
+export function ratiosOf(out: string): { key: string; ratio: number }[] {
+  const seconds = secondsOf(out);
+  return ['pay', 'time'].map((key) => ({
+    key,
+    ratio: (seconds.get(key) ?? NaN) / (seconds.get('people') ?? NaN),
+  }));
+}
+
+export const ratioText = (out: string): string =>
+  ratiosOf(out)
+    .map((r) => `${r.key} to people ${r.ratio.toFixed(2)}`)
+    .join(', ');

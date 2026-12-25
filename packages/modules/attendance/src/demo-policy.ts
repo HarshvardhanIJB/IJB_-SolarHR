@@ -1,5 +1,5 @@
 import type { RuleVersion } from '@solarhr/rules';
-import { COUNTRY, POLICY_PACK } from './constants';
+import { COUNTRY, LATE_PACK, POLICY_PACK } from './constants';
 
 /*
  * INVENTED demo policy for the demo organisation: these numbers belong to no real company; they
@@ -63,6 +63,45 @@ export function demoPolicyVersion(gradeCodes: readonly string[]): RuleVersion {
       ),
       holiday_work_min_minutes: table('count', () => '240', '240'),
       regularisation_window_days: table('count', () => '30', '30'),
+    },
+  } as RuleVersion;
+}
+
+/** INVENTED demo values: two late arrivals a month are free, every two more cost half a day. */
+export function demoLateVersion(): RuleVersion {
+  const all = (result: 'count' | 'boolean' | 'text', value: string) => ({
+    kind: 'lookup' as const,
+    dimensions: ['grade', 'location'],
+    result,
+    rows: [],
+    default: value,
+  });
+  return {
+    id: `${LATE_PACK}:demo:1`,
+    packKey: LATE_PACK,
+    effectiveFrom: DEMO_EFFECTIVE_FROM,
+    scope: { country: COUNTRY },
+    status: 'approved',
+    verified: false,
+    source: DEMO_SOURCE,
+    changeNote: 'Invented demo values.',
+    values: {
+      // No grade or place differs from the attendance policy's grace.
+      late_grace_minutes: {
+        kind: 'lookup',
+        dimensions: ['grade', 'location'],
+        result: 'count',
+        rows: [],
+      },
+      late_allowance_per_month: all('count', '2'),
+      late_arrivals_per_deduction: all('count', '2'),
+      late_deduction_days: all('count', '0.5'),
+      late_counting: all('text', 'after_allowance'),
+      late_month: all('text', 'calendar'),
+      late_leave_type: all('text', 'CL'),
+      late_include_early_exit: all('boolean', 'false'),
+      correction_window_unit: all('text', 'calendar'),
+      correction_until_cutoff: all('boolean', 'false'),
     },
   } as RuleVersion;
 }

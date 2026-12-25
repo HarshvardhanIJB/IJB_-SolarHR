@@ -20,6 +20,7 @@ import { runEsignExpirySweep } from '@solarhr/core/esign';
 import { runRenderSweep, type PdfRenderer } from '@solarhr/core/templates';
 import type { Database } from '@solarhr/db';
 import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recruitment';
+import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
 import { registerBackupJobs } from './backup-jobs';
@@ -190,6 +191,8 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   requireSettlementGates([CLEARANCE_GATE]);
   // And every check in front of a payment after exit (WP-39): the worker computes runs.
   requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+  // A period does not close over an undecided late-arrival deduction.
+  registerLateCloseItems();
   // Every module is loaded: none may claim more files as removable from here on.
   closeRemovableFileOwners();
   const now = deps.now ?? (() => new Date());
