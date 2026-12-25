@@ -8,6 +8,7 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { joiningKitChapter } from './joining-kit';
 import { learningChapter } from './learning';
 import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
@@ -81,6 +82,8 @@ export const CHAPTERS: Chapter[] = [
   reportsChapter,
   // After the story's own leave and pay: the company's leave rules, invented.
   leaveRulesChapter,
+  // After the joiners: the company's own joining forms (they signed the product's before these).
+  joiningKitChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

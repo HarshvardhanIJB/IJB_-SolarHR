@@ -443,6 +443,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'timesheets',
     screen: (id) => `/staff/timesheets/review/${id}`,
   },
+  // Which identity numbers a company's joining form prints in full.
+  'onboarding.kit_reveal': {
+    key: 'onboarding_kit_reveal',
+    module: 'joining',
+    screen: () => '/staff/hiring/onboarding/forms',
+  },
   'templates.template_version': {
     key: 'templates_template_version',
     module: 'templates',

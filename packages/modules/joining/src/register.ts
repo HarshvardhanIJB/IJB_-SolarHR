@@ -11,6 +11,7 @@ import { registerPolicyOwner } from './policies';
 import { registerProbationTimeline } from './probation';
 import { PERSON_OWNER_TYPE, joiningPermissions as p } from './permissions';
 import './conversion';
+import './kit-sources';
 
 /*
  * What the module plugs in, once at import: the owner of the documents made for a person (so scope

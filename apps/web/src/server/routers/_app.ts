@@ -42,6 +42,7 @@ import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
 import { joining } from './joining';
+import { joiningKit } from './joining-kit';
 import { org } from './org';
 import { peopleRouter } from './people';
 import { payDocuments } from './pay-documents';
@@ -96,6 +97,7 @@ export const appRouter = router({
   offers,
   onboarding,
   joining,
+  joiningKit,
   leave,
   periodClose,
   payrollRun,

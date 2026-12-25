@@ -13,10 +13,12 @@ import {
   toast,
 } from '@solarhr/ui';
 import { ExternalLink } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { SignaturePad, type SignaturePadHandle } from '../offers/signature-pad';
 import { BOX } from './fields';
 import { useFlow, type FormKind } from './flow';
+import { KIT_PATHS } from './kit-shared';
 import { errorCode, useOnboardingError, useT } from './hooks';
 import { useUserActive } from '../../lib/user-activity';
 
@@ -48,7 +50,11 @@ export function FormSignPanel({
   const flow = useFlow();
   const errorText = useOnboardingError();
   const query = flow.useSection(itemKey);
-  const form = ((query.data?.data ?? {}) as { form?: FormStatus }).form;
+  const { form, kitForm } = (query.data?.data ?? {}) as {
+    form?: FormStatus;
+    /** The company's own version of this declaration, where its kit has one. */
+    kitForm?: string | null;
+  };
   const [html, setHtml] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState<'typed' | 'drawn'>('typed');
@@ -127,6 +133,22 @@ export function FormSignPanel({
   const ready = form?.renderState === 'ready' && !form.stale && form.signState === 'unsigned';
   const signed = form?.signedCurrent === true;
   const ok = method === 'typed' ? name.trim().length >= 2 && agree : ink && agree;
+
+  // The company's own form stands for this declaration: it is signed with the other company forms.
+  // A declaration already signed on the product's own form stays as it is.
+  if (kitForm && !form?.signedCurrent) {
+    return (
+      <Card padding="md" className="flex flex-col gap-3 bg-surface-2" data-testid={`form-${kind}`}>
+        <h3 className="text-headline">{t('companyTitle')}</h3>
+        <p className="text-callout text-text-2">{t('companyBody', { code: kitForm })}</p>
+        {flow.mode !== 'hr' && (
+          <Button asChild variant="secondary">
+            <Link href={KIT_PATHS.candidate}>{t('companyOpen')}</Link>
+          </Button>
+        )}
+      </Card>
+    );
+  }
 
   if (flow.mode === 'hr') {
     return (
