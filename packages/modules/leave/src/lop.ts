@@ -12,7 +12,7 @@ import { AUDIT } from './constants';
 import { leavePermissions as p } from './permissions';
 import { orgToday, requireVisiblePerson, trustedSession } from './person';
 import { lossOfPayResource, requestsResource } from './resources';
-import { isDate, MILLI_PER_DAY, MILLI_PER_HALF } from './pure';
+import { addDays, daysStillTaken, isDate, MILLI_PER_DAY, MILLI_PER_HALF } from './pure';
 
 /*
  * Loss of pay (LVE-08). Unpaid leave and absences HR converts become dated entries in an append-only
@@ -24,6 +24,8 @@ import { isDate, MILLI_PER_DAY, MILLI_PER_HALF } from './pure';
 export type LossOfPayRow = typeof leaveLossOfPay.$inferSelect;
 
 const RANGE_MAX_DAYS = 400;
+/** Further than any run of days off between two requests. */
+const SANDWICH_REACH_DAYS = 31;
 
 function checkRange(from: string, to: string): void {
   if (!isDate(from) || !isDate(to) || to < from) throw new RangeError('errors.leave.badRange');
@@ -729,7 +731,8 @@ export interface LeaveTakenExport {
 
 /**
  * Approved leave taken in a period, by person, type and day, for period close and payroll. Days after
- * the end of a request cut short are not counted. Needs `leave.export.read`; people out of scope are
+ * the end of a request cut short are not counted, nor a day off the sandwich rule added once the
+ * neighbour it was counted for is gone. Needs `leave.export.read`; people out of scope are
  * absent. With `recordedUpTo`, the answer is the one the records gave at that moment.
  */
 export async function leaveTaken(
@@ -755,30 +758,38 @@ export async function leaveTaken(
         input.recordedUpTo
           ? inArray(leaveRequests.status, ['approved', 'cancelled'])
           : eq(leaveRequests.status, 'approved'),
-        lte(leaveRequests.fromDate, input.to),
-        gte(leaveRequests.toDate, input.from),
+        // A day off counted by the sandwich rule can lie outside the request's own dates.
+        lte(leaveRequests.fromDate, addDays(input.to, SANDWICH_REACH_DAYS)),
+        gte(leaveRequests.toDate, addDays(input.from, -SANDWICH_REACH_DAYS)),
         input.personIds?.length ? inArray(leaveRequests.personId, [...input.personIds]) : undefined,
       ),
     )
     .orderBy(asc(leaveRequests.personId), asc(leaveRequests.fromDate));
   const days: LeaveTakenExport['days'] = [];
-  const then = input.recordedUpTo
-    ? new Map(
-        (
-          await requestsAsRecorded(
-            trustedSession(s),
-            rows.map((r) => r.request),
-            input.recordedUpTo,
-          )
-        ).map((r) => [r.id, r]),
-      )
-    : null;
-  for (const { request: now, code, paid } of rows) {
-    const request = then ? then.get(now.id) : now;
+  // The neighbours named by days off counted as leave, to see whether they still stand.
+  const t = trustedSession(s);
+  const beside = [
+    ...new Set(
+      rows.flatMap((r) => r.request.breakdown.flatMap((d) => (d.bridge ? [d.bridge] : []))),
+    ),
+  ];
+  const neighbours =
+    beside.length === 0
+      ? []
+      : await t.tx
+          .select()
+          .from(leaveRequests)
+          .where(and(eq(leaveRequests.orgId, s.actor.orgId), inArray(leaveRequests.id, beside)));
+  const all = [
+    ...new Map([...neighbours, ...rows.map((r) => r.request)].map((r) => [r.id, r])).values(),
+  ];
+  const asOf = input.recordedUpTo ? await requestsAsRecorded(t, all, input.recordedUpTo) : all;
+  const byId = new Map(asOf.map((r) => [r.id, r]));
+  for (const { request: found, code, paid } of rows) {
+    const request = byId.get(found.id);
     if (!request || request.status !== 'approved') continue;
-    const last = request.effectiveTo ?? request.toDate;
-    for (const d of request.breakdown) {
-      if (d.milliDays <= 0 || d.date < input.from || d.date > input.to || d.date > last) continue;
+    for (const d of daysStillTaken(request, (id) => byId.get(id))) {
+      if (d.date < input.from || d.date > input.to) continue;
       days.push({
         personId: request.personId,
         date: d.date,

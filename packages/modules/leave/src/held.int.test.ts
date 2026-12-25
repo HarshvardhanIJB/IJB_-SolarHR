@@ -18,6 +18,7 @@ import {
   applyForLeave,
   cancelLeave,
   leaveTaken,
+  lossOfPay,
   listLeaveRequests,
   listLeaveTypes,
   listYearEndWaiting,
@@ -43,6 +44,7 @@ const gate = await databaseTestGate();
 const RULES: Record<string, TypeRules> = {
   EL: { notice: [{ moreThanDays: 0, amount: 7, unit: 'days' }], sandwich: true },
   CL: { emergency: { toldWithinHours: 2 } },
+  LOP: { sandwich: true },
 };
 
 describe.skipIf(!gate.available)('sent-back leave (database)', () => {
@@ -242,6 +244,45 @@ describe.skipIf(!gate.available)('sent-back leave (database)', () => {
     expect(await used(asked)).toBe(0);
     pin(() => now);
   }, 30_000);
+
+  /* Leave without pay with a balance, so that the statement, the loss of pay and the days all see it. */
+  const threeReaders = async (from: string, to: string) => {
+    const balances = await h.as(kavita, (s) =>
+      periodBalances(s, { personIds: [sameerId], from, to }),
+    );
+    const register = await h.as(kavita, (s) => lossOfPay(s, { from, to, personIds: [sameerId] }));
+    const days = await h.as(kavita, (s) => leaveTaken(s, { from, to, personIds: [sameerId] }));
+    const sum = (rows: { milliDays: number }[]) => rows.reduce((a, r) => a + r.milliDays, 0);
+    return [
+      balances.find((r) => r.typeCode === 'LOP')?.takenMilli ?? 0,
+      sum(register.days) - sum(register.reversalsOfDays),
+      sum(days.days.filter((d) => d.typeCode === 'LOP')),
+    ];
+  };
+
+  it('counts the same days in all three readers, through a cancelled neighbour', async () => {
+    pin(() => now);
+    const approved = async (date: string) => {
+      const row = await apply('LOP', date);
+      await h.approve(manager, row.id, now);
+      return row;
+    };
+    // Friday first: Monday carries the second Saturday and the Sunday, before its own date.
+    const friday = await approved('2027-02-12');
+    const monday = await approved('2027-02-15');
+    expect(monday.milliDays).toBe(3000);
+    expect(await threeReaders('2027-02-10', '2027-02-16')).toEqual([4000, 4000, 4000]);
+    await h.as(sameer, (s) => cancelLeave(s, { requestId: friday.id }, { now }));
+    expect(await threeReaders('2027-02-10', '2027-02-16')).toEqual([1000, 1000, 1000]);
+
+    // Monday first: Friday carries the fourth Saturday and the Sunday, after its own date.
+    await approved('2027-03-01');
+    const late = await approved('2027-02-26');
+    expect(late.milliDays).toBe(3000);
+    expect(await threeReaders('2027-02-22', '2027-02-28')).toEqual([3000, 3000, 3000]);
+    // Just the days off: found although neither request has a date of its own among them.
+    expect((await threeReaders('2027-02-27', '2027-02-28'))[2]).toBe(2000);
+  });
 
   it('asks no second telling of a request that was in time when filed', async () => {
     const row = await apply('CL', '2026-11-19');

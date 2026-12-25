@@ -10,7 +10,7 @@ import { requestsAsRecorded } from './as-recorded';
 import { leavePermissions as p } from './permissions';
 import { trustedSession, visiblePeopleIds } from './person';
 import {
-  bridgeStands,
+  daysStillTaken,
   isDate,
   periodStatement,
   type Statement,
@@ -44,18 +44,11 @@ function columnOf(row: Ledger): StatementColumn {
 
 /** The days an approved request still takes, on their own dates. */
 function takenDays(request: Request, byId: ReadonlyMap<string, Request>): StatementEntry[] {
-  if (request.status === 'cancelled') return [];
-  const end = request.effectiveTo ?? request.toDate;
-  return request.breakdown
-    .filter(
-      (d) =>
-        d.milliDays > 0 &&
-        (d.bridge
-          ? bridgeStands(d.date, byId.get(d.bridge)) &&
-            (request.effectiveTo === null || d.date <= end)
-          : d.date <= end),
-    )
-    .map((d) => ({ date: d.date, milli: -d.milliDays, column: 'taken' as const }));
+  return daysStillTaken(request, (id) => byId.get(id)).map((d) => ({
+    date: d.date,
+    milli: -d.milliDays,
+    column: 'taken' as const,
+  }));
 }
 
 /**
