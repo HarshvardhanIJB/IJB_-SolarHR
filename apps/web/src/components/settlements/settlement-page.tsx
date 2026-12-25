@@ -995,6 +995,21 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
         </dl>
       </Card>
       <Parts result={r} />
+      {(data.leftOut?.length ?? 0) > 0 && (
+        <Card padding="none" data-testid="left-out">
+          <div className="px-4 pt-4">
+            <CardHeader title={t('leftOut')} subtitle={t('leftOutText')} />
+          </div>
+          <ul className="divide-y divide-border">
+            {data.leftOut!.map((x, i) => (
+              <li key={`${x.label}-${i}`} className="flex items-center gap-4 px-4 py-3">
+                <span className="min-w-0 flex-1 break-words">{x.label}</span>
+                <span className="num font-medium">{money(x.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {groups.map((g) => {
         const lines = r.lines.filter((l) => groupOf(l) === g && l.amount !== '0');
         if (lines.length === 0) return null;

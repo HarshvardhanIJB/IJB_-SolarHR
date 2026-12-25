@@ -240,7 +240,7 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
  */
 const RECURRING = ['loans', 'benefits'];
 export const isRecurringSource = (key: string): boolean => RECURRING.includes(key);
-const isRecurring = (code: string): boolean =>
+export const isRecurringDeduction = (code: string): boolean =>
   RECURRING.some((key) => code.startsWith(`src.${key}.`));
 
 /**
@@ -575,7 +575,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     },
     oneOffEarnings: [...args.oneOffEarnings],
     // A month paid outside had its instalments and premiums taken there.
-    deductions: args.deductions.filter((d) => !(paidOutside && isRecurring(d.code))),
+    deductions: args.deductions.filter((d) => !(paidOutside && isRecurringDeduction(d.code))),
     carryForwards,
     tax: {
       regime,

@@ -234,6 +234,8 @@ export async function gatherFacts(
   problems.push(...preview.problems);
   // Tax worked without the person's declaration is not a figure a settlement may carry.
   if (preview.declarationWithheld) problems.push('DECLARATION_WITHHELD');
+  // Said, never blocking: payroll types a recovery for what the earlier payroll tool did not take.
+  if (preview.leftOut) warnings.push('MONTHLY_DEDUCTIONS_LEFT_OUT');
   if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
   // The leaving month already computed in full by a locked run: the settlement cannot ride on it.
   const lockedFinal = await wageHistory(d, {
@@ -244,7 +246,15 @@ export async function gatherFacts(
   // A month brought in from before this product has no run: its salary is left out of the figures
   // here (the preview does that) and everything else the settlement owes still goes ahead.
   if (lockedFinal.some((m) => m.runIds.length > 0)) problems.push('FINAL_MONTH_LOCKED');
-  const finalBroughtIn = lockedFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds);
+  // Only what this settlement's own company paid stands for its leaving month: someone who moved
+  // in that month may have had the other company's part brought in, and is paid here for this one.
+  const ownFinal = await wageHistory(d, {
+    legalEntityId: row.legalEntityId,
+    personIds: [row.personId],
+    from: monthStart(lwd),
+    to: monthStart(lwd),
+  });
+  const finalBroughtIn = ownFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds);
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
@@ -432,7 +442,7 @@ export async function gatherFacts(
   // wage and days from the figures. A register may count more days than the month has (thirty for
   // February): held to the month.
   let finalMonthPaid: SettlementInput['finalMonthPaid'];
-  if (lockedFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds && m.gross > 0n)) {
+  if (ownFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds && m.gross > 0n)) {
     const paid = bonusMonths?.find((m) => m.periodFrom === monthStart(lwd));
     if (paid) {
       const { year, month } = parseDate(lwd);

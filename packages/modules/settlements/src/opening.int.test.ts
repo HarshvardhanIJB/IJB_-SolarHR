@@ -75,6 +75,8 @@ const SEPTEMBER: OpeningMonth = {
   regime: 'new',
   esiCovered: false,
 };
+/** What another company paid for October: two days, before the person moved here. */
+const ELSEWHERE: OpeningMonth = { ...SEPTEMBER, month: '2026-10', paidDays: '2' };
 /** And for August, the month before. */
 const AUGUST: OpeningMonth = { ...SEPTEMBER, month: '2026-08', paidDays: '31' };
 
@@ -100,6 +102,11 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     balaId = st.team.fx.persons.bala;
     brought = [chetanId, balaId];
     const entity = st.team.fx.entityId;
+    const ashaId = st.team.fx.persons.asha;
+    const { rows: others } = await db().execute<{ id: string }>(
+      sql`select id from legal_entities where org_id = ${t.orgId}::uuid and id <> ${entity}::uuid
+          limit 1`,
+    );
     const figures: ApprovedCover = {
       id: '00000000-0000-4000-8000-000000000001',
       legalEntityId: entity,
@@ -125,18 +132,28 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
             .map((id) => [id, [AUGUST, SEPTEMBER]] as const),
         ),
       monthsBetween: async (_s, query) =>
-        brought
-          .filter((id) => !query.personIds || query.personIds.includes(id))
-          .flatMap((personId) =>
-            [AUGUST, SEPTEMBER]
-              .filter((m) => query.from.slice(0, 7) <= m.month && query.to.slice(0, 7) >= m.month)
-              .map((m) => ({
-                personId,
-                legalEntityId: entity,
-                versionId: coverOf(personId)!.id,
-                month: m,
-              })),
+        [
+          ...brought.flatMap((personId) =>
+            [AUGUST, SEPTEMBER].map((month) => ({
+              personId,
+              legalEntityId: entity,
+              versionId: coverOf(personId)!.id,
+              month,
+            })),
           ),
+          {
+            personId: ashaId,
+            legalEntityId: others[0]!.id,
+            versionId: '00000000-0000-4000-8000-000000000004',
+            month: ELSEWHERE,
+          },
+        ].filter(
+          (x) =>
+            (!query.personIds || query.personIds.includes(x.personId)) &&
+            (!query.legalEntityId || query.legalEntityId === x.legalEntityId) &&
+            query.from.slice(0, 7) <= x.month.month &&
+            query.to.slice(0, 7) >= x.month.month,
+        ),
     });
     // A loan's instalment falls due each month: the old system took September's from the pay.
     registerPayrollInputSource({
@@ -179,9 +196,13 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: row.id }));
     expect(view.problems).not.toContain('FINAL_MONTH_LOCKED');
     expect(row.resultStatus).toBe('ok');
-    const { result } = await as(st, st.preparer, (s) =>
+    const { result, leftOut } = await as(st, st.preparer, (s) =>
       getSettlementFigures(s, { id: row.id, reason: 'Settlement test check' }),
     );
+    // The instalment was not taken, and the settlement says so by name and amount.
+    expect(leftOut).toEqual([{ label: 'Instalment', amount: '500000' }]);
+    const said = await as(st, st.preparer, (s) => getSettlement(s, { id: row.id }));
+    expect(said.warnings).toContain('MONTHLY_DEDUCTIONS_LEFT_OUT');
     const r = result as SettlementResult;
     // No salary of the month: what is paid is what the settlement adds.
     const added = r.items.filter((i) => i.kind === 'earning').reduce((a, i) => a + i.amount, 0n);
@@ -258,6 +279,33 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     );
     expect(paid.status).toBe('paid');
     expect(paid.noPayRun).toBe(false);
+  });
+
+  it('keeps the person’s own month where another company’s part of it was brought in', async () => {
+    pinAllClocks(at('2026-10-10'));
+    const row = await as(st, st.preparer, (s) =>
+      startSettlement(
+        s,
+        {
+          personId: st.team.fx.persons.asha,
+          lastWorkingDay: '2026-10-09',
+          reason: 'resignation',
+          noticeServedDays: 30,
+          noticeRequiredDays: 30,
+        },
+        { now: at('2026-10-10') },
+      ),
+    );
+    expect(row.resultStatus).toBe('ok');
+    const { result, leftOut } = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: row.id, reason: 'Settlement test check' }),
+    );
+    const r = result as SettlementResult;
+    // This company's October is paid here, and the bonus counts its days, not the other's two.
+    expect(r.lines.find((l) => l.code === 'earning.basic')!.amount).toBeGreaterThan(0n);
+    const october = r.bonus!.months.find((m) => m.periodFrom === '2026-10-01')!;
+    expect(Number(october.daysWorked)).toBeGreaterThan(Number(ELSEWHERE.paidDays));
+    expect(leftOut).toEqual([]);
   });
 
   it('says so where no pay run can pay a settlement, and keeps it among the unpaid', async () => {

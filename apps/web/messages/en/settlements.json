@@ -285,7 +285,9 @@
       "recoveries": "Recoveries",
       "employer": "Company contributions (not paid to the person)",
       "held": "Pay held earlier"
-    }
+    },
+    "leftOut": "Not taken for the leaving month",
+    "leftOutText": "The month was brought in from before this product paid, so these were left out. Payroll adds as a recovery whatever the earlier payroll tool did not take."
   },
   "parts": {
     "title": "Parts of the settlement",
@@ -598,6 +600,7 @@
   },
   "warning": {
     "MINIMUM_WAGE_UNKNOWN": "A minimum wage should count in the bonus ceiling but no current order is in the rules: the bonus uses the calculation ceiling alone. Enter the order in the rules studio.",
+    "MONTHLY_DEDUCTIONS_LEFT_OUT": "Loan instalments or premiums were not taken, because the leaving month was brought in. Open the figures to see them by name and amount. Add as a recovery whatever the earlier payroll tool did not take.",
     "other": "Something needs a look."
   }
 }

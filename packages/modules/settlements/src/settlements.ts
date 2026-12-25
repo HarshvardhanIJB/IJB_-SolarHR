@@ -434,6 +434,8 @@ export interface StoredInput {
   /** Bonus-run rows paid by this settlement. */
   bonusRows?: string[];
   warnings?: string[];
+  /** Instalments and premiums of a brought-in leaving month that were not taken. */
+  leftOut?: { label: string; amount: bigint }[];
   /** Recoveries taken from the asset register (WP-54); their amounts are in `input.recoveries`. */
   assetRecoveries?: AssetRecoveryRef[];
   payDate: string;
@@ -509,6 +511,7 @@ async function computeRow(
     input: gathered.input,
     problems: gathered.problems,
     sources: gathered.preview.sources,
+    ...(gathered.preview.leftOut ? { leftOut: gathered.preview.leftOut } : {}),
     attendance: gathered.preview.attendance,
     payDate: gathered.preview.period.payDate,
     heldRows: gathered.held.map((h) => ({
@@ -1457,6 +1460,8 @@ export async function getSettlementFigures(
   result: SettlementResult | null;
   sources: StoredInput['sources'];
   problems: string[];
+  /** Not taken because the leaving month was brought in: payroll adds what is still owed. */
+  leftOut: { label: string; amount: string }[];
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** The asset register's lines, keyed by clearance line id (WP-54). */
   assetRecoveries: { id: string; label: string; amount: string }[];
@@ -1522,6 +1527,7 @@ export async function getSettlementFigures(
     result,
     sources: stored?.sources ?? [],
     problems: stored?.problems ?? [],
+    leftOut: (stored?.leftOut ?? []).map((x) => ({ label: x.label, amount: String(x.amount) })),
     recoveries,
     assetRecoveries,
   };

@@ -50,6 +50,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
   assembleInput,
+  isRecurringDeduction,
   isRecurringSource,
   fullMonthInput,
   payDateFor,
@@ -90,6 +91,11 @@ export interface PersonPayPreview {
    * with nothing declared, so its tax may differ from the run's.
    */
   declarationWithheld?: true;
+  /**
+   * Instalments and premiums not taken because the month was brought in from before this product
+   * paid: whoever settles it must be told, for a leaver has no later run to take them.
+   */
+  leftOut?: { label: string; amount: bigint }[];
 }
 
 class PreviewRollback extends Error {}
@@ -273,6 +279,11 @@ export async function previewPersonPay(
   let built = assembled.input;
   // A month brought in was paid outside, its overtime and holiday work with it.
   const outside = assembled.notes.paidOutside;
+  const leftOut = outside
+    ? oneOffs.deductions
+        .filter((d) => isRecurringDeduction(d.code))
+        .map((d) => ({ label: d.labelKey ?? d.code, amount: d.amount }))
+    : [];
   if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0)) {
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
@@ -308,6 +319,7 @@ export async function previewPersonPay(
       : {}),
     sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     adjustments: oneOffs.adjustments.map((a) => a.id),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
     tax,
     policy: env.policy.versionIds,
   });
@@ -324,6 +336,7 @@ export async function previewPersonPay(
     sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     signature,
     policyVersionIds: [...env.policy.versionIds],
+    ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(withheld ? { declarationWithheld: true as const } : {}),
   };
 }
