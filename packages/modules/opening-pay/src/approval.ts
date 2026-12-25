@@ -4,7 +4,7 @@ import { AccessDeniedError, ConflictError, type ScopedSession } from '@solarhr/c
 import { entitySpans, openRunMonths } from '@solarhr/module-payroll-run';
 import { toJson } from '@solarhr/payroll';
 import { BATCH_AUDIT } from './constants';
-import { currentYear, peopleInScope, requireFigures } from './context';
+import { currentYear, peopleInScope, requireFigures, requirePermission } from './context';
 import { unsealMonths } from './data';
 import { loadBatch, rejectRecords } from './imports';
 import { openingPayPermissions as p } from './permissions';
@@ -17,8 +17,10 @@ import { approvedVersions, firstLockedMonths, monthProblem } from './rules';
  */
 
 export async function commitBatch(session: ScopedSession, batchId: string): Promise<void> {
-  requireFigures(session, p['opening_pay.figures.approve']);
+  requirePermission(session, p['opening_pay.figures.approve']);
   const batch = await loadBatch(session, batchId, true);
+  // Figures are decided by someone who sees them; a statement holds no amount.
+  if (batch.kind === 'figures') requireFigures(session, p['opening_pay.figures.approve']);
   if (batch.status !== 'awaiting_approval')
     throw new ConflictError('errors.openingPay.notAwaiting');
   const records = await session.tx

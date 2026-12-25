@@ -145,6 +145,18 @@ function Review({ data }: { data: OpeningReview }) {
             {t('tds')} <span className="num">{money(data.totals.tds)}</span>
           </p>
         )}
+        {data.fallback && (
+          <Banner
+            tone={data.fallback.blocked ? 'negative' : 'info'}
+            title={t(data.fallback.blocked ? 'blockedTitle' : 'fallbackTitle', {
+              names: data.fallback.approvers.join(', '),
+            })}
+          >
+            {t(data.fallback.blocked ? 'blockedText' : 'fallbackText', {
+              names: data.fallback.approvers.join(', '),
+            })}
+          </Banner>
+        )}
         {batch.approvalRequestId && (
           <ApprovalPanel
             requestId={batch.approvalRequestId}

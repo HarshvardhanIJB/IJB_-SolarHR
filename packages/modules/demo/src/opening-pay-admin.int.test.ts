@@ -97,7 +97,17 @@ describe.skipIf(!gate.available)('opening pay and the demo administrator', () =>
     expect(view.canSetTolerance).toBe(false);
     for (const row of view.people)
       expect(Object.keys(row).sort()).toEqual(
-        ['employeeCode', 'missing', 'months', 'name', 'personId', 'state', 'version'].sort(),
+        [
+          'confirm',
+          'employeeCode',
+          'missing',
+          'months',
+          'name',
+          'personId',
+          'self',
+          'state',
+          'version',
+        ].sort(),
       );
     const said = new Set(leaves(view));
     expect(amounts.filter((a) => said.has(a))).toEqual([]);

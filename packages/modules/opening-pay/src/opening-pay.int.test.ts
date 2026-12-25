@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
-import { openingPayRecords, openingPaySettings, people } from '@solarhr/db';
+import { openingPayBatches, openingPayRecords, openingPaySettings, people } from '@solarhr/db';
 import { approveRequest, rejectRequest, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -54,6 +54,7 @@ import {
   uploadFigures,
   type TemplateRow,
 } from './index';
+import { sealMonths } from './data';
 import { withBrought } from './returns';
 import { seedOpeningPay } from './seed';
 
@@ -717,6 +718,73 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     await expect(db().delete(openingPaySettings)).rejects.toThrow();
   });
 
+  it('gives a payroll person’s own statement to an administrator, who sees no amount', async () => {
+    const lead = eq(people.id, personId('lead'));
+    const [had] = await db().select({ userId: people.userId }).from(people).where(lead);
+    // A payroll team of two: the one who prepares, and the one it is about.
+    const others = sql`role_id in (select id from roles where org_id = ${t.orgId}::uuid and key = 'payroll')
+      and user_id not in (${preparer.userId}::uuid, ${verifier.userId}::uuid)`;
+    const { rows: kept } = await db().execute<{ id: string; from: string }>(
+      sql`select id, effective_from::text as "from" from role_assignments where ${others}`,
+    );
+    await db().execute(
+      sql`update role_assignments set effective_from = '2099-01-01' where ${others}`,
+    );
+    await db().update(people).set({ userId: verifier.userId! }).where(lead);
+    try {
+      const made = await as(preparer, (s) =>
+        recordNoEarlierPay(s, {
+          personIds: [personId('lead')],
+          reason: 'Nothing was paid at all.',
+        }),
+      );
+      const waiting = await as(preparer, (s) => reviewBatch(s, made.batchId));
+      expect(waiting.fallback).toMatchObject({ blocked: false });
+      expect(waiting.fallback!.approvers.length).toBeGreaterThan(0);
+      // The one it is about never takes it.
+      await expect(approve(made.approvalRequestId, verifier)).rejects.toThrow();
+      const admin = await t.actor('admin');
+      const seen = await as(admin, (s) => reviewBatch(s, made.batchId));
+      expect(seen.statements.map((x) => x.personId)).toEqual([personId('lead')]);
+      expect(seen).toMatchObject({ people: [], quarters: [], totals: { taxable: '0', tds: '0' } });
+      await approve(made.approvalRequestId, admin);
+      const decided = await as(preparer, (s) => reviewBatch(s, made.batchId));
+      expect(decided.batch.status).toBe('committed');
+
+      // Figures about the same person: nobody left may approve them.
+      const file = await upload(
+        'own-figures.xlsx',
+        MONTHS.map((month) =>
+          templateRow({
+            employeeCode: code('lead'),
+            month,
+            taxable: 1_000_000n,
+            taxDeducted: 0n,
+          }),
+        ),
+      );
+      expect(file.errors).toEqual([]);
+      const sent = await as(preparer, (s) => submitBatch(s, file.batchId));
+      const stuck = await as(preparer, (s) => reviewBatch(s, file.batchId));
+      expect(stuck.fallback).toMatchObject({ blocked: true });
+      await expect(as(admin, (s) => reviewBatch(s, file.batchId))).rejects.toThrow(
+        'errors.core.accessDenied',
+      );
+      await expect(approve(sent.approvalRequestId, admin)).rejects.toThrow(
+        'errors.core.accessDenied',
+      );
+      await as(admin, (s) =>
+        rejectRequest(s, sent.approvalRequestId, { comment: 'Cannot be read.' }, { now: clock }),
+      );
+    } finally {
+      for (const row of kept)
+        await db().execute(
+          sql`update role_assignments set effective_from = ${row.from} where id = ${row.id}::uuid`,
+        );
+      await db().update(people).set({ userId: had!.userId }).where(lead);
+    }
+  });
+
   it('gives a brought-in month the minimum wage a run would read, or says it cannot', async () => {
     // Test data only: the guards that make approved settings final are set aside for it.
     const employmentOf = (key: Key) =>
@@ -745,28 +813,38 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect(of('head').minimumWageUnknown).toBe(true);
   });
 
-  it('lets an entity’s bonus preparer read its months of someone since moved away', async () => {
+  it('lets an entity’s bonus preparer read what it paid someone since moved, and none of the rest', async () => {
     const entity = team.fx.entityId;
     const { rows: found } = await db().execute<{ code: string; other: string }>(
       sql`select e.code, (select o.id from legal_entities o
             where o.org_id = e.org_id and o.id <> e.id limit 1) as other
           from legal_entities e where e.id = ${entity}::uuid`,
     );
-    const bonusPreparer = await (
+    const { code: entityCode, other } = found[0]!;
+    const aPreparer = await (
       await createCompStaff(t, {
         name: 'Esha Entity Demo-Opening',
         roleKey: 'payroll',
-        scope: { entity: found[0]!.code },
+        scope: { entity: entityCode },
       })
     ).actor();
+    // The director moved to the other entity in June: the first entity paid April and May.
     await db().execute(sql`alter table position_versions disable trigger user`);
+    const { rows: seats } = await db().execute<{ id: string }>(
+      sql`update position_versions set effective_to = '2026-05-31'
+          where effective_to is null and position_id in (select position_id from employments
+            where person_id = ${personId('director')}::uuid)
+          returning id`,
+    );
     await db().execute(
-      sql`update position_versions set legal_entity_id = ${found[0]!.other}::uuid
-          where position_id in (select position_id from employments
-            where person_id = ${personId('director')}::uuid)`,
+      sql`insert into position_versions
+          select (jsonb_populate_record(v, jsonb_build_object('id', gen_random_uuid(),
+              'effective_from', '2026-06-01', 'effective_to', null,
+              'legal_entity_id', ${other}::uuid))).*
+          from position_versions v where v.id = ${seats[0]!.id}::uuid`,
     );
     await db().execute(sql`alter table position_versions enable trigger user`);
-    const [record] = await db()
+    const [aRecord] = await db()
       .select({ id: openingPayRecords.id })
       .from(openingPayRecords)
       .where(
@@ -775,11 +853,78 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
           eq(openingPayRecords.versionNo, 2),
         ),
       );
-    const sealed = await as(bonusPreparer, (s) =>
-      s.tx.execute(
-        sql`select id from opening_pay_data(${t.orgId}::uuid, array[${record!.id}::uuid])`,
-      ),
+    // What the second entity paid for July, put on record directly.
+    const sealed = await as(preparer, (s) =>
+      sealMonths(s, [
+        {
+          month: '2026-07',
+          taxableSalary: 1_000n,
+          tds: 0n,
+          professionalTax: 0n,
+          basicSalary: 1_000n,
+          hraReceived: 0n,
+          gross: 1_000n,
+          bonusWage: 1_000n,
+          paidDays: '30',
+          regime: 'new',
+          esiCovered: false,
+        },
+      ]),
     );
-    expect(sealed.rows).toEqual([{ id: record!.id }]);
+    const [batch] = await db()
+      .insert(openingPayBatches)
+      .values({
+        orgId: t.orgId,
+        taxYear: '2026-27',
+        taxYearStart: '2026-04-01',
+        taxYearEnd: '2027-03-31',
+        kind: 'figures',
+        status: 'committed',
+        createdBy: preparer.userId!,
+        approvedBy: verifier.userId!,
+      })
+      .returning({ id: openingPayBatches.id });
+    const [bRecord] = await db()
+      .insert(openingPayRecords)
+      .values({
+        orgId: t.orgId,
+        batchId: batch!.id,
+        personId: personId('director'),
+        legalEntityId: other,
+        taxYear: '2026-27',
+        kind: 'figures',
+        status: 'pending',
+        months: ['2026-07'],
+        dataEnc: sealed,
+        createdBy: preparer.userId!,
+      })
+      .returning({ id: openingPayRecords.id });
+    await db()
+      .update(openingPayRecords)
+      .set({ status: 'approved', versionNo: 1, approvedBy: verifier.userId!, approvedAt: clock })
+      .where(eq(openingPayRecords.id, bRecord!.id));
+
+    // In the database: the first entity's sealed months, and nothing of the second's.
+    const data = (id: string) =>
+      as(aPreparer, (s) =>
+        s.tx.execute(sql`select id from opening_pay_data(${t.orgId}::uuid, array[${id}::uuid])`),
+      );
+    expect((await data(aRecord!.id)).rows).toEqual([{ id: aRecord!.id }]);
+    expect((await data(bRecord!.id)).rows).toEqual([]);
+    expect(
+      await as(aPreparer, (s) =>
+        s.tx.select({ id: openingPayRecords.id }).from(openingPayRecords),
+      ).then((rows) => rows.map((r) => r.id)),
+    ).not.toContain(bRecord!.id);
+
+    // In the service: asked for the first entity, its months only.
+    const ask = { from: '2026-04-01', to: '2027-01-31', personIds: [personId('director')] };
+    const mine = await as(aPreparer, (s) => wageHistory(s, { ...ask, legalEntityId: entity }));
+    expect(mine.map((m) => m.periodFrom)).toContain('2026-04-01');
+    expect([...new Set(mine.flatMap((m) => m.openingVersionIds ?? []))]).toEqual([aRecord!.id]);
+    // Asked across entities, it is refused rather than answered with a part.
+    await expect(as(aPreparer, (s) => wageHistory(s, ask))).rejects.toThrow(
+      'errors.openingPay.withheld',
+    );
   });
 });

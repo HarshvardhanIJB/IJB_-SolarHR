@@ -6,7 +6,7 @@ import { registerOpeningPayModule } from './register';
 
 /*
  * The module's reference data, applied once per organisation: grants for payroll, the approval
- * route (a second payroll person) and the tolerance setting.
+ * route (a second payroll person, else an administrator) and the tolerance setting.
  */
 
 export async function applyOpeningPayReference(ctx: ReferenceContext): Promise<number> {
@@ -15,7 +15,9 @@ export async function applyOpeningPayReference(ctx: ReferenceContext): Promise<n
     entityType: BATCH_ENTITY,
     name: 'Pay and tax of earlier months (a second payroll person)',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
-    fallbackRoleKey: 'payroll',
+    // Nobody of payroll left (they made it or it is about them): an administrator, who can decide
+    // a statement (no amount) and cannot decide figures, which need the right to see salary.
+    fallbackRoleKey: 'admin',
     steps: [
       {
         name: 'Check against the returns filed',

@@ -1,12 +1,19 @@
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   legalEntities,
   openingPayBatches,
   openingPayRecords,
   openingPaySettings,
   type OpeningPayIssue,
 } from '@solarhr/db';
-import { NotFoundError, ValidationError, hasPermission, type ScopedSession } from '@solarhr/core';
+import {
+  NotFoundError,
+  ValidationError,
+  hasPermission,
+  loadActor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   entitySpans,
   openingStandings,
@@ -330,6 +337,41 @@ export interface BatchReview {
   /** True for the person who may type the returns' figures: the second one, while it waits. */
   canEnterReturns: boolean;
   tolerancePercent: number;
+  /** While it waits: whom it went to when nobody of payroll could take it. */
+  fallback: {
+    approvers: string[];
+    /** None of them may see salary, so figures cannot be approved by any of them. */
+    blocked: boolean;
+  } | null;
+}
+
+async function fallbackOf(s: ScopedSession, batch: BatchRow): Promise<BatchReview['fallback']> {
+  if (batch.status !== 'awaiting_approval' || !batch.approvalRequestId) return null;
+  const waiting = await s.tx
+    .select({ userId: approvalAssignments.approverId, source: approvalAssignments.source })
+    .from(approvalAssignments)
+    .where(
+      and(
+        eq(approvalAssignments.orgId, s.actor.orgId),
+        eq(approvalAssignments.requestId, batch.approvalRequestId),
+        eq(approvalAssignments.status, 'pending'),
+      ),
+    );
+  if (waiting.length === 0 || waiting.some((a) => a.source !== 'fallback')) return null;
+  const names = await userNames(
+    s,
+    waiting.map((a) => a.userId),
+  );
+  let sees = false;
+  for (const a of waiting)
+    sees ||= hasPermission(
+      await loadActor(s.tx, { orgId: s.actor.orgId, userId: a.userId }),
+      REVEAL,
+    );
+  return {
+    approvers: waiting.map((a) => names.get(a.userId) ?? '').filter(Boolean),
+    blocked: batch.kind === 'figures' && !sees,
+  };
 }
 
 async function entityNames(s: ScopedSession): Promise<Map<string, string>> {
@@ -397,7 +439,13 @@ const sum = <T>(list: readonly T[], of: (x: T) => bigint): bigint =>
 
 /** An import as its approver sees it: by quarter and legal entity, and person by person. */
 export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchReview> {
-  requireFigures(s, p['opening_pay.figures.read']);
+  requirePermission(s, p['opening_pay.figures.read']);
+  // A statement is names and months, open to whoever reads here; anything else shows amounts.
+  const [found] = await s.tx
+    .select({ kind: openingPayBatches.kind })
+    .from(openingPayBatches)
+    .where(and(eq(openingPayBatches.orgId, s.actor.orgId), eq(openingPayBatches.id, id)));
+  if (found?.kind !== 'no_earlier_pay') requireFigures(s, p['opening_pay.figures.read']);
   const batch = await loadBatch(s, id);
   const all = await s.tx
     .select()
@@ -451,14 +499,16 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       changes: replaced ? monthChanges(before, months, record.removals) : null,
     });
   }
-  const sums = await quarterSums(s, batch);
-  const returns = await storedReturns(s, batch);
-  await s.audit({
-    action: 'opening_pay.figures.view',
-    entityType: BATCH_AUDIT,
-    entityId: id,
-    metadata: { people: people.length, amountsShown: true },
-  });
+  // A statement opens no figure, its own or others'.
+  const sums = batch.kind === 'figures' ? await quarterSums(s, batch) : [];
+  const returns = batch.kind === 'figures' ? await storedReturns(s, batch) : [];
+  if (batch.kind === 'figures')
+    await s.audit({
+      action: 'opening_pay.figures.view',
+      entityType: BATCH_AUDIT,
+      entityId: id,
+      metadata: { people: people.length, amountsShown: true },
+    });
   return {
     batch: (await batchViews(s, [batch]))[0]!,
     statements,
@@ -492,6 +542,7 @@ export async function reviewBatch(s: ScopedSession, id: string): Promise<BatchRe
       flagged: people.reduce((n, x) => n + x.flagged, 0),
     },
     tolerancePercent: tolerance.percent,
+    fallback: await fallbackOf(s, batch),
   };
 }
 

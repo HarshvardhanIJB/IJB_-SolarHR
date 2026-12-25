@@ -147,7 +147,11 @@
       "tds": "Tax deducted",
       "professionalTax": "Professional tax",
       "gross": "Gross"
-    }
+    },
+    "fallbackTitle": "With {names}, as administrator",
+    "fallbackText": "No payroll user may approve this: each one either prepared it or is one of the people in it. An administrator sees the names and months, and no amount.",
+    "blockedTitle": "Nobody can approve these figures yet",
+    "blockedText": "No payroll user may approve this: each one either prepared it or is one of the people in it. It is with {names}, who may not see salary figures and so cannot approve them. Give another person the payroll role, then take this back and send it again."
   },
   "month": {
     "month": "Month",

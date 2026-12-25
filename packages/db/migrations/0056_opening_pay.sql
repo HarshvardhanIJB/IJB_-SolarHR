@@ -100,6 +100,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     WHERE NOT g.narrowed AND g.kind = 'entity' AND g.ref = p_entity)
 $$;
 --> statement-breakpoint
+-- Who an import is about, so that the approval engine never gives it to one of them. Ids only.
+CREATE FUNCTION opening_pay_batch_people(p_org uuid, p_batch uuid) RETURNS TABLE (person_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT r.person_id FROM public.opening_pay_records r
+  WHERE p_org = nullif(current_setting('app.org_id', true), '')::uuid AND r.org_id = p_org AND r.batch_id = p_batch
+$$;
+--> statement-breakpoint
 -- Which months are accounted for, without an amount. A first row per person with no id says the caller may read that
 -- person: no such row is a refusal, which is not the same as nothing recorded.
 CREATE FUNCTION opening_pay_marks(p_org uuid, p_year text, p_people uuid[])
@@ -143,9 +150,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
         AND public.tax_user_holds(p_org, 'sensitive.salary.reveal')))
 $$;
 --> statement-breakpoint
-REVOKE EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_entity_prepares(uuid, uuid), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) FROM PUBLIC;
+REVOKE EXECUTE ON FUNCTION opening_pay_batch_people(uuid, uuid), opening_pay_reaches(uuid, uuid, text[]), opening_pay_entity_prepares(uuid, uuid), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION opening_pay_reaches(uuid, uuid, text[]), opening_pay_entity_prepares(uuid, uuid), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) TO solarhr_app;
+GRANT EXECUTE ON FUNCTION opening_pay_batch_people(uuid, uuid), opening_pay_reaches(uuid, uuid, text[]), opening_pay_entity_prepares(uuid, uuid), opening_pay_marks(uuid, text, uuid[]), opening_pay_data(uuid, uuid[]) TO solarhr_app;
 --> statement-breakpoint
 CREATE POLICY "opening_pay_records_read" ON "opening_pay_records" AS RESTRICTIVE FOR SELECT TO "solarhr_app"
   USING (tax_user_reaches(org_id, 'opening_pay.figures.read', person_id));
@@ -242,7 +249,8 @@ BEGIN
     IF current_user = 'solarhr_app' AND (
          NEW.approved_by IS DISTINCT FROM nullif(current_setting('app.user_id', true), '')::uuid
          OR NOT public.tax_user_reaches(NEW.org_id, 'opening_pay.figures.approve', NEW.person_id)
-         OR NOT public.tax_user_holds(NEW.org_id, 'sensitive.salary.reveal')) THEN
+         -- A statement holds no amount: whoever may approve it needs no right to see salary. Figures do.
+         OR (NEW.kind = 'figures' AND NOT public.tax_user_holds(NEW.org_id, 'sensitive.salary.reveal'))) THEN
       RAISE EXCEPTION 'opening figures are approved by the user deciding, who may approve them'
         USING ERRCODE = 'check_violation';
     END IF;

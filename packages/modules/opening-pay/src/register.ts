@@ -1,4 +1,5 @@
 import { defineApprovalEntity } from '@solarhr/core';
+import { sql } from '@solarhr/db/orm';
 import '@solarhr/module-people';
 import { registerOpeningPaySource } from '@solarhr/module-payroll-run';
 import { commitBatch, rejectBatch, reopenBatch } from './approval';
@@ -18,9 +19,15 @@ export function registerOpeningPayModule(): void {
   done = true;
   defineApprovalEntity({
     entityType: BATCH_ENTITY,
-    subject: 'none',
-    noSubjectReason:
-      'One import covers many people; the approval itself refuses an approver who is one of them.',
+    // About everyone in the import: none of them is given it to approve. Where that leaves nobody
+    // of payroll, the engine's fallback takes it.
+    subject: 'optional',
+    currentSubjects: async (s, request) => {
+      const { rows } = await s.tx.execute<{ person_id: string }>(
+        sql`select person_id from opening_pay_batch_people(${s.actor.orgId}::uuid, ${request.entityId}::uuid)`,
+      );
+      return rows.map((r) => r.person_id);
+    },
     readPermission: p['opening_pay.figures.read'],
     onApproved: ({ session, request }) => commitBatch(session, request.entityId),
     onRejected: ({ session, request }) => rejectBatch(session, request.entityId),
