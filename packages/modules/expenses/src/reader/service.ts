@@ -1,0 +1,324 @@
+import { and, asc, eq, inArray, lt, sql } from '@solarhr/db/orm';
+import {
+  billCaptures,
+  billReaderSettings,
+  billReads,
+  documentVersions,
+  type Database,
+  type Executor,
+} from '@solarhr/db';
+import { businessDate, systemActor, withScope, type ScopedSession } from '@solarhr/core';
+import { readDocument, type DocumentDeps } from '@solarhr/core/documents';
+import { orgTimeZone } from '@solarhr/module-attendance';
+import type { CaptureRow } from '../capture/capture';
+import { now as clockNow } from '../clock';
+import { cleanReading, type Proposed } from '../pure/reading';
+import { dimensionsOn } from '../settings';
+import {
+  MAX_READ_BYTES,
+  READABLE_MEDIA_TYPES,
+  ReadFailure,
+  readerConfigFrom,
+  type BillReader,
+  type ReadableMediaType,
+  type ReaderConfig,
+} from './reader';
+
+/*
+ * Reading a bill photo: queued with the upload, done by the worker, confirmed by the person.
+ * The worker holds no transaction while the reader works. Nothing of a bill or of what was read
+ * from it is logged or audited: states and short codes only.
+ */
+
+export type ReadRow = typeof billReads.$inferSelect;
+export type ReadState = ReadRow['state'];
+
+/** `ready`: a key is set and the company switched reading on. */
+export type ReaderAvailability = 'ready' | 'off' | 'not_configured';
+
+export const READ_TIMEOUT_MS = 45_000;
+
+export async function readerSwitchedOn(ex: Executor, orgId: string): Promise<boolean> {
+  const [row] = await ex
+    .select({ enabled: billReaderSettings.enabled })
+    .from(billReaderSettings)
+    .where(eq(billReaderSettings.orgId, orgId));
+  return row?.enabled ?? false;
+}
+
+export async function readerAvailability(
+  ex: Executor,
+  orgId: string,
+  config: ReaderConfig = readerConfigFrom(process.env),
+): Promise<ReaderAvailability> {
+  if (!config.apiKey) return 'not_configured';
+  return (await readerSwitchedOn(ex, orgId)) ? 'ready' : 'off';
+}
+
+const readable = (mediaType: string): mediaType is ReadableMediaType =>
+  (READABLE_MEDIA_TYPES as readonly string[]).includes(mediaType);
+
+/** Asks for a new capture to be read, when reading is ready. A file it cannot take is marked so. */
+export async function queueRead(
+  s: ScopedSession,
+  capture: CaptureRow,
+  config: ReaderConfig = readerConfigFrom(process.env),
+): Promise<ReadRow | null> {
+  if ((await readerAvailability(s.tx, s.actor.orgId, config)) !== 'ready') return null;
+  const problem = !readable(capture.mediaType)
+    ? 'unsupported_type'
+    : capture.sizeBytes > MAX_READ_BYTES
+      ? 'too_large'
+      : null;
+  const [row] = await s.tx
+    .insert(billReads)
+    .values({
+      orgId: s.actor.orgId,
+      captureId: capture.id,
+      requestedBy: s.actor.userId!,
+      requestedAt: clockNow(),
+      ...(problem ? { state: 'skipped', errorCode: problem, finishedAt: clockNow() } : {}),
+    })
+    .returning();
+  return row!;
+}
+
+export async function readsOf(
+  s: ScopedSession,
+  captureIds: readonly string[],
+): Promise<Map<string, ReadRow>> {
+  if (captureIds.length === 0) return new Map();
+  const rows = await s.tx
+    .select()
+    .from(billReads)
+    .where(and(eq(billReads.orgId, s.actor.orgId), inArray(billReads.captureId, [...captureIds])));
+  return new Map(rows.map((r) => [r.captureId, r]));
+}
+
+export const proposedOf = (read: ReadRow | undefined): Proposed => read?.proposed ?? {};
+
+/** Keeps what the person confirmed beside what was proposed. A reading still running is dropped. */
+export async function confirmRead(
+  s: ScopedSession,
+  read: ReadRow,
+  confirmed: Record<string, string>,
+): Promise<void> {
+  if (read.confirmedAt) return;
+  const open = read.state === 'queued' || read.state === 'running';
+  await s.tx
+    .update(billReads)
+    .set({
+      confirmed,
+      confirmedAt: clockNow(),
+      ...(open ? { state: 'abandoned', finishedAt: clockNow() } : {}),
+    })
+    .where(eq(billReads.id, read.id));
+}
+
+export interface ReadSweepResult {
+  done: number;
+  failed: number;
+  timedOut: number;
+  skipped: number;
+}
+
+export interface ReadSweepOptions {
+  /** Null on a machine with no key (and on a demo site): queued reads are marked skipped. */
+  reader: BillReader | null;
+  timeoutMs?: number;
+  limit?: number;
+  documents?: DocumentDeps;
+  /** The categories offered to the reader, when the caller already knows the date. */
+  now?: () => Date;
+}
+
+async function withDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new ReadFailure('timed_out'));
+    }, ms);
+  });
+  try {
+    // The race holds even for a reader that pays the signal no attention.
+    return await Promise.race([run(controller.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Runs queued readings, one after the other. Never throws for one bad bill. */
+export async function runBillReadSweep(
+  db: Database,
+  options: ReadSweepOptions,
+): Promise<ReadSweepResult> {
+  const now = options.now ?? clockNow;
+  const timeoutMs = options.timeoutMs ?? READ_TIMEOUT_MS;
+  const result: ReadSweepResult = { done: 0, failed: 0, timedOut: 0, skipped: 0 };
+
+  // A reading left running by a worker that stopped is given up, so the screen stops waiting.
+  const stale = await db
+    .update(billReads)
+    .set({ state: 'timed_out', errorCode: 'timed_out', finishedAt: now() })
+    .where(
+      and(
+        eq(billReads.state, 'running'),
+        lt(billReads.startedAt, new Date(now().getTime() - timeoutMs * 3)),
+      ),
+    )
+    .returning({ id: billReads.id });
+  result.timedOut += stale.length;
+
+  const claimed = await db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(billReads)
+      .where(eq(billReads.state, 'queued'))
+      .orderBy(asc(billReads.requestedAt))
+      .limit(options.limit ?? 10)
+      .for('update', { skipLocked: true });
+    if (rows.length > 0) {
+      await tx
+        .update(billReads)
+        .set({
+          state: 'running',
+          startedAt: now(),
+          provider: options.reader?.provider ?? null,
+          model: options.reader?.model ?? null,
+        })
+        .where(
+          inArray(
+            billReads.id,
+            rows.map((r) => r.id),
+          ),
+        );
+    }
+    return rows;
+  });
+
+  for (const read of claimed) {
+    const finish = (state: ReadState, patch: { errorCode?: string; proposed?: Proposed } = {}) =>
+      withScope(db, systemActor(read.orgId), async (s) => {
+        const updated = await s.tx
+          .update(billReads)
+          .set({
+            state,
+            errorCode: patch.errorCode ?? null,
+            proposed: patch.proposed ?? null,
+            finishedAt: now(),
+          })
+          // Switched off or typed by hand meanwhile: that decision stands.
+          .where(and(eq(billReads.id, read.id), eq(billReads.state, 'running')))
+          .returning({ id: billReads.id });
+        if (updated.length === 0) return;
+        await s.audit({
+          action: `expenses.bill.read_${state}`,
+          entityType: 'expenses.bill_capture',
+          entityId: read.captureId,
+          metadata: {
+            ...(patch.proposed ? { fields: Object.keys(patch.proposed).length } : {}),
+            ...(patch.errorCode ? { code: patch.errorCode } : {}),
+          },
+        });
+      });
+    try {
+      const work = await withScope(db, systemActor(read.orgId), async (s) => {
+        if (!options.reader) return { skip: 'not_configured' } as const;
+        // The stand-in serves tests and the demo story; a model is used only while switched on.
+        if (options.reader.provider === 'claude' && !(await readerSwitchedOn(s.tx, read.orgId))) {
+          return { skip: 'switched_off' } as const;
+        }
+        const [capture] = await s.tx
+          .select()
+          .from(billCaptures)
+          .where(eq(billCaptures.id, read.captureId));
+        if (!capture || capture.discardedAt) return { skip: 'discarded' } as const;
+        const [version] = await s.tx
+          .select({ id: documentVersions.id })
+          .from(documentVersions)
+          .where(
+            and(
+              eq(documentVersions.documentId, capture.documentId),
+              eq(documentVersions.versionNo, capture.versionNo),
+            ),
+          );
+        if (!version) return { skip: 'no_file' } as const;
+        const file = await readDocument(
+          s,
+          capture.documentId,
+          { versionId: version.id },
+          options.documents ?? {},
+        );
+        const today = businessDate(await orgTimeZone(s), now());
+        const categories = await dimensionsOn(s, 'category', today);
+        return {
+          input: {
+            bytes: new Uint8Array(file.bytes),
+            mediaType: capture.mediaType,
+            categories: [...categories.values()]
+              .sort((a, b) => a.sortOrder - b.sortOrder || a.code.localeCompare(b.code))
+              .map((c) => ({ code: c.code, name: c.name })),
+          },
+          today,
+        } as const;
+      });
+      if ('skip' in work) {
+        await finish(work.skip === 'switched_off' ? 'abandoned' : 'skipped', {
+          errorCode: work.skip,
+        });
+        result.skipped += 1;
+        continue;
+      }
+      const { input, today } = work;
+      if (!readable(input.mediaType) || input.bytes.length > MAX_READ_BYTES) {
+        await finish('skipped', {
+          errorCode: readable(input.mediaType) ? 'too_large' : 'unsupported_type',
+        });
+        result.skipped += 1;
+        continue;
+      }
+      const mediaType = input.mediaType;
+      const raw = await withDeadline(timeoutMs, (signal) =>
+        options.reader!.read(
+          { bytes: input.bytes, mediaType, categories: input.categories },
+          signal,
+        ),
+      );
+      const proposed = cleanReading(raw, {
+        categories: new Set(input.categories.map((c) => c.code)),
+        today,
+      });
+      if (Object.keys(proposed).length === 0) {
+        await finish('failed', { errorCode: 'nothing_usable' });
+        result.failed += 1;
+      } else {
+        await finish('done', { proposed });
+        result.done += 1;
+      }
+    } catch (error) {
+      const code = error instanceof ReadFailure ? error.code : 'reader_error';
+      if (code === 'timed_out') {
+        await finish('timed_out', { errorCode: code });
+        result.timedOut += 1;
+      } else {
+        await finish('failed', { errorCode: code });
+        result.failed += 1;
+      }
+    }
+  }
+  return result;
+}
+
+/** Every reading not yet done is given up (the switch was turned off). */
+export async function abandonOpenReads(s: ScopedSession): Promise<number> {
+  const rows = await s.tx
+    .update(billReads)
+    .set({ state: 'abandoned', errorCode: 'switched_off', finishedAt: clockNow() })
+    .where(
+      and(eq(billReads.orgId, s.actor.orgId), sql`${billReads.state} in ('queued', 'running')`),
+    )
+    .returning({ id: billReads.id });
+  return rows.length;
+}

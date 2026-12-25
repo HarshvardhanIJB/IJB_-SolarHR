@@ -156,6 +156,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // Switching bill reading on: decided on the settings tab, under the sentence saying where images go.
+  'expenses.bill_reader_switch': {
+    key: 'expenses_bill_reader_switch',
+    module: 'expenses',
+    screen: to('/staff/expenses/settings?tab=photos'),
+  },
   // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
   'travel.trip': {
     key: 'travel_trip',

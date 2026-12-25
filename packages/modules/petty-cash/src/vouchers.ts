@@ -1,6 +1,5 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
-  documentUploadIntents,
   pettyCashDrafts,
   pettyCashReplenishmentLines,
   pettyCashReplenishments,
@@ -14,13 +13,19 @@ import {
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
+import { requestDownload, requestUpload, type DocumentDeps } from '@solarhr/core/documents';
 import {
-  completeUpload,
-  requestDownload,
-  requestUpload,
-  type DocumentDeps,
-} from '@solarhr/core/documents';
-import { dimensionsOn, type DimensionKind } from '@solarhr/module-expenses';
+  NO_POSITION,
+  capturesOf,
+  commitBillPhoto,
+  confirmRead,
+  dimensionsOn,
+  queueRead,
+  readsOf,
+  type DimensionKind,
+  type PositionInput,
+  type ReaderConfig,
+} from '@solarhr/module-expenses';
 import {
   custodianFloat,
   delegated,
@@ -175,6 +180,7 @@ export async function saveDraft(s: ScopedSession, input: DraftInput): Promise<Dr
       entityType: AUDIT.draft,
       entityId: draft.id,
     });
+    await confirmPhoto(s, row!);
     return row!;
   }
   const [row] = await s.tx
@@ -236,41 +242,62 @@ export async function requestBillUpload(
   );
 }
 
-/** Step 2: the server checks the uploaded file and links it to the draft. */
+/** Step 2: the server checks the uploaded file, captures it and links it to the draft. */
 export async function completeBillUpload(
   s: ScopedSession,
   draftId: string,
   intentId: string,
   deps: DocumentDeps = {},
+  position: PositionInput = NO_POSITION,
+  config?: ReaderConfig,
 ): Promise<{ documentId: string }> {
-  const { draft } = await ownDraft(s, draftId);
+  const { float, draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
   // Only an upload asked for this draft becomes its bill.
-  const [intent] = await s.tx
-    .select({ id: documentUploadIntents.id })
-    .from(documentUploadIntents)
-    .where(
-      and(
-        eq(documentUploadIntents.orgId, s.actor.orgId),
-        eq(documentUploadIntents.id, intentId),
-        eq(documentUploadIntents.ownerEntityType, BILL_OWNER_TYPE),
-        eq(documentUploadIntents.ownerEntityId, draft.id),
-      ),
-    );
-  if (!intent) throw new NotFoundError('errors.pettycash.notFound');
-  const result = await completeUpload(delegated(s, DOCUMENT_GRANTS), intentId, deps);
-  if (result.status === 'rejected') throw new ValidationError(result.code);
+  const { documentId, capture } = await commitBillPhoto(
+    s,
+    {
+      intentId,
+      owner: {
+        ownerKind: 'petty_draft',
+        ownerEntityType: BILL_OWNER_TYPE,
+        ownerId: draft.id,
+        floatId: float.id,
+        personId: float.custodianPersonId,
+        legalEntityId: float.legalEntityId,
+      },
+      documents: delegated(s, DOCUMENT_GRANTS),
+      position,
+    },
+    deps,
+  );
+  await queueRead(s, capture, config);
   await s.tx
     .update(pettyCashDrafts)
-    .set({ documentId: result.document.id, updatedBy: s.actor.userId })
+    .set({ documentId, updatedBy: s.actor.userId })
     .where(eq(pettyCashDrafts.id, draft.id));
   await s.audit({
     action: 'pettycash.draft.bill_added',
     entityType: AUDIT.draft,
     entityId: draft.id,
-    metadata: { documentId: result.document.id },
+    metadata: { documentId },
   });
-  return { documentId: result.document.id };
+  return { documentId };
+}
+
+/** The custodian saved the form: what a finished reading proposed is now confirmed or corrected. */
+async function confirmPhoto(s: ScopedSession, draft: DraftRow): Promise<void> {
+  const capture = (await capturesOf(s, [draft.id])).get(draft.id);
+  if (!capture) return;
+  const read = (await readsOf(s, [capture.id])).get(capture.id);
+  if (read?.state !== 'done') return;
+  await confirmRead(s, read, {
+    amountPaise: draft.amountPaise.toString(),
+    billDate: draft.txnDate,
+    vendor: draft.party,
+    billNumber: draft.billNumber ?? '',
+    categoryCode: draft.categoryCode,
+  });
 }
 
 /** A short-lived link to the bill of a draft or voucher, for whoever may read the float. */
@@ -312,7 +339,9 @@ export type PostResult =
       /** Set when the day's cash to this payee now passes the income-tax limit. */
       cashLimit: CashLimit | null;
     }
-  | { status: 'sent_for_approval'; reasons: ApprovalReason[]; flags: PettyFlag[] };
+  | { status: 'sent_for_approval'; reasons: ApprovalReason[]; flags: PettyFlag[] }
+  /** The bill looks already paid and no reason was given: nothing was changed. */
+  | { status: 'needs_reason'; flags: PettyFlag[] };
 
 async function sendForApproval(
   s: ScopedSession,
@@ -351,7 +380,11 @@ async function sendForApproval(
  * Posts a draft: the number is given now. A payment above the per-voucher limit, or whose bill
  * looks already paid, goes to approval instead and is posted once approved.
  */
-export async function postDraft(s: ScopedSession, draftId: string): Promise<PostResult> {
+export async function postDraft(
+  s: ScopedSession,
+  draftId: string,
+  input: { duplicateReason?: string | null | undefined } = {},
+): Promise<PostResult> {
   const { float, draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft' && draft.status !== 'approved') {
     throw new ConflictError(
@@ -370,6 +403,27 @@ export async function postDraft(s: ScopedSession, draftId: string): Promise<Post
   // An approver has seen an approved draft's date; any other is checked again as it is posted.
   if (draft.status === 'draft') await assertDate(s, float.id, draft.txnDate);
   const flags = payment ? await findDuplicates(s, draft) : [];
+  // A bill that looks already paid goes on only with a stated reason, whatever the settings.
+  if (flags.length > 0) {
+    const reason = input.duplicateReason?.trim();
+    if (reason) {
+      if (reason.length < 5 || reason.length > 300) {
+        throw new ValidationError('errors.pettycash.duplicateReasonLength');
+      }
+      await s.tx
+        .update(pettyCashDrafts)
+        .set({ duplicateReason: reason })
+        .where(eq(pettyCashDrafts.id, draft.id));
+      await s.audit({
+        action: 'pettycash.draft.duplicate_reason',
+        entityType: AUDIT.draft,
+        entityId: draft.id,
+        after: { reason },
+      });
+    } else if (!draft.duplicateReason) {
+      return { status: 'needs_reason', flags };
+    }
+  }
   const settings = await settingsNow(s);
   const reasons: ApprovalReason[] = [];
   if (payment && draft.amountPaise > settings.voucherLimitPaise) reasons.push('over_limit');

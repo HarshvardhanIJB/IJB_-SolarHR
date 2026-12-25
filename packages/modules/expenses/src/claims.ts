@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
-import { expenseBills, expenseClaimEvents, expenseClaims, people } from '@solarhr/db';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from '@solarhr/db/orm';
+import { billCaptures, expenseBills, expenseClaimEvents, expenseClaims, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -13,12 +13,7 @@ import {
   withdrawRequest,
   type ScopedSession,
 } from '@solarhr/core';
-import {
-  completeUpload,
-  requestUpload,
-  requestDownload,
-  type DocumentDeps,
-} from '@solarhr/core/documents';
+import { requestUpload, requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import {
   AUDIT,
   BILL_DOCUMENT_TYPE,
@@ -31,6 +26,17 @@ import {
   type ClaimStatus,
   type DimensionKind,
 } from './constants';
+import { commitBillPhoto, NO_POSITION, type PositionInput } from './capture/capture';
+import { photoViews, type BillPhotoView } from './capture/views';
+import {
+  checkDuplicateReason,
+  claimDuplicates,
+  lockBillsForSubmit,
+  requireReasons,
+  type BillMatch,
+} from './duplicates';
+import { offered } from './pure/reading';
+import { readsOf, confirmRead, proposedOf, type ReadRow } from './reader/service';
 import { orgTimeZone } from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 import { now as clockNow } from './clock';
@@ -93,8 +99,10 @@ export interface BillInput {
   sgstPaise?: bigint | null | undefined;
   igstPaise?: bigint | null | undefined;
   cessPaise?: bigint | null | undefined;
-  /** Where each field came from, when it did not come from the claimant's own typing (a later package reading a bill photo). */
+  /** Where each field came from, when it did not come from the claimant's own typing (a bill read from its photo). */
   sources?: Record<string, { source: string; confidence?: number }> | undefined;
+  /** The photo this line is made from, when it started with one (`addBill` only). */
+  captureId?: string | null | undefined;
 }
 
 const BILL_FIELDS = [
@@ -126,7 +134,7 @@ async function userOf(s: ScopedSession, personId: string): Promise<string | null
 }
 
 /** A claim by id for the claimant or whoever raised it (never through read scope: the person decides). */
-async function editableClaim(s: ScopedSession, id: string, lock = true): Promise<ClaimRow> {
+export async function editableClaim(s: ScopedSession, id: string, lock = true): Promise<ClaimRow> {
   const query = s.tx
     .select()
     .from(expenseClaims)
@@ -395,10 +403,12 @@ export async function addBill(
   if (existing.length >= MAX_BILLS_PER_CLAIM)
     throw new ValidationError('errors.expenses.tooManyBills');
   const lineNo = existing.reduce((m, r) => Math.max(m, r.lineNo), 0) + 1;
+  const photo = input.captureId ? await photoFor(s, claim, input.captureId) : null;
   const [row] = await s.tx
     .insert(expenseBills)
     .values({
-      ...values(claim, input, s.actor.userId),
+      ...values(claim, photo ? withSources(input, photo.read) : input, s.actor.userId),
+      ...(photo ? { id: photo.billId, documentId: photo.documentId } : {}),
       orgId: s.actor.orgId,
       claimId: claim.id,
       lineNo,
@@ -409,10 +419,92 @@ export async function addBill(
     action: 'expenses.bill.add',
     entityType: AUDIT.bill,
     entityId: row!.id,
-    metadata: { claimId: claim.id, lineNo },
+    metadata: { claimId: claim.id, lineNo, ...(photo ? { captureId: input.captureId! } : {}) },
   });
+  if (photo?.read) await confirmRead(s, photo.read, confirmedValues(row!));
   await refreshFlags(s, claim);
   return (await billViews(s, claim, [row!.id]))[0]!;
+}
+
+/** The waiting photo a new line is made from: of this claim, not put aside, not used. */
+async function photoFor(s: ScopedSession, claim: ClaimRow, captureId: string) {
+  const [capture] = await s.tx
+    .select()
+    .from(billCaptures)
+    .where(
+      and(
+        eq(billCaptures.orgId, s.actor.orgId),
+        eq(billCaptures.id, captureId),
+        eq(billCaptures.claimId, claim.id),
+        eq(billCaptures.ownerKind, 'expense_bill'),
+        isNull(billCaptures.discardedAt),
+      ),
+    )
+    .for('update');
+  if (!capture) throw new NotFoundError();
+  const [used] = await s.tx
+    .select({ id: expenseBills.id })
+    .from(expenseBills)
+    .where(eq(expenseBills.id, capture.ownerId));
+  if (used) throw new ConflictError('errors.expenses.photoUsed');
+  const read = (await readsOf(s, [capture.id])).get(capture.id);
+  return { billId: capture.ownerId, documentId: capture.documentId, read };
+}
+
+/** A field the person kept as it was filled in from the photo is marked as read, with its confidence. */
+function withSources(input: BillInput, read: ReadRow | undefined): BillInput {
+  const proposed = proposedOf(read);
+  const sources: NonNullable<BillInput['sources']> = {};
+  for (const [field, value] of Object.entries(offered(proposed))) {
+    if (String(input[field as keyof BillInput] ?? '').trim() === value) {
+      sources[field] = { source: 'extracted', confidence: proposed[field]!.confidence };
+    }
+  }
+  return { ...input, sources };
+}
+
+/** The line as confirmed, in the words a reading is proposed in. */
+function confirmedValues(row: BillRow): Record<string, string> {
+  return Object.fromEntries(
+    (
+      [
+        'billDate',
+        'categoryCode',
+        'vendor',
+        'billNumber',
+        'gstin',
+        'amountPaise',
+        'taxableValuePaise',
+        'cgstPaise',
+        'sgstPaise',
+        'igstPaise',
+        'cessPaise',
+      ] as const
+    ).map((field) => [field, String(row[field] ?? '')]),
+  );
+}
+
+/** Why a bill that looks claimed before goes on. Kept on the line and shown to the approver. */
+export async function setDuplicateReason(
+  s: ScopedSession,
+  billId: string,
+  text: string,
+): Promise<void> {
+  const bill = await ownBill(s, billId);
+  const claim = await editableClaim(s, bill.claimId);
+  if (!EDITABLE.includes(claim.status as ClaimStatus))
+    throw new ConflictError('errors.expenses.notEditable');
+  const reason = checkDuplicateReason(text);
+  await s.tx
+    .update(expenseBills)
+    .set({ duplicateReason: reason, updatedBy: s.actor.userId })
+    .where(eq(expenseBills.id, bill.id));
+  await s.audit({
+    action: 'expenses.bill.duplicate_reason',
+    entityType: AUDIT.bill,
+    entityId: bill.id,
+    after: { reason },
+  });
 }
 
 export async function updateBill(
@@ -445,6 +537,16 @@ export async function removeBill(s: ScopedSession, billId: string): Promise<void
   if (!EDITABLE.includes(claim.status as ClaimStatus))
     throw new ConflictError('errors.expenses.notEditable');
   await s.tx.delete(expenseBills).where(eq(expenseBills.id, bill.id));
+  await s.tx
+    .update(billCaptures)
+    .set({ discardedAt: clockNow() })
+    .where(
+      and(
+        eq(billCaptures.orgId, s.actor.orgId),
+        eq(billCaptures.ownerId, bill.id),
+        isNull(billCaptures.discardedAt),
+      ),
+    );
   await s.audit({
     action: 'expenses.bill.remove',
     entityType: AUDIT.bill,
@@ -607,17 +709,33 @@ export async function completeBillUpload(
   billId: string,
   intentId: string,
   deps: DocumentDeps = {},
+  position: PositionInput = NO_POSITION,
 ): Promise<{ documentId: string }> {
   const bill = await ownBill(s, billId);
   const claim = await editableClaim(s, bill.claimId);
   await assertFileAllowed(s, claim);
-  const result = await completeUpload(delegated(s, ['documents.document.upload']), intentId, deps);
-  if (result.status === 'rejected') throw new ValidationError(result.code);
+  const result = await commitBillPhoto(
+    s,
+    {
+      intentId,
+      owner: {
+        ownerKind: 'expense_bill',
+        ownerEntityType: BILL_OWNER_TYPE,
+        ownerId: bill.id,
+        claimId: claim.id,
+        personId: claim.personId,
+        legalEntityId: claim.legalEntityId,
+      },
+      documents: delegated(s, ['documents.document.upload']),
+      position,
+    },
+    deps,
+  );
   const late = !EDITABLE.includes(claim.status as ClaimStatus);
   await s.tx
     .update(expenseBills)
     .set({
-      documentId: result.document.id,
+      documentId: result.documentId,
       late,
       updatedBy: s.actor.userId,
     })
@@ -626,13 +744,13 @@ export async function completeBillUpload(
     action: 'expenses.bill.file_added',
     entityType: AUDIT.bill,
     entityId: bill.id,
-    metadata: { claimId: claim.id, documentId: result.document.id },
+    metadata: { claimId: claim.id, documentId: result.documentId },
   });
   if (late) {
     await recordEvent(s, claim, { action: 'bill_file_added', detail: { line: bill.lineNo } });
   }
   await refreshFlags(s, claim);
-  return { documentId: result.document.id };
+  return { documentId: result.documentId };
 }
 
 /** A short-lived download link for a bill's file, for anyone who may read the claim (audited by the store). */
@@ -671,8 +789,10 @@ export async function checkClaim(s: ScopedSession, claimId: string) {
     .where(eq(expenseBills.claimId, claim.id))
     .orderBy(asc(expenseBills.lineNo));
   const lines = countLines(bills.map((b) => flags.get(b.id) ?? []));
+  const matches = await claimDuplicates(s, claim, bills);
   return {
     billCount: bills.length,
+    needingReason: bills.filter((b) => matches.has(b.id) && !b.duplicateReason).length,
     blocked: lines.blocked,
     exceptions: lines.exception,
     overLimit: lines.overLimit,
@@ -701,6 +821,8 @@ export async function submitClaim(
   const { flags, versionIds } = await refreshFlags(s, claim);
   const all = bills.flatMap((b) => flags.get(b.id) ?? []);
   if (blocking(all).length > 0) throw new ValidationError('errors.expenses.blockedLines');
+  await lockBillsForSubmit(s, bills);
+  requireReasons(bills, await claimDuplicates(s, claim, bills));
   const total = bills.reduce((acc, b) => acc + b.amountPaise, 0n);
   let serial = claim.serial;
   if (!serial) {
@@ -856,11 +978,21 @@ export interface BillView {
   verifiedAmountPaise: string | null;
   verifierNote: string | null;
   taxable: boolean | null;
+  duplicateReason: string | null;
+  /** What this bill matches among bills claimed or paid before (filled by `getClaim`). */
+  duplicates: BillMatch[];
+  /** What was read from the photo and, for those allowed, where it was captured (by `getClaim`). */
+  photo: BillPhotoView | null;
 }
 
 const str = (v: bigint | null): string | null => (v === null ? null : v.toString());
 
-async function billViews(s: ScopedSession, claim: ClaimRow, ids?: string[]): Promise<BillView[]> {
+async function billViews(
+  s: ScopedSession,
+  claim: ClaimRow,
+  ids?: string[],
+  withChecks = false,
+): Promise<BillView[]> {
   const rows = await s.tx
     .select()
     .from(expenseBills)
@@ -869,6 +1001,14 @@ async function billViews(s: ScopedSession, claim: ClaimRow, ids?: string[]): Pro
   const categories = await dimensionNames(s, 'category');
   const projects = await dimensionNames(s, 'project');
   const centres = await dimensionNames(s, 'cost_centre');
+  const matches = withChecks ? await claimDuplicates(s, claim, rows) : new Map();
+  const photos = withChecks
+    ? await photoViews(
+        s,
+        claim,
+        rows.map((b) => b.id),
+      )
+    : new Map<string, BillPhotoView>();
   return rows.map((b) => ({
     id: b.id,
     lineNo: b.lineNo,
@@ -897,6 +1037,9 @@ async function billViews(s: ScopedSession, claim: ClaimRow, ids?: string[]): Pro
     verifiedAmountPaise: str(b.verifiedAmountPaise),
     verifierNote: b.verifierNote,
     taxable: b.taxable,
+    duplicateReason: b.duplicateReason,
+    duplicates: matches.get(b.id) ?? [],
+    photo: photos.get(b.id) ?? null,
   }));
 }
 
@@ -1108,7 +1251,7 @@ export async function getClaim(
     claim = await editableClaim(s, id, false);
   }
   const [summary] = await summariesOf(s, [claim]);
-  const bills = await billViews(s, claim);
+  const bills = await billViews(s, claim, undefined, true);
   const events = await s.tx
     .select()
     .from(expenseClaimEvents)

@@ -12,10 +12,11 @@ import {
 } from '@solarhr/ui';
 import { FileText, Paperclip, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import type { BillView, DimensionRow } from './hooks';
 import { useMoney } from './hooks';
+import { askPosition, type BillPosition } from './position';
 
 export interface BillDraft {
   billDate: string;
@@ -70,13 +71,34 @@ export const blankDraft = (today: string): BillDraft => ({
   cess: null,
 });
 
+const paiseOrNull = (value: string | undefined) => (value ? BigInt(value) : null);
+
+/** The form of a bill read from its photo: what was sure is filled in, the rest is empty. */
+export const draftFromPhoto = (offered: Readonly<Record<string, string>>): BillDraft => ({
+  billDate: offered.billDate ?? '',
+  categoryCode: offered.categoryCode ?? '',
+  vendor: offered.vendor ?? '',
+  billNumber: offered.billNumber ?? '',
+  description: '',
+  amount: paiseOrNull(offered.amountPaise),
+  projectCode: '',
+  costCentreCode: '',
+  gstin: offered.gstin ?? '',
+  taxableValue: paiseOrNull(offered.taxableValuePaise),
+  cgst: paiseOrNull(offered.cgstPaise),
+  sgst: paiseOrNull(offered.sgstPaise),
+  igst: paiseOrNull(offered.igstPaise),
+  cess: paiseOrNull(offered.cessPaise),
+});
+
 const toOptions = (rows: DimensionRow[]): SelectOption[] =>
   rows.map((r) => ({ value: r.code, label: r.name }));
 
 /**
  * One bill: the photo or file, then what it says. The limits that apply to the chosen category are
- * shown while typing (from policy, by the claim's grade). GST fields are typed by hand for now; each
- * field keeps a note of where its value came from.
+ * shown while typing (from policy, by the claim's grade). A bill that started from its photo shows
+ * the photo beside the fields and says which values were read; each field keeps a note of where its
+ * value came from.
  */
 export function BillForm({
   claimId,
@@ -91,6 +113,7 @@ export function BillForm({
   onCancel,
   submitLabel,
   entitlementNote,
+  photo,
 }: {
   claimId: string;
   today: string;
@@ -100,17 +123,25 @@ export function BillForm({
   initial: BillDraft;
   hasFile?: boolean | undefined;
   busy: boolean;
-  onSubmit: (draft: BillDraft, file: File | null) => void;
+  onSubmit: (draft: BillDraft, file: File | null, position: Promise<BillPosition> | null) => void;
   onCancel?: (() => void) | undefined;
   submitLabel: string;
   /** What the person is entitled to for this bill (a trip's fare or stay); said instead of the general sentence. */
   entitlementNote?: string | undefined;
+  /** The photo the bill is made from: shown beside the fields. `read` is null when nothing was. */
+  photo?: { preview: ReactNode; read: Readonly<Record<string, string>> | null } | undefined;
 }) {
   const t = useTranslations('expenses.bill');
+  const tp = useTranslations('expenses.photo');
   const money = useMoney();
   const [draft, setDraft] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
+  const [position, setPosition] = useState<Promise<BillPosition> | null>(null);
   const [showGst, setShowGst] = useState(Boolean(initial.gstin || initial.taxableValue));
+  const read = photo?.read ?? null;
+  /** Said under a field the reader was asked for: filled from the photo, or left to type. */
+  const hintOf = (field: string) =>
+    read ? { hint: read[field] === undefined ? tp('unsure') : tp('fromPhoto') } : {};
   const set = <K extends keyof BillDraft>(key: K, value: BillDraft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
   const limits = trpc.expenses.claims.limits.useQuery(
@@ -128,16 +159,16 @@ export function BillForm({
     draft.amount !== null &&
     draft.amount > 0n &&
     draft.billDate;
-  return (
+  const form = (
     <form
       className="flex flex-col gap-4"
       data-testid="bill-form"
       onSubmit={(event) => {
         event.preventDefault();
-        if (ready) onSubmit(draft, file);
+        if (ready) onSubmit(draft, file, position);
       }}
     >
-      <div>
+      <div hidden={Boolean(photo)}>
         {file ? (
           <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 p-3">
             <FileText aria-hidden="true" className="size-5 shrink-0 text-text-2" />
@@ -155,20 +186,25 @@ export function BillForm({
             accept="image/jpeg,image/png,image/webp,application/pdf"
             title={hasFile ? t('replaceFile') : t('addFile')}
             hint={t('fileHint')}
-            onFiles={(files) => setFile(files[0] ?? null)}
+            onFiles={(files) => {
+              setFile(files[0] ?? null);
+              // Asked at the moment the bill is chosen, not when the line is saved.
+              if (files[0]) setPosition(askPosition());
+            }}
           />
         )}
+        {!photo && <p className="mt-1 text-caption text-text-2">{t('locationNotice')}</p>}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t('date')} required>
+        <Field label={t('date')} required {...hintOf('billDate')}>
           <DatePicker
-            value={draft.billDate}
+            value={draft.billDate || null}
             max={today}
             today={today}
             onValueChange={(d) => set('billDate', d ?? '')}
           />
         </Field>
-        <Field label={t('category')} required>
+        <Field label={t('category')} required {...hintOf('categoryCode')}>
           <Select
             aria-label={t('category')}
             placeholder={t('categoryPlaceholder')}
@@ -177,14 +213,14 @@ export function BillForm({
             onValueChange={(v) => set('categoryCode', v)}
           />
         </Field>
-        <Field label={t('vendor')} required>
+        <Field label={t('vendor')} required {...hintOf('vendor')}>
           <Input
             value={draft.vendor}
             maxLength={120}
             onChange={(e) => set('vendor', e.target.value)}
           />
         </Field>
-        <Field label={t('billNumber')} optionalLabel={t('optional')}>
+        <Field label={t('billNumber')} optionalLabel={t('optional')} {...hintOf('billNumber')}>
           <Input
             value={draft.billNumber}
             maxLength={60}
@@ -207,6 +243,7 @@ export function BillForm({
           label={t('amount')}
           required
           error={over ? t('overLimit', { limit: money(limits.data!.perBillPaise) }) : undefined}
+          {...hintOf('amountPaise')}
         >
           <MoneyInput
             aria-label={t('amount')}
@@ -325,5 +362,12 @@ export function BillForm({
         </Button>
       </div>
     </form>
+  );
+  if (!photo) return form;
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      {photo.preview}
+      {form}
+    </div>
   );
 }

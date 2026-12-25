@@ -268,6 +268,8 @@ export const pettyCashDrafts = pgTable(
     billNumber: text('bill_number'),
     /** The bill (a core document owned by this draft). */
     documentId: uuid('document_id'),
+    /** Why this goes on although the bill looks already paid. */
+    duplicateReason: text('duplicate_reason'),
     projectCode: text('project_code'),
     costCentreCode: text('cost_centre_code'),
     /** The flags the approver was shown: a new one sends the draft back for approval. */

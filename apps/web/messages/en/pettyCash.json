@@ -161,7 +161,16 @@
     "sentForApproval": "Sent for approval",
     "sentOverLimit": "Above the voucher limit, so it needs approval first.",
     "sentDuplicate": "This bill looks already paid, so it needs approval first.",
-    "notCustodian": "Only the custodian of this float records vouchers."
+    "notCustodian": "Only the custodian of this float records vouchers.",
+    "readTitle": "Read from the photo",
+    "useRead": "Use these values",
+    "reading": "Reading the bill…",
+    "readFailed": "The bill could not be read. Type it in.",
+    "sentNotice": "The photo is sent to the model provider (Anthropic) to be read. You check every value before posting.",
+    "locationNotice": "Where you are is asked for and saved with the bill. You can refuse.",
+    "duplicateTitle": "This bill looks already paid",
+    "duplicateReason": "Why it goes on",
+    "duplicateHint": "The approver reads this."
   },
   "dayForm": {
     "title": "Close the day",
@@ -224,7 +233,8 @@
     "flag_voucher_number": "Voucher {ref} has the same bill number with this amount or payee.",
     "overLimit": "Above the voucher limit of {limit}.",
     "post": "Post voucher",
-    "edit": "Edit the draft"
+    "edit": "Edit the draft",
+    "duplicateReason": "Why it goes on"
   },
   "voucher": {
     "title": "Voucher {label}",
@@ -375,6 +385,7 @@
     "sameCustodian": "Choose someone other than the current custodian.",
     "paymentsWaiting": "Post or discard the vouchers waiting for approval first.",
     "notSigning": "This handover no longer takes signatures.",
-    "alreadySigned": "You have already signed."
+    "alreadySigned": "You have already signed.",
+    "duplicateReasonLength": "Give a reason between 5 and 300 characters."
   }
 }

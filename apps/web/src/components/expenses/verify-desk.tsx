@@ -25,6 +25,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { DuplicateNote, PlaceNote, ReadingNote } from './bill-photo';
 import { BillFlags } from './flags';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { BillView } from './hooks';
@@ -282,6 +283,9 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
             <div className="mt-3">
               <BillFlags flags={bill.flags} />
             </div>
+            <ReadingNote photo={bill.photo} />
+            <PlaceNote place={bill.photo?.location} />
+            <DuplicateNote bill={bill} />
             {(bill.gstin || bill.taxableValuePaise) && (
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-callout">
                 <dt className="text-text-2">{t('gstin')}</dt>

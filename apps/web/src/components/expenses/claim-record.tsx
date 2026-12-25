@@ -24,9 +24,11 @@ import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { putToSignedUrl } from '../documents/upload';
+import { DuplicateNote, PlaceNote, ReadingNote } from './bill-photo';
 import { BillFlags } from './flags';
 import { openLink, useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { BillView, ClaimDetail } from './hooks';
+import { askPosition } from './position';
 import { ClaimStatusBadge } from './status';
 
 const AMOUNT_KEYS = ['claimed', 'accepted', 'verified', 'approved', 'paid'] as const;
@@ -90,6 +92,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
   const completeUpload = trpc.expenses.bills.upload.complete.useMutation();
   const [attaching, setAttaching] = useState<string | null>(null);
   const attach = async (billId: string, file: File) => {
+    const position = askPosition();
     try {
       setAttaching(billId);
       const ticket = await requestUpload.mutateAsync({
@@ -99,7 +102,11 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
         sizeBytes: file.size,
       });
       await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
-      await completeUpload.mutateAsync({ billId, intentId: ticket.intentId });
+      await completeUpload.mutateAsync({
+        billId,
+        intentId: ticket.intentId,
+        position: await position,
+      });
       toast({ title: t('fileAdded'), tone: 'positive' });
       refresh();
     } catch (error) {
@@ -313,6 +320,9 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
         )}
         <BillFlags flags={bill.flags} inline />
       </div>
+      <ReadingNote photo={bill.photo} />
+      <PlaceNote place={bill.photo?.location} />
+      <DuplicateNote bill={bill} />
       {(bill.gstin || bill.taxableValuePaise) && (
         <p className="mt-2 text-caption text-text-2">
           {t('gst', {

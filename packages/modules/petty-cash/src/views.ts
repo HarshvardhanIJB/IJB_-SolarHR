@@ -14,7 +14,15 @@ import {
   type PettyFlag,
 } from '@solarhr/db';
 import { NotFoundError, getRequestDetail, hasPermission, type ScopedSession } from '@solarhr/core';
-import { dimensionNames } from '@solarhr/module-expenses';
+import {
+  capturesOf,
+  dimensionNames,
+  locationView,
+  maySeeLocation,
+  readingView,
+  readsOf,
+  type BillPhotoView,
+} from '@solarhr/module-expenses';
 import {
   isCustodian,
   mayManage,
@@ -24,6 +32,7 @@ import {
   readableFloat,
   type FloatRow,
 } from './access';
+import { VOUCHER_ENTITY } from './constants';
 import { dayToClose } from './days';
 import { pettyCashPermissions as p } from './permissions';
 import { lastClosedDay, openDays, settingsNow, yearStartFrom, type VoucherRow } from './posting';
@@ -270,6 +279,28 @@ export async function voucherRegister(
   return voucherViews(s, rows, floats);
 }
 
+/**
+ * A draft's photo: what was read from it, and where it was captured for the custodian, the
+ * draft's approvers and those allowed to see bill locations. The caller may read the float.
+ */
+async function draftPhoto(s: ScopedSession, draftId: string): Promise<BillPhotoView | null> {
+  const capture = (await capturesOf(s, [draftId])).get(draftId);
+  if (!capture) return null;
+  const read = (await readsOf(s, [capture.id])).get(capture.id);
+  const allowed = await maySeeLocation(s, {
+    capturedBy: capture.capturedBy,
+    personId: capture.personId,
+    claimantUserId: null,
+    approvals: { entityTypes: [VOUCHER_ENTITY], entityId: draftId },
+  });
+  return {
+    captureId: capture.id,
+    mediaType: capture.mediaType,
+    reading: readingView(read),
+    location: allowed ? await locationView(s, capture, null) : null,
+  };
+}
+
 export async function getVoucher(s: ScopedSession, voucherId: string) {
   const [row] = await s.tx
     .select()
@@ -283,7 +314,8 @@ export async function getVoucher(s: ScopedSession, voucherId: string) {
     !view!.reversedBy &&
     !view!.cancelPending &&
     ((await isCustodian(s, float)) || (await mayManage(s, float)));
-  return { ...view!, floatName: float.name, canCancel };
+  const photo = row.draftId ? await draftPhoto(s, row.draftId) : null;
+  return { ...view!, floatName: float.name, canCancel, photo };
 }
 
 export interface DraftView {
@@ -302,6 +334,7 @@ export interface DraftView {
   billNumber: string | null;
   hasBill: boolean;
   flags: PettyFlag[];
+  duplicateReason: string | null;
 }
 
 function draftView(row: DraftRow, categories: Map<string, string>): DraftView {
@@ -321,6 +354,7 @@ function draftView(row: DraftRow, categories: Map<string, string>): DraftView {
     billNumber: row.billNumber,
     hasBill: row.documentId !== null,
     flags: row.approvalFlags,
+    duplicateReason: row.duplicateReason,
   };
 }
 
@@ -336,6 +370,7 @@ export async function getDraft(s: ScopedSession, draftId: string) {
   const [view] = await floatViews(s, [float]);
   return {
     draft: draftView(row, await dimensionNames(s, 'category')),
+    photo: await draftPhoto(s, row.id),
     float: view!,
     voucherLimitPaise: settings.voucherLimitPaise.toString(),
     canPost: (row.status === 'draft' || row.status === 'approved') && (await isCustodian(s, float)),

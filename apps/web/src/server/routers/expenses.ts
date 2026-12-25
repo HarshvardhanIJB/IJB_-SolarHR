@@ -6,7 +6,18 @@ import {
   DIMENSION_KINDS,
   SEPARATE_MODES,
   addBill,
+  askReaderOn,
   billFileDownload,
+  billPhotoDownload,
+  completeBillPhoto,
+  discardBillPhoto,
+  pendingPhotos,
+  readerAvailability,
+  readerSettings,
+  requestBillPhoto,
+  setCoordinateRetention,
+  setDuplicateReason,
+  switchReaderOff,
   checkClaim,
   chooseRoute,
   completeBillUpload,
@@ -45,6 +56,7 @@ import {
   CLAIM_STATUSES,
   POLICY_PACK,
 } from '@solarhr/module-expenses';
+import { positionInput } from '../position-input';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
@@ -98,6 +110,7 @@ const spend = permissionProcedure('expenses.spend.read');
 const settingsRead = anyOf('expenses.settings.read', 'expenses.claim.create');
 const settingsManage = permissionProcedure('expenses.settings.manage');
 const tally = permissionProcedure('expenses.export.tally');
+const readerManage = permissionProcedure('expenses.reader.manage');
 /** The people the Expenses entry of the navigation is for: they verify, pay or see spend. */
 const staffRead = anyOf('expenses.claim.verify', 'expenses.claim.pay', 'expenses.spend.read');
 
@@ -116,6 +129,58 @@ const billInput = z.object({
   sgstPaise: optionalPaise,
   igstPaise: optionalPaise,
   cessPaise: optionalPaise,
+});
+
+const billFile = z.object({
+  fileName: z.string().min(1).max(200),
+  mediaType: z.string().min(3).max(100),
+  sizeBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(20 * 1024 * 1024),
+});
+
+/** Bills that start from a photo (row 41): upload, read when switched on, then confirm. */
+const photos = router({
+  /** Whether a new bill's photo will be read for the person. */
+  reading: create.query(({ ctx }) =>
+    ctx.scope(async (s) => ({ available: await readerAvailability(s.tx, s.actor.orgId) })),
+  ),
+  request: create
+    .input(billFile.extend({ claimId: id }))
+    .mutation(({ ctx, input: { claimId, ...file } }) =>
+      ctx.scope((s) => requestBillPhoto(s, claimId, file)),
+    ),
+  complete: create
+    .input(z.object({ claimId: id, billId: id, intentId: id, position: positionInput }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => completeBillPhoto(s, input))),
+  pending: create
+    .input(z.object({ claimId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => pendingPhotos(s, input.claimId))),
+  discard: create
+    .input(z.object({ captureId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => discardBillPhoto(s, input.captureId).then(() => ({ ok: true as const }))),
+    ),
+  download: create.input(z.object({ captureId: id })).mutation(({ ctx, input }) =>
+    ctx.scope(async (s) => {
+      const link = await billPhotoDownload(s, input.captureId);
+      return { url: link.url, fileName: link.fileName };
+    }),
+  ),
+});
+
+/** The company's switch for reading bill photos, and how long their places are kept. */
+const reader = router({
+  settings: settingsRead.query(({ ctx }) => ctx.scope((s) => readerSettings(s))),
+  askOn: readerManage.mutation(({ ctx }) => ctx.scope((s) => askReaderOn(s))),
+  off: readerManage.mutation(({ ctx }) => ctx.scope((s) => switchReaderOff(s))),
+  retention: readerManage
+    .input(z.object({ days: z.number().int().min(30).max(3650).nullable() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => setCoordinateRetention(s, input.days).then(() => ({ ok: true as const }))),
+    ),
 });
 
 const claims = router({
@@ -198,7 +263,7 @@ const claims = router({
 
 const bills = router({
   add: create
-    .input(z.object({ claimId: id, bill: billInput }))
+    .input(z.object({ claimId: id, bill: billInput.extend({ captureId: id.nullish() }) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => addBill(s, input.claimId, input.bill))),
   update: create
     .input(z.object({ billId: id, bill: billInput }))
@@ -207,6 +272,13 @@ const bills = router({
     .input(z.object({ billId: id }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => removeBill(s, input.billId).then(() => ({ ok: true as const }))),
+    ),
+  duplicateReason: create
+    .input(z.object({ billId: id, reason: text(300) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) =>
+        setDuplicateReason(s, input.billId, input.reason).then(() => ({ ok: true as const })),
+      ),
     ),
   upload: router({
     request: create
@@ -232,9 +304,9 @@ const bills = router({
         ),
       ),
     complete: create
-      .input(z.object({ billId: id, intentId: id }))
+      .input(z.object({ billId: id, intentId: id, position: positionInput.optional() }))
       .mutation(({ ctx, input }) =>
-        ctx.scope((s) => completeBillUpload(s, input.billId, input.intentId)),
+        ctx.scope((s) => completeBillUpload(s, input.billId, input.intentId, {}, input.position)),
       ),
   }),
   download: read.input(z.object({ billId: id })).mutation(({ ctx, input }) =>
@@ -424,6 +496,8 @@ const settings = router({
 
 export const expenses = router({
   claims,
+  photos,
+  reader,
   bills,
   verify: verifyRouter,
   pay: payRouter,

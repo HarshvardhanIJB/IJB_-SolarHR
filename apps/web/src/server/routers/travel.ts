@@ -216,7 +216,13 @@ const settlement = router({
       ctx.scope((s) => startActuals(s, input.tripId).then((c) => ({ claimId: c.id }))),
     ),
   addBill: create
-    .input(z.object({ tripId: id, bill: billInput, facts: factsInput }))
+    .input(
+      z.object({
+        tripId: id,
+        bill: billInput.extend({ captureId: id.nullish() }),
+        facts: factsInput,
+      }),
+    )
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => addActualBill(s, input.tripId, input.bill, input.facts)),
     ),

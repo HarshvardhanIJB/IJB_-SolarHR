@@ -29,7 +29,8 @@ import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
-import { registerExpensesJobs } from './expenses-jobs';
+import { registerExpensesJobs, stopBillReadTimer } from './expenses-jobs';
+import type { BillReader } from '@solarhr/module-expenses';
 import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
@@ -107,6 +108,8 @@ export interface JobDeps {
     statutoryRegisters?: string;
     reportExports?: string;
     expenseVouchers?: string;
+    billRead?: string;
+    billPlaces?: string;
     assetReminders?: string;
     movementsApply?: string;
     movementsLetters?: string;
@@ -139,6 +142,13 @@ export interface JobDeps {
   resumeExtractor?: ResumeExtractor | null;
   /** Also poll for queued resume extractions this often (ms). */
   extractionPollMs?: number;
+  /**
+   * Reads bill photos into proposals. Null or missing: queued reads are marked skipped. It never
+   * writes a claim; the claimant confirms each value.
+   */
+  billReader?: BillReader | null;
+  /** Also poll for queued bill photos this often (ms). */
+  billReadPollMs?: number;
   /** Also poll for approved offer letters this often (ms). */
   offersLetterPollMs?: number;
   onboardingFormPollMs?: number;
@@ -173,6 +183,7 @@ export function stopJobTimers(): void {
   payrollTimer.current = undefined;
   if (movementTimer.current) clearInterval(movementTimer.current);
   movementTimer.current = undefined;
+  stopBillReadTimer();
 }
 
 export class DeliveryRetry extends Error {
@@ -344,7 +355,14 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerStatutoryJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
-  await registerExpensesJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
+  await registerExpensesJobs(boss, {
+    db: deps.db,
+    now,
+    renderer: deps.renderer,
+    billReader: deps.billReader,
+    billReadPollMs: deps.billReadPollMs,
+    schedules,
+  });
   await registerAssetAndMovementJobs(
     boss,
     { db: deps.db, now, renderer: deps.renderer, pollMs: deps.movementLetterPollMs, schedules },

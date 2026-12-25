@@ -790,6 +790,10 @@
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
       },
+      "expenses_bill_reader_switch": {
+        "name": "Reading bill photos",
+        "needs": "{count, plural, one {# request to switch bill reading on} other {# requests to switch bill reading on}} to decide"
+      },
       "travel_trip": {
         "name": "Trip",
         "needs": "{count, plural, one {# trip} other {# trips}} to decide"

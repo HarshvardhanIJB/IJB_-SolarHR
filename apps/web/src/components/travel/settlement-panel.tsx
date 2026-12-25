@@ -19,7 +19,23 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
-import { BillForm, blankDraft, draftFromBill, type BillDraft } from '../expenses/bill-form';
+import {
+  BillForm,
+  blankDraft,
+  draftFromBill,
+  draftFromPhoto,
+  type BillDraft,
+} from '../expenses/bill-form';
+import { DuplicateNote, PlaceNote, ReadingNote } from '../expenses/bill-photo';
+import {
+  PendingPhotoCard,
+  PhotoAdder,
+  PhotoPreview,
+  usePendingPhotos,
+  type PendingPhoto,
+} from '../expenses/photo-bills';
+import type { BillPosition } from '../expenses/position';
+import { offered } from '@solarhr/module-expenses/client';
 import { useDay, useErrorText, useMoney } from './hooks';
 import type { LegView, LineView, TripDetail } from './hooks';
 import { PaymentForm } from './payment-form';
@@ -64,6 +80,7 @@ export function SettlementPanel({
 }) {
   const t = useTranslations('travel.settle');
   const resultWords = useTranslations('travel.result');
+  const expenseWords = useTranslations('expenses.wizard');
   const kindWords = useTranslations('travel.kind');
   const claimWords = useTranslations('expenses.status');
   const modeWords = useTranslations('travel.modes');
@@ -77,6 +94,8 @@ export function SettlementPanel({
   const can = data.can;
   const today = data.today;
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  /** The photo whose line is being written. */
+  const [checking, setChecking] = useState<PendingPhoto | null>(null);
   const [kind, setKind] = useState<Kind>('fare');
   // The nights of a hotel bill come from its dates, inside the days travelled, in a city of the route.
   const travelled = {
@@ -119,6 +138,17 @@ export function SettlementPanel({
     { kind: 'cost_centre', on: today, activeOnly: true },
     { enabled: can.enterActuals, retry: false },
   );
+
+  const reading = trpc.expenses.photos.reading.useQuery(undefined, {
+    enabled: can.enterActuals,
+    retry: false,
+  });
+  const pending = usePendingPhotos(claimId ?? undefined, can.enterActuals);
+  const waiting = pending.data ?? [];
+  // The reading may finish while the form is open: what is shown is the latest.
+  const checked = checking
+    ? (waiting.find((w) => w.captureId === checking.captureId) ?? checking)
+    : null;
 
   const start = trpc.travel.settlement.start.useMutation({ onError: fail });
   const addBill = trpc.travel.settlement.addBill.useMutation({ onError: fail });
@@ -217,7 +247,28 @@ export function SettlementPanel({
         ? { kind, city: facts.city, checkIn: facts.checkIn, checkOut: facts.checkOut }
         : { kind };
 
-  const saveBill = async (draft: BillDraft, file: File | null) => {
+  const refreshBills = () => {
+    refresh();
+    void claim.refetch();
+    void pending.refetch();
+  };
+
+  /** The kind of cost a read category belongs to. */
+  const kindOfCategory = (code: string | undefined): Kind =>
+    code && stayCodes.includes(code) ? 'stay' : code && fareCodes.includes(code) ? 'fare' : 'other';
+
+  const checkPhoto = (photo: PendingPhoto) => {
+    setKind(kindOfCategory(photo.reading?.proposed.categoryCode?.value));
+    setFacts(blankFacts());
+    setChecking(photo);
+    setEditing('new');
+  };
+
+  const saveBill = async (
+    draft: BillDraft,
+    file: File | null,
+    position: Promise<BillPosition> | null,
+  ) => {
     if (draft.amount === null) return;
     if (!factsReady) {
       toast({ title: t('sayWhatFirst'), tone: 'negative' });
@@ -249,7 +300,11 @@ export function SettlementPanel({
               bill,
               facts: factsPayload(),
             })
-          : await addBill.mutateAsync({ tripId, bill, facts: factsPayload() });
+          : await addBill.mutateAsync({
+              tripId,
+              bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
+              facts: factsPayload(),
+            });
       if (file) {
         const ticket = await requestUpload.mutateAsync({
           billId: saved.id,
@@ -258,11 +313,15 @@ export function SettlementPanel({
           sizeBytes: file.size,
         });
         await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
-        await completeUpload.mutateAsync({ billId: saved.id, intentId: ticket.intentId });
+        await completeUpload.mutateAsync({
+          billId: saved.id,
+          intentId: ticket.intentId,
+          ...(position ? { position: await position } : {}),
+        });
       }
       setEditing(null);
-      refresh();
-      void claim.refetch();
+      setChecking(null);
+      refreshBills();
     } catch (error) {
       fail(error);
       refresh();
@@ -277,6 +336,7 @@ export function SettlementPanel({
       refresh();
       setKind('fare');
       setFacts(blankFacts());
+      setChecking(null);
       setEditing('new');
     } catch {
       // The mutation's own handler already said what went wrong.
@@ -458,6 +518,15 @@ export function SettlementPanel({
                   </span>
                 )}
               </div>
+              {claim.data?.bills
+                .filter((b) => b.id === line.billId)
+                .map((b) => (
+                  <div key={b.id}>
+                    <ReadingNote photo={b.photo} />
+                    <PlaceNote place={b.photo?.location} />
+                    <DuplicateNote bill={b} editable={editable} onSaved={refreshBills} />
+                  </div>
+                ))}
               {editable && line.kind === 'bill' && line.billId && (
                 <div className="mt-3 flex gap-2">
                   <Button size="sm" leading={<Pencil />} onClick={() => openEdit(line)}>
@@ -493,8 +562,32 @@ export function SettlementPanel({
 
       {editable && failed && <LoadError query={failed} title={errorText(failed.error)} />}
 
+      {editable &&
+        waiting
+          .filter((w) => w.captureId !== checking?.captureId)
+          .map((w) => (
+            <PendingPhotoCard
+              key={w.captureId}
+              photo={w}
+              onCheck={() => checkPhoto(w)}
+              onDiscarded={refreshBills}
+            />
+          ))}
+
+      {editable && editing === null && reading.data?.available === 'ready' && claimId && (
+        <PhotoAdder claimId={claimId} onAdded={refreshBills} />
+      )}
+
       {editable && editing === null && (
         <div className="flex flex-wrap gap-2">
+          {reading.data?.available === 'ready' && !claimId && (
+            <Button
+              loading={start.isPending}
+              onClick={() => start.mutate({ tripId }, { onSuccess: refresh })}
+            >
+              {expenseWords('addPhotoBill')}
+            </Button>
+          )}
           <Button
             leading={<Plus />}
             loading={start.isPending}
@@ -609,31 +702,45 @@ export function SettlementPanel({
           </div>
           <BillForm
             // The first values are read once: the form starts again when the fare and hotel categories arrive.
-            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}`}
+            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checked ? `${checked.captureId}-${checked.reading?.state ?? ''}` : ''}`}
             claimId={claimId}
             today={today}
             categories={categoryRows}
             projects={projects.data ?? []}
             costCentres={centres.data ?? []}
+            {...(checked
+              ? {
+                  photo: {
+                    preview: <PhotoPreview photo={checked} />,
+                    read:
+                      checked.reading?.state === 'done' ? offered(checked.reading.proposed) : null,
+                  },
+                }
+              : {})}
             initial={
-              editingBill
-                ? draftFromBill(editingBill)
-                : {
-                    ...blankDraft(today),
-                    categoryCode:
-                      kind === 'fare'
-                        ? (fareCodes[0] ?? '')
-                        : kind === 'stay'
-                          ? (stayCodes[0] ?? '')
-                          : '',
-                  }
+              checked
+                ? draftFromPhoto(offered(checked.reading?.proposed ?? {}))
+                : editingBill
+                  ? draftFromBill(editingBill)
+                  : {
+                      ...blankDraft(today),
+                      categoryCode:
+                        kind === 'fare'
+                          ? (fareCodes[0] ?? '')
+                          : kind === 'stay'
+                            ? (stayCodes[0] ?? '')
+                            : '',
+                    }
             }
             hasFile={Boolean(editingBill?.hasFile)}
             busy={uploading}
             submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
             entitlementNote={entitlementNote()}
-            onCancel={() => setEditing(null)}
-            onSubmit={(draft, file) => void saveBill(draft, file)}
+            onCancel={() => {
+              setEditing(null);
+              setChecking(null);
+            }}
+            onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
           />
         </Card>
       )}

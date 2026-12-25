@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useDay, useFail, useMoney } from './hooks';
+import { PlaceNote, ReadingNote } from '../expenses/bill-photo';
 import { BillButton, Fact, Facts } from './parts';
 import { RecordShell } from './record-shell';
 
@@ -63,6 +64,8 @@ export function VoucherRecord({ voucherId }: { voucherId: string }) {
               {v.category && <Fact label={t('category')} value={v.category} />}
               {v.billNumber && <Fact label={t('billNumber')} value={v.billNumber} />}
             </Facts>
+            <ReadingNote photo={v.photo} />
+            <PlaceNote place={v.photo?.location} />
             <div className="mt-4">
               {v.hasBill ? (
                 <BillButton voucherId={v.id} />

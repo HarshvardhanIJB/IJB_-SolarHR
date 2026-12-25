@@ -215,6 +215,8 @@ export const expenseBills = pgTable(
     sgstPaise: paise('sgst_paise'),
     igstPaise: paise('igst_paise'),
     cessPaise: paise('cess_paise'),
+    /** Why this bill goes on although it looks claimed before (required to submit then). */
+    duplicateReason: text('duplicate_reason'),
     /** Where each field's value came from: `{ field: { source: 'typed' | 'extracted', by?, at?, confidence? } }`. */
     fieldSources: jsonb('field_sources')
       .$type<Record<string, { source: string; by?: string; at?: string; confidence?: number }>>()

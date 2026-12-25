@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { trpc } from '../../trpc/client';
+import { PlaceNote, ReadingNote } from '../expenses/bill-photo';
 import { useDay, useFail, useMoney } from './hooks';
 import { ApprovalPanel, BillButton, Fact, Facts, StatusBadge } from './parts';
 import { RecordShell } from './record-shell';
@@ -27,6 +28,9 @@ export function PaymentRecord({ draftId }: { draftId: string }) {
       if (result.status === 'posted') {
         toast({ title: form('posted', { label: result.label }), tone: 'positive' });
         router.push(`/staff/petty-cash/vouchers/${result.voucherId}`);
+      } else if (result.status === 'needs_reason') {
+        // A match found only now: the custodian gives the reason on the entry screen.
+        router.push(`/staff/petty-cash/${draft.data!.float.id}/new?draft=${draftId}`);
       } else {
         toast({ title: form('sentForApproval'), tone: 'info' });
         refresh();
@@ -62,7 +66,12 @@ export function PaymentRecord({ draftId }: { draftId: string }) {
               <Fact label={v('category')} value={d.draft.category} />
               <Fact label={v('dated')} value={day(d.draft.txnDate)} />
               {d.draft.billNumber && <Fact label={v('billNumber')} value={d.draft.billNumber} />}
+              {d.draft.duplicateReason && (
+                <Fact label={t('duplicateReason')} value={d.draft.duplicateReason} />
+              )}
             </Facts>
+            <ReadingNote photo={d.photo} />
+            <PlaceNote place={d.photo?.location} />
             <div className="mt-4">
               {d.draft.hasBill ? (
                 <BillButton draftId={d.draft.id} />
