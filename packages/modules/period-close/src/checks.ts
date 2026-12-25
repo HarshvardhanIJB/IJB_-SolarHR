@@ -68,7 +68,8 @@ const MAX_ITEMS = 200;
 export function evaluateChecks(
   state: PeriodState,
   issues: readonly Issue[],
-  pendingOvertime: readonly { personId: string }[],
+  /** Null when the company has switched overtime off: the close then has no overtime check. */
+  pendingOvertime: readonly { personId: string }[] | null,
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -117,16 +118,17 @@ export function evaluateChecks(
       }));
   add('absences_unresolved', true, of(['absence', 'half_day']));
   add('requests_pending', true, of(['regularisation', 'leave_request', 'holiday_work']));
-  add(
-    'overtime_pending',
-    true,
-    pendingOvertime.map((o) => ({
-      personId: o.personId,
-      personName: name(o.personId),
-      date: null,
-      kind: 'overtime',
-    })),
-  );
+  if (pendingOvertime)
+    add(
+      'overtime_pending',
+      true,
+      pendingOvertime.map((o) => ({
+        personId: o.personId,
+        personName: name(o.personId),
+        date: null,
+        kind: 'overtime',
+      })),
+    );
   add('missing_punches', false, of(['missing_punch']));
   add(
     'joined_or_left',
@@ -188,7 +190,10 @@ export async function runChecks(
     state,
     state.people.map((x) => x.personId),
   );
-  const own = evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+  const pending = (await overtimeNotUsed(t.tx, t.actor.orgId))
+    ? null
+    : await pendingOvertimeOf(t, state.period.id);
+  const own = evaluateChecks(state, issues, pending);
   return withCloseItems(t, state, own, reader);
 }
 

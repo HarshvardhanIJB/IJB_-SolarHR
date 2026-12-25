@@ -28,6 +28,7 @@ import {
 import type { FieldProvenance } from '@solarhr/rules/packs';
 import { ENTITY_TYPE } from './constants';
 import { RuleInvalidError, RuleRefusedError, type FieldIssue } from './errors';
+import { assertPackOpen } from './pack-gate';
 import { rulesPermissions as p } from './permissions';
 import { rulePacksResource, ruleVersionsResource } from './resources';
 import { basePack, getVersionDetail, userNames, type VersionDetail } from './read';
@@ -605,6 +606,7 @@ export async function submitDraft(s: ScopedSession, id: string): Promise<Version
   requirePermission(s, p['rules.version.manage']);
   const row = await getVersionRow(s, id);
   assertEditable(row);
+  await assertPackOpen(s, row.packKey);
   const issues = await validateVersion(s, rowToVersion(row), {
     replacesVersionKey: await replacedKey(s, row),
   });

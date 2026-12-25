@@ -6,12 +6,15 @@ import {
   periodCloseOvertime,
   periodCloseOvertimeRuns,
   periodClosePeriods,
+  periodCloseSnapshotUses,
 } from '@solarhr/db';
 import {
   ConflictError,
   NotFoundError,
   defineApprovalEntity,
+  overtimeNotUsed,
   submitForApproval,
+  type OpenOvertime,
   type ScopedSession,
 } from '@solarhr/core';
 import { loadDirectory } from '@solarhr/module-attendance';
@@ -107,6 +110,7 @@ async function workOutOvertime(
   options: Opts,
 ): Promise<OvertimeRunSummary> {
   require_(s, p['period.overtime.compute']);
+  await assertOvertimeUsed(s);
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
@@ -471,6 +475,57 @@ export async function overtimeStatus(
   };
 }
 
+async function assertOvertimeUsed(s: ScopedSession): Promise<void> {
+  if (await overtimeNotUsed(s.tx, s.actor.orgId))
+    throw new ConflictError('errors.periodClose.overtimeSwitchedOff');
+}
+
+/**
+ * What has to be finished before the company can switch overtime off, per period: lines still waiting
+ * for an approval, and approved ones whose period no pay run has locked yet (switching off then would
+ * leave worked, approved hours unpaid).
+ */
+export async function openOvertime(s: ScopedSession): Promise<OpenOvertime[]> {
+  const t = trustedSession(s);
+  const orgId = s.actor.orgId;
+  const rows = await t.tx
+    .select({
+      status: periodCloseOvertime.status,
+      minutes: periodCloseOvertime.countedMinutes,
+      periodId: periodCloseOvertime.periodId,
+      from: periodClosePeriods.fromDate,
+      to: periodClosePeriods.toDate,
+    })
+    .from(periodCloseOvertime)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseOvertime.periodId))
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, orgId),
+        inArray(periodCloseOvertime.status, ['pending', 'approved']),
+      ),
+    )
+    .orderBy(asc(periodClosePeriods.fromDate));
+  if (rows.length === 0) return [];
+  const paid = new Set(
+    (
+      await t.tx
+        .select({ periodId: periodCloseSnapshotUses.periodId })
+        .from(periodCloseSnapshotUses)
+        .where(eq(periodCloseSnapshotUses.orgId, orgId))
+    ).map((use) => use.periodId),
+  );
+  const open = new Map<string, OpenOvertime>();
+  for (const row of rows) {
+    const kind = row.status === 'pending' ? 'undecided' : 'unpaid';
+    if (kind === 'unpaid' && (row.minutes === 0 || paid.has(row.periodId))) continue;
+    const key = `${kind}:${row.from}:${row.to}`;
+    const found = open.get(key);
+    if (found) found.count += 1;
+    else open.set(key, { kind, from: row.from, to: row.to, count: 1 });
+  }
+  return [...open.values()];
+}
+
 /** Declares the approval entity once, at import. */
 export function registerOvertimeApproval(): void {
   const settle = async (
@@ -494,6 +549,8 @@ export function registerOvertimeApproval(): void {
       .where(eq(periodClosePeriods.id, row.periodId));
     // A closed period is frozen: the decision rolls back.
     if (period?.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+    // Nothing is approved once overtime is switched off; a line can still be turned down.
+    if (status === 'approved') await assertOvertimeUsed(trusted);
     await trusted.update(overtimeResource, entityId, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({

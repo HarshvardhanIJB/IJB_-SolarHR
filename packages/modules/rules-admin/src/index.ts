@@ -3,6 +3,7 @@ import './drafts';
 export * from './permissions';
 export * from './resources';
 export * from './errors';
+export { registerPackGate } from './pack-gate';
 export {
   DbRuleRepository,
   assertEndDateMoveAllowed,

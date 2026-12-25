@@ -35,6 +35,7 @@ import {
   type VersionStatus,
 } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
+import { assertPackOpen } from './pack-gate';
 import { rulesPermissions as p } from './permissions';
 import { ruleVersionsResource, rulePacksResource } from './resources';
 
@@ -395,6 +396,7 @@ export class DbRuleRepository implements RuleRepository {
       limit: 1,
     });
     assertTransition(previous ? rowToVersion(previous) : undefined, parsed);
+    if (parsed.status === 'approved') await assertPackOpen(s, parsed.packKey);
     if (parsed.status === 'draft' && parsed.verified)
       throw new RulesError('INVALID_VERSION', 'A draft cannot be verified.');
 

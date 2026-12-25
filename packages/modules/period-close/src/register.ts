@@ -1,7 +1,10 @@
+import { overtimeNotUsed, registerOpenOvertimeCheck } from '@solarhr/core';
+import { registerPackGate } from '@solarhr/module-rules';
 import { registerAdjustmentApproval } from './adjustments';
 import { registerCloseApprovals } from './close';
+import { OVERTIME_PACK } from './constants';
 import { registerPeriodCloseLock } from './lock';
-import { registerOvertimeApproval } from './overtime';
+import { openOvertime, registerOvertimeApproval } from './overtime';
 
 let done = false;
 
@@ -16,5 +19,9 @@ export function registerPeriodCloseModule(): void {
   done = true;
   registerCloseApprovals();
   registerOvertimeApproval();
+  registerOpenOvertimeCheck(openOvertime);
+  registerPackGate(OVERTIME_PACK, async (s) =>
+    (await overtimeNotUsed(s.tx, s.actor.orgId)) ? 'errors.rules.overtimeSwitchedOff' : null,
+  );
   registerAdjustmentApproval();
 }
