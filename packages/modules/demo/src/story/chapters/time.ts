@@ -1218,6 +1218,7 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
+  statementBudget: 20_650,
   dependsOn: ['people', 'exits'],
   order: [
     'periods closed',

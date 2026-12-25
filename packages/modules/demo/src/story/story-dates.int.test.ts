@@ -3,6 +3,7 @@ import { sql } from '@solarhr/db/orm';
 import { getEnv } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import { createTestDatabase, type TestDatabase } from '@solarhr/db/testing';
+import { CHAPTERS } from './chapters';
 import { addDays, monthOf, weekday } from './clock';
 import { ratiosOf, releaseOn, statementsOf } from './release-on';
 import { periodPlan } from './timeline';
@@ -124,8 +125,14 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
         // from run to run.
         const { out } = runs[0]!;
         const counts = [...statementsOf(out)].sort((a, b) => b[1] - a[1]);
+        const budgets = new Map(CHAPTERS.map((c) => [c.key, c.statementBudget]));
+        const against = counts.map(([key, n]) => {
+          const budget = budgets.get(key);
+          if (budget === undefined) return `${key} ${n} (no budget yet)`;
+          return `${key} ${n} of ${budget}${n > budget ? ' (OVER)' : ''}`;
+        });
         console.info(
-          `\n::notice title=Demo story statements on ${today}::${counts.reduce((sum, [, n]) => sum + n, 0)} (${counts.map(([key, n]) => `${key} ${n}`).join(', ')}); ${ratiosOf(out)}`,
+          `\n::notice title=Demo story statements on ${today}::${counts.reduce((sum, [, n]) => sum + n, 0)} (${against.join(', ')}); ${ratiosOf(out)}`,
         );
         openTasks = await rows(
           `select k.key, p.full_name as joiner

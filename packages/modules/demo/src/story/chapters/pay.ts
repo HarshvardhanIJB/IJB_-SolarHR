@@ -630,6 +630,7 @@ async function advance(
 
 export const payChapter: Chapter = {
   key: 'pay',
+  statementBudget: 12_590,
   dependsOn: ['people', 'time'],
   order: ['runs paid', 'runs locked', 'runs made', 'runs kept'],
   run: payMonths,

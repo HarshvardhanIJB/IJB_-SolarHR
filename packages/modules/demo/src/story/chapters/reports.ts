@@ -78,6 +78,7 @@ async function file(
 
 export const reportsChapter: Chapter = {
   key: 'reports',
+  statementBudget: 80,
   dependsOn: ['people'],
   order: ['licences filed'],
   async run(ctx, tally) {

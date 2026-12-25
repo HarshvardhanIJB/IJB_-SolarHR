@@ -71,4 +71,6 @@ Release at least weekly to keep the demo alive, and every two weeks at the most,
 
 **Run time.** A test holds the story's first run to three minutes; its notice on the Check run names the slowest chapters and steps. The story draws no payroll PDFs: the worker does, and for the browser tests `src/draw-outputs.ts` does after the release.
 
+**Statement budgets.** Seconds depend on the machine, so each chapter also has a budget of database statements (`statementBudget`, beside its key), counted on a first release on 23 December 2026 and printed by `story-dates.int.test.ts` as the notice "Demo story statements". The rule for a new chapter is in `chapters/index.ts`. The budgets do not see slow work that sends no statements (encryption, the pay engine, drawing PDFs): for that, read `pay` and `time` against `people` in the same notice.
+
 **Left open.** The bonus run fills itself from April 2027. Joiners and new-joiner celebrations are monthly and go stale six weeks after a release.

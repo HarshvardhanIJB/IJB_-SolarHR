@@ -814,6 +814,7 @@ function renderOnce() {
 
 export const exitsChapter: Chapter = {
   key: 'exits',
+  statementBudget: 2320,
   dependsOn: ['people'],
   order: ['exits approved', 'clearance items signed off', 'exits left'],
   async run(ctx, tally) {
@@ -849,6 +850,7 @@ export const exitsChapter: Chapter = {
  */
 export const exitsLateChapter: Chapter = {
   key: 'exitsLate',
+  statementBudget: 240,
   dependsOn: ['exits', 'pay'],
   order: ['late recoveries recorded'],
   async run(ctx, tally) {

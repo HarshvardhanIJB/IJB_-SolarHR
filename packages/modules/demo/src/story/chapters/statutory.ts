@@ -148,6 +148,7 @@ async function registers(
 
 export const statutoryChapter: Chapter = {
   key: 'statutory',
+  statementBudget: 1650,
   dependsOn: ['pay'],
   order: ['returns filed', 'returns prepared', 'registers made'],
   async run(ctx, tally) {

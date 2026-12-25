@@ -422,6 +422,7 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const benefitsChapter: Chapter = {
   key: 'benefits',
+  statementBudget: 5500,
   dependsOn: ['people'],
   order: ['insurance policies made', 'enrolments approved', 'claims recorded'],
   run,

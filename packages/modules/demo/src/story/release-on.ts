@@ -52,14 +52,17 @@ export function releaseOn(url: string, day: string): { status: number | null; ou
 export function statementsOf(out: string): Map<string, number> {
   const line = /^Demo story: statements: (.*)$/m.exec(out)?.[1] ?? '';
   return new Map(
-    [...line.matchAll(/(\w+) (\d+)/g)].map((m) => [m[1]!, Number(m[2])] as [string, number]),
+    line.split(', ').flatMap((part) => {
+      const m = /^(.+) (\d+)$/.exec(part);
+      return m ? [[m[1]!, Number(m[2])] as [string, number]] : [];
+    }),
   );
 }
 
 /** The seconds each chapter took, from a release's output. */
 export function secondsOf(out: string): Map<string, number> {
   return new Map(
-    [...out.matchAll(/^Demo story: (\w+): .*\(([\d.]+) s\)$/gm)].map(
+    [...out.matchAll(/^Demo story: ([^:]+): .*\(([\d.]+) s\)$/gm)].map(
       (m) => [m[1]!, Number(m[2])] as [string, number],
     ),
   );
@@ -67,8 +70,8 @@ export function secondsOf(out: string): Map<string, number> {
 
 /**
  * How long `pay` and `time` took against `people` in the same run: a slow machine slows all three, so
- * the ratios hold (3.0 to 3.7 and 1.9 to 2.3 while the whole story ranged from 84 to 154 s). Printed,
- * not asserted.
+ * the ratios move far less than the seconds (2.7 to 3.7 and 1.8 to 2.3 while the whole story ranged
+ * from 84 to 154 s). Printed, not asserted.
  */
 export function ratiosOf(out: string): string {
   const seconds = secondsOf(out);

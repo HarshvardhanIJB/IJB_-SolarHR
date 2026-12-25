@@ -7,6 +7,12 @@ export interface Chapter {
   key: string;
   /** Chapters that must have finished in this run for this one to make sense. */
   dependsOn: string[];
+  /**
+   * The most database statements the chapter may send on a first release on 23 December 2026, the day
+   * story-dates.int.test.ts counts them. Set to the count it prints plus about ten percent (ten
+   * statements at least). A chapter without one is printed there as "no budget yet".
+   */
+  statementBudget?: number;
   /** The counts named first in the chapter's line, in this order. */
   order?: string[];
   run(ctx: StoryContext, tally: Tally): Promise<void>;

@@ -401,6 +401,7 @@ async function policy(ctx: StoryContext, tally: Tally) {
 
 export const engagementChapter: Chapter = {
   key: 'engagement',
+  statementBudget: 1150,
   dependsOn: ['people'],
   order: ['thank-you notes', 'nominations', 'surveys', 'announcements'],
   async run(ctx, tally) {
