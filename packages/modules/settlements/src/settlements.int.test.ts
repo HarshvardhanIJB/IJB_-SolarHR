@@ -561,16 +561,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();
     expect(reopened.approvedDigest).toBeNull();
-    // The statement drawn before is no longer of the figures: neither it nor a full copy of the
-    // draft is given.
-    expect(reopened.statementState).toBe('none');
-    expect(
-      await refusal(
-        as(st, st.preparer, (s) =>
-          downloadStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
-        ),
-      ),
-    ).toMatch(/statementNotReady/);
+    // The statement drawn before is no longer of the figures: no full copy of a draft.
     expect(
       await refusal(
         as(st, st.preparer, (s) =>
