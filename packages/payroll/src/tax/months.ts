@@ -41,6 +41,8 @@ export interface Slot {
   readonly source: SlotSource;
   readonly hra: bigint;
   readonly basic: bigint;
+  /** A stored record of a month the person's pay group locked without paying them. */
+  readonly nil?: true;
 }
 
 export interface SlotInput {
@@ -74,7 +76,13 @@ export function slots(input: SlotInput): Slot[] {
   for (const r of input.records ?? []) {
     const month = monthOf(r.periodFrom);
     const list = recorded.get(month) ?? [];
-    list.push({ month, source: 'history', hra: r.hraReceived, basic: r.basicSalary });
+    list.push({
+      month,
+      source: 'history',
+      hra: r.hraReceived,
+      basic: r.basicSalary,
+      ...(r.nilPay === true ? { nil: true as const } : {}),
+    });
     recorded.set(month, list);
   }
   const start = monthOf(input.taxYearStart);

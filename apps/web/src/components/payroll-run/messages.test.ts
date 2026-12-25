@@ -90,7 +90,7 @@ describe('payroll run messages', () => {
     const stale = [
       ...states.slice(states.indexOf('export type StaleReason')).matchAll(/'([a-z_]+)'/g),
     ].map((m) => m[1]!);
-    expect(stale.length).toBe(8);
+    expect(stale.length).toBe(9);
     for (const key of stale)
       expect((en.run.stale.reason as Record<string, string>)[key], key).toBeTruthy();
     const variance = readFileSync(join(moduleSrc, 'pure/variance.ts'), 'utf8');

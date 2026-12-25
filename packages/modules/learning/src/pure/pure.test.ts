@@ -163,6 +163,19 @@ describe('the assignment plan', () => {
       { id: 'a2', why: 'left' },
     ]);
   });
+  it('closes what an ended rule left open, with a seat or between two', () => {
+    const ended = [rule({ effectiveTo: '2026-08-31' })];
+    const closed = [{ id: 'a1', why: 'rule' }];
+    expect(plan({ members: [], rules: ended, existing: [existing()] }).cancel).toEqual(closed);
+    expect(plan({ rules: ended, existing: [existing()] }).cancel).toEqual(closed);
+    // A retired training's rules are not passed in at all.
+    expect(plan({ members: [], rules: [], existing: [existing()] }).cancel).toEqual(closed);
+  });
+  it('asks for no new round while an earlier one is open', () => {
+    const rows = [existing(), existing({ id: 'a2', cycle: 2, completedOn: '2026-09-10' })];
+    const made = plan({ rules: [rule({ repeatMonths: 12 })], existing: rows, today: '2027-08-11' });
+    expect(made.create).toEqual([]);
+  });
   it('leaves a closed row closed, and gives a new need a row and dates of its own', () => {
     const closed = existing({ cancelledOn: '2026-09-01', dueOn: '2026-09-30' });
     const fresh = { ruleId: 'r1', cycle: 2, assignedOn: '2027-09-01', dueOn: '2027-10-01' };

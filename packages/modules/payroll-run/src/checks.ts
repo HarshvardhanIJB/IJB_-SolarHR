@@ -24,6 +24,7 @@ import {
   loadMembers,
   loadRun,
 } from './gather';
+import { taxDeclarationSource } from './declarations';
 import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
@@ -57,7 +58,9 @@ export type CheckKey =
   | 'after_exit_no_pan'
   | 'after_exit_no_sign_in'
   // Held pay released here to someone its payslip would not reach.
-  | 'release_reaches_no_one';
+  | 'release_reaches_no_one'
+  // Tax first year: months the person's pay group locked without them, counted as months of no pay.
+  | 'tax_nil_months';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -363,8 +366,8 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   });
 
   // A joining tax declaration from an earlier tax year is not used in this one (an earlier employer's
-  // pay, the declared heads, the regime): the default regime and nothing declared apply until there is
-  // a yearly declaration. Each person is named with the year their declaration is for.
+  // pay, the declared heads, the regime): the default regime and nothing declared apply until the
+  // person declares for this year. Each person is named with the year their declaration is for.
   const runYear = await taxYearOn(s, run.payDate);
   if (runYear) {
     const years = await joiningDeclarationYears(
@@ -373,12 +376,22 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       // after exit is the payment year's: the regime that year's last run used, else the default.
       live.filter((r) => !r.afterExit).map((r) => r.personId),
     );
+    // Someone who has declared for this year is not named, whatever their joining declaration says.
+    const source = taxDeclarationSource();
+    const covered =
+      source && runYear.label !== null
+        ? await source.coveredPeople(s, {
+            personIds: [...years.keys()],
+            taxYear: { start: runYear.start, label: runYear.label },
+          })
+        : new Set<string>();
     out({
       key: 'old_tax_declaration',
       severity: 'warning',
       items: live
         .filter((r) => !r.afterExit)
         .filter((r) => years.has(r.personId) && !declaredForYear(years.get(r.personId)!, runYear))
+        .filter((r) => !covered.has(r.personId))
         .map((r) => item(r.personId, names, years.get(r.personId)?.label ?? null)),
       count: 0,
       link: { kind: 'person', section: 'pay' },
@@ -424,7 +437,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     const cipher = getFieldCipher();
     const blocked: CheckItem[] = [];
     for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
-      if (r.state === 'held') continue;
+      // Held pay is left out here, except where the tax declaration was refused: a hold is released
+      // later, and no tax was ever worked out for it.
+      if (r.state === 'held' && !r.issueCodes.includes('DECLARATION_WITHHELD')) continue;
       let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
       if (r.resultEnc) {
         const result = fromJson<EmployeeResult>(
@@ -460,6 +475,24 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       count: counted.filter((r) => r.issueCodes.includes('RULE_UNVERIFIED')).length,
       rules: await unverifiedRuleNames(s, run.totalsEnc),
       link: { kind: 'compute' },
+    });
+    // Months counted for tax as months of no pay, named per person, so a lower HRA exemption is
+    // explained (the month's run locked without them).
+    const nil: CheckItem[] = [];
+    for (const r of counted.filter((x) => x.issueCodes.includes('TAX_NIL_PAY_MONTH'))) {
+      if (!r.resultEnc) continue;
+      const result = fromJson<EmployeeResult>(
+        await cipher.decrypt(r.resultEnc, { orgId: s.actor.orgId, purpose: SEAL.result }),
+      );
+      const months = result.issues.find((i) => i.code === 'TAX_NIL_PAY_MONTH')?.params.months;
+      if (months) nil.push(item(r.personId, names, months));
+    }
+    out({
+      key: 'tax_nil_months',
+      severity: 'info',
+      items: nil,
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
     });
   }
 

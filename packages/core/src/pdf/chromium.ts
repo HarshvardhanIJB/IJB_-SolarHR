@@ -1,7 +1,7 @@
 import { chromium, type Browser } from 'playwright-core';
 import { escapeHtml } from '../templates/html';
 import type { PdfRenderer } from '../templates/generate';
-import { resolvePage, type PageSpec } from '../templates/layout';
+import { PAGE_MARGIN_MM, resolvePage, type PageSpec } from '../templates/layout';
 import { offlineFontCss } from './fonts';
 
 /*
@@ -37,6 +37,34 @@ export interface ChromiumPdfRenderer extends PdfRenderer {
 const FOOTER_STYLE =
   'font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #6E6E73; width: 100%; padding: 0 18mm; display: flex; justify-content: space-between;';
 
+const PAGE_NUMBER = 'Page <span class="pageNumber"></span> of <span class="totalPages"></span>';
+
+/**
+ * The margins and the running header and footer. With no margins and no header lines this is exactly
+ * what the renderer always passed: a letter's margins, an empty header, and the page number at the
+ * foot.
+ */
+export function pdfFrame(input: {
+  footerLeft?: string | undefined;
+  page?: PageSpec | undefined;
+  header?: Parameters<PdfRenderer['render']>[0]['header'];
+}) {
+  const right = input.header?.right ?? [];
+  const margin = input.page?.marginMm ?? PAGE_MARGIN_MM;
+  return {
+    headerTemplate: right.length
+      ? `<div style="${FOOTER_STYLE} flex-direction: column; align-items: flex-end;">${right.map((line) => `<span>${escapeHtml(line)}</span>`).join('')}<span>${PAGE_NUMBER}</span></div>`
+      : '<div></div>',
+    footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(input.footerLeft ?? '')}</span><span>${right.length ? '' : PAGE_NUMBER}</span></div>`,
+    margin: {
+      top: `${margin.top}mm`,
+      right: `${margin.right}mm`,
+      bottom: `${margin.bottom}mm`,
+      left: `${margin.left}mm`,
+    },
+  };
+}
+
 export function createChromiumPdfRenderer(
   options: {
     executablePath?: string;
@@ -57,10 +85,10 @@ export function createChromiumPdfRenderer(
 
   return {
     fontCss: offlineFontCss(),
-    async render({ html, footerLeft, page }) {
+    async render(input) {
       active += 1;
       try {
-        return await renderOnce({ html, footerLeft, page });
+        return await renderOnce(input);
       } finally {
         active -= 1;
         if (options.closeWhenIdle && active === 0) await closeBrowser().catch(() => undefined);
@@ -73,11 +101,8 @@ export function createChromiumPdfRenderer(
     html,
     footerLeft,
     page: pageSpec,
-  }: {
-    html: string;
-    footerLeft?: string | undefined;
-    page?: PageSpec | undefined;
-  }) {
+    header,
+  }: Parameters<PdfRenderer['render']>[0]) {
     const instance = await launch();
     const context = await instance.newContext({
       javaScriptEnabled: false,
@@ -98,9 +123,7 @@ export function createChromiumPdfRenderer(
         ...pdfPageOptions(pageSpec),
         printBackground: true,
         displayHeaderFooter: true,
-        headerTemplate: '<div></div>',
-        footerTemplate: `<div style="${FOOTER_STYLE}"><span>${escapeHtml(footerLeft ?? '')}</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>`,
-        margin: { top: '16mm', right: '18mm', bottom: '24mm', left: '18mm' },
+        ...pdfFrame({ footerLeft, page: pageSpec, header }),
       });
       if (blocked) throw new RemoteResourceError(blocked);
       return Buffer.from(pdf);

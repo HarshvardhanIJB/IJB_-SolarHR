@@ -313,7 +313,8 @@
     "fullDay": "A full day",
     "halfDay": "Half a day",
     "lateAction": "Send for approval",
-    "lateSentToast": "Sent for approval."
+    "lateSentToast": "Sent for approval.",
+    "sourceFailed": "This check could not be run, so the period cannot be closed. Try again, and tell support if it stays."
   },
   "register": {
     "title": "Payable days",

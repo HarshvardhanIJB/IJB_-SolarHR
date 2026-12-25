@@ -21,9 +21,11 @@ import { loadDirectory, orgTimeZone, recomputeDays } from './compute';
 import { addDays, localDateOf } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { can, ownPerson } from './person';
-import { policyBook, readGradePolicy } from './policy';
+import { policyBook, readCorrectionPolicy, readGradePolicy } from './policy';
+import { lastCorrectionDay, WORKING_LOOKAHEAD, type WindowUnit } from './pure/correction';
+import { isWeeklyOff } from './engine';
 import { regularisationsResource } from './resources';
-import { assertPeriodOpen } from './seams';
+import { assertPeriodOpen, cycleFor, holidaysFor } from './seams';
 
 /*
  * Corrections (ATT-05). An employee asks for a missed or wrong punch to be fixed, or for a whole
@@ -54,6 +56,68 @@ function parseInstant(value: string | null | undefined, code: string): Date | nu
   return d;
 }
 
+export interface CorrectionWindow {
+  /** The last day a correction of this day may be asked for. */
+  lastDay: string;
+  /** Whether today is still within it. */
+  open: boolean;
+  days: number;
+  unit: WindowUnit;
+  /** The period's cut-off, when the policy stops corrections there. */
+  cutOffDate: string | null;
+}
+
+/**
+ * Until when a person may ask for a day to be corrected: the policy's window in calendar or working
+ * days, and never after the period's cut-off where the policy says so. Null where the person had no
+ * job or no policy applies.
+ */
+export async function correctionWindow(
+  s: ScopedSession,
+  input: { personId: string; date: string },
+  options: { now?: Date } = {},
+): Promise<CorrectionWindow | null> {
+  const at = options.now ?? clockNow();
+  const today = businessDate(await orgTimeZone(s), at);
+  const until = addDays(input.date, WORKING_LOOKAHEAD);
+  const directory = await loadDirectory(s, [input.personId], input.date, until);
+  const seat = directory.seatOf(input.personId, input.date);
+  if (!seat) return null;
+  const book = await policyBook(s);
+  const policy = readGradePolicy(book, seat.gradeCode, input.date, seat.locationCode);
+  if (!policy) return null;
+  const how = readCorrectionPolicy(book, seat.gradeCode, seat.locationCode, input.date);
+  const rule = { days: policy.regularisationWindowDays, ...how };
+  let holidays = new Set<string>();
+  if (rule.unit === 'working') {
+    const entries = await holidaysFor(s, {
+      from: input.date,
+      to: until,
+      legalEntityId: seat.legalEntityId,
+      locationId: seat.locationId,
+      stateCode: seat.stateCode,
+    });
+    holidays = new Set(entries.map((e) => e.date));
+  }
+  const cycle = rule.untilCutOff ? await cycleFor(s, input) : null;
+  const lastDay = lastCorrectionDay({
+    workDate: input.date,
+    rule,
+    cutOffDate: cycle?.cutOffDate ?? null,
+    isWorkingDay: (date) => {
+      const roster = directory.rosterOf(input.personId, seat, date);
+      return !holidays.has(date) && !(roster.offDays && isWeeklyOff(date, roster.offDays));
+    },
+  });
+  return {
+    lastDay,
+    open: today <= lastDay,
+    days: rule.days,
+    unit: rule.unit,
+    cutOffDate: cycle?.cutOffDate ?? null,
+  };
+}
+
 export async function requestRegularisation(
   s: ScopedSession,
   input: RegularisationRequest,
@@ -76,9 +140,9 @@ export async function requestRegularisation(
   const directory = await loadDirectory(s, [personId], input.workDate, input.workDate);
   const seat = directory.seatOf(personId, input.workDate);
   if (!seat) throw new ValidationError('errors.attendance.noEmployment');
-  const policy = readGradePolicy(await policyBook(s), seat.gradeCode, input.workDate);
-  const window = policy?.regularisationWindowDays ?? 0;
-  if (input.workDate < addDays(today, -window))
+  const window = await correctionWindow(s, { personId, date: input.workDate }, { now: at });
+  // With no policy in force only the day itself can be corrected.
+  if (window ? !window.open : input.workDate < today)
     throw new ValidationError('errors.attendance.outsideWindow');
   await assertPeriodOpen(s, { personId, date: input.workDate });
 

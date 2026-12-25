@@ -39,6 +39,11 @@ export const taxMonthRecordSchema = z.strictObject({
   professionalTax: amount,
   tds: amount,
   regime: taxRegimeSchema,
+  /**
+   * The person's pay group locked its run for this period without paying them (left out, or not
+   * in it): a month known to have paid nothing, not a month nothing is known about.
+   */
+  nilPay: z.literal(true).optional(),
 });
 export type TaxMonthRecord = z.infer<typeof taxMonthRecordSchema>;
 
@@ -62,6 +67,11 @@ export const taxDetailsSchema = z.strictObject({
   regimeSoFar: taxRegimeSchema.optional(),
   /** Earlier periods of this tax year with this employer. */
   months: z.array(taxMonthRecordSchema).max(24).optional(),
+  /** Months ('YYYY-MM') the person was employed but in no pay group: nobody decided their pay. */
+  monthsWithoutPayGroup: z
+    .array(z.string().regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM.'))
+    .max(24)
+    .optional(),
   rent: z.array(rentSchema).max(24).optional(),
   /** Deduction head (`claim_<head>` of income_tax.deductions) → claim, annual. */
   claims: z.record(key, claimSchema).optional(),

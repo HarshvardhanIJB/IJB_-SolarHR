@@ -129,6 +129,7 @@
     "NO_PAY_ASSIGNMENT": "There is no approved pay for the person.",
     "NO_CONTRIBUTION_SETTINGS": "The person's provident fund and other contribution settings are missing.",
     "MISSING_BIRTH_DATE": "The person's date of birth is missing.",
+    "DECLARATION_WITHHELD": "You may not read this person's tax declaration, so the tax cannot be worked out. Ask payroll to work out this settlement.",
     "FINAL_MONTH_LOCKED": "The leaving month was already paid in full by a locked payroll run: this settlement cannot be paid through payroll.",
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
