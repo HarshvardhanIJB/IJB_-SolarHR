@@ -174,7 +174,9 @@ const infoOf = (scope: Scope, ref: string): AnswerInfo =>
 function textOf(scope: Scope, ref: string, full: boolean, rowKey?: string): string {
   const info = infoOf(scope, ref);
   const key = rowKey !== undefined && info.perRow ? `${ref}#${rowKey}` : ref;
-  if (info.secret) {
+  if (info.secret || scope.data.masked[key] !== undefined) {
+    // A signer sees in full what they entered themself on the sheet they sign.
+    if (scope.entered?.has(ref)) return printValue(info, scope.data.values[key]);
     const value = full && scope.inFull.has(ref) ? scope.data.values[key] : null;
     return value ? printValue(info, value) : (scope.data.masked[key] ?? '');
   }

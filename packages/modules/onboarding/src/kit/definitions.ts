@@ -13,7 +13,13 @@ import {
   type AnswerDef,
 } from './model';
 import type { FormFit } from './fit';
-import { identitiesOf, proposeReveals, revealStandings, type RevealStanding } from './reveals';
+import {
+  identitiesOf,
+  proposeReveals,
+  proposeUnsealing,
+  revealStandings,
+  type RevealStanding,
+} from './reveals';
 import { looksSealed, sealedAs } from './answers';
 import { kitProblems, type KitProblem } from './validate';
 

@@ -256,18 +256,15 @@ export async function loadCaseKit(
       let signedName = render?.signedName ?? '';
       const request = render?.signingRequestId ? requestOf.get(render.signingRequestId) : undefined;
       if (render) {
-        const party: Party = render.purpose === 'paper' ? 'joiner' : slot.party;
+        // A scan of one box (the return line) is compared as that box, not as the joining form.
+        const wholeForm = render.purpose === 'paper' && !render.slot;
+        const party: Party = wholeForm ? 'joiner' : slot.party;
         if (render.signState !== 'unsigned') signedAt = render.signedAt;
         else if (request?.status === 'completed' && !officeParty) {
           signedAt = request.completedAt;
           signedName = signerNames.get(render.signerUserId ?? '') ?? '';
         }
-        changed = changesOf(
-          render,
-          party,
-          signedAt !== null,
-          render.purpose === 'sign' && Boolean(slot.atExit),
-        );
+        changed = changesOf(render, party, signedAt !== null, !wholeForm && Boolean(slot.atExit));
         if (changed.length > 0) slotState = 'stale';
         else if (signedAt) slotState = render.signState === 'paper' ? 'paper' : 'signed';
         else if (render.renderState === 'failed') slotState = 'failed';

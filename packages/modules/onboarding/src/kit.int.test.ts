@@ -57,7 +57,6 @@ import {
   importKit,
   listMyKitParts,
   getCaseKitFile,
-  looksSealed,
   measureForm,
   prepareCaseSignature,
   prepareMyPartSignature,
@@ -2442,28 +2441,26 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
 
     it('keeps a question sealed, and a layout a draft, until a second person approves', async () => {
       const file = fullShapeKit();
-      const tan = file.kit.answers.find((a) => a.key === 'previousTan')!;
-      tan.secret = 'none';
-      // Under a name nobody declared: sealed for what it is called.
+      // Under a name nobody declared: sealed for what it is called, whatever the file says.
       file.kit.answers.push({
         key: 'landlordPan',
         label: 'Owner’s PAN',
         type: 'text',
         by: 'joiner',
+        secret: 'none',
       });
       await as(approver, (s) => importKit(s, file));
       const stored = await as(approver, (s) => readKitConfiguration(s));
-      expect(stored.kit.answers.find((a) => a.key === 'previousTan')!.secret).toBe('pan');
-      expect(looksSealed(stored.kit.answers.find((a) => a.key === 'landlordPan')!)).toBe('pan');
+      expect(stored.kit.answers.find((a) => a.key === 'landlordPan')!.secret).toBe('pan');
       const waiting = await q<{ id: string }>(
         `select q.id from approval_requests q join onboarding_kit_reveals r on r.id = q.entity_id
-          where r.form_code = 'answer:previousTan' and q.status = 'pending'`,
+          where r.form_code = 'answer:landlordPan' and q.status = 'pending'`,
       );
       expect(waiting).toHaveLength(1);
       expect(await codeOf(as(approver, (s) => approveRequest(s, waiting[0]!.id)))).toBeDefined();
       await as(hr2, (s) => approveRequest(s, waiting[0]!.id));
       const opened = await as(approver, (s) => readKitConfiguration(s));
-      expect(opened.kit.answers.find((a) => a.key === 'previousTan')!.secret).toBe('none');
+      expect(opened.kit.answers.find((a) => a.key === 'landlordPan')!.secret).toBe('none');
 
       const settings = await as(approver, (s) => readSettings(s));
       const change = (confirmedForms: ('pf_nomination' | 'gratuity_nomination')[]) =>
@@ -2494,12 +2491,13 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       const file = fullShapeKit();
       const bank = file.forms.find((f) => f.code === TQ(4))!;
       bank.blocks = [...bank.blocks, { kind: 'text', text: 'Send a copy to our agent.' }];
+      const waiting = () =>
+        q(`select 1 from onboarding_kit_reveals where form_code = $1 and status = 'pending'`, [
+          TQ(4),
+        ]);
+      const before = (await waiting()).length;
       await as(approver, (s) => importKit(s, file));
-      const waiting = await q(
-        `select 1 from onboarding_kit_reveals where form_code = $1 and status = 'pending'`,
-        [TQ(4)],
-      );
-      expect(waiting).toHaveLength(1);
+      expect(await waiting()).toHaveLength(before + 1);
       expect((await printed('clerk', TQ(4))).join('')).not.toContain(account(seeds.clerk));
     }, 180_000);
 
@@ -2507,14 +2505,14 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       const actor = await cand('clerk');
       const kinds = ['pf_declaration', 'pf_nomination', 'gratuity_nomination', 'esi_declaration'];
       // A template as a company edited it: no field of ours in it.
-      await q(`alter table template_versions disable trigger user`);
+      await q(`alter table document_template_versions disable trigger user`);
       await q(
-        `update template_versions set body_html = '<p>Our own wording for {{memberName}}.</p>'
-          where id in (select v.id from template_versions v join templates tp on tp.id = v.template_id
-                        where tp.org_id = $1 and tp.key like '%gratuity%')`,
+        `update document_template_versions set body_html = '<p>Our own wording.</p>' || body_html
+          where template_id in (select id from document_templates
+                                 where org_id = $1 and key like '%gratuity%')`,
         [t.orgId],
       );
-      await q(`alter table template_versions enable trigger user`);
+      await q(`alter table document_template_versions enable trigger user`);
       for (const kind of kinds.filter((k) => k !== 'pf_nomination' && k !== 'esi_declaration')) {
         const { html } = await previewMyForm(
           t.client.db,
@@ -2522,6 +2520,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
           kind as 'gratuity_nomination' | 'pf_declaration',
         );
         expect(html, kind).toContain('This is not the statutory form');
+        expect(html.includes('Our own wording.'), kind).toBe(kind === 'gratuity_nomination');
       }
     });
 
