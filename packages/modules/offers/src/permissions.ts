@@ -21,9 +21,11 @@ export const p = offersPermissions;
 /** Approval entity types. The workflows are data (reference.ts, edited by approvals managers). */
 export const OFFER_APPROVAL = 'offers.offer_version';
 export const OFFER_WITHDRAWAL_APPROVAL = 'offers.offer_withdrawal';
+export const OFFER_EXTENSION_APPROVAL = 'offers.offer_extension';
 
 export const OFFER_WORKFLOW_NAME = 'Offer approval (by grade and exceptions, demo)';
 export const WITHDRAWAL_WORKFLOW_NAME = 'Withdrawal of an accepted offer (demo)';
+export const EXTENSION_WORKFLOW_NAME = 'Longer validity of a sent offer (demo)';
 /** Director approval applies to grades at or above this rank (0 = C-Suite, 3 = L3). Demo value in the workflow data. */
 export const DEMO_DIRECTOR_GRADE_RANK = 3;
 
@@ -33,6 +35,7 @@ export const AUDIT = {
   version: 'offers.offer_version',
   settings: 'offers.settings',
   appointment: 'offers.appointment_letter',
+  extension: 'offers.offer_extension',
 } as const;
 
 /** Document owner type of offers and appointment letters (the owner registry in core). */
@@ -52,12 +55,16 @@ export const OFFER_MESSAGE_KEYS = {
   sentSms: defineTemplateKey('message', 'offer_sent_sms'),
   reminderEmail: defineTemplateKey('message', 'offer_reminder'),
   reminderSms: defineTemplateKey('message', 'offer_reminder_sms'),
+  extendedEmail: defineTemplateKey('message', 'offer_extended'),
+  extendedSms: defineTemplateKey('message', 'offer_extended_sms'),
 } as const;
 
 /** Purposes of sealed values (core's cipher binds each envelope to one). */
 export const PAY_PURPOSE = 'offer_versions.annual_pay';
 export const CURRENT_PAY_PURPOSE = 'offer_versions.current_pay';
 export const BREAKDOWN_PURPOSE = 'offer_versions.breakdown';
+export const WORDING_PURPOSE = 'offer_versions.wording';
+export const LETTER_SOURCE_PURPOSE = 'offer_versions.letter_source';
 
 /** Permission keys the reference data grants to each starter role. */
 export const ROLE_GRANTS: Record<string, string[]> = {

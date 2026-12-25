@@ -10,6 +10,8 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { cancelSigning } from './signing';
+import { closeExtensions } from './extensions';
+import { cancelQueuedAppointments } from './outcome';
 import {
   AUDIT,
   OFFER_APPROVAL,
@@ -254,6 +256,7 @@ defineApprovalEntity({
       detail: { approved: true },
     });
     await cancelSigning(c.trusted, offer.id);
+    await cancelQueuedAppointments(c.trusted, offer.id);
     await notifyQuietly(
       c.session,
       offerEvents.withdrawalDecided,
@@ -377,6 +380,7 @@ export async function withdrawOffer(
     metadata: { reason },
   });
   await cancelSigning(s, offer.id);
+  await closeExtensions(s, offer.id);
   if (offer.candidateUserId && ['sent', 'revision_requested', 'expired'].includes(state)) {
     await notifyQuietly(
       s,

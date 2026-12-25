@@ -17,6 +17,7 @@ import { id, makers, orgIsolation, timestamps } from './_shared';
 import { salaryStructureVersions } from './compensation';
 import { documents } from './documents';
 import { signingRequests } from './esign';
+import { documentTemplateVersions } from './templates';
 import { departments, legalEntities, locations, orgs } from './org';
 import { grades, positions } from './org-structure';
 import { candidates } from './pipeline';
@@ -31,6 +32,11 @@ import { users } from './auth';
  * migration): a changed proposal is a new version. States and transitions are pure code in the
  * module (`state.ts`); the checks here keep the database honest about the same set. Amounts exist
  * only as encrypted envelopes. History rows are written once and never changed.
+ *
+ * HR may reword the letter of one version (sealed: typed text can hold amounts). Submitting freezes
+ * what will be printed (wording and merge values) with a keyed hash; the PDF's own hash is checked
+ * again when it is sent and when it is signed. A sent offer's validity date can be extended, with
+ * its own approval; the approved date stays on the version and the new one sits beside it.
  */
 
 const orgRef = () =>
@@ -50,6 +56,7 @@ export const OFFER_STATES = [
   'expired',
   'withdrawal_pending',
   'withdrawn',
+  'did_not_join',
 ] as const;
 export type OfferState = (typeof OFFER_STATES)[number];
 
@@ -105,6 +112,10 @@ export const offers = pgTable(
     acceptedVersionId: uuid('accepted_version_id'),
     /** Staff reason for a withdrawal (never an amount). */
     withdrawReason: text('withdraw_reason'),
+    /** Set when the person accepted and then did not join (the organisation's date). */
+    didNotJoinOn: date('did_not_join_on'),
+    didNotJoinBy: uuid('did_not_join_by').references(() => users.id),
+    didNotJoinReason: text('did_not_join_reason'),
     ...makers(),
     ...timestamps(),
   },
@@ -161,6 +172,22 @@ export const offerVersions = pgTable(
     letterAttempts: integer('letter_attempts').notNull().default(0),
     letterDocumentId: uuid('letter_document_id').references(() => documents.id),
     signingRequestId: uuid('signing_request_id').references(() => signingRequests.id),
+    /** The letter body as reworded for this version, sealed; null prints the standard template. */
+    wordingEnc: text('wording_enc'),
+    /** The template version the letter is printed from (and the rewording started from). */
+    wordingTemplateVersionId: uuid('wording_template_version_id').references(
+      () => documentTemplateVersions.id,
+    ),
+    wordingBy: uuid('wording_by').references(() => users.id),
+    wordingAt: timestamp('wording_at', { withTimezone: true }),
+    /** What was submitted for approval (body and merge values), sealed, and its keyed hash. */
+    letterSourceEnc: text('letter_source_enc'),
+    letterHash: text('letter_hash'),
+    /** SHA-256 of the PDF that is sent and signed. */
+    letterSha256: text('letter_sha256'),
+    /** The validity date after an approved extension; `valid_until` keeps the approved one. */
+    extendedUntil: date('extended_until'),
+    extensionNo: integer('extension_no').notNull().default(0),
     sentAt: timestamp('sent_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
@@ -235,12 +262,17 @@ export const offerReminders = pgTable(
       .notNull()
       .references(() => offerVersions.id, { onDelete: 'cascade' }),
     leadDays: integer('lead_days').notNull(),
+    /** Which validity date the reminder was for: 0 the approved one, then one per extension. */
+    extensionNo: integer('extension_no').notNull().default(0),
     /** False when a later lead time was the one actually sent. */
     sent: boolean('sent').notNull().default(true),
     handledOn: date('handled_on').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('offer_reminders_uq').on(t.versionId, t.leadDays), orgIsolation(t.orgId)],
+  (t) => [
+    uniqueIndex('offer_reminders_uq').on(t.versionId, t.leadDays, t.extensionNo),
+    orgIsolation(t.orgId),
+  ],
 );
 
 /** Offer settings of the organisation: how long an offer stays open and when reminders go. */
@@ -250,6 +282,8 @@ export const offerSettings = pgTable(
     id: id(),
     orgId: orgRef(),
     validityDays: integer('validity_days').notNull(),
+    /** The longest an offer may be given; null means only the database's own limit. */
+    maxValidityDays: integer('max_validity_days'),
     /** Days before the validity date on which a reminder goes (largest first). */
     reminderDays: smallint('reminder_days').array().notNull(),
     ...makers(),
@@ -258,6 +292,10 @@ export const offerSettings = pgTable(
   (t) => [
     uniqueIndex('offer_settings_org_uq').on(t.orgId),
     check('offer_settings_validity_ck', sql`${t.validityDays} between 1 and 90`),
+    check(
+      'offer_settings_max_validity_ck',
+      sql`${t.maxValidityDays} is null or ${t.maxValidityDays} between ${t.validityDays} and 90`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -288,8 +326,59 @@ export const appointmentLetters = pgTable(
     index('appointment_letters_status_idx').on(t.status),
     check(
       'appointment_letters_status_ck',
-      sql`${t.status} in ('queued', 'rendering', 'ready', 'failed')`,
+      sql`${t.status} in ('queued', 'rendering', 'ready', 'failed', 'cancelled')`,
     ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const OFFER_EXTENSION_STATUSES = [
+  'pending',
+  'approved',
+  'rendering',
+  'applied',
+  'rejected',
+  'cancelled',
+  'failed',
+] as const;
+export type OfferExtensionStatus = (typeof OFFER_EXTENSION_STATUSES)[number];
+
+/**
+ * A later validity date asked for a sent offer. Approved, the worker prints the approved letter
+ * with the new date and swaps the signing request; the letter and request it replaced are kept here.
+ */
+export const offerExtensions = pgTable(
+  'offer_extensions',
+  {
+    id: id(),
+    orgId: orgRef(),
+    offerId: uuid('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'cascade' }),
+    versionId: uuid('version_id')
+      .notNull()
+      .references(() => offerVersions.id, { onDelete: 'cascade' }),
+    fromDate: date('from_date').notNull(),
+    toDate: date('to_date').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    previousDocumentId: uuid('previous_document_id').references(() => documents.id),
+    previousSigningRequestId: uuid('previous_signing_request_id').references(
+      () => signingRequests.id,
+    ),
+    previousSha256: text('previous_sha256'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('offer_extensions_offer_idx').on(t.orgId, t.offerId),
+    index('offer_extensions_status_idx').on(t.status),
+    uniqueIndex('offer_extensions_open_uq')
+      .on(t.offerId)
+      .where(sql`${t.status} in ('pending', 'approved', 'rendering', 'failed')`),
+    check('offer_extensions_status_ck', sql.raw(`"status" in (${list(OFFER_EXTENSION_STATUSES)})`)),
+    check('offer_extensions_date_ck', sql`${t.toDate} > ${t.fromDate}`),
     orgIsolation(t.orgId),
   ],
 );

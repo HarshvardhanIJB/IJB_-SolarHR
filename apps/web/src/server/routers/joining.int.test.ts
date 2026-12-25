@@ -140,6 +140,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'joining.postpone': (c) =>
     c.joining.postpone({ joiningId: ID, newDate: DATE, reason: 'Notice period is longer.' }),
   'joining.didNotJoin': (c) => c.joining.didNotJoin({ joiningId: ID, reason: 'Took another job.' }),
+  'joining.undoDidNotJoin': (c) =>
+    c.joining.undoDidNotJoin({ joiningId: ID, reason: 'Marked the wrong person.' }),
   'joining.arrangements': (c) =>
     c.joining.arrangements({ joiningId: ID, place: 'The office', time: '09:30' }),
   'joining.links': (c) => c.joining.links({ personId: ID }),

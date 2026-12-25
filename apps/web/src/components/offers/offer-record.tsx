@@ -6,12 +6,14 @@ import {
   Button,
   Card,
   CardHeader,
+  DatePicker,
   Dialog,
   DialogContent,
   Field,
   Input,
   TabPanel,
   Tabs,
+  Textarea,
   Timeline,
   formatDate,
   toast,
@@ -28,11 +30,14 @@ import {
   stateTone,
   useApprovalTexts,
   useOffersError,
+  useOrgToday,
   type OfferVersion,
   type OfferView,
 } from './hooks';
 import { ReasonDialog } from './reason-dialog';
 import { RevealDialog } from './reveal-dialog';
+import { WordingReview } from './wording-review';
+import { addDays } from '@solarhr/module-offers/client';
 import { useUserActive } from '../../lib/user-activity';
 import { LoadError } from '../load-error';
 
@@ -40,6 +45,7 @@ import { LoadError } from '../load-error';
 function ChangeLine({ change }: { change: OfferVersion['changes'][number] }) {
   const t = loose(useTranslations('offers.changes'));
   const tt = loose(useTranslations('offers.checks'));
+  if (change.field === 'wording') return <li>{t('wording')}</li>;
   if (change.direction) return <li>{t(`${change.field}.${change.direction}`)}</li>;
   if (change.field === 'exception') {
     return (
@@ -82,10 +88,13 @@ const REFUSAL_REASONS = new Set([
 
 export function OfferRecord({
   offer,
+  deciding,
   onEdit,
   onChanged,
 }: {
   offer: OfferView;
+  /** The viewer is the one asked to decide on it now. */
+  deciding: boolean;
   onEdit: () => void;
   onChanged: () => void;
 }) {
@@ -98,7 +107,12 @@ export function OfferRecord({
   const errorText = useOffersError();
   const approvalTexts = useApprovalTexts();
   const utils = trpc.useUtils();
-  const [dialog, setDialog] = useState<'reveal' | 'withdraw' | 'appointment' | null>(null);
+  const [dialog, setDialog] = useState<'reveal' | 'withdraw' | 'appointment' | 'extend' | null>(
+    null,
+  );
+  const today = useOrgToday();
+  const [extendTo, setExtendTo] = useState<string | null>(null);
+  const [extendReason, setExtendReason] = useState('');
   const [revealVersion, setRevealVersion] = useState(offer.currentVersionNo);
   const [employeeCode, setEmployeeCode] = useState('');
   const [reportingTo, setReportingTo] = useState('');
@@ -159,7 +173,10 @@ export function OfferRecord({
   const appointments = trpc.offers.appointment.list.useQuery(
     { offerId: offer.id },
     {
-      enabled: offer.state === 'accepted' || offer.state === 'withdrawal_pending',
+      enabled:
+        offer.state === 'accepted' ||
+        offer.state === 'withdrawal_pending' ||
+        offer.state === 'did_not_join',
       retry: false,
       refetchInterval: (q) =>
         active && q.state.data?.some((l) => l.status === 'queued' || l.status === 'rendering')
@@ -172,6 +189,15 @@ export function OfferRecord({
       setDialog(null);
       done(t('appointmentQueued'));
       void appointments.refetch();
+    },
+    onError: fail,
+  });
+  const extend = trpc.offers.extend.useMutation({
+    onSuccess: () => {
+      setDialog(null);
+      setExtendTo(null);
+      setExtendReason('');
+      done(t('extensionAsked'));
     },
     onError: fail,
   });
@@ -197,7 +223,7 @@ export function OfferRecord({
     ...(e.note ? { body: e.note } : e.kind === 'message_refused' ? { body: refusalBody(e) } : {}),
     tone: ['accepted', 'approved'].includes(e.kind)
       ? ('positive' as const)
-      : ['declined', 'rejected', 'withdrawn', 'expired'].includes(e.kind)
+      : ['declined', 'rejected', 'withdrawn', 'expired', 'did_not_join'].includes(e.kind)
         ? ('negative' as const)
         : ('neutral' as const),
   }));
@@ -223,6 +249,28 @@ export function OfferRecord({
             {t('withdrawalPendingBody')}
           </Banner>
         )}
+        {offer.didNotJoin && (
+          <Banner
+            tone="info"
+            title={t('didNotJoinTitle', { date: formatDate(offer.didNotJoin.on) })}
+          >
+            {[offer.didNotJoin.byName, offer.didNotJoin.reason].filter(Boolean).join(': ')}
+          </Banner>
+        )}
+        {offer.extension &&
+          ['pending', 'approved', 'rendering', 'failed'].includes(offer.extension.status) && (
+            <Banner
+              tone={offer.extension.status === 'failed' ? 'negative' : 'warning'}
+              title={t(
+                offer.extension.status === 'failed' ? 'extensionFailed' : 'extensionWaiting',
+                {
+                  date: formatDate(offer.extension.toDate),
+                },
+              )}
+            >
+              {offer.extension.reason}
+            </Banner>
+          )}
         {current.returnedComment && offer.state === 'draft' && (
           <Banner tone="info" title={t('returnedTitle')}>
             {current.returnedComment}
@@ -279,7 +327,16 @@ export function OfferRecord({
                 />
                 <Fact
                   label={t('validUntil')}
-                  value={<span className="num">{formatDate(current.validUntil)}</span>}
+                  value={
+                    <span className="num" data-testid="valid-until">
+                      {formatDate(current.validUntil)}
+                      {current.extendedFrom && (
+                        <span className="block text-caption font-normal text-text-2">
+                          {t('extendedFrom', { date: formatDate(current.extendedFrom) })}
+                        </span>
+                      )}
+                    </span>
+                  }
                 />
                 <Fact label={t('location')} value={current.location?.name ?? t('notSet')} />
                 <Fact
@@ -342,7 +399,8 @@ export function OfferRecord({
               )}
               {offer.state === 'approved' ||
               offer.state === 'sent' ||
-              offer.state === 'accepted' ? (
+              offer.state === 'accepted' ||
+              offer.state === 'did_not_join' ? (
                 <div
                   className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4"
                   data-testid="letter-state"
@@ -384,6 +442,16 @@ export function OfferRecord({
                 </div>
               ) : null}
             </Card>
+            {offer.can.readWording && current.status !== 'draft' && (
+              <div className="mt-6">
+                <WordingReview
+                  offerId={offer.id}
+                  versionNo={current.versionNo}
+                  reworded={current.reworded}
+                  auto={deciding && current.reworded}
+                />
+              </div>
+            )}
           </TabPanel>
           <TabPanel value="versions">
             <div className="flex flex-col gap-3" data-testid="offer-versions">
@@ -410,6 +478,7 @@ export function OfferRecord({
                       {(v.bandException || v.budgetException) && (
                         <Badge tone="warning">{t('exception')}</Badge>
                       )}
+                      {v.reworded && <Badge tone="accent">{t('rewordedBadge')}</Badge>}
                     </div>
                     {offer.can.reveal && (
                       <Button
@@ -513,6 +582,11 @@ export function OfferRecord({
                 {t('takeBack')}
               </Button>
             )}
+            {offer.can.extend && (
+              <Button onClick={() => setDialog('extend')} data-testid="extend-offer">
+                {t('extend')}
+              </Button>
+            )}
             {offer.state === 'accepted' && <OnboardingLink applicationId={offer.applicationId} />}
             {offer.can.issueAppointment && (
               <Button onClick={() => setDialog('appointment')} data-testid="issue-appointment">
@@ -555,7 +629,11 @@ export function OfferRecord({
                     </Button>
                   ) : (
                     <span className="text-text-2">
-                      {l.status === 'failed' ? t('letterFailed') : t('letterPreparing')}
+                      {l.status === 'failed'
+                        ? t('letterFailed')
+                        : l.status === 'cancelled'
+                          ? t('appointmentCancelled')
+                          : t('letterPreparing')}
                     </span>
                   )}
                 </li>
@@ -591,6 +669,53 @@ export function OfferRecord({
         onConfirm={(reason) => withdraw.mutate({ offerId: offer.id, reason })}
         testId="withdraw"
       />
+      <Dialog open={dialog === 'extend'} onOpenChange={(open) => !open && setDialog(null)}>
+        <DialogContent
+          title={t('extend')}
+          description={t('extendHint')}
+          size="sm"
+          footer={
+            <>
+              <Button onClick={() => setDialog(null)}>{t('cancel')}</Button>
+              <Button
+                variant="primary"
+                disabled={!extendTo || extendReason.trim().length < 10}
+                loading={extend.isPending}
+                onClick={() =>
+                  extend.mutate({
+                    offerId: offer.id,
+                    validUntil: extendTo!,
+                    reason: extendReason.trim(),
+                  })
+                }
+                data-testid="extend-confirm"
+              >
+                {t('extendConfirm')}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <Field label={t('newDate')} required>
+              <DatePicker
+                value={extendTo}
+                onValueChange={setExtendTo}
+                min={current.validUntil > today ? addDays(current.validUntil, 1) : today}
+                max={current.joiningDate}
+              />
+            </Field>
+            <Field label={t('reason')} required>
+              <Textarea
+                value={extendReason}
+                onChange={(e) => setExtendReason(e.target.value)}
+                rows={3}
+                maxLength={300}
+                data-testid="extend-reason"
+              />
+            </Field>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={dialog === 'appointment'} onOpenChange={(open) => !open && setDialog(null)}>
         <DialogContent
           title={t('issueAppointment')}

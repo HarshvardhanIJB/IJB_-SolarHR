@@ -47,6 +47,7 @@ const OUTCOME_NAMES: Record<string, string> = {
   declined: 'Declined',
   lapsed: 'Lapsed',
   withdrawn: 'Withdrawn by us',
+  did_not_join: 'Accepted, did not join',
   open: 'Awaiting answer',
 };
 

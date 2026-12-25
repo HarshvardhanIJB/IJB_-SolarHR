@@ -338,7 +338,7 @@ export function AcceptanceBreakdown({ report, picks }: Props) {
         picks={picks}
         pick="acceptance:decided"
       />
-      {(['accepted', 'declined', 'lapsed', 'withdrawn'] as const).map((outcome) => (
+      {(['accepted', 'declined', 'lapsed', 'withdrawn', 'did_not_join'] as const).map((outcome) => (
         <Headline
           key={outcome}
           label={t(`outcomes.${outcome}`)}

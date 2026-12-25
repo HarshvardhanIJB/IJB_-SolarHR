@@ -49,7 +49,10 @@ export function hireOf(
   if (ENDED_WITHOUT_HIRE.includes(requisition.state)) return null;
   const accepted = first(
     applications.flatMap((a) =>
-      a.offer?.acceptedOn && a.offer.state !== 'withdrawn' && !a.joining?.didNotJoin
+      a.offer?.acceptedOn &&
+      a.offer.state !== 'withdrawn' &&
+      a.offer.state !== 'did_not_join' &&
+      !a.joining?.didNotJoin
         ? [{ a, on: a.offer.acceptedOn }]
         : [],
     ),

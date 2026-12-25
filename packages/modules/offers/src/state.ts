@@ -10,6 +10,8 @@
  *                          │                                          │ └─ask for a revision ─▶ revision_requested   withdrawal
  *                          └──────────────────────────────  expire ───┘                                              ▼
  *     any state before accepted ─withdraw─▶ withdrawn            accepted ◀─reject─ withdrawal_pending ─approve─▶ withdrawn
+ *
+ *   accepted ─the person did not join─▶ did_not_join ─undone by a second user─▶ accepted
  */
 
 export const OFFER_STATES = [
@@ -24,6 +26,7 @@ export const OFFER_STATES = [
   'expired',
   'withdrawal_pending',
   'withdrawn',
+  'did_not_join',
 ] as const;
 export type OfferState = (typeof OFFER_STATES)[number];
 
@@ -43,6 +46,8 @@ export const OFFER_ACTIONS = [
   'request_withdrawal',
   'approve_withdrawal',
   'reject_withdrawal',
+  'mark_did_not_join',
+  'undo_did_not_join',
 ] as const;
 export type OfferAction = (typeof OFFER_ACTIONS)[number];
 
@@ -70,6 +75,8 @@ const transitions: Record<OfferAction, { from: OfferState[]; to: OfferState }> =
   approve_withdrawal: { from: ['withdrawal_pending'], to: 'withdrawn' },
   // The offer stays what it was: accepted.
   reject_withdrawal: { from: ['withdrawal_pending'], to: 'accepted' },
+  mark_did_not_join: { from: ['accepted'], to: 'did_not_join' },
+  undo_did_not_join: { from: ['did_not_join'], to: 'accepted' },
 };
 
 export function canTransition(state: OfferState, action: OfferAction): boolean {
@@ -104,10 +111,11 @@ export const CANDIDATE_VISIBLE_STATES: readonly OfferState[] = [
   'expired',
   'withdrawal_pending',
   'withdrawn',
+  'did_not_join',
 ];
 
 /** The offer is finished: nothing more happens to it. */
-export const CLOSED_STATES: readonly OfferState[] = ['declined', 'withdrawn'];
+export const CLOSED_STATES: readonly OfferState[] = ['declined', 'withdrawn', 'did_not_join'];
 
 export const OFFER_VERSION_STATUSES = [
   'draft',
@@ -175,7 +183,9 @@ export type SubmitProblem =
   | 'no_location'
   | 'joining_in_past'
   | 'validity_in_past'
-  | 'validity_after_joining';
+  | 'validity_after_joining'
+  | 'validity_too_long'
+  | 'wording_figures';
 
 /**
  * What stops a proposal from being submitted. A proposal that fails the wage rule can never be
@@ -191,6 +201,10 @@ export function submitProblems(input: {
   joiningDate: string;
   validUntil: string;
   today: string;
+  /** The company's longest validity in days; left out or null, there is none. */
+  maxValidityDays?: number | null | undefined;
+  /** Figures in the reworded letter that disagree with the proposal. */
+  refusedFigures?: number | undefined;
 }): SubmitProblem[] {
   const problems: SubmitProblem[] = [];
   if (!input.hasStructure) problems.push('no_structure');
@@ -206,6 +220,9 @@ export function submitProblems(input: {
   if (input.joiningDate < input.today) problems.push('joining_in_past');
   if (input.validUntil < input.today) problems.push('validity_in_past');
   if (input.validUntil > input.joiningDate) problems.push('validity_after_joining');
+  if (input.maxValidityDays && input.validUntil > addDays(input.today, input.maxValidityDays))
+    problems.push('validity_too_long');
+  if (input.refusedFigures) problems.push('wording_figures');
   return problems;
 }
 
@@ -220,6 +237,8 @@ export interface VersionContent {
   locationId: string | null;
   bandException: boolean;
   budgetException: boolean;
+  /** The reworded body, or null for the standard letter. */
+  wording?: string | null | undefined;
 }
 
 export interface OfferChangeEntry {
@@ -281,6 +300,8 @@ export function diffVersions(
       to: exceptionWord(after),
     });
   }
+  // Only that it changed: the words are compared on their own screen.
+  if ((before.wording ?? null) !== (after.wording ?? null)) out.push({ field: 'wording' });
   return out;
 }
 
@@ -309,6 +330,10 @@ export function addDays(date: string, days: number): string {
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
+
+/** The date an offer is open until: an approved extension moves it past the approved one. */
+export const validUntilOf = (v: { validUntil: string; extendedUntil?: string | null }): string =>
+  v.extendedUntil ?? v.validUntil;
 
 /** An offer is valid through its validity date; it expires the day after. */
 export function isExpired(validUntil: string, today: string): boolean {

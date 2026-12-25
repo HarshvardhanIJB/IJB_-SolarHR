@@ -65,7 +65,11 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       done();
       setCelebrate(true);
     },
-    onError: fail,
+    onError: (error) => {
+      fail(error);
+      // The letter may have been issued again while this page was open: show the new one.
+      done();
+    },
   });
   const decline = trpc.offers.candidate.decline.useMutation({
     onSuccess: () => {
@@ -118,6 +122,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       offerId,
       method,
       consentAccepted: true,
+      // The letter read here: a reissued one is not signed unread.
+      ...(o.letterRef ? { letterRef: o.letterRef } : {}),
       ...(method === 'typed'
         ? { typedName: typed.trim() }
         : { drawnPng: pad.current?.toPngBase64() ?? '' }),
@@ -181,6 +187,15 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
 
       {accepted && <OnboardingEntry compact />}
 
+      {o.state === 'sent' && o.extendedFrom && (
+        <Banner tone="info" title={t('extendedTitle')}>
+          {t('extendedBody', {
+            until: formatDate(o.validUntil),
+            was: formatDate(o.extendedFrom),
+          })}
+        </Banner>
+      )}
+
       {o.state !== 'sent' && !accepted && (
         <Banner
           tone={o.state === 'revision_requested' ? 'info' : 'warning'}
@@ -223,7 +238,7 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
           loading={letter.isPending}
           data-testid="read-letter"
         >
-          {accepted ? t('openSigned') : t('readLetter')}
+          {o.signedAt ? t('openSigned') : t('readLetter')}
         </Button>
       )}
 

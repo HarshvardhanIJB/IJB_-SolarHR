@@ -302,6 +302,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'offers',
     screen: to('/staff/hiring/offers'),
   },
+  'offers.offer_extension': {
+    key: 'offers_offer_extension',
+    module: 'offers',
+    screen: to('/staff/hiring/offers'),
+  },
   'joining.conversion': {
     key: 'joining_conversion',
     module: 'joining',

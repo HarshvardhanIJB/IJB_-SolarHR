@@ -31,12 +31,12 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
       retry: false,
       refetchInterval: (q) => {
         const current = q.state.data?.versions[0];
-        return active &&
-          current &&
-          current.status === 'approved' &&
-          ['queued', 'rendering'].includes(current.letterState)
-          ? 3000
-          : false;
+        // The worker is printing: an approved letter, or one with an approved new date.
+        const printing =
+          (current?.status === 'approved' &&
+            ['queued', 'rendering'].includes(current.letterState)) ||
+          ['approved', 'rendering'].includes(q.state.data?.extension?.status ?? '');
+        return active && printing ? 3000 : false;
       },
     },
   );
@@ -121,6 +121,7 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
         <>
           <OfferRecord
             offer={o}
+            deciding={showDecision}
             onEdit={() => setEditing(true)}
             onChanged={() => void utils.offers.invalidate()}
           />

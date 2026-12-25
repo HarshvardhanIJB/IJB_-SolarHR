@@ -6,6 +6,7 @@ import {
   jobOpenings,
   locations,
   offerEvents,
+  offerExtensions,
   offers,
   offerVersions,
   salaryStructures,
@@ -25,11 +26,12 @@ import {
   AUDIT,
   CURRENT_PAY_PURPOSE,
   OFFER_APPROVAL,
+  OFFER_EXTENSION_APPROVAL,
   OFFER_WITHDRAWAL_APPROVAL,
   PAY_PURPOSE,
   offersPermissions as p,
 } from './permissions';
-import { offersResource, requirePermission, userNames } from './context';
+import { offersResource, requirePermission, sessionToday, userNames } from './context';
 import { changeBasisPoints, openBreakdown, type StoredBreakdown } from './compute';
 import {
   canTransition,
@@ -37,6 +39,7 @@ import {
   type OfferState,
   type OfferVersionStatus,
   type RangeState,
+  validUntilOf,
 } from './state';
 import { PAY_MASK } from './format';
 
@@ -56,6 +59,10 @@ export interface VersionView {
   status: OfferVersionStatus;
   joiningDate: string;
   validUntil: string;
+  /** The approved date, when an extension has moved `validUntil` past it. */
+  extendedFrom: string | null;
+  /** HR reworded this version's letter. */
+  reworded: boolean;
   location: { id: string; name: string } | null;
   workState: string | null;
   probationMonths: number | null;
@@ -106,10 +113,17 @@ export interface OfferView {
   sentAt: string | null;
   respondedAt: string | null;
   withdrawReason: string | null;
+  didNotJoin: { on: string; reason: string | null; byName: string | null } | null;
+  /** The latest longer validity asked for, if any. */
+  extension: { toDate: string; status: string; reason: string } | null;
   versions: VersionView[];
   events: EventView[];
-  /** The approval of the current version (or of the withdrawal while it is pending). */
-  approval: { requestId: string; status: string; kind: 'offer' | 'withdrawal' } | null;
+  /** The approval of the current version (or of the withdrawal or extension while pending). */
+  approval: {
+    requestId: string;
+    status: string;
+    kind: 'offer' | 'withdrawal' | 'extension';
+  } | null;
   can: {
     edit: boolean;
     submit: boolean;
@@ -120,6 +134,10 @@ export interface OfferView {
     requestWithdrawal: boolean;
     issueAppointment: boolean;
     reveal: boolean;
+    reword: boolean;
+    extend: boolean;
+    /** Read the letter and its wording before deciding on it. */
+    readWording: boolean;
   };
 }
 
@@ -238,9 +256,9 @@ async function structureLabels(s: ScopedSession, ids: readonly string[]) {
   return new Map(rows.map((r) => [r.id, { code: r.code, name: r.name, versionNo: r.versionNo }]));
 }
 
-/** The approval requests of the offer's versions and of a pending withdrawal, newest per record. */
-async function approvalsFor(s: ScopedSession, offerId: string, versionIds: readonly string[]) {
-  const ids = [offerId, ...versionIds];
+/** The approval requests of the offer, its versions and its extensions, newest per record. */
+async function approvalsFor(s: ScopedSession, offerId: string, recordIds: readonly string[]) {
+  const ids = [offerId, ...recordIds];
   const rows = await s.tx
     .select({
       id: approvalRequests.id,
@@ -253,7 +271,11 @@ async function approvalsFor(s: ScopedSession, offerId: string, versionIds: reado
     .where(
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
-        inArray(approvalRequests.entityType, [OFFER_APPROVAL, OFFER_WITHDRAWAL_APPROVAL]),
+        inArray(approvalRequests.entityType, [
+          OFFER_APPROVAL,
+          OFFER_WITHDRAWAL_APPROVAL,
+          OFFER_EXTENSION_APPROVAL,
+        ]),
         inArray(approvalRequests.entityId, ids),
       ),
     )
@@ -312,12 +334,18 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
   const names = await userNames(s.tx, orgId, [
     ...versions.map((v) => v.createdBy),
     ...events.map((e) => e.actorId),
+    offer.didNotJoinBy,
   ]);
-  const approvals = await approvalsFor(
-    s,
-    offer.id,
-    versions.map((v) => v.id),
-  );
+  const [extension] = await s.tx
+    .select()
+    .from(offerExtensions)
+    .where(and(eq(offerExtensions.orgId, orgId), eq(offerExtensions.offerId, offer.id)))
+    .orderBy(desc(offerExtensions.createdAt))
+    .limit(1);
+  const approvals = await approvalsFor(s, offer.id, [
+    ...versions.map((v) => v.id),
+    ...(extension ? [extension.id] : []),
+  ]);
   const versionNo = new Map(versions.map((v) => [v.id, v.versionNo]));
 
   const versionViews: VersionView[] = versions.map((v) => {
@@ -327,7 +355,9 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       versionNo: v.versionNo,
       status: v.status as OfferVersionStatus,
       joiningDate: v.joiningDate,
-      validUntil: v.validUntil,
+      validUntil: validUntilOf(v),
+      extendedFrom: v.extendedUntil ? v.validUntil : null,
+      reworded: v.wordingEnc !== null,
       location: v.locationId ? { id: v.locationId, name: placeName.get(v.locationId) ?? '' } : null,
       workState: v.workState,
       probationMonths: v.probationMonths,
@@ -359,12 +389,23 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
   const withdrawal = approvals.get(`${OFFER_WITHDRAWAL_APPROVAL}:${offer.id}`);
   const currentApproval = current ? approvals.get(`${OFFER_APPROVAL}:${current.id}`) : undefined;
   const manage = await canActOn(s, p['offers.offer.manage'], offer);
+  const extending =
+    extension?.status === 'pending'
+      ? approvals.get(`${OFFER_EXTENSION_APPROVAL}:${extension.id}`)
+      : undefined;
+  const reveal = await canActOn(s, revealPermission('salary'), offer);
   const approval =
     state === 'withdrawal_pending' && withdrawal
       ? { requestId: withdrawal.id, status: withdrawal.status, kind: 'withdrawal' as const }
-      : currentApproval
-        ? { requestId: currentApproval.id, status: currentApproval.status, kind: 'offer' as const }
-        : null;
+      : extending
+        ? { requestId: extending.id, status: extending.status, kind: 'extension' as const }
+        : currentApproval
+          ? {
+              requestId: currentApproval.id,
+              status: currentApproval.status,
+              kind: 'offer' as const,
+            }
+          : null;
 
   return {
     id: offer.id,
@@ -383,6 +424,16 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
     sentAt: offer.sentAt?.toISOString() ?? null,
     respondedAt: offer.respondedAt?.toISOString() ?? null,
     withdrawReason: offer.withdrawReason,
+    didNotJoin: offer.didNotJoinOn
+      ? {
+          on: offer.didNotJoinOn,
+          reason: offer.didNotJoinReason,
+          byName: offer.didNotJoinBy ? (names.get(offer.didNotJoinBy) ?? null) : null,
+        }
+      : null,
+    extension: extension
+      ? { toDate: extension.toDate, status: extension.status, reason: extension.reason }
+      : null,
     versions: versionViews.reverse(),
     events: events.map((e) => ({
       id: e.id,
@@ -405,7 +456,15 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       requestWithdrawal: manage && canTransition(state, 'request_withdrawal'),
       issueAppointment:
         state === 'accepted' && (await canActOn(s, p['offers.appointment.issue'], offer)),
-      reveal: await canActOn(s, revealPermission('salary'), offer),
+      reveal,
+      reword: manage && state === 'draft' && current?.status === 'draft',
+      extend:
+        manage &&
+        state === 'sent' &&
+        current !== undefined &&
+        validUntilOf(current) >= (await sessionToday(s)) &&
+        !['pending', 'approved', 'rendering'].includes(extension?.status ?? ''),
+      readWording: manage || reveal,
     },
   };
 }
@@ -549,7 +608,7 @@ export async function listOffers(
     gradeCode: r.gradeCode,
     state: r.offer.state as OfferState,
     versionNo: r.version.versionNo,
-    validUntil: r.version.validUntil,
+    validUntil: validUntilOf(r.version),
     joiningDate: r.version.joiningDate,
     bandState: r.version.bandState as RangeState,
     budgetState: r.version.budgetState as RangeState,

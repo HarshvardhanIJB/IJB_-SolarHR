@@ -56,6 +56,7 @@ import {
   listMyAcknowledgements,
   openAcknowledgement,
   openJoining,
+  markDidNotJoin,
   postponeJoining,
   prepareConversion,
   prepareUndertaking,
@@ -205,6 +206,8 @@ interface Joiner {
   leaveOpen: boolean;
   /** The joiner whose confirmation falls due soon (the chapter says when it does if the day moved). */
   confirmationDue: boolean;
+  /** Accepts the offer and does not turn up: HR records it on the joining day. */
+  noShow?: boolean;
 }
 
 const JOINERS: Joiner[] = [
@@ -602,6 +605,99 @@ const JOINERS: Joiner[] = [
     leaveOpen: false,
     confirmationDue: true,
   },
+  {
+    key: 'j5',
+    name: 'Tarun Demo-Khandekar',
+    first: 'tarun',
+    surname: 'khandekar',
+    phone: '9000040005',
+    n: 405,
+    gender: 'male',
+    dob: '1999-05-23',
+    father: { name: 'Prakash Demo-Khandekar', dob: '1968-09-12', occupation: 'Electrician' },
+    mother: { name: 'Meera Demo-Khandekar', dob: '1972-03-30', occupation: 'Homemaker' },
+    seat: {
+      title: 'Site Supervisor (Earthing and Cabling)',
+      designation: 'ENG',
+      dept: 'SITE',
+      grade: 'L7',
+      entity: 'DHP',
+      location: 'RJ-SITE-01',
+      reportsTo: 'harish',
+      costCentre: 'CC-300',
+    },
+    ref: 'GP-31',
+    justification:
+      'Supervisor for earthing and cabling work at the Rajasthan site (demo story, GP-31)',
+    jdTemplate: {
+      name: 'Site Supervisor (Earthing and Cabling)',
+      summary: 'Supervise the earthing and cable laying crews on a ground-mount plant.',
+      responsibilities: [
+        'Plan the day’s work of the cabling crew',
+        'Check earthing against the drawings',
+        'Keep the site measurement book',
+      ],
+      requirements: 'Diploma in electrical engineering.',
+    },
+    opening: {
+      publicTitle: 'Site Supervisor, Earthing and Cabling (Rajasthan)',
+      summary: 'Lead the cabling crew on a ground-mount solar plant.',
+      keyRequirements: ['Diploma in electrical engineering', 'Site experience'],
+      experienceMinYears: 1,
+      experienceMaxYears: 4,
+    },
+    application: {
+      totalExperienceYears: 3,
+      currentLocation: 'Jodhpur',
+      noticePeriodDays: 30,
+      solarExperience: true,
+      solarExperienceYears: 2,
+      experienceSummary: 'Cabling and earthing on rooftop and ground-mount plants. Invented.',
+    },
+    firstJob: false,
+    address: {
+      line1: '8 Demo Colony, Paota',
+      line2: 'Near the bus stand',
+      city: 'Jodhpur',
+      stateCode: 'RJ',
+      pincode: '342006',
+    },
+    education: [
+      {
+        level: 'diploma',
+        qualification: 'Diploma in Electrical Engineering',
+        institution: 'Demo Polytechnic',
+        boardOrUniversity: 'Demo Board of Technical Education',
+        yearOfPassing: 2018,
+        result: 'First class',
+      },
+    ],
+    experience: [
+      {
+        employer: 'Demo Power Contractors (invented)',
+        designation: 'Site Technician',
+        reasonForLeaving: 'Looking for a supervisory role.',
+      },
+    ],
+    references: [
+      {
+        fullName: 'Ramesh Demo-Purohit',
+        relationship: 'Former supervisor',
+        organisation: 'Demo Power Contractors (invented)',
+        phone: '9000040051',
+      },
+      {
+        fullName: 'Nisha Demo-Vyas',
+        relationship: 'Former colleague',
+        organisation: 'Demo Power Contractors (invented)',
+        phone: '9000040052',
+      },
+    ],
+    emergency: { fullName: 'Prakash Demo-Khandekar', relation: 'Father', phone: '9000040053' },
+    leaveOpen: false,
+    confirmationDue: false,
+    noShow: true,
+  },
 ];
 
 // ------------------------------------------------------------------------------------------ errors
@@ -930,6 +1026,12 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
   }
   // A joiner of this month (a first-week task is still open).
   if (joiner.key === 'j3') return newJoinerDay(ctx.today);
+  // The one who never came: a working day last week.
+  if (joiner.noShow) {
+    let day = addDays(ctx.today, -6);
+    while (!isWorkingDay(day)) day = addDays(day, -1);
+    return day;
+  }
   const first = await probationMonths(ctx, joiner.seat.grade, ctx.today);
   if (!first) return null;
   let day = joiningForConfirmation(ctx.today, first);
@@ -2141,6 +2243,8 @@ async function storyline(first: Run) {
   const openingId = await openingFor(first);
   const { applicationId, candidateUserId } = await applied(first, openingId);
   await offered(first, applicationId, candidateUserId);
+  // Nobody to convert or pay: the joining day stands, and HR records that it passed.
+  if (joiner.noShow) return didNotTurnUp(first, applicationId);
   // What is done keeps its day; what is still to do follows the joining day the host rule allows.
   const run = await settleJoiningDay(first, applicationId);
   const candidate = await candidateActor(ctx, candidateUserId, joiner);
@@ -2166,6 +2270,34 @@ async function storyline(first: Run) {
     await deskChecks(run, caseId);
   }
   await joined(run, applicationId, candidate);
+}
+
+async function didNotTurnUp(run: Run, applicationId: string) {
+  const { ctx, tally } = run;
+  let joining = await joiningOf(ctx, applicationId);
+  if (!joining) {
+    if (!(await caseOf(ctx, applicationId)))
+      await step('opening the onboarding case', () =>
+        at(run, -38, '20:00', () => ctx.as(HR, (s) => startCase(s, applicationId))),
+      );
+    await step('opening the joining', () =>
+      at(run, -37, '10:00', () => ctx.as(HR, (s) => openJoining(s, applicationId))),
+    );
+    joining = await joiningOf(ctx, applicationId);
+  }
+  if (!joining) refuse('the joining', 'it was not opened');
+  if (joining.status !== 'preparing') return;
+  const joiningId = joining.id;
+  await step('recording that they did not join', () =>
+    at(run, 0, '17:00', () =>
+      ctx.as(HR, (s) =>
+        markDidNotJoin(s, joiningId, {
+          reason: 'Did not report on the day and has not answered calls since.',
+        }),
+      ),
+    ),
+  );
+  tally.add('joiners who did not join');
 }
 
 export const joinersChapter: Chapter = {

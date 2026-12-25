@@ -15,7 +15,8 @@ import { useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { NoAccess } from '../hiring/no-access';
-import { loose, OFFER_PATHS, stateTone, type OfferListRow } from './hooks';
+import { loose, OFFER_PATHS, stateTone, useCan, type OfferListRow } from './hooks';
+import { OfferSettingsDialog } from './settings-dialog';
 import { LoadError } from '../load-error';
 
 const helper = createDataTableColumns<OfferListRow>();
@@ -25,6 +26,7 @@ export function OffersPage() {
   const t = useTranslations('offers.list');
   const ts = loose(useTranslations('offers.state'));
   const router = useRouter();
+  const can = useCan();
   const list = trpc.offers.list.useQuery({}, { retry: false });
 
   const columns = useMemo(
@@ -97,7 +99,11 @@ export function OffersPage() {
   const rows = list.data ?? [];
   return (
     <CollectionPage
-      header={{ title: t('title'), subtitle: t('subtitle') }}
+      header={{
+        title: t('title'),
+        subtitle: t('subtitle'),
+        ...(can('offers.settings.manage') ? { actions: <OfferSettingsDialog /> } : {}),
+      }}
       above={
         <>
           <HiringSectionNav />

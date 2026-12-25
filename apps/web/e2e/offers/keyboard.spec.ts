@@ -1,11 +1,25 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
 import { CANDIDATES, OFFERS_HR_STATE } from './env';
 import { closeOffersDb, readEnv } from './support';
 
 /*
- * The builder with the keyboard alone: type the pay, choose the place of work, reach the Submit
- * button by Tab and press Enter. Nothing here uses the mouse once the page is open.
+ * The builder with the keyboard alone: type the pay, choose the place of work, save the draft, add a
+ * paragraph to this candidate's letter, then reach the Submit button by Tab and press Enter. Nothing
+ * here uses the mouse once the page is open.
  */
+
+/** Presses Tab until the element has the focus. */
+async function tabTo(page: Page, target: Locator, most = 150) {
+  for (
+    let i = 0;
+    i < most && !(await target.evaluate((el) => el === document.activeElement));
+    i++
+  ) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(target).toBeFocused();
+}
 
 test.afterAll(async () => {
   await closeOffersDb();
@@ -44,13 +58,33 @@ test('the builder can be filled, checked and submitted with the keyboard', async
   await page.keyboard.press('Enter');
   await expect(page.getByText('Passes the wage rule', { exact: true })).toBeVisible();
   await expect(page.getByText('Ready to submit for approval.')).toBeVisible();
+
+  // The wording of this candidate's letter, which needs a saved draft.
+  const saveDraft = page.getByRole('button', { name: 'Save draft' });
+  await expect(saveDraft).toBeEnabled();
+  await tabTo(page, saveDraft);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Draft saved')).toBeVisible();
+  await tabTo(page, page.getByRole('tab', { name: 'Pay breakdown' }));
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Wording' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('wording-editor')).toBeVisible();
+  await tabTo(page, page.getByRole('button', { name: 'Add a paragraph below paragraph 2' }));
+  await page.keyboard.press('Enter');
+  const added = page.getByTestId('paragraph-3');
+  await expect(added).toBeFocused();
+  await page.keyboard.type('Please bring your safety shoes on your first day.');
+  const saveWording = page.getByTestId('save-wording');
+  await tabTo(page, saveWording);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Wording saved')).toBeVisible();
+  await expect(added).toHaveValue('Please bring your safety shoes on your first day.');
+
   const submit = page.getByTestId('submit-offer');
   // The button is off while the checks run again (a disabled button is skipped by Tab).
   await expect(submit).toBeEnabled();
-  for (let i = 0; i < 100 && !(await submit.evaluate((el) => el === document.activeElement)); i++) {
-    await page.keyboard.press('Tab');
-  }
-  await expect(submit).toBeFocused();
+  await tabTo(page, submit);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('offer-record')).toHaveAttribute('data-state', 'pending_approval');
 });

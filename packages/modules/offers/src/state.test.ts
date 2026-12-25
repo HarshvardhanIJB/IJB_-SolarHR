@@ -64,6 +64,10 @@ describe('offer states and transitions', () => {
     expect(canTransition('sent', 'new_version')).toBe(false);
   });
 
+  it('closes a no-show, which only an undo reopens', () => {
+    expect(actionsFrom('did_not_join')).toEqual(['undo_did_not_join']);
+  });
+
   it('every action leads somewhere from at least one state', () => {
     for (const action of OFFER_ACTIONS) {
       expect(

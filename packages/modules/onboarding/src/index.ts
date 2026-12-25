@@ -9,6 +9,7 @@ export * from './insurance';
 export * from './settings';
 export {
   cancelCase,
+  reopenCase,
   caseFacts,
   caseIdForApplication,
   listCases,

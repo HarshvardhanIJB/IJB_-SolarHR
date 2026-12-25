@@ -390,6 +390,35 @@ export async function getPublishedVersion(
 }
 
 /**
+ * A version that has been in force: published now, or retired since. For printing what was frozen
+ * against it earlier; a draft or a version waiting for approval is never printed.
+ */
+export async function getPrintableVersion(
+  s: ScopedSession,
+  templateKey: string,
+  versionId: string,
+): Promise<{ template: TemplateRow; version: TemplateVersionRow }> {
+  const [template] = await s.list(templatesResource, {
+    where: eq(documentTemplates.key, templateKey),
+    limit: 1,
+  });
+  if (!template) throw new NotFoundError('errors.templates.unknown');
+  const [version] = await s.tx
+    .select()
+    .from(documentTemplateVersions)
+    .where(
+      and(
+        eq(documentTemplateVersions.orgId, s.actor.orgId),
+        eq(documentTemplateVersions.templateId, template.id),
+        eq(documentTemplateVersions.id, versionId),
+        inArray(documentTemplateVersions.status, ['published', 'retired']),
+      ),
+    );
+  if (!version) throw new NotFoundError('errors.templates.notPublished');
+  return { template, version };
+}
+
+/**
  * Preview of a version with sample or real data: a complete HTML document (layout, CSP, no
  * fonts) to show in a sandboxed frame. Sensitive fields stay masked.
  */

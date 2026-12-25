@@ -164,6 +164,7 @@ export interface HiringSummary {
     declined: number;
     lapsed: number;
     withdrawn: number;
+    did_not_join: number;
   };
   cost: {
     perHirePaise: string | null;
@@ -231,6 +232,7 @@ export function summarize(report: HiringReport): HiringSummary {
       declined: acceptance.declined.length,
       lapsed: acceptance.lapsed.length,
       withdrawn: acceptance.withdrawn.length,
+      did_not_join: acceptance.did_not_join.length,
     },
     cost: {
       perHirePaise: cost.perHirePaise,
@@ -335,7 +337,8 @@ export function listOf(report: HiringReport, pick: string): ReportList | null {
       second === 'accepted' ||
       second === 'declined' ||
       second === 'lapsed' ||
-      second === 'withdrawn'
+      second === 'withdrawn' ||
+      second === 'did_not_join'
     ) {
       return offers(report.acceptance, [second]);
     }

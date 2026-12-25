@@ -658,6 +658,10 @@
         "name": "Offer withdrawal",
         "needs": "{count, plural, one {# offer withdrawal} other {# offer withdrawals}} to decide"
       },
+      "offers_offer_extension": {
+        "name": "Longer offer validity",
+        "needs": "{count, plural, one {# longer offer validity} other {# longer offer validities}} to decide"
+      },
       "joining_conversion": {
         "name": "Conversion to employee",
         "needs": "{count, plural, one {# conversion to employee} other {# conversions to employee}} to decide"

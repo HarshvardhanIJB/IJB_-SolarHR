@@ -1,14 +1,17 @@
 import { z } from 'zod';
-import { and, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, or } from '@solarhr/db/orm';
 import {
   applications,
+  documentVersions,
   jobOpenings,
   locations,
   offerEvents,
+  offerExtensions,
   offers,
   offerVersions,
   orgs,
   signatures,
+  signingRequests,
   type Database,
 } from '@solarhr/db';
 import {
@@ -29,7 +32,8 @@ import { cancelSigning } from './signing';
 import { runOfferAcceptedHooks } from './terms';
 import { addEvent, currentVersion, openPay, type OfferRow, type VersionRow } from './views';
 import { openBreakdown, type StoredBreakdown } from './compute';
-import { CANDIDATE_VISIBLE_STATES, nextState, type OfferState } from './state';
+import { CANDIDATE_VISIBLE_STATES, nextState, validUntilOf, type OfferState } from './state';
+import { closeExtensions } from './extensions';
 import { usersWithPermissionIn } from './recipients';
 
 /*
@@ -78,6 +82,10 @@ export interface CandidateOfferView {
   signedAt: string | null;
   /** The candidate's own replies, newest first. */
   replies: { kind: string; at: string }[];
+  /** The date was moved after the offer was sent: the date it first had. */
+  extendedFrom: string | null;
+  /** The signing request of the letter shown, sent back when accepting it. */
+  letterRef: string | null;
 }
 
 async function myOfferRow(s: ScopedSession, userId: string, offerId: string, lock = false) {
@@ -124,7 +132,7 @@ export async function listMyOffers(db: Database, actor: Actor): Promise<Candidat
       id: r.offer.id,
       state: r.offer.state as OfferState,
       openingTitle: r.title,
-      validUntil: r.version.validUntil,
+      validUntil: validUntilOf(r.version),
       sentAt: r.offer.sentAt?.toISOString() ?? null,
     }));
   });
@@ -193,7 +201,9 @@ export async function getMyOffer(
       department: seat.departmentName,
       location: place ? `${place.name}, ${place.city}` : null,
       joiningDate: version.joiningDate,
-      validUntil: version.validUntil,
+      validUntil: validUntilOf(version),
+      extendedFrom: version.extendedUntil ? version.validUntil : null,
+      letterRef: version.signingRequestId,
       probationMonths: version.probationMonths,
       noticeDays: version.noticeDays,
       annualPayPaise: annual.toString(),
@@ -201,7 +211,7 @@ export async function getMyOffer(
       breakdown: await openBreakdown(orgId, version.breakdownEnc),
       sentAt: offer.sentAt?.toISOString() ?? null,
       respondedAt: offer.respondedAt?.toISOString() ?? null,
-      canRespond: offer.state === 'sent' && version.validUntil >= today,
+      canRespond: offer.state === 'sent' && validUntilOf(version) >= today,
       hasLetter: version.signingRequestId !== null,
       signedAt,
       replies: replies.map((r) => ({ kind: r.kind, at: r.at.toISOString() })),
@@ -233,6 +243,37 @@ export async function getMyOfferLetter(
   });
 }
 
+/**
+ * The candidate's own offer that a signing request belongs to, the current one or one an extension
+ * replaced, so the link in an old notice still leads somewhere. Null for anything else.
+ */
+export async function offerForSigningRequest(
+  db: Database,
+  actor: Actor,
+  requestId: string,
+): Promise<{ offerId: string } | null> {
+  const userId = requireCandidate(actor);
+  return withScope(db, actor, async (s) => {
+    const [row] = await s.tx
+      .select({ offerId: offers.id })
+      .from(offers)
+      .innerJoin(offerVersions, eq(offerVersions.offerId, offers.id))
+      .leftJoin(offerExtensions, eq(offerExtensions.versionId, offerVersions.id))
+      .where(
+        and(
+          eq(offers.orgId, actor.orgId),
+          eq(offers.candidateUserId, userId),
+          or(
+            eq(offerVersions.signingRequestId, requestId),
+            eq(offerExtensions.previousSigningRequestId, requestId),
+          ),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  });
+}
+
 // ------------------------------------------------------------------------------------- replies
 
 export const acceptInput = z.strictObject({
@@ -242,6 +283,8 @@ export const acceptInput = z.strictObject({
   /** A drawn signature, as the base64 of a PNG. */
   drawnPng: z.string().max(400_000).nullish(),
   consentAccepted: z.literal(true),
+  /** `letterRef` of the letter the candidate read: a reissued one is not signed unread. */
+  letterRef: z.uuid().nullish(),
 });
 export type AcceptInput = z.input<typeof acceptInput>;
 
@@ -284,8 +327,20 @@ export async function acceptOffer(
     if (offer.state !== 'sent') throw new ConflictError('errors.offers.notOpen');
     const version = await currentVersion(s, offer, { lock: true });
     const today = await orgToday(s.tx, actor.orgId);
-    if (version.validUntil < today) throw new ConflictError('errors.offers.expired');
+    if (validUntilOf(version) < today) throw new ConflictError('errors.offers.expired');
     if (!version.signingRequestId) throw new ConflictError('errors.offers.notOpen');
+    if (input.letterRef && input.letterRef !== version.signingRequestId)
+      throw new ConflictError('errors.offers.letterReplaced');
+    // What is about to be signed is what was printed from what was approved.
+    if (version.letterSha256) {
+      const [base] = await s.tx
+        .select({ sha256: documentVersions.sha256 })
+        .from(signingRequests)
+        .innerJoin(documentVersions, eq(documentVersions.id, signingRequests.baseVersionId))
+        .where(eq(signingRequests.id, version.signingRequestId));
+      if (base?.sha256 !== version.letterSha256)
+        throw new ConflictError('errors.offers.letterChanged');
+    }
     const signed = await signDocument(
       s,
       {
@@ -306,6 +361,7 @@ export async function acceptOffer(
       .update(offers)
       .set({ state: to, respondedAt: now, acceptedVersionId: version.id })
       .where(eq(offers.id, offer.id));
+    await closeExtensions(s, offer.id);
     await addEvent(s, {
       offerId: offer.id,
       versionId: version.id,
@@ -367,6 +423,7 @@ async function reply(
       metadata: { versionNo: version.versionNo },
     });
     await cancelSigning(s, offer.id, `The candidate chose: ${kind.replace('_', ' ')}.`);
+    await closeExtensions(s, offer.id);
     const info = await candidateInfo(s, offer);
     await notifyQuietly(
       trustedSession(s),

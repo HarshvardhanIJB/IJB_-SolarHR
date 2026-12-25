@@ -15,6 +15,7 @@ import {
   getMyOfferLetter,
   getOfferById,
   getOfferForApplication,
+  getOfferWording,
   getShareLink,
   getWorkspace,
   issueAppointmentLetter,
@@ -22,21 +23,27 @@ import {
   listMyOffers,
   listOffers,
   loadDraft,
+  offerForSigningRequest,
+  loadWording,
   offerStatesFor,
   previewOfferLetter,
   proposalInput,
   readOfferSettings,
   requestOfferRevision,
+  requestExtension,
   requeueLetter,
+  resetWording,
   revealOffer,
   revisionInput,
   saveProposal,
+  saveWording,
   sendOffer,
   settingsInput,
   submitProposal,
   takeBackProposal,
   updateOfferSettings,
   withdrawOffer,
+  wordingInput,
 } from '@solarhr/module-offers';
 import { authedProcedure, router } from '../trpc';
 
@@ -113,6 +120,27 @@ const appointment = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => getAppointmentLetterLink(s, input.id))),
 });
 
+// Mutations even to read: the words and the letter can hold amounts.
+const wording = router({
+  load: authedProcedure
+    .input(z.object({ applicationId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => loadWording(s, input.applicationId))),
+  save: authedProcedure
+    .input(z.object({ applicationId: id, wording: wordingInput }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => saveWording(s, input.applicationId, input.wording)),
+    ),
+  reset: authedProcedure
+    .input(z.object({ applicationId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => resetWording(s, input.applicationId))),
+  /** The letter, its changes from the standard one and the typed figures, for the approver. */
+  review: authedProcedure
+    .input(z.object({ offerId: id, versionNo: z.number().int().min(1).optional() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => getOfferWording(s, input.offerId, { versionNo: input.versionNo })),
+    ),
+});
+
 const settings = router({
   get: authedProcedure.query(({ ctx }) => ctx.scope((s) => readOfferSettings(s))),
   update: authedProcedure
@@ -128,6 +156,10 @@ const candidate = router({
   letter: candidateProcedure
     .input(z.object({ offerId: id }))
     .mutation(({ ctx, input }) => getMyOfferLetter(ctx.db, ctx.actor, input.offerId)),
+  /** Where the link of a signing request leads (also one an extension replaced). */
+  bySigningRequest: candidateProcedure
+    .input(z.object({ requestId: id }))
+    .query(({ ctx, input }) => offerForSigningRequest(ctx.db, ctx.actor, input.requestId)),
   accept: candidateProcedure
     .input(acceptInput)
     .mutation(({ ctx, input }) => acceptOffer(ctx.db, ctx.actor, input)),
@@ -141,6 +173,7 @@ const candidate = router({
 
 export const offers = router({
   draft,
+  wording,
   appointment,
   settings,
   candidate,
@@ -148,7 +181,7 @@ export const offers = router({
     .input(
       z
         .object({
-          states: z.array(z.enum(OFFER_STATES)).max(11).optional(),
+          states: z.array(z.enum(OFFER_STATES)).max(OFFER_STATES.length).optional(),
           search: z.string().trim().max(120).optional(),
         })
         .default({}),
@@ -194,6 +227,16 @@ export const offers = router({
   requeueLetter: authedProcedure
     .input(z.object({ offerId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => requeueLetter(s, input.offerId))),
+  extend: authedProcedure
+    .input(z.object({ offerId: id, validUntil: z.string(), reason: z.string().trim().max(300) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) =>
+        requestExtension(s, input.offerId, {
+          validUntil: input.validUntil,
+          reason: input.reason,
+        }),
+      ),
+    ),
   withdraw: authedProcedure
     .input(z.object({ offerId: id, reason: z.string().trim().min(10).max(300) }))
     .mutation(({ ctx, input }) =>

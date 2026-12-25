@@ -12,7 +12,7 @@ import { formatDate, type MergeData } from './fields';
 import { buildDocumentHtml, pageSpecSchema, type LetterEntity, type PageSpec } from './layout';
 import { hashMergeData, mergeTemplate, parseFields } from './merge';
 import { templatePermissions } from './permissions';
-import { getPublishedVersion } from './service';
+import { getPrintableVersion, getPublishedVersion } from './service';
 
 /** Renders HTML to a PDF. The implementation (headless Chromium) lives in `@solarhr/core/pdf`. */
 export interface PdfRenderer {
@@ -51,6 +51,13 @@ export interface GenerateInput {
   revealSensitive?: boolean | undefined;
   /** Adds a version to an existing document instead of creating one. */
   documentId?: string | undefined;
+  /**
+   * For server code that froze a letter earlier (an approved offer): print from this version of the
+   * template, which may since have been retired, optionally with its body reworded. Fields, subject
+   * and page stay the version's own, and the body goes through the same validators and escaping as a
+   * template's. Never fill it from a request: no router accepts it.
+   */
+  content?: { templateVersionId: string; bodyHtml?: string | undefined } | undefined;
 }
 
 export interface GeneratedDocument {
@@ -112,7 +119,9 @@ export async function generateDocument(
     throw new AccessDeniedError();
   }
   const store = deps.store ?? getObjectStore();
-  const { template, version } = await getPublishedVersion(s, input.templateKey);
+  const { template, version } = input.content
+    ? await getPrintableVersion(s, input.templateKey, input.content.templateVersionId)
+    : await getPublishedVersion(s, input.templateKey);
   const fields = parseFields(version.fields);
   const reveal =
     (input.revealSensitive ?? false) &&
@@ -138,7 +147,7 @@ export async function generateDocument(
     : null;
 
   const merged = mergeTemplate(
-    { subject: version.subject, bodyHtml: version.bodyHtml, fields },
+    { subject: version.subject, bodyHtml: input.content?.bodyHtml ?? version.bodyHtml, fields },
     input.data,
     {
       reveal,

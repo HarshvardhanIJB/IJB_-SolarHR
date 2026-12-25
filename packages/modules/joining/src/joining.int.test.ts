@@ -25,6 +25,7 @@ import {
   createStaffWithRole,
   type TestStaff,
 } from '@solarhr/module-recruitment/testing';
+import { issueAppointmentLetter } from '@solarhr/module-offers';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import {
@@ -61,6 +62,7 @@ import {
   setArrangements,
   signAcknowledgement,
   signJoiningReport,
+  undoMarkDidNotJoin,
   withdrawConversion,
   addPolicyVersion,
   welcomeIsOpenFor,
@@ -1166,6 +1168,83 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         ),
       ),
     ).toBe('errors.joining.notReady');
+  });
+
+  it('closes the offer with a no-show, and lets a second person undo a mistake', async () => {
+    const j = await make('absent', 'Arun Demo-Absent', '9000180091');
+    await as('hradmin', (s) => issueAppointmentLetter(s, { applicationId: j.applicationId }));
+    const openTasks = () =>
+      q(`select id from joining_tasks where joining_id = $1 and status = 'open'`, [j.joiningId]);
+    const offer = () =>
+      one<{ state: string; did_not_join_on: unknown; did_not_join_by: string | null }>(
+        `select state, did_not_join_on, did_not_join_by from offers where id = $1`,
+        [j.offerId],
+      );
+    const before = await openTasks();
+    const mark = () => as(hr, (s) => markDidNotJoin(s, j.joiningId, { reason: 'Did not report.' }));
+    const undo = (who: TestStaff) =>
+      as(who, (s) => undoMarkDidNotJoin(s, j.joiningId, { reason: 'Marked the wrong person.' }));
+    const markedOn = (day: string) =>
+      q(
+        `update joining_events set detail = jsonb_set(detail, '{on}', to_jsonb($2::text))
+          where joining_id = $1 and kind = 'did_not_join'`,
+        [j.joiningId, day],
+      );
+
+    await mark();
+    expect(await offer()).toMatchObject({ state: 'did_not_join', did_not_join_by: hr.id });
+    expect(
+      await q(`select status from appointment_letters where offer_id = $1`, [j.offerId]),
+    ).toEqual([{ status: 'cancelled' }]);
+
+    expect(await code(undo(hr))).toBe('errors.joining.sameUser');
+    await markedOn(addDays(TODAY, -2));
+    expect(await code(undo(hr2))).toBe('errors.joining.undoTooLate');
+    // The next day is still in time.
+    await markedOn(addDays(TODAY, -1));
+
+    // Another offer accepted for the same seat since: nothing at all is reopened.
+    const other = joiners.other!;
+    const move = async (positionId: unknown) => {
+      await q('alter table offers disable trigger offers_guard');
+      await q(`update offers set position_id = $2 where id = $1`, [other.offerId, positionId]);
+      await q('alter table offers enable trigger offers_guard');
+    };
+    const { position_id: theirs } = await one(`select position_id from offers where id = $1`, [
+      other.offerId,
+    ]);
+    const { position_id: ours } = await one(`select position_id from offers where id = $1`, [
+      j.offerId,
+    ]);
+    await move(ours);
+    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken');
+    expect(await openTasks()).toHaveLength(0);
+    await move(theirs);
+
+    await undo(hr2);
+    expect(await offer()).toMatchObject({ state: 'accepted', did_not_join_on: null });
+    expect(await openTasks()).toHaveLength(before.length);
+    expect(
+      await one(`select status, did_not_join_reason from joinings where id = $1`, [j.joiningId]),
+    ).toEqual({ status: 'preparing', did_not_join_reason: null });
+    // The onboarding case is back where it stood.
+    expect(await one(`select status from onboarding_cases where id = $1`, [j.caseId])).toEqual({
+      status: 'verified',
+    });
+    const { note } = await one<{ note: string }>(
+      `select note from offer_events where offer_id = $1 and kind = 'did_not_join_undone'`,
+      [j.offerId],
+    );
+    expect(note).toContain('Reopened: the joining');
+    const { metadata } = await one<{ metadata: Record<string, unknown> }>(
+      `select metadata from audit_log where action = 'offers.offer.did_not_join_undo'`,
+    );
+    expect(metadata).toMatchObject({
+      markedByName: 'Hana Demo-Prep',
+      undoneByName: 'Hema Demo-Check',
+    });
+    // Left as a no-show for the tests that follow.
+    await mark();
   });
 
   // ---------------------------------------------------------------------------- reminders

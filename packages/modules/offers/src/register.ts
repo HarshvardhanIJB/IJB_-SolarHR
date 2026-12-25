@@ -4,6 +4,7 @@ import { offers } from '@solarhr/db';
 import { OFFER_OWNER_TYPE, offersPermissions as p } from './permissions';
 import { offersResource } from './context';
 import './approval';
+import './extensions';
 
 /*
  * What the module plugs into core, once at import: the owner of the letters (so the scope and the

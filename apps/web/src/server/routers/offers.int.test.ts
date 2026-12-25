@@ -38,6 +38,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'offers.candidate.list': (c) => c.offers.candidate.list(),
   'offers.candidate.get': (c) => c.offers.candidate.get({ offerId: ID }),
   'offers.candidate.letter': (c) => c.offers.candidate.letter({ offerId: ID }),
+  'offers.candidate.bySigningRequest': (c) =>
+    c.offers.candidate.bySigningRequest({ requestId: ID }),
   'offers.candidate.accept': (c) =>
     c.offers.candidate.accept({
       offerId: ID,
@@ -61,6 +63,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'offers.requeueLetter': (c) => c.offers.requeueLetter({ offerId: ID }),
   'offers.withdraw': (c) =>
     c.offers.withdraw({ offerId: ID, reason: 'The seat was frozen for now.' }),
+  'offers.extend': (c) =>
+    c.offers.extend({ offerId: ID, validUntil: DATE, reason: 'Waiting for a relieving letter.' }),
+  'offers.wording.load': (c) => c.offers.wording.load({ applicationId: ID }),
+  'offers.wording.save': (c) =>
+    c.offers.wording.save({ applicationId: ID, wording: { blocks: [] } }),
+  'offers.wording.reset': (c) => c.offers.wording.reset({ applicationId: ID }),
+  'offers.wording.review': (c) => c.offers.wording.review({ offerId: ID }),
 };
 
 const candidatePaths = Object.keys(calls).filter((p) => p.startsWith('offers.candidate.'));

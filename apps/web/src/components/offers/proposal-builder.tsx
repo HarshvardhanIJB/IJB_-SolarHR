@@ -19,6 +19,7 @@ import {
   formatMoney,
   toast,
 } from '@solarhr/ui';
+import { addDays } from '@solarhr/module-offers/client';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -35,6 +36,7 @@ import {
   type Proposal,
   type Workspace,
 } from './hooks';
+import { WordingEditor } from './wording-editor';
 
 /** Waits for the value to stop changing before it is used (the live checks run once typing pauses). */
 function useDebounced<T>(value: T, ms: number): T {
@@ -100,6 +102,8 @@ export function ProposalBuilder({
   const [tab, setTab] = useState('breakdown');
   const [returned, setReturned] = useState<string | null>(null);
   const [newVersion, setNewVersion] = useState(false);
+  // Counts saved rewordings, so the checks and the preview are asked again.
+  const [wordingRevision, setWordingRevision] = useState(0);
 
   const load = trpc.offers.draft.load.useMutation();
   const loaded = useRef(false);
@@ -151,7 +155,7 @@ export function ProposalBuilder({
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the mutation object is stable enough; run on settled input
-  }, [ready, settled, applicationId]);
+  }, [ready, settled, applicationId, wordingRevision]);
   useEffect(() => {
     if (!ready || !settled || tab !== 'letter') return;
     preview.mutate(
@@ -159,7 +163,7 @@ export function ProposalBuilder({
       { onSuccess: (result) => setHtml(result.html), onError: () => setHtml(null) },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, settled, tab, applicationId]);
+  }, [ready, settled, tab, applicationId, wordingRevision]);
 
   const save = trpc.offers.draft.save.useMutation();
   const submit = trpc.offers.draft.submit.useMutation();
@@ -241,7 +245,14 @@ export function ProposalBuilder({
                 <DatePicker value={joining} onValueChange={setJoining} min={today} />
               </Field>
               <Field label={t('validUntil')} required hint={t('validUntilHint')}>
-                <DatePicker value={validUntil} onValueChange={setValidUntil} min={today} />
+                <DatePicker
+                  value={validUntil}
+                  onValueChange={setValidUntil}
+                  min={today}
+                  {...(workspace.maxValidityDays
+                    ? { max: addDays(today, workspace.maxValidityDays) }
+                    : {})}
+                />
               </Field>
               <Field label={t('location')} className="sm:col-span-2">
                 <Select
@@ -388,6 +399,7 @@ export function ProposalBuilder({
             items={[
               { value: 'breakdown', label: t('tabs.breakdown') },
               { value: 'letter', label: t('tabs.letter') },
+              { value: 'wording', label: t('tabs.wording') },
               { value: 'compare', label: t('tabs.compare') },
             ]}
             value={tab}
@@ -415,6 +427,18 @@ export function ProposalBuilder({
                   />
                 ) : (
                   <Skeleton className="aspect-[1/1.35] w-full" />
+                )}
+              </Card>
+            </TabPanel>
+            <TabPanel value="wording">
+              <Card>
+                {offer?.can.reword ? (
+                  <WordingEditor
+                    applicationId={applicationId}
+                    onSaved={() => setWordingRevision((n) => n + 1)}
+                  />
+                ) : (
+                  <p className="text-callout text-text-2">{t('wordingNeedsDraft')}</p>
                 )}
               </Card>
             </TabPanel>

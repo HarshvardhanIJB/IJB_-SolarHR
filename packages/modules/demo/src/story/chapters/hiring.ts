@@ -1,4 +1,4 @@
-import { businessDate, loadActor } from '@solarhr/core';
+import { businessDate, loadActor, sendBackRequest } from '@solarhr/core';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
@@ -6,6 +6,7 @@ import { and, eq, like } from '@solarhr/db/orm';
 import {
   applicationPipeline,
   applications,
+  approvalRequests,
   candidateNotes,
   candidateReferences,
   candidates,
@@ -14,6 +15,7 @@ import {
   jobOpenings,
   locations,
   offers,
+  offerVersions,
   positions,
   requisitions,
   users,
@@ -45,8 +47,11 @@ import {
 } from '@solarhr/module-recruitment';
 import {
   acceptOffer,
+  loadDraft,
+  loadWording,
   runLetterSweep,
   saveProposal,
+  saveWording,
   sendOffer,
   submitProposal,
 } from '@solarhr/module-offers';
@@ -551,7 +556,15 @@ async function offerFor(
   ctx: StoryContext,
   tally: Tally,
   applicationId: string,
-  input: { grade: string; aboveBand: boolean; joiningIn: number; send: boolean; team: Team },
+  input: {
+    grade: string;
+    aboveBand: boolean;
+    joiningIn: number;
+    send: boolean;
+    team: Team;
+    /** Goes to a second round: sent back once, with the letter reworded for this candidate. */
+    negotiated?: boolean;
+  },
 ) {
   const { maker, checker } = input.team;
   const [existing] = await ctx.db
@@ -594,6 +607,7 @@ async function offerFor(
         ctx.clock.now,
       );
   }
+  if (input.negotiated) await secondRound(ctx, tally, applicationId, input.team);
   if (!input.send || !offerId) return;
   const [now] = await ctx.db
     .select({ state: offers.state })
@@ -636,6 +650,69 @@ async function offerFor(
     consentAccepted: true,
   });
   tally.add('offers accepted');
+}
+
+const JOINING_BONUS =
+  'We will also pay a one-time joining bonus of ₹40,000 with your first salary.';
+
+/**
+ * A negotiation: the director sends the first round back, HR raises the pay a little, writes the
+ * agreed bonus into this candidate's letter and sends it for approval again, where the director
+ * reads what changed.
+ */
+async function secondRound(ctx: StoryContext, tally: Tally, applicationId: string, team: Team) {
+  const [offer] = await ctx.db
+    .select({ id: offers.id, state: offers.state, versionNo: offers.currentVersionNo })
+    .from(offers)
+    .where(eq(offers.applicationId, applicationId));
+  if (!offer || offer.versionNo !== 1 || offer.state !== 'pending_approval') return;
+  const [version] = await ctx.db
+    .select({ id: offerVersions.id })
+    .from(offerVersions)
+    .where(and(eq(offerVersions.offerId, offer.id), eq(offerVersions.versionNo, 1)));
+  const [request] = await ctx.db
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.entityId, version!.id),
+        eq(approvalRequests.entityType, 'offers.offer_version'),
+        eq(approvalRequests.status, 'pending'),
+      ),
+    );
+  if (!request) return;
+  await ctx.as('director', (s) =>
+    sendBackRequest(
+      s,
+      request.id,
+      { comment: 'He is asking for a joining bonus. Agree it and put it in his letter.' },
+      { now: ctx.clock.now },
+    ),
+  );
+  const draft = await ctx.as(team.maker, (s) => loadDraft(s, applicationId));
+  if (!draft) return;
+  await ctx.as(team.maker, (s) =>
+    saveProposal(s, applicationId, {
+      annualPay: (((BigInt(draft.annualPay) * 102n) / 100n / 100_000n) * 100_000n).toString(),
+      joiningDate: draft.joiningDate,
+      locationId: draft.locationId,
+      ...(draft.exceptionReason ? { exceptionReason: draft.exceptionReason } : {}),
+    }),
+  );
+  await ctx.as(team.maker, async (s) => {
+    const wording = await loadWording(s, applicationId);
+    const blocks = wording.blocks.map((b) =>
+      b.kind === 'text' ? b : { kind: 'fixed' as const, ref: b.ref },
+    );
+    // Right under the table of pay and dates.
+    const table = blocks.findIndex((b) => b.kind === 'fixed');
+    blocks.splice(table + 1, 0, { kind: 'text', text: JOINING_BONUS });
+    const saved = await saveWording(s, applicationId, { blocks });
+    if (!saved.saved) throw new Error('the joining bonus wording was refused');
+  });
+  const submitted = await ctx.as(team.maker, (s) => submitProposal(s, applicationId));
+  await ctx.approve(submitted.approvalRequestId, team.checker, ctx.clock.now);
+  tally.add('offers taken to a second round');
 }
 
 /** The candidate fills in the first step of onboarding and HR checks it. */
@@ -761,6 +838,7 @@ export const hiringChapter: Chapter = {
         joiningIn: 30,
         send: false,
         team: PUNE,
+        negotiated: true,
       });
     });
     await part(tally, 'what hiring cost', () => hiringCosts(ctx, tally));

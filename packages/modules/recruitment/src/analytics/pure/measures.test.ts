@@ -327,6 +327,24 @@ describe('offer acceptance', () => {
     expect(facts(accepted('2026-04-01', 'withdrawn'))).toEqual([['accepted', '2026-04-01']]);
   });
 
+  it('keeps a no-show accepted, and counts it again on the day it was recorded', () => {
+    const noShow = offer({
+      state: 'did_not_join',
+      acceptedVersionId: 'v1',
+      respondedOn: '2026-04-01',
+      didNotJoinOn: '2026-05-04',
+    });
+    expect(facts(noShow)).toEqual([
+      ['accepted', '2026-04-01'],
+      ['did_not_join', '2026-05-04'],
+    ]);
+    expect(latestOutcome(noShow)).toBe('did_not_join');
+    const measure = offerAcceptance([app({ offer: noShow })], year);
+    expect(measure.rate).toBe(1);
+    expect(measure.did_not_join).toEqual([{ applicationId: 'a1', on: '2026-05-04', versionNo: 1 }]);
+    expect(hireOf(req(), [app({ offer: noShow })])).toBeNull();
+  });
+
   it('takes the period from the decision day, and has no rate with nothing decided', () => {
     const second = { from: '2026-04-02', to: '2026-04-02' };
     expect(offerAcceptance(decided, second)).toMatchObject({ rate: 0 });

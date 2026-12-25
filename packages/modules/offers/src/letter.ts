@@ -1,14 +1,17 @@
 import { and, asc, eq, lt, sql } from '@solarhr/db/orm';
 import {
   appointmentLetters,
+  documentVersions,
   grades,
   legalEntities,
+  offerExtensions,
   offers,
   offerVersions,
   type Database,
   type Executor,
 } from '@solarhr/db';
 import {
+  ConflictError,
   DomainError,
   NotFoundError,
   systemActor,
@@ -18,7 +21,6 @@ import {
 import {
   buildDocumentHtml,
   generateDocument,
-  getPublishedVersion,
   mergeTemplate,
   parseFields,
   type MergeData,
@@ -44,15 +46,24 @@ import {
   requirePermission,
   requireStaff,
   sessionToday,
-  trustedSession,
 } from './context';
 import { evaluateProposal, openBreakdown, toStored, type StoredBreakdown } from './compute';
 import { formatAmount } from './format';
 import { lineName } from './line-names';
-import { addEvent, loadOfferRow, openPay, type OfferRow, type VersionRow } from './views';
+import {
+  addEvent,
+  currentVersion,
+  loadOfferByApplication,
+  loadOfferRow,
+  openPay,
+  type OfferRow,
+  type VersionRow,
+} from './views';
+import { processExtension } from './extension-worker';
+import { hashSource, openSource, openWording, templateOf } from './source';
 import { notifyQuietly, offerEvents } from './notify';
-import { parseInput, type ProposalInput } from './proposals';
-import { addDays } from './state';
+import { getSettings, parseInput, type ProposalInput } from './proposals';
+import { addDays, validUntilOf } from './state';
 
 /*
  * The letter (OFR-04). The offer letter and the appointment letter are templates of core's template
@@ -269,7 +280,7 @@ export function appointmentMergeData(
 
 // --------------------------------------------------------------------------------- the facts
 
-async function factsOf(
+export async function factsOf(
   ex: Executor,
   orgId: string,
   offer: OfferRow,
@@ -291,7 +302,7 @@ async function factsOf(
       gradeLabel: grade?.label ?? seat.gradeLabel,
       location: location ? `${location.name}, ${location.city}` : 'To be confirmed',
       joiningDate: version.joiningDate,
-      validUntil: version.validUntil,
+      validUntil: validUntilOf(version),
       probationMonths: version.probationMonths,
       noticeDays: version.noticeDays,
       annualPayPaise: await openPay(orgId, version.annualPayEnc),
@@ -302,7 +313,7 @@ async function factsOf(
 
 // -------------------------------------------------------------------------------- the preview
 
-async function entityLetter(ex: Executor, orgId: string, id: string | null) {
+export async function entityLetter(ex: Executor, orgId: string, id: string | null) {
   if (!id) return { legalName: 'The company', addressLines: [] as string[] };
   const [row] = await ex
     .select()
@@ -348,7 +359,9 @@ export async function previewOfferLetter(
     .select({ label: grades.label })
     .from(grades)
     .where(eq(grades.id, seat.gradeId));
-  const validUntil = input.validUntil ?? addDays(today, 7);
+  const validUntil =
+    input.validUntil ??
+    addDays(today, (await getSettings(s))?.validityDays ?? FALLBACK_VALIDITY_DAYS);
   const facts: LetterFacts = {
     candidateName: app.candidateName,
     positionTitle: seat.title,
@@ -364,11 +377,17 @@ export async function previewOfferLetter(
     annualPayPaise: annual,
     breakdown: toStored(evaluation.breakdown),
   };
-  const trusted = trustedSession(s);
-  const { template, version } = await getPublishedVersion(trusted, OFFER_LETTER_TEMPLATE);
+  // The draft's own wording, when it has one.
+  const offer = await loadOfferByApplication(s, applicationId, p['offers.offer.manage']);
+  const draft = offer ? await currentVersion(s, offer) : null;
+  const { template, version } = await templateOf(
+    s,
+    draft ?? { wordingTemplateVersionId: null, wordingEnc: null, status: 'draft' },
+  );
+  const bodyHtml = (await openWording(orgId, draft?.wordingEnc ?? null)) ?? version.bodyHtml;
   const entity = await entityLetter(s.tx, orgId, app.legalEntityId ?? seat.legalEntityId);
   const merged = mergeTemplate(
-    { subject: version.subject, bodyHtml: version.bodyHtml, fields: parseFields(version.fields) },
+    { subject: version.subject, bodyHtml, fields: parseFields(version.fields) },
     offerMergeData(facts),
     {
       reveal: true,
@@ -397,6 +416,19 @@ export interface LetterDeps extends Pick<DocumentDeps, 'store' | 'scanner'> {
   now?: () => Date;
 }
 
+/** Only for a preview in an organisation that has set no validity days. */
+const FALLBACK_VALIDITY_DAYS = 7;
+
+/** The SHA-256 of the stored PDF, checked again when it is sent and when it is signed. */
+export async function sha256Of(ex: Executor, documentVersionId: string): Promise<string> {
+  const [row] = await ex
+    .select({ sha256: documentVersions.sha256 })
+    .from(documentVersions)
+    .where(eq(documentVersions.id, documentVersionId));
+  if (!row) throw new NotFoundError('errors.documents.noVersion');
+  return row.sha256;
+}
+
 /** Attempts before a letter is given up on (a mechanic, not a policy). */
 export const LETTER_MAX_ATTEMPTS = 3;
 
@@ -421,11 +453,26 @@ export async function processOfferLetter(
       if (!offer) throw new NotFoundError();
       const { facts, legalEntityId } = await factsOf(s.tx, orgId, offer, claimed);
       if (!legalEntityId) throw new NotFoundError('errors.offers.noLegalEntity');
+      // What was approved, and nothing newer. A version approved before letters were frozen at
+      // submit has no source and prints from the standard letter as it did then.
+      const frozen = claimed.letterSourceEnc
+        ? await openSource(orgId, claimed.letterSourceEnc)
+        : null;
+      if (frozen && hashSource(frozen) !== claimed.letterHash)
+        throw new ConflictError('errors.offers.letterChanged');
       const generated = await generateDocument(
         s,
         {
           templateKey: OFFER_LETTER_TEMPLATE,
-          data: offerMergeData(facts),
+          data: frozen ? frozen.data : offerMergeData(facts),
+          ...(frozen
+            ? {
+                content: {
+                  templateVersionId: frozen.templateVersionId,
+                  bodyHtml: frozen.bodyHtml,
+                },
+              }
+            : {}),
           legalEntityId,
           departmentId: offer.departmentId,
           ownerEntityType: OFFER_OWNER_TYPE,
@@ -440,7 +487,11 @@ export async function processOfferLetter(
       );
       await s.tx
         .update(offerVersions)
-        .set({ letterState: 'ready', letterDocumentId: generated.documentId })
+        .set({
+          letterState: 'ready',
+          letterDocumentId: generated.documentId,
+          letterSha256: await sha256Of(s.tx, generated.versionId),
+        })
         .where(eq(offerVersions.id, claimed.id));
       await addEvent(s, {
         offerId: offer.id,
@@ -496,6 +547,7 @@ export async function processAppointmentLetter(
     .returning();
   if (!claimed) return 'skipped';
   const orgId = claimed.orgId;
+  let held: 'queued' | 'cancelled' | null = null;
   try {
     await withScope(db, systemActor(orgId), async (s) => {
       const [offer] = await s.tx.select().from(offers).where(eq(offers.id, claimed.offerId));
@@ -504,6 +556,15 @@ export async function processAppointmentLetter(
         .from(offerVersions)
         .where(eq(offerVersions.id, claimed.versionId));
       if (!offer || !version) throw new NotFoundError();
+      // A withdrawal waiting to be decided may still be turned down; anything else ends it.
+      if (offer.state !== 'accepted') {
+        held = offer.state === 'withdrawal_pending' ? 'queued' : 'cancelled';
+        await s.tx
+          .update(appointmentLetters)
+          .set({ status: held })
+          .where(eq(appointmentLetters.id, claimed.id));
+        return;
+      }
       const { facts, legalEntityId } = await factsOf(s.tx, orgId, offer, version);
       if (!legalEntityId) throw new NotFoundError('errors.offers.noLegalEntity');
       const generated = await generateDocument(
@@ -537,7 +598,7 @@ export async function processAppointmentLetter(
         actorKind: 'system',
       });
     });
-    return 'ready';
+    return held ? 'skipped' : 'ready';
   } catch (error) {
     const giveUp = error instanceof DomainError || claimed.attempts >= LETTER_MAX_ATTEMPTS;
     await db
@@ -583,11 +644,29 @@ export async function runLetterSweep(
   const letters = await db
     .select({ id: appointmentLetters.id })
     .from(appointmentLetters)
-    .where(eq(appointmentLetters.status, 'queued'))
+    .innerJoin(offers, eq(offers.id, appointmentLetters.offerId))
+    // One waiting on a withdrawal's decision is left until the offer is accepted again.
+    .where(and(eq(appointmentLetters.status, 'queued'), eq(offers.state, 'accepted')))
     .orderBy(asc(appointmentLetters.updatedAt))
     .limit(limit);
   for (const { id } of letters) {
     const outcome = await processAppointmentLetter(db, id, deps);
+    if (outcome === 'ready') result.ready += 1;
+    if (outcome === 'failed') result.failed += 1;
+  }
+  // Approved longer validities: the letter is printed again with the new date.
+  await db
+    .update(offerExtensions)
+    .set({ status: 'approved' })
+    .where(and(eq(offerExtensions.status, 'rendering'), lt(offerExtensions.updatedAt, stale)));
+  const extensions = await db
+    .select({ id: offerExtensions.id })
+    .from(offerExtensions)
+    .where(eq(offerExtensions.status, 'approved'))
+    .orderBy(asc(offerExtensions.updatedAt))
+    .limit(limit);
+  for (const { id } of extensions) {
+    const outcome = await processExtension(db, id, deps);
     if (outcome === 'ready') result.ready += 1;
     if (outcome === 'failed') result.failed += 1;
   }

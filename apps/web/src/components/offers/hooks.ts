@@ -21,6 +21,9 @@ export type DraftView = NonNullable<OfferOutputs['draft']['load']>;
 export type OfferListRow = OfferOutputs['list'][number];
 export type CandidateOffer = OfferOutputs['candidate']['get'];
 export type Proposal = OfferInputs['draft']['evaluate']['proposal'];
+export type WordingDraft = OfferOutputs['wording']['load'];
+export type WordingBlock = WordingDraft['blocks'][number];
+export type Figure = WordingDraft['figures'][number];
 
 export const OFFER_PATHS = {
   list: '/staff/hiring/offers',
@@ -40,6 +43,7 @@ export const stateTone = {
   expired: 'neutral',
   withdrawal_pending: 'warning',
   withdrawn: 'neutral',
+  did_not_join: 'neutral',
 } as const;
 
 /** Turns an API error into a translated message (server messages are translation keys). */
@@ -49,7 +53,8 @@ export function useOffersError() {
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
-      const key = message.replace(/^errors\./, '');
+      // The module's own refusals are `errors.offers.*`; another module's keep their prefix.
+      const key = message.replace(/^errors\.(offers\.)?/, '');
       if (key && key !== message) {
         if (t.has(key as never)) return t(key as never);
         if (to.has(key as never)) return to(key as never);
