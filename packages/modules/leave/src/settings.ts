@@ -180,7 +180,7 @@ export async function listYearStarts(s: ScopedSession): Promise<YearStartView[]>
 
 /** Declares the leave-year approval once, at import. */
 export function registerYearStartApproval(): void {
-  const current = async (t: ScopedSession, id: string) => {
+  const pendingRow = async (t: ScopedSession, id: string) => {
     const [row] = await t.tx
       .select()
       .from(leaveYearStarts)
@@ -194,7 +194,7 @@ export function registerYearStartApproval(): void {
     id: string,
     status: 'rejected' | 'sent_back' | 'withdrawn',
   ) => {
-    if (status !== 'withdrawn') await current(t, id);
+    if (status !== 'withdrawn') await pendingRow(t, id);
     await t.update(yearStartsResource, id, { status, decidedAt: new Date() });
   };
   defineApprovalEntity({
@@ -203,7 +203,7 @@ export function registerYearStartApproval(): void {
     noSubjectReason: 'The leave year is one setting of the whole company.',
     readPermission: p['leave.type.read'],
     onApproved: async ({ trusted, request }) => {
-      const row = await current(trusted, request.entityId);
+      const row = await pendingRow(trusted, request.entityId);
       // Approved too late, it would move a year that has begun.
       const current = leaveYearOf(
         await orgToday(trusted),

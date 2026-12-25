@@ -747,7 +747,7 @@
       "sent_back": "Sent back"
     },
     "line": "Had {closing}; carries {carry}, lapses {lapse}, paid {encash}",
-    "kept": "Not changed: the balance moved after the proposal. Prepare it again.",
+    "kept": "Not changed by this approval: it belongs to whoever sent or approved it, or the balance moved. It is proposed again the next night, or at once with Prepare, for others to send and approve.",
     "paidTitle": "Leave paid instead of taken",
     "paidEmpty": "Nothing has been asked for.",
     "paidLine": "{name} · {type} · {days, plural, =1 {# day} other {# days}}",

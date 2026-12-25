@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, lte, notInArray } from '@solarhr/db/orm';
 import {
   approvalRequests,
   leaveEncashments,
@@ -405,20 +405,19 @@ export async function submitYearEnd(
   requireOrgWide(s, p['leave.year_end.manage']);
   const run = await s.get(yearEndRunsResource, runId);
   if (run.status !== 'draft') throw new ConflictError('errors.leave.notDraft');
-  // The sender's own lines are left for a proposal somebody else sends.
+  // The sender's own lines stay in the proposal for everybody to see, but this run does not change
+  // them (`applyRun`). A proposal holding nothing else cannot be sent by them at all.
   const t = trustedSession(s);
   const mine = await peopleOf(t, [s.actor.userId]);
-  if (mine.size > 0) {
-    await t.tx
-      .delete(leaveYearEndLines)
-      .where(
-        and(eq(leaveYearEndLines.runId, runId), inArray(leaveYearEndLines.personId, [...mine])),
-      );
-  }
   const [left] = await t.tx
     .select({ id: leaveYearEndLines.id })
     .from(leaveYearEndLines)
-    .where(eq(leaveYearEndLines.runId, runId))
+    .where(
+      and(
+        eq(leaveYearEndLines.runId, runId),
+        mine.size > 0 ? notInArray(leaveYearEndLines.personId, [...mine]) : undefined,
+      ),
+    )
     .limit(1);
   if (!left) throw new ConflictError('errors.leave.onlyOwnLines');
   await s.update(yearEndRunsResource, runId, { status: 'pending' });
