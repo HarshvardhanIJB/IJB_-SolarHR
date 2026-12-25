@@ -49,6 +49,7 @@ import {
   updateRecruitmentSettings,
   withdrawConsent,
   type SubmitApplicationInput,
+  registerApplicationCreatedHook,
 } from '../index';
 import { createFakeResumeExtractor, sampleExtraction } from '../extraction/fake';
 import {
@@ -1069,6 +1070,47 @@ describe.skipIf(!gate.available)(
         (await listMyApplicationStatuses(t.client.db, ashaActor)).map((x) => x.statusKey),
       ).toEqual(['selected']);
       expect(await listMyApplicationStatuses(t.client.db, await t.actor('hradmin'))).toEqual([]);
+    });
+
+    // ── one clock for the history ──────────────────────────────────────────────────────────────────
+
+    it('keeps an application, its first placement and a message made with it in that order', async () => {
+      const email = (await as('hradmin', (s) => listMessageTemplates(s))).find(
+        (x) => x.key === 'application_received',
+      )!;
+      // A hook that writes to the candidate inside the transaction that stores the application.
+      registerApplicationCreatedHook(async (s, application) => {
+        if (application.fullName !== 'Tina Demo-Timeline') return;
+        await sendMessage(s, { applicationId: application.id, templateId: email.id });
+      });
+      const made = await as('hradmin', (s) =>
+        enterApplication(s, {
+          openingId,
+          fullName: 'Tina Demo-Timeline',
+          phone: '9812300456',
+          email: 'tina.timeline@example.test',
+          sourceKey: 'walk_in',
+          consentMethod: 'verbal',
+          consentConfirmed: true,
+        }),
+      );
+      const [times] = await q<{ submitted: Date; entered: Date; placed: Date; sent: Date }>(
+        `select a.submitted_at as submitted, p.stage_entered_at as entered,
+                e.created_at as placed, m.created_at as sent
+           from applications a
+           join application_pipeline p on p.application_id = a.id
+           join application_stage_events e on e.application_id = a.id
+           join candidate_messages m on m.application_id = a.id
+          where a.id = $1`,
+        [made.id],
+      );
+      expect(times!.entered).toEqual(times!.submitted);
+      expect(times!.placed).toEqual(times!.submitted);
+      expect(times!.sent.getTime()).toBeGreaterThanOrEqual(times!.submitted.getTime());
+      const card = (await board()).cards.find((c) => c.applicationId === made.id)!;
+      const timeline = await as('hradmin', (s) => getCandidateTimeline(s, card.candidateId));
+      // Newest first; the first placement is the application's own line.
+      expect(timeline.map((item) => item.kind)).toEqual(['message', 'application']);
     });
   },
 );

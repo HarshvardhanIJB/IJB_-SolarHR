@@ -1,3 +1,4 @@
+import { closeRemovableFileOwners } from '@solarhr/core/documents';
 import { CLEARANCE_GATE, OFFBOARDING_PAYMENT_CHECK } from '@solarhr/module-offboarding';
 import {
   FORMER_PAYMENT_CHECK,
@@ -15,10 +16,15 @@ import { compensation } from './compensation';
 import { demo } from './demo';
 import { company } from './company';
 import { documents } from './documents';
+import { engagementRouter } from './engagement';
 import { expenses } from './expenses';
+import { pettyCash } from './petty-cash';
 import { travel } from './travel';
+import { timesheets } from './timesheets';
+import { benefits } from './benefits';
 import { health } from './health';
 import { hiring } from './hiring';
+import { hiringAnalytics } from './hiring-analytics';
 import { home } from './home';
 import { imports } from './imports';
 import { interviews } from './interviews';
@@ -42,9 +48,11 @@ import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { helpdeskRouter } from './helpdesk';
 import { performanceRouter } from './performance';
+import { learningRouter } from './learning';
 import { periodClose } from './period-close';
 import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
+import { reportsRouter } from './reports';
 import { rules } from './rules';
 import { settlements } from './settlements';
 import { signing } from './signing';
@@ -56,6 +64,8 @@ import { templates } from './templates';
 requireSettlementGates([CLEARANCE_GATE]);
 // And every check in front of a payment after exit (WP-39): settlements' and offboarding's.
 requireFormerPaymentChecks([FORMER_PAYMENT_CHECK, OFFBOARDING_PAYMENT_CHECK]);
+// Every module is loaded: none may claim more files as removable from here on.
+closeRemovableFileOwners();
 
 export const appRouter = router({
   health,
@@ -73,6 +83,7 @@ export const appRouter = router({
   imports,
   rules,
   hiring,
+  hiringAnalytics,
   careers,
   compensation,
   pipeline,
@@ -87,9 +98,12 @@ export const appRouter = router({
   payrollOutputs,
   statutory,
   expenses,
+  pettyCash,
   travel,
   backup: backupRouter,
   incentives: incentivesRouter,
+  timesheets,
+  benefits,
   loans: loansRouter,
   taxDeclarations: taxDeclarationsRouter,
   openingPay: openingPayRouter,
@@ -103,6 +117,9 @@ export const appRouter = router({
   records: recordsRouter,
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
+  engagement: engagementRouter,
+  learning: learningRouter,
+  reports: reportsRouter,
 });
 
 export type AppRouter = typeof appRouter;

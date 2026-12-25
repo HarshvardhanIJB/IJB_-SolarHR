@@ -91,8 +91,15 @@ export function openingStanding(args: {
   covers: readonly OpeningCover[];
   /** First pay month this product paid them, per legal entity, in this tax year (full rows only). */
   firstPaid: ReadonlyMap<string, PayMonth>;
+  /**
+   * Months whose pay their own pay group locked without paying them: the run counts each as a month
+   * that paid nothing, unless figures were brought in for it (those win).
+   */
+  knownNil?: ReadonlySet<PayMonth> | undefined;
 }): OpeningStanding {
-  const employed = employedMonths(args.spans, args.taxYearStart, args.runMonth);
+  const employed = employedMonths(args.spans, args.taxYearStart, args.runMonth).filter(
+    (e) => !args.knownNil?.has(e.month),
+  );
   if (args.firstPaid.size === 0) {
     const missing = uncoveredMonths(employed, args.covers);
     return missing.length === 0

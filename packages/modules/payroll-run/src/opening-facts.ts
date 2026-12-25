@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import { payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { taxMonthFactsOf } from './gather';
 import { openingPaySource, type ApprovedCover } from './opening';
 import {
   monthOf,
@@ -119,13 +120,14 @@ export async function openingStandings(
   const source = openingPaySource();
   const { label } = query.taxYear;
   if (!source || label === null || query.personIds.length === 0) return out;
-  const [coverage, spans, paid] = [
+  const [coverage, spans, paid, nil] = [
     await source.coverage(s, {
       personIds: query.personIds,
       taxYear: { start: query.taxYear.start, label },
     }),
     await entitySpans(s, query.personIds),
     await firstPaidMonths(s, query.personIds, query.taxYear),
+    await knownNilMonths(s, query),
   ];
   for (const personId of query.personIds) {
     const covers = coverage.get(personId);
@@ -143,10 +145,33 @@ export async function openingStandings(
         runMonth: query.runMonth,
         covers: covers ?? [],
         firstPaid,
+        knownNil: nil.get(personId),
       }),
     });
   }
   return out;
+}
+
+/** Per person, the earlier months their own pay group locked a regular run for (as the run reads). */
+export async function knownNilMonths(
+  s: ScopedSession,
+  query: {
+    personIds: readonly string[];
+    taxYear: { start: string; end: string };
+    runMonth: PayMonth;
+    ownEntity?: string;
+  },
+): Promise<Map<string, ReadonlySet<PayMonth>>> {
+  const facts = await taxMonthFactsOf(
+    s,
+    { periodFrom: `${query.runMonth}-01` },
+    query.taxYear,
+    query.personIds,
+    query.ownEntity ? { legalEntityId: query.ownEntity } : {},
+  );
+  return new Map(
+    [...facts].map(([id, f]) => [id, new Set(f.groupLockedPeriods.map((p) => monthOf(p)))]),
+  );
 }
 
 export type EntityOpeningMonth = OpeningMonth & { legalEntityId: string };

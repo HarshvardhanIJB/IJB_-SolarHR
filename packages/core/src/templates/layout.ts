@@ -1,10 +1,36 @@
+import { z } from 'zod';
 import { escapeHtml } from './html';
 
 /*
- * The A4 print layout around a merged letter body: letterhead, logo, letter number, page rules.
+ * The print layout around a merged letter body: letterhead, logo, letter number, page rules. The
+ * page is A4 portrait unless the caller (or the template's options) says another size or orientation.
  * Pure string building (no fonts read, no browser). Everything inserted is escaped; images come in
  * as data URIs so rendering never fetches anything. A strict CSP is set as a second line of defence.
  */
+
+/** Paper sizes the renderer prints. */
+export const pageSpecSchema = z.strictObject({
+  size: z.enum(['A4', 'A3']).optional(),
+  orientation: z.enum(['portrait', 'landscape']).optional(),
+});
+
+export type PageSpec = z.infer<typeof pageSpecSchema>;
+export type PageSize = NonNullable<PageSpec['size']>;
+export type PageOrientation = NonNullable<PageSpec['orientation']>;
+
+/** The page a document prints on: A4 portrait unless stated. */
+export function resolvePage(page?: PageSpec | undefined): {
+  size: PageSize;
+  orientation: PageOrientation;
+} {
+  return { size: page?.size ?? 'A4', orientation: page?.orientation ?? 'portrait' };
+}
+
+/** The CSS page rule. A4 portrait is exactly the rule the layout always had. */
+export function pageRule(page?: PageSpec | undefined): string {
+  const { size, orientation } = resolvePage(page);
+  return `@page { size: ${size}${orientation === 'landscape' ? ' landscape' : ''}; margin: 0; }`;
+}
 
 export interface LetterEntity {
   legalName: string;
@@ -25,6 +51,8 @@ export interface LayoutInput {
   issueDateText?: string | null;
   /** `@font-face` rules for the offline fonts. */
   fontCss: string;
+  /** Paper size and orientation; A4 portrait when left out. */
+  page?: PageSpec | undefined;
 }
 
 // Print-only colours: letters print in black and grey regardless of the app theme.
@@ -35,9 +63,9 @@ const SOLAR = '#FF6A00';
 
 export const PAGE_MARGIN_MM = { top: 16, right: 18, bottom: 24, left: 18 } as const;
 
-const css = (fontCss: string) => `
+const css = (fontCss: string, page?: PageSpec | undefined) => `
 ${fontCss}
-@page { size: A4; margin: 0; }
+${pageRule(page)}
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { margin: 0; color: ${INK}; font-family: Inter, -apple-system, 'Segoe UI', Arial, sans-serif;
@@ -90,6 +118,6 @@ export function buildDocumentHtml(input: LayoutInput): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <title>${escapeHtml(input.title)}</title>
-<style>${css(input.fontCss)}</style></head>
+<style>${css(input.fontCss, input.page)}</style></head>
 <body>${letterhead}${meta}${input.bodyHtml}</body></html>`;
 }

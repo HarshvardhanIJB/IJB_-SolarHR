@@ -13,6 +13,7 @@ import {
 } from '@solarhr/module-tax-declarations';
 import { addDays } from '../clock';
 import type { StoryContext, Tally } from '../context';
+import { timeline } from '../timeline';
 import { HR, part, type Chapter } from './shared';
 
 /*
@@ -33,17 +34,20 @@ type Verdict = { outcome: 'accepted'; amount: string } | { outcome: 'rejected'; 
 interface Plan {
   who: string;
   regime: 'new' | 'old';
-  data: (year: { start: string; end: string }) => DeclarationDataInput;
+  data: (rented: { from: string; to: string }) => DeclarationDataInput;
   /** Items a proof is added to, with payroll's decision (null: left waiting). */
   proofs: { item: string | 'rent'; verdict: Verdict | null }[];
 }
 
 const rupees = (value: number) => String(value * 100);
-/** A year of rent in Pune, with an invented landlord's PAN. */
-const PUNE_RENT = (monthly: number) => (year: { start: string; end: string }) => [
+/**
+ * Rent in Pune with an invented landlord's PAN, from the first month the story pays in this tax year:
+ * rent for a month with no pay on record blocks the person's pay run.
+ */
+const PUNE_RENT = (monthly: number) => (rented: { from: string; to: string }) => [
   {
-    from: year.start,
-    to: year.end,
+    from: rented.from,
+    to: rented.to,
     city: 'pune',
     monthlyRent: rupees(monthly),
     landlordPan: 'ZZZPZ0002Z',
@@ -54,9 +58,12 @@ const PLANS: Plan[] = [
   {
     who: 'employee',
     regime: 'old',
-    data: (year) => ({
+    data: (rented) => ({
       claims: { investments: rupees(1_50_000), health_self: rupees(22_000) },
-      rent: PUNE_RENT(14_000)(year).map((l) => ({ ...l, landlordName: 'Demo Landlord Kulkarni' })),
+      rent: PUNE_RENT(14_000)(rented).map((l) => ({
+        ...l,
+        landlordName: 'Demo Landlord Kulkarni',
+      })),
     }),
     proofs: [
       { item: 'investments', verdict: { outcome: 'accepted', amount: rupees(1_20_000) } },
@@ -104,7 +111,7 @@ const PLANS: Plan[] = [
   {
     who: 'interviewer',
     regime: 'old',
-    data: (year) => ({ claims: {}, rent: PUNE_RENT(11_000)(year) }),
+    data: (rented) => ({ claims: {}, rent: PUNE_RENT(11_000)(rented) }),
     proofs: [],
   },
 ];
@@ -157,6 +164,8 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
     return;
   }
   const taxYear = year.taxYear;
+  const paidFrom = `${(await timeline(ctx)).start}-01`;
+  const rented = { from: paidFrom > year.start ? paidFrom : year.start, to: year.end };
   const soon = (days: number) => {
     const later = addDays(ctx.today, days);
     return later > year.end ? year.end : later;
@@ -188,7 +197,7 @@ async function run(ctx: StoryContext, tally: Tally): Promise<void> {
       .where(and(eq(taxDeclarations.personId, personId), eq(taxDeclarations.taxYear, taxYear)));
     if (had) continue;
     await part(tally, `tax declaration of ${plan.who}`, async () => {
-      const data = plan.data(year);
+      const data = plan.data(rented);
       await ctx.as(plan.who, (s) => saveDraft(s, { taxYear, regime: plan.regime, data }));
       const { versionNo } = await ctx.as(plan.who, (s) => submitDeclaration(s, { taxYear }));
       tally.add('declarations');

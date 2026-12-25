@@ -17,7 +17,7 @@ import { PayrollAbort, issue } from '../issues';
 import type { ExplainBlock, Issue } from '../output';
 import type { TaxCalculator, TaxRequest, TaxResult, TaxServices } from '../tax';
 import { categoryRole, computeRegime, type RentStretch, type SheetContext } from './annual';
-import type { Claim, TaxDetails, TaxRegime } from './inputs';
+import type { Claim, RentInput, TaxDetails, TaxRegime } from './inputs';
 import { monthOverlaps, monthsBetween, slots, type Slot } from './months';
 import { TAX_SHEET_FORMAT, type TaxSheet, type TaxSheetLine } from './sheet';
 
@@ -36,6 +36,13 @@ const sumRole = (
     .sort()
     .filter((c) => categoryRole(services, cache, c) === role)
     .reduce((s, c) => s + (cats?.[c] ?? 0n), 0n);
+
+/** The rent entry counted for a month (proofs required after the policy cut-off), or −1. */
+function rentIndex(rent: readonly RentInput[], month: string, proofsOnly: boolean): number {
+  return rent.findIndex(
+    (r) => monthOverlaps(month, r.from, r.to) && (!proofsOnly || r.verified === true),
+  );
+}
 
 function rentStretches(
   all: readonly Slot[],
@@ -63,9 +70,10 @@ function rentStretches(
     open = undefined;
   };
   for (const s of all) {
-    const idx = rent.findIndex(
-      (r) => monthOverlaps(s.month, r.from, r.to) && (!proofsOnly || r.verified === true),
-    );
+    // A month with no record carries no HRA or salary, and a month in which no HRA was received
+    // (left out of a run, full loss of pay, a structure without HRA) earns no exemption: the rent
+    // of either cannot enter the HRA test, where it would only raise the rent limb.
+    const idx = s.source === 'inferred' || s.hra === 0n ? -1 : rentIndex(rent, s.month, proofsOnly);
     if (idx < 0) {
       close();
       continue;
@@ -186,15 +194,35 @@ export const salaryTaxCalculator: TaxCalculator = {
         : {}),
     });
     // Earlier months without stored records carry no HRA or salary for the HRA test and the
-    // employer-NPS limit: say so when either matters.
+    // employer-NPS limit: say so when either matters. Rent counted for such a month blocks: the HRA
+    // exemption cannot be computed without that month's HRA and salary.
+    const inferred = all.filter((s) => s.source === 'inferred');
+    const rentUnknown = inferred.filter((s) => rentIndex(d.rent ?? [], s.month, proofsOnly) >= 0);
     const usesMonthly = (d.rent?.length ?? 0) > 0 || Object.keys(d.claims ?? {}).length > 0;
-    if (usesMonthly && all.some((s) => s.source === 'inferred'))
+    // A month in no pay group is one nobody decided the person's pay for: said on its own.
+    const noGroup = new Set(d.monthsWithoutPayGroup ?? []);
+    const unknownNoGroup = rentUnknown.filter((s) => noGroup.has(s.month));
+    const unknownOther = rentUnknown.filter((s) => !noGroup.has(s.month));
+    if (unknownNoGroup.length > 0)
       issues.push(
-        issue('TAX_HISTORY_INCOMPLETE', 'warning', {
-          months: String(all.filter((s) => s.source === 'inferred').length),
+        issue('TAX_NO_PAY_GROUP', 'blocking', {
+          months: unknownNoGroup.map((s) => s.month).join(','),
         }),
       );
+    if (unknownOther.length > 0)
+      issues.push(
+        issue('TAX_HISTORY_INCOMPLETE', 'blocking', {
+          months: String(inferred.length),
+          rentMonths: String(unknownOther.length),
+        }),
+      );
+    else if (rentUnknown.length === 0 && usesMonthly && inferred.length > 0)
+      issues.push(issue('TAX_HISTORY_INCOMPLETE', 'warning', { months: String(inferred.length) }));
     const rent = rentStretches(all, d, proofsOnly);
+    // Months known to have paid nothing: shown, so payroll can see why an exemption is lower.
+    const nilPayMonths = all.filter((s) => s.nil === true).map((s) => s.month);
+    if (nilPayMonths.length > 0)
+      issues.push(issue('TAX_NIL_PAY_MONTH', 'warning', { months: nilPayMonths.join(',') }));
 
     // ---- perquisites
     let car;
@@ -374,6 +402,7 @@ export const salaryTaxCalculator: TaxCalculator = {
         change,
       },
       proofsOnly,
+      ...(nilPayMonths.length > 0 ? { nilPayMonths } : {}),
       comparison: {
         new: taxNew,
         old: taxOld,

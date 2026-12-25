@@ -126,6 +126,7 @@ export {
 export {
   entitySpans,
   firstPaidMonths,
+  knownNilMonths,
   openingStandings,
   type PersonOpening,
   type TaxYearRef,

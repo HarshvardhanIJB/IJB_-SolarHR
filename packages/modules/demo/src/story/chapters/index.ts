@@ -1,5 +1,7 @@
 import { accessChapter } from './access';
+import { benefitsChapter } from './benefits';
 import { bonusChapter } from './bonus';
+import { engagementChapter } from './engagement';
 import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
 import { helpdeskChapter } from './helpdesk';
@@ -7,14 +9,18 @@ import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { openingChapter, openingFiguresChapter } from './opening';
+import { learningChapter } from './learning';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
+import { pettyCashChapter } from './petty-cash';
 import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
+import { reportsChapter } from './reports';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
 import { taxChapter } from './tax';
 import { timeChapter } from './time';
+import { timesheetsChapter } from './timesheets';
 
 export type { Chapter } from './shared';
 
@@ -33,7 +39,11 @@ export const CHAPTERS: Chapter[] = [
   joinersChapter,
   // Before anything computes pay: the story starts part-way through a tax year.
   openingChapter,
+  // Before pay, so the runs take the share of the insurance it enrols people in.
+  benefitsChapter,
   timeChapter,
+  // After time: hours are logged beside attendance, leave and holidays.
+  timesheetsChapter,
   expensesChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
@@ -51,8 +61,16 @@ export const CHAPTERS: Chapter[] = [
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,
   hiringChapter,
+  // Cash at two site offices, held by demo logins the people chapter has made.
+  pettyCashChapter,
   // Independent of the others: help requests and a grievance, asked and answered by the demo logins.
   helpdeskChapter,
+  // Needs only the people: thank-you notes, surveys and announcements.
+  engagementChapter,
+  // Training, certificates and skills of the invented people (needs only the people chapter).
+  learningChapter,
+  // Independent: the one list of the reports screens that no other chapter gives a row.
+  reportsChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

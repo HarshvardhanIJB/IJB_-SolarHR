@@ -15,6 +15,7 @@ import { addEmployeeLogin } from '@solarhr/module-period-close/testing';
 import {
   approveRun,
   createRun,
+  excludePerson,
   getPersonSheet,
   lockRun,
   policyBook,
@@ -54,11 +55,13 @@ import {
 import { seedOpeningPay } from './seed';
 
 /*
- * A company that starts paying through the product in February of the tax year 2026-27. The director
+ * A company that starts paying through the product in February of the tax year 2026-27, so its pay
+ * group begins then. The director
  * (old regime) and the department head (new regime) were paid the same salary from April to January
  * outside it, with ₹5,000 of tax deducted each month, and pay rent all year. With their figures
  * brought in and approved, February's and March's tax is what the year's whole income gives, less
- * what was already deducted, to the paise. Without them the run does not work their tax out. The
+ * what was already deducted, to the paise. Without them the run does not work their tax out. A
+ * technician (asha) has figures too and is left out of the February run. The
  * slab arithmetic here is the test's own, so the run's figures are checked and not repeated.
  */
 
@@ -116,7 +119,7 @@ const rupeeUp = (x: bigint) => ((x + 99n) / 100n) * 100n;
 
 const RENT = 3_000_000n;
 /** Near each one's real tax, so that no month's catch-up is more than the month's pay. */
-const TDS_A_MONTH = { director: 6_000_000n, head: 1_500_000n } as const;
+const TDS_A_MONTH = { director: 6_000_000n, head: 1_500_000n, asha: 0n } as const;
 const MONTHS = [
   '2026-04',
   '2026-05',
@@ -129,10 +132,12 @@ const MONTHS = [
   '2026-12',
   '2027-01',
 ];
-const deducted = (key: 'director' | 'head') => TDS_A_MONTH[key] * BigInt(MONTHS.length);
+const deducted = (key: Brought) => TDS_A_MONTH[key] * BigInt(MONTHS.length);
 
 type Key = 'director' | 'head' | 'lead' | 'asha' | 'bala' | 'chetan' | 'dev';
-const REGIME = { director: 'old', head: 'new' } as const;
+const REGIME = { director: 'old', head: 'new', asha: 'new' } as const;
+/** Who has figures brought in. */
+type Brought = 'director' | 'head' | 'asha';
 
 interface Monthly {
   taxable: bigint;
@@ -150,7 +155,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
   let febRun: string;
   let marRun: string;
   let fileBatch: string;
-  const monthly = {} as Record<'director' | 'head', Monthly>;
+  const monthly = {} as Record<Brought, Monthly>;
   const febTds = {} as Record<'director' | 'head', bigint>;
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
@@ -159,7 +164,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
   const code = (key: Key) =>
     `OPN${String(['director', 'head', 'lead', 'asha', 'bala', 'chetan', 'dev'].indexOf(key) + 1).padStart(3, '0')}`;
 
-  const rowsFor = (key: 'director' | 'head', months: readonly string[]): TemplateRow[] =>
+  const rowsFor = (key: Brought, months: readonly string[]): TemplateRow[] =>
     months.map((month) =>
       templateRow({
         employeeCode: code(key),
@@ -208,7 +213,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
   });
   const teamIds = () => Object.values(team.fx.persons);
 
-  const sheetOf = async (runId: string, key: 'director' | 'head') => {
+  const sheetOf = async (runId: string, key: Brought) => {
     // The line-by-line working is shown to who verifies declarations.
     const sheet = await as(also(preparer, 'tax.declaration.verify'), (s) =>
       getPersonSheet(s, { runId, personId: personId(key) }),
@@ -219,7 +224,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
         tax.regimes.find((r) => r.regime === REGIME[key])!.lines.find((l) => l.key === name)
           ?.amount ?? '0',
       );
-    return { tax, line, amount: BigInt(tax.tds.amount) };
+    return { tax, line, amount: BigInt(tax.tds.amount), issues: sheet.issues.map((i) => i.code) };
   };
 
   /** The year's tax worked out here from twelve months of the same salary and rent. */
@@ -284,7 +289,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       signatures: async () => new Map(),
     });
     // One month's figures, as the engine pays them: what the outside payroll paid too.
-    for (const key of ['director', 'head'] as const) {
+    for (const key of ['director', 'head', 'asha'] as const) {
       const result = await as(preparer, async (s) => {
         const preview = await previewPersonPay(s, {
           payGroupId: team.payGroupId,
@@ -305,6 +310,11 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       };
       expect(monthly[key].hra).toBeGreaterThan(0n);
     }
+    // The pay group begins with the product: April to January are months in no pay group.
+    await db().execute(
+      sql`update payroll_pay_group_versions set effective_from = '2027-02-01'
+          where pay_group_id = ${team.payGroupId}::uuid`,
+    );
     await closeAttendancePeriod(t, team, {
       from: '2027-01-26',
       to: '2027-02-25',
@@ -371,9 +381,10 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     const result = await upload('april-to-january.xlsx', [
       ...rowsFor('director', MONTHS),
       ...rowsFor('head', MONTHS),
+      ...rowsFor('asha', MONTHS),
     ]);
     expect(result.errors).toEqual([]);
-    expect(result).toMatchObject({ status: 'dry_run_clean', rowCount: 20, peopleCount: 2 });
+    expect(result).toMatchObject({ status: 'dry_run_clean', rowCount: 30, peopleCount: 3 });
     fileBatch = result.batchId;
     const { approvalRequestId } = await as(preparer, (s) => submitBatch(s, fileBatch));
     await compute(febRun);
@@ -382,7 +393,7 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
 
     const review = await as(verifier, (s) => reviewBatch(s, fileBatch));
     expect(review.people.map((p) => p.tds).sort()).toEqual(
-      [String(deducted('director')), String(deducted('head'))].sort(),
+      (['director', 'head', 'asha'] as const).map((key) => String(deducted(key))).sort(),
     );
     // By quarter, to hold against the returns: three months each, one in the last.
     const aMonth = TDS_A_MONTH.director + TDS_A_MONTH.head;
@@ -412,11 +423,11 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
   it('accounts for the others with a statement, approved the same way', async () => {
     const made = await as(preparer, (s) =>
       recordNoEarlierPay(s, {
-        personIds: (['lead', 'asha', 'bala', 'dev'] as const).map(personId),
+        personIds: (['lead', 'bala', 'dev'] as const).map(personId),
         reason: 'They were on unpaid leave until this month.',
       }),
     );
-    expect(await missing(febRun)).toHaveLength(4);
+    expect(await missing(febRun)).toHaveLength(3);
     // A statement never takes the place of approved figures.
     await expect(
       as(preparer, (s) =>
@@ -437,7 +448,24 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
   });
 
   it('taxes February on the whole year less what was deducted, under each regime', async () => {
+    // Asha is not paid through the product this month.
+    await as(preparer, (s) =>
+      excludePerson(s, {
+        runId: febRun,
+        personId: personId('asha'),
+        reason: 'Paid from the next month.',
+      }),
+    );
     await compute(febRun);
+    // The months before the group began are no obstacle where their figures are on record.
+    const preview = await as(preparer, (s) =>
+      previewPersonPay(s, {
+        payGroupId: team.payGroupId,
+        month: '2027-02',
+        personId: personId('director'),
+      }),
+    );
+    expect(preview.input!.tax.details?.monthsWithoutPayGroup).toHaveLength(MONTHS.length);
     for (const key of ['director', 'head'] as const) {
       const sheet = await sheetOf(febRun, key);
       // February is the second month from the end: its professional tax is expected again in March.
@@ -460,6 +488,8 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       // No more than the month's pay: the engine takes no tax that pay cannot bear.
       expect(febTds[key]).toBeLessThan(monthly[key].taxable / 2n);
       expect(sheet.amount).toBe(febTds[key]);
+      expect(sheet.issues).not.toContain('TAX_NO_PAY_GROUP');
+      expect(sheet.issues).not.toContain('TAX_HISTORY_INCOMPLETE');
     }
     await as(preparer, (s) => sendForVerification(s, { runId: febRun }));
     await as(verifier, (s) => verifyRun(s, { runId: febRun }));
@@ -476,6 +506,13 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
       )
     ).id;
     await compute(marRun);
+    // Left out of the locked February run: that month paid nothing, and the months brought in
+    // before it still count.
+    expect(await missing(marRun)).toEqual([]);
+    const left = await sheetOf(marRun, 'asha');
+    expect(left.line('salary.gross')).toBe(11n * monthly.asha.taxable);
+    expect(left.issues).toContain('TAX_NIL_PAY_MONTH');
+    expect(left.issues).not.toContain('TAX_NO_PAY_GROUP');
     for (const key of ['director', 'head'] as const) {
       const sheet = await sheetOf(marRun, key);
       const year = yearTax(key, sheet.line('deduction.professional_tax'));
@@ -567,8 +604,8 @@ describe.skipIf(!gate.available)('opening pay and tax figures (database)', () =>
     expect((await as(admin, (s) => overview(s))).canPrepare).toBe(false);
     const view = await as(verifier, (s) => overview(s));
     const states = view.people.filter((p) => teamIds().includes(p.personId)).map((p) => p.state);
-    expect(states.filter((x) => x === 'approved')).toHaveLength(2);
-    expect(states.filter((x) => x === 'no_earlier_pay')).toHaveLength(4);
+    expect(states.filter((x) => x === 'approved')).toHaveLength(3);
+    expect(states.filter((x) => x === 'no_earlier_pay')).toHaveLength(3);
     expect(states).not.toContain('missing');
   });
 });

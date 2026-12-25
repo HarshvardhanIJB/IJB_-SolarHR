@@ -305,6 +305,10 @@
       "opening_pay_gap": {
         "title": "Tax so far this year left out some months",
         "text": "This product has already deducted tax for these people without the months shown beside each name. Bring those months in and the later runs put the tax right."
+      },
+      "tax_nil_months": {
+        "title": "Months with no pay counted for tax",
+        "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
       }
     },
     "detail": {

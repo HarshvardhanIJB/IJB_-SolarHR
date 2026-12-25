@@ -15,7 +15,8 @@
     "./excel": "./src/excel/index.ts",
     "./reference": "./src/reference/index.ts",
     "./reference-data": "./src/seed/reference.ts",
-    "./testing/storage": "./src/storage/testing.ts"
+    "./testing/storage": "./src/storage/testing.ts",
+    "./testing/pdf": "./src/pdf/test-utils.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

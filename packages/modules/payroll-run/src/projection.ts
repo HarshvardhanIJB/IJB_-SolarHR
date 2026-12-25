@@ -10,6 +10,8 @@ import {
   openingArgs,
   loadMembers,
   taxFactsOf,
+  taxMonthArgs,
+  taxMonthFactsOf,
   type DeclarationReader,
   type RunEnv,
   type RunRow,
@@ -61,6 +63,11 @@ export interface TaxProjection {
    * the signed-in user): the figures leave them out.
    */
   earlierMissing?: boolean;
+  /**
+   * Earlier months with rent declared and no pay on record. Above zero, the pay run blocks the
+   * person, and the figures here leave those months' pay and rent out.
+   */
+  rentMonthsWithoutPay: number;
 }
 
 export interface ProjectionInput {
@@ -162,7 +169,8 @@ export async function projectTaxYear(
     }
     month = addMonths(month, 1);
   }
-  if (slots.length === 0) return { months: [], sheet: null, problems: ['NO_PAY_MONTHS'] };
+  if (slots.length === 0)
+    return { months: [], sheet: null, problems: ['NO_PAY_MONTHS'], rentMonthsWithoutPay: 0 };
 
   const earlier: EarlierRow[] = [
     ...((
@@ -193,6 +201,13 @@ export async function projectTaxYear(
     if (row.mode === 'full') paid.add(month);
   }
 
+  // As a run sees the earlier months: those the pay group locked without the person (nil pay) and
+  // those in no pay group. A locked month is never projected as one still to be paid.
+  const taxMonths = (
+    await taxMonthFactsOf(s, slots[slots.length - 1]!.run, input.taxYear, [input.personId])
+  ).get(input.personId);
+  const closed = new Set(taxMonths?.groupLockedPeriods);
+
   // Still to be paid: the months after the last one paid here, else from the current month on
   // (months before this system's first run were not paid by it and will not be).
   const lastPaid = [...paid].sort().at(-1);
@@ -205,13 +220,13 @@ export async function projectTaxYear(
     member: Awaited<ReturnType<typeof loadMembers>>[number];
   }[] = [];
   for (const slot of slots) {
-    if (slot.month < firstOpen) continue;
+    if (slot.month < firstOpen || closed.has(slot.run.periodFrom)) continue;
     const member = (await loadMembers(s, slot.run)).find((m) => m.personId === input.personId);
     if (member) todo.push({ slot, member });
   }
   if (todo.length === 0) {
     months.sort((a, b) => (a.month < b.month ? -1 : 1));
-    return { months, sheet: lastSheet, problems: [] };
+    return { months, sheet: lastSheet, problems: [], rentMonthsWithoutPay: 0 };
   }
   const first = todo[0]!;
   const last = todo[todo.length - 1]!;
@@ -221,7 +236,7 @@ export async function projectTaxYear(
   );
   const comp = await compensationOf(s, last.slot.run, last.member.employmentId, { from });
   if (comp.problems.length > 0 || !comp.statutory)
-    return { months, sheet: lastSheet, problems: [...comp.problems] };
+    return { months, sheet: lastSheet, problems: [...comp.problems], rentMonthsWithoutPay: 0 };
 
   const base: RunEnv = await loadEnv(s, first.slot.run, { withSnapshot: false });
   // The months paid before this product paid them, as a run would count them. This is a what-if:
@@ -237,6 +252,7 @@ export async function projectTaxYear(
     !!standing && (standing.withheld || standing.standing.state !== 'complete');
   const before = standing && !standing.withheld ? await openingMonthsOf(s, standing) : [];
   let firstSheet: TaxSheet | null = null;
+  let rentMonthsWithoutPay = 0;
   for (const { slot, member } of todo) {
     const env: RunEnv = { ...base, policy: readPolicy(base.book, slot.payDate) };
     const tax = await taxFactsOf(s, env, member, slot.run, {
@@ -261,6 +277,7 @@ export async function projectTaxYear(
       esiPeriodNumber: env.esiPeriodNumber,
       earlier,
       opening: openingArgs(env, before),
+      ...taxMonthArgs(taxMonths),
       oneOffEarnings: [],
       deductions: [],
       skipMonthlyLevies: false,
@@ -274,12 +291,21 @@ export async function projectTaxYear(
         months,
         sheet: lastSheet,
         problems: result.issues.filter((i) => i.severity === 'blocking').map((i) => i.code),
+        rentMonthsWithoutPay,
       };
+    // A blocked month still has a sheet: what blocks it is said, never left inside the figures.
+    // Two causes, one count: months not yet paid by this system, and months in no pay group.
+    const blocking = (code: string) =>
+      result.issues.find((i) => i.code === code && i.severity === 'blocking')?.params;
+    const unpaid = Number(blocking('TAX_HISTORY_INCOMPLETE')?.['rentMonths'] ?? 0);
+    const noGroup = blocking('TAX_NO_PAY_GROUP')?.['months']?.split(',').length ?? 0;
+    rentMonthsWithoutPay = Math.max(rentMonthsWithoutPay, unpaid + noGroup);
     firstSheet ??= sheet;
     months.push({
       month: slot.month,
       payDate: slot.payDate,
-      tds: sheet.tds.amount,
+      // What is deducted: less than the month's computed tax where net pay cannot cover it.
+      tds: sheet.monthRecord.tds,
       actual: false,
       proofsOnly: sheet.proofsOnly,
     });
@@ -295,5 +321,5 @@ export async function projectTaxYear(
     });
   }
   months.sort((a, b) => (a.month < b.month ? -1 : 1));
-  return { months, sheet: firstSheet, problems: [], earlierMissing };
+  return { months, sheet: firstSheet, problems: [], rentMonthsWithoutPay, earlierMissing };
 }

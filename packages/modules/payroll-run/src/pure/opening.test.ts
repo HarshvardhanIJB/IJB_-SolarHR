@@ -97,6 +97,17 @@ describe('earlier months of a tax year', () => {
     ).toEqual(['2026-04', '2026-05']);
   });
 
+  it('takes a month the pay group locked without them as accounted for', () => {
+    const covers = [figures(['2026-04', '2026-05'])];
+    expect(standing({ covers })).toEqual({ state: 'missing', missing: ['2026-06'] });
+    expect(standing({ covers, knownNil: new Set(['2026-06']) }).state).toBe('complete');
+    // It accounts for that month only: the ones before it are still asked for.
+    expect(standing({ knownNil: new Set(['2026-06']) })).toEqual({
+      state: 'missing',
+      missing: ['2026-04', '2026-05'],
+    });
+  });
+
   it('names, without stopping, someone the product has already taxed without them', () => {
     const firstPaid = new Map([['north', '2026-06']]);
     expect(standing({ firstPaid })).toEqual({ state: 'gap', missing: ['2026-04', '2026-05'] });
@@ -242,6 +253,21 @@ describe('opening months in a pay calculation', () => {
     expect(oneOff.tax.ytdTaxableSalary).toBe(2n * 100_000n + 90_000n);
     const lastYear = assemble({ opening, earlier: [locked('2026-01-01', '2026-01-31')] });
     expect(lastYear.tax.ytdTaxableSalary).toBe(2n * 100_000n);
+  });
+
+  it('win over the nil month of a locked run, which counts only where there is nothing else', () => {
+    const input = assemble({
+      opening: [month('2026-04'), month('2026-05')],
+      groupLockedPeriods: ['2026-05-01', '2026-06-01'],
+    });
+    expect(
+      input.tax.details?.months?.map((m) => [m.periodFrom, m.taxableSalary, m.nilPay ?? false]),
+    ).toEqual([
+      ['2026-04-01', 100_000n, false],
+      ['2026-05-01', 100_000n, false],
+      ['2026-06-01', 0n, true],
+    ]);
+    expect(input.tax.ytdTaxableSalary).toBe(200_000n);
   });
 
   it('take the requested regime for a month with nothing paid', () => {

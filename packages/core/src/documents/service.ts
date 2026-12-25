@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, sql, type SQL } from '@solarhr/db/orm';
+import { and, desc, eq, ne, sql, type SQL } from '@solarhr/db/orm';
 import {
   documentConsents,
   documentTemplates,
@@ -462,12 +462,59 @@ export async function listDocuments(
   return result;
 }
 
+/**
+ * A document is "system-made" once any of its versions came from the system (generated or signed),
+ * whatever created the first one. Such a document takes no version from a user, and it is served
+ * as the system made it. A person's own proof (every version an upload) is not affected.
+ */
+async function latestSystemVersion(
+  s: ScopedSession,
+  documentId: string,
+): Promise<DocumentVersionRow | undefined> {
+  const [row] = await s.tx
+    .select()
+    .from(documentVersions)
+    .where(
+      and(
+        eq(documentVersions.orgId, s.actor.orgId),
+        eq(documentVersions.documentId, documentId),
+        ne(documentVersions.source, 'upload'),
+      ),
+    )
+    .orderBy(desc(documentVersions.versionNo))
+    .limit(1);
+  return row;
+}
+
+export class SystemMadeError extends ConflictError {
+  constructor() {
+    super('errors.documents.systemMade');
+  }
+}
+
+/** Throws SystemMadeError when the system has put a version on the document. */
+export async function assertTakesUserVersions(s: ScopedSession, documentId: string): Promise<void> {
+  if (await latestSystemVersion(s, documentId)) throw new SystemMadeError();
+}
+
+/**
+ * The version a consumer gets when it names none: the latest the system made if the system made
+ * any (so a version a user managed to add earlier is never served in its place), else the
+ * document's current version.
+ */
+export async function servedVersionId(
+  s: ScopedSession,
+  document: Pick<DocumentRow, 'id' | 'currentVersionId'>,
+): Promise<string | null> {
+  return (await latestSystemVersion(s, document.id))?.id ?? document.currentVersionId;
+}
+
 async function pickVersion(
   s: ScopedSession,
   document: DocumentRow,
   versionId: string | undefined,
 ): Promise<DocumentVersionRow> {
-  const id = versionId ?? document.currentVersionId;
+  const id = versionId ?? (await servedVersionId(s, document));
   if (!id) throw new NotFoundError('errors.documents.noVersion');
   const [version] = await s.tx
     .select()
@@ -581,6 +628,11 @@ export interface DocumentTarget {
 export interface StoreDocumentInput extends DocumentTarget {
   mediaType: string;
   bytes: Uint8Array;
+  /**
+   * Who made the file. Left out, it is the system's: the document is then closed to versions from
+   * people and consumers are served the system's version (fails closed, so a module that forgets
+   * to say is safe). Only a person's own file is stored with `source: 'upload'`, named explicitly.
+   */
   source?: DocumentVersionRow['source'];
 }
 
@@ -729,7 +781,7 @@ export async function storeDocument(
         mediaType: input.mediaType,
         size: input.bytes.length,
         sha256: sha256Hex(input.bytes),
-        source: input.source ?? 'upload',
+        source: input.source ?? 'generated',
         scanStatus: verdict.status === 'clean' ? 'clean' : 'not_scanned',
       },
       deps,
@@ -771,6 +823,8 @@ export async function requestUpload(
     const existing = await s.get(documentsResource, requested.documentId);
     if (existing.documentTypeId !== type.id)
       throw new ValidationError('errors.documents.typeMismatch');
+    // A document the system made (a payslip, a letter, a signed copy) takes no version from a user.
+    await assertTakesUserVersions(s, existing.id);
     input = {
       ...requested,
       ownerEntityType: existing.ownerEntityType,
@@ -863,6 +917,7 @@ async function scopeOfOwned(
 ): Promise<Pick<DocumentTarget, OwnedFields>> {
   if (target.documentId) {
     const existing = await s.get(documentsResource, target.documentId);
+    await assertTakesUserVersions(s, existing.id);
     if (
       existing.ownerEntityType !== target.ownerEntityType ||
       existing.ownerEntityId !== target.ownerEntityId
@@ -890,14 +945,11 @@ export async function requestOwnedUpload(
 /** `storeDocument` for client-driven requests: scope comes from the owner registry, not the input. */
 export async function storeOwnedDocument(
   s: ScopedSession,
-  input: OwnedTarget & {
-    mediaType: string;
-    bytes: Uint8Array;
-    source?: DocumentVersionRow['source'];
-  },
+  input: OwnedTarget & { mediaType: string; bytes: Uint8Array },
   deps: DocumentDeps = {},
 ): Promise<{ document: DocumentRow; version: DocumentVersionRow }> {
-  return storeDocument(s, { ...input, ...(await scopeOfOwned(s, input)) }, deps);
+  // Bytes that came from a person through a client-driven path are the person's own file.
+  return storeDocument(s, { ...input, ...(await scopeOfOwned(s, input)), source: 'upload' }, deps);
 }
 
 export type CompleteUploadResult =
@@ -947,6 +999,11 @@ export async function completeUpload(
   }
 
   const type = await getDocumentTypeById(s, intent.documentTypeId);
+  // The system may have put its own version on the document since this upload was requested
+  // (it was signed, or regenerated): nothing a user uploads can take its place.
+  if (intent.documentId && (await latestSystemVersion(s, intent.documentId))) {
+    return reject('errors.documents.systemMade');
+  }
   const bytes = await store.get(intent.storageKey);
   if (!bytes) return { status: 'rejected', code: 'errors.documents.missingObject' };
   try {

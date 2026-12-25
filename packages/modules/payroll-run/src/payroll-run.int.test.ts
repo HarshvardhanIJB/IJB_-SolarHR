@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq } from '@solarhr/db/orm';
+import { and, desc, eq, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   legalEntities,
@@ -7,8 +7,16 @@ import {
   payrollHolds,
   payrollRunPeople,
   payrollRuns,
+  ruleFieldProvenance,
+  ruleVersions,
 } from '@solarhr/db';
-import { AccessDeniedError, approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  approveRequest,
+  getFieldCipher,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -64,7 +72,9 @@ import {
   verifyRun,
   addMonths,
 } from './index';
-import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
+import { computeEmployee, fromJson, salaryTaxCalculator } from '@solarhr/payroll';
+import { clearRuleBookCache, reopenField, verifyField } from '@solarhr/module-rules';
+import { SEAL } from './constants';
 import { loadEnv } from './gather';
 import { fullMonthInput } from './pure';
 import { loadReplayRows } from './stages';
@@ -923,6 +933,19 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       );
     }, 300_000);
 
+    it('names August as a period the pay group locked, for each of its members (tax months)', async () => {
+      const { taxMonthFactsOf } = await import('./gather');
+      const facts = await as(preparer, (s) =>
+        taxMonthFactsOf(s, { periodFrom: SEP.from }, { start: '2026-04-01', end: '2027-03-31' }, [
+          team.fx.persons.bala,
+          team.fx.persons.dev,
+        ]),
+      );
+      // Dev was held in August: still a member of August's run (the held row is his month's record).
+      expect(facts.get(team.fx.persons.bala)?.groupLockedPeriods).toEqual([AUG.from]);
+      expect(facts.get(team.fx.persons.dev)?.groupLockedPeriods).toEqual([AUG.from]);
+    });
+
     it('opens September only after August is locked, and finds the loss of pay period close handed over', async () => {
       const run = await as(preparer, (s) =>
         createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month: SEP.month }),
@@ -1341,6 +1364,146 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
           (c) => c.key === 'attendance_reopened',
         ),
       ).toBeUndefined();
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('a rule value reopened after a run was sent (a real site)', () => {
+    let runOne: string;
+
+    const STAND_IN = 'whole_version';
+    const strict = (on: boolean) =>
+      db().update(orgs).set({ requireVerifiedRules: on }).where(eq(orgs.id, t.orgId));
+    /** Every value signed off, as a real site has them before it sends a run. */
+    const verifyAll = async () => {
+      await db()
+        .update(ruleFieldProvenance)
+        .set({ verification: 'verified', verifiedBy: team.admin.userId, verifiedAt: new Date() })
+        .where(eq(ruleFieldProvenance.orgId, t.orgId));
+      // The demo's company policies were seeded with nothing to sign. A real site's values are entered
+      // in the studio and each has its sign-off, so these get one to stand for it.
+      await db().execute(
+        sql`insert into rule_field_provenance (org_id, version_id, field, value_hash, verification, verified_by, verified_at) select v.org_id, v.id, ${STAND_IN}, 'test', 'verified', ${team.admin.userId}::uuid, now() from rule_versions v where v.org_id = ${t.orgId}::uuid and v.status = 'approved' and not exists (select 1 from rule_field_provenance p where p.version_id = v.id)`,
+      );
+      await db().execute(
+        sql`update rule_versions v set verified = true where v.org_id = ${t.orgId}::uuid and v.status = 'approved' and exists (select 1 from rule_field_provenance p where p.version_id = v.id)`,
+      );
+      clearRuleBookCache(t.orgId);
+    };
+    /** The rule versions a computed run used. */
+    const usedBy = async (id: string) => {
+      const [row] = await db().select().from(payrollRuns).where(eq(payrollRuns.id, id));
+      const text = await getFieldCipher().decrypt(row!.totalsEnc!, {
+        orgId: t.orgId,
+        purpose: SEAL.totals,
+      });
+      return fromJson<{ pin: { versionIds: string[] } }>(text).pin.versionIds;
+    };
+    const versions = () =>
+      db()
+        .select()
+        .from(ruleVersions)
+        .where(and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.status, 'approved')));
+    /** A version with shipped values of its own to sign, among these or among all the others. */
+    const withValues = async (test: (v: { versionKey: string; packKey: string }) => boolean) => {
+      const signed = await db()
+        .select()
+        .from(ruleFieldProvenance)
+        .where(
+          and(eq(ruleFieldProvenance.orgId, t.orgId), ne(ruleFieldProvenance.field, STAND_IN)),
+        );
+      const version = (await versions()).find(
+        (v) => test(v) && signed.some((p) => p.versionId === v.id),
+      )!;
+      return { version, field: signed.find((p) => p.versionId === version.id)!.field };
+    };
+    const reopen = async (test: (v: { versionKey: string; packKey: string }) => boolean) => {
+      const { version, field } = await withValues(test);
+      const reference = { versionId: version.id, field };
+      await as(team.admin, (s) =>
+        reopenField(s, { ...reference, reason: 'The notification reads differently.' }),
+      );
+      return reference;
+    };
+    /** Signed off again: a shipped value on a real site takes two people. */
+    const signOff = async (value: { versionId: string; field: string }) => {
+      for (const who of [team.admin, team.hr]) {
+        const done = await as(who, (s) =>
+          verifyField(s, { ...value, note: 'Checked against the notification.' }),
+        );
+        if (done.versionVerified) return;
+      }
+      throw new Error('The version is still unverified');
+    };
+    /** An off-cycle award for one person, computed, sent, verified and approved. */
+    const approvedAward = async (label: string, payDate: string) => {
+      const personId = team.fx.persons.asha;
+      const run = await as(preparer, (s) =>
+        createRun(s, {
+          payGroupId: team.payGroupId,
+          kind: 'off_cycle',
+          label,
+          payDate,
+          personIds: [personId],
+        }),
+      );
+      const award = await as(preparer, (s) =>
+        requestAdjustment(s, {
+          runId: run.id,
+          personId,
+          typeId: spotAward,
+          amount: '250000',
+          reason: 'Award for the handover.',
+        }),
+      );
+      await decide(approver, 'payroll.adjustment', award.id);
+      await compute(run.id);
+      await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
+      await as(verifier, (s) => markReviewed(s, { runId: run.id, personIds: [personId] }));
+      await as(verifier, (s) => verifyRun(s, { runId: run.id }));
+      await as(approver, (s) => approveRun(s, { runId: run.id }));
+      return run.id;
+    };
+
+    beforeAll(async () => {
+      await verifyAll();
+      await strict(true);
+      runOne = await approvedAward('Handover award', '2026-09-29');
+    });
+    afterAll(async () => {
+      await strict(false);
+    });
+
+    it('is not locked while a value it used is reopened, and says which gate stops it', async () => {
+      const used = await usedBy(runOne);
+      const value = await reopen((v) => used.includes(v.versionKey));
+      expect((await rejection(as(preparer, (s) => lockRun(s, { runId: runOne }))))?.code).toBe(
+        'errors.rules.unverifiedInUse',
+      );
+      // The second line of defence, without the gate: the run no longer replays as it was computed.
+      const approved = await as(preparer, (s) => getRun(s, { runId: runOne }));
+      expect(approved.status).toBe('approved');
+      const [stored] = await db().select().from(payrollRuns).where(eq(payrollRuns.id, runOne));
+      expect((await as(preparer, (s) => replayStoredRun(s, stored!))).identical).toBe(false);
+      await signOff(value);
+    });
+
+    it('locks once it is signed off again, whatever the state of a rule it never used', async () => {
+      const used = await usedBy(runOne);
+      const usedPacks = new Set(
+        (await versions()).filter((v) => used.includes(v.versionKey)).map((v) => v.packKey),
+      );
+      await reopen((v) => !usedPacks.has(v.packKey));
+      const locked = await as(preparer, (s) => lockRun(s, { runId: runOne }));
+      expect(locked.status).toBe('locked');
+    });
+
+    it('still locks on unverified values where verified rules are not required (the demo)', async () => {
+      await strict(false);
+      const used = await usedBy(runOne);
+      await reopen((v) => used.includes(v.versionKey));
+      const run = await approvedAward('Second award', '2026-09-30');
+      expect((await as(preparer, (s) => lockRun(s, { runId: run }))).status).toBe('locked');
     });
   });
 

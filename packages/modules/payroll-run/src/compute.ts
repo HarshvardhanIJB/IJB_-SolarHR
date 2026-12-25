@@ -45,6 +45,9 @@ import {
   compensationOf,
   keyedHash,
   loadEarlier,
+  taxMonthArgs,
+  taxMonthFactsOf,
+  type TaxMonthFacts,
   loadEnv,
   loadFormerMembers,
   loadMembers,
@@ -347,6 +350,21 @@ export async function buildRows(
     todo.filter((r) => r.afterExit).map((r) => r.personId),
     { legalEntityId: run.legalEntityId },
   );
+  // Tax first year (missing month): months the person's own pay group locked without them, and
+  // months in no pay group; after exit, this legal entity's only (as its year to date).
+  const taxMonths = await taxMonthFactsOf(
+    s,
+    run,
+    env.taxYear,
+    todo.filter((r) => !r.afterExit).map((r) => r.personId),
+  );
+  const taxMonthsAfterExit = await taxMonthFactsOf(
+    s,
+    run,
+    env.taxYear,
+    todo.filter((r) => r.afterExit).map((r) => r.personId),
+    { legalEntityId: run.legalEntityId },
+  );
   const noLongerOwed = await codesNoLongerOwed(s, earlier.values());
   const orgId = s.actor.orgId;
   // Read before the inputs: a declaration that changes while the run is computed leaves it stale.
@@ -366,6 +384,7 @@ export async function buildRows(
           earlier: earlierAfterExit.get(row.personId) ?? [],
           oneOffs: oneOffs.get(row.personId),
           opening: afterExitStandings.get(row.personId),
+          taxMonths: taxMonthsAfterExit.get(row.personId),
         }),
       );
       if (onProgress && done % PROGRESS_EVERY === 0) await onProgress(done);
@@ -467,6 +486,7 @@ export async function buildRows(
       esiPeriodNumber: env.esiPeriodNumber,
       earlier: mine,
       opening: openingArgs(env, before),
+      ...taxMonthArgs(taxMonths.get(row.personId)),
       noLongerOwed,
       oneOffEarnings: extra.earnings,
       deductions: extra.deductions,
@@ -1069,6 +1089,7 @@ async function buildAfterExit(
     earlier: EarlierRow[];
     oneOffs: OneOffs | undefined;
     opening: PersonOpening | undefined;
+    taxMonths?: TaxMonthFacts | undefined;
   },
 ): Promise<BuiltRow> {
   const extra: OneOffs = facts.oneOffs ?? {
@@ -1127,6 +1148,7 @@ async function buildAfterExit(
     esiPeriodNumber: env.esiPeriodNumber,
     earlier: facts.earlier,
     opening: openingArgs(env, before),
+    ...taxMonthArgs(facts.taxMonths),
     oneOffEarnings: extra.earnings,
     deductions: extra.deductions,
     skipMonthlyLevies: env.policy.offCyclePtExempt,

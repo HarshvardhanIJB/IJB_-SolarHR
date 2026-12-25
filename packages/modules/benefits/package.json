@@ -1,0 +1,37 @@
+{
+  "name": "@solarhr/module-benefits",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./reference": "./src/reference.ts",
+    "./seed": "./src/seed.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/seed-run.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-expenses": "workspace:*",
+    "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-payroll-run": "workspace:*",
+    "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/payroll": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-leave": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
+    "tsx": "4.23.15"
+  }
+}

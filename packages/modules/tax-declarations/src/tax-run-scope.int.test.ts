@@ -18,17 +18,27 @@ import { setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { addEmployeeLogin } from '@solarhr/module-period-close/testing';
 import {
+  addFormerEmployees,
+  approveRun,
   cancelRun,
   createRun,
   getPersonSheet,
+  getVariance,
+  listAdjustmentTypes,
+  lockRun,
+  markReviewed,
   queueCompute,
+  registerFormerPaymentCheck,
   registerTaxDeclarationSource,
+  requestAdjustment,
   requestHold,
   runChecks,
   runComputeSweep,
   sendForVerification,
   setPayrollRunClockOverride,
+  verifyRun,
 } from '@solarhr/module-payroll-run';
 import {
   addTeamKyc,
@@ -51,9 +61,9 @@ import { declarationSource } from './source';
  * Who computes a run reads the declarations of the people in it, and no one else's: the question is
  * whether they may prepare the run (its legal entity), not where each member is employed today. A
  * preparer limited to one entity or to a department computes a run holding someone who was rehired
- * into another entity and someone about to transfer there. Someone who may not prepare that run is
- * told whose declaration they could not read. The two preparers hold only the right to prepare and
- * to see runs, so nothing but the run lets them read.
+ * into another entity and someone about to transfer there, and pays a former employee after exit.
+ * Someone who may not prepare that run is told whose declaration they could not read. The scoped
+ * preparers hold only the right to prepare and to see runs, so nothing but the run lets them read.
  */
 
 const gate = await databaseTestGate();
@@ -74,6 +84,9 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
   let ofEntity: Actor;
   let ofDepartment: Actor;
   let ofAnotherEntity: Actor;
+  let ofTeam: Actor;
+  let verifier: Actor;
+  let bala: Actor;
   let runId: string;
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
@@ -187,7 +200,11 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
       })
     ).actor();
     // Sees every run, and prepares as of a department none of the team is in.
-    const withPrepare = async (name: string, scopeType: 'department' | 'entity', ref: string) => {
+    const withPrepare = async (
+      name: string,
+      scopeType: 'department' | 'entity' | 'team',
+      ref: string | null,
+    ) => {
       const staff = await createCompStaff(t, { name, roleKey: 'run_reader' });
       await db()
         .insert(roleAssignments)
@@ -203,6 +220,15 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
     };
     ofDepartment = await withPrepare('Devika Department Demo-Scope', 'department', elsewhere.id);
     ofAnotherEntity = await withPrepare('Omar Otherentity Demo-Scope', 'entity', other.id);
+    ofTeam = await withPrepare('Tara Team Demo-Scope', 'team', null);
+    verifier = await (
+      await createCompStaff(t, { name: 'Vikram Verifier Demo-Scope', roleKey: 'payroll' })
+    ).actor();
+    bala = await addEmployeeLogin(t, {
+      name: team.fx.names.bala,
+      personId: team.fx.persons.bala,
+      roleKey: 'employee',
+    });
 
     const window = await as(preparer, (s) =>
       proposeWindow(s, {
@@ -225,7 +251,7 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
       )
       .orderBy(desc(approvalRequests.createdAt));
     await as(team.hr, (s) => approveRequest(s, approval!.id, { comment: null }, { now: clock }));
-    for (const actor of [team.managers.director, team.managers.lead]) {
+    for (const actor of [team.managers.director, team.managers.lead, bala]) {
       await as(actor, (s) =>
         saveDraft(s, {
           taxYear: '2026-27',
@@ -241,7 +267,9 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
       holidays: ['2026-08-15'],
       now: clock,
     });
-    // The director was rehired into another entity after August; the lead transfers there in March.
+    // September too, for the after-exit payment: a manager has nobody to confirm once people moved.
+    await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
+    // The director was rehired into another entity after September; the lead transfers there in March.
     await moveElsewhere(team.fx.persons.director, '2026-09-30', '2026-10-01');
     await moveElsewhere(team.fx.persons.lead, '2027-02-28', '2027-03-01');
   }, 600_000);
@@ -251,7 +279,7 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
   });
 
   it('reads nothing of someone in no run of theirs', async () => {
-    for (const actor of [ofEntity, ofDepartment, ofAnotherEntity])
+    for (const actor of [ofEntity, ofDepartment, ofAnotherEntity, ofTeam])
       for (const key of ['director', 'lead', 'head'] as const)
         expect(await payRows(actor, team.fx.persons[key])).toEqual([]);
     runId = (
@@ -261,8 +289,10 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
     ).id;
   });
 
-  it('computes for a preparer limited to the run’s entity, or to a department', async () => {
-    for (const actor of [ofEntity, ofDepartment]) {
+  // The application puts no scope on the right to prepare beyond sight of the run, so a grant for a
+  // team computes the whole run too.
+  it('computes for a preparer limited to the run’s entity, a department or a team', async () => {
+    for (const actor of [ofEntity, ofDepartment, ofTeam]) {
       expect(await computeAs(actor)).toEqual([]);
       expect(await payRows(actor, team.fx.persons.director)).toEqual(['allowed', 'version']);
       const sheet = await as(preparer, (s) =>
@@ -365,5 +395,96 @@ describe.skipIf(!gate.available)('a pay run and who may read its declarations (d
   it('stops reading once the run is gone', async () => {
     await as(preparer, (s) => cancelRun(s, { runId }));
     expect(await payRows(ofEntity, team.fx.persons.director)).toEqual([]);
+  });
+
+  it('reads a former employee’s declaration for the preparer who pays them after exit', async () => {
+    const leaver = team.fx.persons.bala;
+    // Gone at the end of August: a former employee by September.
+    await db().transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(sql`
+        update employments set end_date = '2026-08-31'
+         where person_id = ${leaver}::uuid and end_date is null`);
+    });
+    registerFormerPaymentCheck('tax-test', async () => new Map());
+    const regular = async (month: string) => {
+      runId = (
+        await as(preparer, (s) =>
+          createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month }),
+        )
+      ).id;
+      expect(await computeAs(preparer)).toEqual([]);
+      await as(preparer, (s) => sendForVerification(s, { runId }));
+      const flagged = (await as(verifier, (s) => getVariance(s, { runId }))).people
+        .filter((x) => x.flagged)
+        .map((x) => x.personId);
+      if (flagged.length) await as(verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
+      await as(verifier, (s) => verifyRun(s, { runId }));
+      await as(team.reviewer, (s) => approveRun(s, { runId }));
+      await as(preparer, (s) => lockRun(s, { runId }));
+    };
+    await regular('2026-08');
+    await regular('2026-09');
+    runId = (
+      await as(preparer, (s) =>
+        createRun(s, {
+          payGroupId: team.payGroupId,
+          kind: 'supplementary',
+          month: '2026-09',
+          label: 'After exit',
+          payDate: '2026-09-28',
+        }),
+      )
+    ).id;
+    expect(await payRows(ofEntity, leaver)).toEqual([]);
+    await as(ofEntity, (s) => addFormerEmployees(s, { runId, personIds: [leaver] }));
+    const row = async () =>
+      (
+        await db()
+          .select({
+            mode: payrollRunPeople.mode,
+            afterExit: payrollRunPeople.afterExit,
+            status: payrollRunPeople.resultStatus,
+            codes: payrollRunPeople.issueCodes,
+          })
+          .from(payrollRunPeople)
+          .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, leaver)))
+      )[0];
+    // The row is there, and not a release, before anything is computed.
+    expect(await row()).toMatchObject({ mode: 'one_off', afterExit: true });
+    expect(await payRows(ofEntity, leaver)).toEqual(['allowed', 'version']);
+    // Something to pay: an award earned before they left.
+    const award = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'spot_award',
+    )!.id;
+    const asked = await as(preparer, (s) =>
+      requestAdjustment(s, {
+        runId,
+        personId: leaver,
+        typeId: award,
+        amount: '5000000',
+        reason: 'An invented award for the test.',
+      }),
+    );
+    const [approval] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, 'payroll.adjustment'),
+          eq(approvalRequests.entityId, asked.id),
+        ),
+      );
+    await as(team.reviewer, (s) =>
+      approveRequest(s, approval!.id, { comment: null }, { now: clock }),
+    );
+    expect(await computeAs(ofEntity)).toEqual([]);
+    const computed = (await row())!;
+    expect(computed.status, JSON.stringify(computed.codes)).toBe('ok');
+    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId: leaver }));
+    const old = sheet.tax!.regimes.find((r) => r.regime === 'old')!;
+    expect(old.lines.find((l) => l.key === 'deduction.investments')?.amount).toBe('15000000');
+    expect(await computeAs(ofAnotherEntity)).toContain(leaver);
+    expect((await row())!.status).toBe('blocked');
   });
 });

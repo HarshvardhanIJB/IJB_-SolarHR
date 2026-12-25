@@ -4,6 +4,7 @@ import { AccessDeniedError, grantsFor, hasPermission, type ScopedSession } from 
 import {
   entitySpans,
   firstPaidMonths,
+  knownNilMonths,
   openingStanding,
   payrollRunToday,
   policyBook,
@@ -61,10 +62,11 @@ export async function openingPayProgress(s: ScopedSession): Promise<OpeningProgr
     .orderBy(people.fullName);
   const ids = everyone.map((x) => x.id);
   if (ids.length === 0) return none;
-  const [covers, spans, paid] = [
+  const [covers, spans, paid, nil] = [
     await coverage(s, { personIds: ids, taxYear }),
     await entitySpans(s, ids),
     await firstPaidMonths(s, ids, taxYear),
+    await knownNilMonths(s, { personIds: ids, taxYear, runMonth: today.slice(0, 7) }),
   ];
   const out: OpeningProgress = { ...none, missing: [] };
   for (const person of everyone) {
@@ -75,6 +77,7 @@ export async function openingPayProgress(s: ScopedSession): Promise<OpeningProgr
       runMonth: today.slice(0, 7),
       covers: mine,
       firstPaid: paid.get(person.id) ?? new Map(),
+      knownNil: nil.get(person.id),
     });
     if (standing.state !== 'complete') out.missing.push({ personId: person.id, name: person.name });
     else if (mine.length > 0) out.done += 1;

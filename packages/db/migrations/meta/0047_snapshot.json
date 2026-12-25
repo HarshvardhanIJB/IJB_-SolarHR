@@ -1,6 +1,6 @@
 {
-  "id": "8e60defc-fae0-4ba8-a7f7-21a1115c8043",
-  "prevId": "aeeece39-49e1-4dfe-a990-5160b8fd190b",
+  "id": "7a526e7e-4dd7-409e-9597-d3881ee4b009",
+  "prevId": "9fee666a-69af-416c-8c6d-ca9d9a0aa74e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -60963,8 +60963,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.tax_declaration_settings": {
-      "name": "tax_declaration_settings",
+    "public.timesheet_breaks": {
+      "name": "timesheet_breaks",
       "schema": "",
       "columns": {
         "id": {
@@ -60980,19 +60980,413 @@
           "primaryKey": false,
           "notNull": true
         },
-        "joiner_days": {
-          "name": "joiner_days",
+        "version_id": {
+          "name": "version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minutes": {
+          "name": "minutes",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": 30
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "timesheet_breaks_org_id_orgs_id_fk": {
+          "name": "timesheet_breaks_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_breaks",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         },
-        "onboarding_heads": {
-          "name": "onboarding_heads",
-          "type": "jsonb",
+        "timesheet_breaks_version_id_timesheet_versions_id_fk": {
+          "name": "timesheet_breaks_version_id_timesheet_versions_id_fk",
+          "tableFrom": "timesheet_breaks",
+          "tableTo": "timesheet_versions",
+          "columnsFrom": [
+            "version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_breaks_person_id_people_id_fk": {
+          "name": "timesheet_breaks_person_id_people_id_fk",
+          "tableFrom": "timesheet_breaks",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_breaks_day_uq": {
+          "name": "timesheet_breaks_day_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "version_id",
+            "work_date"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_breaks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_breaks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_breaks_minutes_ck": {
+          "name": "timesheet_breaks_minutes_ck",
+          "value": "\"timesheet_breaks\".\"minutes\" between 0 and 720"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_entries": {
+      "name": "timesheet_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_code": {
+          "name": "project_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "left_out": {
+          "name": "left_out",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": false
+        }
+      },
+      "indexes": {
+        "timesheet_entries_person_date_idx": {
+          "name": "timesheet_entries_person_date_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "timesheet_entries_org_id_orgs_id_fk": {
+          "name": "timesheet_entries_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_entries",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_entries_version_id_timesheet_versions_id_fk": {
+          "name": "timesheet_entries_version_id_timesheet_versions_id_fk",
+          "tableFrom": "timesheet_entries",
+          "tableTo": "timesheet_versions",
+          "columnsFrom": [
+            "version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_entries_person_id_people_id_fk": {
+          "name": "timesheet_entries_person_id_people_id_fk",
+          "tableFrom": "timesheet_entries",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_entries_task_id_timesheet_project_tasks_id_fk": {
+          "name": "timesheet_entries_task_id_timesheet_project_tasks_id_fk",
+          "tableFrom": "timesheet_entries",
+          "tableTo": "timesheet_project_tasks",
+          "columnsFrom": [
+            "task_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_entries_line_uq": {
+          "name": "timesheet_entries_line_uq",
+          "nullsNotDistinct": true,
+          "columns": [
+            "version_id",
+            "work_date",
+            "project_code",
+            "task_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_entries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_entries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_entries_minutes_ck": {
+          "name": "timesheet_entries_minutes_ck",
+          "value": "\"timesheet_entries\".\"minutes\" between 1 and 1440"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_fillers": {
+      "name": "timesheet_fillers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "timesheet_fillers_org_id_orgs_id_fk": {
+          "name": "timesheet_fillers_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_fillers",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_fillers_uq": {
+          "name": "timesheet_fillers_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "kind",
+            "target_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_fillers\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_fillers\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_fillers_kind_ck": {
+          "name": "timesheet_fillers_kind_ck",
+          "value": "\"timesheet_fillers\".\"kind\" in ('department', 'grade', 'position')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_project_tasks": {
+      "name": "timesheet_project_tasks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_code": {
+          "name": "project_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_by": {
           "name": "created_by",
@@ -61023,9 +61417,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "tax_declaration_settings_org_id_orgs_id_fk": {
-          "name": "tax_declaration_settings_org_id_orgs_id_fk",
-          "tableFrom": "tax_declaration_settings",
+        "timesheet_project_tasks_org_id_orgs_id_fk": {
+          "name": "timesheet_project_tasks_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_project_tasks",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -61039,11 +61433,13 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "tax_declaration_settings_org_uq": {
-          "name": "tax_declaration_settings_org_uq",
+        "timesheet_project_tasks_uq": {
+          "name": "timesheet_project_tasks_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "org_id"
+            "org_id",
+            "project_code",
+            "name"
           ]
         }
       },
@@ -61055,20 +61451,15 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"tax_declaration_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_declaration_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"timesheet_project_tasks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_project_tasks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
-      "checkConstraints": {
-        "tax_declaration_settings_days_ck": {
-          "name": "tax_declaration_settings_days_ck",
-          "value": "\"tax_declaration_settings\".\"joiner_days\" between 0 and 366"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.tax_declarations": {
-      "name": "tax_declarations",
+    "public.timesheet_projects": {
+      "name": "timesheet_projects",
       "schema": "",
       "columns": {
         "id": {
@@ -61084,20 +61475,420 @@
           "primaryKey": false,
           "notNull": true
         },
+        "project_code": {
+          "name": "project_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "client_name": {
+          "name": "client_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "site_name": {
+          "name": "site_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'everyone'"
+        },
+        "team_position_ids": {
+          "name": "team_position_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "timesheet_projects_org_id_orgs_id_fk": {
+          "name": "timesheet_projects_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_projects",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_projects_legal_entity_id_legal_entities_id_fk": {
+          "name": "timesheet_projects_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "timesheet_projects",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_projects_code_uq": {
+          "name": "timesheet_projects_code_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "project_code"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_projects\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_projects\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_projects_access_ck": {
+          "name": "timesheet_projects_access_ck",
+          "value": "\"timesheet_projects\".\"access\" in ('everyone', 'teams', 'closed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_reminders": {
+      "name": "timesheet_reminders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "person_id": {
           "name": "person_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
         },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
+        "week_start": {
+          "name": "week_start",
+          "type": "date",
           "primaryKey": false,
           "notNull": true
         },
-        "version_no": {
-          "name": "version_no",
+        "recipient_user_id": {
+          "name": "recipient_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ref": {
+          "name": "ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "timesheet_reminders_org_id_orgs_id_fk": {
+          "name": "timesheet_reminders_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_reminders",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_reminders_person_id_people_id_fk": {
+          "name": "timesheet_reminders_person_id_people_id_fk",
+          "tableFrom": "timesheet_reminders",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_reminders_uq": {
+          "name": "timesheet_reminders_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "kind",
+            "person_id",
+            "week_start",
+            "recipient_user_id",
+            "ref"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_reminders\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_reminders_kind_ck": {
+          "name": "timesheet_reminders_kind_ck",
+          "value": "\"timesheet_reminders\".\"kind\" in ('not_submitted', 'waiting', 'closed')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_settings": {
+      "name": "timesheet_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_start_day": {
+          "name": "week_start_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_day_minutes": {
+          "name": "max_day_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tolerance_minutes": {
+          "name": "tolerance_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remind_after_days": {
+          "name": "remind_after_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remind_approver_after_days": {
+          "name": "remind_approver_after_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "closed_swept_at": {
+          "name": "closed_swept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "timesheet_settings_org_id_orgs_id_fk": {
+          "name": "timesheet_settings_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_settings",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "timesheet_settings_org_uq": {
+          "name": "timesheet_settings_org_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"timesheet_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "timesheet_settings_day_ck": {
+          "name": "timesheet_settings_day_ck",
+          "value": "\"timesheet_settings\".\"week_start_day\" between 1 and 7"
+        },
+        "timesheet_settings_max_ck": {
+          "name": "timesheet_settings_max_ck",
+          "value": "\"timesheet_settings\".\"max_day_minutes\" between 60 and 1440"
+        },
+        "timesheet_settings_tolerance_ck": {
+          "name": "timesheet_settings_tolerance_ck",
+          "value": "\"timesheet_settings\".\"tolerance_minutes\" between 0 and 1440"
+        },
+        "timesheet_settings_remind_ck": {
+          "name": "timesheet_settings_remind_ck",
+          "value": "\"timesheet_settings\".\"remind_after_days\" between 0 and 30 and \"timesheet_settings\".\"remind_approver_after_days\" between 0 and 30"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.timesheet_versions": {
+      "name": "timesheet_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_id": {
+          "name": "week_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
@@ -61109,937 +61900,8 @@
           "notNull": true,
           "default": "'draft'"
         },
-        "regime": {
-          "name": "regime",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "data_enc": {
-          "name": "data_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reopen_id": {
-          "name": "reopen_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_at": {
-          "name": "submitted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "submitted_by": {
-          "name": "submitted_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tax_declarations_draft_uq": {
-          "name": "tax_declarations_draft_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tax_declarations\".\"status\" = 'draft'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tax_declarations_year_idx": {
-          "name": "tax_declarations_year_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tax_declarations_org_id_orgs_id_fk": {
-          "name": "tax_declarations_org_id_orgs_id_fk",
-          "tableFrom": "tax_declarations",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tax_declarations_person_id_people_id_fk": {
-          "name": "tax_declarations_person_id_people_id_fk",
-          "tableFrom": "tax_declarations",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tax_declarations_version_uq": {
-          "name": "tax_declarations_version_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "person_id",
-            "tax_year",
-            "version_no"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"tax_declarations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_declarations\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "tax_declarations_status_ck": {
-          "name": "tax_declarations_status_ck",
-          "value": "\"tax_declarations\".\"status\" in ('draft', 'submitted')"
-        },
-        "tax_declarations_regime_ck": {
-          "name": "tax_declarations_regime_ck",
-          "value": "\"tax_declarations\".\"regime\" is null or \"tax_declarations\".\"regime\" in ('new', 'old')"
-        },
-        "tax_declarations_submitted_ck": {
-          "name": "tax_declarations_submitted_ck",
-          "value": "(\"tax_declarations\".\"status\" = 'submitted') = (\"tax_declarations\".\"submitted_at\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_proof_decisions": {
-      "name": "tax_proof_decisions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_key": {
-          "name": "item_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision_no": {
-          "name": "decision_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_enc": {
-          "name": "amount_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "proof_ids": {
-          "name": "proof_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "tax_proof_decisions_org_id_orgs_id_fk": {
-          "name": "tax_proof_decisions_org_id_orgs_id_fk",
-          "tableFrom": "tax_proof_decisions",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tax_proof_decisions_person_id_people_id_fk": {
-          "name": "tax_proof_decisions_person_id_people_id_fk",
-          "tableFrom": "tax_proof_decisions",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tax_proof_decisions_no_uq": {
-          "name": "tax_proof_decisions_no_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "person_id",
-            "tax_year",
-            "item_key",
-            "decision_no"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"tax_proof_decisions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_proof_decisions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "tax_proof_decisions_outcome_ck": {
-          "name": "tax_proof_decisions_outcome_ck",
-          "value": "\"tax_proof_decisions\".\"outcome\" in ('accepted', 'rejected')"
-        },
-        "tax_proof_decisions_shape_ck": {
-          "name": "tax_proof_decisions_shape_ck",
-          "value": "(\"tax_proof_decisions\".\"outcome\" = 'accepted' and \"tax_proof_decisions\".\"amount_enc\" is not null) or (\"tax_proof_decisions\".\"outcome\" = 'rejected' and \"tax_proof_decisions\".\"reason\" is not null and \"tax_proof_decisions\".\"amount_enc\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_proofs": {
-      "name": "tax_proofs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_key": {
-          "name": "item_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "document_id": {
-          "name": "document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "uploaded_by": {
-          "name": "uploaded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "removed_at": {
-          "name": "removed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tax_proofs_person_idx": {
-          "name": "tax_proofs_person_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tax_proofs_org_id_orgs_id_fk": {
-          "name": "tax_proofs_org_id_orgs_id_fk",
-          "tableFrom": "tax_proofs",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tax_proofs_person_id_people_id_fk": {
-          "name": "tax_proofs_person_id_people_id_fk",
-          "tableFrom": "tax_proofs",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tax_proofs_document_id_documents_id_fk": {
-          "name": "tax_proofs_document_id_documents_id_fk",
-          "tableFrom": "tax_proofs",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "tax_proofs_document_uq": {
-          "name": "tax_proofs_document_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "document_id"
-          ]
-        }
-      },
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"tax_proofs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_proofs\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.tax_regime_reopens": {
-      "name": "tax_regime_reopens",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "decided_by": {
-          "name": "decided_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tax_regime_reopens_open_uq": {
-          "name": "tax_regime_reopens_open_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tax_regime_reopens\".\"status\" in ('pending', 'approved')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tax_regime_reopens_org_id_orgs_id_fk": {
-          "name": "tax_regime_reopens_org_id_orgs_id_fk",
-          "tableFrom": "tax_regime_reopens",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tax_regime_reopens_person_id_people_id_fk": {
-          "name": "tax_regime_reopens_person_id_people_id_fk",
-          "tableFrom": "tax_regime_reopens",
-          "tableTo": "people",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"tax_regime_reopens\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_regime_reopens\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "tax_regime_reopens_status_ck": {
-          "name": "tax_regime_reopens_status_ck",
-          "value": "\"tax_regime_reopens\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'used')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.tax_windows": {
-      "name": "tax_windows",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "year_start": {
-          "name": "year_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "year_end": {
-          "name": "year_end",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "declare_opens": {
-          "name": "declare_opens",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "declare_closes": {
-          "name": "declare_closes",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "proof_opens": {
-          "name": "proof_opens",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "proof_closes": {
-          "name": "proof_closes",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "verified_only_from": {
-          "name": "verified_only_from",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "tax_windows_active_uq": {
-          "name": "tax_windows_active_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tax_windows\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "tax_windows_pending_uq": {
-          "name": "tax_windows_pending_uq",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"tax_windows\".\"status\" = 'pending'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "tax_windows_org_id_orgs_id_fk": {
-          "name": "tax_windows_org_id_orgs_id_fk",
-          "tableFrom": "tax_windows",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"tax_windows\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"tax_windows\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "tax_windows_status_ck": {
-          "name": "tax_windows_status_ck",
-          "value": "\"tax_windows\".\"status\" in ('pending', 'active', 'rejected', 'superseded')"
-        },
-        "tax_windows_declare_ck": {
-          "name": "tax_windows_declare_ck",
-          "value": "\"tax_windows\".\"declare_opens\" <= \"tax_windows\".\"declare_closes\""
-        },
-        "tax_windows_proof_ck": {
-          "name": "tax_windows_proof_ck",
-          "value": "\"tax_windows\".\"proof_opens\" <= \"tax_windows\".\"proof_closes\""
-        },
-        "tax_windows_cutoff_ck": {
-          "name": "tax_windows_cutoff_ck",
-          "value": "extract(day from \"tax_windows\".\"verified_only_from\") = 1 and \"tax_windows\".\"verified_only_from\" between \"tax_windows\".\"year_start\" and \"tax_windows\".\"year_end\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.opening_pay_batches": {
-      "name": "opening_pay_batches",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year_start": {
-          "name": "tax_year_start",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year_end": {
-          "name": "tax_year_end",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "file_name": {
-          "name": "file_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "file_sha256": {
-          "name": "file_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "row_count": {
-          "name": "row_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "people_count": {
-          "name": "people_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "issues": {
-          "name": "issues",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "return_check_enc": {
-          "name": "return_check_enc",
+        "correction_reason": {
+          "name": "correction_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -62056,190 +61918,34 @@
           "primaryKey": false,
           "notNull": false
         },
+        "submitted_on": {
+          "name": "submitted_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "decided_at": {
           "name": "decided_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "approved_by": {
-          "name": "approved_by",
-          "type": "uuid",
+        "decision_comment": {
+          "name": "decision_comment",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "opening_pay_batches_org_idx": {
-          "name": "opening_pay_batches_org_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "opening_pay_batches_org_id_orgs_id_fk": {
-          "name": "opening_pay_batches_org_id_orgs_id_fk",
-          "tableFrom": "opening_pay_batches",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"opening_pay_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"opening_pay_batches\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "opening_pay_batches_kind_ck": {
-          "name": "opening_pay_batches_kind_ck",
-          "value": "\"opening_pay_batches\".\"kind\" in ('figures', 'no_earlier_pay')"
-        },
-        "opening_pay_batches_status_ck": {
-          "name": "opening_pay_batches_status_ck",
-          "value": "\"opening_pay_batches\".\"status\" in ('dry_run_errors', 'dry_run_clean', 'awaiting_approval', 'committed', 'rejected')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.opening_pay_records": {
-      "name": "opening_pay_records",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "batch_id": {
-          "name": "batch_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "legal_entity_id": {
-          "name": "legal_entity_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tax_year": {
-          "name": "tax_year",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_no": {
-          "name": "version_no",
+        "total_minutes": {
+          "name": "total_minutes",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "months": {
-          "name": "months",
-          "type": "jsonb",
-          "primaryKey": false,
           "notNull": true,
-          "default": "'[]'::jsonb"
+          "default": 0
         },
-        "data_enc": {
-          "name": "data_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_by": {
-          "name": "approved_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "approved_at": {
-          "name": "approved_at",
-          "type": "timestamp with time zone",
+        "sent": {
+          "name": "sent",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -62271,78 +61977,27 @@
         }
       },
       "indexes": {
-        "opening_pay_records_version_uq": {
-          "name": "opening_pay_records_version_uq",
+        "timesheet_versions_open_uq": {
+          "name": "timesheet_versions_open_uq",
           "columns": [
             {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "legal_entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "version_no",
+              "expression": "week_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "\"opening_pay_records\".\"version_no\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "opening_pay_records_person_idx": {
-          "name": "opening_pay_records_person_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "person_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "tax_year",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
+          "where": "status in ('draft', 'submitted', 'sent_back')",
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "opening_pay_records_org_id_orgs_id_fk": {
-          "name": "opening_pay_records_org_id_orgs_id_fk",
-          "tableFrom": "opening_pay_records",
+        "timesheet_versions_org_id_orgs_id_fk": {
+          "name": "timesheet_versions_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_versions",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -62353,12 +62008,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "opening_pay_records_batch_id_opening_pay_batches_id_fk": {
-          "name": "opening_pay_records_batch_id_opening_pay_batches_id_fk",
-          "tableFrom": "opening_pay_records",
-          "tableTo": "opening_pay_batches",
+        "timesheet_versions_week_id_timesheet_weeks_id_fk": {
+          "name": "timesheet_versions_week_id_timesheet_weeks_id_fk",
+          "tableFrom": "timesheet_versions",
+          "tableTo": "timesheet_weeks",
           "columnsFrom": [
-            "batch_id"
+            "week_id"
           ],
           "columnsTo": [
             "id"
@@ -62366,9 +62021,9 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "opening_pay_records_person_id_people_id_fk": {
-          "name": "opening_pay_records_person_id_people_id_fk",
-          "tableFrom": "opening_pay_records",
+        "timesheet_versions_person_id_people_id_fk": {
+          "name": "timesheet_versions_person_id_people_id_fk",
+          "tableFrom": "timesheet_versions",
           "tableTo": "people",
           "columnsFrom": [
             "person_id"
@@ -62379,12 +62034,12 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "opening_pay_records_legal_entity_id_legal_entities_id_fk": {
-          "name": "opening_pay_records_legal_entity_id_legal_entities_id_fk",
-          "tableFrom": "opening_pay_records",
-          "tableTo": "legal_entities",
+        "timesheet_versions_approval_request_id_approval_requests_id_fk": {
+          "name": "timesheet_versions_approval_request_id_approval_requests_id_fk",
+          "tableFrom": "timesheet_versions",
+          "tableTo": "approval_requests",
           "columnsFrom": [
-            "legal_entity_id"
+            "approval_request_id"
           ],
           "columnsTo": [
             "id"
@@ -62395,13 +62050,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "opening_pay_records_batch_uq": {
-          "name": "opening_pay_records_batch_uq",
+        "timesheet_versions_uq": {
+          "name": "timesheet_versions_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "batch_id",
-            "person_id",
-            "legal_entity_id"
+            "week_id",
+            "version"
           ]
         }
       },
@@ -62413,28 +62067,20 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"opening_pay_records\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"opening_pay_records\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"timesheet_versions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_versions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "opening_pay_records_kind_ck": {
-          "name": "opening_pay_records_kind_ck",
-          "value": "\"opening_pay_records\".\"kind\" in ('figures', 'no_earlier_pay')"
-        },
-        "opening_pay_records_status_ck": {
-          "name": "opening_pay_records_status_ck",
-          "value": "\"opening_pay_records\".\"status\" in ('pending', 'approved', 'rejected')"
-        },
-        "opening_pay_records_data_ck": {
-          "name": "opening_pay_records_data_ck",
-          "value": "(\"opening_pay_records\".\"kind\" = 'figures') = (\"opening_pay_records\".\"data_enc\" is not null)"
+        "timesheet_versions_status_ck": {
+          "name": "timesheet_versions_status_ck",
+          "value": "\"timesheet_versions\".\"status\" in ('draft', 'submitted', 'sent_back', 'rejected', 'approved', 'superseded')"
         }
       },
       "isRLSEnabled": false
     },
-    "public.opening_pay_settings": {
-      "name": "opening_pay_settings",
+    "public.timesheet_weeks": {
+      "name": "timesheet_weeks",
       "schema": "",
       "columns": {
         "id": {
@@ -62450,19 +62096,55 @@
           "primaryKey": false,
           "notNull": true
         },
-        "tolerance_percent": {
-          "name": "tolerance_percent",
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_start": {
+          "name": "week_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "week_end": {
+          "name": "week_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "department_id": {
+          "name": "department_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'draft'"
+        },
+        "current_version": {
+          "name": "current_version",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 5
+          "default": 1
         },
-        "tolerance_floor_paise": {
-          "name": "tolerance_floor_paise",
-          "type": "bigint",
+        "approved_version": {
+          "name": "approved_version",
+          "type": "integer",
           "primaryKey": false,
-          "notNull": true,
-          "default": "10000"
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",
@@ -62491,14 +62173,49 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "timesheet_weeks_start_idx": {
+          "name": "timesheet_weeks_start_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "week_start",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
-        "opening_pay_settings_org_id_orgs_id_fk": {
-          "name": "opening_pay_settings_org_id_orgs_id_fk",
-          "tableFrom": "opening_pay_settings",
+        "timesheet_weeks_org_id_orgs_id_fk": {
+          "name": "timesheet_weeks_org_id_orgs_id_fk",
+          "tableFrom": "timesheet_weeks",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "timesheet_weeks_person_id_people_id_fk": {
+          "name": "timesheet_weeks_person_id_people_id_fk",
+          "tableFrom": "timesheet_weeks",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -62509,11 +62226,13 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "opening_pay_settings_org_uq": {
-          "name": "opening_pay_settings_org_uq",
+        "timesheet_weeks_person_week_uq": {
+          "name": "timesheet_weeks_person_week_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "org_id"
+            "org_id",
+            "person_id",
+            "week_start"
           ]
         }
       },
@@ -62525,18 +62244,18 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"opening_pay_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"opening_pay_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"timesheet_weeks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"timesheet_weeks\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {
-        "opening_pay_settings_percent_ck": {
-          "name": "opening_pay_settings_percent_ck",
-          "value": "\"opening_pay_settings\".\"tolerance_percent\" between 0 and 100"
+        "timesheet_weeks_status_ck": {
+          "name": "timesheet_weeks_status_ck",
+          "value": "\"timesheet_weeks\".\"status\" in ('draft', 'submitted', 'sent_back', 'rejected', 'approved')"
         },
-        "opening_pay_settings_floor_ck": {
-          "name": "opening_pay_settings_floor_ck",
-          "value": "\"opening_pay_settings\".\"tolerance_floor_paise\" >= 0"
+        "timesheet_weeks_dates_ck": {
+          "name": "timesheet_weeks_dates_ck",
+          "value": "\"timesheet_weeks\".\"week_end\" >= \"timesheet_weeks\".\"week_start\""
         }
       },
       "isRLSEnabled": false

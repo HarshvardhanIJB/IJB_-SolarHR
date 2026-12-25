@@ -21,7 +21,7 @@ import {
 import { ArrowLeft, ArrowRight, Check, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useMoney } from '../loans/hooks';
@@ -204,7 +204,17 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
     }));
   const failed = (error: unknown) => toast({ title: fail(error), tone: 'negative' });
 
+  // A new step starts at the top, with focus on its heading: otherwise the page stays where the last
+  // button was, part-way down the step. Done as the heading mounts, and only after a move.
+  const moved = useRef(false);
+  const arrive = useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading || !moved.current) return;
+    moved.current = false;
+    window.scrollTo({ top: 0 });
+    heading.focus({ preventScroll: true });
+  }, []);
   const go = (to: number) => {
+    moved.current = to !== step;
     setDirection(to > step ? 1 : -1);
     setStep(to);
   };
@@ -345,7 +355,9 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 0 && (
         <div className="flex flex-col gap-4" data-testid="step-regime">
-          <h2 className="text-title-3">{t('regimeQuestion')}</h2>
+          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+            {t('regimeQuestion')}
+          </h2>
           <RadioGroup
             aria-label={t('regimeQuestion')}
             variant="cards"
@@ -370,7 +382,9 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 1 && (
         <div className="flex flex-col gap-4" data-testid="step-investments">
-          <h2 className="text-title-3">{t('investmentsTitle')}</h2>
+          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+            {t('investmentsTitle')}
+          </h2>
           <p className="text-callout text-text-2">{t('investmentsText')}</p>
           {effective === 'new' && <Banner tone="info" title={t('newOnly')} />}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -416,7 +430,9 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 2 && (
         <div className="flex flex-col gap-4" data-testid="step-rent">
-          <h2 className="text-title-3">{t('rentTitle')}</h2>
+          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+            {t('rentTitle')}
+          </h2>
           <p className="text-callout text-text-2">{t('rentText')}</p>
           {form.rent.map((line) => (
             <Card key={line.key} padding="md" data-testid="rent-line">
@@ -545,7 +561,9 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 3 && (
         <div className="flex flex-col gap-5" data-testid="step-other">
-          <h2 className="text-title-3">{t('homeLoanTitle')}</h2>
+          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+            {t('homeLoanTitle')}
+          </h2>
           <Field
             label={t('homeLoanLabel')}
             optionalLabel={t('optional')}
@@ -606,7 +624,9 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 4 && (
         <div className="flex flex-col gap-4" data-testid="step-review">
-          <h2 className="text-title-3">{t('reviewTitle')}</h2>
+          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+            {t('reviewTitle')}
+          </h2>
           <ul className="flex flex-col gap-1 text-callout">
             {Object.entries(form.claims)
               .filter(([, v]) => v !== null && v > 0n)

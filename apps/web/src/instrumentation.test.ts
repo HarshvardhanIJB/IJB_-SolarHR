@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetEnvCache } from '@solarhr/core';
 import { register } from './instrumentation';
@@ -33,5 +35,16 @@ describe('web start-up configuration check', () => {
     process.env['NEXT_RUNTIME'] = 'nodejs';
     delete process.env['DEMO_MODE'];
     await expect(register()).resolves.toBeUndefined();
+  });
+});
+
+describe('web start-up and the Edge bundle', () => {
+  it('reaches Node code only behind a condition the bundler can decide', () => {
+    const source = readFileSync(join(import.meta.dirname, 'instrumentation.ts'), 'utf8');
+    expect(source).not.toMatch(/^import (?!type )/m);
+    expect(source.match(/import\(/g)).toHaveLength(1);
+    expect(source).toMatch(
+      /if \(process\.env\.NEXT_RUNTIME === 'nodejs'\) \{\s*const \{ registerNode \} = await import\('\.\/instrumentation-node'\);/,
+    );
   });
 });

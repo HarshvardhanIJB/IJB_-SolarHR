@@ -73,6 +73,14 @@ export const ISSUE_WORDS: Record<string, string> = {
   CARRIED_FORWARD: 'Part of a deduction is carried to the next month.',
   NEGATIVE_NET: 'Deductions are more than pay; the shortfall is carried forward.',
   TDS_NEGATIVE_CLAMPED: 'Tax already deducted is more than due; no tax this month.',
+  TDS_SHORTFALL:
+    'Pay this month cannot cover all the tax due; the rest stays due and is spread over any months left.',
+  TDS_CARRY_IGNORED:
+    'Tax carried from an earlier month is not deducted again; the year’s tax already includes it.',
+  TAX_NIL_PAY_MONTH:
+    'No pay in the locked run of a month shown; counted for tax as a month with no pay.',
+  TAX_NO_PAY_GROUP:
+    'The person was in no pay group for a month they were employed and rent is declared for it: nobody decided that month’s pay.',
   MISSING_HISTORY: 'Pay of an earlier month this change refers to is not on record.',
   HISTORY_IGNORED: 'An earlier month on record was not used.',
   HISTORY_BLOCKED: 'An earlier month on record could not be recalculated.',

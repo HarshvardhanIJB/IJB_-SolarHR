@@ -191,17 +191,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   )
 $$;
 --> statement-breakpoint
--- Whether the user may prepare a run, not yet locked, that pays this person, as the application judges a run:
--- `payroll.run.prepare` and sight of the run (`payroll.run.read`), both for the run's own legal entity, which is its
--- pay group's. A member is not asked where they are employed now: a rehire or a transfer changes nothing about who
--- may compute the run that owes them.
+-- Whether the user may prepare a draft run (the only state a run is computed in) that pays this person, as the
+-- application judges it (payroll-run `queueCompute`): `payroll.run.prepare`, and sight of the run (`payroll.run.read`)
+-- for the run's own legal entity, which is its pay group's. The application puts no scope on the right to prepare
+-- beyond that, so neither does this, save that a grant for another legal entity never counts. A member is not asked
+-- where they are employed now: a rehire or a transfer changes nothing about who may compute the run that owes them.
 CREATE FUNCTION tax_prepares_run_of(p_org uuid, p_person uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.payroll_run_people m
     JOIN public.payroll_runs r ON r.id = m.run_id AND r.org_id = m.org_id
     WHERE m.org_id = p_org AND m.person_id = p_person AND m.state <> 'excluded' AND m.mode <> 'release'
-      AND r.status IN ('draft', 'verifying', 'approving', 'approved')
+      AND r.status = 'draft'
       AND EXISTS (SELECT 1 FROM public.tax_user_grants(p_org, 'payroll.run.prepare') g
         WHERE g.kind <> 'entity' OR g.ref = r.legal_entity_id)
       AND EXISTS (SELECT 1 FROM public.tax_user_grants(p_org, 'payroll.run.read') g
@@ -234,7 +235,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     AND public.tax_user_holds(p_org, 'payroll.run.read')
 $$;
 --> statement-breakpoint
--- The sealed rows a pay calculation needs for one person and year. For who may prepare a run that pays them, who
+-- The sealed rows a pay calculation needs for one person and year. For who may prepare a draft run paying them, who
 -- may prepare a final settlement that reaches them, the person themselves, or a verifier who does. A first row
 -- 'allowed' says the caller may read; no row at all is a refusal, which is not the same as nothing declared.
 CREATE FUNCTION tax_pay_rows(p_org uuid, p_person uuid, p_year text)
