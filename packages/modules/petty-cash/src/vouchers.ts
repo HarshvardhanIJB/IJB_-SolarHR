@@ -341,7 +341,7 @@ export type PostResult =
     }
   | { status: 'sent_for_approval'; reasons: ApprovalReason[]; flags: PettyFlag[] }
   /** The bill looks already paid and no reason was given: nothing was changed. */
-  | { status: 'needs_reason'; flags: PettyFlag[] };
+  | { status: 'needs_reason'; reasons: ApprovalReason[]; flags: PettyFlag[] };
 
 async function sendForApproval(
   s: ScopedSession,
@@ -421,7 +421,7 @@ export async function postDraft(
         after: { reason },
       });
     } else if (!draft.duplicateReason) {
-      return { status: 'needs_reason', flags };
+      return { status: 'needs_reason', reasons: ['duplicate_bill'], flags };
     }
   }
   const settings = await settingsNow(s);

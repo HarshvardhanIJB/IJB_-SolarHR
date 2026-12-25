@@ -164,11 +164,13 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
     }
   };
   const attach = async (actor: Actor, billId: string) => {
+    // A file of its own for every bill: one picture on two bills is a bill claimed twice.
+    const file = Buffer.concat([PNG, Buffer.from(billId)]);
     const ticket = await as(actor, (s) =>
       requestBillUpload(
         s,
         billId,
-        { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: PNG.length },
+        { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: file.length },
         deps(),
       ),
     );
@@ -176,7 +178,7 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       .select()
       .from(documentUploadIntents)
       .where(eq(documentUploadIntents.id, ticket.intentId));
-    await storage.store.put(intent!.storageKey, PNG, { contentType: 'image/png' });
+    await storage.store.put(intent!.storageKey, file, { contentType: 'image/png' });
     return as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
   };
   const approvalOf = async (entityType: string, entityId: string) =>

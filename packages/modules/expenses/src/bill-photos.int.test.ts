@@ -1,0 +1,573 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  billCaptures,
+  billReaderSettings,
+  billReads,
+  documentUploadIntents,
+  expenseBills,
+} from '@solarhr/db';
+import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { readDocument } from '@solarhr/core/documents';
+import { setClockOverride } from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { createCompStaff } from '@solarhr/module-compensation/testing';
+import { createPayrollTeam, type PayrollTeam } from '@solarhr/module-payroll-run/testing';
+import { cameraJpeg } from './photo-fixtures';
+import { scrubPhotoLocation } from './pure/photo';
+import { createClaudeBillReader } from './reader/claude.server';
+import { addEmployeeLogin, seedExpensesForTest } from './testing';
+import {
+  addBill,
+  askReaderOn,
+  completeBillPhoto,
+  createClaim,
+  createStandInReader,
+  decideLine,
+  finishVerification,
+  getClaim,
+  offered,
+  pendingPhotos,
+  readerAvailability,
+  readerSettings,
+  removeBill,
+  requestBillPhoto,
+  runBillReadSweep,
+  runCoordinatePurge,
+  SAMPLE_MARK,
+  setCoordinateRetention,
+  setDuplicateReason,
+  setExpensesClockOverride,
+  submitClaim,
+  switchReaderOff,
+  type BillInput,
+  type BillReader,
+  type PositionInput,
+} from './index';
+
+/*
+ * Bills from their photos, with invented people, vendors and places: reading off, the stand-in and
+ * the Claude reader (against a fake client, never the network); what a person corrects; the same
+ * bill claimed twice; where a bill was captured and who is told; the two-person switch.
+ */
+
+const gate = await databaseTestGate();
+const TZ = 'Asia/Kolkata';
+const clock = new Date(zonedMs('2026-09-28', '10:00', TZ));
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** A picture of an invented sample bill; `n` makes it a different file. */
+const sample = (name: string, n: number) =>
+  Buffer.concat([PNG, Buffer.from(`${SAMPLE_MARK}${name} ${n}`)]);
+const HERE: PositionInput = { state: 'recorded', lat: 18.5211, lng: 73.8574, accuracyM: 30 };
+const REFUSED: PositionInput = { state: 'none', reason: 'refused' };
+const KEY = { apiKey: 'test-key-never-sent', model: 'claude-test' };
+const NO_KEY = { apiKey: null, model: 'claude-test' };
+
+const manual = (over: Partial<BillInput> = {}): BillInput => ({
+  billDate: '2026-09-21',
+  categoryCode: 'LOCAL_TRAVEL',
+  vendor: 'Demo Cabs',
+  description: 'Cab to the site',
+  amountPaise: 84_000n,
+  ...over,
+});
+
+describe.skipIf(!gate.available)('bill photos (database)', () => {
+  let t: SeededTestDatabase;
+  let storage: TestObjectStore;
+  let team: PayrollTeam;
+  let asha: Actor;
+  let bala: Actor;
+  let lead: Actor;
+  let hr: Actor;
+  let admin: Actor;
+  let verifier: Actor;
+  let finance: Actor;
+  let director: Actor;
+  let claimA: string;
+  let claimB: string;
+  let serialA = '';
+  const db = () => t.client.db;
+  const deps = () => ({ store: storage.store });
+  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(db(), actor, work);
+  const rejection = async (promise: PromiseLike<unknown>): Promise<string> => {
+    try {
+      await promise;
+      return 'NOT REFUSED';
+    } catch (error) {
+      const e = error as { message: string; cause?: { message?: string } };
+      return `${e.message} ${e.cause?.message ?? ''}`;
+    }
+  };
+
+  async function upload(
+    actor: Actor,
+    claimId: string,
+    bytes: Buffer,
+    position: PositionInput = REFUSED,
+    mediaType = 'image/png',
+    config = KEY,
+  ) {
+    const { billId, ticket } = await as(actor, (s) =>
+      requestBillPhoto(
+        s,
+        claimId,
+        { fileName: 'bill', mediaType, sizeBytes: bytes.length },
+        deps(),
+      ),
+    );
+    const [intent] = await db()
+      .select()
+      .from(documentUploadIntents)
+      .where(eq(documentUploadIntents.id, ticket.intentId));
+    await storage.store.put(intent!.storageKey, bytes, { contentType: mediaType });
+    const photo = await as(actor, (s) =>
+      completeBillPhoto(
+        s,
+        { claimId, billId, intentId: ticket.intentId, position },
+        deps(),
+        config,
+      ),
+    );
+    return photo;
+  }
+  const sweep = (reader: BillReader | null, timeoutMs?: number) =>
+    runBillReadSweep(db(), {
+      reader,
+      documents: deps(),
+      now: () => clock,
+      ...(timeoutMs ? { timeoutMs } : {}),
+    });
+  const photoOf = async (actor: Actor, claimId: string, captureId: string) =>
+    (await as(actor, (s) => pendingPhotos(s, claimId))).find((p) => p.captureId === captureId)!;
+  const viewBill = async (actor: Actor, claimId: string, billId: string) =>
+    (await as(actor, (s) => getClaim(s, claimId, clock))).bills.find((b) => b.id === billId)!;
+  const storedBytes = async (captureId: string) => {
+    const [capture] = await db().select().from(billCaptures).where(eq(billCaptures.id, captureId));
+    return (await as(admin, (s) => readDocument(s, capture!.documentId, {}, deps()))).bytes;
+  };
+  beforeAll(async () => {
+    storage = await createTestObjectStore();
+    t = await createSeededTestDatabase();
+    await seedExpensesForTest(t);
+    const pinned = () => clock;
+    setClockOverride(pinned);
+    setExpensesClockOverride(pinned);
+    team = await createPayrollTeam(t, { prefix: 'BPX', joinerStart: '2026-08-10' });
+    lead = team.managers.lead;
+    hr = team.hr;
+    admin = await t.actor('admin');
+    asha = await addEmployeeLogin(t, { name: team.fx.names.asha, personId: team.fx.persons.asha });
+    bala = await addEmployeeLogin(t, { name: team.fx.names.bala, personId: team.fx.persons.bala });
+    const staff = async (name: string, roleKey: string) =>
+      (await createCompStaff(t, { name: `${name} Demo-Bill`, roleKey })).actor();
+    verifier = await staff('Vera Verifier', 'hr_executive');
+    finance = await staff('Fiona Finance', 'payroll');
+    director = await staff('Dina Director', 'director');
+    claimA = (await as(asha, (s) => createClaim(s, { purpose: 'Demo site visit' }))).id;
+    claimB = (await as(bala, (s) => createClaim(s, { purpose: 'Demo dealer meeting' }))).id;
+  }, 600_000);
+  afterAll(async () => {
+    setClockOverride(null);
+    setExpensesClockOverride(null);
+    await storage?.cleanup();
+    await t?.drop();
+  });
+
+  describe('with reading off', () => {
+    it('is off until switched on, and not set up without a key', async () => {
+      expect(await as(asha, (s) => readerAvailability(s.tx, s.actor.orgId, KEY))).toBe('off');
+      expect(await as(asha, (s) => readerAvailability(s.tx, s.actor.orgId, NO_KEY))).toBe(
+        'not_configured',
+      );
+    });
+
+    it('keeps the capture, reads nothing and takes the line as typed', async () => {
+      const photo = await upload(asha, claimA, sample('taxi', 1), HERE);
+      expect(photo.reading).toBeNull();
+      expect(await sweep(createStandInReader())).toEqual({
+        done: 0,
+        failed: 0,
+        timedOut: 0,
+        skipped: 0,
+      });
+      const line = await as(asha, (s) =>
+        addBill(s, claimA, manual({ captureId: photo.captureId })),
+      );
+      expect(line).toMatchObject({ hasFile: true });
+      expect(line.fieldSources.vendor!.source).toBe('typed');
+      // The same photo makes one line only.
+      expect(
+        await rejection(
+          as(asha, (s) => addBill(s, claimA, manual({ captureId: photo.captureId }))),
+        ),
+      ).toContain('photoUsed');
+      await as(asha, (s) => removeBill(s, line.id));
+      expect(await as(asha, (s) => pendingPhotos(s, claimA))).toEqual([]);
+    });
+  });
+
+  describe('switching reading on', () => {
+    it('needs a second person, who is shown where the images go', async () => {
+      const asked = await as(hr, (s) => askReaderOn(s));
+      const view = await as(admin, (s) => readerSettings(s, KEY));
+      expect(view.enabled).toBe(false);
+      expect(view.statement).toContain('model provider');
+      expect(view.pending).toMatchObject({ mine: false });
+      expect(
+        await rejection(
+          as(hr, (s) =>
+            approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
+          ),
+        ),
+      ).not.toBe('NOT REFUSED');
+      expect(await rejection(as(hr, (s) => askReaderOn(s)))).toContain('readerAlreadyAsked');
+      expect(await rejection(as(asha, (s) => askReaderOn(s)))).not.toBe('NOT REFUSED');
+      await as(admin, (s) =>
+        approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
+      );
+      const [row] = await db().select().from(billReaderSettings);
+      expect(row).toMatchObject({ enabled: true, enabledBy: hr.userId, approvedBy: admin.userId });
+    });
+
+    it('is refused by the database without that approval', async () => {
+      await db().update(billReaderSettings).set({ enabled: false });
+      expect(
+        await rejection(
+          db()
+            .update(billReaderSettings)
+            .set({ enabled: true, enabledBy: finance.userId, approvedBy: director.userId }),
+        ),
+      ).toContain('second person');
+      await db()
+        .update(billReaderSettings)
+        .set({ enabled: true, enabledBy: hr.userId, approvedBy: admin.userId });
+    });
+  });
+
+  describe('read by the stand-in', () => {
+    it('fills what is sure, leaves the doubtful empty, and keeps proposed and confirmed', async () => {
+      const photo = await upload(asha, claimA, sample('taxi', 2), HERE);
+      expect(photo.reading!.state).toBe('queued');
+      expect(await sweep(createStandInReader({ date: '2026-09-21' }))).toMatchObject({ done: 1 });
+      const read = (await photoOf(asha, claimA, photo.captureId)).reading!;
+      expect(read.state).toBe('done');
+      const filled = offered(read.proposed);
+      expect(filled).toMatchObject({
+        vendor: 'Shree Sai Travles',
+        amountPaise: '84000',
+        categoryCode: 'LOCAL_TRAVEL',
+      });
+      expect(filled.billNumber).toBeUndefined();
+      expect(read.proposed.billNumber).toEqual({ value: '118', confidence: 0.4 });
+      // Nothing is on the claim before the person saves it.
+      expect(
+        await db().select().from(expenseBills).where(eq(expenseBills.claimId, claimA)),
+      ).toEqual([]);
+
+      const line = await as(asha, (s) =>
+        addBill(s, claimA, manual({ vendor: 'Shree Sai Travels', captureId: photo.captureId })),
+      );
+      expect(line.fieldSources.amountPaise).toMatchObject({ source: 'extracted' });
+      expect(line.fieldSources.vendor!.source).toBe('typed');
+      const seen = await viewBill(asha, claimA, line.id);
+      expect(seen.photo!.reading!.corrections).toEqual([
+        { field: 'vendor', proposed: 'Shree Sai Travles', confirmed: 'Shree Sai Travels' },
+      ]);
+      const [kept] = await db()
+        .select()
+        .from(billReads)
+        .where(eq(billReads.captureId, photo.captureId));
+      expect(kept!.proposed!.vendor!.value).toBe('Shree Sai Travles');
+      expect(kept!.confirmed!.vendor).toBe('Shree Sai Travels');
+      expect(
+        await rejection(
+          db().update(billReads).set({ proposed: {} }).where(eq(billReads.id, kept!.id)),
+        ),
+      ).toContain('is kept');
+    });
+
+    it('says when it could not read a bill, and the person types it', async () => {
+      const photo = await upload(asha, claimA, sample('nothing-known', 3));
+      expect(await sweep(createStandInReader())).toMatchObject({ failed: 1 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading).toMatchObject({
+        state: 'failed',
+        errorCode: 'unreadable',
+      });
+      const line = await as(asha, (s) =>
+        addBill(
+          s,
+          claimA,
+          manual({ billNumber: 'T-77', amountPaise: 12_000n, captureId: photo.captureId }),
+        ),
+      );
+      expect(line.fieldSources.amountPaise!.source).toBe('typed');
+    });
+
+    it('gives up on a reader that does not answer', async () => {
+      const photo = await upload(asha, claimA, sample('meal', 4));
+      const silent: BillReader = {
+        provider: 'stand_in',
+        model: null,
+        read: () => new Promise(() => undefined),
+      };
+      expect(await sweep(silent, 50)).toMatchObject({ timedOut: 1 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('timed_out');
+      await as(asha, (s) =>
+        addBill(
+          s,
+          claimA,
+          manual({
+            categoryCode: 'MEALS',
+            vendor: 'Demo Cafe',
+            billNumber: 'C-9',
+            amountPaise: 30_000n,
+            captureId: photo.captureId,
+          }),
+        ),
+      );
+    });
+  });
+
+  describe('read by Claude', () => {
+    const answer = {
+      vendor: { value: 'Demo Stationers', confidence: 0.92 },
+      amount: { value: '410.00', confidence: 0.99 },
+      categoryCode: { value: 'OFFICE', confidence: 0.8 },
+    };
+    const sent: unknown[] = [];
+    const claude = () =>
+      createClaudeBillReader(KEY, {
+        client: {
+          beta: {
+            messages: {
+              create: async (request: unknown) => {
+                sent.push(request);
+                return {
+                  stop_reason: 'end_turn',
+                  content: [{ type: 'text', text: JSON.stringify(answer) }],
+                };
+              },
+            },
+          },
+        } as never,
+      });
+
+    it('is given the image and the categories, and no name', async () => {
+      const photo = await upload(asha, claimA, sample('office', 5));
+      expect(await sweep(claude())).toMatchObject({ done: 1 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading!.proposed.vendor!.value).toBe(
+        'Demo Stationers',
+      );
+      const words = JSON.stringify(sent[0]);
+      expect(words).toContain('LOCAL_TRAVEL');
+      expect(words).not.toContain(team.fx.names.asha);
+    });
+
+    it('is not called once switched off, and reads under way are dropped', async () => {
+      const waiting = await upload(asha, claimA, sample('office', 6));
+      await as(hr, (s) => switchReaderOff(s));
+      expect((await photoOf(asha, claimA, waiting.captureId)).reading!.state).toBe('abandoned');
+      const before = sent.length;
+      // One left queued by any other road is dropped by the worker itself.
+      await db()
+        .update(billReads)
+        .set({ state: 'queued' })
+        .where(eq(billReads.captureId, waiting.captureId));
+      expect(await sweep(claude())).toMatchObject({ skipped: 1 });
+      expect(sent).toHaveLength(before);
+      const after = await upload(asha, claimA, sample('office', 7));
+      expect(after.reading).toBeNull();
+    });
+  });
+
+  describe('where and when a bill was captured', () => {
+    let billId: string;
+
+    it('records the browser’s place, reads the photo’s own and blanks it in the file', async () => {
+      const file = cameraJpeg({ lat: 18.6, lng: 73.9 }, 'invented-receipt');
+      const photo = await upload(asha, claimA, file, HERE, 'image/jpeg');
+      const [capture] = await db()
+        .select()
+        .from(billCaptures)
+        .where(eq(billCaptures.id, photo.captureId));
+      expect(capture).toMatchObject({ locationState: 'recorded', lat: 18.5211, lng: 73.8574 });
+      expect(capture!.photoLat).toBeCloseTo(18.6, 4);
+      expect(capture!.photoTakenAt!.toISOString()).toBe('2026-09-21T07:35:00.000Z');
+      const stored = await storedBytes(photo.captureId);
+      expect(stored.length).toBe(file.length);
+      expect(scrubPhotoLocation(stored).place).toBeNull();
+      expect(photo.location).toMatchObject({
+        state: 'recorded',
+        place: { lat: 18.5211, lng: 73.8574, accuracyM: 30 },
+        photoTakenTime: '13:05',
+      });
+      expect(photo.location!.photoDistanceM).toBeGreaterThan(8_000);
+      billId = photo.billId;
+      await as(asha, (s) =>
+        addBill(
+          s,
+          claimA,
+          manual({ billNumber: 'J-1', amountPaise: 11_100n, captureId: photo.captureId }),
+        ),
+      );
+      // A location cannot be rewritten, only removed.
+      expect(
+        await rejection(
+          db().update(billCaptures).set({ lat: 1 }).where(eq(billCaptures.id, photo.captureId)),
+        ),
+      ).toContain('only be removed');
+    });
+
+    it('records a refusal as no location', async () => {
+      const photo = await upload(asha, claimA, sample('meal', 8), REFUSED);
+      expect(photo.location).toMatchObject({ state: 'none', reason: 'refused', place: null });
+      await db()
+        .update(billCaptures)
+        .set({ discardedAt: clock })
+        .where(eq(billCaptures.id, photo.captureId));
+    });
+
+    it('is shown to the claimant, the claim’s approver, HR admin and admin, and to nobody else', async () => {
+      const seenBy = async (actor: Actor) =>
+        (await viewBill(actor, claimA, billId)).photo!.location !== null;
+      expect(await seenBy(asha)).toBe(true);
+      expect(await seenBy(hr)).toBe(true);
+      expect(await seenBy(admin)).toBe(true);
+      // Before the claim is with them, the manager only reads the claim.
+      expect(await seenBy(lead)).toBe(false);
+      await as(asha, (s) => submitClaim(s, claimA, { now: clock }));
+      serialA = (await as(asha, (s) => getClaim(s, claimA, clock))).claim.serial!;
+      for (const b of await db()
+        .select()
+        .from(expenseBills)
+        .where(eq(expenseBills.claimId, claimA))) {
+        await as(verifier, (s) => decideLine(s, b.id, { decision: 'accept' }));
+      }
+      await as(verifier, (s) => finishVerification(s, claimA, { now: clock }));
+      expect(await seenBy(lead)).toBe(true);
+      expect(await seenBy(verifier)).toBe(false);
+      expect(await seenBy(finance)).toBe(false);
+      expect(await seenBy(director)).toBe(false);
+      const [approval] = await db()
+        .select()
+        .from(approvalRequests)
+        .where(and(eq(approvalRequests.entityId, claimA)))
+        .orderBy(desc(approvalRequests.createdAt));
+      await as(lead, (s) => approveRequest(s, approval!.id, { comment: null }, { now: clock }));
+      // Afterwards too.
+      expect(await seenBy(lead)).toBe(true);
+    });
+
+    it('is removed early only where the company set a period, and says so', async () => {
+      const later = () => new Date(clock.getTime() + 40 * 86_400_000);
+      expect(await runCoordinatePurge(db(), { now: later })).toEqual({ removed: 0 });
+      await as(hr, (s) => setCoordinateRetention(s, 30));
+      expect((await runCoordinatePurge(db(), { now: later })).removed).toBeGreaterThan(0);
+      const view = await viewBill(asha, claimA, billId);
+      expect(view.photo!.location).toMatchObject({
+        state: 'removed',
+        place: null,
+        photoPlace: null,
+      });
+    });
+  });
+
+  describe('the same bill twice', () => {
+    const shared = () => cameraJpeg({ lat: 19.1, lng: 72.9 }, 'the shared dinner');
+
+    it('flags the same file claimed by someone else, without naming the claim', async () => {
+      const [first] = await db()
+        .select()
+        .from(expenseBills)
+        .where(and(eq(expenseBills.claimId, claimA), eq(expenseBills.lineNo, 1)));
+      const [capture] = await db()
+        .select()
+        .from(billCaptures)
+        .where(eq(billCaptures.ownerId, first!.id));
+      const bytes = await storedBytes(capture!.id);
+      const photo = await upload(bala, claimB, Buffer.from(bytes), REFUSED);
+      const line = await as(bala, (s) =>
+        addBill(
+          s,
+          claimB,
+          manual({ vendor: 'Another Vendor', amountPaise: 9_000n, captureId: photo.captureId }),
+        ),
+      );
+      const mine = await viewBill(bala, claimB, line.id);
+      expect(mine.duplicates).toEqual([
+        { source: 'claim', match: 'file', claimId: null, label: null },
+      ]);
+      expect(await rejection(as(bala, (s) => submitClaim(s, claimB, { now: clock })))).toContain(
+        'duplicateReasonNeeded',
+      );
+      expect(await rejection(as(bala, (s) => setDuplicateReason(s, line.id, 'ok')))).toContain(
+        'duplicateReasonLength',
+      );
+      await as(bala, (s) => setDuplicateReason(s, line.id, 'We travelled together.'));
+    });
+
+    it('flags the same vendor, number, date and amount, and names the claim to who may read it', async () => {
+      const line = await as(bala, (s) =>
+        addBill(
+          s,
+          claimB,
+          manual({
+            categoryCode: 'MEALS',
+            vendor: 'demo cafe',
+            billNumber: 'c 9',
+            amountPaise: 30_000n,
+          }),
+        ),
+      );
+      await as(bala, (s) => setDuplicateReason(s, line.id, 'Half of the team lunch.'));
+      const anHourLater = new Date(clock.getTime() + 3_600_000);
+      await as(bala, (s) => submitClaim(s, claimB, { now: anHourLater }));
+      const forVerifier = await viewBill(verifier, claimB, line.id);
+      expect(forVerifier.duplicateReason).toBe('Half of the team lunch.');
+      expect(forVerifier.duplicates).toEqual([
+        {
+          source: 'claim',
+          match: 'details',
+          claimId: claimA,
+          label: expect.stringContaining(serialA),
+        },
+      ]);
+      // The earlier claim is not flagged by the later one.
+      expect(
+        (await as(asha, (s) => getClaim(s, claimA, clock))).bills.flatMap((b) => b.duplicates),
+      ).toEqual([]);
+    });
+
+    it('finds the same photo uploaded twice after its location was blanked', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo dinner' }))).id;
+      const lines: string[] = [];
+      for (const amountPaise of [50_000n, 51_000n]) {
+        const photo = await upload(asha, claim, shared(), REFUSED, 'image/jpeg');
+        const line = await as(asha, (s) =>
+          addBill(
+            s,
+            claim,
+            manual({ categoryCode: 'MEALS', amountPaise, captureId: photo.captureId }),
+          ),
+        );
+        lines.push(line.id);
+      }
+      expect((await viewBill(asha, claim, lines[0]!)).duplicates).toEqual([]);
+      expect((await viewBill(asha, claim, lines[1]!)).duplicates).toMatchObject([
+        { match: 'file', claimId: claim },
+      ]);
+    });
+  });
+});

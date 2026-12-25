@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { deflateSync, crc32 } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,7 +37,13 @@ import {
   removePayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import {
+  SAMPLE_MARK,
   addBill,
+  askReaderOn,
+  createStandInReader,
+  readerSwitchedOn,
+  runBillReadSweep,
+  switchReaderOff,
   completeBillUpload,
   createClaim,
   decideLine,
@@ -305,8 +312,10 @@ export function billPng(seed = 0): Buffer {
 export async function attach(
   actor: Actor,
   billId: string,
-  bytes: Buffer = billPng(),
+  picture: Buffer = billPng(),
 ): Promise<void> {
+  // A file of its own for every bill: one picture on two bills is a bill claimed twice.
+  const bytes = Buffer.concat([picture, Buffer.from(billId)]);
   const ticket = await as(actor, (s) =>
     requestBillUpload(s, billId, {
       fileName: 'bill.png',
@@ -625,4 +634,41 @@ export async function runAugustPayroll(ids: StoryIds): Promise<string> {
 
 export function readIds(): StoryIds {
   return JSON.parse(readFileSync(IDS_FILE, 'utf8')) as StoryIds;
+}
+
+// ── bills read from their photos (row 41) ───────────────────────────────────────────────────────
+
+/** Reading is asked for by HR and approved by the administrator, as on a real site. */
+export async function switchReadingOn(hrUserId: string): Promise<void> {
+  const hr = await actorOf(hrUserId);
+  if (await as(hr, (s) => readerSwitchedOn(s.tx, s.actor.orgId))) return;
+  const admin = await (await handle()).actor('admin');
+  const asked = await as(hr, (s) => askReaderOn(s));
+  await as(admin, (s) =>
+    approveRequest(s, asked.approvalRequestId, { comment: null }, { now: current }),
+  );
+}
+
+/** Left off, as every other test expects it. */
+export async function switchReadingOff(hrUserId: string): Promise<void> {
+  const hr = await actorOf(hrUserId);
+  if (!(await as(hr, (s) => readerSwitchedOn(s.tx, s.actor.orgId)))) return;
+  await as(hr, (s) => switchReaderOff(s));
+}
+
+export async function emptyClaim(userId: string, purpose: string): Promise<string> {
+  const actor = await actorOf(userId);
+  return (await as(actor, (s) => createClaim(s, { purpose }))).id;
+}
+
+/** A picture of one of the stand-in's invented bills, a file of its own each time. */
+export const samplePhoto = (name: string): Buffer =>
+  Buffer.concat([billPng(91), Buffer.from(`${SAMPLE_MARK}${name} `), randomBytes(8)]);
+
+/** What the worker does for queued photos, with the stand-in: nothing leaves this machine. */
+export async function readQueuedBills(): Promise<void> {
+  await runBillReadSweep(database().db, {
+    reader: createStandInReader({ date: '2026-09-21' }),
+    now: () => current,
+  });
 }

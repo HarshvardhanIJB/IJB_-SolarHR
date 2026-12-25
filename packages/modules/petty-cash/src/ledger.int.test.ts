@@ -29,6 +29,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import {
   addBill,
   completeBillUpload as completeClaimBill,
+  getClaim,
   createClaim,
   requestBillUpload as requestClaimBill,
   submitClaim,
@@ -166,7 +167,8 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
   });
   const draft = (over: Partial<DraftInput> = {}, actor = custodian) =>
     as(actor, (s) => saveDraft(s, payment(over)));
-  const post = (draftId: string, actor = custodian) => as(actor, (s) => postDraft(s, draftId));
+  const post = (draftId: string, actor = custodian, duplicateReason?: string) =>
+    as(actor, (s) => postDraft(s, draftId, { duplicateReason }));
   const pay = async (over: Partial<DraftInput> = {}, actor = custodian) => {
     const made = await draft(over, actor);
     const result = await post(made.id, actor);
@@ -722,7 +724,12 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       },
       farhan,
     );
-    const asked = await post(typed.id, farhan);
+    // A bill that looks already paid goes nowhere without a reason.
+    expect(await post(typed.id, farhan)).toMatchObject({
+      status: 'needs_reason',
+      flags: [{ source: 'expense', match: 'number', ref: submitted.claim.serial }],
+    });
+    const asked = await post(typed.id, farhan, 'A second box of the same bolts.');
     expect(asked).toMatchObject({
       status: 'sent_for_approval',
       reasons: ['duplicate_bill'],
@@ -732,6 +739,23 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     const posted = await post(typed.id, farhan);
     expect(posted.status).toBe('posted');
     expect(posted.flags).toHaveLength(1);
+
+    // And the other way round: a claim for a bill the cash box paid says so.
+    const later = await as(custodian, (s) => createClaim(s, { purpose: 'Demo bolts again' }));
+    const paid = await as(custodian, (s) =>
+      addBill(s, later.id, {
+        billDate: D4,
+        categoryCode: category,
+        vendor: 'Demo Fasteners',
+        billNumber: 'DF/77',
+        description: 'Bolts',
+        amountPaise: 15_000n,
+      }),
+    );
+    const seen = await as(custodian, (s) => getClaim(s, later.id));
+    expect(seen.bills.find((b) => b.id === paid.id)!.duplicates).toContainEqual(
+      expect.objectContaining({ source: 'voucher', match: 'details' }),
+    );
 
     // The same file on a voucher: matched by what is in it.
     const photo = await draft(
@@ -750,7 +774,8 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(again);
     await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps()));
-    expect(await post(photo.id, farhan)).toMatchObject({
+    expect((await post(photo.id, farhan)).status).toBe('needs_reason');
+    expect(await post(photo.id, farhan, 'The shop gave one receipt for two.')).toMatchObject({
       status: 'sent_for_approval',
       flags: [{ source: 'expense', match: 'file' }],
     });
