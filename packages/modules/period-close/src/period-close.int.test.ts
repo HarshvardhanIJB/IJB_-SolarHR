@@ -15,8 +15,10 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import {
+  DEFAULT_DAY_CODES,
   recomputeForPeople,
   requestRegularisation,
+  saveCodeSet,
   setClockOverride,
 } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
@@ -329,6 +331,24 @@ describe.skipIf(!gate.available)('period close (database)', () => {
       );
       const days = await as(hr, (s) => personDays(s, { periodId, personId: fx.persons.dev }));
       expect(days.days.find((d) => d.date === DEV_ABSENT)?.status).toBe('absent');
+    });
+  });
+
+  describe('the company’s day codes', () => {
+    it('are shown on a person’s days once the company has saved them', async () => {
+      await as(hr, (s) =>
+        saveCodeSet(s, {
+          effectiveFrom: '2026-01-01',
+          codes: DEFAULT_DAY_CODES.map((c) =>
+            c.situation === 'absent' ? { ...c, code: 'AB' } : c,
+          ),
+        }),
+      );
+      const shown = await as(hr, (s) => personDays(s, { periodId, personId: fx.persons.dev }));
+      expect(shown.days.find((d) => d.date === DEV_ABSENT)?.code).toEqual({
+        code: 'AB',
+        name: 'Absent',
+      });
     });
   });
 

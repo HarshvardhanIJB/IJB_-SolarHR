@@ -21,7 +21,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { markSnapshotUsed } from '@solarhr/module-period-close';
-import { recordPin } from '@solarhr/module-rules';
+import { assertRulesVerified, recordPin } from '@solarhr/module-rules';
 import {
   computeRun,
   fromJson,
@@ -594,6 +594,13 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   // released (WP-37 review 8; the database refuses such a row too).
   if (rows.some((r) => r.releasesRowId !== null && r.state !== 'included'))
     throw new ConflictError('errors.payrollRun.releaseNotPaid');
+  const stored = run.totalsEnc
+    ? fromJson<{ pin: { versionIds: string[] } }>(await unseal(s, SEAL.totals, run.totalsEnc))
+    : { pin: { versionIds: [] as string[] } };
+  // The rules gate of a real site, asked again of what this run used: a value may have been
+  // reopened since it was sent. Ahead of the replay, which would also refuse, but only say that the
+  // run could not be reproduced.
+  await assertRulesVerified(s, stored.pin.versionIds);
   const replay = await replayStoredRun(s, run);
   if (!replay.identical) throw new ConflictError('errors.payrollRun.replayDiffers');
   const digest = await digestOfRun(s, run.id);
@@ -606,9 +613,6 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
       { now },
     );
   }
-  const stored = run.totalsEnc
-    ? fromJson<{ pin: { versionIds: string[] } }>(await unseal(s, SEAL.totals, run.totalsEnc))
-    : { pin: { versionIds: [] as string[] } };
   if (stored.pin.versionIds.length > 0) {
     await recordPin(t, {
       refType: 'payroll.run',

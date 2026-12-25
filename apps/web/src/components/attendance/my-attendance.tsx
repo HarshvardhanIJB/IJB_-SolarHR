@@ -60,6 +60,9 @@ export function MyAttendance() {
             : r.flags.includes('in_progress')
               ? 'in_progress'
               : (r.status as 'present');
+          // The company's own code and name, once it has saved codes; a day still running keeps its mark.
+          const own = key === r.status ? data.data?.codes?.byDate[r.workDate] : undefined;
+          if (own) return phone ? own.code : own.name;
           return phone ? ts(`code.${key}`) : ts(`short.${key}`);
         })(),
         start: r.workDate,
@@ -142,7 +145,20 @@ export function MyAttendance() {
             ) : (
               <Skeleton className="h-96 w-full" />
             )}
-            {phone && (
+            {phone && data.data?.codes && (
+              <dl
+                className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-text-2"
+                aria-label={t('legend')}
+              >
+                {data.data.codes.legend.map((entry) => (
+                  <div key={entry.code} className="flex gap-1">
+                    <dt className="font-medium text-text">{entry.code}</dt>
+                    <dd>{entry.name}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {phone && data.data && !data.data.codes && (
               <dl
                 className="flex flex-wrap gap-x-4 gap-y-1 text-caption text-text-2"
                 aria-label={t('legend')}

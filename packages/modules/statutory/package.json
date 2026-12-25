@@ -9,7 +9,8 @@
     "./client": "./src/client.ts",
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./reports": "./src/reports.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -25,6 +26,8 @@
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/payroll": "workspace:*",
     "@solarhr/rules": "workspace:*",
@@ -33,7 +36,6 @@
   },
   "devDependencies": {
     "@solarhr/module-compensation": "workspace:*",
-    "@solarhr/module-period-close": "workspace:*",
     "pdfjs-dist": "6.5.438",
     "tsx": "4.23.15"
   }

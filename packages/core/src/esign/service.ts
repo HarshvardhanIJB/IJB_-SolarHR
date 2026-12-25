@@ -16,6 +16,7 @@ import { getFieldCipher } from '../crypto/sensitive';
 import {
   loadReadable,
   readVersionBytes,
+  servedVersionId,
   storeDocument,
   type DocumentDeps,
   type DocumentVersionRow,
@@ -105,7 +106,7 @@ export async function createSigningRequest(
     throw new AccessDeniedError();
   }
   if (document.status !== 'active') throw new ConflictError('errors.documents.notActive');
-  const versionId = input.versionId ?? document.currentVersionId;
+  const versionId = input.versionId ?? (await servedVersionId(s, document));
   const [base] = versionId
     ? await s.tx
         .select()
@@ -790,7 +791,7 @@ export async function verifySignedDocument(
   deps: DocumentDeps = {},
 ): Promise<VerifyResult> {
   const { document } = await loadReadable(s, input.documentId);
-  const versionId = input.versionId ?? document.currentVersionId;
+  const versionId = input.versionId ?? (await servedVersionId(s, document));
   const [version] = versionId
     ? await s.tx
         .select()

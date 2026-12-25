@@ -10,13 +10,16 @@ import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
 import { learningChapter } from './learning';
 import { leaveRulesChapter } from './leave-rules';
+import { musterChapter } from './muster';
 import { payChapter } from './pay';
 import { peopleChapter } from './people';
 import { pettyCashChapter } from './petty-cash';
 import { profilesChapter } from './profiles';
 import { recordsChapter } from './records';
+import { reportsChapter } from './reports';
 import type { Chapter } from './shared';
 import { statutoryChapter } from './statutory';
+import { taxChapter } from './tax';
 import { timeChapter } from './time';
 import { timesheetsChapter } from './timesheets';
 
@@ -43,11 +46,15 @@ export const CHAPTERS: Chapter[] = [
   expensesChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
+  // Before pay: the runs use what people declared.
+  taxChapter,
   payChapter,
   // After pay: the earlier cycle is paid by now, so the next ones can be opened.
   incentivesLateChapter,
   exitsLateChapter,
   statutoryChapter,
+  // After time: the company's day codes and this cycle's muster.
+  musterChapter,
   bonusChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
@@ -61,6 +68,8 @@ export const CHAPTERS: Chapter[] = [
   engagementChapter,
   // Training, certificates and skills of the invented people (needs only the people chapter).
   learningChapter,
+  // Independent: the one list of the reports screens that no other chapter gives a row.
+  reportsChapter,
   // After the story's own leave and pay: the company's leave rules, invented.
   leaveRulesChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).

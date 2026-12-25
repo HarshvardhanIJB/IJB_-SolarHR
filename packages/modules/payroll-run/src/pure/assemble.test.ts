@@ -440,6 +440,123 @@ describe('year to date, carry-forwards and flags', () => {
     expect(input.ytd.ptBasisGrossBefore).toBe(200_000_00n);
   });
 
+  it('records a month the pay group locked without the person as nil pay; a month with no locked run stays unknown', () => {
+    // Paid April and May; left out of June's locked run; July now. June is known (nil pay), so the
+    // engine gets a record for it and need not block on rent declared for June.
+    const rows = [
+      rowWithTax(period('2026-04-01', '2026-04-30'), 100_000_00n, 5_000_00n),
+      rowWithTax(period('2026-05-01', '2026-05-31'), 100_000_00n, 5_000_00n),
+    ];
+    const july = (locked: string[]) =>
+      assembleInput(
+        args({
+          period: period('2026-07-01', '2026-07-31'),
+          earlier: rows,
+          groupLockedPeriods: locked,
+        }),
+      ).input.tax;
+    const known = july(['2026-04-01', '2026-05-01', '2026-06-01']);
+    expect(known.details?.months).toContainEqual({
+      periodFrom: '2026-06-01',
+      taxableSalary: 0n,
+      hraReceived: 0n,
+      basicSalary: 0n,
+      professionalTax: 0n,
+      tds: 0n,
+      regime: 'new',
+      nilPay: true,
+    });
+    expect(known.ytdTaxableSalary).toBe(200_000_00n);
+    expect(known.ytdTds).toBe(10_000_00n);
+    // No locked run of the group for June: nothing is known, no record is made up.
+    const unknown = july(['2026-04-01', '2026-05-01']);
+    expect(unknown.details?.months?.map((m) => m.periodFrom)).toEqual(['2026-04-01', '2026-05-01']);
+  });
+
+  it('maps a cycle that is not the calendar month the way real records are mapped (its first day)', () => {
+    // A 26th-to-25th cycle: April's run is 26 Apr – 25 May, and so on.
+    const rows = [
+      rowWithTax(period('2026-04-26', '2026-05-25'), 100_000_00n, 5_000_00n),
+      rowWithTax(period('2026-05-26', '2026-06-25'), 100_000_00n, 5_000_00n),
+    ];
+    const { input, notes } = assembleInput(
+      args({
+        period: period('2026-07-26', '2026-08-25'),
+        earlier: rows,
+        groupLockedPeriods: ['2026-04-26', '2026-05-26', '2026-06-26'],
+      }),
+    );
+    expect(input.tax.details?.months?.map((m) => [m.periodFrom, m.nilPay ?? false])).toEqual([
+      ['2026-04-26', false],
+      ['2026-05-26', false],
+      ['2026-06-26', true],
+    ]);
+    expect(notes.nilTaxPeriods).toEqual(['2026-06-26']);
+  });
+
+  it('a supplementary run for the month after it was locked without them: the real record wins, once', () => {
+    const rows = [
+      rowWithTax(period('2026-04-01', '2026-04-30'), 100_000_00n, 5_000_00n),
+      rowWithTax(period('2026-05-01', '2026-05-31'), 100_000_00n, 5_000_00n),
+      {
+        ...rowWithTax(period('2026-06-01', '2026-06-30'), 100_000_00n, 5_000_00n),
+        kind: 'supplementary' as const,
+      },
+    ];
+    const { input, notes } = assembleInput(
+      args({
+        period: period('2026-07-01', '2026-07-31'),
+        earlier: rows,
+        groupLockedPeriods: ['2026-04-01', '2026-05-01', '2026-06-01'],
+      }),
+    );
+    const june = input.tax.details?.months?.filter((m) => m.periodFrom === '2026-06-01');
+    expect(june).toHaveLength(1);
+    expect(june?.[0]?.nilPay).toBeUndefined();
+    expect(june?.[0]?.taxableSalary).toBe(100_000_00n);
+    expect(input.tax.ytdTaxableSalary).toBe(300_000_00n);
+    expect(input.tax.ytdTds).toBe(15_000_00n);
+    expect(notes.nilTaxPeriods).toEqual([]);
+  });
+
+  it('a held month released in a later run: the held month keeps its own record (unchanged)', () => {
+    // June held: its own row is locked in June's run with its full result. July's run pays July and
+    // releases June's held pay (a release row, which carries no tax). Nothing is nil, nothing twice.
+    const june = rowWithTax(period('2026-06-01', '2026-06-30'), 100_000_00n, 5_000_00n);
+    const july = rowWithTax(period('2026-07-01', '2026-07-31'), 100_000_00n, 5_000_00n);
+    const release = {
+      ...rowWithTax(period('2026-07-01', '2026-07-31'), 0n, 0n),
+      mode: 'release' as const,
+    };
+    const { input, notes } = assembleInput(
+      args({
+        period: period('2026-08-01', '2026-08-31'),
+        earlier: [june, release, july],
+        groupLockedPeriods: ['2026-06-01', '2026-07-01'],
+      }),
+    );
+    expect(input.tax.details?.months?.map((m) => [m.periodFrom, m.nilPay ?? false])).toEqual([
+      ['2026-06-01', false],
+      ['2026-07-01', false],
+    ]);
+    expect(input.tax.ytdTaxableSalary).toBe(200_000_00n);
+    expect(input.tax.ytdTds).toBe(10_000_00n);
+    expect(notes.nilTaxPeriods).toEqual([]);
+  });
+
+  it('a month in no pay group is passed to the engine, never made up as a record', () => {
+    const { input } = assembleInput(
+      args({
+        period: period('2026-07-01', '2026-07-31'),
+        earlier: [rowWithTax(period('2026-04-01', '2026-04-30'), 100_000_00n, 5_000_00n)],
+        groupLockedPeriods: ['2026-04-01'],
+        monthsWithoutPayGroup: ['2026-06', '2026-05'],
+      }),
+    );
+    expect(input.tax.details?.monthsWithoutPayGroup).toEqual(['2026-05', '2026-06']);
+    expect(input.tax.details?.months?.map((m) => m.periodFrom)).toEqual(['2026-04-01']);
+  });
+
   it('starts again at the tax-year boundary: March counts in the old year, April does not carry it', () => {
     const rows = [
       rowWithTax(period('2027-02-01', '2027-02-28'), 100_000_00n, 4_000_00n),
@@ -604,6 +721,29 @@ describe('input assembly for a payment after exit (WP-39)', () => {
       afterExit: { panOnRecord: false },
       ...over,
     });
+
+  it('a leaver who missed their last run: that month is a month of no pay in the payment’s year', () => {
+    // Left 31 Jul; paid April–June; the group's July run locked without them; paid a bonus in
+    // November. July is known (nil pay), not missing.
+    const rows = ['04', '05', '06'].map((m) =>
+      left(period(`2026-${m}-01`, `2026-${m}-${m === '04' || m === '06' ? '30' : '31'}`), 'new'),
+    );
+    const { input, notes } = assembleInput(
+      exitArgs({
+        earlier: rows,
+        groupLockedPeriods: ['2026-04-01', '2026-05-01', '2026-06-01', '2026-07-01'],
+      }),
+    );
+    expect(input.tax.details?.months?.map((m) => [m.periodFrom, m.nilPay ?? false])).toEqual([
+      ['2026-04-01', false],
+      ['2026-05-01', false],
+      ['2026-06-01', false],
+      ['2026-07-01', true],
+    ]);
+    expect(input.tax.ytdTds).toBe(15_000_00n);
+    expect(notes.nilTaxPeriods).toEqual(['2026-07-01']);
+    expect(employeeInputSchema.safeParse(input).success).toBe(true);
+  });
 
   it('carries one-off items only: no salary, days, history or carry-forwards; the mode is explicit', () => {
     const july = left(period('2026-07-01', '2026-07-31'), 'new', {

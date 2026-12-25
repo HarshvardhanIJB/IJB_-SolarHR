@@ -117,6 +117,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     needsPerson: true,
   },
   {
+    id: 'my-tax',
+    group: 'my_space',
+    href: '/staff/me/tax',
+    anyOf: ['tax.declaration.own'],
+    needsPerson: true,
+  },
+  {
     id: 'my-claims',
     group: 'my_space',
     href: '/staff/me/claims',
@@ -303,6 +310,19 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/company/celebrations',
     anyOf: ['people.celebrations.read'],
   },
+  // Numbers and lists (WP-60): a dashboard for the roles that have one, reports for those who open any.
+  {
+    id: 'dashboard',
+    group: 'organisation',
+    href: '/staff/dashboard',
+    anyOf: [
+      'reports.dashboard.hr',
+      'reports.dashboard.director',
+      'reports.dashboard.manager',
+      'reports.dashboard.payroll',
+    ],
+  },
+  { id: 'reports', group: 'organisation', href: '/staff/reports', anyOf: ['reports.report.read'] },
   // Hiring
   {
     id: 'requisitions',
@@ -514,6 +534,18 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/benefits',
     anyOf: ['benefits.enrolment.read'],
     matchPrefix: true,
+  },
+  {
+    id: 'tax-proofs',
+    group: 'pay',
+    href: '/staff/tax/verify',
+    anyOf: ['tax.declaration.verify'],
+  },
+  {
+    id: 'tax-settings',
+    group: 'pay',
+    href: '/staff/tax/settings',
+    anyOf: ['tax.window.read'],
   },
   {
     id: 'cost-reports',

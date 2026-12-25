@@ -9,7 +9,7 @@ import { nextNumber } from '../sequences/sequences';
 import { getObjectStore, type ObjectStore } from '../storage';
 import { AccessDeniedError, NotFoundError } from '../errors';
 import { formatDate, type MergeData } from './fields';
-import { buildDocumentHtml, type LetterEntity } from './layout';
+import { buildDocumentHtml, pageSpecSchema, type LetterEntity, type PageSpec } from './layout';
 import { hashMergeData, mergeTemplate, parseFields } from './merge';
 import { templatePermissions } from './permissions';
 import { getPublishedVersion } from './service';
@@ -18,7 +18,14 @@ import { getPublishedVersion } from './service';
 export interface PdfRenderer {
   /** `@font-face` rules the layout embeds, so rendering needs no network. */
   readonly fontCss: string;
-  render(input: { html: string; footerLeft?: string }): Promise<Buffer>;
+  render(input: {
+    html: string;
+    footerLeft?: string;
+    /** Paper size, orientation and margins; A4 portrait with a letter's margins when left out. */
+    page?: PageSpec | undefined;
+    /** Lines at the top right of every page. The page number then sits under them. */
+    header?: { right?: readonly string[] | undefined } | undefined;
+  }): Promise<Buffer>;
 }
 
 export interface GenerateInput {
@@ -139,6 +146,9 @@ export async function generateDocument(
     },
   );
   const title = input.title ?? (merged.subject.trim() || template.name);
+  // The template's own page (a landscape table, an A3 sheet); letters stay A4 portrait.
+  const declared = pageSpecSchema.safeParse((version.options as { page?: unknown } | null)?.page);
+  const page = declared.success ? declared.data : undefined;
   const html = buildDocumentHtml({
     title,
     bodyHtml: merged.bodyHtml,
@@ -148,9 +158,11 @@ export async function generateDocument(
     letterNumber,
     issueDateText: formatDate(issueDate, 'dd MMM yyyy'),
     fontCss: deps.renderer.fontCss,
+    page,
   });
   const pdf = await deps.renderer.render({
     html,
+    page,
     footerLeft: [letterNumber, branding.entity.tradeName || branding.entity.legalName]
       .filter(Boolean)
       .join(' · '),

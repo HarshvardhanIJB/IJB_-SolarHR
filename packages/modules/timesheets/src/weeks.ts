@@ -43,8 +43,10 @@ import {
   isClosedWeek,
   isDate,
   isNotSubmitted,
+  oneLineEach,
   sameCounted,
   sameDay,
+  unsentHours,
   validateWeek,
   weekRange,
   type AttendanceCheck,
@@ -97,6 +99,27 @@ function withDays(lines: Lines, source: Lines, days: ReadonlySet<string>): Lines
  */
 const sentOf = (version: VersionRow | null, approvedVersion: number | null): Lines | null =>
   version && version.status === 'sent_back' && approvedVersion === null ? version.sent : null;
+
+/** Hours a version has set aside: typed, never sent, their day now closed. */
+const setAside = (version: VersionRow | null): StoredEntry[] => version?.sent?.unsent ?? [];
+
+/**
+ * The lines of a version as they stand: a sent-back week's closed days as sent, and beside them
+ * the hours typed there that were never sent.
+ */
+function standingLines(
+  version: VersionRow | null,
+  approvedVersion: number | null,
+  written: Lines,
+  locked: ReadonlySet<string>,
+): { lines: Lines; unsent: StoredEntry[] } {
+  const sent = sentOf(version, approvedVersion);
+  if (!sent) return { lines: written, unsent: setAside(version) };
+  return {
+    lines: withDays(written, sent, locked),
+    unsent: unsentHours(written.entries, sent.entries, locked, setAside(version)),
+  };
+}
 
 /** A stored line. `leftOut`: its day closed before it was sent, so it counts nowhere. */
 export type StoredEntry = EntryInput & { leftOut: boolean };
@@ -180,6 +203,19 @@ const lockPerson = (s: ScopedSession, personId: string) =>
   s.tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`timesheets:${s.actor.orgId}:${personId}`}, 0))`,
   );
+
+/**
+ * The week's row, held: a decision being made on it is waited for, and what is read next is what it
+ * left. Every write and every decision takes the week before its version.
+ */
+async function holdWeek(s: ScopedSession, weekId: string): Promise<WeekRow> {
+  const [week] = await s.tx
+    .select()
+    .from(timesheetWeeks)
+    .where(and(eq(timesheetWeeks.orgId, s.actor.orgId), eq(timesheetWeeks.id, weekId)))
+    .for('update');
+  return week!;
+}
 
 async function weeksNear(s: ScopedSession, personId: string, date: string): Promise<WeekRow[]> {
   return s.tx
@@ -327,8 +363,13 @@ async function buildView(
     closed && counted !== null && latest !== counted && EDITABLE.has(latest?.status ?? '');
   const current = correctionLapsed ? counted : latest;
   const onRecord = current ? await linesOf(s, current.id) : { entries: [], breaks: [] };
-  const sent = sentOf(current, week?.approvedVersion ?? null);
-  const lines = sent ? withDays(onRecord, sent, locked) : onRecord;
+  const { lines, unsent: aside } = standingLines(
+    current,
+    week?.approvedVersion ?? null,
+    onRecord,
+    locked,
+  );
+  const shown = [...lines.entries, ...aside];
   const approvedRow = counted && counted !== current ? counted : null;
   const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
   const worked = await workedByDate(s, personId, range, today);
@@ -345,7 +386,7 @@ async function buildView(
   // Hours of a first version on a closed day that were never sent are not submitted.
   const unsent = counted === null && current?.status === 'draft';
   const view: WeekDayView[] = days.map((day) => {
-    const dayLines = lines.entries.filter((e) => e.date === day.date);
+    const dayLines = shown.filter((e) => e.date === day.date);
     const typed = dayLines.reduce((sum, e) => sum + e.minutes, 0);
     const leftOut = dayLines
       .filter((e) => e.leftOut || (unsent && locked.has(e.date)))
@@ -377,7 +418,7 @@ async function buildView(
     };
   });
   const canEdit = view.some((d) => d.editable);
-  const used = new Set(lines.entries.map((e) => e.projectCode));
+  const used = new Set(shown.map((e) => e.projectCode));
   return {
     weekId: week?.id ?? null,
     personId,
@@ -393,7 +434,7 @@ async function buildView(
     approvalRequestId: current?.approvalRequestId ?? null,
     submittedOn: current?.submittedOn ?? null,
     days: view,
-    entries: lines.entries,
+    entries: shown,
     breaks: lines.breaks,
     approved,
     projects: weekProjects(await allProjects(s), dates, await lineOn(s, days), used),
@@ -419,7 +460,7 @@ async function buildView(
     approvalBlocked:
       status === 'submitted' &&
       approved !== null &&
-      [...locked].some((date) => !sameDay(date, approved, lines)),
+      [...locked].some((date) => !sameCounted(date, approved, lines)),
     correctionLapsed,
     refusedReason:
       status === 'approved' && versions[0]?.status === 'rejected'
@@ -478,7 +519,8 @@ export async function saveWeek(
   await lockPerson(s, personId);
   // Before the start day is read: a week first stored here must be on the grid in force.
   await lockGrid(s, 'share');
-  const { range, week: found } = await locate(s, personId, input.weekOf);
+  const { range, week: located } = await locate(s, personId, input.weekOf);
+  const found = located ? await holdWeek(s, located.id) : null;
   const dates = datesIn(range);
   const today = await orgToday(s, at);
   const settings = await orgSettings(s);
@@ -508,19 +550,26 @@ export async function saveWeek(
       ? versions.find((v) => v.version === found.approvedVersion)
       : undefined;
   const approved = approvedRow ? await linesOf(s, approvedRow.id) : null;
-  // A closed day keeps what is stored (with its left-out marks), goes back to what was approved,
-  // or stands as it was sent before it was sent back.
-  const sent = sentOf(current, found?.approvedVersion ?? null);
-  const standing = approved ?? sent ?? stored;
+  // A closed day keeps what is stored (with its left-out marks) or goes back to what was
+  // approved. After a send-back, submitting settles it against what was sent; until then what was
+  // typed there stays stored. The screen sends back what it showed: a cell with both parts in one.
+  const standing = approved ?? stored;
+  const before = standingLines(current, found?.approvedVersion ?? null, stored, locked);
+  const shown = {
+    entries: oneLineEach([...before.lines.entries, ...before.unsent]),
+    breaks: before.lines.breaks,
+  };
   for (const date of locked) {
-    if (!sameDay(date, stored, next) && !sameDay(date, standing, next)) {
+    if (![stored, standing, shown].some((lines) => sameDay(date, lines, next))) {
       throw new ConflictError('errors.timesheets.periodClosed');
     }
   }
   Object.assign(next, withDays(next, standing, locked));
+  // On an open day the set-aside hours are now in what was just typed.
+  const stillAside = setAside(current).filter((e) => locked.has(e.date));
   // Only lines that are new or changed are checked: a saved line outlives a project that closed.
   const key = (e: EntryInput) => `${e.date}|${e.projectCode}|${e.taskId ?? ''}|${e.minutes}`;
-  const kept = new Set([...stored.entries, ...standing.entries].map(key));
+  const kept = new Set([...stored.entries, ...standing.entries, ...shown.entries].map(key));
   const problems = validateWeek({
     // A closed day cannot be changed, so what it holds is not judged again.
     entries: next.entries.filter((e) => !locked.has(e.date)),
@@ -617,10 +666,21 @@ export async function saveWeek(
       })),
     );
   }
+  const counting = standingLines(current, found?.approvedVersion ?? null, next, locked).lines;
   await s.tx
     .update(timesheetVersions)
     .set({
-      totalMinutes: sumCounted(next.entries),
+      totalMinutes: sumCounted(counting.entries),
+      // A sent-back version keeps what it sent; any other holds only what is set aside.
+      ...(version.sent || stillAside.length > 0
+        ? {
+            sent: {
+              entries: version.sent?.entries ?? [],
+              breaks: version.sent?.breaks ?? [],
+              unsent: stillAside,
+            },
+          }
+        : {}),
       updatedBy: s.actor.userId,
     })
     .where(eq(timesheetVersions.id, version.id));
@@ -647,8 +707,9 @@ export async function submitWeek(
   const { personId } = await me(s);
   const at = options.now ?? clockNow();
   await lockPerson(s, personId);
-  const { range, week } = await locate(s, personId, input.weekOf);
-  if (!week) throw new ValidationError('errors.timesheets.nothingSaved');
+  const { range, week: located } = await locate(s, personId, input.weekOf);
+  if (!located) throw new ValidationError('errors.timesheets.nothingSaved');
+  const week = await holdWeek(s, located.id);
   const versions = await versionsOf(s, week.id);
   const current = versions.find((v) => v.version === week.currentVersion)!;
   if (!EDITABLE.has(current.status)) throw new ConflictError('errors.timesheets.notEditable');
@@ -659,7 +720,7 @@ export async function submitWeek(
   const days = (await loadDays(s, [personId], range)).get(personId)!;
   const previous = versions.find((v) => v.version === week.approvedVersion);
   const sent = sentOf(current, week.approvedVersion);
-  const lines = sent ? withDays(written, sent, locked) : written;
+  const { lines, unsent } = standingLines(current, week.approvedVersion, written, locked);
   if (previous) {
     const approved = await linesOf(s, previous.id);
     if (dates.every((d) => sameCounted(d, approved, lines))) {
@@ -674,10 +735,14 @@ export async function submitWeek(
   // After a period closes only what was already sent may still be approved: a week never sent
   // leaves the closed days' hours behind, kept and shown as not submitted. A sent-back one keeps
   // the closed days as it sent them, their marks included.
+  // In a week never approved, hours left out of a day that has since reopened count again.
+  const settled = previous
+    ? lines.entries
+    : lines.entries.map((e) => (locked.has(e.date) ? e : { ...e, leftOut: false }));
   const sendable =
     previous || sent
-      ? lines.entries.filter((e) => !e.leftOut)
-      : lines.entries.filter((e) => !locked.has(e.date));
+      ? settled.filter((e) => !e.leftOut)
+      : settled.filter((e) => !locked.has(e.date));
   // Checked again as at saving: a leaving date or the daily maximum may have changed since.
   const settings = await orgSettings(s);
   const today = await orgToday(s, at);
@@ -756,8 +821,8 @@ export async function submitWeek(
   await s.tx
     .update(timesheetVersions)
     .set({
-      totalMinutes: sumCounted(sendable.map((e) => ({ ...e, leftOut: false }))),
-      sent: await linesOf(s, current.id),
+      totalMinutes: sumCounted(sendable),
+      sent: { ...(await linesOf(s, current.id)), unsent },
     })
     .where(eq(timesheetVersions.id, current.id));
   await s.tx
@@ -814,7 +879,8 @@ async function ownWeekRow(s: ScopedSession, weekId: string, personId: string): P
         eq(timesheetWeeks.id, weekId),
         eq(timesheetWeeks.personId, personId),
       ),
-    );
+    )
+    .for('update');
   if (!week) throw new NotFoundError('errors.timesheets.notFound');
   return week;
 }
@@ -851,6 +917,9 @@ export async function startCorrection(
       version: number,
       correctionReason: reason,
       totalMinutes: current.totalMinutes,
+      ...(setAside(current).length > 0
+        ? { sent: { entries: [], breaks: [], unsent: setAside(current) } }
+        : {}),
       createdBy: s.actor.userId,
     })
     .returning();

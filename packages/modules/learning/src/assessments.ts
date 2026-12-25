@@ -361,13 +361,34 @@ async function currentAssignment(
   return row ?? null;
 }
 
-/** Attempts of the person that count now: those of the assignment in hand. */
+/**
+ * The person's attempts that count now, and what was granted on top. One allowance runs from the
+ * last time the training was completed until the next, whatever rows come and go in between: taking
+ * an assignment back and giving it again starts nothing afresh.
+ */
 async function attemptsNow(
   s: ScopedSession,
   assessmentId: string,
   personId: string,
-  assignmentId: string | null,
-): Promise<AttemptRow[]> {
+  current: { id: string; trainingId: string; cycle: number } | null,
+): Promise<{ attempts: AttemptRow[]; granted: number }> {
+  if (!current) return { attempts: [], granted: 0 };
+  const rounds = await s.tx
+    .select()
+    .from(learningAssignments)
+    .where(
+      and(
+        eq(learningAssignments.orgId, s.actor.orgId),
+        eq(learningAssignments.personId, personId),
+        eq(learningAssignments.trainingId, current.trainingId),
+      ),
+    );
+  const lastDone = Math.max(
+    0,
+    ...rounds.filter((r) => r.completedOn && r.cycle < current.cycle).map((r) => r.cycle),
+  );
+  const together = rounds.filter((r) => r.cycle > lastDone);
+  const ids = new Set(together.map((r) => r.id));
   const rows = await s.tx
     .select()
     .from(learningAttempts)
@@ -379,10 +400,13 @@ async function attemptsNow(
       ),
     )
     .orderBy(asc(learningAttempts.attemptNo));
-  // A closed attempt (a time, no answers) was never sent and does not count.
-  return rows.filter(
-    (r) => r.assignmentId === assignmentId && !(r.submittedAt && r.answers === null),
-  );
+  return {
+    // A closed attempt (a time, no answers) was never sent and does not count.
+    attempts: rows.filter(
+      (r) => ids.has(r.assignmentId ?? '') && !(r.submittedAt && r.answers === null),
+    ),
+    granted: together.reduce((sum, r) => sum + r.extraAttempts, 0),
+  };
 }
 
 export interface MyAssessment {
@@ -436,8 +460,8 @@ export async function myAssessment(
   // A login with no employee record takes no assessment: the screen then shows none.
   if (!own || !assessment?.active) return null;
   const assignment = await currentAssignment(s, own.personId, trainingId);
-  const attempts = await attemptsNow(s, assessment.id, own.personId, assignment?.id ?? null);
-  const open = attempts.find((a) => !a.submittedAt);
+  const { attempts, granted } = await attemptsNow(s, assessment.id, own.personId, assignment);
+  const open = attempts.find((a) => !a.submittedAt && a.assignmentId === assignment?.id);
   const passed = attempts.find((a) => a.passed);
   const submitted = attempts.filter((a) => a.submittedAt);
   const bank = await s.tx
@@ -454,7 +478,7 @@ export async function myAssessment(
     trainingId,
     trainingName: training.name,
     passPercent: assessment.passPercent,
-    attemptsAllowed: assessment.attemptsAllowed + (assignment?.extraAttempts ?? 0),
+    attemptsAllowed: assessment.attemptsAllowed + granted,
     attemptsUsed: attempts.length,
     assigned: assignment !== null,
     done: Boolean(assignment?.completedOn),
@@ -487,12 +511,12 @@ export async function startAttempt(
   if (!locked) throw new NotFoundError();
   const assignment = await currentAssignment(s, own.personId, trainingId, 'update');
   if (!assignment) throw new ConflictError('errors.learning.notAssigned');
-  const attempts = await attemptsNow(s, assessment.id, own.personId, assignment.id);
+  const { attempts, granted } = await attemptsNow(s, assessment.id, own.personId, assignment);
   if (assignment.completedOn) throw new ConflictError('errors.learning.alreadyPassed');
-  const open = attempts.find((a) => !a.submittedAt);
+  const open = attempts.find((a) => !a.submittedAt && a.assignmentId === assignment.id);
   if (open) return { attemptId: open.id, questions: await questionsByIds(s, open.questionIds) };
   if (attempts.some((a) => a.passed)) throw new ConflictError('errors.learning.alreadyPassed');
-  if (attempts.length >= assessment.attemptsAllowed + assignment.extraAttempts) {
+  if (attempts.length >= assessment.attemptsAllowed + granted) {
     throw new ConflictError('errors.learning.noAttemptsLeft');
   }
   const bank = await s.tx
@@ -610,7 +634,7 @@ export async function submitAttempt(
     .where(eq(learningAttempts.id, attempt.id));
   // The score is not written to the audit trail: only who may read scores sees them.
   await audit(s, 'submit', AUDIT.attempt, attempt.id, { passed: marked.passed });
-  const used = await attemptsNow(s, assessment.id, own.personId, attempt.assignmentId);
+  const used = await attemptsNow(s, assessment.id, own.personId, assignment);
   if (marked.passed) {
     await completeAssignment(s, {
       personId: own.personId,
@@ -624,7 +648,7 @@ export async function submitAttempt(
   return {
     scorePercent: marked.scorePercent,
     passed: marked.passed,
-    attemptsLeft: Math.max(0, assessment.attemptsAllowed + assignment.extraAttempts - used.length),
+    attemptsLeft: Math.max(0, assessment.attemptsAllowed + used.granted - used.attempts.length),
   };
 }
 
@@ -658,9 +682,9 @@ export async function grantAttempt(s: ScopedSession, assignmentId: string): Prom
   if (!assessment?.active || assignment.completedOn || assignment.cancelledOn) {
     throw new ConflictError('errors.learning.noAttemptToGrant');
   }
-  const used = await attemptsNow(s, assessment.id, assignment.personId, assignment.id);
-  const allowed = assessment.attemptsAllowed + assignment.extraAttempts;
-  if (used.length < allowed || used.some((a) => !a.submittedAt)) {
+  const used = await attemptsNow(s, assessment.id, assignment.personId, assignment);
+  const allowed = assessment.attemptsAllowed + used.granted;
+  if (used.attempts.length < allowed || used.attempts.some((a) => !a.submittedAt)) {
     throw new ConflictError('errors.learning.noAttemptToGrant');
   }
   await s.tx

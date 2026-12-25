@@ -87,7 +87,8 @@
     "learning_videoSize": "A video can be up to 50 MB.",
     "learning_videoType": "Use an MP4 or WebM video.",
     "learning_cannotCorrect": "Only a confirmed certificate can be corrected.",
-    "learning_nothingToCredit": "There is no session waiting to be counted."
+    "learning_nothingToCredit": "There is no session waiting to be counted.",
+    "learning_ownAssignment": "Somebody else has to take back or give again your own training."
   },
   "home": {
     "title": "Learning",
@@ -478,6 +479,7 @@
     "editQuestion": "Edit question",
     "questionText": "Question",
     "choice": "Choice {number}",
-    "isRight": "Choice {number} is right"
+    "isRight": "Choice {number} is right",
+    "creditMonths": "Months an earlier session can still be counted, where no rule repeats it"
   }
 }

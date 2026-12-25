@@ -388,6 +388,8 @@ describe.skipIf(!gate.available)(
             fileName: 'e.pdf',
             mediaType: 'application/pdf',
             bytes: Buffer.from('%PDF-1.4\n%invented\n'),
+            // A person's own file: these documents are meant to take versions from people.
+            source: 'upload',
           }),
         );
       const engDoc = await makeDocument(engineering, inEngineering);

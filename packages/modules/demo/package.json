@@ -50,10 +50,12 @@
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-statutory": "workspace:*",
+    "@solarhr/module-tax-declarations": "workspace:*",
     "@solarhr/module-timesheets": "workspace:*",
     "@solarhr/module-travel": "workspace:*",
     "pg": "8.23.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@solarhr/module-reports": "workspace:*"
   },
   "devDependencies": {
     "tsx": "4.23.15",

@@ -248,10 +248,40 @@ async function leftOutHours(
         lte(timesheetEntries.workDate, range.to),
       ),
     );
+  // Hours typed on top of what was sent, on a day since closed: set aside on the version, not a line.
+  const aside = await s.tx
+    .select({ personId: timesheetVersions.personId, sent: timesheetVersions.sent })
+    .from(timesheetVersions)
+    .innerJoin(timesheetWeeks, eq(timesheetWeeks.id, timesheetVersions.weekId))
+    .where(
+      and(
+        eq(timesheetVersions.orgId, s.actor.orgId),
+        inArray(
+          timesheetVersions.personId,
+          members.map((m) => m.personId),
+        ),
+        eq(
+          timesheetVersions.version,
+          sql`coalesce(${timesheetWeeks.approvedVersion}, ${timesheetWeeks.currentVersion})`,
+        ),
+        inArray(timesheetVersions.status, ['approved', 'submitted']),
+        lte(timesheetWeeks.weekStart, range.to),
+        gte(timesheetWeeks.weekEnd, range.from),
+        sql`jsonb_array_length(coalesce(${timesheetVersions.sent} -> 'unsent', '[]'::jsonb)) > 0`,
+      ),
+    );
+  const lines = [
+    ...rows.map(({ e }) => ({ personId: e.personId, date: e.workDate, minutes: e.minutes })),
+    ...aside.flatMap((v) =>
+      (v.sent?.unsent ?? [])
+        .filter((e) => e.date >= range.from && e.date <= range.to)
+        .map((e) => ({ personId: v.personId, date: e.date, minutes: e.minutes })),
+    ),
+  ];
   const names = new Map(members.map((m) => [m.personId, m.fullName]));
   const sums = new Map<string, Productivity['notSubmitted'][number]>();
-  for (const { e } of rows) {
-    const weekFrom = weekRange(e.workDate, weekStartDay).from;
+  for (const e of lines) {
+    const weekFrom = weekRange(e.date, weekStartDay).from;
     const key = `${e.personId}|${weekFrom}`;
     const row = sums.get(key) ?? {
       personId: e.personId,

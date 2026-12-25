@@ -885,6 +885,7 @@ type Settings = {
   dueSoonDays: number;
   renewalLeadDays: number;
   overdueRepeatDays: number;
+  creditMonths: number;
   skillLevels: string[];
 };
 
@@ -894,6 +895,7 @@ function ReminderForm({ settings }: { settings: Settings }) {
   const [soon, setSoon] = useState(String(settings.dueSoonDays));
   const [lead, setLead] = useState(String(settings.renewalLeadDays));
   const [repeat, setRepeat] = useState(String(settings.overdueRepeatDays));
+  const [credit, setCredit] = useState(String(settings.creditMonths));
   const [levels, setLevels] = useState(settings.skillLevels.join(', '));
   const save = trpc.learning.setup.saveSettings.useMutation({
     onSuccess: useSaved(() => undefined),
@@ -912,6 +914,7 @@ function ReminderForm({ settings }: { settings: Settings }) {
     whole(soon) !== null &&
     whole(lead) !== null &&
     (whole(repeat) ?? 0) > 0 &&
+    (whole(credit) ?? 0) > 0 &&
     names.length >= 2;
   return (
     <form
@@ -925,6 +928,7 @@ function ReminderForm({ settings }: { settings: Settings }) {
             dueSoonDays: whole(soon)!,
             renewalLeadDays: whole(lead)!,
             overdueRepeatDays: whole(repeat)!,
+            creditMonths: whole(credit)!,
             skillLevels: names,
           });
       }}
@@ -933,6 +937,7 @@ function ReminderForm({ settings }: { settings: Settings }) {
       <TextField label={t('dueSoonDays')} value={soon} onChange={setSoon} numeric />
       <TextField label={t('renewalDays')} value={lead} onChange={setLead} numeric />
       <TextField label={t('repeatDays')} value={repeat} onChange={setRepeat} numeric />
+      <TextField label={t('creditMonths')} value={credit} onChange={setCredit} numeric />
       <TextField label={t('levels')} value={levels} onChange={setLevels} />
       <Button variant="primary" type="submit" disabled={!valid} loading={save.isPending}>
         {t('save')}

@@ -422,6 +422,51 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
+  it('shows the late-arrival rule on four planned cases and no others', async () => {
+    // With no casual leave left the half day is loss of pay, which the leave module records.
+    const noLeaveLeft = {
+      decision: 'confirmed',
+      leave_milli: 0,
+      lop_milli: 500,
+      leave_debit: null,
+      reason: null,
+    };
+    const decisions = await one(
+      `select p.full_name as name, d.decision, d.leave_milli, d.lop_milli, d.reason,
+              a.status as leave_debit
+         from attendance_late_decisions d
+         join people p on p.id = d.person_id
+         left join leave_adjustments a on a.id = d.leave_adjustment_id
+        order by p.full_name`,
+    );
+    expect(decisions).toEqual([
+      {
+        name: 'Arjun Demo-Desai',
+        decision: 'dismissed',
+        leave_milli: 0,
+        lop_milli: 0,
+        leave_debit: null,
+        reason: 'Waived: the site bus ran late on those days.',
+      },
+      {
+        name: 'Rajesh Demo-Gupta',
+        decision: 'confirmed',
+        leave_milli: 500,
+        lop_milli: 0,
+        leave_debit: 'approved',
+        reason: null,
+      },
+      { name: 'Sneha Demo-Kulkarni', ...noLeaveLeft },
+    ]);
+    // Within the allowance: two late mornings, and nothing to decide (not listed above).
+    const [within] = await one<{ late: number }>(
+      `select count(*)::int as late from attendance_daily_records r
+         join people p on p.id = r.person_id
+        where p.full_name = 'Pooja Demo-Nair' and 'late' = any(r.flags)`,
+    );
+    expect(within!.late).toBe(2);
+  });
+
   it('the payroll sign-in sees its one access change, asked by one person and approved by another', async () => {
     const mine = await withScope(t.client.db, await actor('payroll'), (s) => myAccess(s));
     const signOut = mine.changes.filter((c) => c.kind === 'end_sessions');

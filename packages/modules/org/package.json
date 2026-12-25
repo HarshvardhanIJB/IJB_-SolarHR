@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
-    "./chart": "./src/chart/index.ts"
+    "./chart": "./src/chart/index.ts",
+    "./reports": "./src/reports.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "exceljs": "4.4.0",
     "zod": "4.6.7"
   }

@@ -22,6 +22,7 @@ import { trpc } from '../../trpc/client';
 import { BenefitsHomeCard } from '../benefits/home-card';
 import { LearningHomeCard } from '../learning/home-card';
 import { LoadError } from '../load-error';
+import { TaxHomeCard } from '../tax-declarations/home-card';
 import { NeedsList } from './needs-list';
 import { useNeedsWithTimesheet } from '../timesheets/home-need';
 import { PunchCard } from './punch-card';
@@ -104,6 +105,10 @@ export function HomePage() {
               <PayslipCard payslip={data.payslip} />
             </div>
           )}
+          {/* Tax asks in a request of its own, and draws nothing when there is nothing to do. */}
+          <div className="order-3 empty:hidden lg:order-none">
+            <TaxHomeCard />
+          </div>
           <div className="order-3 lg:order-none">
             <NeedsList needs={needs} />
           </div>

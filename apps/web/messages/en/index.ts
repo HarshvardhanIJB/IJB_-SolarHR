@@ -25,6 +25,7 @@ import leave from './leave.json';
 import backup from './backup.json';
 import incentives from './incentives.json';
 import loans from './loans.json';
+import taxDeclarations from './taxDeclarations.json';
 import goLive from './goLive.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
@@ -45,6 +46,7 @@ import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
 import pipeline from './pipeline.json';
 import records from './records.json';
+import reports from './reports.json';
 import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
@@ -75,6 +77,7 @@ const en = {
   backup,
   incentives,
   loans,
+  taxDeclarations,
   goLive,
   movements,
   offboarding,
@@ -95,6 +98,7 @@ const en = {
   periodClose,
   pipeline,
   records,
+  reports,
   rules,
   showcase,
   screens,

@@ -194,7 +194,7 @@ export async function punch(
   await assertPeriodOpen(s, { personId, date: day.date });
 
   const book = await policyBook(s);
-  const policy = readGradePolicy(book, day.seat.gradeCode, day.date);
+  const policy = readGradePolicy(book, day.seat.gradeCode, day.date, day.seat.locationCode);
   const capture = policy?.capture ?? NO_CAPTURE;
   const existing = await punchesIn(s, personId, day.window);
   const last = existing.at(-1);
@@ -413,7 +413,9 @@ export async function punchStatus(
   const day = await owningDay(s, personId, at);
   const rows = await punchesIn(s, personId, day.window);
   const book = await policyBook(s);
-  const policy = day.seat ? readGradePolicy(book, day.seat.gradeCode, day.date) : null;
+  const policy = day.seat
+    ? readGradePolicy(book, day.seat.gradeCode, day.date, day.seat.locationCode)
+    : null;
   const capture = policy?.capture ?? NO_CAPTURE;
   const trusted = trustedSession(s);
   let consent = true;

@@ -39,6 +39,9 @@ export function AttendanceSectionNav() {
     },
     { id: 'periods', href: '/staff/attendance/periods', exact: false, show: access.periods },
     { id: 'overtime', href: '/staff/attendance/overtime', exact: false, show: access.overtime },
+    { id: 'late', href: '/staff/attendance/late', exact: false, show: access.lateReview },
+    { id: 'codes', href: '/staff/attendance/codes', exact: false, show: access.codeManage },
+    { id: 'muster', href: '/staff/compliance/muster', exact: false, show: access.muster },
   ].filter((item) => item.show);
   return (
     <nav
