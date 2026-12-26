@@ -4,7 +4,7 @@ import { Badge, Button, Card, CheckDraw, Skeleton, toast, useIsPhone } from '@so
 import { Fingerprint, LogIn, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { currentPosition } from '../attendance/selfie';
 import { formatTimeOfDay, useHomeErrorText, type HomeData } from './hooks';
@@ -28,12 +28,30 @@ export function PunchCard({
   const mutation = trpc.attendance.me.punch.useMutation();
   const attempt = useRef<string | null>(null);
   const [done, setDone] = useState(false);
+  // Waiting for the location can take seconds, before the request itself starts.
+  const [locating, setLocating] = useState(false);
+  const busy = locating || mutation.isPending;
+  // The check mark is for the punch just made, not for the life of the card.
+  useEffect(() => {
+    if (!done) return;
+    const timer = setTimeout(() => setDone(false), 4000);
+    return () => clearTimeout(timer);
+  }, [done]);
   const inNow = punch.next === 'out';
 
   const press = async () => {
+    if (busy) return;
     attempt.current ??= `home-${crypto.randomUUID()}`;
     try {
-      const position = punch.location && punch.next === 'in' ? await currentPosition() : null;
+      let position = null;
+      if (punch.location && punch.next === 'in') {
+        setLocating(true);
+        try {
+          position = await currentPosition();
+        } finally {
+          setLocating(false);
+        }
+      }
       const result = await mutation.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
@@ -63,45 +81,47 @@ export function PunchCard({
   };
 
   return (
-    <Card padding="lg" className="flex flex-col gap-4" aria-labelledby="home-punch-title">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="home-punch-title" className="text-callout font-medium text-text-2">
-            {t('title')}
-          </h2>
-          <p className="mt-1 text-title-2" data-testid="home-punch-state">
-            {inNow && punch.firstIn
-              ? t('inSince', { time: formatTimeOfDay(punch.firstIn, timeZone) })
-              : punch.count > 0 && punch.lastAt
-                ? t('outAt', { time: formatTimeOfDay(punch.lastAt, timeZone) })
-                : t('notYet')}
-          </p>
+    <section aria-labelledby="home-punch-title">
+      <Card padding="lg" className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="home-punch-title" className="text-callout font-medium text-text-2">
+              {t('title')}
+            </h2>
+            <p className="mt-1 text-title-2" data-testid="home-punch-state">
+              {inNow && punch.firstIn
+                ? t('inSince', { time: formatTimeOfDay(punch.firstIn, timeZone) })
+                : punch.count > 0 && punch.lastAt
+                  ? t('outAt', { time: formatTimeOfDay(punch.lastAt, timeZone) })
+                  : t('notYet')}
+            </p>
+          </div>
+          <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
         </div>
-        <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
-      </div>
-      {punch.selfieRequired ? (
-        <Button asChild variant="primary" size="lg" className="w-full" leading={<Fingerprint />}>
-          <Link href="/staff/attendance" data-testid="home-punch-open">
-            {t('openAttendance')}
-          </Link>
-        </Button>
-      ) : (
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full"
-          loading={mutation.isPending}
-          onClick={() => void press()}
-          leading={done ? <CheckDraw size={20} tone="accent" /> : inNow ? <LogOut /> : <LogIn />}
-          data-testid="home-punch-button"
-        >
-          {inNow ? t('punchOut') : t('punchIn')}
-        </Button>
-      )}
-      <p className="text-caption font-normal text-text-2">
-        {punch.selfieRequired ? t('captureHint') : t('hint')}
-      </p>
-    </Card>
+        {punch.selfieRequired ? (
+          <Button asChild variant="primary" size="lg" className="w-full" leading={<Fingerprint />}>
+            <Link href="/staff/attendance" data-testid="home-punch-open">
+              {t('openAttendance')}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            loading={busy}
+            onClick={() => void press()}
+            leading={done ? <CheckDraw size={20} tone="accent" /> : inNow ? <LogOut /> : <LogIn />}
+            data-testid="home-punch-button"
+          >
+            {inNow ? t('punchOut') : t('punchIn')}
+          </Button>
+        )}
+        <p className="text-caption font-normal text-text-2">
+          {punch.selfieRequired ? t('captureHint') : t('hint')}
+        </p>
+      </Card>
+    </section>
   );
 }
 

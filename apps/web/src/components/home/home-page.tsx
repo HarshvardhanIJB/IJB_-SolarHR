@@ -23,7 +23,7 @@ import { BenefitsHomeCard } from '../benefits/home-card';
 import { LearningHomeCard } from '../learning/home-card';
 import { LoadError } from '../load-error';
 import { TaxHomeCard } from '../tax-declarations/home-card';
-import { NeedsList } from './needs-list';
+import { NeedsList, NeedsSkeleton } from './needs-list';
 import { useNeedsWithTimesheet } from '../timesheets/home-need';
 import { PunchCard } from './punch-card';
 import { PettyCashWaiting } from '../petty-cash/home-card';
@@ -110,7 +110,13 @@ export function HomePage() {
             <TaxHomeCard />
           </div>
           <div className="order-3 lg:order-none">
-            <NeedsList needs={needs} />
+            {/* Waits for the second request, so its rows do not re-sort under a finger. Nothing
+                else on the home waits for it. */}
+            {engagement.isLoading ? (
+              <NeedsSkeleton label={t('loading')} />
+            ) : (
+              <NeedsList needs={needs} />
+            )}
           </div>
           <div className="order-3 empty:hidden lg:order-none">
             <PettyCashWaiting />
@@ -203,7 +209,7 @@ function PayslipCard({ payslip }: { payslip: NonNullable<HomeData['payslip']> })
           {t('paidOn', { date: dayLabel(payslip.payDate) })}
         </p>
       </div>
-      <Button asChild variant="primary" trailing={<ChevronRight />}>
+      <Button asChild trailing={<ChevronRight />}>
         <Link href={payslip.link}>{t('open')}</Link>
       </Button>
     </Card>
@@ -223,7 +229,7 @@ function WelcomeCard({ welcome }: { welcome: NonNullable<HomeData['welcome']> })
           {welcome.managerName ? t('bodyWithManager', { manager: welcome.managerName }) : t('body')}
         </p>
       </div>
-      <Button asChild variant="primary" trailing={<ChevronRight />}>
+      <Button asChild trailing={<ChevronRight />}>
         <Link href="/staff/welcome">{t('open')}</Link>
       </Button>
     </Card>

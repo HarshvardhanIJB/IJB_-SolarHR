@@ -1,6 +1,6 @@
 import { getEnv } from '@solarhr/core';
 import { Button, PortalShell } from '@solarhr/ui';
-import { ArrowRight, Briefcase, Smartphone } from 'lucide-react';
+import { Briefcase, LogIn, Smartphone } from 'lucide-react';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
@@ -30,15 +30,10 @@ export default async function HomePage() {
         <nav aria-label={th('waysIn')} className="flex flex-col gap-3">
           <Button asChild variant="primary" size="lg" className={WRAP}>
             <Link href="/staff/sign-in" data-testid="home-staff">
+              <LogIn aria-hidden="true" />
               {th('staffSignIn')}
-              <ArrowRight aria-hidden="true" />
             </Link>
           </Button>
-          {getEnv().DEMO_MODE && (
-            <p className="text-callout text-text-2" data-testid="home-demo-hint">
-              {th('demoHint')}
-            </p>
-          )}
           <Button asChild size="lg" className={WRAP}>
             <Link href="/candidate/sign-in" data-testid="home-candidate">
               <Smartphone aria-hidden="true" />
@@ -52,6 +47,11 @@ export default async function HomePage() {
             </Link>
           </Button>
         </nav>
+        {getEnv().DEMO_MODE && (
+          <p className="text-callout text-text-2" data-testid="home-demo-hint">
+            {th('demoHint')}
+          </p>
+        )}
         <p className="text-callout text-text-2">
           <Link
             href="/showcase"

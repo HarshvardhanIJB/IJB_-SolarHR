@@ -11,7 +11,6 @@ export async function DemoBanner() {
   const t = await getTranslations('demo.banner');
   return (
     <div
-      role="status"
       data-demo-banner
       className="border-b border-border bg-warning-soft px-4 py-1.5 text-center text-callout text-text"
     >

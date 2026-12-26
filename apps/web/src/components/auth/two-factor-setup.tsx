@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Checkbox, ProgressBar, toast } from '@solarhr/ui';
+import { Button, Checkbox, ProgressBar, toast, useMediaQuery } from '@solarhr/ui';
 import { Copy } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -45,12 +45,16 @@ export function TwoFactorSetup({ required, next }: { required: boolean; next: st
   const [pending, setPending] = useState(false);
   const passwordRef = useRef<HTMLInputElement>(null);
   const backupHeading = useRef<HTMLHeadingElement>(null);
+  const scanHeading = useRef<HTMLHeadingElement>(null);
+  // On a phone the code box must not take focus yet: the keyboard would cover the QR code.
+  const touch = useMediaQuery('(pointer: coarse)');
   const index = steps.indexOf(step);
 
   // The step's form unmounts when the next one appears: keep keyboard focus on the new content.
   useEffect(() => {
     if (step === 'backup') backupHeading.current?.focus();
-  }, [step]);
+    if (step === 'scan' && touch) scanHeading.current?.focus();
+  }, [step, touch]);
 
   async function start(event: FormEvent) {
     event.preventDefault();
@@ -111,7 +115,8 @@ export function TwoFactorSetup({ required, next }: { required: boolean; next: st
       await navigator.clipboard.writeText(backupCodes.join('\n'));
       toast({ title: t('codesCopied'), tone: 'positive' });
     } catch {
-      /* clipboard blocked: the codes stay visible to copy by hand */
+      // Clipboard blocked: the codes stay on screen to copy by hand.
+      toast({ title: t('copyFailed'), tone: 'negative' });
     }
   }
 
@@ -170,7 +175,9 @@ export function TwoFactorSetup({ required, next }: { required: boolean; next: st
           className="flex flex-col gap-5"
         >
           <div>
-            <h2 className="text-headline">{t('step2')}</h2>
+            <h2 ref={scanHeading} tabIndex={-1} className="text-headline outline-none">
+              {t('step2')}
+            </h2>
             <p className="mt-1 text-callout text-text-2">{t('step2Hint')}</p>
           </div>
           <div className="flex justify-center">
@@ -193,9 +200,10 @@ export function TwoFactorSetup({ required, next }: { required: boolean; next: st
             <OtpInput
               key={boxes}
               label={t('codeLabel')}
-              autoFocus
+              // After a refused code the boxes are new, and the person is already typing.
+              autoFocus={!touch || serverError !== null}
               invalid={serverError === 'invalidTotp'}
-              disabled={pending}
+              busy={pending}
               onChange={setCode}
               onComplete={(value) => void confirm(value)}
             />
