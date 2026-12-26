@@ -243,6 +243,8 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     );
     const moved = await as('admin', (s) => saveDraft(s, draft.id, { effectiveFrom: '2029-05-01' }));
     expect(moved.ok).toBe(true);
+    // A saves last, so the version's columns no longer name B: the audit trail still does.
+    await as('hradmin', (s) => saveDraft(s, draft.id, { changeNote: 'Test, moved' }));
     await as('hradmin', (s) => submitDraft(s, draft.id));
     await decide(draft.id, 'admin');
 

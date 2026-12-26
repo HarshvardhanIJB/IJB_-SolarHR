@@ -89,7 +89,9 @@ async function refreshVersionFlag(s: ScopedSession, row: VersionRow): Promise<bo
 
 /** Whether the actor created this version or saved it while it was a draft (each save is audited). */
 async function authored(s: ScopedSession, row: VersionRow): Promise<boolean> {
-  if (row.createdBy === s.actor.userId) return true;
+  const me = s.actor.userId;
+  if (!me) return false; // The system actor is nobody's second person, and verifies nothing.
+  if (row.createdBy === me) return true;
   const [save] = await s.tx
     .select({ id: auditLog.id })
     .from(auditLog)
@@ -98,7 +100,7 @@ async function authored(s: ScopedSession, row: VersionRow): Promise<boolean> {
         eq(auditLog.orgId, s.actor.orgId),
         eq(auditLog.entityType, 'rules.version'),
         eq(auditLog.entityId, row.id),
-        eq(auditLog.actorUserId, s.actor.userId),
+        eq(auditLog.actorUserId, me),
         inArray(auditLog.action, ['create', 'update']),
         // Approval also writes the row, as `approved`: that is not authorship.
         sql`${auditLog.after}->>'status' = 'draft'`,
