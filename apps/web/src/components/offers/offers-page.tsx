@@ -26,7 +26,7 @@ export function OffersPage() {
   const t = useTranslations('offers.list');
   const ts = loose(useTranslations('offers.state'));
   const router = useRouter();
-  const can = useCan();
+  const { can } = useCan();
   const list = trpc.offers.list.useQuery({}, { retry: false });
 
   const columns = useMemo(

@@ -1026,12 +1026,8 @@ async function anchorOf(ctx: StoryContext, joiner: Joiner): Promise<string | nul
   }
   // A joiner of this month (a first-week task is still open).
   if (joiner.key === 'j3') return newJoinerDay(ctx.today);
-  // The one who never came: a working day last week.
-  if (joiner.noShow) {
-    let day = addDays(ctx.today, -6);
-    while (!isWorkingDay(day)) day = addDays(day, -1);
-    return day;
-  }
+  // The one who never came was due today: a day no closed period can hold.
+  if (joiner.noShow) return ctx.today;
   const first = await probationMonths(ctx, joiner.seat.grade, ctx.today);
   if (!first) return null;
   let day = joiningForConfirmation(ctx.today, first);
@@ -1151,15 +1147,18 @@ async function settleJoiningDay(run: Run, applicationId: string): Promise<Run> {
         ctx.as(HR, (s) =>
           postponeJoining(s, joiningId, {
             newDate: day,
-            reason: 'The candidate joins after the current pay period closes.',
+            reason: joiner.noShow
+              ? 'The candidate asked to start a few days later.'
+              : 'The candidate joins after the current pay period closes.',
           }),
         ),
       ),
     );
   }
-  tally.note(
-    `${joiner.name} joins on ${longDate(day)} (after the letters were drawn); in pay from the ${longMonth(payMonthOf(day, floor.startDay))} run`,
-  );
+  if (!joiner.noShow)
+    tally.note(
+      `${joiner.name} joins on ${longDate(day)} (after the letters were drawn); in pay from the ${longMonth(payMonthOf(day, floor.startDay))} run`,
+    );
   if (joiner.confirmationDue) {
     const months = await probationMonths(ctx, joiner.seat.grade, day);
     const end = months ? probationEndFor(day, months) : null;
@@ -2242,11 +2241,13 @@ async function storyline(first: Run) {
   const { ctx, joiner } = first;
   const openingId = await openingFor(first);
   const { applicationId, candidateUserId } = await applied(first, openingId);
+  // Recorded on an earlier release: nothing more happens to them.
+  if (joiner.noShow && (await offerOf(ctx, applicationId))?.state === 'did_not_join') return;
   await offered(first, applicationId, candidateUserId);
-  // Nobody to convert or pay: the joining day stands, and HR records that it passed.
-  if (joiner.noShow) return didNotTurnUp(first, applicationId);
   // What is done keeps its day; what is still to do follows the joining day the host rule allows.
   const run = await settleJoiningDay(first, applicationId);
+  // Nobody to convert or pay: HR records that the day passed.
+  if (joiner.noShow) return didNotTurnUp(run, applicationId);
   const candidate = await candidateActor(ctx, candidateUserId, joiner);
 
   let kase = await caseOf(ctx, applicationId);
@@ -2289,10 +2290,10 @@ async function didNotTurnUp(run: Run, applicationId: string) {
   if (joining.status !== 'preparing') return;
   const joiningId = joining.id;
   await step('recording that they did not join', () =>
-    at(run, 0, '17:00', () =>
+    at(run, 0, '11:00', () =>
       ctx.as(HR, (s) =>
         markDidNotJoin(s, joiningId, {
-          reason: 'Did not report on the day and has not answered calls since.',
+          reason: 'Did not report this morning and has not answered calls.',
         }),
       ),
     ),
