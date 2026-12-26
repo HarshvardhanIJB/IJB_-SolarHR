@@ -296,7 +296,7 @@ function SendAssessmentDialog({
             <Input
               type="url"
               inputMode="url"
-              placeholder="https://"
+              placeholder={tc('urlPlaceholder')}
               value={link}
               maxLength={500}
               onChange={(e) => setLink(e.target.value)}

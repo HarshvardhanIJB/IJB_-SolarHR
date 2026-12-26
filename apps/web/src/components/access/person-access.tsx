@@ -571,7 +571,9 @@ function ActionDialog({
             onChange={(e) => setValue(e.target.value)}
             type={action === 'change_phone' ? 'tel' : 'email'}
             inputMode={action === 'change_phone' ? 'tel' : 'email'}
-            placeholder={action === 'change_phone' ? '+91…' : ''}
+            placeholder={action === 'change_phone' ? t('phonePlaceholder') : ''}
+            autoComplete="off"
+            spellCheck={false}
             autoFocus
             data-testid="action-value"
           />

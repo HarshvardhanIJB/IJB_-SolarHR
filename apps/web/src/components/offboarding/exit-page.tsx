@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { SHORT_REASON_MIN } from '../org/reason-dialog';
 import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { openLink, Row, useNs } from '../records/shared';
@@ -142,7 +143,6 @@ function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: Reac
                   {item.canSignOff && item.status !== 'cleared' && (
                     <Button
                       size="sm"
-                      variant="primary"
                       loading={signOff.isPending && signOff.variables?.itemId === item.id}
                       onClick={() =>
                         signOff.mutate(
@@ -180,7 +180,7 @@ function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: Reac
         title={tc('notClearTitle')}
         label={tc('note')}
         confirm={tc('notClear')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&
@@ -308,7 +308,7 @@ function SetAside({ view }: { view: View }) {
         description={t('withdrawBody')}
         label={t('reason')}
         confirm={t('withdraw')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={withdraw.isPending}
         onConfirm={(reason) =>
           withdraw.mutate(
@@ -347,7 +347,7 @@ function ResumeDialog({ view, onClose }: { view: View; onClose: () => void }) {
       description={t('resumeBody')}
       label={t('reason')}
       confirm={t('resume')}
-      minLength={3}
+      minLength={SHORT_REASON_MIN}
       loading={resume.isPending}
       extra={
         <>
@@ -440,7 +440,7 @@ function CloseSentBack({ view }: { view: View }) {
         description={t('body')}
         label={t('reason')}
         confirm={t('action')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={close.isPending}
         onConfirm={(reason) =>
           close.mutate(
@@ -555,6 +555,7 @@ function Decide({ view }: { view: View }) {
           </Button>
           <Button
             variant="destructive"
+            disabled={!comment.trim()}
             loading={decide.isPending && decide.variables?.action === 'reject'}
             onClick={() => run('reject')}
           >
@@ -660,7 +661,7 @@ function Proposal({ view }: { view: View }) {
         title={t('dismissTitle')}
         label={t('reason')}
         confirm={t('dismiss')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={dismiss.isPending}
         onConfirm={(reason) =>
           dismiss.mutate(
@@ -799,7 +800,6 @@ function Clearance({ view }: { view: View }) {
                 {item.canSignOff && item.status !== 'cleared' && (
                   <Button
                     size="sm"
-                    variant="primary"
                     loading={signOff.isPending && signOff.variables?.itemId === item.id}
                     onClick={() =>
                       signOff.mutate(
@@ -846,7 +846,7 @@ function Clearance({ view }: { view: View }) {
         title={t('notClearTitle')}
         label={t('note')}
         confirm={t('notClear')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&
@@ -920,7 +920,7 @@ function Letters({ view }: { view: View }) {
                     </Button>
                   )}
                   {letter.canSign && (
-                    <Button size="sm" variant="primary" onClick={() => setSigning(letter.id)}>
+                    <Button size="sm" onClick={() => setSigning(letter.id)}>
                       {t('sign')}
                     </Button>
                   )}
@@ -1190,7 +1190,6 @@ function Change({ view }: { view: View }) {
               </Field>
               <div>
                 <Button
-                  variant="primary"
                   disabled={reason.trim().length < 3}
                   loading={request.isPending}
                   onClick={() =>

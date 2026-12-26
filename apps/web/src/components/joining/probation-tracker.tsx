@@ -17,6 +17,7 @@ import { NoAccess } from '../hiring/no-access';
 import { JoiningSectionNav } from './nav';
 import { JOINING_PATHS, stateTone, useT, type ProbationItem } from './hooks';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 const helper = createDataTableColumns<ProbationItem>();
 type Filter = 'attention' | 'all';
@@ -43,7 +44,11 @@ export function ProbationTrackerPage() {
         header: t('cols.person'),
         cell: (c) => (
           <span className="flex flex-col">
-            <span className="font-medium">{c.getValue()}</span>
+            <span className="font-medium">
+              <RowLink href={JOINING_PATHS.probationRecord(c.row.original.employmentId)}>
+                {c.getValue()}
+              </RowLink>
+            </span>
             <span className="text-caption text-text-2">
               {c.row.original.positionTitle}
               {c.row.original.employeeCode ? ` · ${c.row.original.employeeCode}` : ''}

@@ -15,7 +15,6 @@ import {
   type DataTableColumn,
 } from '@solarhr/ui';
 import { Download, Plus } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -24,6 +23,8 @@ import { AssetForm } from './asset-form';
 import { AssetsNav } from './nav';
 import { ASSET_STATUSES, type AssetStatus } from '@solarhr/module-assets/pure';
 import { LoadError } from '../load-error';
+import { isId, useUrlParam } from '../org/url-params';
+import { RowLink } from '../org/row-link';
 
 export const statusTone = {
   in_stock: 'positive',
@@ -41,10 +42,11 @@ export function RegisterPage() {
   const router = useRouter();
   const errorText = useErrorText();
   const fail = useFail();
+  // Kept out of the address: the search also matches the holder's name.
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState<string>(ALL);
-  const [typeId, setTypeId] = useState<string>(ALL);
-  const [departmentId, setDepartmentId] = useState<string>(ALL);
+  const [status, setStatus] = useUrlParam<string>('status', ALL, [ALL, ...ASSET_STATUSES]);
+  const [typeId, setTypeId] = useUrlParam<string>('type', ALL, isId);
+  const [departmentId, setDepartmentId] = useUrlParam<string>('department', ALL, isId);
   const [adding, setAdding] = useState(false);
   const filters = {
     ...(q.trim() ? { q: q.trim() } : {}),
@@ -78,12 +80,9 @@ export function RegisterPage() {
       header: t('tag'),
       meta: { label: t('tag'), primary: true },
       cell: ({ row }) => (
-        <Link
-          href={`/staff/assets/${row.original.id}`}
-          className="rounded-control text-accent-ink hover:underline"
-        >
+        <RowLink href={`/staff/assets/${row.original.id}`} className="text-accent-ink">
           {row.original.tag}
-        </Link>
+        </RowLink>
       ),
     },
     { id: 'type', accessorKey: 'typeName', header: t('type'), meta: { label: t('type') } },

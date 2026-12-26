@@ -33,6 +33,7 @@ import {
 } from '../records/shared';
 import { AssetsNav } from './nav';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
 
 /** Who was given what; take things back and chase signatures. */
 export function HandoversPage() {
@@ -41,7 +42,7 @@ export function HandoversPage() {
   const errorText = useErrorText();
   const fail = useFail();
   const utils = trpc.useUtils();
-  const [view, setView] = useState<'all' | 'waiting'>('all');
+  const [view, setView] = useUrlParam<'all' | 'waiting'>('view', 'all', ['all', 'waiting']);
   const query = trpc.assets.handover.list.useQuery(
     { waiting: view === 'waiting' },
     { retry: false },

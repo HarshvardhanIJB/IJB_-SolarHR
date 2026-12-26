@@ -187,6 +187,8 @@
     "no": "No",
     "choose": "Choose",
     "remove": "Remove",
+    "removed": "{row} removed",
+    "undo": "Undo",
     "change": "Change",
     "saved": "Saved",
     "sent": "Sent for checking",

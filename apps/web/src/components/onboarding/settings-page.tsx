@@ -29,7 +29,7 @@ import { NoAccess } from '../hiring/no-access';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
-import { BOX } from './fields';
+import { BOX, useRowKeys } from './fields';
 import { KIT_PATHS } from './kit-shared';
 import { ONBOARDING_PATHS, useCan, useOnboardingError, useT, type Configuration } from './hooks';
 
@@ -374,6 +374,7 @@ function ChecklistDialog({
   const [seed, setSeed] = useState<string | null>(null);
   const save = trpc.onboarding.settings.saveChecklistItem.useMutation();
   const { done, fail } = useSave();
+  const conditionKeys = useRowKeys(form?.conditions.length ?? 0);
   const marker = editing === null ? null : row ? row.id : 'new';
   if (marker !== seed) {
     setSeed(marker);
@@ -524,7 +525,7 @@ function ChecklistDialog({
             <p className="text-callout text-text-2">{t('appliesHint')}</p>
             {form.conditions.map((c, i) => (
               <div
-                key={i}
+                key={conditionKeys.keys[i] ?? i}
                 className="grid gap-2 rounded-card border border-border p-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
               >
                 <Select
@@ -568,7 +569,10 @@ function ChecklistDialog({
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => set({ conditions: form.conditions.filter((_, j) => j !== i) })}
+                  onClick={() => {
+                    conditionKeys.drop(i);
+                    set({ conditions: form.conditions.filter((_, j) => j !== i) });
+                  }}
                 >
                   {t('remove')}
                 </Button>
