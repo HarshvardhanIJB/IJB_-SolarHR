@@ -1,15 +1,15 @@
-import { and, eq, inArray, ne, sql } from '@solarhr/db/orm';
-import { offers } from '@solarhr/db';
+import { and, eq, inArray, ne, notExists, sql } from '@solarhr/db/orm';
+import { joinings, offers } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import type { OfferState } from './state';
 
 /*
- * One seat, one hire: while an offer is with a candidate, or accepted and still standing, no other
- * offer for the seat goes on to approval or out. A draft or an approved offer not yet sent holds
- * nothing.
+ * One offer out per seat: while one is with a candidate, or accepted and not yet joined, no other for
+ * the seat is sent or accepted. Others may still be prepared and approved, to go out the moment the
+ * seat is free. Once the person has joined, their employment holds the seat and the offer nothing.
  */
 
-/** With a candidate, or accepted and not yet taken back. */
+/** With a candidate, or accepted and still standing. */
 const HOLDS_SEAT: OfferState[] = ['sent', 'revision_requested', 'accepted', 'withdrawal_pending'];
 
 type Seat = { id: string; positionId: string };
@@ -36,6 +36,12 @@ export async function otherOfferOnSeat(
         eq(offers.positionId, offer.positionId),
         ne(offers.id, offer.id),
         inArray(offers.state, states),
+        notExists(
+          s.tx
+            .select({ one: sql`1` })
+            .from(joinings)
+            .where(and(eq(joinings.offerId, offers.id), eq(joinings.status, 'joined'))),
+        ),
       ),
     )
     .limit(1);

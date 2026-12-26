@@ -66,6 +66,7 @@
     "reasonRequired": "A reason is needed (at least 5 characters, at most 200).",
     "invalidResponse": "Please complete the form and try again.",
     "notOpen": "This offer is no longer open for a reply.",
+    "notAvailable": "This offer can no longer be accepted. Please contact the HR team.",
     "expired": "This offer has expired.",
     "notAccepted": "The offer has not been accepted.",
     "invalidAppointment": "Check the details of the appointment letter.",

@@ -141,7 +141,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     (await t.client.pool.query(sql, params)).rows as R[];
   const asCandidate = (key: string) => apps[key]!.candidate.actor();
 
-  const apply = async (key: string, name: string, slug?: string) => {
+  const apply = async (key: string, name: string, slug = SLUG) => {
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -161,8 +161,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       return document.id;
     });
     const result = await submitApplication(t.client.db, await candidate.actor(), {
-      // Each candidate has a seat of their own: an offer with one holds it against the others.
-      slug: slug ?? (await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key)),
+      slug,
       fullName: name,
       email: `${key}@example.test`,
       totalExperienceYears: 4,
@@ -277,6 +276,24 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       roleKey: 'hiring_manager',
       scope: { department: 'QA' },
     });
+    // Only one offer for a seat can be out, so those whose offers are sent have a seat of their own.
+    // The others, and "main", share the seeded one; "after" shares the no-show's, to take it up.
+    const seats = new Map<string, string>();
+    for (const key of [
+      'revision',
+      'decline',
+      'expiry',
+      'withdraw',
+      'wording',
+      'extend',
+      'dated',
+      'answered',
+      'tampered',
+      'noshow',
+      'racing',
+    ])
+      seats.set(key, await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key));
+    seats.set('after', seats.get('noshow')!);
     await Promise.all(
       [
         'main',
@@ -299,7 +316,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         'answered',
         'racing',
         'tampered',
-      ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`)),
+      ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`, seats.get(k))),
     );
   });
   afterAll(async () => {
@@ -742,36 +759,39 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ).toBe('errors.offers.notOpen');
   });
 
-  it('lets one offer for a seat be with a candidate at a time, and none once it is accepted', async () => {
+  it('lets only one offer for a seat be out at a time, however many are approved', async () => {
     const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, 'shared');
     await readyApp('first', 'Isha Demo-First', seat);
     await readyApp('second', 'Jai Demo-Second', seat);
-    const thirdApp = await readyApp('third', 'Kiran Demo-Third', seat);
-    // Approved and not yet sent holds nothing: both go through.
+    await readyApp('third', 'Kiran Demo-Third', seat);
     const first = await approvedOffer('first');
     const second = await approvedOffer('second');
-    await as(maker, (s) => saveProposal(s, thirdApp, input()));
     const send = (id: string) => as(maker, (s) => sendOffer(s, id, deps()));
-    const submitThird = () => as(maker, (s) => submitProposal(s, thirdApp));
 
     await send(first);
+    // The next candidate's offer is still submitted and approved while the first is out.
+    const third = await approvedOffer('third');
     expect(await codeOf(send(second))).toBe('errors.offers.seatTaken.sent');
-    expect(await codeOf(submitThird())).toBe('errors.offers.seatTaken.sent');
     // Withdrawing the first frees the seat for the second.
     await as(maker, (s) => withdrawOffer(s, first, { reason: 'The candidate asked for time.' }));
     await send(second);
-    await acceptOffer(
-      t.client.db,
-      await asCandidate('second'),
-      { offerId: second, method: 'typed', typedName: 'Jai Demo-Second', consentAccepted: true },
-      deps(),
-    );
-    expect(await codeOf(submitThird())).toBe('errors.offers.seatTaken.accepted');
-    const [left] = await q<{ state: string }>(
-      `select state from offers where application_id = $1`,
-      [thirdApp],
-    );
-    expect(left!.state).toBe('draft');
+    expect(await codeOf(send(third))).toBe('errors.offers.seatTaken.sent');
+
+    const accept = async () =>
+      acceptOffer(
+        t.client.db,
+        await asCandidate('second'),
+        { offerId: second, method: 'typed', typedName: 'Jai Demo-Second', consentAccepted: true },
+        deps(),
+      );
+    // Two out at once can only date from before this rule: once one is accepted, the other cannot be.
+    const setThird = (state: string) =>
+      q(`update offers set state = $2 where id = $1`, [third, state]);
+    await setThird('accepted');
+    expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+    await setThird('approved');
+    await accept();
+    expect(await codeOf(send(third))).toBe('errors.offers.seatTaken.accepted');
   });
 
   it('tells joining which statutory covers apply, without an amount, from the esi pack own line', async () => {

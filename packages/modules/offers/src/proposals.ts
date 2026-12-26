@@ -51,7 +51,6 @@ import {
   type WageProblem,
 } from './compute';
 import { buildLetterSource, hashSource, openWording, sealSource } from './source';
-import { requireSeatFree } from './seat';
 import {
   addDays,
   diffVersions,
@@ -702,7 +701,6 @@ export async function submitProposal(
   if (offer.state !== 'draft') throw new ConflictError('errors.offers.notDraft');
   const version = await currentVersion(s, offer, { lock: true });
   if (version.status !== 'draft') throw new ConflictError('errors.offers.notDraft');
-  await requireSeatFree(s, offer);
   const orgId = s.actor.orgId;
   const today = await sessionToday(s);
 

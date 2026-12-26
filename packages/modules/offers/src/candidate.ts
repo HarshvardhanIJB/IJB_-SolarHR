@@ -32,6 +32,7 @@ import { cancelSigning } from './signing';
 import { runOfferAcceptedHooks } from './terms';
 import { addEvent, currentVersion, openPay, type OfferRow, type VersionRow } from './views';
 import { openBreakdown, type StoredBreakdown } from './compute';
+import { lockSeat, otherOfferOnSeat } from './seat';
 import { CANDIDATE_VISIBLE_STATES, nextState, validUntilOf, type OfferState } from './state';
 import { closeExtensions } from './extensions';
 import { usersWithPermissionIn } from './recipients';
@@ -331,6 +332,11 @@ export async function acceptOffer(
     const today = await orgToday(s.tx, actor.orgId);
     if (validUntilOf(version) < today) throw new ConflictError('errors.offers.expired');
     if (!version.signingRequestId) throw new ConflictError('errors.offers.notOpen');
+    // Two offers out for one seat date from before sending refused it: the second yes is refused. The
+    // candidate is not told about the other one.
+    await lockSeat(s, offer.positionId);
+    if (await otherOfferOnSeat(s, offer, ['accepted', 'withdrawal_pending']))
+      throw new ConflictError('errors.offers.notAvailable');
     if (version.extensionNo > 0 && !input.letterRef)
       throw new ConflictError('errors.offers.letterUnread');
     if (input.letterRef && input.letterRef !== version.signingRequestId)
