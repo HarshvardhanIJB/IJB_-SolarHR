@@ -25,13 +25,41 @@ import {
   storeDocument,
   type DocumentDeps,
 } from '@solarhr/core/documents';
-import { buildDocumentHtml, type PdfRenderer } from '@solarhr/core/templates';
+import { getObjectStore } from '@solarhr/core/storage';
+import { buildDocumentHtml, entityImages, type PdfRenderer } from '@solarhr/core/templates';
+import {
+  fullValuesFor,
+  identifiersPermitted,
+  layoutById,
+  layoutInForce,
+  OWN_REVEAL,
+  previewPage,
+  titlesFor,
+} from '@solarhr/module-payroll-outputs';
+import {
+  loadSummaries,
+  listBankAccounts,
+  listIdentifiers,
+  personCondition,
+  readProfile,
+} from '@solarhr/module-people';
 import { lineWords } from '@solarhr/module-payroll-run';
+import {
+  defaultLayout,
+  headerOf,
+  pageOf,
+  type SettlementLayout,
+} from '@solarhr/module-payroll-outputs/pure';
 import type { SettlementResult } from '@solarhr/payroll';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
 import { settlementPermissions as p } from './permissions';
-import { dayLabel, statementBody, type StatementData } from './pure';
+import {
+  dayLabel,
+  statementDocumentBody,
+  type StatementData,
+  type StatementSheetFacts,
+} from './pure';
 import { loadFor, referenceOf, resultOf } from './settlements';
 
 /*
@@ -95,10 +123,10 @@ export async function statementData(
         );
   const earnings = result.lines
     .filter((l) => l.effect === 'earning' && l.amount !== 0n)
-    .map((l) => ({ label: words(l), amount: l.amount }));
+    .map((l) => ({ label: words(l), amount: l.amount, code: l.code }));
   const deductions = result.lines
     .filter((l) => l.effect === 'deduction' && l.amount !== 0n)
-    .map((l) => ({ label: words(l), amount: l.amount }));
+    .map((l) => ({ label: words(l), amount: l.amount, code: l.code }));
   const svc = result.service;
   const notes: string[] = [];
   if (result.gratuity && !result.gratuity.eligible)
@@ -134,6 +162,51 @@ export async function statementData(
     net: result.totals.net,
     paidOn: row.paidOn,
     notes,
+  };
+}
+
+/** What only a company's own sheet prints, read when the statement is drawn. */
+async function sheetFacts(
+  s: ScopedSession,
+  row: SettlementRow,
+  result: SettlementResult,
+  employer: string,
+): Promise<StatementSheetFacts> {
+  const [who] = await loadSummaries(s, await personCondition(s, 'people.profile.basic.read'), {
+    ids: [row.personId],
+  });
+  const profile = await readProfile(s, row.personId);
+  const addresses = profile.level === 'full' ? profile.addresses : [];
+  const home = addresses.find((a) => a.kind === 'permanent') ?? addresses[0];
+  const identifiers = await listIdentifiers(s, row.personId);
+  const bank = (await listBankAccounts(s, row.personId)).current;
+  // The days the settlement itself worked the final pay period on, so the sheet and the money agree.
+  const time = result.engine.facts.time;
+  const milli = (days: string | undefined) =>
+    days === undefined ? null : Math.round(Number(days) * 1000);
+  const title = (await titlesFor(s, [row.personId])).get(row.personId) ?? null;
+  return {
+    employer,
+    address: home
+      ? [home.line1, home.line2, `${home.city} ${home.pincode}`].filter(Boolean).join(', ')
+      : null,
+    designation: who?.title ?? null,
+    department: who?.department ?? null,
+    location: who?.location ?? null,
+    title,
+    finalDaysMilli: milli(time?.employedDays),
+    paidDaysMilli: milli(time?.payableDays),
+    leave: result.encashment.map((e) => ({
+      code: e.code,
+      milli: Math.round(Number(e.balanceDays) * 1000),
+    })),
+    noticeRecovery: result.lines
+      .filter((l) => l.effect === 'deduction' && l.code.endsWith('.notice_recovery'))
+      .reduce((sum, l) => sum + l.amount, 0n),
+    pan: identifiers.kinds.pan.current?.masked ?? null,
+    uan: identifiers.kinds.uan.current?.masked ?? null,
+    esic: identifiers.kinds.esic.current?.masked ?? null,
+    bankAccount: bank ? `${bank.bankName} ${bank.masked}` : null,
   };
 }
 
@@ -202,11 +275,11 @@ export async function renderQueuedStatements(
     let failed = 0;
     for (const row of rows) {
       try {
-        await s.tx.transaction(async (inner) => {
+        const stored = await s.tx.transaction(async (inner) => {
           const session = new ScopedSession(inner, s.actor, getFieldCipher());
-          await renderOne(session, row, deps);
+          return renderOne(session, row, deps);
         });
-        rendered += 1;
+        if (stored) rendered += 1;
       } catch (error) {
         if (process.env.SETTLEMENTS_DEBUG) console.error(error);
         failed += 1;
@@ -239,11 +312,39 @@ export async function runStatementSweep(
   return { rendered, failed };
 }
 
+const letterEntityOf = (entity: typeof legalEntities.$inferSelect | undefined) => ({
+  legalName: entity?.legalName ?? '',
+  tradeName: entity?.tradeName ?? null,
+  cin: entity?.cin ?? null,
+  addressLines: [
+    entity?.addressLine1,
+    entity?.addressLine2,
+    entity ? `${entity.city} ${entity.pincode}` : null,
+  ].filter((l): l is string => Boolean(l)),
+});
+
+/** A statement is of approved figures only. */
+const approvedFigures = (row: SettlementRow) =>
+  (row.status === 'approved' || row.status === 'paid') && row.approvedDigest !== null;
+
+/** A queued drawing that no longer has approved figures to draw is not made at all. */
+async function dropDrawing(s: ScopedSession, row: SettlementRow): Promise<void> {
+  await s.tx
+    .update(settlements)
+    .set({ statementState: 'none' })
+    .where(and(eq(settlements.id, row.id), eq(settlements.statementState, 'queued')));
+}
+
+/** Draws and stores one queued statement; false where nothing was stored. */
 async function renderOne(
   s: ScopedSession,
   row: SettlementRow,
   deps: DocumentDeps & { renderer: PdfRenderer },
-): Promise<void> {
+): Promise<boolean> {
+  if (!approvedFigures(row)) {
+    await dropDrawing(s, row);
+    return false;
+  }
   const result = await resultOf(s, row);
   if (!result) throw new Error('no result');
   const data = await statementData(s, row, result);
@@ -252,31 +353,53 @@ async function renderOne(
     .from(legalEntities)
     .where(eq(legalEntities.id, row.legalEntityId));
   const title = `Full and final settlement ${data.reference}`;
+  const { id: layoutId, layout } = await layoutInForce(
+    s,
+    'settlement',
+    row.legalEntityId,
+    row.lastWorkingDay,
+  );
+  if (layout.design === 'sheet')
+    data.sheet = await sheetFacts(s, row, result, entity?.legalName ?? '');
+  const images = entity
+    ? await entityImages(entity, deps.store ?? getObjectStore())
+    : { logo: null, letterhead: null };
   const html = buildDocumentHtml({
     title,
-    bodyHtml: statementBody(data),
-    entity: {
-      legalName: entity?.legalName ?? '',
-      tradeName: entity?.tradeName ?? null,
-      cin: entity?.cin ?? null,
-      addressLines: [
-        entity?.addressLine1,
-        entity?.addressLine2,
-        entity ? `${entity.city} ${entity.pincode}` : null,
-      ].filter((l): l is string => Boolean(l)),
-    },
-    logoDataUri: null,
-    letterheadDataUri: null,
+    // The stored copy is always masked; a full copy is drawn on request and kept nowhere.
+    bodyHtml: statementDocumentBody(data, layout),
+    frame: layout.frame,
+    ...pageOf(layout),
+    entity: letterEntityOf(entity),
+    logoDataUri: images.logo,
+    letterheadDataUri: images.letterhead,
     letterNumber: data.reference,
     issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
     fontCss: deps.renderer.fontCss,
   });
-  const pdf = await deps.renderer.render({ html, footerLeft: title });
+  const pdf = await deps.renderer.render({
+    html,
+    footerLeft: title,
+    ...pageOf(layout),
+    ...headerOf(layout),
+  });
+  // The settlement may have been reopened while this was drawn: lock it and ask again before
+  // anything is stored. Approved again with other figures, it stays queued and is drawn afresh.
+  const [now] = await s.tx
+    .select()
+    .from(settlements)
+    .where(eq(settlements.id, row.id))
+    .for('update');
+  if (!now || !approvedFigures(now)) {
+    if (now) await dropDrawing(s, now);
+    return false;
+  }
+  if (now.approvedDigest !== row.approvedDigest) return false;
   const stored = await storeDocument(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.upload', 'documents.sensitive.read']),
     {
       typeKey: STATEMENT_DOC_TYPE,
-      documentId: row.statementDocumentId ?? undefined,
+      documentId: now.statementDocumentId ?? undefined,
       ownerEntityType: AUDIT.settlement,
       ownerEntityId: row.id,
       subjectUserId: row.personUserId,
@@ -291,30 +414,55 @@ async function renderOne(
   );
   await s.tx
     .update(settlements)
-    .set({ statementState: 'ready', statementDocumentId: stored.document.id, statementError: null })
+    .set({
+      statementState: 'ready',
+      statementDocumentId: stored.document.id,
+      statementLayoutId: layoutId,
+      statementDigest: row.approvedDigest,
+      statementError: null,
+    })
     .where(eq(settlements.id, row.id));
   await s.audit({
     action: 'settlements.statement.generated',
     entityType: AUDIT.statement,
     entityId: row.id,
+    metadata: { documentLayoutId: layoutId },
   });
+  return true;
+}
+
+/**
+ * The statement is the signed-in person's own: the person's record names this sign-in now. The one
+ * saved when the settlement was opened no longer counts (a sign-in since unlinked from the leaver,
+ * or given to someone else, is not them).
+ */
+async function ownStatement(s: ScopedSession, row: { personId: string }): Promise<boolean> {
+  if (!s.actor.userId) return false;
+  const [person] = await trustedSession(s)
+    .tx.select({ userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, row.personId)));
+  return person?.userId === s.actor.userId;
 }
 
 /** The person themself (own statement) or payroll with figure rights within scope. */
-async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
+async function openable(
+  s: ScopedSession,
+  id: string,
+): Promise<{ row: SettlementRow; own: boolean }> {
   const t = trustedSession(s);
   const [row] = await t.tx
     .select()
     .from(settlements)
     .where(and(eq(settlements.orgId, s.actor.orgId), eq(settlements.id, id)));
   if (!row) throw new NotFoundError();
-  const own = row.personUserId !== null && row.personUserId === s.actor.userId;
+  const own = await ownStatement(s, row);
   if (own) {
     if (!hasPermission(s.actor, p['settlements.statement.own'])) throw new AccessDeniedError();
     if (row.status !== 'paid') throw new NotFoundError();
-    return row;
+    return { row, own };
   }
-  return loadFor(s, id, p['settlements.settlement.figures']);
+  return { row: await loadFor(s, id, p['settlements.settlement.figures']), own };
 }
 
 /**
@@ -322,22 +470,28 @@ async function openable(s: ScopedSession, id: string): Promise<SettlementRow> {
  * Staff open someone else's statement only with a reason (3 to 200 characters), logged with the
  * download, the same rule as revealing the figures on screen.
  */
-function staffReason(s: ScopedSession, row: { personUserId: string | null }, reason?: string) {
-  if (row.personUserId !== null && row.personUserId === s.actor.userId) return null;
+function staffReason(own: boolean, reason?: string) {
+  if (own) return null;
   const text = reason?.trim() ?? '';
   if (text.length < 3 || text.length > 200)
     throw new ValidationError('errors.settlements.revealReason');
   return text;
 }
 
+/** Drawn of figures since approved differently: not to be served as the settlement's statement. */
+const superseded = (row: SettlementRow) =>
+  row.approvedDigest !== null &&
+  row.statementDigest !== null &&
+  row.statementDigest !== row.approvedDigest;
+
 export async function downloadStatement(
   s: ScopedSession,
   input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
-  const row = await openable(s, input.id);
-  const reason = staffReason(s, row, input.reason);
-  if (!row.statementDocumentId || row.statementState !== 'ready')
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
+  if (!row.statementDocumentId || row.statementState !== 'ready' || superseded(row))
     throw new ConflictError('errors.settlements.statementNotReady');
   const link = await requestDownload(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
@@ -349,7 +503,11 @@ export async function downloadStatement(
     action: 'settlements.statement.downloaded',
     entityType: AUDIT.statement,
     entityId: row.id,
-    metadata: { own: reason === null, ...(reason ? { reason } : {}) },
+    metadata: {
+      own: reason === null,
+      documentLayoutId: row.statementLayoutId,
+      ...(reason ? { reason } : {}),
+    },
   });
   return { url: link.url, fileName: link.fileName };
 }
@@ -360,9 +518,9 @@ export async function readStatementFile(
   input: { id: string; reason?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<Buffer> {
-  const row = await openable(s, input.id);
-  const reason = staffReason(s, row, input.reason);
-  if (!row.statementDocumentId || row.statementState !== 'ready')
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
+  if (!row.statementDocumentId || row.statementState !== 'ready' || superseded(row))
     throw new ConflictError('errors.settlements.statementNotReady');
   const file = await readDocument(
     delegated(s, [STATEMENT_FILE_ACCESS, 'documents.document.read', 'documents.sensitive.read']),
@@ -379,18 +537,156 @@ export async function readStatementFile(
   return file.bytes;
 }
 
+/** Said on a full copy: it is drawn now, under today's letterhead and record. */
+const TODAYS_LETTERHEAD =
+  // eslint-disable-next-line solarhr-design/no-raw-design-values -- printed paper has no theme.
+  '<p style="font-size:8pt;color:#6E6E73;margin:8px 0 0">Printed now: the logo, company address and personal details shown are today’s.</p>';
+
+/** The identifiers a sheet layout prints in full and actually shows. */
+function wantedInFull(layout: SettlementLayout) {
+  if (layout.design !== 'sheet') return [];
+  const printed = new Set(layout.header.flat().map((f) => f.source));
+  return layout.fullIdentifiers.filter((id) =>
+    id === 'bank' ? printed.has('bankAccount') : printed.has(id),
+  );
+}
+
+/**
+ * The paper of a full copy: the one the stored statement was drawn as, printing in full what is
+ * permitted today, which is not tied to the leaving date.
+ */
+async function fullCopyPaper(s: ScopedSession, row: SettlementRow) {
+  const id = row.statementLayoutId;
+  const drawn = id ? await layoutById(s, 'settlement', id) : defaultLayout('settlement');
+  const fullIdentifiers = await identifiersPermitted(s, 'settlement', row.legalEntityId);
+  const layout: SettlementLayout = { ...drawn, fullIdentifiers };
+  return { id, layout, wanted: wantedInFull(layout) };
+}
+
+/**
+ * The stored statement is of the settlement as approved now: drawn, the settlement approved or paid,
+ * and drawn of this approval's figures. A full copy is offered for nothing else, so it is never a
+ * draft recalculation, nor figures the stored statement does not show.
+ */
+const hasStatement = (row: SettlementRow) =>
+  row.statementState === 'ready' &&
+  (row.status === 'approved' || row.status === 'paid') &&
+  row.approvedDigest !== null &&
+  row.statementDigest === row.approvedDigest;
+
+/** Whether to offer the full copy to this reader: the layout has one and they may see it. */
+export async function fullStatementOffered(
+  s: ScopedSession,
+  input: { id: string },
+): Promise<boolean> {
+  const { row, own } = await openable(s, input.id);
+  if (!hasStatement(row)) return false;
+  const { wanted } = await fullCopyPaper(s, row);
+  if (wanted.length === 0) return false;
+  return (
+    own ||
+    wanted.every((id) =>
+      hasPermission(s.actor, `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`),
+    )
+  );
+}
+
+/**
+ * The statement with the identifiers its layout prints in full, drawn now and stored nowhere: for
+ * the person themself, or for payroll who may open it, gives a reason and holds the right to reveal
+ * every one of those identifiers. Audited, as is each value revealed.
+ */
+export async function fullStatement(
+  s: ScopedSession,
+  input: { id: string; reason?: string | undefined },
+  deps: DocumentDeps = {},
+): Promise<{ html: string; title: string }> {
+  const { row, own } = await openable(s, input.id);
+  const reason = staffReason(own, input.reason);
+  if (!hasStatement(row)) throw new ConflictError('errors.settlements.statementNotReady');
+  const { id: layoutId, layout, wanted } = await fullCopyPaper(s, row);
+  if (wanted.length === 0) throw new ConflictError('errors.settlements.nothingInFull');
+  // Anyone but the person themself holds the right to reveal every number the paper prints in
+  // full, whether or not one is on file.
+  if (
+    reason !== null &&
+    !wanted.every((id) =>
+      hasPermission(s.actor, `sensitive.${id === 'bank' ? 'bank_account' : id}.reveal`),
+    )
+  )
+    throw new AccessDeniedError();
+  const trusted = trustedSession(s);
+  const result = await resultOf(trusted, row);
+  if (!result) throw new ConflictError('errors.settlements.statementNotReady');
+  const data = await statementData(trusted, row, result);
+  const [entity] = await trusted.tx
+    .select()
+    .from(legalEntities)
+    .where(eq(legalEntities.id, row.legalEntityId));
+  const sheet = await sheetFacts(trusted, row, result, entity?.legalName ?? '');
+  data.sheet = sheet;
+  // The reveal is the reader's own: their permission, their name in the audit.
+  const full = await fullValuesFor(
+    reason === null ? delegated(s, OWN_REVEAL) : s,
+    row.personId,
+    wanted,
+    { pan: sheet.pan, uan: sheet.uan, esic: sheet.esic, bank: sheet.bankAccount },
+    reason ?? 'Full copy of one’s own settlement statement',
+  );
+  const title = `Full and final settlement ${data.reference}`;
+  const images = entity
+    ? await entityImages(entity, deps.store ?? getObjectStore())
+    : { logo: null, letterhead: null };
+  const html = previewPage(
+    buildDocumentHtml({
+      title,
+      bodyHtml: statementDocumentBody(data, layout, full) + TODAYS_LETTERHEAD,
+      frame: layout.frame,
+      ...pageOf(layout),
+      entity: letterEntityOf(entity),
+      logoDataUri: images.logo,
+      letterheadDataUri: images.letterhead,
+      letterNumber: data.reference,
+      issueDateText: row.paidOn ? dayLabel(row.paidOn) : null,
+      fontCss: '',
+    }),
+    layout,
+  );
+  await s.audit({
+    action: 'settlements.statement.downloaded_in_full',
+    entityType: AUDIT.statement,
+    entityId: row.id,
+    metadata: {
+      // Who opened it is the entry's actor; this is whose it is.
+      personId: row.personId,
+      own: reason === null,
+      identifiers: Object.keys(full).sort(),
+      documentLayoutId: layoutId,
+      ...(reason ? { reason } : {}),
+    },
+  });
+  return { html, title };
+}
+
 /** The signed-in person's own statements (paid settlements), for the payslips page. No amount. */
 export async function myStatements(
   s: ScopedSession,
 ): Promise<{ id: string; lastWorkingDay: string; paidOn: string | null; ready: boolean }[]> {
   if (!s.actor.userId || !hasPermission(s.actor, p['settlements.statement.own'])) return [];
   const rows = await trustedSession(s)
-    .tx.select()
+    .tx.select({
+      id: settlements.id,
+      lastWorkingDay: settlements.lastWorkingDay,
+      paidOn: settlements.paidOn,
+      statementState: settlements.statementState,
+    })
     .from(settlements)
+    // Whose it is now, by the person's record.
+    .innerJoin(people, eq(people.id, settlements.personId))
     .where(
       and(
         eq(settlements.orgId, s.actor.orgId),
-        eq(settlements.personUserId, s.actor.userId),
+        eq(people.userId, s.actor.userId),
         inArray(settlements.status, ['paid']),
       ),
     )

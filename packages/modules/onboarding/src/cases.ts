@@ -39,6 +39,7 @@ import {
   staffAccess,
   trustedSession,
 } from './context';
+import { cancelKitSigning } from './kit/cancel';
 import {
   notifyQuietly,
   onboardingEvents as events,
@@ -634,6 +635,7 @@ export async function cancelCase(s: ScopedSession, caseId: string, reason: strin
     .update(onboardingCases)
     .set({ status: 'cancelled', updatedBy: s.actor.userId })
     .where(eq(onboardingCases.id, caseId));
+  await cancelKitSigning(s, caseId);
   await addEvent(s, {
     caseId,
     kind: 'status_cancelled',

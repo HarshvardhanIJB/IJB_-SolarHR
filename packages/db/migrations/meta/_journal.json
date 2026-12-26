@@ -407,6 +407,27 @@
       "when": 1798175626941,
       "tag": "0057_leave_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798190106062,
+      "tag": "0058_red_molly_hayes",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798192168195,
+      "tag": "0059_joining_kit",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798195011405,
+      "tag": "0060_opening_pay",
+      "breakpoints": true
     }
   ]
 }

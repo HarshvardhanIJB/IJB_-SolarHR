@@ -14,6 +14,7 @@ export const AUDIT = {
   journal: 'payroll.journal',
   settings: 'payroll.output_settings',
   cost: 'payroll.cost_report',
+  documentLayout: 'payroll.document_layout',
 } as const;
 
 /** Purposes of the sealed columns (`<table>.<column>`). */
@@ -45,6 +46,9 @@ export const FILE_ACCESS = {
 
 /** The approval entity of a bank file release. */
 export const RELEASE_ENTITY = 'payroll.bank_file_release';
+
+/** The approval entity of a change to how a payslip, register or statement looks. */
+export const LAYOUT_ENTITY = 'payroll.document_layout_change';
 
 /** The queue the worker reads output jobs from. The payload carries nothing: work is read from the database. */
 export const OUTPUTS_QUEUE = 'payroll-outputs.generate';

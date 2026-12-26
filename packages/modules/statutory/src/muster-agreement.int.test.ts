@@ -51,16 +51,16 @@ const CLOCK = new Date('2026-10-05T04:30:00Z');
 const AFTER = new Date('2026-10-28T04:30:00Z');
 
 const status = {
-  live: 'Live',
-  resigned: 'Resigned',
-  contract_end: 'Contract End',
-  left: 'Left',
-  not_joined: 'Not Joined',
+  live: 'Working',
+  resigned: 'Serving notice',
+  contract_end: 'Term ending',
+  left: 'Gone',
+  not_joined: 'Yet to start',
 };
 const layout = (columns: unknown[]): MusterLayout =>
   musterLayoutSchema.parse({
     format: MUSTER_FORMAT,
-    titleLines: ['Monthly muster'],
+    titleLines: ['Site sheet'],
     documentNumber: 'DEMO-HR-ATT-02',
     revisionNumber: '01',
     parameters: [],
@@ -74,8 +74,8 @@ const layout = (columns: unknown[]): MusterLayout =>
     columns,
   });
 const PAID = layout([
-  { source: 'employee_code', heading: 'Emp Id' },
-  { source: 'payable', heading: 'Total Days Payable' },
+  { source: 'employee_code', heading: 'Staff code' },
+  { source: 'payable', heading: 'To be paid' },
 ]);
 const total = (code: string) => ({
   source: 'total',
@@ -83,7 +83,7 @@ const total = (code: string) => ({
   codes: [{ code, weight: 1 }],
 });
 const CODED = layout([
-  { source: 'employee_code', heading: 'Emp Id' },
+  { source: 'employee_code', heading: 'Staff code' },
   { source: 'days', heading: 'Days' },
   total('PR'),
   total('PX'),

@@ -8,10 +8,13 @@ import { helpdeskChapter } from './helpdesk';
 import { hiringChapter } from './hiring';
 import { incentivesChapter, incentivesLateChapter } from './incentives';
 import { joinersChapter } from './joiners';
+import { joiningKitChapter } from './joining-kit';
+import { openingChapter, openingFiguresChapter } from './opening';
 import { learningChapter } from './learning';
 import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
 import { payChapter } from './pay';
+import { payDocumentsChapter } from './pay-documents';
 import { peopleChapter } from './people';
 import { pettyCashChapter } from './petty-cash';
 import { profilesChapter } from './profiles';
@@ -44,12 +47,16 @@ export const CHAPTERS: Chapter[] = [
   exitsChapter,
   // Before time and pay: the joiners' days are punched and their months paid like everyone's.
   joinersChapter,
+  // Before anything computes pay: the story starts part-way through a tax year.
+  openingChapter,
   // Before pay, so the runs take the share of the insurance it enrols people in.
   benefitsChapter,
   timeChapter,
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
+  // Before pay: the month's register is written in the company's own layout.
+  payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
   incentivesChapter,
   // Before pay: the runs use what people declared.
@@ -62,6 +69,8 @@ export const CHAPTERS: Chapter[] = [
   // After time: the company's day codes and this cycle's muster.
   musterChapter,
   bonusChapter,
+  // After pay and bonus: these figures change no run already made.
+  openingFiguresChapter,
   recordsChapter,
   // After records: the handovers the records chapter makes come first; this fills what stays empty.
   profilesChapter,
@@ -78,6 +87,8 @@ export const CHAPTERS: Chapter[] = [
   reportsChapter,
   // After the story's own leave and pay: the company's leave rules, invented.
   leaveRulesChapter,
+  // After the joiners: the company's own joining forms (they signed the product's before these).
+  joiningKitChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

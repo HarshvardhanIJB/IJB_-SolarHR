@@ -1,5 +1,5 @@
-import { and, asc, eq, sql } from '@solarhr/db/orm';
-import { payrollOutputFiles, payrollOutputs, type Database } from '@solarhr/db';
+import { and, asc, eq } from '@solarhr/db/orm';
+import { payrollOutputs, type Database } from '@solarhr/db';
 import { systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import {
   registerRunLockedHook,
@@ -11,7 +11,7 @@ import { require_, type OutputDeps } from './context';
 import { gatherRun } from './gather';
 import { createSlips, renderQueuedSlips } from './payslips';
 import { checkAgainstRun } from './pure';
-import { makeRegisterFiles, writeRegisterRows } from './register';
+import { makeRegisterFiles, registerFacts, registersToDraw, writeRegisterRows } from './register';
 
 /*
  * Generation of a locked run's outputs: the register rows, the payslips, the register files. A hook
@@ -64,8 +64,11 @@ export async function generateRunOutputs(
       OUTPUT_ERRORS.totalsMismatch,
       mismatches.map((m) => m.field),
     );
-  await writeRegisterRows(s, runId, g.people);
-  const { made: slips } = await createSlips(s, g);
+  // Read once, here, and kept on both the register row and the slip.
+  const facts = await registerFacts(s, g);
+  const people = g.people.map((p) => ({ ...p, facts: facts.get(p.personId)! }));
+  await writeRegisterRows(s, runId, people);
+  const { made: slips } = await createSlips(s, { ...g, people });
   await makeRegisterFiles(s, runId, deps);
   await s.audit({
     action: 'payroll.outputs.generated',
@@ -164,18 +167,10 @@ export async function runOutputsSweep(
   if (deps.renderer) {
     const orgs = await db.selectDistinct({ orgId: payrollOutputs.orgId }).from(payrollOutputs);
     for (const { orgId } of orgs) {
-      // Register PDFs the lock-time pass could not draw (no renderer then).
-      const missing = await db
-        .select({ runId: payrollOutputs.runId })
-        .from(payrollOutputs)
-        .where(
-          and(
-            eq(payrollOutputs.orgId, orgId),
-            eq(payrollOutputs.status, 'ready'),
-            sql`not exists (select 1 from ${payrollOutputFiles} f where f.run_id = ${payrollOutputs.runId} and f.kind = 'register_pdf')`,
-          ),
-        );
-      for (const { runId } of missing)
+      // Register files the lock-time pass could not draw (no renderer then), and those drawn in a
+      // register layout that no longer applies to their month.
+      const due = await withScope(db, systemActor(orgId), registersToDraw);
+      for (const runId of due)
         await withScope(db, systemActor(orgId), (s) => makeRegisterFiles(s, runId, deps)).catch(
           () => undefined,
         );

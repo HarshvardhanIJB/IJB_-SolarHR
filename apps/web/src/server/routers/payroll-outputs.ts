@@ -10,6 +10,8 @@ import {
   downloadPayslip,
   exportJournal,
   exportRegister,
+  reprintRegister,
+  fullPayslip,
   generateBankFiles,
   getJournal,
   getOutputSettings,
@@ -82,6 +84,10 @@ const slips = router({
   download: anyOf('payroll.payslip.own', 'payroll.payslip.read')
     .input(z.object({ slipId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => downloadPayslip(s, input))),
+  /** The slip with identifiers in full, as a page to print: drawn now, stored nowhere, audited. */
+  fullCopy: anyOf('payroll.payslip.own', 'payroll.payslip.read')
+    .input(z.object({ slipId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => fullPayslip(s, input))),
   forRun: slipRead
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => listRunPayslips(s, input))),
@@ -97,6 +103,10 @@ const register = router({
   export: registerRead
     .input(z.object({ runId: id, format: z.enum(['xlsx', 'pdf']) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => exportRegister(s, input))),
+  /** A locked run's register in the layout that applies now, as a page to print, marked a reprint. */
+  reprint: registerRead
+    .input(z.object({ runId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => reprintRegister(s, input))),
 });
 
 const layouts = router({
