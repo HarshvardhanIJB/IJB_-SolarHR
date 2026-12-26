@@ -8,6 +8,13 @@ import {
   documentVersions,
   documents,
 } from '@solarhr/db';
+import {
+  confirmPurge,
+  listDocuments,
+  listPurgeDue,
+  requestDownload,
+  runRetentionSweep,
+} from '@solarhr/core/documents';
 import { withScope, systemActor, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -369,6 +376,80 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
       expect(
         JSON.stringify(last, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
       ).not.toMatch(/https?:/);
+    });
+
+    it('one press sent twice at once stores one punch and one selfie, and the day is judged as ever', async () => {
+      const day = '2026-11-12';
+      const press = key();
+      const send = () =>
+        as(sameer, (s) =>
+          punch(
+            s,
+            {
+              idempotencyKey: press,
+              source: 'phone',
+              selfie: { mediaType: 'image/png', base64: PNG },
+              position: { lat: 18.5204, lng: 73.8567, accuracyM: 10 },
+            },
+            { now: ist(day, '09:00') },
+          ),
+        );
+      const before = (await t.client.db.select().from(documents)).length;
+      const [first, second] = await Promise.all([send(), send()]);
+      expect(second.punchId).toBe(first.punchId);
+      expect([first.duplicate, second.duplicate].sort()).toEqual([false, true]);
+      expect((await t.client.db.select().from(documents)).length).toBe(before + 1);
+      await as(sameer, (s) =>
+        punch(
+          s,
+          {
+            idempotencyKey: key(),
+            source: 'phone',
+            selfie: { mediaType: 'image/png', base64: PNG },
+            position: { lat: 18.5204, lng: 73.8567, accuracyM: 10 },
+          },
+          { now: ist(day, '18:00') },
+        ),
+      );
+      const [record] = await t.client.db
+        .select()
+        .from(attendanceDailyRecords)
+        .where(
+          and(
+            eq(attendanceDailyRecords.personId, sameerId()),
+            eq(attendanceDailyRecords.workDate, day),
+          ),
+        );
+      expect(record).toMatchObject({
+        status: 'present',
+        workedMinutes: 480,
+        lateMinutes: 0,
+        earlyMinutes: 0,
+        flags: [],
+      });
+    });
+
+    it('is never offered by core’s document lists or downloads, even to HR, and is still purged', async () => {
+      const [punched] = await t.client.db
+        .select({ id: documents.id })
+        .from(documents)
+        .innerJoin(attendancePunches, eq(attendancePunches.selfieDocumentId, documents.id))
+        .where(eq(attendancePunches.personId, sameerId()))
+        .limit(1);
+      const listed = await as(kavita, (s) => listDocuments(s, { subjectUserId: sameerId() }));
+      expect(listed.map((row) => row.document.id)).not.toContain(punched!.id);
+      await expect(as(kavita, (s) => requestDownload(s, punched!.id))).rejects.toMatchObject({
+        code: 'errors.core.accessDenied',
+      });
+      // Past its retention date it is still listed for purging, and can be purged.
+      await runRetentionSweep(t.client.db, { now: ist('2026-12-01', '09:00') });
+      const due = await as(kavita, (s) => listPurgeDue(s));
+      expect(due.map((row) => row.id)).toContain(punched!.id);
+      await expect(
+        as(kavita, (s) =>
+          confirmPurge(s, { documentIds: [punched!.id], reason: 'Past its retention date' }),
+        ),
+      ).resolves.toEqual({ purged: 1 });
     });
   });
 });

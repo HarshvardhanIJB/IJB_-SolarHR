@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, lt } from '@solarhr/db/orm';
+import { and, asc, eq, gte, lt, sql } from '@solarhr/db/orm';
 import {
   attendanceCheckIns,
   attendanceLocations,
@@ -214,6 +214,10 @@ export async function punch(
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
 
+  // Two submits of one press take turns: the second finds the first punch and stores no second selfie.
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`attendance:punch:${s.actor.orgId}:${personId}:${input.idempotencyKey}`}))`,
+  );
   const [seen] = await s.tx
     .select()
     .from(attendancePunches)
@@ -289,26 +293,11 @@ export async function punch(
       locationAccuracyM: location.accuracyM,
       createdBy: s.actor.userId,
     })
-    .onConflictDoNothing()
     .returning();
-  if (!row) {
-    // A retry that raced with the first request.
-    const [first] = await s.tx
-      .select()
-      .from(attendancePunches)
-      .where(
-        and(
-          eq(attendancePunches.orgId, s.actor.orgId),
-          eq(attendancePunches.personId, personId),
-          eq(attendancePunches.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    return toResult(first!, day.date, true);
-  }
   if (input.position && keepsPosition(capture, kind) && (await noticeState(s, personId)).accepted) {
     await storePosition(s, {
       personId,
-      punchId: row.id,
+      punchId: row!.id,
       workDate: day.date,
       siteId: day.seat.locationId,
       position: input.position,
@@ -319,12 +308,12 @@ export async function punch(
   await s.audit({
     action: 'attendance.punch',
     entityType: AUDIT.punch,
-    entityId: row.id,
+    entityId: row!.id,
     after: { direction, kind, source: input.source },
     metadata: { workDate: day.date, personId },
   });
   await recomputeDays(s, { personIds: [personId], from: day.date, to: day.date, now: at });
-  return toResult(row, day.date, false);
+  return toResult(row!, day.date, false);
 }
 
 // ---------------------------------------------------------------------------------------------
