@@ -144,6 +144,9 @@ CREATE VIEW document_persons AS
   SELECT d.org_id, d.id, r.person_id FROM documents d JOIN attendance_punches r
     ON d.owner_entity_type = 'attendance.punch' AND r.id = d.owner_entity_id AND r.org_id = d.org_id
   UNION ALL
+  SELECT d.org_id, d.id, r.person_id FROM documents d JOIN attendance_check_ins r
+    ON d.owner_entity_type = 'attendance.check_in' AND r.id = d.owner_entity_id AND r.org_id = d.org_id
+  UNION ALL
   SELECT d.org_id, d.id, r.person_id FROM documents d JOIN benefit_cards r
     ON d.owner_entity_type = 'benefits.card' AND r.member_id = d.owner_entity_id AND r.org_id = d.org_id
   UNION ALL
@@ -217,7 +220,7 @@ $$;
 CREATE FUNCTION document_owner_is_mapped(p_type text) RETURNS boolean
 LANGUAGE sql IMMUTABLE AS $$
   SELECT p_type IN (
-     'assets.asset', 'assets.report', 'attendance.punch', 'benefits.card', 'benefits.proof',
+     'assets.asset', 'assets.report', 'attendance.check_in', 'attendance.punch', 'benefits.card', 'benefits.proof',
      'core.legal_entity', 'expenses.bill', 'expenses.voucher', 'joining.person', 'joining.policy', 'learning.attempt',
      'learning.certification', 'learning.course_item', 'leave.request',
      'offboarding.exit_letter', 'offers.offer', 'onboarding.case', 'payroll.bank_file',

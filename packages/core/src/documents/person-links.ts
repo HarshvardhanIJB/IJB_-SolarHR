@@ -15,6 +15,7 @@ export const PERSON_DOCUMENT_OWNERS = [
   'tax.declaration',
   // The owner record names the person.
   'assets.report',
+  'attendance.check_in',
   'attendance.punch',
   'benefits.card',
   'expenses.bill',
