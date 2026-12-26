@@ -61,6 +61,7 @@ import {
   chooseRoute,
   requestBillUpload,
   setExpensesClockOverride,
+  stampPng,
 } from '@solarhr/module-expenses';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { addEmployeeLogin, seedTravelForTest } from './testing';
@@ -210,7 +211,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
   };
   const attach = async (actor: Actor, billId: string) => {
     // A file of its own for every bill: one picture on two bills is a bill claimed twice.
-    const file = Buffer.concat([PNG, Buffer.from(billId)]);
+    const file = stampPng(PNG, billId);
     const ticket = await as(actor, (s) =>
       requestBillUpload(
         s,

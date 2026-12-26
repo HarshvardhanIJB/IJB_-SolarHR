@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, desc, eq, sql } from '@solarhr/db/orm';
 import {
+  billReads,
+  billCaptures,
   approvalRequests,
   documentUploadIntents,
   locations,
@@ -789,6 +791,39 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       await refusal(() => as(farhan, (s) => completeUpload(s, intent.intentId, deps()))),
     ).toMatch(/moduleOnly/);
     await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps()));
+    // A save is a confirmation of a reading only when its values were taken.
+    const [capture] = await db()
+      .select()
+      .from(billCaptures)
+      .where(eq(billCaptures.ownerId, photo.id));
+    await db()
+      .insert(billReads)
+      .values({
+        orgId: t.orgId,
+        captureId: capture!.id,
+        state: 'done',
+        proposed: { vendor: { value: 'Demo Read', confidence: 0.99 } },
+        requestedBy: farhan.userId!,
+      });
+    const confirmedAt = async () =>
+      (await db().select().from(billReads).where(eq(billReads.captureId, capture!.id)))[0]!
+        .confirmedAt;
+    const resave = (fromReading: boolean) =>
+      draft(
+        {
+          floatId: secondFloatId,
+          draftId: photo.id,
+          txnDate: D4,
+          party: 'Somebody Else',
+          amountPaise: 9_900n,
+          fromReading,
+        },
+        farhan,
+      );
+    await resave(false);
+    expect(await confirmedAt()).toBeNull();
+    await resave(true);
+    expect(await confirmedAt()).not.toBeNull();
     // A better photo replaces it.
     const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(again);

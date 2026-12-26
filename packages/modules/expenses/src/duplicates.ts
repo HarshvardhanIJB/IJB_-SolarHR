@@ -167,6 +167,10 @@ export async function claimDuplicates(
             and(
               eq(documentVersions.orgId, s.actor.orgId),
               inArray(documentVersions.sha256, sha),
+              // The file a bill has now, not one it replaced.
+              sql`not exists (select 1 from document_versions newer
+                where newer.document_id = ${documentVersions.documentId}
+                  and newer.version_no > ${documentVersions.versionNo})`,
               elsewhere,
             ),
           );

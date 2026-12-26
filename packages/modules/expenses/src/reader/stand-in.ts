@@ -1,10 +1,12 @@
+import { pngPixels } from '../pure/png';
 import type { RawReading } from '../pure/reading';
 import { ReadFailure, type BillReader, type ReaderInput } from './reader';
 
 /*
  * The reader of tests and the demo: no key, no network. A sample bill is a small invented image or
- * PDF that carries a mark in its bytes (`solarhr-sample:<name>`), and the stand-in answers with
- * that sample's reading. A file without a mark is not one it knows, so it says it could not read it.
+ * PDF that carries a mark (`solarhr-sample:<name>`), written into the picture's pixels for a PNG
+ * (`stampPng`) and into its bytes otherwise, and the stand-in answers with that sample's reading. A
+ * file without a mark is not one it knows, so it says it could not read it.
  */
 
 export const SAMPLE_MARK = 'solarhr-sample:';
@@ -42,7 +44,7 @@ export const SAMPLE_BILLS = {
 export type SampleBill = keyof typeof SAMPLE_BILLS;
 
 export function sampleNameIn(bytes: Uint8Array): string | null {
-  const text = Buffer.from(bytes).toString('latin1');
+  const text = Buffer.from(pngPixels(bytes) ?? bytes).toString('latin1');
   const found = new RegExp(`${SAMPLE_MARK}([a-z0-9_-]+)`).exec(text);
   return found?.[1] ?? null;
 }

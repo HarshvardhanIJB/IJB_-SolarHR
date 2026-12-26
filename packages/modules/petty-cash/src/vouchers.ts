@@ -66,6 +66,8 @@ export interface DraftInput {
   billNumber?: string | null | undefined;
   projectCode?: string | null | undefined;
   costCentreCode?: string | null | undefined;
+  /** The custodian took the values read from the photo: what is saved now confirms or corrects them. */
+  fromReading?: boolean | undefined;
 }
 
 const isDate = (value: string) =>
@@ -187,7 +189,7 @@ export async function saveDraft(s: ScopedSession, input: DraftInput): Promise<Dr
       entityType: AUDIT.draft,
       entityId: draft.id,
     });
-    await confirmPhoto(s, row!);
+    if (input.fromReading) await confirmPhoto(s, row!);
     return row!;
   }
   const [row] = await s.tx
@@ -304,7 +306,7 @@ export async function completeBillUpload(
   return { documentId };
 }
 
-/** The custodian saved the form: what a finished reading proposed is now confirmed or corrected. */
+/** The custodian used the values read and saved: what was proposed is now confirmed or corrected. */
 async function confirmPhoto(s: ScopedSession, draft: DraftRow): Promise<void> {
   const capture = (await capturesOf(s, [draft.id])).get(draft.id);
   if (!capture || capture.replaced) return;

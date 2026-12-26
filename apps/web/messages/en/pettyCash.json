@@ -170,7 +170,9 @@
     "locationNotice": "Where you are is asked for and saved with the bill. You can refuse.",
     "duplicateTitle": "This bill looks already paid",
     "duplicateReason": "Why it goes on",
-    "duplicateHint": "The approver reads this."
+    "duplicateHint": "The approver reads this.",
+    "notRupees": "This bill is in {currency}, not rupees: type the amount in rupees.",
+    "readNoKey": "No key is set on this site, so nothing is read. Type it in."
   },
   "dayForm": {
     "title": "Close the day",
@@ -386,6 +388,7 @@
     "paymentsWaiting": "Post or discard the vouchers waiting for approval first.",
     "notSigning": "This handover no longer takes signatures.",
     "alreadySigned": "You have already signed.",
-    "duplicateReasonLength": "Give a reason between 5 and 300 characters."
+    "duplicateReasonLength": "Give a reason between 5 and 300 characters.",
+    "unreadablePhoto": "This photo’s file is damaged or not a plain picture. Take it again."
   }
 }

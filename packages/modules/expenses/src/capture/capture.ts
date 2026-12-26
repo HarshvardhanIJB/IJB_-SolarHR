@@ -114,13 +114,26 @@ export async function commitBillPhoto(
   // A closed upload is left to the document store to refuse.
   const bytes = intent.status === 'pending' ? await store.get(intent.storageKey) : null;
   let facts: PhotoFacts = { place: null, takenAt: null };
-  if (bytes) {
+  let sizeBytes = intent.declaredSizeBytes;
+  // A file that is not what it was said to be is left for the document store to refuse.
+  if (bytes && bytes.length === sizeBytes) {
     const scrubbed = scrubPhotoLocation(bytes);
     facts = scrubbed;
+    if (!scrubbed.bytes) {
+      // Never stored as it came: the upload goes, and the person is told.
+      await store.delete(intent.storageKey);
+      throw new ValidationError('errors.expenses.unreadablePhoto');
+    }
     if (scrubbed.changed) {
       await store.put(intent.storageKey, scrubbed.bytes, {
         contentType: intent.declaredMediaType,
       });
+      // Less than was uploaded is kept, and the document store checks the size it was told.
+      sizeBytes = scrubbed.bytes.length;
+      await s.tx
+        .update(documentUploadIntents)
+        .set({ declaredSizeBytes: sizeBytes })
+        .where(eq(documentUploadIntents.id, intent.id));
     }
   }
   const result = await completeUpload(input.documents, input.intentId, {
@@ -143,7 +156,7 @@ export async function commitBillPhoto(
       legalEntityId: owner.legalEntityId,
       capturedBy: s.actor.userId,
       mediaType: intent.declaredMediaType,
-      sizeBytes: intent.declaredSizeBytes,
+      sizeBytes,
       locationState: position.state,
       noLocationReason: position.state === 'none' ? position.reason : null,
       lat: position.state === 'recorded' ? position.lat : null,

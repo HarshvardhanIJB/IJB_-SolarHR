@@ -26,6 +26,7 @@ import {
   draftFromPhoto,
   type BillDraft,
 } from '../expenses/bill-form';
+import { onlyListed } from '../expenses/bill-draft';
 import { DuplicateNote, PlaceNote, ReadingNote } from '../expenses/bill-photo';
 import {
   PendingPhotoCard,
@@ -709,6 +710,7 @@ export function SettlementPanel({
               ? {
                   photo: {
                     preview: <PhotoPreview photo={checking} />,
+                    currency: checking.reading?.proposed.currency?.value,
                     read:
                       checking.reading?.state === 'done'
                         ? offered(checking.reading.proposed)
@@ -718,7 +720,15 @@ export function SettlementPanel({
               : {})}
             initial={
               checking
-                ? draftFromPhoto(offered(checking.reading?.proposed ?? {}))
+                ? onlyListed(
+                    draftFromPhoto(offered(checking.reading?.proposed ?? {})),
+                    categoryRows.map((c) => c.code),
+                    kind === 'fare'
+                      ? (fareCodes[0] ?? '')
+                      : kind === 'stay'
+                        ? (stayCodes[0] ?? '')
+                        : '',
+                  )
                 : editingBill
                   ? draftFromBill(editingBill)
                   : {

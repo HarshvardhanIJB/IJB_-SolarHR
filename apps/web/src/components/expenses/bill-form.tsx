@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Banner,
   Button,
   DatePicker,
   Field,
@@ -14,26 +15,12 @@ import { FileText, Paperclip, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
+import { draftFromPhoto, gstHasValues, type BillDraft } from './bill-draft';
 import type { BillView, DimensionRow } from './hooks';
 import { useMoney } from './hooks';
 import { askPosition, type BillPosition } from './position';
 
-export interface BillDraft {
-  billDate: string;
-  categoryCode: string;
-  vendor: string;
-  billNumber: string;
-  description: string;
-  amount: bigint | null;
-  projectCode: string;
-  costCentreCode: string;
-  gstin: string;
-  taxableValue: bigint | null;
-  cgst: bigint | null;
-  sgst: bigint | null;
-  igst: bigint | null;
-  cess: bigint | null;
-}
+export { draftFromPhoto, type BillDraft };
 
 const NONE = '__none';
 
@@ -69,26 +56,6 @@ export const blankDraft = (today: string): BillDraft => ({
   sgst: null,
   igst: null,
   cess: null,
-});
-
-const paiseOrNull = (value: string | undefined) => (value ? BigInt(value) : null);
-
-/** The form of a bill read from its photo: what was sure is filled in, the rest is empty. */
-export const draftFromPhoto = (offered: Readonly<Record<string, string>>): BillDraft => ({
-  billDate: offered.billDate ?? '',
-  categoryCode: offered.categoryCode ?? '',
-  vendor: offered.vendor ?? '',
-  billNumber: offered.billNumber ?? '',
-  description: '',
-  amount: paiseOrNull(offered.amountPaise),
-  projectCode: '',
-  costCentreCode: '',
-  gstin: offered.gstin ?? '',
-  taxableValue: paiseOrNull(offered.taxableValuePaise),
-  cgst: paiseOrNull(offered.cgstPaise),
-  sgst: paiseOrNull(offered.sgstPaise),
-  igst: paiseOrNull(offered.igstPaise),
-  cess: paiseOrNull(offered.cessPaise),
 });
 
 const toOptions = (rows: DimensionRow[]): SelectOption[] =>
@@ -129,7 +96,14 @@ export function BillForm({
   /** What the person is entitled to for this bill (a trip's fare or stay); said instead of the general sentence. */
   entitlementNote?: string | undefined;
   /** The photo the bill is made from: shown beside the fields. `read` is null when nothing was. */
-  photo?: { preview: ReactNode; read: Readonly<Record<string, string>> | null } | undefined;
+  photo?:
+    | {
+        preview: ReactNode;
+        read: Readonly<Record<string, string>> | null;
+        /** Set when the bill is not in rupees: why the amounts are empty. */
+        currency?: string | undefined;
+      }
+    | undefined;
 }) {
   const t = useTranslations('expenses.bill');
   const tp = useTranslations('expenses.photo');
@@ -137,7 +111,7 @@ export function BillForm({
   const [draft, setDraft] = useState(initial);
   const [file, setFile] = useState<File | null>(null);
   const [position, setPosition] = useState<Promise<BillPosition> | null>(null);
-  const [showGst, setShowGst] = useState(Boolean(initial.gstin || initial.taxableValue));
+  const [showGst, setShowGst] = useState(gstHasValues(initial));
   const read = photo?.read ?? null;
   /** Said under a field the reader was asked for: filled from the photo, or left to type. */
   const hintOf = (field: string) =>
@@ -168,6 +142,9 @@ export function BillForm({
         if (ready) onSubmit(draft, file, position);
       }}
     >
+      {photo?.currency && (
+        <Banner tone="warning" title={tp('notRupees', { currency: photo.currency })} />
+      )}
       <div hidden={Boolean(photo)}>
         {file ? (
           <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 p-3">

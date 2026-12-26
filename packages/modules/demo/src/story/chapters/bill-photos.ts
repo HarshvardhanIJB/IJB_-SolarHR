@@ -20,6 +20,7 @@ import {
   type BillInput,
   type PositionInput,
   type SampleBill,
+  stampPng,
 } from '@solarhr/module-expenses';
 import { addDays } from '../clock';
 import type { StoryContext } from '../context';
@@ -68,10 +69,7 @@ async function photoBill(
   billDate: string,
   photo: Photo,
 ): Promise<string> {
-  const bytes = Buffer.concat([
-    receiptPng(photo.seed),
-    Buffer.from(`${SAMPLE_MARK}${photo.sample}`),
-  ]);
+  const bytes = stampPng(receiptPng(photo.seed), `${SAMPLE_MARK}${photo.sample} `);
   const { billId, ticket } = await ctx.as(who, (s) =>
     requestBillPhoto(s, claimId, {
       fileName: `${photo.sample}.png`,

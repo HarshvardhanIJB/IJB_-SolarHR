@@ -1,4 +1,6 @@
 import { mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import { join } from 'node:path';
 import { expect, test, setTheme, type Page } from '../auth/fixtures';
 import { billPng } from '../expenses/support';
@@ -137,7 +139,11 @@ test('each approval and payment step can be done on screen by the right person',
     await form
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: billPng(61) });
+      .setInputFiles({
+        name: 'bill.png',
+        mimeType: 'image/png',
+        buffer: stampPng(billPng(61), randomUUID()),
+      });
     await form.getByLabel('Shop or vendor').fill('Demo Lodge');
     await form.getByLabel('What it was for').fill('Two nights in Jaipur');
     await form.getByLabel('Amount on the bill').fill('3800');

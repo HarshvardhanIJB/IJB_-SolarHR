@@ -84,7 +84,8 @@
     "readerAlreadyOff": "Reading of bill photos is already off.",
     "readerAlreadyAsked": "A request to switch reading on is already waiting.",
     "readerAskAgain": "Ask again from the settings screen.",
-    "badRetentionDays": "Give a number of days from 30 to 3650, or leave it empty."
+    "badRetentionDays": "Give a number of days from 30 to 3650, or leave it empty.",
+    "unreadablePhoto": "This photo’s file is damaged or not a plain picture. Take it again."
   },
   "flags": {
     "label": "What policy found",
@@ -584,7 +585,9 @@
     "field_sgstPaise": "SGST",
     "field_igstPaise": "IGST",
     "field_cessPaise": "Cess",
-    "empty": "nothing"
+    "empty": "nothing",
+    "skippedNoKey": "No key is set on this site, so nothing is read. Type it in.",
+    "notRupees": "This bill is in {currency}, not rupees: type the amount in rupees."
   },
   "place": {
     "title": "Where and when",

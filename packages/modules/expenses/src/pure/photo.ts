@@ -1,15 +1,19 @@
 /*
- * A photo's own place and time. A camera writes GPS into the file, and anyone who can download the
- * file can read it, whatever the screens allow. So at upload the place is read here and then blanked
- * in the bytes: every field of the GPS block is zeroed and any XMP packet that names GPS is spaced
- * out. The file keeps its length and stays the same picture. The same input gives the same output,
- * so the file's hash still finds a photo uploaded twice.
+ * A photo's own place and time, and the bytes that are kept of it. A camera writes GPS, its owner
+ * and its serial number into the file, a phone may append a moving picture, and anyone who can
+ * download the file can read all of it, whatever the screens allow. So at upload the place and time
+ * are read here and only the picture is kept: a JPEG, PNG or WebP is rebuilt from the parts that
+ * make the image (the way it is to be turned stays), and everything else is dropped, with whatever
+ * follows the picture. A picture whose structure cannot be walked is refused, never stored as it
+ * came. The same input gives the same output, so the file's hash still finds a photo uploaded twice.
  *
- * It looks for metadata wherever it can sit: a JPEG's segments (also in thumbnails and pictures
- * appended after the first, and in pictures embedded in a PDF), a WebP's EXIF and XMP chunks and a
- * PNG's eXIf and text chunks. A block that announces itself as camera metadata but cannot be read
- * is zeroed whole. Metadata compressed inside a PDF is not reached.
+ * A PDF is not rebuilt (its parts point at each other by position, and an invoice may be signed).
+ * The GPS of a photo embedded in it uncompressed is zeroed and an XMP packet that names GPS is
+ * spaced out; its document information (author, software, dates) and anything compressed stay.
  */
+
+import { stripJpegMetadata } from '@solarhr/core';
+import { PNG_SIGNATURE, pngChunk, pngChunks } from './png';
 
 export interface PhotoFacts {
   place: { lat: number; lng: number } | null;
@@ -18,7 +22,8 @@ export interface PhotoFacts {
 }
 
 export interface ScrubbedPhoto extends PhotoFacts {
-  bytes: Uint8Array;
+  /** What is to be stored; null when the picture cannot be walked and must be refused. */
+  bytes: Uint8Array | null;
   changed: boolean;
 }
 
@@ -40,6 +45,7 @@ const GPS_POINTER = 0x8825;
 const EXIF_POINTER = 0x8769;
 const DATE_TAKEN = 0x9003;
 const OFFSET_TAKEN = 0x9011;
+const ORIENTATION = 0x0112;
 
 interface Entry {
   tag: number;
@@ -69,7 +75,11 @@ function tiffOrder(bytes: Uint8Array, at: number): 'little' | 'big' | null {
 }
 
 /** Reads one TIFF block, zeroes its GPS fields in `bytes`, and says what they held. */
-function scrubTiff(bytes: Uint8Array, start: number, end: number): PhotoFacts {
+function scrubTiff(
+  bytes: Uint8Array,
+  start: number,
+  end: number,
+): PhotoFacts & { orientation: number | null } {
   const order = tiffOrder(bytes, start);
   if (!order) throw new Unreadable();
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -98,6 +108,8 @@ function scrubTiff(bytes: Uint8Array, start: number, end: number): PhotoFacts {
   };
 
   const root = ifd(u32(start + 4));
+  const turned = root.find((e) => e.tag === ORIENTATION && e.type === 3);
+  const orientation = turned ? u16(turned.at) : null;
   const pointer = (tag: number) => {
     const hit = root.find((e) => e.tag === tag);
     return hit ? u32(hit.at) : null;
@@ -160,7 +172,7 @@ function scrubTiff(bytes: Uint8Array, start: number, end: number): PhotoFacts {
     const table = start + gpsAt;
     bytes.fill(0, table, Math.min(table + 2 + gps.length * 12 + 4, end));
   }
-  return { place, takenAt };
+  return { place, takenAt, orientation };
 }
 
 /** Index of `needle` (ASCII) at or after `from`, or -1. */
@@ -177,99 +189,169 @@ function find(bytes: Uint8Array, needle: string, from: number): number {
 }
 
 function spaceOutXmp(bytes: Uint8Array): void {
-  let from = find(bytes, '<x:xmpmeta', 0);
-  while (from >= 0) {
-    const close = find(bytes, '</x:xmpmeta>', from);
-    const to = close < 0 ? bytes.length : close + '</x:xmpmeta>'.length;
-    const inside = find(bytes, 'GPS', from);
-    if (inside >= 0 && inside < to) bytes.fill(0x20, from, to);
-    from = find(bytes, '<x:xmpmeta', to);
-  }
-}
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-export function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
-  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-/** `[type, dataStart, dataLength, headerStart]` of each chunk of a PNG or a WebP. */
-function chunks(bytes: Uint8Array): { type: string; data: number; length: number }[] {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const png = bytes[0] === 0x89 && ascii(bytes, 1, 3) === 'PNG';
-  const webp = ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP';
-  const out: { type: string; data: number; length: number }[] = [];
-  if (!png && !webp) return out;
-  let at = png ? 8 : 12;
-  while (at + 8 <= bytes.length) {
-    const length = png ? view.getUint32(at) : view.getUint32(at + 4, true);
-    const type = png ? ascii(bytes, at + 4, 4) : ascii(bytes, at, 4);
-    const data = at + 8;
-    if (data + length > bytes.length) break;
-    out.push({ type, data, length });
-    at = png ? data + length + 4 : data + length + (length % 2);
-  }
-  return out;
-}
-
-export function scrubPhotoLocation(input: Uint8Array): ScrubbedPhoto {
-  const bytes = new Uint8Array(input);
-  const facts: PhotoFacts = { place: null, takenAt: null };
-  const take = (found: PhotoFacts) => {
-    facts.place ??= found.place;
-    facts.takenAt ??= found.takenAt;
-  };
-  const block = (start: number, end: number) => {
-    try {
-      take(scrubTiff(bytes, start, end));
-    } catch (error) {
-      if (!(error instanceof Unreadable)) throw error;
-      bytes.fill(0, start, end);
+  // With the usual wrapper, or as the bare description some tools write.
+  for (const [open, shut] of [
+    ['<x:xmpmeta', '</x:xmpmeta>'],
+    ['<rdf:RDF', '</rdf:RDF>'],
+  ] as const) {
+    let from = find(bytes, open, 0);
+    while (from >= 0) {
+      const close = find(bytes, shut, from);
+      const to = close < 0 ? bytes.length : close + shut.length;
+      const inside = find(bytes, 'GPS', from);
+      if (inside >= 0 && inside < to) bytes.fill(0x20, from, to);
+      from = find(bytes, open, to);
     }
-  };
+  }
+}
 
-  // Camera metadata announced by its `Exif` mark: a JPEG segment, wherever the JPEG sits.
+/** A camera block holding only the way the picture is to be turned. */
+function orientationSegment(orientation: number): Uint8Array {
+  const tiff = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0];
+  const body = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff, orientation, 0, 0, 0, 0, 0, 0, 0];
+  return Uint8Array.of(0xff, 0xe1, 0, body.length + 2, ...body);
+}
+
+function jpegPicture(input: Uint8Array, orientation: number | null): Uint8Array | null {
+  const stripped = stripJpegMetadata(input);
+  if (!stripped || !orientation || orientation < 2 || orientation > 8) return stripped;
+  // After the start mark and the JFIF header, where a camera block belongs.
+  const jfif = stripped[2] === 0xff && stripped[3] === 0xe0;
+  const at = jfif ? 4 + ((stripped[4]! << 8) | stripped[5]!) : 2;
+  return Buffer.concat([
+    stripped.subarray(0, at),
+    orientationSegment(orientation),
+    stripped.subarray(at),
+  ]);
+}
+
+/** The chunks that make the picture; text, time, profile, EXIF and private chunks are not. */
+const PNG_PICTURE = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'sBIT',
+  'bKGD',
+  'pHYs',
+]);
+
+function pngPicture(input: Uint8Array): Uint8Array | null {
+  const chunks = pngChunks(input);
+  if (!chunks?.some((c) => c.type === 'IDAT')) return null;
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    ...chunks
+      .filter((c) => PNG_PICTURE.has(c.type))
+      // Rewritten, so a wrong checksum does not travel.
+      .map((c) => pngChunk(c.type, c.data)),
+  ]);
+}
+
+/** Picture, transparency and animation frames; EXIF, XMP, profile and unknown chunks are not. */
+const WEBP_PICTURE = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF']);
+/** VP8X flags saying a colour profile, EXIF or XMP chunk follows. */
+const WEBP_METADATA_FLAGS = 0x20 | 0x08 | 0x04;
+
+function webpPicture(input: Uint8Array): Uint8Array | null {
+  const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
+  const size = input.length >= 12 ? view.getUint32(4, true) : 0;
+  const end = 8 + size;
+  if (size < 4 || end > input.length) return null;
+  const parts: Uint8Array[] = [];
+  let pictured = false;
+  let at = 12;
+  while (at + 8 <= end) {
+    const type = ascii(input, at, 4);
+    const length = view.getUint32(at + 4, true);
+    const next = at + 8 + length + (length % 2);
+    if (at + 8 + length > end) return null;
+    if (WEBP_PICTURE.has(type)) {
+      const chunk = Uint8Array.from(input.subarray(at, Math.min(next, end)));
+      if (type === 'VP8X' && length > 0) chunk[8] = chunk[8]! & ~WEBP_METADATA_FLAGS;
+      parts.push(chunk);
+      if (length % 2 && chunk.length === 8 + length) parts.push(Uint8Array.of(0));
+      pictured ||= type === 'VP8 ' || type === 'VP8L' || type === 'ANMF';
+    }
+    at = next;
+  }
+  if (!pictured) return null;
+  const body = Buffer.concat(parts);
+  const head = Buffer.from('RIFF\0\0\0\0WEBP', 'latin1');
+  head.writeUInt32LE(4 + body.length, 4);
+  return Buffer.concat([head, body]);
+}
+
+type Kind = 'jpeg' | 'png' | 'webp' | 'other';
+
+function kindOf(bytes: Uint8Array): Kind {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'jpeg';
+  if (PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return 'png';
+  return ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP' ? 'webp' : 'other';
+}
+
+/** Where camera blocks start: announced by `Exif`, or as the data of a WebP or PNG chunk. */
+function cameraBlocks(bytes: Uint8Array): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
   let at = find(bytes, 'Exif\0\0', 0);
   while (at >= 0) {
     const tiff = at + 6;
     if (tiffOrder(bytes, tiff)) {
       const marked = at >= 4 && bytes[at - 4] === 0xff && bytes[at - 3] === 0xe1;
       const length = marked ? (bytes[at - 2]! << 8) | bytes[at - 1]! : 0;
-      const end = marked ? Math.min(at - 2 + length, bytes.length) : bytes.length;
-      block(tiff, end);
+      out.push({
+        start: tiff,
+        end: marked ? Math.min(at - 2 + length, bytes.length) : bytes.length,
+      });
     }
     at = find(bytes, 'Exif\0\0', at + 6);
   }
-
-  const png = bytes[0] === 0x89 && ascii(bytes, 1, 3) === 'PNG';
-  for (const chunk of chunks(bytes)) {
-    const end = chunk.data + chunk.length;
-    if ((chunk.type === 'eXIf' || chunk.type === 'EXIF') && tiffOrder(bytes, chunk.data)) {
-      block(chunk.data, end);
-    }
-    if (png && ['tEXt', 'zTXt', 'iTXt'].includes(chunk.type)) {
-      // ImageMagick and some editors keep the camera block as (compressed) text: drop the chunk.
-      if (ascii(bytes, chunk.data, Math.min(chunk.length, 24)).startsWith('Raw profile type')) {
-        bytes.set([0x62, 0x6c, 0x4b, 0x64], chunk.data - 4); // "blKd", an ignorable private chunk
-        bytes.fill(0, chunk.data, end);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const kind = kindOf(bytes);
+  if (kind === 'png' || kind === 'webp') {
+    const png = kind === 'png';
+    let chunk = png ? 8 : 12;
+    while (chunk + 8 <= bytes.length) {
+      const length = png ? view.getUint32(chunk) : view.getUint32(chunk + 4, true);
+      const type = ascii(bytes, png ? chunk + 4 : chunk, 4);
+      const data = chunk + 8;
+      if (data + length > bytes.length) break;
+      if ((type === 'eXIf' || type === 'EXIF') && tiffOrder(bytes, data)) {
+        out.push({ start: data, end: data + length });
       }
+      chunk = png ? data + length + 4 : data + length + (length % 2);
     }
   }
-  spaceOutXmp(bytes);
+  return out;
+}
 
-  const changed = bytes.some((b, i) => b !== input[i]);
-  if (changed && png) {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    for (const chunk of chunks(bytes)) {
-      const end = chunk.data + chunk.length;
-      if (end + 4 <= bytes.length) view.setUint32(end, crc32(bytes.subarray(chunk.data - 4, end)));
+export function scrubPhotoLocation(input: Uint8Array): ScrubbedPhoto {
+  // Read on a copy (zeroing as it goes, which is what a PDF keeps).
+  const read = new Uint8Array(input);
+  const facts: PhotoFacts = { place: null, takenAt: null };
+  let orientation: number | null = null;
+  for (const { start, end } of cameraBlocks(read)) {
+    try {
+      const found = scrubTiff(read, start, end);
+      facts.place ??= found.place;
+      facts.takenAt ??= found.takenAt;
+      orientation ??= found.orientation;
+    } catch (error) {
+      if (!(error instanceof Unreadable)) throw error;
+      read.fill(0, start, end);
     }
   }
+  const kind = kindOf(input);
+  let bytes: Uint8Array | null = read;
+  if (kind === 'jpeg') bytes = jpegPicture(input, orientation);
+  else if (kind === 'png') bytes = pngPicture(input);
+  else if (kind === 'webp') bytes = webpPicture(input);
+  else spaceOutXmp(read);
+  const changed =
+    bytes === null || bytes.length !== input.length || bytes.some((b, i) => b !== input[i]);
   return { bytes, changed, ...facts };
 }

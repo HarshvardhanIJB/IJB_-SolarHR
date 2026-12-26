@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -71,7 +72,7 @@ async function addBillOnScreen(
         name: 'bill.png',
         mimeType: 'image/png',
         // Bytes of its own each time: the same picture twice is a bill claimed twice.
-        buffer: Buffer.concat([billPng(3), randomBytes(8)]),
+        buffer: stampPng(billPng(3), randomBytes(8).toString('hex')),
       });
     await expect(page.getByTestId('bill-file-name')).toHaveText('bill.png');
   }

@@ -6,6 +6,8 @@ import {
   runBillReadSweep,
   runCoordinatePurge,
   runVoucherSweep,
+  sweepAbandonedBillUploads,
+  BILL_OWNER_TYPE,
   type BillReader,
 } from '@solarhr/module-expenses';
 
@@ -16,6 +18,10 @@ export const EXPENSES_VOUCHER_QUEUE = VOUCHER_QUEUE;
 export const BILL_READ_QUEUE = 'expenses.bill-read';
 /** Removes the coordinates of old captures, for a company that set a period. */
 export const BILL_PLACES_QUEUE = 'expenses.bill-places-purge';
+/** Removes bill files whose upload was never finished (they still hold the photo's place). */
+export const BILL_UPLOADS_QUEUE = 'expenses.bill-uploads-sweep';
+/** The document store's owner type of a petty cash bill (petty cash's `BILL_OWNER_TYPE`). */
+const PETTY_BILL_OWNER = 'pettycash.draft';
 
 let readTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -32,7 +38,7 @@ async function registerBillJobs(
     /** Null without a key (and on a demo site): queued reads are marked skipped. */
     reader: BillReader | null;
     pollMs?: number | undefined;
-    schedules: { billRead?: string; billPlaces?: string } | null;
+    schedules: { billRead?: string; billPlaces?: string; billUploads?: string } | null;
   },
 ): Promise<void> {
   await boss.createQueue(BILL_READ_QUEUE, { policy: 'stately', retryLimit: 0 });
@@ -51,6 +57,14 @@ async function registerBillJobs(
     if (result.removed) console.info(`[worker] bill places removed=${result.removed}`);
     return result;
   });
+  await boss.createQueue(BILL_UPLOADS_QUEUE, { policy: 'stately', retryLimit: 1 });
+  await boss.work(BILL_UPLOADS_QUEUE, async () => {
+    const result = await sweepAbandonedBillUploads(deps.db, [BILL_OWNER_TYPE, PETTY_BILL_OWNER], {
+      now: deps.now,
+    });
+    if (result.removed) console.info(`[worker] abandoned bill uploads removed=${result.removed}`);
+    return result;
+  });
   stopBillReadTimer();
   if (deps.pollMs) {
     // A person is waiting in front of the screen: a minute is too long.
@@ -64,6 +78,7 @@ async function registerBillJobs(
   if (deps.schedules) {
     await boss.schedule(BILL_READ_QUEUE, deps.schedules.billRead ?? '* * * * *');
     await boss.schedule(BILL_PLACES_QUEUE, deps.schedules.billPlaces ?? '30 3 * * *');
+    await boss.schedule(BILL_UPLOADS_QUEUE, deps.schedules.billUploads ?? '*/30 * * * *');
   }
 }
 
@@ -79,7 +94,12 @@ export async function registerExpensesJobs(
     renderer?: PdfRenderer | undefined;
     billReader?: BillReader | null | undefined;
     billReadPollMs?: number | undefined;
-    schedules: { expenseVouchers?: string; billRead?: string; billPlaces?: string } | null;
+    schedules: {
+      expenseVouchers?: string;
+      billRead?: string;
+      billPlaces?: string;
+      billUploads?: string;
+    } | null;
   },
 ): Promise<void> {
   await registerBillJobs(boss, {

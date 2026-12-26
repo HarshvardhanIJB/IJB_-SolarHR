@@ -110,6 +110,7 @@ export interface JobDeps {
     expenseVouchers?: string;
     billRead?: string;
     billPlaces?: string;
+    billUploads?: string;
     assetReminders?: string;
     movementsApply?: string;
     movementsLetters?: string;

@@ -1,34 +1,97 @@
-import { crc32 as zlibCrc32 } from 'node:zlib';
+import { crc32 as zlibCrc32, deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { cameraJpeg, exifBlock } from '../photo-fixtures';
-import { crc32, scrubPhotoLocation } from './photo';
+import { cameraJpeg, exifBlock, jpegSegment } from '../photo-fixtures';
+import { scrubPhotoLocation } from './photo';
+import { PNG_SIGNATURE, crc32, pngChunk, pngChunks, pngPixels, stampPng } from './png';
 
 const PLACE = { lat: 18.5204, lng: 73.8567 };
-const has = (bytes: Uint8Array, text: string) => Buffer.from(bytes).includes(text);
+const has = (bytes: Uint8Array | null, text: string) => Buffer.from(bytes!).includes(text);
 
-const pngChunk = (type: string, data: Buffer) => {
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type), data]);
-  const check = Buffer.alloc(4);
-  check.writeUInt32BE(zlibCrc32(body) >>> 0);
-  return Buffer.concat([length, body, check]);
+/** A one-pixel picture, whole and valid. */
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+/** The same picture with chunks put before its end. */
+const withChunks = (...extra: Uint8Array[]) => {
+  const chunks = pngChunks(PICTURE)!;
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    ...chunks.slice(0, -1).map((c) => c.whole),
+    ...extra,
+    chunks.at(-1)!.whole,
+  ]);
 };
-const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-describe('a photo’s own location', () => {
-  it('is read from a JPEG and blanked in the same number of bytes', () => {
+const webp = (...chunks: [string, Buffer][]) => {
+  const body = Buffer.concat(
+    chunks.map(([type, data]) => {
+      const head = Buffer.alloc(8);
+      head.write(type, 0, 'latin1');
+      head.writeUInt32LE(data.length, 4);
+      return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+    }),
+  );
+  const riff = Buffer.alloc(8);
+  riff.write('RIFF', 0, 'latin1');
+  riff.writeUInt32LE(4 + body.length, 4);
+  return Buffer.concat([riff, Buffer.from('WEBP'), body]);
+};
+
+describe('a JPEG as it is kept', () => {
+  it('gives its place and time, and keeps none of its camera block or comment', () => {
     const file = cameraJpeg(PLACE);
     const done = scrubPhotoLocation(file);
     expect(done.place!.lat).toBeCloseTo(PLACE.lat, 4);
     expect(done.place!.lng).toBeCloseTo(PLACE.lng, 4);
     expect(done.takenAt).toEqual({ local: '2026-09-21T13:05:00', offset: '+05:30' });
-    expect(done.changed).toBe(true);
-    expect(done.bytes.length).toBe(file.length);
-    // Nothing of the place is left to read; the time and the picture stay.
-    expect(scrubPhotoLocation(done.bytes).place).toBeNull();
-    expect(has(done.bytes, '2026:09:21 13:05:00')).toBe(true);
+    expect(has(done.bytes, 'Exif')).toBe(false);
+    expect(has(done.bytes, 'Demo Owner')).toBe(false);
     expect(has(done.bytes, 'invented')).toBe(true);
+    expect(scrubPhotoLocation(done.bytes!)).toMatchObject({ changed: false, place: null });
+  });
+
+  it('keeps only the way it is to be turned', () => {
+    const done = scrubPhotoLocation(cameraJpeg({ ...PLACE, turned: 6 }));
+    const again = scrubPhotoLocation(done.bytes!);
+    expect(has(done.bytes, 'Exif')).toBe(true);
+    expect(has(done.bytes, '2026:09:21')).toBe(false);
+    expect(again.place).toBeNull();
+    expect(again.changed).toBe(false);
+  });
+
+  it('drops a moving picture appended after it, with the place inside', () => {
+    const film = Buffer.from('\0\0\0\x18ftypmp42....moov....\xa9xyz+18.5204+073.8567/', 'latin1');
+    const done = scrubPhotoLocation(Buffer.concat([cameraJpeg(PLACE), film]));
+    expect(has(done.bytes, 'ftyp')).toBe(false);
+    expect(has(done.bytes, '+18.5204')).toBe(false);
+  });
+
+  it('drops an XMP packet however it is written', () => {
+    const file = cameraJpeg(PLACE);
+    const bare = jpegSegment(0xe1, Buffer.from('<rdf:RDF><GPSLatitude>18,31</GPSLatitude>'));
+    const done = scrubPhotoLocation(Buffer.concat([file.subarray(0, 2), bare, file.subarray(2)]));
+    expect(has(done.bytes, 'GPS')).toBe(false);
+  });
+
+  it('gives the same bytes for the same photo, so its hash still matches', () => {
+    expect(scrubPhotoLocation(cameraJpeg(PLACE)).bytes).toEqual(
+      scrubPhotoLocation(cameraJpeg(PLACE)).bytes,
+    );
+  });
+
+  it('refuses one whose parts cannot be walked', () => {
+    const cut = cameraJpeg(PLACE).subarray(0, 120);
+    expect(scrubPhotoLocation(cut).bytes).toBeNull();
+    const loose = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from('not a segment')]);
+    expect(scrubPhotoLocation(loose).bytes).toBeNull();
+  });
+
+  it('keeps the southern and western signs', () => {
+    expect(scrubPhotoLocation(cameraJpeg({ lat: -33.5, lng: -70.25 })).place).toEqual({
+      lat: -33.5,
+      lng: -70.25,
+    });
   });
 
   it('takes no time from a camera clock that says an impossible one', () => {
@@ -37,75 +100,92 @@ describe('a photo’s own location', () => {
     }
   });
 
-  it('keeps the southern and western signs', () => {
-    const done = scrubPhotoLocation(cameraJpeg({ lat: -33.5, lng: -70.25 }));
-    expect(done.place).toEqual({ lat: -33.5, lng: -70.25 });
-  });
-
-  it('gives the same bytes for the same photo, so its hash still matches', () => {
+  it('gives no place from a camera block it cannot read, and drops the block', () => {
     const file = cameraJpeg(PLACE);
-    expect(Buffer.from(scrubPhotoLocation(file).bytes)).toEqual(
-      Buffer.from(scrubPhotoLocation(Buffer.from(file)).bytes),
-    );
-  });
-
-  it('is found in a picture appended after the first one', () => {
-    const file = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xd9]), cameraJpeg(PLACE)]);
+    // The GPS pointer now points far outside the block.
+    file.writeUInt32LE(9_000_000, file.indexOf('Exif') + 6 + 30);
     const done = scrubPhotoLocation(file);
-    expect(done.place).not.toBeNull();
-    expect(scrubPhotoLocation(done.bytes).place).toBeNull();
+    expect(done.place).toBeNull();
+    expect(has(done.bytes, 'Exif')).toBe(false);
   });
+});
 
-  it('is blanked in a PNG, whose checksum is rewritten', () => {
+describe('a PNG as it is kept', () => {
+  it('keeps the picture and drops camera, text (compressed or not) and what follows', () => {
     const file = Buffer.concat([
-      PNG_HEAD,
-      pngChunk('eXIf', exifBlock(PLACE)),
-      pngChunk('IEND', Buffer.alloc(0)),
+      withChunks(
+        pngChunk('eXIf', exifBlock(PLACE)),
+        pngChunk('zTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0\0'), deflateSync('GPS')])),
+        pngChunk('tEXt', Buffer.from('Author\0Demo Owner')),
+      ),
+      Buffer.from('a trailer with a place in it'),
     ]);
     const done = scrubPhotoLocation(file);
     expect(done.place!.lat).toBeCloseTo(PLACE.lat, 4);
-    const out = Buffer.from(done.bytes);
-    const length = out.readUInt32BE(8);
-    expect(out.readUInt32BE(16 + length)).toBe(crc32(out.subarray(12, 16 + length)));
-    expect(crc32(Buffer.from('invented'))).toBe(zlibCrc32(Buffer.from('invented')) >>> 0);
-    expect(scrubPhotoLocation(out).place).toBeNull();
+    expect(pngChunks(done.bytes!)!.map((c) => c.type)).toEqual(['IHDR', 'IDAT', 'IEND']);
+    expect(has(done.bytes, 'trailer')).toBe(false);
   });
 
-  it('is blanked in a WebP', () => {
-    const tiff = exifBlock(PLACE);
-    const size = Buffer.alloc(4);
-    size.writeUInt32LE(tiff.length);
-    const riff = Buffer.alloc(4);
-    riff.writeUInt32LE(4 + 8 + tiff.length);
-    const file = Buffer.concat([Buffer.from('RIFF'), riff, Buffer.from('WEBPEXIF'), size, tiff]);
+  it('leaves a picture that has nothing else exactly as it was', () => {
+    expect(scrubPhotoLocation(PICTURE)).toMatchObject({ changed: false, place: null });
+  });
+
+  it('refuses one that is cut off', () => {
+    expect(scrubPhotoLocation(PICTURE.subarray(0, PICTURE.length - 8)).bytes).toBeNull();
+  });
+
+  it('can be told from another by its pixels', () => {
+    const one = stampPng(PICTURE, 'an invented note');
+    expect(has(pngPixels(one), 'an invented note')).toBe(true);
+    expect(scrubPhotoLocation(one).changed).toBe(false);
+    expect(crc32(Buffer.from('invented'))).toBe(zlibCrc32(Buffer.from('invented')) >>> 0);
+  });
+});
+
+describe('a WebP as it is kept', () => {
+  const frame = Buffer.from('invented frame');
+
+  it('keeps the frame and drops EXIF, XMP and what follows', () => {
+    const flags = Buffer.from([0x0c, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const file = Buffer.concat([
+      webp(
+        ['VP8X', flags],
+        ['VP8 ', frame],
+        ['EXIF', exifBlock(PLACE)],
+        ['XMP ', Buffer.from('<rdf:RDF>GPS</rdf:RDF>')],
+      ),
+      Buffer.from('trailer'),
+    ]);
     const done = scrubPhotoLocation(file);
     expect(done.place).not.toBeNull();
-    expect(scrubPhotoLocation(done.bytes).place).toBeNull();
+    expect(Buffer.from(done.bytes!)).toEqual(webp(['VP8X', Buffer.alloc(10)], ['VP8 ', frame]));
   });
 
-  it('spaces out an XMP packet that names GPS', () => {
-    const xmp = '<x:xmpmeta><exif:GPSLatitude>18,31.2N</exif:GPSLatitude></x:xmpmeta>';
-    const done = scrubPhotoLocation(Buffer.from(`head${xmp}tail`));
+  it('refuses one without a picture or cut off', () => {
+    expect(scrubPhotoLocation(webp(['EXIF', exifBlock(PLACE)])).bytes).toBeNull();
+    const file = webp(['VP8 ', frame]);
+    expect(scrubPhotoLocation(file.subarray(0, file.length - 4)).bytes).toBeNull();
+  });
+});
+
+describe('a PDF as it is kept', () => {
+  it('has its embedded photo’s GPS zeroed and a GPS XMP packet spaced out, in the same length', () => {
+    const file = Buffer.concat([
+      Buffer.from('%PDF-1.4 stream '),
+      cameraJpeg(PLACE),
+      Buffer.from(' <x:xmpmeta>GPS</x:xmpmeta> <rdf:RDF>GPS</rdf:RDF> /Author (Demo Vendor)'),
+    ]);
+    const done = scrubPhotoLocation(file);
+    expect(done.bytes!.length).toBe(file.length);
+    expect(done.place).not.toBeNull();
+    expect(scrubPhotoLocation(done.bytes!).place).toBeNull();
     expect(has(done.bytes, 'GPS')).toBe(false);
-    expect(has(done.bytes, 'head')).toBe(true);
-    expect(has(done.bytes, 'tail')).toBe(true);
+    // What the issuer put in the document stays: an invoice may be signed.
+    expect(has(done.bytes, 'Demo Vendor')).toBe(true);
   });
 
-  it('zeroes a camera block it cannot read', () => {
-    const file = cameraJpeg(PLACE);
-    // The GPS pointer now points far outside the block.
-    const at = file.indexOf('Exif') + 6 + 30;
-    file.writeUInt32LE(9_000_000, at);
-    const done = scrubPhotoLocation(file);
-    expect(done.place).toBeNull();
-    expect(done.changed).toBe(true);
-    expect(done.bytes.subarray(at, at + 4)).toEqual(new Uint8Array(4));
-  });
-
-  it('leaves a file without metadata exactly as it was', () => {
+  it('is left exactly as it was when there is nothing to take out', () => {
     const file = Buffer.from('%PDF-1.4 an invented bill');
-    const done = scrubPhotoLocation(file);
-    expect(done).toMatchObject({ changed: false, place: null, takenAt: null });
-    expect(Buffer.from(done.bytes)).toEqual(file);
+    expect(scrubPhotoLocation(file)).toMatchObject({ changed: false, place: null, takenAt: null });
   });
 });

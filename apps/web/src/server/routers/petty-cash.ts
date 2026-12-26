@@ -146,6 +146,7 @@ const handovers = router({
 });
 
 const draftInput = z.object({
+  fromReading: z.boolean().optional(),
   floatId: id,
   draftId: id.nullish(),
   type: z.enum(VOUCHER_TYPES),

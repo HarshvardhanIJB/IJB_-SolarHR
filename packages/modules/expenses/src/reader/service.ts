@@ -37,6 +37,8 @@ export type ReadState = ReadRow['state'];
 export type ReaderAvailability = 'ready' | 'off' | 'not_configured';
 
 export const READ_TIMEOUT_MS = 45_000;
+/** How long a queued read waits for a reader before a worker without one marks it skipped. */
+export const NO_READER_GRACE_SECONDS = 60;
 
 export async function readerSwitchedOn(ex: Executor, orgId: string): Promise<boolean> {
   const [row] = await ex
@@ -76,7 +78,6 @@ export async function queueRead(
       orgId: s.actor.orgId,
       captureId: capture.id,
       requestedBy: s.actor.userId!,
-      requestedAt: clockNow(),
       ...(problem ? { state: 'skipped', errorCode: problem, finishedAt: clockNow() } : {}),
     })
     .returning();
@@ -171,15 +172,26 @@ export async function runBillReadSweep(
     .returning({ id: billReads.id });
   result.timedOut += stale.length;
 
-  const claimed = await db.transaction(async (tx) => {
-    const rows = await tx
-      .select()
-      .from(billReads)
-      .where(eq(billReads.state, 'queued'))
-      .orderBy(asc(billReads.requestedAt))
-      .limit(options.limit ?? 10)
-      .for('update', { skipLocked: true });
-    if (rows.length > 0) {
+  // One at a time: what is still waiting can be stopped, and nothing is marked long before it is sent.
+  const take = () =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(billReads)
+        .where(
+          and(
+            eq(billReads.state, 'queued'),
+            // With nothing to read it, a new one is left a moment for whoever else may (the demo
+            // story reads its own, with the stand-in, right after asking).
+            options.reader
+              ? undefined
+              : sql`${billReads.requestedAt} < now() - make_interval(secs => ${NO_READER_GRACE_SECONDS})`,
+          ),
+        )
+        .orderBy(asc(billReads.requestedAt))
+        .limit(1)
+        .for('update', { skipLocked: true });
+      if (!row) return null;
       await tx
         .update(billReads)
         .set({
@@ -188,17 +200,13 @@ export async function runBillReadSweep(
           provider: options.reader?.provider ?? null,
           model: options.reader?.model ?? null,
         })
-        .where(
-          inArray(
-            billReads.id,
-            rows.map((r) => r.id),
-          ),
-        );
-    }
-    return rows;
-  });
+        .where(eq(billReads.id, row.id));
+      return row;
+    });
 
-  for (const read of claimed) {
+  for (let taken = 0; taken < (options.limit ?? 10); taken += 1) {
+    const read = await take();
+    if (!read) break;
     const finish = (state: ReadState, patch: { errorCode?: string; proposed?: Proposed } = {}) =>
       withScope(db, systemActor(read.orgId), async (s) => {
         const updated = await s.tx
@@ -226,6 +234,12 @@ export async function runBillReadSweep(
     try {
       const work = await withScope(db, systemActor(read.orgId), async (s) => {
         if (!options.reader) return { skip: 'not_configured' } as const;
+        // Stopped, typed by hand or switched off since it was taken: the bill is not sent.
+        const [still] = await s.tx
+          .select({ state: billReads.state })
+          .from(billReads)
+          .where(eq(billReads.id, read.id));
+        if (still?.state !== 'running') return { skip: 'stopped' } as const;
         // The stand-in serves tests and the demo story; a model is used only while switched on.
         if (options.reader.provider === 'claude' && !(await readerSwitchedOn(s.tx, read.orgId))) {
           return { skip: 'switched_off' } as const;

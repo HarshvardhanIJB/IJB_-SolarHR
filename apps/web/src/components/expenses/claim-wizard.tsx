@@ -491,6 +491,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                   preview: <PhotoPreview photo={checking} />,
                   read:
                     checking.reading?.state === 'done' ? offered(checking.reading.proposed) : null,
+                  currency: checking.reading?.proposed.currency?.value,
                 }}
                 busy={uploading}
                 submitLabel={t('saveBill')}

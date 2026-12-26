@@ -15,6 +15,7 @@ import {
   sendClaimBack,
   submitClaim,
   type BillInput,
+  stampPng,
 } from '@solarhr/module-expenses';
 import { addDays, addMonths } from '../clock';
 import type { StoryContext } from '../context';
@@ -370,7 +371,7 @@ const CLAIMS: ClaimPlan[] = [
  * means to show is in `bill-photos.ts`.
  */
 async function attach(ctx: StoryContext, who: string, billId: string, seed: number, own: string) {
-  const bytes = Buffer.concat([receiptPng(seed), Buffer.from(own)]);
+  const bytes = stampPng(receiptPng(seed), own);
   const ticket = await ctx.as(who, (s) =>
     requestBillUpload(s, billId, {
       fileName: 'receipt.png',

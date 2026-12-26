@@ -8,6 +8,7 @@ import { isDate, parseRupees } from './money';
 
 /** The fields a reader answers with. */
 export const READER_FIELDS = [
+  'currency',
   'billDate',
   'vendor',
   'billNumber',
@@ -26,6 +27,7 @@ export type RawReading = Partial<Record<ReaderField, { value: string; confidence
 
 /** Money is kept as paise digits under the names a bill's line uses. */
 const PROPOSED_NAME: Record<ReaderField, string> = {
+  currency: 'currency',
   billDate: 'billDate',
   vendor: 'vendor',
   billNumber: 'billNumber',
@@ -46,6 +48,9 @@ const TAX_PARTS = [
   'igstPaise',
   'cessPaise',
 ] as const;
+
+/** How a bill says rupees. Anything else named is another currency. */
+const RUPEES = new Set(['INR', 'RS', 'RS.', '₹', 'RUPEE', 'RUPEES', 'INDIAN RUPEE']);
 
 /** Below this the field is left empty for the person to type. */
 export const OFFER_CONFIDENCE = 0.75;
@@ -73,6 +78,9 @@ function cleanValue(
     return paise.toString();
   }
   switch (field) {
+    // Kept only when it is not rupees: then it is why the amounts are empty.
+    case 'currency':
+      return RUPEES.has(value.toUpperCase()) ? null : value.toUpperCase().slice(0, 12);
     case 'billDate': {
       if (!isDate(value) || value > context.today) return null;
       // A day that exists: 31 April does not.
@@ -109,6 +117,11 @@ export function cleanReading(
       : 0;
     out[PROPOSED_NAME[field]] = { value, confidence };
   }
+  // A claim is in rupees: a figure in another currency is never filled in as if it were.
+  if (out.currency) {
+    delete out.amountPaise;
+    for (const key of TAX_PARTS) delete out[key];
+  }
   // Tax parts that add up to more than the bill cannot be right: none of them is offered.
   const total = out.amountPaise ? BigInt(out.amountPaise.value) : null;
   const parts = TAX_PARTS.reduce((sum, key) => sum + BigInt(out[key]?.value ?? '0'), 0n);
@@ -120,7 +133,7 @@ export function cleanReading(
 export function offered(proposed: Proposed): Record<string, string> {
   return Object.fromEntries(
     Object.entries(proposed)
-      .filter(([, v]) => v.confidence >= OFFER_CONFIDENCE)
+      .filter(([field, v]) => field !== 'currency' && v.confidence >= OFFER_CONFIDENCE)
       .map(([k, v]) => [k, v.value]),
   );
 }

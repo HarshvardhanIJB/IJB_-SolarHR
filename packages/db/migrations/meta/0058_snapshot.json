@@ -1,5 +1,5 @@
 {
-  "id": "3cbe83b9-b8a8-4d9e-9953-634d98c6f4ff",
+  "id": "322de1d9-c5e1-43fb-ab44-3452dc993f89",
   "prevId": "e7dffa93-dc76-4761-bc68-6e305e0ae741",
   "version": "7",
   "dialect": "postgresql",
@@ -5479,6 +5479,27 @@
           "columns": [
             {
               "expression": "document_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "document_versions_sha_idx": {
+          "name": "document_versions_sha_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha256",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -43967,6 +43988,27 @@
               "expression": "claim_id",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "expense_bills_number_key_idx": {
+          "name": "expense_bills_number_key_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(regexp_replace(\"bill_number\", '[^[:alnum:]]+', '', 'g'))",
+              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],

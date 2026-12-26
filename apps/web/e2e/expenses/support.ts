@@ -56,6 +56,7 @@ import {
   setExpensesClockOverride,
   submitClaim,
   type BillInput,
+  stampPng,
 } from '@solarhr/module-expenses';
 import { PAYROLL_CLOCK_FILE } from '../payroll/env';
 import { EXPENSES_CLOCK_FILE, IDS_FILE, NOW, PREFIX, SUFFIX, TODAY } from './env';
@@ -315,7 +316,7 @@ export async function attach(
   picture: Buffer = billPng(),
 ): Promise<void> {
   // A file of its own for every bill: one picture on two bills is a bill claimed twice.
-  const bytes = Buffer.concat([picture, Buffer.from(billId)]);
+  const bytes = stampPng(picture, billId);
   const ticket = await as(actor, (s) =>
     requestBillUpload(s, billId, {
       fileName: 'bill.png',
@@ -663,7 +664,7 @@ export async function emptyClaim(userId: string, purpose: string): Promise<strin
 
 /** A picture of one of the stand-in's invented bills, a file of its own each time. */
 export const samplePhoto = (name: string): Buffer =>
-  Buffer.concat([billPng(91), Buffer.from(`${SAMPLE_MARK}${name} `), randomBytes(8)]);
+  stampPng(billPng(91), `${SAMPLE_MARK}${name} ${randomBytes(8).toString('hex')}`);
 
 /** What the worker does for queued photos, with the stand-in: nothing leaves this machine. */
 export async function readQueuedBills(): Promise<void> {

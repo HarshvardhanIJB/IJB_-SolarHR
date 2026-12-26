@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import { pickDate } from '../rules/helpers';
 import { billPng } from '../expenses/support';
 import { open, session } from '../payroll-outputs/helpers';
@@ -201,7 +203,11 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     await form
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: billPng(3) });
+      .setInputFiles({
+        name: 'bill.png',
+        mimeType: 'image/png',
+        buffer: stampPng(billPng(3), randomUUID()),
+      });
     await expect(me.page.getByTestId('bill-file-name')).toHaveText('bill.png');
     await form.getByLabel('Shop or vendor').fill('Demo Railways');
     await form.getByLabel('What it was for').fill('Pune to Jaipur, sleeper');

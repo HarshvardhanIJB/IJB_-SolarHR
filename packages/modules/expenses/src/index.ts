@@ -90,6 +90,7 @@ registerExpensesModule();
 export { VOUCHER_QUEUE, runVoucherSweep } from './jobs';
 export * from './pure/reading';
 export { scrubPhotoLocation } from './pure/photo';
+export { pngPixels, stampPng } from './pure/png';
 export {
   commitBillPhoto,
   capturesOf,
@@ -102,6 +103,7 @@ export {
   type PositionInput,
 } from './capture/capture';
 export { isApproverOf, maySeeLocation } from './capture/access';
+export { sweepAbandonedBillUploads } from './capture/abandoned';
 export { readingView, type BillPhotoView, type ReadingView } from './capture/views';
 export {
   billPhotoDownload,

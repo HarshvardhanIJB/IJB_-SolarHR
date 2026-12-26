@@ -81,6 +81,7 @@ import {
   voucherStatus,
   withdrawClaim,
   type BillInput,
+  stampPng,
 } from './index';
 
 /*
@@ -165,7 +166,7 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
   };
   const attach = async (actor: Actor, billId: string) => {
     // A file of its own for every bill: one picture on two bills is a bill claimed twice.
-    const file = Buffer.concat([PNG, Buffer.from(billId)]);
+    const file = stampPng(PNG, billId);
     const ticket = await as(actor, (s) =>
       requestBillUpload(
         s,

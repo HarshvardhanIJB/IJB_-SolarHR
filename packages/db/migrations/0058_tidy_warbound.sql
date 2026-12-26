@@ -100,10 +100,13 @@ CREATE INDEX "bill_captures_owner_idx" ON "bill_captures" USING btree ("org_id",
 CREATE INDEX "bill_captures_claim_idx" ON "bill_captures" USING btree ("org_id","claim_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "bill_reader_requests_open_uq" ON "bill_reader_requests" USING btree ("org_id") WHERE "bill_reader_requests"."status" = 'pending';--> statement-breakpoint
 CREATE INDEX "bill_reads_state_idx" ON "bill_reads" USING btree ("state","requested_at");--> statement-breakpoint
+CREATE INDEX "document_versions_sha_idx" ON "document_versions" USING btree ("org_id","sha256");--> statement-breakpoint
+CREATE INDEX "expense_bills_number_key_idx" ON "expense_bills" USING btree ("org_id",lower(regexp_replace("bill_number", '[^[:alnum:]]+', '', 'g')));--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "bill_captures" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("bill_captures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("bill_captures"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "bill_reader_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("bill_reader_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("bill_reader_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "bill_reader_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("bill_reader_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("bill_reader_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "bill_reads" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("bill_reads"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("bill_reads"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "bill_reads" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("bill_reads"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("bill_reads"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- >>> hand-written: bill capture guards (keep this block when the migration is renumbered)
 -- Captures, reads and the reader's switch are a record of what was photographed, proposed and
 -- allowed: the application role deletes none of them.

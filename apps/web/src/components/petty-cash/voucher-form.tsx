@@ -58,8 +58,13 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const [hasBill, setHasBill] = useState(false);
   const [adding, setAdding] = useState(false);
   /** Set when posting found the bill already paid: it goes on only with a reason. */
-  const [flags, setFlags] = useState<{ source: string; match: string; ref: string }[]>([]);
+  const [found, setFound] = useState<{
+    bill: string;
+    flags: { source: string; match: string; ref: string }[];
+  } | null>(null);
   const [reason, setReason] = useState('');
+  /** "Use these values" was pressed: only then is a save a confirmation of what was read. */
+  const [usedReading, setUsedReading] = useState(false);
 
   const loaded = existing.data?.draft;
   useEffect(() => {
@@ -78,6 +83,9 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
 
   const today = options.data?.today;
   const txnDate = date ?? today ?? null;
+  // What was found, and the reason for it, hold only for the bill as it was then.
+  const billNow = `${party}|${String(amount)}|${billNumber}|${txnDate ?? ''}`;
+  const flags = found?.bill === billNow ? found.flags : [];
   const ready =
     amount !== null &&
     amount > 0n &&
@@ -114,11 +122,14 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
 
   const applyRead = () => {
     if (!read) return;
+    setUsedReading(true);
     if (read.amountPaise) setAmount(BigInt(read.amountPaise));
     if (read.vendor) setParty(read.vendor);
     if (read.billNumber) setBillNumber(read.billNumber);
     if (read.billDate) setDate(read.billDate);
-    if (read.categoryCode) setCategory(read.categoryCode);
+    // Only a category the list shows.
+    if (options.data?.categories.some((c) => c.code === read.categoryCode))
+      setCategory(read.categoryCode!);
   };
 
   const save = trpc.pettyCash.vouchers.save.useMutation({ onError: fail });
@@ -140,6 +151,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
       billNumber: billNumber || null,
       projectCode: project || null,
       costCentreCode: costCentre || null,
+      fromReading: usedReading,
     });
     setSavedId(result.draftId);
     return result.draftId;
@@ -187,7 +199,8 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
         ...(flags.length > 0 ? { duplicateReason: reason } : {}),
       });
       if (result.status === 'needs_reason') {
-        setFlags(result.flags);
+        setFound({ bill: billNow, flags: result.flags });
+        setReason('');
         return;
       }
       if (result.status === 'posted') {
@@ -338,8 +351,16 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                     ? t('reading')
                     : reading.state === 'done'
                       ? t('readTitle')
-                      : t('readFailed')}
+                      : reading.errorCode === 'not_configured'
+                        ? t('readNoKey')
+                        : t('readFailed')}
                 </p>
+                {reading.proposed.currency && (
+                  <Banner
+                    tone="warning"
+                    title={t('notRupees', { currency: reading.proposed.currency.value })}
+                  />
+                )}
                 {read && (
                   <>
                     <p className="num text-callout text-text-2">

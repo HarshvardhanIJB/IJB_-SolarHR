@@ -116,7 +116,11 @@ export function PendingPhotoCard({
               : state === 'done'
                 ? t('ready')
                 : state
-                  ? t(state as 'failed')
+                  ? t(
+                      state === 'skipped'
+                        ? skippedWords(photo.reading?.errorCode ?? null)
+                        : (state as 'failed'),
+                    )
                   : t('notRead')}
           </span>
         </Badge>
@@ -143,6 +147,12 @@ export function PendingPhotoCard({
       </div>
     </Card>
   );
+}
+
+/** Why nothing was read, in the words of the reason there was. */
+export function skippedWords(errorCode: string | null): 'skipped' | 'skippedNoKey' | 'notRead' {
+  if (errorCode === 'not_configured') return 'skippedNoKey';
+  return errorCode === 'too_large' || errorCode === 'unsupported_type' ? 'skipped' : 'notRead';
 }
 
 /** The photo beside the fields, fetched by a short-lived link. A PDF opens in its own tab. */

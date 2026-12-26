@@ -20,7 +20,9 @@ export function useErrorText() {
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
-      const own = message.replace(/^errors\.pettycash\./, '');
+      const own = message
+        .replace(/^errors\.pettycash\./, '')
+        .replace(/^errors\.expenses\.(?=unreadablePhoto$)/, '');
       if (own !== message && t.has(own as never)) return t(own as never);
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       if (message === 'errors.core.notFound') return t('notFound');

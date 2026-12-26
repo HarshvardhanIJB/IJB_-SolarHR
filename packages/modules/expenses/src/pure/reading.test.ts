@@ -39,6 +39,24 @@ describe('what a reader proposes', () => {
     expect(Object.keys(out)).toEqual(['amountPaise']);
   });
 
+  it('fills no amount from a bill that is not in rupees, and says which currency it is', () => {
+    const out = cleanReading(
+      {
+        currency: sure('usd'),
+        amount: sure('20.00'),
+        cgst: sure('1.00'),
+        vendor: sure('Demo Inc'),
+      },
+      context,
+    );
+    expect(out.currency!.value).toBe('USD');
+    expect(offered(out)).toEqual({ vendor: 'Demo Inc' });
+    for (const rupees of ['INR', 'Rs.', '₹']) {
+      const home = cleanReading({ currency: sure(rupees), amount: sure('20.00') }, context);
+      expect(offered(home)).toEqual({ amountPaise: '2000' });
+    }
+  });
+
   it('leaves a doubtful field empty, but keeps what was proposed', () => {
     const out = cleanReading({ vendor: sure('Demo Cafe'), billNumber: sure('118', 0.4) }, context);
     expect(out.billNumber).toEqual({ value: '118', confidence: 0.4 });

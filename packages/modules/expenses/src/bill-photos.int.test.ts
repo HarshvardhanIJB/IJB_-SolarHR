@@ -36,6 +36,7 @@ import {
   askReaderOn,
   billPhotoDownload,
   completeBillPhoto,
+  completeBillUpload,
   discardBillPhoto,
   isApproverOf,
   maySeeLocation,
@@ -58,7 +59,9 @@ import {
   setDuplicateReason,
   setExpensesClockOverride,
   submitClaim,
+  stampPng,
   stopReading,
+  sweepAbandonedBillUploads,
   switchReaderOff,
   updateBill,
   withdrawClaim,
@@ -80,9 +83,8 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
   'base64',
 );
-/** A picture of an invented sample bill; `n` makes it a different file. */
-const sample = (name: string, n: number) =>
-  Buffer.concat([PNG, Buffer.from(`${SAMPLE_MARK}${name} ${n}`)]);
+/** A picture of an invented sample bill; `n` makes it a different picture. */
+const sample = (name: string, n: number) => stampPng(PNG, `${SAMPLE_MARK}${name} ${n}`);
 const HERE: PositionInput = { state: 'recorded', lat: 18.5211, lng: 73.8574, accuracyM: 30 };
 const REFUSED: PositionInput = { state: 'none', reason: 'refused' };
 const KEY = { apiKey: 'test-key-never-sent', model: 'claude-test' };
@@ -254,7 +256,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
             approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
           ),
         ),
-      ).not.toBe('NOT REFUSED');
+      ).toContain('makerChecker');
       expect(await rejection(as(hr, (s) => askReaderOn(s)))).toContain('readerAlreadyAsked');
       await as(admin, (s) =>
         approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
@@ -358,6 +360,43 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       await as(asha, (s) => stopReading(s, photo.captureId));
       expect(await sweep(createStandInReader())).toMatchObject({ done: 0, failed: 0 });
       expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('abandoned');
+      await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+    });
+
+    it('does not send a bill stopped while the one before it was being read', async () => {
+      const first = await upload(asha, claimA, sample('meal', 15));
+      const second = await upload(asha, claimA, sample('meal', 16));
+      let sent = 0;
+      const reader: BillReader = {
+        provider: 'stand_in',
+        model: null,
+        read: async () => {
+          sent += 1;
+          await as(asha, (s) => stopReading(s, second.captureId));
+          return { vendor: { value: 'Demo Cafe', confidence: 0.9 } };
+        },
+      };
+      expect(await sweep(reader)).toMatchObject({ done: 1 });
+      expect(sent).toBe(1);
+      expect((await photoOf(asha, claimA, second.captureId)).reading!.state).toBe('abandoned');
+      for (const photo of [first, second]) {
+        await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+      }
+    });
+
+    it('leaves a new read a moment when the worker has nothing to read it with', async () => {
+      const photo = await upload(asha, claimA, sample('meal', 17));
+      expect(await sweep(null)).toMatchObject({ skipped: 0 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('queued');
+      await db()
+        .update(billReads)
+        .set({ requestedAt: new Date(Date.now() - 120_000) })
+        .where(eq(billReads.captureId, photo.captureId));
+      expect(await sweep(null)).toMatchObject({ skipped: 1 });
+      expect((await photoOf(asha, claimA, photo.captureId)).reading).toMatchObject({
+        state: 'skipped',
+        errorCode: 'not_configured',
+      });
       await as(asha, (s) => discardBillPhoto(s, photo.captureId));
     });
 
@@ -469,7 +508,10 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(capture!.photoLat).toBeCloseTo(18.6, 4);
       expect(capture!.photoTakenAt!.toISOString()).toBe('2026-09-21T07:35:00.000Z');
       const stored = await storedBytes(photo.captureId);
-      expect(stored.length).toBe(file.length);
+      // Only the picture is kept: no camera block, owner or serial for a download or a model.
+      expect(stored.includes('Exif')).toBe(false);
+      expect(stored.includes('Demo Owner')).toBe(false);
+      expect(stored.includes('invented-receipt')).toBe(true);
       expect(scrubPhotoLocation(stored).place).toBeNull();
       expect(photo.location).toMatchObject({
         state: 'recorded',
@@ -491,6 +533,21 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
           db().update(billCaptures).set({ lat: 1 }).where(eq(billCaptures.id, photo.captureId)),
         ),
       ).toContain('only be removed');
+    });
+
+    it('refuses a photo it cannot walk, and keeps nothing of it', async () => {
+      const cut = cameraJpeg({ lat: 18.6, lng: 73.9 }, 'cut').subarray(0, 100);
+      const before = (await db().select().from(billCaptures)).length;
+      expect(await rejection(upload(asha, claimA, Buffer.from(cut), HERE, 'image/jpeg'))).toContain(
+        'unreadablePhoto',
+      );
+      expect(await db().select().from(billCaptures)).toHaveLength(before);
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .orderBy(desc(documentUploadIntents.createdAt))
+        .limit(1);
+      expect(await storage.store.get(intent!.storageKey)).toBeNull();
     });
 
     it('records a refusal as no location', async () => {
@@ -751,6 +808,143 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(
         (await as(asha, (s) => getClaim(s, claimA, clock))).bills.flatMap((b) => b.duplicates),
       ).toEqual([]);
+    });
+
+    const attachTo = async (billId: string, bytes: Buffer) => {
+      const ticket = await as(asha, (s) =>
+        requestBillUpload(
+          s,
+          billId,
+          { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: bytes.length },
+          deps(),
+        ),
+      );
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, bytes, { contentType: 'image/png' });
+      await as(asha, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
+    };
+
+    it('keeps the reason given when an emergency claim’s file arrives late', async () => {
+      const claim = (
+        await as(asha, (s) =>
+          createClaim(s, {
+            kind: 'emergency',
+            purpose: 'Demo breakdown',
+            emergencyNote: 'The inverter at the demo site failed.',
+          }),
+        )
+      ).id;
+      const line = await as(asha, (s) =>
+        addBill(
+          s,
+          claim,
+          manual({
+            categoryCode: 'MEALS',
+            vendor: 'Demo Cafe',
+            billNumber: 'C-9',
+            amountPaise: 30_000n,
+          }),
+        ),
+      );
+      await as(asha, (s) => setDuplicateReason(s, line.id, 'A second round for the crew.'));
+      await as(asha, (s) => submitClaim(s, claim, { now: clock }));
+      await attachTo(line.id, sample('meal', 18));
+      const [row] = await db().select().from(expenseBills).where(eq(expenseBills.id, line.id));
+      expect(row!.duplicateReason).toBe('A second round for the crew.');
+    });
+
+    it('matches the file a bill has now, not one it replaced', async () => {
+      const file = (n: number) => sample('meal', n);
+      const make = async (actor: Actor, amountPaise: bigint) => {
+        const claim = (await as(actor, (s) => createClaim(s, { purpose: 'Demo versions' }))).id;
+        const line = await as(actor, (s) => addBill(s, claim, manual({ amountPaise })));
+        return { claim, line: line.id };
+      };
+      const first = await make(asha, 4_100n);
+      await attachTo(first.line, file(20));
+      await attachTo(first.line, file(21));
+      await as(asha, (s) => submitClaim(s, first.claim, { now: clock }));
+      const duplicatesOf = async (n: number) => {
+        const claim = (await as(bala, (s) => createClaim(s, { purpose: 'Demo versions' }))).id;
+        const photo = await upload(bala, claim, file(n));
+        const line = await as(bala, (s) =>
+          addBill(s, claim, manual({ amountPaise: 4_200n, captureId: photo.captureId })),
+        );
+        const found = (await viewBill(bala, claim, line.id)).duplicates;
+        await as(bala, (s) => removeBill(s, line.id));
+        return found.map((d) => d.match);
+      };
+      expect(await duplicatesOf(20)).toEqual([]);
+      expect(await duplicatesOf(21)).toEqual(['file']);
+    });
+
+    it('sees one bill handed in by two people at once', async () => {
+      const make = async (actor: Actor) => {
+        const claim = (await as(actor, (s) => createClaim(s, { purpose: 'Demo at once' }))).id;
+        await as(actor, (s) =>
+          addBill(
+            s,
+            claim,
+            manual({ vendor: 'Demo Race', billNumber: 'R-1', amountPaise: 4_400n }),
+          ),
+        );
+        return claim;
+      };
+      const mine = await make(asha);
+      const theirs = await make(bala);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let handedIn!: () => void;
+      const submitted = new Promise<void>((resolve) => (handedIn = resolve));
+      // The first is handed in and not yet committed while the second tries.
+      const first = as(asha, async (s) => {
+        await submitClaim(s, mine, { now: clock });
+        handedIn();
+        await held;
+      });
+      await submitted;
+      const second = rejection(
+        as(bala, (s) => submitClaim(s, theirs, { now: new Date(clock.getTime() + 3_600_000) })),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      release();
+      await first;
+      expect(await second).toContain('duplicateReasonNeeded');
+    });
+
+    it('removes a file whose upload was never finished', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo left' }))).id;
+      const file = sample('meal', 19);
+      const { ticket } = await as(asha, (s) =>
+        requestBillPhoto(
+          s,
+          claim,
+          { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: file.length },
+          deps(),
+        ),
+      );
+      const intentRow = async () =>
+        (
+          await db()
+            .select()
+            .from(documentUploadIntents)
+            .where(eq(documentUploadIntents.id, ticket.intentId))
+        )[0]!;
+      const { storageKey } = await intentRow();
+      await storage.store.put(storageKey, file, { contentType: 'image/png' });
+      const sweepAt = (now: Date) =>
+        sweepAbandonedBillUploads(db(), ['expenses.bill'], {
+          now: () => now,
+          store: storage.store,
+        });
+      await sweepAt(new Date(Date.now() - 3_600_000));
+      expect(await storage.store.get(storageKey)).not.toBeNull();
+      expect((await sweepAt(new Date(Date.now() + 3_600_000))).removed).toBeGreaterThan(0);
+      expect(await storage.store.get(storageKey)).toBeNull();
+      expect((await intentRow()).status).toBe('expired');
     });
 
     it('finds the same photo uploaded twice after its location was blanked', async () => {

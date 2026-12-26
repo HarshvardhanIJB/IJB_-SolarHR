@@ -17,6 +17,7 @@ import {
  */
 
 const HINTS: Record<ReaderField, string> = {
+  currency: 'Currency of the amounts as an ISO code, such as INR or USD. Indian bills are INR.',
   billDate: 'Date of the bill as YYYY-MM-DD. Indian bills write day before month.',
   vendor: 'Name of the business that issued the bill.',
   billNumber: 'Bill, invoice or receipt number as printed.',

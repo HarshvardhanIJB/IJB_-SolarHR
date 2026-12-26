@@ -743,7 +743,8 @@ export async function completeBillUpload(
     .update(expenseBills)
     .set({
       documentId: result.documentId,
-      duplicateReason: null,
+      // Asked again while the claim can still be written; a late file cannot take the reason away.
+      ...(late ? {} : { duplicateReason: null }),
       late,
       updatedBy: s.actor.userId,
     })

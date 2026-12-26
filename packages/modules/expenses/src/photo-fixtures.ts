@@ -9,11 +9,13 @@ export interface CameraFacts {
   /** `YYYY:MM:DD HH:MM:SS` on the camera's clock. */
   taken?: string;
   offset?: string;
+  /** How the picture is to be turned (EXIF 1 to 8). */
+  turned?: number;
 }
 
 /** A little-endian TIFF block with an Exif IFD (time) and a GPS IFD (place). */
 export function exifBlock(facts: CameraFacts): Buffer {
-  const out = Buffer.alloc(198);
+  const out = Buffer.alloc(210);
   out.write('II', 0, 'latin1');
   out.writeUInt16LE(42, 2);
   out.writeUInt32LE(8, 4);
@@ -23,21 +25,22 @@ export function exifBlock(facts: CameraFacts): Buffer {
     out.writeUInt32LE(count, at + 4);
     out.writeUInt32LE(value, at + 8);
   };
-  out.writeUInt16LE(2, 8);
-  entry(10, 0x8769, 4, 1, 38);
-  entry(22, 0x8825, 4, 1, 96);
-  out.writeUInt16LE(2, 38);
-  entry(40, 0x9003, 2, 20, 68);
-  entry(52, 0x9011, 2, 7, 88);
-  out.write(facts.taken ?? '2026:09:21 13:05:00', 68, 'latin1');
-  out.write(facts.offset ?? '+05:30', 88, 'latin1');
-  out.writeUInt16LE(4, 96);
-  entry(98, 1, 2, 2, 0);
-  out.write(facts.lat < 0 ? 'S' : 'N', 106, 'latin1');
-  entry(110, 2, 5, 3, 150);
-  entry(122, 3, 2, 2, 0);
-  out.write(facts.lng < 0 ? 'W' : 'E', 130, 'latin1');
-  entry(134, 4, 5, 3, 174);
+  out.writeUInt16LE(facts.turned ? 3 : 2, 8);
+  entry(10, 0x8769, 4, 1, 50);
+  entry(22, 0x8825, 4, 1, 108);
+  if (facts.turned) entry(34, 0x0112, 3, 1, facts.turned);
+  out.writeUInt16LE(2, 50);
+  entry(52, 0x9003, 2, 20, 80);
+  entry(64, 0x9011, 2, 7, 100);
+  out.write(facts.taken ?? '2026:09:21 13:05:00', 80, 'latin1');
+  out.write(facts.offset ?? '+05:30', 100, 'latin1');
+  out.writeUInt16LE(4, 108);
+  entry(110, 1, 2, 2, 0);
+  out.write(facts.lat < 0 ? 'S' : 'N', 118, 'latin1');
+  entry(122, 2, 5, 3, 162);
+  entry(134, 3, 2, 2, 0);
+  out.write(facts.lng < 0 ? 'W' : 'E', 142, 'latin1');
+  entry(146, 4, 5, 3, 186);
   const degrees = (at: number, value: number) => {
     const abs = Math.abs(value);
     const d = Math.floor(abs);
@@ -52,22 +55,29 @@ export function exifBlock(facts: CameraFacts): Buffer {
       out.writeUInt32LE(bottom!, at + i * 8 + 4);
     }
   };
-  degrees(150, facts.lat);
-  degrees(174, facts.lng);
+  degrees(162, facts.lat);
+  degrees(186, facts.lng);
   return out;
 }
 
-/** A JPEG: start mark, an APP1 camera segment, a body mark and the end mark. */
-export function cameraJpeg(facts: CameraFacts, mark = 'invented'): Buffer {
-  const tiff = exifBlock(facts);
+export function jpegSegment(marker: number, body: Uint8Array): Buffer {
   const length = Buffer.alloc(2);
-  length.writeUInt16BE(2 + 6 + tiff.length);
+  length.writeUInt16BE(2 + body.length);
+  return Buffer.concat([Buffer.from([0xff, marker]), length, body]);
+}
+
+/**
+ * A JPEG as a camera writes one, small and not decodable: its camera block, a comment naming the
+ * camera's owner, a table that stands for the picture (`mark` is in it, so two marks are two
+ * pictures), a scan and the end mark.
+ */
+export function cameraJpeg(facts: CameraFacts, mark = 'invented'): Buffer {
   return Buffer.concat([
-    Buffer.from([0xff, 0xd8, 0xff, 0xe1]),
-    length,
-    Buffer.from('Exif\0\0', 'latin1'),
-    tiff,
-    Buffer.from(mark, 'latin1'),
-    Buffer.from([0xff, 0xd9]),
+    Buffer.from([0xff, 0xd8]),
+    jpegSegment(0xe1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), exifBlock(facts)])),
+    jpegSegment(0xfe, Buffer.from('Camera of Demo Owner, serial 0000', 'latin1')),
+    jpegSegment(0xdb, Buffer.from(mark, 'latin1')),
+    jpegSegment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
+    Buffer.from([0x12, 0x34, 0xff, 0xd9]),
   ]);
 }
