@@ -26,11 +26,13 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollOutputs.slips.mine': (c) => c.payrollOutputs.slips.mine(),
   'payrollOutputs.slips.open': (c) => c.payrollOutputs.slips.open({ slipId: ID }),
   'payrollOutputs.slips.download': (c) => c.payrollOutputs.slips.download({ slipId: ID }),
+  'payrollOutputs.slips.fullCopy': (c) => c.payrollOutputs.slips.fullCopy({ slipId: ID }),
   'payrollOutputs.slips.forRun': (c) => c.payrollOutputs.slips.forRun({ runId: ID }),
   'payrollOutputs.slips.regenerate': (c) => c.payrollOutputs.slips.regenerate({ slipId: ID }),
   'payrollOutputs.register.get': (c) => c.payrollOutputs.register.get({ runId: ID }),
   'payrollOutputs.register.export': (c) =>
     c.payrollOutputs.register.export({ runId: ID, format: 'xlsx' }),
+  'payrollOutputs.register.reprint': (c) => c.payrollOutputs.register.reprint({ runId: ID }),
   'payrollOutputs.layouts.list': (c) => c.payrollOutputs.layouts.list(),
   'payrollOutputs.layouts.save': (c) =>
     c.payrollOutputs.layouts.save({
@@ -90,12 +92,14 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.slips.mine',
     'payrollOutputs.slips.open',
     'payrollOutputs.slips.download',
+    'payrollOutputs.slips.fullCopy',
   ],
   hrexec: [
     'payrollOutputs.today',
     'payrollOutputs.outputs.status',
     'payrollOutputs.slips.open',
     'payrollOutputs.slips.download',
+    'payrollOutputs.slips.fullCopy',
     'payrollOutputs.slips.forRun',
   ],
   payroll: Object.keys(calls).filter(
@@ -106,9 +110,11 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.outputs.status',
     'payrollOutputs.slips.open',
     'payrollOutputs.slips.download',
+    'payrollOutputs.slips.fullCopy',
     'payrollOutputs.slips.forRun',
     'payrollOutputs.register.get',
     'payrollOutputs.register.export',
+    'payrollOutputs.register.reprint',
     'payrollOutputs.layouts.list',
     'payrollOutputs.bank.accounts',
     'payrollOutputs.bank.files',
@@ -129,6 +135,7 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.outputs.status',
     'payrollOutputs.register.get',
     'payrollOutputs.register.export',
+    'payrollOutputs.register.reprint',
     'payrollOutputs.cost.report',
     'payrollOutputs.cost.export',
     'payrollOutputs.cost.settings',
@@ -140,6 +147,7 @@ const OWN = [
   'payrollOutputs.slips.mine',
   'payrollOutputs.slips.open',
   'payrollOutputs.slips.download',
+  'payrollOutputs.slips.fullCopy',
 ];
 
 describe.skipIf(!gate.available)('payroll outputs router permissions (database)', () => {

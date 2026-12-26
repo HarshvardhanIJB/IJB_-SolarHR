@@ -211,6 +211,9 @@ export function PayslipSheet({ slip }: { slip: SlipView }) {
         )}
         <footer className="flex flex-col gap-1 border-t border-border pt-4 text-caption font-normal text-text-2">
           {slip.releasedFrom && <p>{t('released', { month: month(slip.releasedFrom, true) })}</p>}
+          {slip.earlierPayElsewhere && (
+            <p data-testid="slip-earlier-pay">{t(slip.tax ? 'earlierPayWithTax' : 'earlierPay')}</p>
+          )}
           {slip.afterExit && (
             <p data-testid="slip-after-exit">
               {t('afterExit', { date: day(slip.afterExit.exitDate) })}

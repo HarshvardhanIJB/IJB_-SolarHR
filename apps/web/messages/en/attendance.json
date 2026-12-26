@@ -11,7 +11,8 @@
     "settings": "Policy and locations",
     "late": "Late arrivals",
     "codes": "Day codes",
-    "muster": "Muster"
+    "muster": "Muster",
+    "locations": "Locations"
   },
   "errors": {
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
@@ -65,7 +66,18 @@
     "lateLopWayMissing": "Loss of pay for a day attended cannot be recorded yet, so this deduction cannot be confirmed.",
     "lateNoLeaveType": "The leave type named in the rule does not exist.",
     "lateNotConfirmed": "There is no confirmed deduction to give back. The list has been refreshed.",
-    "lateDebitPending": "The leave change for this deduction still awaits approval. Turn it down there instead."
+    "lateDebitPending": "The leave change for this deduction still awaits approval. Turn it down there instead.",
+    "noticeChanged": "The location notice has changed. Read it again.",
+    "badNotice": "That request could not be read. Reload the page and try again.",
+    "badRetention": "Enter a number of days from 1 to 3650.",
+    "checkInEmpty": "Name the place or write a note.",
+    "checkInTooLong": "Shorten the place name or the note.",
+    "notFieldDay": "Check-ins are for a field day. Punch in on duty first.",
+    "photoNotSetUp": "Check-in photos are not set up yet. Ask HR.",
+    "badPhoto": "That photo could not be read. Try again.",
+    "noticeOutdated": "This notice has been updated. Reload the page to read the new one.",
+    "checkInChanged": "Your first check-in was already saved, without your change. Press Check in again to record this as another.",
+    "retentionPending": "A shorter period is already waiting for approval."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -85,8 +97,8 @@
     "doneOut": "Punched out at {time}",
     "captureTitle": "What is captured, and why",
     "captureTime": "The time of the punch from our server (your device’s clock is kept beside it for comparison). It makes your attendance record.",
-    "captureLocation": "Your position at the moment you press, only to check that you are at your work location. Coordinates are not stored; only the result is.",
-    "captureLocationNone": "Your position is read at the moment you press, but your work location has no boundary set, so nothing is checked. Coordinates are not stored.",
+    "captureLocation": "Your position at the moment you press, to check that you are at your work location.",
+    "captureLocationNone": "Your position is read at the moment you press, but your work location has no boundary set, so nothing is checked.",
     "captureSelfie": {
       "optional": "An optional photo of your face, to confirm who punched. You may skip it.",
       "required": "A photo of your face at the moment you punch, to confirm who punched."
@@ -106,7 +118,11 @@
     "selfieSkip": "Punch without a photo",
     "selfieTake": "Take a selfie",
     "selfieWhy": "The photo is used only to confirm who punched.",
-    "selfieFailed": "That photo could not be read. Try again."
+    "selfieFailed": "That photo could not be read. Try again.",
+    "captureKept": "It is kept for {days} days and seen by you, your reporting manager and HR.",
+    "captureKeptAfter": "It is stored only once you accept the location notice.",
+    "captureNotKept": "It is not stored; only the result is.",
+    "captureHome": "Nothing about where you are is read for work from home."
   },
   "me": {
     "title": "My attendance",
@@ -242,7 +258,8 @@
       "in_progress": "…"
     },
     "correctionUntil": "You can ask for a correction until {date}.",
-    "correctionClosed": "The last day to ask for a correction was {date}."
+    "correctionClosed": "The last day to ask for a correction was {date}.",
+    "checkIn": "Check-in"
   },
   "explain": {
     "day_type": "This was a {type}.{label}",
@@ -485,9 +502,9 @@
     "fromRecord": "From the location record",
     "captureTitle": "What a punch captures",
     "captureTime": "Always: the server’s time, the device’s own clock beside it, the source (web or phone), and a key that stops a retry from counting twice.",
-    "captureLocation": "Only when the policy asks: the position at the moment of the punch decides the check, and only the result, the distance from the centre and the accuracy are kept. Coordinates are never stored or logged.",
+    "captureLocation": "Only when the policy asks: the position at the moment of the punch decides the check, and the punch keeps the result, the distance from the centre and the accuracy. Coordinates are stored only once the person has accepted the location notice, for the days set above, and are never written to the audit log.",
     "captureSelfie": "Only when the policy asks: a photo with its own consent, kept for the retention period set in the policy, viewable only with a permission.",
-    "captureAudit": "Every view of a photo is recorded: who looked, and which punch.",
+    "captureAudit": "Every view of a photo, or of where someone else punched or checked in, is recorded.",
     "boundarySheet": "Boundary of {name}",
     "boundarySheetText": "Use the centre of the site and a radius that covers the whole site.",
     "cancel": "Cancel",
@@ -497,7 +514,14 @@
     "longitude": "Longitude",
     "radius": "Radius (metres)",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "locationTitle": "Location records",
+    "locationText": "Positions of punches and check-ins, and check-in photos, are deleted after this many days. The punch and its inside or outside result stay. A shorter period takes effect once a second person approves it.",
+    "retentionDays": "Days positions are kept",
+    "retentionUnset": "No period is set, so no position is stored.",
+    "noticeWording": "The notice people accept is default wording. Have your lawyer replace it. Changing the number of days asks everyone to accept it again.",
+    "retentionSent": "Sent for a second person to approve",
+    "retentionWaiting": "Shortening to {days} days is waiting for a second person to approve it. Nothing changes until then."
   },
   "fields": {
     "grace_minutes": "Grace after the shift start (minutes)",
@@ -649,5 +673,66 @@
     "confirmAll": "Confirm all {count}",
     "confirmAllText": "Each deduction below that can be confirmed now is applied. Leave changes still go to a second person.",
     "confirmedMany": "{done} confirmed, {left} left as they were"
+  },
+  "locationNotice": {
+    "title": "Before your location is stored",
+    "stored": "When you punch at an office, a site or on duty, and when you record a check-in, your position (latitude, longitude and accuracy) is stored with the time. A punch also keeps the boundary it was checked against.",
+    "never": "Nothing is read between punches and check-ins, and nothing is stored for work from home.",
+    "who": "You, your reporting manager and HR can see it. Every time someone else looks, it is logged.",
+    "howLong": "Positions and check-in photos are deleted after {days} days. The punch, whether you were inside or outside, and a check-in’s place name and note stay on your record.",
+    "ifNotFlag": "If you choose Not now, your position is not sent, and a punch at an office or site is marked as location unavailable.",
+    "ifNotRefuse": "Your workplace requires a location. If you choose Not now, you cannot punch at an office or site.",
+    "refused": "You cannot punch at an office or site until you accept the location notice.",
+    "accept": "Accept and continue",
+    "decline": "Not now",
+    "read": "Read the location notice"
+  },
+  "checkIn": {
+    "title": "Field check-ins",
+    "text": "Record where you are and why during your field day. A check-in is a record you make yourself: nothing is captured between check-ins.",
+    "place": "Place",
+    "note": "Note",
+    "photo": "Add a photo",
+    "photoChosen": "Photo added",
+    "removePhoto": "Remove photo",
+    "submit": "Check in",
+    "done": "Checked in at {time}",
+    "list": "Today’s check-ins",
+    "viewPhoto": "View photo",
+    "withPosition": "Your position is stored with the check-in.",
+    "withoutPosition": "No position is stored with this check-in.",
+    "item": "Check-in"
+  },
+  "places": {
+    "title": "Locations",
+    "subtitle": "Where people punched and checked in on one day. Every time you look at someone else’s, it is logged.",
+    "site": "Site",
+    "date": "Date",
+    "show": "Show",
+    "showDay": "Show where",
+    "empty": "Nobody you can see punched or checked in there that day.",
+    "noEvents": "No punches or check-ins on this day.",
+    "notRecorded": "Location not recorded",
+    "coordinates": "{lat}, {lng}",
+    "accuracy": "to {metres} m",
+    "distance": "{metres} m from the centre",
+    "drawing": "Positions and boundaries, north up, about {metres} m across",
+    "noDrawing": "No position is held for this day.",
+    "in": "Punch in",
+    "out": "Punch out",
+    "checkIn": "Check-in",
+    "status": {
+      "inside": "Inside",
+      "outside": "Outside",
+      "unavailable": "Accuracy too poor to judge",
+      "no_boundary": "No boundary set",
+      "not_checked": "Not checked"
+    },
+    "pendingTitle": "Have not accepted the location notice",
+    "pendingText": "Their positions are not stored. Where the policy refuses a punch without a location, they cannot punch at an office or site until they accept it.",
+    "pendingNone": "Everyone whose location is checked has accepted it.",
+    "pendingRefuse": "Cannot punch until accepted",
+    "pendingFlag": "Punches marked unavailable",
+    "pendingUnset": "No retention period is set, so no position is stored and there is nothing to accept."
   }
 }

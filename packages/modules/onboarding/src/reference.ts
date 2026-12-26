@@ -9,8 +9,13 @@ import {
   onboardingWordings,
   type Database,
 } from '@solarhr/db';
-import { defineReferenceData, grantOnce, type ReferenceContext } from '@solarhr/core';
-import { DOCUMENT_TYPES, ROLE_GRANTS } from './permissions';
+import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
+import {
+  DOCUMENT_TYPES,
+  KIT_REVEAL_ENTITY,
+  onboardingPermissions,
+  ROLE_GRANTS,
+} from './permissions';
 import { FORM_TEMPLATE_DEFS } from './forms';
 import type { Condition } from './applicability';
 import './register';
@@ -277,6 +282,14 @@ const DOCUMENT_TYPE_DEFS = [
     sensitive: true,
     media: [PDF],
   },
+  {
+    key: DOCUMENT_TYPES.identityForm,
+    name: 'Onboarding: joining form with identity numbers in full',
+    sensitive: true,
+    media: [PDF, ...IMAGES],
+    // No role holds this: the module opens the file after checking who is asking.
+    readPermission: onboardingPermissions['onboarding.identity_form.file_access'],
+  },
 ];
 
 export interface OnboardingReferenceSummary {
@@ -289,6 +302,21 @@ export async function applyOnboardingReference(
 ): Promise<OnboardingReferenceSummary> {
   const { orgId } = ctx;
   const permissions = await grantOnce(ctx, 'onboarding', ROLE_GRANTS);
+  await workflowOnce(ctx, 'onboarding', `onboarding:workflow:${KIT_REVEAL_ENTITY}:v1`, {
+    entityType: KIT_REVEAL_ENTITY,
+    name: 'Joining form: identity numbers printed in full (a second person)',
+    effectiveFrom: new Date(`${FROM}T00:00:00+05:30`),
+    fallbackRoleKey: 'admin',
+    steps: [
+      {
+        name: 'Approve what the form prints',
+        approver: { kind: 'role' as const, ref: 'hr_admin' },
+        slaHours: 48,
+        escalateAfterHours: 48,
+        escalateTo: { kind: 'role' as const, ref: 'admin' },
+      },
+    ],
+  });
 
   await ctx.once('onboarding:setting:onboarding_settings', async () => {
     const inserted = await ctx.db
@@ -382,7 +410,8 @@ export async function applyOnboardingReference(
           retentionDays: 2920,
           sensitive: type.sensitive,
           // Through the platform's document routes only people who work onboarding cases read them.
-          readPermission: 'onboarding.document.read',
+          readPermission:
+            'readPermission' in type ? type.readPermission : 'onboarding.document.read',
         })
         .onConflictDoNothing()
         .returning({ id: documentTypes.id });

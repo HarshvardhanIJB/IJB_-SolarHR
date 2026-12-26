@@ -116,6 +116,22 @@ export {
 } from './projection';
 export type { DeclarationReader } from './gather';
 export {
+  openingPaySource,
+  registerOpeningPaySource,
+  resetOpeningPaySource,
+  type ApprovedCover,
+  type OpeningPaySource,
+} from './opening';
+export {
+  entitySpans,
+  firstPaidMonths,
+  knownNilMonths,
+  openRunMonths,
+  openingStandings,
+  type PersonOpening,
+  type TaxYearRef,
+} from './opening-facts';
+export {
   registerTaxDeclarationSource,
   resetTaxDeclarationSource,
   taxDeclarationSource,
@@ -132,6 +148,7 @@ export {
   heldPayOf,
   previewPersonPay,
   wageHistory,
+  monthCanBeRun,
   type HeldPay,
   type PersonPayPreview,
   type WageMonth,

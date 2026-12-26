@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { monthsText } from '../opening-pay/months';
 import { useErrorText, type CheckRow } from './hooks';
 
 /** The pre-run checks in plain words, with the people concerned and where each is fixed. */
@@ -41,6 +42,8 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
 
 function linkOf(check: CheckRow, personId: string | null): string | null {
   const l = check.link;
+  if (l.kind === 'opening_pay')
+    return personId ? `/staff/payroll/opening/people/${personId}` : '/staff/payroll/opening';
   if (l.kind === 'attendance_period') return `/staff/attendance/periods/${l.periodId}`;
   if (l.kind === 'person' && personId)
     return `/staff/people/${personId}${l.section === 'pay' ? '?tab=pay' : ''}`;
@@ -49,6 +52,11 @@ function linkOf(check: CheckRow, personId: string | null): string | null {
 
 function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => void }) {
   const t = useTranslations('payrollRun.checks');
+  // The opening-pay checks carry the missing months as "2026-04,2026-05".
+  const detailText = (detail: string) => {
+    if (check.link.kind === 'opening_pay') return monthsText(detail.split(','));
+    return t.has(`detail.${detail}` as never) ? t(`detail.${detail}` as never) : detail;
+  };
   const [expanded, setExpanded] = useState(check.severity === 'blocking');
   const count =
     check.items.length > 0 ? new Set(check.items.map((i) => i.personId)).size : check.count;
@@ -108,13 +116,7 @@ function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => 
                   data-testid="check-item"
                 >
                   <span className="font-medium">{item.personName}</span>
-                  {item.detail && (
-                    <span className="text-text-2">
-                      {t.has(`detail.${item.detail}` as never)
-                        ? t(`detail.${item.detail}` as never)
-                        : item.detail}
-                    </span>
-                  )}
+                  {item.detail && <span className="text-text-2">{detailText(item.detail)}</span>}
                   {href && (
                     <Link href={href} className="ml-auto text-accent-ink hover:underline">
                       {t('fix')}
