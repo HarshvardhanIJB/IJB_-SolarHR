@@ -454,12 +454,17 @@ describe.skipIf(!gate.available)(
 
       // Printing it again repeats its number and date; a caller cannot write in others.
       const content = { templateVersionId: versionId, as: result.printedAs };
-      const reprint = (as: typeof result.printedAs, documentId = result.documentId) =>
+      const reprint = (printed: typeof result.printedAs, documentId = result.documentId) =>
         errorOf(
           as('hrexec', async (s) =>
             generateDocument(
               s,
-              { ...offer(), issueDate: '2030-01-01', documentId, content: { ...content, as } },
+              {
+                ...offer(),
+                issueDate: '2030-01-01',
+                documentId,
+                content: { ...content, as: printed },
+              },
               deps,
             ),
           ),

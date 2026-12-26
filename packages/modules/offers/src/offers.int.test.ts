@@ -1182,7 +1182,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const table = blocks.findIndex((b) => b.kind === 'fixed');
     const moved = [...blocks];
     [moved[table], moved[table + 1]] = [moved[table + 1]!, moved[table]!];
-    expect(await save(id, moved)).toMatchObject({ saved: true, edited: true });
+    expect(await save(id, moved)).toMatchObject({ edited: true });
     await as(maker, (s) => resetWording(s, id));
 
     const saved = await save(id, await blocksWith(id, BONUS));

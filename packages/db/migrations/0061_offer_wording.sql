@@ -55,7 +55,7 @@ ALTER TABLE "offers" ADD CONSTRAINT "offers_state_ck" CHECK ("state" in ('draft'
 CREATE POLICY "org_isolation" ON "offer_extensions" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("offer_extensions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("offer_extensions"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- Guards (offer wording, validity, did not join). Hand-written; kept word for word on a renumber.
 -- A submitted version's wording and frozen letter are as fixed as its figures. The PDF's hash only
--- changes with the document it belongs to (an extension prints a new one). A no-show offer can only
+-- changes when an extension reissues the letter. A no-show offer can only
 -- go back to accepted. Extensions are never deleted by the application role.
 CREATE OR REPLACE FUNCTION offer_versions_guard() RETURNS trigger AS $$
 BEGIN
@@ -92,10 +92,11 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'a submitted offer version cannot be changed; make a new version' USING ERRCODE = 'check_violation';
   END IF;
+  -- A reprint is a new version of the same document, so it is the extension count that moves.
   IF OLD.letter_sha256 IS NOT NULL
     AND NEW.letter_sha256 IS DISTINCT FROM OLD.letter_sha256
-    AND (NEW.letter_sha256 IS NULL OR NEW.letter_document_id IS NOT DISTINCT FROM OLD.letter_document_id) THEN
-    RAISE EXCEPTION 'the printed letter''s hash changes only with a new letter' USING ERRCODE = 'check_violation';
+    AND (NEW.letter_sha256 IS NULL OR NEW.extension_no <> OLD.extension_no + 1) THEN
+    RAISE EXCEPTION 'the printed letter''s hash changes only with a reissued letter' USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
     (OLD.status = 'draft' AND NEW.status = 'pending')

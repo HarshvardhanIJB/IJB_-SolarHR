@@ -306,6 +306,7 @@ export async function getOfferWording(
   const template = await templateOf(s, version);
   const frozen = version.letterSourceEnc ? await openSource(orgId, version.letterSourceEnc) : null;
   const stored = frozen ?? (await buildLetterSource(s, offer, version)).source;
+  const extension = await waitingExtension(s, offer.id, version.id);
   // What prints now carries the date as extended, or as asked while that waits.
   const validUntil = extension?.toDate ?? version.extendedUntil;
   const built = validUntil ? { ...stored, data: { ...stored.data, validUntil } } : stored;
@@ -328,7 +329,6 @@ export async function getOfferWording(
     },
   );
   // A longer validity waiting for a decision: the figures are read against the new date.
-  const extension = await waitingExtension(s, offer.id, version.id);
   const figures = await versionFigures(
     s,
     version,
