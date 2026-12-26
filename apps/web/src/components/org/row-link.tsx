@@ -22,6 +22,8 @@ export function RowLink({
   return (
     <Link
       href={href}
+      // A list holds many of these: fetching every record in advance would load the server for nothing.
+      prefetch={false}
       className={`rounded-control hover:underline ${className ?? ''}`}
       onClick={(event) => {
         event.stopPropagation();
