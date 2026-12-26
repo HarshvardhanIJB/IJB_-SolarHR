@@ -102,15 +102,17 @@ export function PositionsPage() {
     }));
   }, [positions.data, lookups]);
 
+  // Stable, unlike the object around it: the columns are not rebuilt on every render.
+  const openInspector = inspector.open;
   const openSeat = useCallback(
     (p: Row) =>
-      inspector.open({
+      openInspector({
         key: p.positionId,
         title: p.title,
         description: p.code,
         content: <PositionInspector row={p} />,
       }),
-    [inspector],
+    [openInspector],
   );
 
   const columns = useMemo(
