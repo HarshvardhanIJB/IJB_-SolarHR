@@ -1265,7 +1265,8 @@ export function withPrimary(
   const cites = law ? f.cites.map((c) => ({ ...c, states: stableStringify(law) })) : f.cites;
   const note = f.status === 'differs' ? `DIFFERS: seeded ${short(value)}; ${f.note}` : f.note;
   return {
-    confidence: seeded.confidence,
+    // A row an earlier reading marked confirmed does not stay so once the text leaves it open.
+    confidence: seeded.confidence === 'primary_confirmed' ? 'secondary_only' : seeded.confidence,
     sources: [...cites, ...seeded.sources],
     review: seeded.review,
     ...(note !== undefined ? { note } : {}),

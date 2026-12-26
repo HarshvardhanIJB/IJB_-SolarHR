@@ -110,6 +110,17 @@ describe('citations from primary sources', () => {
         expect(p.confidence, `${id}.${field}`).not.toBe('primary_confirmed');
   });
 
+  it('no field with an open or differing finding is marked confirmed', () => {
+    const open = new Set(
+      PRIMARY_FINDINGS.filter((f) => f.status !== 'confirmed').flatMap((f) =>
+        f.ids.flatMap((id) => f.fields.map((field) => `${id}|${field}`)),
+      ),
+    );
+    for (const { id, field, p } of fields)
+      if (open.has(`${id}|${field}`))
+        expect(p.confidence, `${id}.${field}`).not.toBe('primary_confirmed');
+  });
+
   // The rules screen's input limits: provenance copied into a draft must still save.
   it('sources stay within what the rules screen accepts', () => {
     for (const { id, field, p } of fields) {
