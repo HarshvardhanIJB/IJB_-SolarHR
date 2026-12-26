@@ -107,6 +107,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'attendance',
     screen: to('/staff/attendance/holiday-work'),
   },
+  'attendance.location_retention': {
+    key: 'attendance_location_retention',
+    module: 'attendance',
+    screen: to('/staff/attendance/settings'),
+  },
   'period_close.close': {
     key: 'period_close_close',
     module: 'period_close',
@@ -196,6 +201,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: to('/staff/tax/verify'),
   },
+  // It decides the tax of the coming pay runs: decided on the import's own screen, with the totals.
+  'opening_pay.batch': {
+    key: 'opening_pay_batch',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/opening/batches/${id}`,
+  },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
     key: 'loans_loan',
@@ -259,6 +270,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'payroll_bank_file_release',
     module: 'payroll',
     screen: (id) => `/staff/payroll/bank-files/${id}`,
+  },
+  // A change to how the payslip, register or statement looks: decided where its preview is.
+  'payroll.document_layout_change': {
+    key: 'payroll_document_layout',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settings/documents?change=${id}`,
   },
   // Decided on its own screen, never inline or in bulk: the entity id is the challan record, and the
   // page behind this address finds its obligation and opens the filing page with the record on it.
@@ -436,6 +453,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'timesheets_week',
     module: 'timesheets',
     screen: (id) => `/staff/timesheets/review/${id}`,
+  },
+  // Which identity numbers a company's joining form prints in full.
+  'onboarding.kit_reveal': {
+    key: 'onboarding_kit_reveal',
+    module: 'joining',
+    screen: () => '/staff/hiring/onboarding/forms',
   },
   'templates.template_version': {
     key: 'templates_template_version',

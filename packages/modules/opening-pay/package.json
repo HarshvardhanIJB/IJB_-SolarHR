@@ -1,0 +1,39 @@
+{
+  "name": "@solarhr/module-opening-pay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./status": "./src/status.ts",
+    "./reference": "./src/reference.ts",
+    "./seed": "./src/seed.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "seed": "tsx src/seed-run.ts"
+  },
+  "dependencies": {
+    "@solarhr/core": "workspace:*",
+    "@solarhr/db": "workspace:*",
+    "@solarhr/module-compensation": "workspace:*",
+    "@solarhr/module-payroll-run": "workspace:*",
+    "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-rules": "workspace:*",
+    "@solarhr/payroll": "workspace:*",
+    "@solarhr/rules": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@solarhr/module-attendance": "workspace:*",
+    "@solarhr/module-benefits": "workspace:*",
+    "@solarhr/module-leave": "workspace:*",
+    "@solarhr/module-leave-pay": "workspace:*",
+    "@solarhr/module-period-close": "workspace:*",
+    "@solarhr/module-settlements": "workspace:*",
+    "tsx": "4.23.15"
+  }
+}

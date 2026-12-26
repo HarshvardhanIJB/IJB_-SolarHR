@@ -8,6 +8,11 @@ import {
   systemActor,
 } from '@solarhr/core';
 import {
+  employmentFactsList,
+  payrollInputFor,
+  type EmploymentFacts,
+} from '@solarhr/module-compensation';
+import {
   computeEmployee,
   fromJson,
   salaryTaxCalculator,
@@ -16,8 +21,9 @@ import {
   type PeriodInput,
 } from '@solarhr/payroll';
 import { SEAL } from './constants';
-import { require_, unseal } from './context';
+import { delegated, require_, unseal } from './context';
 import {
+  READ_GRANTS,
   attendancePeriodOf,
   compensationOf,
   keyedHash,
@@ -30,6 +36,7 @@ import {
   taxMonthFactsOf,
   textToMilli,
   timeFactsOf,
+  openingArgs,
   type DeclarationReader,
   type Member,
   type OneOffs,
@@ -37,10 +44,14 @@ import {
   type RunRow,
 } from './gather';
 import { settingsOn } from './groups';
+import { openingPaySource, type OpeningPaySource } from './opening';
+import { appliedRegime, openingMonthsOf, openingStandings } from './opening-facts';
 import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
   assembleInput,
+  isRecurringDeduction,
+  isRecurringSource,
   fullMonthInput,
   payDateFor,
   payDateRuleOf,
@@ -80,6 +91,11 @@ export interface PersonPayPreview {
    * with nothing declared, so its tax may differ from the run's.
    */
   declarationWithheld?: true;
+  /**
+   * Instalments and premiums not taken because the month was brought in from before this product
+   * paid: whoever settles it must be told, for a leaver has no later run to take them.
+   */
+  leftOut?: { label: string; amount: bigint }[];
 }
 
 class PreviewRollback extends Error {}
@@ -178,9 +194,20 @@ export async function previewPersonPay(
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
   const tf = await timeFactsOf(env, run, member.personId);
+  const standing = (
+    await openingStandings(s, {
+      personIds: [member.personId],
+      taxYear: env.taxYear,
+      runMonth: input.month,
+    })
+  ).get(member.personId);
+  if (standing?.withheld) return empty(['OPENING_PAY_WITHHELD'], member);
+  if (standing?.standing.state === 'missing') return empty(['OPENING_PAY_MISSING'], member);
+  const before = standing ? await openingMonthsOf(s, standing) : [];
   const { withheld, ...tax } = await taxFactsOf(s, env, member, run, {
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
+    openingRegime: appliedRegime(before),
   });
   const taxMonths = (await taxMonthFactsOf(s, run, env.taxYear, [member.personId])).get(
     member.personId,
@@ -241,6 +268,8 @@ export async function previewPersonPay(
     taxYear: env.taxYear,
     esiPeriodNumber: env.esiPeriodNumber,
     earlier,
+    opening: openingArgs(env, before),
+    legalEntityId: run.legalEntityId,
     ...taxMonthArgs(taxMonths),
     noLongerOwed: await codesNoLongerOwed(s, [earlier]),
     oneOffEarnings: oneOffs.earnings,
@@ -248,7 +277,14 @@ export async function previewPersonPay(
     skipMonthlyLevies: false,
   });
   let built = assembled.input;
-  if (tf.overtimeMinutes > 0 || tf.holidayClaims > 0) {
+  // A month brought in was paid outside, its overtime and holiday work with it.
+  const outside = assembled.notes.paidOutside;
+  const leftOut = outside
+    ? oneOffs.deductions
+        .filter((d) => isRecurringDeduction(d.code))
+        .map((d) => ({ label: d.labelKey ?? d.code, amount: d.amount }))
+    : [];
+  if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0)) {
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
     });
@@ -277,8 +313,13 @@ export async function previewPersonPay(
       status: env.attendance.period?.status ?? null,
     },
     earlier: earlier.map((e) => e.rowId),
-    sources: oneOffs.sources,
+    // Only where there is something: a settlement computed before is not made stale by this.
+    ...(standing && standing.covers.length > 0
+      ? { opening: standing.covers.map((c) => c.id).sort() }
+      : {}),
+    sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     adjustments: oneOffs.adjustments.map((a) => a.id),
+    ...(leftOut.length > 0 ? { leftOut } : {}),
     tax,
     policy: env.policy.versionIds,
   });
@@ -292,9 +333,10 @@ export async function previewPersonPay(
       closed: env.attendance.period?.status === 'closed',
       inSnapshot: tf.inSnapshot,
     },
-    sources: oneOffs.sources,
+    sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     signature,
     policyVersionIds: [...env.policy.versionIds],
+    ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(withheld ? { declarationWithheld: true as const } : {}),
   };
 }
@@ -302,6 +344,8 @@ export async function previewPersonPay(
 function isRollback(error: unknown): boolean {
   return error instanceof Error && error.name === 'TransactionRollbackError';
 }
+
+type OpeningSourceMonth = Awaited<ReturnType<OpeningPaySource['monthsBetween']>>[number];
 
 export interface WageMonth {
   personId: string;
@@ -319,6 +363,46 @@ export interface WageMonth {
   minimumWage: { zone: string; skill: string } | null;
   /** The work state the month was paid under (minimum wage, professional tax), when known. */
   state: string | null;
+  /**
+   * A month paid before this product with no contribution settings on record for it: whether a
+   * minimum wage applied cannot be said, which a calculation must say rather than take as none.
+   */
+  minimumWageUnknown?: boolean;
+  /** The approved opening-figure versions counted in the month (no run holds those wages). */
+  openingVersionIds?: string[];
+}
+
+/**
+ * Whether a run of a month can pay someone of a pay group: it has a regular run for the month, or
+ * one can be made (the group is active and has settings for it). Needs `payroll.run.read`.
+ */
+export async function monthCanBeRun(
+  s: ScopedSession,
+  input: { payGroupId: string; month: string },
+): Promise<boolean> {
+  require_(s, p['payroll.run.read']);
+  const period = payPeriodOf(input.month);
+  const [run] = await s.tx
+    .select({ id: payrollRuns.id })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.payGroupId, input.payGroupId),
+        eq(payrollRuns.kind, 'regular'),
+        eq(payrollRuns.periodFrom, period.from),
+        ne(payrollRuns.status, 'cancelled'),
+      ),
+    )
+    .limit(1);
+  if (run) return true;
+  const [group] = await s.tx
+    .select({ active: payrollPayGroups.active })
+    .from(payrollPayGroups)
+    .where(
+      and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, input.payGroupId)),
+    );
+  return !!group?.active && (await settingsOn(s, input.payGroupId, period.to)) !== null;
 }
 
 /**
@@ -375,7 +459,84 @@ export async function wageHistory(
       state: stored.scope.state ?? null,
     });
   }
-  return [...out.values()];
+  await addOpeningWages(s, input, out);
+  return [...out.values()].sort((a, b) =>
+    a.periodFrom < b.periodFrom ? -1 : a.periodFrom > b.periodFrom ? 1 : 0,
+  );
+}
+
+/**
+ * The months paid before this product paid them, from the approved opening figures: wages the
+ * statutory bonus and gratuity count. A month a locked run paid in full is the run's own; a row
+ * that paid no day (the month was brought in) takes the figures on top. No run ids. The minimum
+ * wage is the one of the person's state, zone and skill for that month, as a run would read it.
+ */
+async function addOpeningWages(
+  s: ScopedSession,
+  input: { from: string; to: string; legalEntityId?: string; personIds?: string[] },
+  out: Map<string, WageMonth>,
+): Promise<void> {
+  const source = openingPaySource();
+  if (!source) return;
+  const found = new Map<string, { legalEntityId: string; months: OpeningSourceMonth[] }>();
+  for (const row of await source.monthsBetween(s, input)) {
+    const periodFrom = `${row.month.month}-01`;
+    const key = `${row.personId}:${periodFrom}`;
+    if (periodFrom < input.from || periodFrom > input.to) continue;
+    const paid = out.get(key);
+    if (paid && paid.payableDays !== '0') continue;
+    const have = found.get(key);
+    if (have) have.months.push(row);
+    else found.set(key, { legalEntityId: row.legalEntityId, months: [row] });
+  }
+  const comp = delegated(s, READ_GRANTS.comp);
+  const facts = new Map<string, EmploymentFacts[]>();
+  for (const [key, { legalEntityId, months }] of found) {
+    const personId = months[0]!.personId;
+    const month = months[0]!.month.month;
+    const period = payPeriodOf(month);
+    let employed = facts.get(month);
+    if (!employed) {
+      const wanted = new Set([...found.values()].map((x) => x.months[0]!.personId));
+      employed = (
+        await employmentFactsList(comp, period.to, 'compensation.payroll_input.read')
+      ).filter((f) => wanted.has(f.personId));
+      facts.set(month, employed);
+    }
+    const mine = employed.filter(
+      (f) =>
+        f.personId === personId &&
+        f.startDate <= period.to &&
+        (f.endDate === null || f.endDate >= period.from),
+    );
+    const seat = mine.find((f) => f.legalEntityId === legalEntityId) ?? mine[0];
+    const parts = seat
+      ? await payrollInputFor(
+          comp,
+          seat.employmentId,
+          { from: period.from, to: period.to, payDate: period.to },
+          { salary: false },
+        )
+      : null;
+    const sum = (of: (m: OpeningSourceMonth['month']) => bigint) =>
+      months.reduce((total, x) => total + of(x.month), 0n);
+    const had = out.get(key);
+    const wageMinimum = parts?.statutory?.minimumWage ?? null;
+    out.set(key, {
+      personId,
+      periodFrom: period.from,
+      runIds: had?.runIds ?? [],
+      bonusWage: (had?.bonusWage ?? 0n) + sum((m) => m.bonusWage),
+      gratuityWage: (had?.gratuityWage ?? 0n) + sum((m) => m.basicSalary),
+      basicDa: (had?.basicDa ?? 0n) + sum((m) => m.basicSalary),
+      gross: (had?.gross ?? 0n) + sum((m) => m.gross),
+      payableDays: months[0]!.month.paidDays,
+      minimumWage: wageMinimum ? { zone: wageMinimum.zone, skill: wageMinimum.skill } : null,
+      state: parts?.scope.state ?? null,
+      ...(parts?.statutory ? {} : { minimumWageUnknown: true }),
+      openingVersionIds: [...new Set(months.map((x) => x.versionId))].sort(),
+    });
+  }
 }
 
 export interface HeldPay {

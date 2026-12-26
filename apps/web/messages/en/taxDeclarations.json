@@ -135,6 +135,7 @@
   "compare": {
     "title": "The two regimes this year",
     "text": "Worked out by the payroll calculation on your pay and what you have declared.",
+    "earlierMissing": "These figures leave out what you were paid earlier this year, before this system: payroll has not brought it in yet.",
     "annual": "Tax for the year",
     "next": "Deducted next month",
     "total": "Deducted over the year",

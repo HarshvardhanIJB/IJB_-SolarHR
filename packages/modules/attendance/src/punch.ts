@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, lt } from '@solarhr/db/orm';
-import { attendanceLocations, attendancePunches, locations, people } from '@solarhr/db';
+import { and, asc, eq, gte, lt, sql } from '@solarhr/db/orm';
+import {
+  attendanceCheckIns,
+  attendanceLocations,
+  attendancePunches,
+  locations,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
@@ -29,6 +35,13 @@ import { attendancePermissions as p } from './permissions';
 import { NO_CAPTURE, policyBook, readGradePolicy, type CapturePolicy } from './policy';
 import { can, ownPerson, owningDay } from './person';
 import { assertPeriodOpen } from './seams';
+import {
+  isFieldDay,
+  keepsPosition,
+  noticeState,
+  storePosition,
+  type DevicePosition,
+} from './positions';
 import { personCondition } from '@solarhr/module-people';
 
 /*
@@ -36,9 +49,10 @@ import { personCondition } from '@solarhr/module-people';
  * kept beside it. A punch carries an idempotency key so a retried request returns the first punch
  * instead of making a second one. Punches are append-only (database guard): a correction is a new
  * punch from an approved regularisation. Optional selfie and location check are switched by the
- * policy for the person's grade. Position and accuracy are read only to decide the check and are
- * never stored: the punch keeps the result, the distance from the boundary centre and the accuracy.
- * Nothing about location or the photo is written to audit text or notifications.
+ * policy for the person's grade. The punch keeps the check's result, the distance from the boundary
+ * centre and the accuracy; where it was made is kept beside it (positions.ts) when the policy checks
+ * location and the person has accepted the notice. Nothing about location or the photo is written to
+ * audit text or notifications.
  */
 
 export interface PunchRequest {
@@ -51,7 +65,7 @@ export interface PunchRequest {
   /** The direction the person saw on screen; a mismatch is refused so a stale screen never flips a punch. */
   expect?: 'in' | 'out' | undefined;
   /** Position at the moment of the punch (only when the policy asks for it). */
-  position?: { lat: number; lng: number; accuracyM: number } | null | undefined;
+  position?: DevicePosition | null | undefined;
   selfie?: { mediaType: string; base64: string } | null | undefined;
 }
 
@@ -108,6 +122,8 @@ interface LocationOutcome {
   status: PunchRow['locationStatus'];
   distanceM: number | null;
   accuracyM: number | null;
+  /** The boundary the position was judged against; null when nothing was judged. */
+  fence: Geofence | null;
 }
 
 async function checkLocation(
@@ -118,10 +134,10 @@ async function checkLocation(
   position: PunchRequest['position'],
 ): Promise<LocationOutcome> {
   if (capture.locationCheck === 'off' || kind !== 'office') {
-    return { status: 'not_checked', distanceM: null, accuracyM: null };
+    return { status: 'not_checked', distanceM: null, accuracyM: null, fence: null };
   }
   const fence = await boundaryOf(s, locationId);
-  if (!fence) return { status: 'no_boundary', distanceM: null, accuracyM: null };
+  if (!fence) return { status: 'no_boundary', distanceM: null, accuracyM: null, fence: null };
   const usable = position && position.accuracyM <= capture.locationMaxAccuracyM;
   if (!usable) {
     if (capture.locationCheck === 'refuse')
@@ -130,6 +146,7 @@ async function checkLocation(
       status: 'unavailable',
       distanceM: null,
       accuracyM: position ? Math.round(position.accuracyM) : null,
+      fence: null,
     };
   }
   const inside = isWithinGeofence(fence, position);
@@ -141,7 +158,30 @@ async function checkLocation(
     status: inside ? 'inside' : 'outside',
     distanceM,
     accuracyM: Math.round(position.accuracyM),
+    fence,
   };
+}
+
+/** The person's check-ins of one day, oldest first. */
+export async function checkInsOn(s: ScopedSession, personId: string, date: string) {
+  const rows = await s.tx
+    .select()
+    .from(attendanceCheckIns)
+    .where(
+      and(
+        eq(attendanceCheckIns.orgId, s.actor.orgId),
+        eq(attendanceCheckIns.personId, personId),
+        eq(attendanceCheckIns.workDate, date),
+      ),
+    )
+    .orderBy(asc(attendanceCheckIns.recordedAt), asc(attendanceCheckIns.id));
+  return rows.map((row) => ({
+    id: row.id,
+    at: row.recordedAt.toISOString(),
+    place: row.place,
+    note: row.note,
+    hasPhoto: row.photoDocumentId !== null,
+  }));
 }
 
 /** Punches of the person inside one day window, oldest first. */
@@ -174,6 +214,10 @@ export async function punch(
   const at = options.now ?? clockNow();
   const { personId } = await ownPerson(s);
 
+  // Two submits of one press take turns: the second finds the first punch and stores no second selfie.
+  await s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`attendance:punch:${s.actor.orgId}:${personId}:${input.idempotencyKey}`}))`,
+  );
   const [seen] = await s.tx
     .select()
     .from(attendancePunches)
@@ -249,31 +293,27 @@ export async function punch(
       locationAccuracyM: location.accuracyM,
       createdBy: s.actor.userId,
     })
-    .onConflictDoNothing()
     .returning();
-  if (!row) {
-    // A retry that raced with the first request.
-    const [first] = await s.tx
-      .select()
-      .from(attendancePunches)
-      .where(
-        and(
-          eq(attendancePunches.orgId, s.actor.orgId),
-          eq(attendancePunches.personId, personId),
-          eq(attendancePunches.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    return toResult(first!, day.date, true);
+  if (input.position && keepsPosition(capture, kind) && (await noticeState(s, personId)).accepted) {
+    await storePosition(s, {
+      personId,
+      punchId: row!.id,
+      workDate: day.date,
+      siteId: day.seat.locationId,
+      position: input.position,
+      fence: location.fence,
+      capturedAt: at,
+    });
   }
   await s.audit({
     action: 'attendance.punch',
     entityType: AUDIT.punch,
-    entityId: row.id,
+    entityId: row!.id,
     after: { direction, kind, source: input.source },
     metadata: { workDate: day.date, personId },
   });
   await recomputeDays(s, { personIds: [personId], from: day.date, to: day.date, now: at });
-  return toResult(row, day.date, false);
+  return toResult(row!, day.date, false);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -399,13 +439,29 @@ export interface PunchStatus {
     /** A boundary exists for the person's work location. */
     boundary: boolean;
     consent: boolean;
+    /**
+     * The location notice; null when the policy does not check location. `retentionDays` null
+     * means the company has set no period, so no position is stored.
+     */
+    notice: { retentionDays: number | null; accepted: boolean } | null;
   };
+  /** A field day (on duty): check-ins are recorded on it. */
+  fieldDay: boolean;
+  /** Today's own check-ins, oldest first. */
+  checkIns: {
+    id: string;
+    at: string;
+    place: string | null;
+    note: string | null;
+    hasPhoto: boolean;
+  }[];
   shift: { code: string; start: string; end: string } | null;
 }
 
 export async function punchStatus(
   s: ScopedSession,
-  options: { now?: Date } = {},
+  /** `checkIns: false` for a screen that shows none (the home card): they are not read. */
+  options: { now?: Date; checkIns?: boolean } = {},
 ): Promise<PunchStatus> {
   if (!can(s, p['attendance.punch.self'])) throw new AccessDeniedError();
   const at = options.now ?? clockNow();
@@ -424,6 +480,9 @@ export async function punchStatus(
       .then((type) => hasConsent(trusted, personId, type))
       .catch(() => false);
   }
+  const notice = capture.locationCheck === 'off' ? null : await noticeState(s, personId);
+  const fieldDay = options.checkIns !== false && (await isFieldDay(s, personId, day.date, rows));
+  const checkIns = fieldDay ? await checkInsOn(s, personId, day.date) : [];
   return {
     personId,
     date: day.date,
@@ -446,7 +505,10 @@ export async function punchStatus(
         capture.locationCheck !== 'off' &&
         (await boundaryOf(s, day.seat?.locationId ?? null)) !== null,
       consent,
+      notice: notice && { retentionDays: notice.retentionDays, accepted: notice.accepted },
     },
+    fieldDay,
+    checkIns,
     shift: day.roster.shift
       ? { code: day.roster.shift.code, start: day.roster.shift.start, end: day.roster.shift.end }
       : null,

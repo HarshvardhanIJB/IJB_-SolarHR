@@ -10,6 +10,7 @@ import {
   carriedOf,
 } from './payslip';
 import type { StoredLine } from './register';
+import { DEFAULT_PAYSLIP_LAYOUT } from './layout-model';
 import { payslipBody, slipFileName, slipTitle } from './payslip-html';
 
 const source = (before = ytdBefore([])): PayslipSource => ({
@@ -179,7 +180,11 @@ describe('payslip assembly', () => {
     expect(html).toContain('Rupees Thirty-Three Thousand');
     expect(html).toContain('Late loss of pay');
     expect(html).toContain('Paid by the employer');
-    expect(html).toContain('Income tax &lt;slabs&gt;');
+    // The default counts the rules not yet verified; a layout that lists them names each.
+    expect(html).toContain('1 rule used in this calculation is not yet verified.');
+    expect(payslipBody(data, { ...DEFAULT_PAYSLIP_LAYOUT, rulesNote: undefined })).toContain(
+      'Income tax &lt;slabs&gt;',
+    );
     expect(html).toContain('releases pay that was held from July 2026');
     expect(html).toContain('Old regime');
     expect(html).not.toContain('<slabs>');

@@ -93,6 +93,7 @@
       "my-loans": "My loans",
       "my-tax": "My tax",
       "tax-proofs": "Tax proofs",
+      "opening-pay": "Opening pay",
       "tax-settings": "Tax declaration dates",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
@@ -266,7 +267,8 @@
     "doneIn": "Punched in at {time}",
     "doneOut": "Punched out at {time}",
     "hint": "Your time is taken from the server clock.",
-    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes.",
+    "noticeHint": "Read the location notice on the attendance screen first."
   },
   "needs": {
     "title": "What needs you today",
@@ -602,6 +604,10 @@
         "name": "Holiday work claim",
         "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
       },
+      "attendance_location_retention": {
+        "name": "Location retention change",
+        "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
+      },
       "period_close_close": {
         "name": "Attendance period close",
         "needs": "{count, plural, one {# attendance period to close} other {# attendance periods to close}} to decide"
@@ -726,9 +732,17 @@
         "name": "Template change",
         "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
       },
+      "onboarding_kit_reveal": {
+        "name": "Joining form change",
+        "needs": "{count, plural, one {# joining form change} other {# joining form changes}} to decide"
+      },
       "unknown": {
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
+      },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
       },
       "payroll_bank_file_release": {
         "name": "Bank file release",
@@ -749,6 +763,10 @@
       "tax_declaration_window": {
         "name": "Tax declaration dates",
         "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "opening_pay_batch": {
+        "name": "Opening pay",
+        "needs": "{count, plural, one {# import of earlier pay} other {# imports of earlier pay}} to check"
       },
       "tax_regime_reopen": {
         "name": "Tax regime reopening",

@@ -77,6 +77,9 @@ export const DOCUMENT_GRANTS = [
   'onboarding.document.read',
 ];
 
+/** The assets module's one right behind its list of who is leaving, for a signer of a return line. */
+export const LEAVING_GRANTS = ['assets.recovery.read'];
+
 /**
  * The same person on the same transaction with extra grants for the checked work: the actor keeps
  * their user id, so the audit trail and the maker of every record name the candidate or the HR

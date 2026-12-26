@@ -13,6 +13,7 @@ export function SettingsLinks() {
   const access = useOutputsAccess();
   const items = [
     { id: 'general', href: '/staff/payroll/settings', show: true },
+    { id: 'documents', href: '/staff/payroll/settings/documents', show: access.documentLayouts },
     { id: 'layouts', href: '/staff/payroll/settings/bank-layouts', show: access.bankRead },
     {
       id: 'ledgers',
