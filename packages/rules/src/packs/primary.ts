@@ -18,7 +18,7 @@ import type { FieldProvenance, SourceRef } from './provenance';
 
 const READ = '2026-12-25';
 
-type Doc = Required<Omit<SourceRef, 'section'>>;
+type Doc = Required<Omit<SourceRef, 'section' | 'states'>>;
 
 const doc = (
   id: string,
@@ -56,6 +56,9 @@ export const OFFICIAL_HOSTS: Readonly<Record<string, string>> = {
   'chennaicorporation.gov.in': 'Greater Chennai Corporation',
   'portal.mcgm.gov.in': 'Municipal Corporation of Greater Mumbai',
 };
+
+/** The host of an https address (this package has no URL parser). */
+export const hostOf = (url: string): string => url.split('/')[2] ?? '';
 
 /** A document and the section, rule or paragraph of it that states the value. */
 const at = (d: Doc, section: string): SourceRef => ({ ...d, section });
@@ -1237,7 +1240,7 @@ function short(value: FieldValue): string {
 /** What a confirmed row's reviewer is told: what was read, where and when. */
 const readText = (cites: readonly SourceRef[]): string =>
   `Read in ${cites
-    .map((c) => `${c.number}, ${c.section} (${new URL(c.url!).hostname}, ${c.accessed})`)
+    .map((c) => `${c.number}, ${c.section} (${hostOf(c.url!)}, ${c.accessed})`)
     .join('; ')}. Confirm the value against it.`.slice(0, 1000);
 
 /**

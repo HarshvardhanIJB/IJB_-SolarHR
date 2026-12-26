@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { stableStringify } from '../../serialize';
-import { OFFICIAL_HOSTS, PRIMARY_FINDINGS } from '../primary';
+import { hostOf, OFFICIAL_HOSTS, PRIMARY_FINDINGS } from '../primary';
 import { STATUTORY_SEEDS, STATUTORY_VERSIONS } from '../index';
 
 const fields = STATUTORY_SEEDS.flatMap((s) =>
@@ -36,9 +36,7 @@ describe('citations from primary sources', () => {
     for (const { id, field, p } of fields) {
       if (p.confidence !== 'primary_confirmed') continue;
       for (const s of p.sources)
-        expect(Object.keys(OFFICIAL_HOSTS), `${id}.${field} ${s.url}`).toContain(
-          new URL(s.url!).hostname,
-        );
+        expect(Object.keys(OFFICIAL_HOSTS), `${id}.${field} ${s.url}`).toContain(hostOf(s.url!));
     }
   });
 
@@ -54,15 +52,14 @@ describe('citations from primary sources', () => {
   });
 
   it('does not confirm from a text that does not govern a private establishment', () => {
-    const open = fields.filter(
-      (f) =>
-        ['eligibility_wage_ceiling', 'calculation_ceiling', 'fixed_term_pro_rata'].includes(
-          f.field,
-        ) ||
-        (f.id.startsWith('working_hours.IN.new_code') &&
-          ['weekly_hours', 'overtime_day_divisor'].includes(f.field)),
-    );
-    expect(open.length).toBeGreaterThanOrEqual(5);
+    // Central notifications and Central Rules under the new codes; the old Acts govern.
+    const central: Readonly<Record<string, string[]>> = {
+      'bonus.IN.new_code.2025-11-21': ['eligibility_wage_ceiling', 'calculation_ceiling'],
+      'gratuity.IN.new_code.2025-11-21': ['fixed_term_pro_rata'],
+      'working_hours.IN.new_code.2025-11-21': ['weekly_hours', 'overtime_day_divisor'],
+    };
+    const open = fields.filter((f) => central[f.id]?.includes(f.field));
+    expect(open).toHaveLength(5);
     for (const { id, field, p } of open)
       expect(p.confidence, `${id}.${field}`).not.toBe('primary_confirmed');
   });
