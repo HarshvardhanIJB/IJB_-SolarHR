@@ -125,20 +125,42 @@ function ShellFrame({
   const router = useRouter();
   const allItems = useMemo(() => nav.flatMap((s) => s.items), [nav]);
 
-  // After a page change that leaves focus nowhere (palette, shortcut, a closing sheet), start the
-  // tab order afresh, so the first Tab is "Skip to content" as it is on a loaded page.
+  // A page change from the palette or the shell's own navigation starts the tab order afresh, so
+  // the first Tab is "Skip to content", wherever focus was left. So does any other change that
+  // leaves focus nowhere.
   const pathname = usePathname();
   const tabStart = useRef<HTMLSpanElement>(null);
   const shownPath = useRef(pathname);
+  const fromShell = useRef(false);
+  useEffect(() => {
+    // Anything the person does before the page arrives means they have moved on.
+    const moved = () => {
+      fromShell.current = false;
+    };
+    window.addEventListener('keydown', moved, true);
+    window.addEventListener('pointerdown', moved, true);
+    return () => {
+      window.removeEventListener('keydown', moved, true);
+      window.removeEventListener('pointerdown', moved, true);
+    };
+  }, []);
   useEffect(() => {
     if (shownPath.current === pathname) return;
     shownPath.current = pathname;
+    const asked = fromShell.current;
+    fromShell.current = false;
     const at = document.activeElement;
-    // Focus the new page took for itself, or a link that stayed, is left where it is.
     const lost =
       !at || at === document.body || !!at.closest('[data-state="closed"][role="dialog"]');
-    if (lost) tabStart.current?.focus({ preventScroll: true });
+    // Focus the new page took for itself (a field, an open sheet) is left where it is.
+    const taken = !!at?.closest('main#main') || !!at?.closest('[data-state="open"][role="dialog"]');
+    if (lost || (asked && !taken)) tabStart.current?.focus({ preventScroll: true });
   }, [pathname]);
+  const go = (href: string) =>
+    requestLeave(() => {
+      fromShell.current = true;
+      router.push(href);
+    });
 
   useHotkey('mod+k', () => shell.setPaletteOpen(!shell.paletteOpen), { allowInInputs: true });
   useHotkey('shift+?', () => shell.setShortcutsOpen(true));
@@ -147,7 +169,7 @@ function ShellFrame({
     allItems.filter((i) => i.shortcut).map((i) => i.shortcut as string),
     (_e, combo) => {
       const hit = allItems.find((i) => i.shortcut === combo);
-      if (hit) requestLeave(() => router.push(hit.href));
+      if (hit) go(hit.href);
     },
   );
 
@@ -157,11 +179,18 @@ function ShellFrame({
     group: t('palette.goTo'),
     icon: i.icon,
     ...(i.shortcut ? { shortcut: i.shortcut } : {}),
-    onRun: () => requestLeave(() => router.push(i.href)),
+    onRun: () => go(i.href),
   }));
 
   return (
-    <div className="flex min-h-dvh bg-bg text-text">
+    <div
+      className="flex min-h-dvh bg-bg text-text"
+      // Sidebar, top bar, tab bar, "More" and notification links.
+      onClickCapture={(e) => {
+        const link = (e.target as Element).closest('a[href]');
+        if (link?.closest('[data-sh-chrome], [data-sh-nav]')) fromShell.current = true;
+      }}
+    >
       {/* Hold first paint until the page header is parsed, so title and chrome appear together
           (one paint, no late LCP). React hoists this into <head>. */}
       <link rel="expect" href={`#${HEADER_END_ID}`} {...{ blocking: 'render' }} />
@@ -193,7 +222,13 @@ function ShellFrame({
       <CommandPalette
         open={shell.paletteOpen}
         onOpenChange={shell.setPaletteOpen}
-        items={[...commands, ...navCommands]}
+        items={[...commands, ...navCommands].map((c) => ({
+          ...c,
+          onRun: () => {
+            fromShell.current = true;
+            c.onRun();
+          },
+        }))}
         groupOrder={[
           t('palette.suggested'),
           t('palette.actions'),
@@ -416,7 +451,7 @@ function TopBar({
             <p className="text-headline">{t('shell.notifications')}</p>
             {unread > 0 && <CountBadge count={unread} tone="accent" />}
           </div>
-          <ul className="max-h-96 overflow-y-auto overscroll-contain p-1.5">
+          <ul data-sh-nav className="max-h-96 overflow-y-auto overscroll-contain p-1.5">
             {notifications.length === 0 && (
               <li className="px-3 py-8 text-center text-callout text-text-2">
                 {t('shell.noNotifications')}
@@ -718,7 +753,7 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
       </nav>
       <Sheet open={more} onOpenChange={setMore}>
         <SheetContent title={t('shell.more')}>
-          <ul className="flex flex-col gap-1">
+          <ul data-sh-nav className="flex flex-col gap-1">
             {rest.map((item) => (
               <li key={item.id}>
                 <Link
