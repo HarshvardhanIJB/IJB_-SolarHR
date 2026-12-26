@@ -94,8 +94,11 @@ function Policy() {
     },
     onError: fail,
   });
-  if (view.isError) return <LoadError query={view} />;
-  if (!view.data) return <Skeleton className="h-48 w-full" rounded="card" />;
+  if (!view.data) {
+    // Only a first load that failed stands in for the card; a failed refresh keeps it.
+    if (view.isLoadingError) return <LoadError query={view} />;
+    return <Skeleton className="h-48 w-full" rounded="card" />;
+  }
   const { current, pending, mayPropose, paperForms } = view.data;
   const shown = draft ?? current;
   const same = (a: Methods, b: Methods) =>
@@ -108,6 +111,7 @@ function Policy() {
   return (
     <Card as="section" data-testid="signature-policy">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {view.isError && <LoadError query={view} />}
       <p className="mb-3 text-body">{t('current', { methods: words(current) })}</p>
       {pending && (
         <Banner tone="info" title={t('waiting', { methods: words(pending) })} className="mb-3">

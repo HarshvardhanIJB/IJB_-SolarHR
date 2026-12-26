@@ -86,6 +86,7 @@ export function VaultOverviewPage() {
           </ul>
         </Card>
       )}
+      {overview.isError && <LoadError query={overview} />}
       {overview.isLoading && <Skeleton className="h-64 w-full" rounded="card" />}
       {overview.data?.noChecklist && (
         <Banner
