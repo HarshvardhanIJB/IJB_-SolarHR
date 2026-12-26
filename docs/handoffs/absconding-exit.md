@@ -10,11 +10,12 @@
 Ravi earns ₹30,000, works 1–10 November 2026, then stops; 30 days' notice; only Sundays off. **Days worked** pays 13 days in November = ₹13,000 (10 worked + 3 Sundays after). **Leave out** pays ₹0 then.
 - **Returned 1 December**, all 17 absent days loss of pay: days worked: nothing more. Left out: a later run pays ₹13,000. If HR then takes back the loss of pay on 5 days, they add ₹5,000 with December's pay.
 - **Resigned**, on a letter HR cites, last day confirmed as 10 November (notice recovered): days worked: settlement takes ₹30,000 notice + ₹3,000 paid after his last day; he owes ₹33,000. Left out: settlement pays ₹10,000, takes ₹30,000; he owes ₹20,000. Both come to −₹20,000.
-  Sent from his own sign-in on 16 November for 16 December instead, only days attended or on leave count as notice: if he never comes, the absent days are loss of pay and the ₹30,000 is recovered too.
+  Sent from his own sign-in on 16 November for 16 December instead, only days attended or on leave count as notice: if he never comes, the absent days are loss of pay and the ₹30,000 is recovered too. The count is fixed at approval (days then still to come count as served); a later difference is a warning on the settlement, and HR adds a recovery.
 - **Abandoned:** the same as resigned by default. If the pack waives notice: days worked: he owes back ₹3,000; left out: he is paid ₹10,000. Both come to ₹10,000.
 
 ## Open
 - **Older than this package (owner and CA):** an exit recorded after attendance closed, with loss of pay on later days, pays ₹0 for days worked. Fixed only for absence exits.
 - HR cannot file within-rules leave for someone else; month close still needs loss of pay or leave on absent days; TDS taken in a paid month is netted, not re-filed.
-- Seen, not reproduced: a left-out leaver with a loan instalment would have the settlement preview take it while the supplementary run does not.
 - **Owner's lawyer**, default in brackets: (1) are written notices enough, or is a domestic enquiry needed? (2) gratuity on abandonment (paid); (3) settlement deadline (employer-ended, from approval); (4) may days worked be held or left out, and how long? (5) reply time (from posting); (6) notice on abandonment (as for resignation).
+## Found, not mine
+- Loan instalment missing from the supplementary one-off: `packages/modules/loans/src/payroll.ts:228` offers it to regular runs only, while the settlement preview of a left-out leaver (`packages/payroll/src/settlement/settlement.ts:372`, `whole`) takes it, so that run would differ. Seen by reading, not reproduced.

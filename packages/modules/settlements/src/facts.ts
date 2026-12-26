@@ -78,6 +78,8 @@ export interface AbsenceExit {
   byAttendance: boolean;
   noticeStart: string;
   waived: boolean;
+  /** The days counted when the exit was approved. */
+  servedAtApproval: number | null;
   /** The company's answers recorded on the case when it was opened; null when no case is found. */
   terms: AbsenceTerms | null;
 }
@@ -113,6 +115,7 @@ export async function absenceExitOf(
     byAttendance: exit.noticeByAttendance,
     noticeStart: exit.noticeStart,
     waived: exit.release === 'waiver',
+    servedAtApproval: exit.noticeServedAtApproval,
     terms: found?.terms ?? null,
   };
 }
@@ -378,12 +381,19 @@ export async function gatherFacts(
       }
     : policy.policy;
   let notice = { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays };
+  let servedToday: number | undefined;
   if (absence?.byAttendance) {
-    const { served } = await attendedNotice(s, {
-      personId: row.personId,
-      from: absence.noticeStart,
-      to: lwd,
-    });
+    // The approved count is used. Days that were still to come counted as served then: what
+    // attendance says of them since is said here, never applied by itself.
+    servedToday = (
+      await attendedNotice(s, {
+        personId: row.personId,
+        from: absence.noticeStart,
+        to: lwd,
+      })
+    ).served;
+    const served = absence.servedAtApproval ?? servedToday;
+    if (served !== servedToday) warnings.push('NOTICE_ATTENDANCE_CHANGED');
     notice = {
       requiredDays: absence.waived
         ? Math.min(row.noticeRequiredDays, served)
@@ -641,7 +651,8 @@ export async function gatherFacts(
       policy: policy.versionIds,
       rules: ruleVersions,
       ...(terms ? { terms } : {}),
-      ...(absence?.byAttendance ? { served: notice.servedDays } : {}),
+      // Both, so figures computed before attendance changed show as out of date.
+      ...(absence?.byAttendance ? { served: [notice.servedDays, servedToday] } : {}),
     }),
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),

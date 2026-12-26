@@ -24,6 +24,7 @@ import {
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
+import { attendedNotice } from '@solarhr/module-settlements';
 import { ABSENCE_AUDIT, ABSENCE_RETURN_ENTITY } from '../constants';
 import { orgToday, require_, requireUser, trustedSession } from '../context';
 import { raiseAbsenceExit } from '../cases';
@@ -357,7 +358,24 @@ export async function proposeAbsenceExit(
       reason: input.outcome === 'resigned' ? 'resignation' : 'abandonment',
       lastDay: lastDay!,
     }));
-  if (theirs) await updateCase(s, theirs, { noticeByAttendance: true });
+  if (theirs) {
+    // One approved before the case was linked keeps the count as it stands at linking.
+    const approved = theirs.stage === 'approved' || theirs.stage === 'left';
+    await updateCase(s, theirs, {
+      noticeByAttendance: true,
+      ...(approved
+        ? {
+            noticeServedAtApproval: (
+              await attendedNotice(s, {
+                personId: theirs.personId,
+                from: theirs.noticeStart,
+                to: theirs.approvedLastDay!,
+              })
+            ).served,
+          }
+        : {}),
+    });
+  }
   const pending = await updateAbsence(s, row, {
     stage: 'deciding',
     outcome: input.outcome,

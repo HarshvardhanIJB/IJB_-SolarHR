@@ -135,6 +135,8 @@ export const exitCases = pgTable(
      * count as notice served.
      */
     noticeByAttendance: boolean('notice_by_attendance').notNull().default(false),
+    /** The days of notice counted when the exit was approved: the figure the settlement uses. */
+    noticeServedAtApproval: integer('notice_served_at_approval'),
     /** The words of whoever raised it (the resignation note, the grounds of a termination). */
     note: text('note'),
     approvalRequestId: uuid('approval_request_id').references(() => approvalRequests.id),

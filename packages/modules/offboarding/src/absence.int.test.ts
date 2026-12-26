@@ -53,6 +53,7 @@ import {
 import { addEmployeeLogin, addWorkedDay, workingDays } from '@solarhr/module-period-close/testing';
 import {
   approveSettlement,
+  getSettlement,
   getSettlementFigures,
   recomputeSettlement,
   sendForVerification,
@@ -136,11 +137,11 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     pinAllClocks(clock);
     setOffboardingClockOverride(() => clock);
   };
-  const person = (key: 'asha' | 'bala' | 'dev' | 'lead') => st.team.fx.persons[key];
+  const person = (key: 'asha' | 'bala' | 'chetan' | 'dev' | 'lead') => st.team.fx.persons[key];
 
   /** Days the person worked, then the day records over the whole range: the rest are absences. */
   async function attendance(
-    key: 'asha' | 'bala' | 'dev' | 'lead',
+    key: 'asha' | 'bala' | 'chetan' | 'dev' | 'lead',
     from: string,
     to: string,
     last: string,
@@ -866,5 +867,58 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const [closed] = await db().select().from(absenceCases).where(eq(absenceCases.id, devCase));
     expect(closed).toMatchObject({ stage: 'resigned', outcomeOn: '2026-11-16' });
     expect(await as(director, (s) => listAbsenceCases(s, { open: true }))).toEqual([]);
+  });
+
+  it('keeps the notice count the approver saw, and says when attendance later differs', async () => {
+    today('2026-12-14');
+    await attendance('chetan', '2026-11-26', '2026-12-13', '2026-11-27');
+    const login = await addEmployeeLogin(t, {
+      name: st.team.fx.names.chetan,
+      personId: person('chetan'),
+    });
+    const caseId = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('chetan') }))).id;
+    const theirs = await as(login, (s) => resign(s, { note: 'Going home.' }));
+    await as(hrExec, (s) => proposeAbsenceExit(s, { caseId, outcome: 'resigned' }));
+    const shown = await as(st.approver, (s) => getExit(s, theirs.id));
+    const served = shown.absence!.attended!.served;
+    expect(served).toBeGreaterThan(0);
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, theirs.id));
+    // The manager accepts, whoever that is in the story.
+    let accepted = false;
+    for (const manager of [
+      st.team.managers.lead,
+      st.team.managers.head,
+      st.team.managers.director,
+    ]) {
+      const answer = await refusal(
+        as(manager, (s) => approveRequest(s, request!.id, { comment: null })),
+      );
+      accepted = answer === 'NOT REFUSED';
+      if (accepted) break;
+    }
+    expect(accepted).toBe(true);
+    const decide = (noticeServedSeen: number) =>
+      as(st.approver, (s) =>
+        decideExit(s, { caseId: theirs.id, action: 'approve', noticeServedSeen }),
+      );
+    expect(await refusal(decide(served + 1))).toBe('errors.offboarding.noticeChanged');
+    await decide(served);
+    const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, theirs.id));
+    expect(exit).toMatchObject({ stage: 'approved', noticeServedAtApproval: served });
+
+    // A week on, days that were still to come have passed without them.
+    today('2026-12-21');
+    const id = exit!.settlementId!;
+    await as(st.preparer, (s) => recomputeSettlement(s, { id }));
+    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).warnings).toContain(
+      'NOTICE_ATTENDANCE_CHANGED',
+    );
+    const { result } = await as(st.preparer, (s) =>
+      getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
+    );
+    expect(result?.notice.servedDays).toBe(served);
   });
 });

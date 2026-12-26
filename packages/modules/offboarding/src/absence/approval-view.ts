@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { absenceCases, type ExitCaseRow } from '@solarhr/db';
+import { and, eq, inArray } from '@solarhr/db/orm';
+import { absenceCases, ABSENCE_LIVE_STAGES, type ExitCaseRow } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
   attendedNotice,
@@ -31,17 +31,35 @@ export interface ExitAbsence {
     amount: string | null;
     gratuityForfeited: boolean;
   } | null;
-  /** A resignation during the absence: notice served so far. */
+  /** A resignation during the absence, not yet approved: notice served so far. */
   attended: { served: number; absent: number; toCome: number } | null;
+  /** The count kept when it was approved, which the settlement uses. */
+  approvedServed: number | null;
 }
 
 export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<ExitAbsence | null> {
   const t = trustedSession(s);
-  const [found] = await t.tx
+  const undecided = row.stage === 'pending' || row.stage === 'sent_back';
+  const resignation = !row.noticeUnserved && row.reason === 'resignation';
+  let [found] = await t.tx
     .select()
     .from(absenceCases)
     .where(and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.exitCaseId, row.id)))
     .limit(1);
+  // A resignation nobody has linked yet is counted by attendance all the same while a case is open:
+  // its approver is shown that too.
+  if (!found && resignation && undecided)
+    [found] = await t.tx
+      .select()
+      .from(absenceCases)
+      .where(
+        and(
+          eq(absenceCases.orgId, s.actor.orgId),
+          eq(absenceCases.employmentId, row.employmentId),
+          inArray(absenceCases.stage, [...ABSENCE_LIVE_STAGES]),
+        ),
+      )
+      .limit(1);
   if (!found) return null;
   const scope = {
     orgId: s.actor.orgId,
@@ -75,7 +93,6 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
         ? found.terms.noticeRecovery === 'recover'
         : policy.recoverNoticeShortfall;
     let amount: bigint | null = null;
-    const undecided = row.stage === 'pending' || row.stage === 'sent_back';
     if (recover && approves && undecided && row.legalEntityId) {
       amount = await noticeAmount(s, {
         personId: row.personId,
@@ -98,8 +115,9 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
         row.reason === 'abandonment' && found.terms.gratuityOnAbandonment === 'forfeit',
     };
   }
+  const approvedServed = resignation && !undecided ? row.noticeServedAtApproval : null;
   const attended =
-    !row.noticeUnserved && row.reason === 'resignation'
+    resignation && undecided
       ? await attendedNotice(s, {
           personId: row.personId,
           from: row.noticeStart,
@@ -113,5 +131,6 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
     replies,
     unserved,
     attended,
+    approvedServed,
   };
 }

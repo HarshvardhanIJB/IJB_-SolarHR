@@ -478,6 +478,10 @@ function Decide({ view }: { view: View }) {
         caseId: view.id,
         action,
         comment: comment.trim() || null,
+        // The count of notice served shown above is what is being approved.
+        ...(action === 'approve' && view.absence?.attended
+          ? { noticeServedSeen: view.absence.attended.served }
+          : {}),
         ...(action === 'approve' && view.can.setLastDay
           ? {
               lastDay,
@@ -607,6 +611,9 @@ function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View
               toCome: absence.attended.toCome,
             })}
           </p>
+        )}
+        {absence.approvedServed !== null && (
+          <p className="text-body">{t('approvedServed', { served: absence.approvedServed })}</p>
         )}
         <div>
           <p className="text-headline">{t('replies')}</p>

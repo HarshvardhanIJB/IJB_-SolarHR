@@ -641,7 +641,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         ? { on: row.setAsideOn, byCaseId: resignation.id, resignationStage: resignation.stage }
         : null,
     heldBy,
-    absence: row.noticeUnserved || row.noticeByAttendance ? await exitAbsence(s, row) : null,
+    absence: row.noticeUnserved || row.reason === 'resignation' ? await exitAbsence(s, row) : null,
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),

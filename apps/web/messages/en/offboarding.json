@@ -523,7 +523,8 @@
     "badPayMonth": "That month is not one of this absence.",
     "noDayWorked": "No day was worked in that month, so the person can only be left out.",
     "absenceLastDay": "The dates of this exit come from the absence case and cannot be changed. Refuse or withdraw it instead.",
-    "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Propose it again from the absence case."
+    "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Propose it again from the absence case.",
+    "noticeChanged": "The count of notice served has changed since this page was opened. Reload it and read it again."
   },
   "reopened": {
     "title": "Employment reopened",
@@ -790,9 +791,10 @@
     "recovered": "Notice of {days, plural, one {# day} other {# days}} was not served. {amount} is recovered in the settlement, under the company’s absence policy.",
     "recoveredUnknown": "Notice of {days, plural, one {# day} other {# days}} was not served and is recovered in the settlement, under the company’s absence policy. The amount cannot be worked out yet.",
     "gratuityForfeited": "Gratuity is not paid, under the company’s absence policy.",
-    "attended": "Resigned while absent. Only days attended or on approved leave count as notice: {served} served, {absent} absent, {toCome} still to come.",
+    "attended": "Resigned while absent. Only days attended or on approved leave count as notice: {served} served, {absent} absent, {toCome} still to come and counted as served. Approving keeps this count; changing the last day works it afresh.",
     "replies": "Replies",
     "cited": "the resignation rests on this",
-    "openCase": "Open the absence case of {name}"
+    "openCase": "Open the absence case of {name}",
+    "approvedServed": "Approved with {served, plural, one {# day} other {# days}} of notice counted as served. The settlement uses that figure."
   }
 }

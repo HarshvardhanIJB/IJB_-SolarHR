@@ -21,6 +21,7 @@ import {
   withdrawRequestAsSystem,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
+import { attendedNotice } from '@solarhr/module-settlements';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
 import { absenceExitApproved, absenceExitRefused, liveAbsenceOf } from './absence/outcomes';
@@ -108,6 +109,7 @@ export const decideInput = z.object({
   lastDay: date.nullish(),
   release: release.nullish(),
   releaseReason: text(300).nullish(),
+  noticeServedSeen: z.number().int().min(0).nullish(),
 });
 
 /** Two raises at once: the second meets the one-open-case index and is told so. */
@@ -882,6 +884,14 @@ export async function decideExit(
   }
   if (row.noticeUnserved && input.lastDay && input.lastDay !== row.proposedLastDay)
     throw new ValidationError('errors.offboarding.absenceLastDay');
+  // The count of notice served that was on the approver's screen is the one they approve.
+  const shownFor = row.approvedLastDay ?? row.proposedLastDay;
+  if (
+    input.noticeServedSeen != null &&
+    (!input.lastDay || input.lastDay === shownFor) &&
+    (await servedNow(s, row, shownFor)) !== input.noticeServedSeen
+  )
+    throw new ConflictError('errors.offboarding.noticeChanged');
   // How notice is treated after an absence is the company's absence policy, never the approver's
   // choice on the screen.
   if (row.noticeUnserved && input.release && input.release !== 'none')
@@ -908,6 +918,9 @@ export async function decideExit(
   }
   await approveRequest(s, row.approvalRequestId, { comment });
 }
+
+const servedNow = async (s: ScopedSession, row: ExitCaseRow, lastDay: string) =>
+  (await attendedNotice(s, { personId: row.personId, from: row.noticeStart, to: lastDay })).served;
 
 // ---------------------------------------------------------------------------------------------
 // Approval handlers
@@ -965,10 +978,16 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   if (inAbsence?.exitCaseId === row.id && inAbsence.proposedBy === session.actor.userId)
     throw new ConflictError('errors.offboarding.proposedAbsence');
   await endFor(session, row, lastDay);
+  // A resignation during an absence: only days attended or on leave were notice served, counted as
+  // they stand now and kept.
+  const counted =
+    row.reason === 'resignation' && !row.noticeUnserved && (!!inAbsence || row.noticeByAttendance);
   let approved = await updateCase(session, row, {
-    // A resignation during an absence: only days attended or on leave were notice served.
-    ...(inAbsence && row.reason === 'resignation' && !row.noticeUnserved
-      ? { noticeByAttendance: true }
+    ...(counted
+      ? {
+          noticeByAttendance: true,
+          noticeServedAtApproval: await servedNow(session, row, lastDay),
+        }
       : {}),
     stage: 'approved',
     approvedLastDay: lastDay,
