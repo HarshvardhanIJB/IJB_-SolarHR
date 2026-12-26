@@ -51,7 +51,7 @@ import {
 } from './index';
 import { seedTaxDeclarations } from './seed';
 import { declarationSource } from './source';
-import { uploadProofForTest } from './testing';
+import { uploadProofForTest, withoutIds } from './testing';
 import type { DeclarationDataInput } from './data';
 
 /*
@@ -469,7 +469,7 @@ describe.skipIf(!gate.available)('the pay run and the yearly declaration (databa
       expect(old.annualTax).toBe(fullOld.annualTax);
       expect(sheet.tax!.tds.amount).toBe(full.tax!.tds.amount);
       // Nothing anywhere on the sheet names the rent, the loan or the landlord.
-      expect(JSON.stringify(sheet)).not.toMatch(/80C|80D|mumbai|Demo Landlord/i);
+      expect(withoutIds(JSON.stringify(sheet))).not.toMatch(/80C|80D|mumbai|Demo Landlord/i);
     }
     // The same totals for someone who declared nothing: one salary figure, the same tax.
     const plain = (actor: Actor) =>

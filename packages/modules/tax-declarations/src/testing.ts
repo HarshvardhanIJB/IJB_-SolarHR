@@ -9,6 +9,10 @@ import { completeProofUpload, requestProofUpload } from './proofs';
  */
 
 /** The bytes of a minimal PDF: invented, says nothing. */
+/** JSON with its ids blanked: a random hex id can spell a word or an amount being looked for. */
+export const withoutIds = (json: string): string =>
+  json.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, 'id');
+
 export const TEST_PDF = Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n');
 
 export async function uploadProofForTest(
