@@ -74,7 +74,12 @@ export function DialogContent({
             />
           </D.Overlay>
           <div className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6">
-            <D.Content asChild forceMount aria-describedby={description ? undefined : undefined}>
+            {/* Without a description nothing is referenced: the title is already the name. */}
+            <D.Content
+              asChild
+              forceMount
+              {...(description ? {} : { 'aria-describedby': undefined })}
+            >
               <m.div
                 className={cn(
                   'pointer-events-auto relative flex max-h-[min(88dvh,800px)] w-full flex-col overflow-hidden rounded-t-sheet border border-border bg-surface text-text shadow-modal outline-none sm:rounded-sheet',
@@ -92,7 +97,7 @@ export function DialogContent({
                   <div className="min-w-0 flex-1">
                     <D.Title className="text-headline">{title}</D.Title>
                     {description && (
-                      <D.Description className="mt-1 text-callout text-text-2">
+                      <D.Description className="mt-1 text-pretty text-callout text-text-2">
                         {description}
                       </D.Description>
                     )}
@@ -108,7 +113,9 @@ export function DialogContent({
                   </D.Close>
                 </header>
                 {!description && <D.Description className="sr-only">{title}</D.Description>}
-                <div className="min-h-0 flex-1 overflow-y-auto px-6 py-3">{children}</div>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-3">
+                  {children}
+                </div>
                 {footer && (
                   <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-6 py-4">
                     {footer}

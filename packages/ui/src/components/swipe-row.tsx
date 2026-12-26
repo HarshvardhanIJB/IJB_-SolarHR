@@ -27,10 +27,13 @@ export function SwipeRow({
   children,
   actions,
   className,
+  label,
 }: {
   children: ReactNode;
   actions: SwipeAction[];
   className?: string | undefined;
+  /** Names the row, so its actions are not heard out of context. */
+  label?: string | undefined;
 }) {
   const x = useMotionValue(0);
   const width = actions.length * 76;
@@ -44,6 +47,7 @@ export function SwipeRow({
         className="absolute inset-y-0 right-0 flex"
         onFocusCapture={() => settle(-width)}
         onBlurCapture={() => settle(0)}
+        {...(label ? { role: 'group', 'aria-label': label } : {})}
       >
         {actions.map((a) => (
           <button

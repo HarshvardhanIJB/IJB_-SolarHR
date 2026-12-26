@@ -106,7 +106,8 @@ export function OrgSeat({
         <button
           type="button"
           onClick={onHire}
-          className="inline-flex h-7 shrink-0 items-center self-end rounded-full bg-accent-fill px-3 text-caption text-on-accent transition-transform active:scale-95"
+          // Secondary on purpose: a chart has many vacancies, and a view has one filled button.
+          className="hairline inline-flex h-7 shrink-0 items-center self-end rounded-full bg-surface px-3 text-caption font-medium text-accent-ink transition-transform hover:bg-surface-2 active:scale-95"
         >
           {hireLabel}
         </button>

@@ -5,6 +5,7 @@ import { m } from 'motion/react';
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { usePreset } from '../motion/provider';
+import { useUiT } from '../i18n/use-ui-t';
 
 export interface StepDef {
   id: string;
@@ -32,7 +33,9 @@ export function Stepper({
   label,
 }: StepperProps) {
   const spring = usePreset('smooth');
+  const t = useUiT();
   const vertical = orientation === 'vertical';
+  const currentLabel = steps[current]?.label;
   return (
     <nav aria-label={label} className={className}>
       <ol className={cn('flex', vertical ? 'flex-col gap-1' : 'items-center gap-2')}>
@@ -56,7 +59,13 @@ export function Stepper({
                   <span className="num">{i + 1}</span>
                 )}
               </span>
-              <span className={cn('min-w-0 text-left', !vertical && 'sr-only lg:not-sr-only')}>
+              {/* On narrow screens only the current step keeps its name in view. */}
+              <span
+                className={cn(
+                  'min-w-0 text-left',
+                  !vertical && !active && 'sr-only lg:not-sr-only',
+                )}
+              >
                 <span
                   className={cn(
                     'block truncate text-callout',
@@ -65,6 +74,11 @@ export function Stepper({
                 >
                   {s.label}
                 </span>
+                {!active && (
+                  <span className="sr-only">
+                    {done ? t('stepper.done') : t('stepper.upcoming')}
+                  </span>
+                )}
                 {vertical && s.description && (
                   <span className="block text-caption text-text-2">{s.description}</span>
                 )}
@@ -109,7 +123,13 @@ export function Stepper({
         })}
       </ol>
       <p className="sr-only" aria-live="polite">
-        {typeof steps[current]?.label === 'string' ? steps[current]?.label : null}
+        {typeof currentLabel === 'string'
+          ? t('stepper.position', {
+              current: current + 1,
+              total: steps.length,
+              label: currentLabel,
+            })
+          : null}
       </p>
     </nav>
   );

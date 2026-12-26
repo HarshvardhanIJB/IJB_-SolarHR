@@ -7,7 +7,7 @@ import { initials, tintFor } from '../lib/format';
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 const sizes: Record<AvatarSize, string> = {
-  xs: 'size-5 text-[9px]',
+  xs: 'size-5 text-[11px]',
   sm: 'size-7 text-[11px]',
   md: 'size-9 text-callout',
   lg: 'size-12 text-headline',

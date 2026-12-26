@@ -51,7 +51,8 @@ export function Field({
 }: FieldProps) {
   const auto = useId();
   const id = idProp ?? `f${auto.replace(/:/g, '')}`;
-  const hintId = hint ? `${id}-hint` : undefined;
+  // Only ids that are on screen: a stacked field swaps its hint for the error.
+  const hintId = hint && (inline || !error) ? `${id}-hint` : undefined;
   const errorId = error ? `${id}-error` : undefined;
   const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined;
   const t = usePreset('snappy');
@@ -103,6 +104,13 @@ export function Field({
       </div>
     </FieldContext.Provider>
   );
+}
+
+/** After a refused submit: move to the first field marked invalid. Call once the errors are shown. */
+export function focusFirstInvalid(root: ParentNode | null | undefined): boolean {
+  const el = root?.querySelector<HTMLElement>('[aria-invalid="true"], button[data-invalid="true"]');
+  el?.focus();
+  return !!el;
 }
 
 /** Shared control chrome so every input-like control looks identical. */

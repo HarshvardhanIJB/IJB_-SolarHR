@@ -579,7 +579,7 @@ export function DatePicker({
         <div className="mt-2 flex justify-between border-t border-border pt-2">
           <button
             type="button"
-            className="rounded-control px-2 py-1 text-callout text-accent hover:bg-hover disabled:opacity-40"
+            className="rounded-control px-2 py-1 text-callout text-accent-ink hover:bg-hover disabled:opacity-40"
             disabled={isOutside(today)}
             onClick={() => {
               onValueChange(today);

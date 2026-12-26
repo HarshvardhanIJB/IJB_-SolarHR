@@ -44,6 +44,7 @@ import { AnimatePresence, m } from 'motion/react';
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type KeyboardEvent,
@@ -220,6 +221,7 @@ export function DataTable<T extends RowData>({
   );
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [focusIndex, setFocusIndex] = useState(0);
+  const uid = useId();
   const bodyRef = useRef<HTMLTableSectionElement>(null);
 
   const applyView = useCallback((v: DataTableView) => {
@@ -528,7 +530,9 @@ export function DataTable<T extends RowData>({
               transition={{ ...spring, delay: staggerDelay(i) }}
             >
               {mobileActions ? (
-                <SwipeRow actions={mobileActions(row.original)}>{content}</SwipeRow>
+                <SwipeRow actions={mobileActions(row.original)} label={rowName(row)}>
+                  {content}
+                </SwipeRow>
               ) : (
                 content
               )}
@@ -603,7 +607,8 @@ export function DataTable<T extends RowData>({
                             ) : (
                               <ChevronsUpDown
                                 aria-hidden="true"
-                                className="opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-60"
+                                // Faint at rest: a sortable header must show itself without a hover.
+                                className="opacity-40 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
                               />
                             )}
                           </span>
@@ -647,6 +652,8 @@ export function DataTable<T extends RowData>({
                     >
                       <Checkbox
                         aria-label={t('table.selectRow')}
+                        // The name stays short; the row's primary cell says which row it is.
+                        aria-describedby={`${uid}-row-${i}`}
                         checked={selected}
                         tabIndex={-1}
                         onClick={row.getToggleSelectedHandler()}
@@ -658,6 +665,7 @@ export function DataTable<T extends RowData>({
                     return (
                       <td
                         key={cell.id}
+                        id={cell === primaryCell(row) ? `${uid}-row-${i}` : undefined}
                         className={cn(
                           'whitespace-nowrap border-b border-border px-3 text-body first:pl-4 last:pr-4',
                           compact ? 'h-10' : 'h-14',
@@ -695,12 +703,27 @@ export function DataTable<T extends RowData>({
         {t('table.rowCount', { count: rows.length })}
       </p>
       {bulkActions && (
-        <BulkBar count={selectedIds.length} onClear={clearSelection}>
-          {bulkActions(selectedIds, clearSelection)}
-        </BulkBar>
+        <>
+          {/* Room under the table so the floating bar never covers the last rows. */}
+          {selectedIds.length > 0 && <div aria-hidden="true" className="h-16" />}
+          <BulkBar count={selectedIds.length} onClear={clearSelection}>
+            {bulkActions(selectedIds, clearSelection)}
+          </BulkBar>
+        </>
       )}
     </div>
   );
+}
+
+function primaryCell<T extends RowData>(row: Row<DataTableFeatures, T>) {
+  const cells = row.getVisibleCells();
+  return cells.find((c) => c.column.columnDef.meta?.primary) ?? cells[0];
+}
+
+/** The row's name for screen readers, when its primary value is plain text. */
+function rowName<T extends RowData>(row: Row<DataTableFeatures, T>): string | undefined {
+  const value = primaryCell(row)?.getValue();
+  return typeof value === 'string' && value ? value : undefined;
 }
 
 function countBy<T>(data: T[], key: (r: T) => string): Record<string, number> {
@@ -725,7 +748,7 @@ function DefaultMobileRow<T extends RowData>({
   renderCell: (cell: Cell<DataTableFeatures, T, unknown>) => ReactNode;
 }) {
   const cells = row.getVisibleCells();
-  const primary = cells.find((c) => c.column.columnDef.meta?.primary) ?? cells[0];
+  const primary = primaryCell(row);
   const rest = cells.filter((c) => c !== primary).slice(0, 2);
   const show = (c: Cell<DataTableFeatures, T, unknown>) => {
     const value = c.getValue();
@@ -822,22 +845,32 @@ function EditableCell({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const ref = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // Blur is the only thing that saves. Escape marks the edit dropped before the field goes away.
+  const cancelled = useRef(false);
+  const refocus = useRef(false);
 
   useEffect(() => {
     if (editing) {
+      cancelled.current = false;
       setDraft(value);
       requestAnimationFrame(() => ref.current?.focus());
+    } else if (refocus.current) {
+      refocus.current = false;
+      button.current?.focus();
     }
   }, [editing, value]);
 
   const commit = () => {
     setEditing(false);
+    if (cancelled.current) return;
     if (draft !== value) editable.onCommit(rowId, draft);
   };
 
   if (!editing) {
     return (
       <button
+        ref={button}
         type="button"
         aria-label={t('table.editCell', { column: label, value })}
         onClick={(e) => {
@@ -845,7 +878,7 @@ function EditableCell({
           setEditing(true);
         }}
         onKeyDown={(e) => e.stopPropagation()}
-        className="-mx-1.5 rounded-control px-1.5 py-1 text-left decoration-text-3 decoration-dashed underline-offset-4 hover:bg-surface-2 hover:underline focus-visible:underline"
+        className="-mx-1.5 rounded-control px-1.5 py-1 text-left underline decoration-border-strong decoration-dashed underline-offset-4 hover:bg-surface-2 hover:decoration-text-3 focus-visible:decoration-text-3"
       >
         {display}
       </button>
@@ -857,8 +890,17 @@ function EditableCell({
     onBlur: commit,
     onKeyDown: (e: KeyboardEvent) => {
       e.stopPropagation();
-      if (e.key === 'Enter') commit();
-      if (e.key === 'Escape') setEditing(false);
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        refocus.current = true;
+        ref.current?.blur();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelled.current = true;
+        refocus.current = true;
+        setEditing(false);
+      }
     },
     'aria-label': label,
     className:
@@ -930,7 +972,7 @@ function SaveViewButton({ onSave }: { onSave: (name: string) => void }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button size="sm" variant="ghost" leading={<Save />} className="text-accent">
+        <Button size="sm" variant="ghost" leading={<Save />} className="text-accent-ink">
           {t('table.saveView')}
         </Button>
       </PopoverTrigger>

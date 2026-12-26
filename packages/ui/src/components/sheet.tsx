@@ -136,7 +136,7 @@ export function SheetContent({
                 </D.Close>
               </header>
               <div
-                className="min-h-0 flex-1 overflow-y-auto px-5 pb-5"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5"
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 {children}

@@ -19,6 +19,7 @@ import {
 } from '../lib/dates';
 import { formatDate } from '../lib/format';
 import { useUiT } from '../i18n/use-ui-t';
+import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
 export interface CalendarEvent {
   id: string;
@@ -46,7 +47,7 @@ export interface CalendarProps {
   /** Any date inside the month/week to show. */
   date: ISODate;
   events: CalendarEvent[];
-  /** Drag (or Enter) to create. */
+  /** Drag, tap or Enter to create. */
   onCreate?: (sel: CalendarSelection) => void;
   onEventOpen?: (e: CalendarEvent) => void;
   /** Holidays shown as a label on the day. */
@@ -120,6 +121,8 @@ function MonthView({
   }, [days, events]);
 
   const onKey = (e: KeyboardEvent) => {
+    // The "+N more" list is portalled: its keys reach here through React, not through the DOM.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     const map: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
     if (e.key in map) {
       e.preventDefault();
@@ -128,13 +131,20 @@ function MonthView({
         moved.current = true;
         setFocused(next);
       }
-    } else if (
-      (e.key === 'Enter' || e.key === ' ') &&
-      onCreate &&
-      (e.target as HTMLElement).dataset.day
-    ) {
+    } else if (e.key === 'Home' || e.key === 'End') {
+      // The ends of the focused week.
       e.preventDefault();
-      onCreate({ from: focused, to: focused });
+      const at = days.indexOf(focused);
+      const next = days[at - (at % 7) + (e.key === 'Home' ? 0 : 6)];
+      if (next) {
+        moved.current = true;
+        setFocused(next);
+      }
+    } else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).dataset.day) {
+      e.preventDefault();
+      // With nothing to create, Enter steps into the day's entries (Tab does so in both cases).
+      if (onCreate) onCreate({ from: focused, to: focused });
+      else (e.target as HTMLElement).querySelector<HTMLButtonElement>('button')?.focus();
     }
   };
 
@@ -196,6 +206,7 @@ function MonthView({
                   onFocus={() => setFocused(d)}
                   onPointerDown={(e) => {
                     if (!onCreate || (e.target as HTMLElement).closest('button')) return;
+                    if (!e.currentTarget.contains(e.target as Node)) return;
                     gridRef.current?.setPointerCapture?.(e.pointerId);
                     setDrag({ a: d, b: d });
                   }}
@@ -222,7 +233,7 @@ function MonthView({
                       className={cn(
                         'num grid size-6 place-items-center rounded-full text-callout',
                         outside ? 'text-text-2' : 'text-text',
-                        d === today && 'bg-negative-fill font-semibold text-on-accent',
+                        d === today && 'bg-accent-fill font-semibold text-on-accent',
                       )}
                     >
                       {fromISO(d).getDate()}
@@ -236,7 +247,8 @@ function MonthView({
                       <button
                         key={ev.id}
                         type="button"
-                        tabIndex={-1}
+                        // Roving: only the focused day's entries are tab stops, so the grid stays short to pass.
+                        tabIndex={d === focused ? 0 : -1}
                         onClick={() => onEventOpen?.(ev)}
                         className={cn(
                           'truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption',
@@ -248,9 +260,36 @@ function MonthView({
                       </button>
                     ))}
                     {list.length > 3 && (
-                      <span className="px-1.5 text-caption text-text-2">
-                        {t('calendar.more', { count: list.length - 3 })}
-                      </span>
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            tabIndex={d === focused ? 0 : -1}
+                            className="self-start rounded-xs px-1.5 text-left text-caption text-text-2 hover:bg-hover hover:text-text"
+                          >
+                            {t('calendar.more', { count: list.length - 3 })}
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent
+                          aria-label={formatDate(d, locale, 'long')}
+                          className="flex max-h-72 w-64 flex-col gap-1 overflow-y-auto overscroll-contain p-2"
+                        >
+                          {list.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => onEventOpen?.(ev)}
+                              className={cn(
+                                'shrink-0 truncate rounded-xs border-l-2 px-2 py-1 text-left text-callout',
+                                tintBlock[ev.tint ?? 0],
+                                ev.tentative && 'border-dashed',
+                              )}
+                            >
+                              {ev.title}
+                            </button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
                     )}
                   </div>
                 </div>
@@ -285,6 +324,39 @@ function WeekView({
   const hours = Array.from({ length: dayEndHour - dayStartHour }, (_, i) => dayStartHour + i);
   const [drag, setDrag] = useState<{ day: ISODate; a: number; b: number } | null>(null);
   const hourFmt = new Intl.DateTimeFormat(locale, { hour: 'numeric' });
+  // The one hour slot that is a tab stop; arrows move it across days and hours.
+  const [slot, setSlot] = useState({ day: 0, hour: 0 });
+  const slotDay = Math.min(slot.day, days.length - 1);
+  const slotHour = Math.min(slot.hour, hours.length - 1);
+
+  const createAt = (day: ISODate, hour: number) =>
+    onCreate?.({ from: day, to: day, startMinute: hour * 60, endMinute: (hour + 1) * 60 });
+
+  const onSlotKey = (e: KeyboardEvent<HTMLElement>, dayIndex: number, hourIndex: number) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      createAt(days[dayIndex] as ISODate, hours[hourIndex] as number);
+      return;
+    }
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+      Home: [-days.length, 0],
+      End: [days.length, 0],
+    };
+    const move = moves[e.key];
+    if (!move) return;
+    e.preventDefault();
+    const day = Math.max(0, Math.min(days.length - 1, dayIndex + move[0]));
+    const hour = Math.max(0, Math.min(hours.length - 1, hourIndex + move[1]));
+    setSlot({ day, hour });
+    e.currentTarget
+      .closest('[data-week]')
+      ?.querySelector<HTMLElement>(`[data-slot="${day}-${hour}"]`)
+      ?.focus();
+  };
 
   const minuteAt = (e: PointerEvent<HTMLElement>, el: HTMLElement) => {
     const y = e.clientY - el.getBoundingClientRect().top;
@@ -309,7 +381,7 @@ function WeekView({
             <span
               className={cn(
                 'num grid size-7 place-items-center rounded-full text-headline',
-                d === today && 'bg-negative text-on-accent',
+                d === today && 'bg-accent-fill text-on-accent',
               )}
             >
               {fromISO(d).getDate()}
@@ -320,6 +392,7 @@ function WeekView({
       <div
         role="group"
         aria-label={label}
+        data-week
         className="relative grid max-h-[560px] grid-cols-[56px_repeat(7,minmax(0,1fr))] overflow-y-auto select-none"
       >
         <div className="relative">
@@ -331,7 +404,7 @@ function WeekView({
             </div>
           ))}
         </div>
-        {days.map((d) => {
+        {days.map((d, dayIndex) => {
           const dayEvents = events.filter(
             (e) => e.startMinute !== undefined && isBetween(d, e.start, e.end),
           );
@@ -371,6 +444,8 @@ function WeekView({
                   });
                 setDrag(null);
               }}
+              // A finger that starts to scroll cancels the pointer: forget the half-made entry.
+              onPointerCancel={() => setDrag(null)}
             >
               {hours.map((h) => (
                 <div
@@ -380,6 +455,25 @@ function WeekView({
                   className="absolute inset-x-0 border-t border-border"
                 />
               ))}
+              {onCreate &&
+                hours.map((h, hourIndex) => (
+                  <div
+                    key={`slot-${h}`}
+                    role="button"
+                    data-slot={`${dayIndex}-${hourIndex}`}
+                    tabIndex={dayIndex === slotDay && hourIndex === slotHour ? 0 : -1}
+                    aria-label={t('calendar.newAt', {
+                      day: formatDate(d, locale, 'long'),
+                      time: fmtMin(h * 60),
+                    })}
+                    onFocus={() => setSlot({ day: dayIndex, hour: hourIndex })}
+                    onKeyDown={(e) => onSlotKey(e, dayIndex, hourIndex)}
+                    // Pointers are handled by the column (drag); a click with no pointer is assistive tech.
+                    onClick={(e) => e.detail === 0 && createAt(d, h)}
+                    style={{ top: (h - dayStartHour) * ROW_PX, height: ROW_PX }}
+                    className="absolute inset-x-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                  />
+                ))}
               {dayEvents.map((ev) => {
                 const top = (((ev.startMinute ?? 0) - dayStartHour * 60) / 60) * ROW_PX;
                 const height = Math.max(

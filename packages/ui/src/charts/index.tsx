@@ -76,7 +76,7 @@ export function ChartFrame({
             type="button"
             aria-pressed={asTable}
             onClick={() => setAsTable((v) => !v)}
-            className="rounded-control px-2 py-1 text-callout text-accent hover:bg-hover"
+            className="rounded-control px-2 py-1 text-callout text-accent-ink hover:bg-hover"
           >
             {asTable ? t('chart.showChart') : t('chart.showTable')}
           </button>
