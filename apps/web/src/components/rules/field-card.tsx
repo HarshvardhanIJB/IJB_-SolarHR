@@ -60,6 +60,7 @@ export function ProvenanceBlock({ field }: { field: FieldState }) {
                 <span>{s.title}</span>
               )}
               <span className="text-caption text-text-2">
+                {s.forValue ? `${t('citedForValue')} · ` : ''}
                 {s.section ? `${s.section} · ` : ''}
                 {t(`sourceKind.${s.kind}`)}
                 {/* Stored data is not trusted: a date that is not one would throw. */}

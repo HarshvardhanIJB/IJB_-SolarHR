@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { stableStringify, type FieldValue } from '@solarhr/rules';
 import {
   CHANGED_REVIEW,
+  draftConfidence,
   importedSources,
   mergeSources,
   noteBesideRecord,
@@ -41,12 +42,12 @@ const change = (to: string, current: ValueProvenance = base) =>
   provenanceAfterChange(count(to), hash(count(to)), current, base);
 
 describe('a changed value', () => {
-  it('keeps the citation that states the new figure, and is confirmed by it', () => {
+  it('keeps the citation that states the new figure, and confirms nothing', () => {
     const next = change('50');
     expect(next.sources).toEqual([act]);
-    expect(next.confidence).toBe('primary_confirmed');
+    expect(next.confidence).toBe('assumed');
     expect(next.note).toBeNull();
-    expect(next.review).toContain('s.7');
+    expect(next.review).toContain('Cited for this value: 8 of 1961, s.7');
   });
 
   it('loses a citation for another figure, and no longer reviews the old one', () => {
@@ -57,18 +58,28 @@ describe('a changed value', () => {
     expect(next.note).toBe(`${PREVIOUSLY_CITED} Legislature, 8 of 1961, 1961-01-01, s.7.`);
   });
 
-  it('gets everything back when changed back in the same draft', () => {
+  it('gets its citations back, unconfirmed, when changed back in the same draft', () => {
     const next = change('0', change('40'));
     expect(next).toEqual({
       sources: base.sources,
-      confidence: base.confidence,
+      confidence: 'assumed',
       review: base.review,
       note: base.note,
     });
   });
 
   it('finds the citation again after passing through another figure', () => {
-    expect(change('50', change('40')).confidence).toBe('primary_confirmed');
+    expect(change('50', change('40')).sources).toEqual([act]);
+  });
+
+  it('cannot be asked to be confirmed, and an unchanged one cannot be raised to it', () => {
+    expect(draftConfidence('primary_confirmed', 'assumed', false)).toBe('assumed');
+    expect(draftConfidence('secondary_only', 'assumed', false)).toBe('assumed');
+    expect(draftConfidence('primary_confirmed', 'secondary_only', true)).toBe('secondary_only');
+    expect(draftConfidence('assumed', 'primary_confirmed', true)).toBe('assumed');
+    expect(draftConfidence('primary_confirmed', 'primary_confirmed', true)).toBe(
+      'primary_confirmed',
+    );
   });
 });
 
@@ -91,6 +102,14 @@ describe('the record of earlier citations', () => {
 });
 
 describe('a save', () => {
+  const none = () => false;
+  const all = () => true;
+
+  it('keeps the citation for the value beside a blog typed in the same save', () => {
+    const next = mergeSources(change('50').sources, [{ title: 'A blog' }], all);
+    expect(next.map((s) => s.title)).toEqual(['A blog', 'The Act']);
+  });
+
   it('treats a changed link as a new source with no citation', () => {
     const next = mergeSources(
       [act],
@@ -105,7 +124,7 @@ describe('a save', () => {
           kind: 'primary',
         },
       ],
-      false,
+      none,
     );
     expect(next).toEqual([
       {
@@ -117,20 +136,29 @@ describe('a save', () => {
     ]);
   });
 
-  it('keeps the stated figure only while the citation is unchanged', () => {
-    expect(mergeSources([act], [{ title: 'The Act', url: act.url }], false)).toEqual([act]);
-    const [moved] = mergeSources(
-      [act],
-      [{ title: 'The Act', url: act.url, section: 's.8' }],
-      false,
-    );
-    expect(moved!.states).toBeUndefined();
+  it('treats any rewritten part of a citation as a new source, and keeps the stored one', () => {
+    for (const rewritten of [
+      { section: 's.8' },
+      { number: '9 of 1961' },
+      { issuer: 'Another body' },
+      { date: '1962-01-01' },
+      { accessed: '2027-01-01' },
+    ]) {
+      const next = mergeSources([act], [{ title: 'The Act', url: act.url, ...rewritten }], all);
+      expect(next, JSON.stringify(rewritten)).toEqual([
+        expect.objectContaining({ id: 'entered_1', kind: 'secondary' }),
+        act,
+      ]);
+      expect(next[0]).not.toHaveProperty('section');
+      expect(next[0]).not.toHaveProperty('states');
+    }
+    expect(mergeSources([act], [{ title: 'The Act', url: act.url }], all)).toEqual([act]);
   });
 
   it('refuses an eleventh source rather than dropping a cited one', () => {
     const sent = Array.from({ length: 10 }, (_, i) => ({ title: `Note ${i}` }));
-    expect(() => mergeSources([act], sent, true)).toThrow('errors.rules.tooManySources');
-    expect(mergeSources([act], sent.slice(0, 9), true)).toHaveLength(10);
+    expect(() => mergeSources([act], sent, all)).toThrow('errors.rules.tooManySources');
+    expect(mergeSources([act], sent.slice(0, 9), all)).toHaveLength(10);
   });
 });
 

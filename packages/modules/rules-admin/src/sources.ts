@@ -1,11 +1,12 @@
 /*
  * The sources of a value: what a save, a changed value and an uploaded file may do to them. Pure.
  * A cited source vouches for the figure its text states (`states`), at the address it was read.
+ * A draft never becomes "primary confirmed" by itself: only verification by someone else does that.
  */
 
 import { ValidationError } from '@solarhr/core';
-import { isBusinessDate, stableStringify, type FieldValue } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { isBusinessDate, type FieldValue } from '@solarhr/rules';
+import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 
 export type StoredSource = FieldProvenance['sources'][number];
 
@@ -13,7 +14,7 @@ export interface SourceInput {
   id?: string | undefined;
   title: string;
   url?: string | undefined;
-  kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
+  kind?: StoredSource['kind'] | undefined;
   accessed?: string | undefined;
   issuer?: string | undefined;
   number?: string | undefined;
@@ -30,6 +31,7 @@ export interface ValueProvenance {
 }
 
 const MAX_SOURCES = 10;
+const KINDS = ['primary', 'official_summary', 'secondary', 'catalogue'] as const;
 const CITATION = ['issuer', 'number', 'date', 'section'] as const;
 /** What a save may leave out of a source it sends again, and must not blank. */
 const KEPT_WHEN_ABSENT = ['url', 'accessed', ...CITATION] as const;
@@ -47,48 +49,68 @@ export const isWebUrl = (url: string): boolean => /^https?:\/\/\S+$/i.test(url);
 export const isPersonSource = (s: { id: string }): boolean =>
   s.id === 'reviewer' || s.id.startsWith('entered_');
 
+/** Whether what is sent is the stored citation, word for word (a part left out is not a change). */
+const sameCitation = (sent: SourceInput, stored: StoredSource): boolean =>
+  sent.title.slice(0, 300) === stored.title &&
+  KEPT_WHEN_ABSENT.every((key) => !sent[key] || sent[key] === stored[key]);
+
 /**
- * The sources to store: those sent, each keeping the citation details already stored for the same
- * source. Sources with links are the same only at the same link: a changed link is a new source,
- * with no citation. While the value is still the one the citations were recorded for (`keepCited`),
- * a cited source the save does not mention stays too.
+ * The sources to store: those sent, each keeping the details already stored for the same source.
+ * A citation is its title, link, date read and reference together: change any of them and what is
+ * sent is a new source with no citation. A stored cited source the save does not send stays while
+ * it still speaks for the value (`keep`).
  */
 export function mergeSources(
   stored: readonly StoredSource[],
   sent: readonly SourceInput[],
-  keepCited: boolean,
+  keep: (cited: StoredSource) => boolean,
 ): StoredSource[] {
   const matched = new Set<StoredSource>();
   const next = sent.map((src, i) => {
+    // Sources with links are the same only at the same link; without one, by id or title.
     const sameName = (s: StoredSource) => (!!src.id && s.id === src.id) || s.title === src.title;
-    const old = stored.find(
+    const free = stored.filter(
       (s) => !matched.has(s) && (src.url && s.url ? s.url === src.url : sameName(s)),
     );
+    const old =
+      free.find((s) => isCited(s) && sameCitation(src, s)) ?? free.find((s) => !isCited(s));
     if (old) matched.add(old);
-    const repointed = !old && !!src.url && stored.some((s) => sameName(s) && !!s.url);
+    const altered =
+      !old && stored.some((s) => isCited(s) && (sameName(s) || (!!src.url && s.url === src.url)));
     const merged: Record<string, string> = {
-      id: (repointed ? undefined : (src.id ?? old?.id)) ?? `entered_${i + 1}`,
+      id: (altered ? undefined : (src.id ?? old?.id)) ?? `entered_${i + 1}`,
       title: src.title.slice(0, 300),
       // A cited source stays what it was: the screen sends every typed source as secondary.
-      kind: repointed
+      kind: altered
         ? 'secondary'
         : old && isCited(old)
           ? old.kind
           : (src.kind ?? old?.kind ?? 'secondary'),
     };
     for (const key of KEPT_WHEN_ABSENT) {
-      if (repointed && key !== 'url' && key !== 'accessed') continue;
+      if (altered && key !== 'url' && key !== 'accessed') continue;
       const value = src[key] || old?.[key];
       if (value) merged[key] = key === 'url' ? value.slice(0, 500) : value;
     }
-    // The figure a document states belongs to the document and place it was read at.
-    if (old?.states && CITATION.every((key) => !src[key] || src[key] === old[key]))
-      merged.states = old.states;
+    if (old?.states) merged.states = old.states;
     return merged as unknown as StoredSource;
   });
-  if (keepCited) next.push(...stored.filter((s) => isCited(s) && !matched.has(s)));
+  next.push(...stored.filter((s) => isCited(s) && !matched.has(s) && keep(s)));
   if (next.length > MAX_SOURCES) throw new ValidationError('errors.rules.tooManySources');
   return next;
+}
+
+/**
+ * The confidence a draft may hold after somebody asks for one. A changed value stays where the
+ * change put it (assumed), and nothing typed or uploaded raises a field to confirmed.
+ */
+export function draftConfidence(
+  asked: FieldProvenance['confidence'] | undefined,
+  current: FieldProvenance['confidence'],
+  unchanged: boolean,
+): FieldProvenance['confidence'] {
+  if (!asked || !unchanged) return current;
+  return asked === 'primary_confirmed' ? current : asked;
 }
 
 /** The record of earlier citations inside a note, without its heading. */
@@ -127,9 +149,9 @@ const sameSource = (a: StoredSource, b: StoredSource) => a.title === b.title && 
  * What a field's provenance becomes when its value changes in a draft. `base` is the row of the
  * version the draft was made from.
  *
- * Changed back to the base figure, the base's sources, confidence and review return. A figure a
- * cited source states is confirmed by that source, and what supported the old one comes off.
- * Otherwise the value is assumed, cited sources come off and the note says what they were.
+ * The confidence is always assumed. A citation whose text states the new figure stays, for the
+ * verifier to see; any other comes off and the note says what it was. Changed back to the base
+ * figure, the base's sources, review and note return.
  */
 export function provenanceAfterChange(
   value: FieldValue,
@@ -143,35 +165,33 @@ export function provenanceAfterChange(
     );
     return {
       sources: [...base.sources, ...added].slice(0, MAX_SOURCES),
-      confidence: base.confidence,
+      confidence: 'assumed',
       review: base.review,
       note: base.note,
     };
   }
-  const states = stableStringify(value);
   const stating: StoredSource[] = [];
   for (const s of [...current.sources, ...(base?.sources ?? [])])
-    if (s.states === states && !stating.some((x) => sameSource(x, s))) stating.push(s);
-  const dropped = current.sources.filter((s) => isCited(s) && s.states !== states);
+    if (statesValue(s.states, value) && !stating.some((x) => sameSource(x, s))) stating.push(s);
+  const uncited = current.sources.filter((s) => !isCited(s));
+  const dropped = current.sources.filter((s) => isCited(s) && !statesValue(s.states, value));
   // A note nobody touched in this draft was written about the old figure.
   const own = base && current.note === base.note ? null : current.note;
   const note = withRecord(own?.split(PREVIOUSLY_CITED)[0]?.trim() || null, current.note, dropped);
-  if (stating.length > 0) {
-    const typed = current.sources.filter((s) => isPersonSource(s) && !isCited(s));
-    const primary = stating.some((s) => s.kind === 'primary');
-    return {
-      sources: [...stating, ...typed].slice(0, MAX_SOURCES),
-      confidence: primary ? 'primary_confirmed' : 'assumed',
-      review: `Changed to the figure read in ${stating
-        .map((s) => [s.number, s.section].filter(Boolean).join(', '))
-        .join('; ')}. Confirm the value against it.`.slice(0, 1000),
-      note,
-    };
-  }
+  // What supported the old figure does not go on beside a citation for the new one.
+  const others = stating.length > 0 ? uncited.filter(isPersonSource) : uncited;
   return {
-    sources: current.sources.filter((s) => !isCited(s)),
+    sources: [...stating, ...others].slice(0, MAX_SOURCES),
     confidence: 'assumed',
-    review: CHANGED_REVIEW,
+    review:
+      stating.length > 0
+        ? `Cited for this value: ${stating
+            .map((s) => [s.number, s.section].filter(Boolean).join(', '))
+            .join('; ')}. Check that it applies here and for these dates, then verify.`.slice(
+            0,
+            1000,
+          )
+        : CHANGED_REVIEW,
     note,
   };
 }
@@ -194,7 +214,7 @@ export function importedSources(raw: unknown): StoredSource[] {
     const next: Record<string, string | undefined> = {
       id: text('id', 64) ?? `entered_${out.length + 1}`,
       title: text('title', 300) ?? 'Source',
-      kind: s.kind === 'primary' || s.kind === 'catalogue' ? s.kind : 'secondary',
+      kind: KINDS.find((kind) => kind === s.kind) ?? 'secondary',
       url: url && isWebUrl(url) ? url : undefined,
       accessed: isBusinessDate(s.accessed) ? s.accessed : undefined,
       issuer: text('issuer', 200),

@@ -4,7 +4,7 @@
  */
 import type { RuleBook } from '../book';
 import { RulesError } from '../errors';
-import type { FieldValue, PackDefinition, Scope } from '../model';
+import type { FieldValue, PackDefinition, RuleVersion, Scope } from '../model';
 import { rational } from '../rational';
 import { formatRupees } from '../values';
 import { isRegimeSelectorKey } from '../validate';
@@ -17,6 +17,7 @@ import {
 import { SEEDED_STATES, STATE_NAMES, type Seeded } from './seed';
 
 export const OPEN_QUESTIONS: readonly string[] = [
+  'Delhi labour welfare fund: open the Delhi Labour Welfare Board page cited for it and check the contribution provisions; the page’s title lists other subjects first.',
   'Which states and local bodies do the company’s offices and sites fall under? Only MH, GJ, RJ, KA, TN and DL are seeded; Tamil Nadu professional tax is seeded with Greater Chennai Corporation rates.',
   'For office staff, does each state’s Shops and Establishments Act or the OSH Code (with state rules) govern working hours, overtime and leave, and from when? All six states are seeded as old Act (state S&E values are assumed, not checked).',
   'Code wage definition (from 21 Nov 2025): employer PF contributions and statutory bonus are among exclusions (a)–(i) in the half test (Code on Wages s.2(y), SS Code s.2(88)), and ESI is tested on wages so defined, not on gross pay. Confirm the rounding of the add-back and the treatment of pay in kind.',
@@ -215,8 +216,15 @@ const dates = (from: string, to?: string) => `${from} → ${to ?? ''}`.trimEnd()
 const scopeText = (s: Scope) => [s.country, s.state, s.entity, s.grade].filter(Boolean).join('/');
 const sourceLinks = (p: FieldProvenance) =>
   p.sources
-    .map((s) => `${s.url ? `[${s.id}](${s.url})` : s.id}${s.section ? ` ${s.section}` : ''}`)
+    .map(
+      (s) =>
+        `${s.url ? `[${s.id}](${s.url})` : s.id}${s.section ? ` ${s.section}` : ''}${s.kind === 'official_summary' ? ' (official summary)' : ''}`,
+    )
     .join(', ');
+
+/** Confirmed, but on nothing closer to the law than a department's own page or release. */
+const onSummaryOnly = (p: FieldProvenance) =>
+  p.confidence === 'primary_confirmed' && p.sources.every((s) => s.kind === 'official_summary');
 
 export interface SignoffInput {
   readonly packs: readonly PackDefinition[];
@@ -294,25 +302,51 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
     '4. Run `pnpm exec vitest run packages/rules -u` to regenerate this list, then `pnpm check`.',
   );
 
-  const differing = new Map<string, { note: string; where: string[] }>();
-  for (const r of fieldRows) {
-    if (!r.p.note?.startsWith('DIFFERS:')) continue;
-    const key = `${r.s.version.packKey}.${r.field}|${r.p.note}`;
-    const entry = differing.get(key) ?? { note: r.p.note.slice('DIFFERS: '.length), where: [] };
-    entry.where.push(
-      `${scopeText(r.s.version.scope)}${r.s.version.regime ? ` ${r.s.version.regime}` : ''} ${dates(r.s.version.effectiveFrom, r.s.version.effectiveTo)}`,
-    );
-    differing.set(key, entry);
-  }
-  push(
-    '',
-    `## Where the primary text differs from the seeded value — ${differing.size}`,
-    '',
+  const placeAndDates = (v: RuleVersion) =>
+    `${scopeText(v.scope)}${v.regime ? ` ${v.regime}` : ''} ${dates(v.effectiveFrom, v.effectiveTo)}`;
+  /** A section of its own with its count in rows, rows with the same words on one line. */
+  const section = (
+    title: string,
+    intro: string,
+    said: (p: FieldProvenance) => string | undefined,
+  ) => {
+    const groups = new Map<string, { name: string; text: string; places: string[] }>();
+    let count = 0;
+    for (const r of fieldRows) {
+      const text = said(r.p);
+      if (text === undefined) continue;
+      count += 1;
+      const name = `${r.s.version.packKey}.${r.field}`;
+      const entry = groups.get(`${name}|${text}`) ?? { name, text, places: [] };
+      entry.places.push(placeAndDates(r.s.version));
+      groups.set(`${name}|${text}`, entry);
+    }
+    push('', `## ${title} — ${count} rows`, '', intro, '');
+    for (const g of groups.values()) push(`- \`${g.name}\` (${g.places.join('; ')}) — ${g.text}`);
+  };
+  const after = (p: FieldProvenance, start: string) =>
+    p.note?.startsWith(start) ? p.note.slice(start.length).trim() : undefined;
+  section(
+    'Where the primary text differs from the seeded value',
     'No value was changed. A change is a new effective-dated version, which changes pay: the CA decides.',
-    '',
+    (p) => after(p, 'DIFFERS:'),
   );
-  for (const [key, { note, where }] of differing)
-    push(`- \`${key.split('|')[0]}\` (${where.join('; ')}) — ${note}`);
+  section(
+    'Central sphere only',
+    'Read in a central notification or the Central Rules, which do not usually govern a private establishment. Find the State’s text.',
+    (p) => after(p, 'Central sphere only:'),
+  );
+  section(
+    'To confirm (a government text is cited)',
+    'A government text is cited but leaves the point open. Not confirmed.',
+    (p) => after(p, 'To confirm:'),
+  );
+  section(
+    'Confirmed on an official summary only',
+    'A department’s own page or press release states the figure; the Act, Rules or notification was not read for it.',
+    (p) =>
+      onSummaryOnly(p) ? p.sources.map((x) => `${x.title}, ${x.section}`).join('; ') : undefined,
+  );
 
   const lowRows = fieldRows.filter((r) => r.p.confidence === 'assumed');
   push('', `## Low-confidence values (assumed) — ${lowRows.length}`, '');
@@ -347,7 +381,7 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
         if (!value || !p) continue;
         const confirm = p.note ? `${p.review} _Note: ${p.note}_` : p.review;
         push(
-          `| ${spec.name} | ${scopeText(v.scope)} | ${v.regime ?? ''} | ${dates(v.effectiveFrom, v.effectiveTo)} | ${cell(formatSeeded(value))} | ${sourceLinks(p)} | ${CONFIDENCE_LABEL[p.confidence]} | ${cell(confirm)} |`,
+          `| ${spec.name} | ${scopeText(v.scope)} | ${v.regime ?? ''} | ${dates(v.effectiveFrom, v.effectiveTo)} | ${cell(formatSeeded(value))} | ${sourceLinks(p)} | ${CONFIDENCE_LABEL[p.confidence]}${onSummaryOnly(p) ? ' (official summary)' : ''} | ${cell(confirm)} |`,
         );
         const text =
           value.kind === 'formula'
@@ -400,7 +434,7 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
   );
   for (const s of [...sources.values()].sort((a, b) => a.id.localeCompare(b.id))) {
     push(
-      `| ${s.id} | ${cell(s.url ? `[${s.title}](${s.url})` : s.title)} | ${cell(s.issuer ?? '')} | ${cell(s.number ?? '')} | ${s.date ?? ''} | ${s.kind} | ${s.accessed ?? ''} |`,
+      `| ${s.id} | ${cell(s.url ? `[${s.title}](${s.url})` : s.title)} | ${cell(s.issuer ?? '')} | ${cell(s.number ?? '')} | ${s.date ?? ''} | ${s.kind.replace('_', ' ')} | ${s.accessed ?? ''} |`,
     );
   }
   push('');

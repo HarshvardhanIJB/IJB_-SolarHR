@@ -20,6 +20,7 @@ const createCaller = createCallerFactory(appRouter);
 describe.skipIf(!gate.available)('rule citations survive a save (database)', () => {
   let t: SeededTestDatabase;
   let baseVersionId: string;
+  let karnatakaId: string;
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -30,6 +31,16 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
       .from(ruleVersions)
       .where(and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.versionKey, 'pf.IN.2026-09-17')));
     baseVersionId = row!.id;
+    const [ka] = await t.client.db
+      .select({ id: ruleVersions.id })
+      .from(ruleVersions)
+      .where(
+        and(
+          eq(ruleVersions.orgId, t.orgId),
+          eq(ruleVersions.versionKey, 'working_hours.IN-KA.old_act.2025-04-01'),
+        ),
+      );
+    karnatakaId = ka!.id;
   }, 300_000);
   afterAll(() => t?.drop());
 
@@ -83,7 +94,7 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     expect(after.map((s) => s.title)).toEqual(['Our own note', cited.title]);
     expect(after[1]).toEqual(cited);
 
-    // Citation fields sent are stored and returned.
+    // A rewritten section is a new source with no citation; the stored one stays beside it.
     await hr().save({
       id: draft.id,
       patch: {
@@ -94,11 +105,25 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
         },
       },
     });
-    const edited = (await ceiling(draft.id)).sources[0]!;
-    expect(edited.section).toBe('para 2');
-    expect(edited.number).toBe(cited.number);
-    expect(edited.issuer).toBe(cited.issuer);
-    expect(edited.date).toBe(cited.date);
+    const [rewritten, stored] = (await ceiling(draft.id)).sources;
+    expect(rewritten!.section).toBeUndefined();
+    expect(rewritten!.kind).toBe('secondary');
+    expect(stored).toEqual(cited);
+
+    // Citation fields of a new source are stored and returned.
+    const later = {
+      title: 'A later order',
+      url: 'https://egazette.gov.in/later.pdf',
+      issuer: 'A ministry',
+      number: 'S.O. 1(E)',
+      date: '2027-01-01',
+      section: 'para 2',
+    };
+    await hr().save({
+      id: draft.id,
+      patch: { provenance: { wage_ceiling: { sources: [later] } } },
+    });
+    expect((await ceiling(draft.id)).sources[0]).toMatchObject(later);
 
     // A save that does not mention sources leaves them.
     const kept = (await ceiling(draft.id)).sources;
@@ -162,6 +187,10 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
         id: draft.id,
         patch: { provenance: { wage_ceiling: { sources: [{ title: 'A note', ...source }] } } },
       });
+    // The control: the same save with good values is accepted.
+    await expect(
+      send({ accessed: '2026-12-26', date: '2026-01-31', url: 'https://egazette.gov.in/a.pdf' }),
+    ).resolves.toMatchObject({ ok: true });
     for (const bad of [
       { accessed: '2026-99-99' },
       { date: '2026-02-30' },
@@ -169,5 +198,79 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
       { url: 'file:///etc/hosts' },
     ])
       await expect(send(bad), JSON.stringify(bad)).rejects.toThrow();
+  });
+
+  const fifty = { kind: 'count' as const, value: '50' };
+  const overtime = async (id: string) =>
+    (await hr().get({ id })).fields.find((f) => f.field === 'overtime_limit_hours')!;
+
+  it('does not confirm the law’s figure typed with a blog as its source', async () => {
+    const draft = await hr().create({
+      mode: 'new_effective',
+      baseVersionId: karnatakaId,
+      effectiveFrom: '2027-04-01',
+      changeNote: 'Test',
+    });
+    const saved = await hr().save({
+      id: draft.id,
+      patch: {
+        values: { overtime_limit_hours: fifty },
+        provenance: {
+          overtime_limit_hours: {
+            sources: [{ title: 'A blog' }],
+            confidence: 'primary_confirmed',
+          },
+        },
+      },
+    });
+    expect(saved.ok).toBe(true);
+    const field = await overtime(draft.id);
+    expect(field.confidence).toBe('assumed');
+    expect(field.sources.map((s) => [s.title === 'A blog', s.forValue])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+
+    // Asking again on a later save changes nothing.
+    await hr().save({
+      id: draft.id,
+      patch: { provenance: { overtime_limit_hours: { confidence: 'primary_confirmed' } } },
+    });
+    expect((await overtime(draft.id)).confidence).toBe('assumed');
+  });
+
+  it('carries no confirmation to a copy for another state', async () => {
+    const draft = await hr().create({
+      mode: 'new_effective',
+      baseVersionId: karnatakaId,
+      effectiveFrom: '2031-04-01',
+      scope: { country: 'IN', state: 'MH' },
+      changeNote: 'Test',
+    });
+    for (const f of (await hr().get({ id: draft.id })).fields) {
+      expect(f.confidence, f.field).not.toBe('primary_confirmed');
+      expect(f.verification, f.field).toBe('unverified');
+    }
+    expect(
+      (await hr().save({ id: draft.id, patch: { values: { overtime_limit_hours: fifty } } })).ok,
+    ).toBe(true);
+    expect((await overtime(draft.id)).confidence).toBe('assumed');
+  });
+
+  it('gives a value changed back its citation, unconfirmed', async () => {
+    const draft = await hr().create({
+      mode: 'new_effective',
+      baseVersionId,
+      effectiveFrom: '2032-04-01',
+      changeNote: 'Test',
+    });
+    const before = await ceiling(draft.id);
+    expect(before.confidence).toBe('primary_confirmed');
+    for (const value of [{ kind: 'money' as const, paise: '3000000' }, before.value])
+      await hr().save({ id: draft.id, patch: { values: { wage_ceiling: value as never } } });
+    const after = await ceiling(draft.id);
+    expect(after.value).toEqual(before.value);
+    expect(after.sources).toEqual(before.sources);
+    expect(after.confidence).toBe('assumed');
   });
 });

@@ -14,7 +14,7 @@
  */
 import type { FieldValue } from '../model';
 import { stableStringify } from '../serialize';
-import type { FieldProvenance, SourceRef } from './provenance';
+import { deductionMonths, type FieldProvenance, type SourceRef } from './provenance';
 
 const READ = '2026-12-25';
 
@@ -38,7 +38,9 @@ export const OFFICIAL_HOSTS: Readonly<Record<string, string>> = {
   'egazette.gov.in': 'Gazette of India',
   'indiacode.gov.in': 'India Code, Legislative Department, Government of India',
   'labour.maharashtra.gov.in': 'Labour Department, Government of Maharashtra',
-  'cdnbbsr.s3waas.gov.in': 'Government of India file store for government websites (S3WaaS)',
+  // The Government of India's file store for government websites. The files cited sit in the
+  // folders of Maharashtra's Law and Judiciary Department and of the Union Law Ministry.
+  'cdnbbsr.s3waas.gov.in': 'Government websites’ file store (S3WaaS), Government of India',
   'labour.delhi.gov.in': 'Labour Department, Government of NCT of Delhi',
   'dlwb.delhi.gov.in': 'Delhi Labour Welfare Board',
   'pdunass.epfo.gov.in': 'EPFO’s national training academy',
@@ -59,6 +61,12 @@ export const OFFICIAL_HOSTS: Readonly<Record<string, string>> = {
 
 /** The host of an https address (this package has no URL parser). */
 export const hostOf = (url: string): string => url.split('/')[2] ?? '';
+
+/** A department's own page or release: confirms, but is labelled for what it is. */
+const summary = (...args: Parameters<typeof doc>): Doc => ({
+  ...doc(...args),
+  kind: 'official_summary',
+});
 
 /** A document and the section, rule or paragraph of it that states the value. */
 const at = (d: Doc, section: string): SourceRef => ({ ...d, section });
@@ -174,7 +182,7 @@ const ESI_REGS_2026 = doc(
   '2026-11-20',
   `${EGAZETTE}/278125.pdf`,
 );
-const ESIC_PAGE = doc(
+const ESIC_PAGE = summary(
   'esic_contribution_page',
   "Employees' State Insurance Corporation",
   'ESIC: Contribution',
@@ -322,7 +330,7 @@ const RULES_2026 = doc(
   'https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-03/En-Notified-IT-Rules-2026-20-03-2026.pdf',
 );
 const rule = (section: string): SourceRef => at(RULES_2026, section);
-const RATES_2026 = doc(
+const RATES_2026 = summary(
   'it_dept_rates_2026',
   'Income Tax Department',
   'Tax rates, tax year 2026-27',
@@ -331,7 +339,7 @@ const RATES_2026 = doc(
   `${IT_HOST}%E2%80%8Btax-rates-2`,
 );
 const rates = (section: string): SourceRef => at(RATES_2026, section);
-const PORTAL = doc(
+const PORTAL = summary(
   'it_portal_salaried_ay2627',
   'Income Tax Department',
   'Salaried individuals for AY 2026-27',
@@ -349,7 +357,7 @@ const SCH3 = act2025('sch3', 'schedule-iii-6', 'Schedule III, Table Sl. No. 11 a
 
 // ---- states
 
-const MH_PT = doc(
+const MH_PT = summary(
   'mh_pt_schedule',
   'Maharashtra Goods and Services Tax Department',
   'Rate schedules under the Professions Tax Act, 1975',
@@ -373,7 +381,7 @@ const KA_PT_2025 = doc(
   '2025-04-15',
   'https://dpal.karnataka.gov.in/uploads/media_to_upload1751017993.pdf',
 );
-const GJ_PT = doc(
+const GJ_PT = summary(
   'gj_pt_rates',
   'Commercial Tax Department, Gujarat',
   'Rate of profession tax (State Government designated authority)',
@@ -381,7 +389,7 @@ const GJ_PT = doc(
   '2022-04-01',
   'https://commercialtax.gujarat.gov.in/vatwebsite/download/schedule/Rate_of_Profession_Tax.pdf',
 );
-const TN_PT = doc(
+const TN_PT = summary(
   'gcc_pt_release',
   'Greater Chennai Corporation',
   'Deduction and remittance of profession tax by employers',
@@ -392,7 +400,7 @@ const TN_PT = doc(
 const MH_LWF = doc(
   'mh_lwf_act',
   'Maharashtra State Legislature',
-  'Maharashtra Labour Welfare Fund Act, 1953, with Mah. 25 of 2024 (government file store copy)',
+  'Maharashtra Labour Welfare Fund Act, 1953, with Mah. 25 of 2024 (Law and Judiciary Department file)',
   'Bombay Act XL of 1953',
   '2024-03-18',
   'https://cdnbbsr.s3waas.gov.in/s36a4cbdaedcbda0fa8ddc7ea32073c475/uploads/2025/02/202502061067892559.pdf',
@@ -513,8 +521,8 @@ export interface Finding {
   readonly fields: readonly string[];
   readonly cites: readonly SourceRef[];
   readonly note?: string;
-  /** Where the text differs and states a plain value: that value, by field. */
-  readonly law?: Readonly<Record<string, FieldValue>>;
+  /** The value the text states where it is not the seeded one, by field (`states` strings). */
+  readonly law?: Readonly<Record<string, string>>;
 }
 
 const finding = (
@@ -550,10 +558,11 @@ const unsettled = (
   fields: string,
   cites: readonly SourceRef[],
   note: string,
-) => finding('unsettled', ids, fields, cites, note);
-const count = (value: string): FieldValue => ({ kind: 'count', value });
-const text = (value: string): FieldValue => ({ kind: 'text', value });
-const bool = (value: boolean): FieldValue => ({ kind: 'boolean', value });
+  law?: Finding['law'],
+) => finding('unsettled', ids, fields, cites, note, law);
+const count = (value: string) => stableStringify({ kind: 'count', value });
+const text = (value: string) => stableStringify({ kind: 'text', value });
+const bool = (value: boolean) => stableStringify({ kind: 'boolean', value });
 
 // ---- pf
 
@@ -947,6 +956,7 @@ const HOURS_FINDINGS: Finding[] = [
     'overtime_limit_hours overtime_limit_period',
     [at(OSH_RULES, 'r.69, proviso')],
     `${CENTRAL_RULE} They allow at most 144 overtime hours a quarter.`,
+    { overtime_limit_hours: count('144'), overtime_limit_period: text('quarter') },
   ),
 
   ok(HOURS('MH'), 'weekly_hours', [at(MH_SHOPS, 's.12')]),
@@ -956,6 +966,11 @@ const HOURS_FINDINGS: Finding[] = [
     'daily_hours spread_over_hours overtime_limit_hours',
     [at(MH_SHOPS, 'ss.12, 14 and 15'), at(MH_ORDINANCE, 'cls. 5 to 7')],
     MH_UNRESOLVED,
+    {
+      daily_hours: count('10'),
+      spread_over_hours: count('12'),
+      overtime_limit_hours: count('144'),
+    },
   ),
 
   ok(HOURS('GJ'), 'weekly_hours', [at(GJ_SHOPS, 's.12')]),
@@ -1174,6 +1189,7 @@ const STATE_FINDINGS: Finding[] = [
     'due',
     [at(TN_PT, 'Rule 277(2) and (3) as quoted')],
     'deducted from the August and January pay (remitted by 30 September for August), not September and March.',
+    { due: deductionMonths([8, 1]) },
   ),
   ok(LWF('MH'), `${LWF_FIELDS} due`, [at(MH_LWF, 's.6BB(2)-(4)')]),
   ok(LWF('MH'), 'coverage', [at(MH_LWF, 's.2(2)')]),
@@ -1185,7 +1201,12 @@ const STATE_FINDINGS: Finding[] = [
     [at(KA_LWF, 'principal Act 1965, s.2(2)')],
     'The Act’s “employee” is skilled or unskilled, manual or clerical work; managerial and supervisory staff may be outside it.',
   ),
-  ok(LWF('DL'), `${LWF_FIELDS} due`, [at(DL_LWF, 'the contributions provision on the page')]),
+  ok(
+    LWF('DL'),
+    `${LWF_FIELDS} due`,
+    [at(DL_LWF, 'the contributions provision on the page')],
+    'The board’s page lists other subjects in its title before contributions: a person should open it and check.',
+  ),
   unsettled(
     LWF('TN'),
     'employee_amount employer_amount frequency',
@@ -1237,11 +1258,22 @@ function short(value: FieldValue): string {
   }
 }
 
+/** The note of a row that is not confirmed: it opens with what kind of open row it is. */
+function openNote(f: Finding, value: FieldValue): string | undefined {
+  if (f.status === 'differs') return `DIFFERS: seeded ${short(value)}; ${f.note}`;
+  if (!f.note || /^(Central sphere only|To confirm):/.test(f.note)) return f.note;
+  return `To confirm: ${f.note}`;
+}
+
 /** What a confirmed row's reviewer is told: what was read, where and when. */
-const readText = (cites: readonly SourceRef[]): string =>
-  `Read in ${cites
+const readText = (cites: readonly SourceRef[]): string => {
+  const summaryOnly = cites.every((c) => c.kind === 'official_summary');
+  const read = cites
     .map((c) => `${c.number}, ${c.section} (${hostOf(c.url!)}, ${c.accessed})`)
-    .join('; ')}. Confirm the value against it.`.slice(0, 1000);
+    .join('; ');
+  const what = summaryOnly ? ' (official summary, not the Act or Rules)' : '';
+  return `Read in ${read}${what}. Confirm the value against it.`.slice(0, 1000);
+};
 
 /**
  * A field's provenance with what the government sources say laid over it. Each citation records
@@ -1264,9 +1296,12 @@ export function withPrimary(
       ...(f.note !== undefined ? { note: f.note } : {}),
     };
   }
+  // Where two texts are cited, the last is the later one, which states the new figure.
   const law = f.law?.[field];
-  const cites = law ? f.cites.map((c) => ({ ...c, states: stableStringify(law) })) : f.cites;
-  const note = f.status === 'differs' ? `DIFFERS: seeded ${short(value)}; ${f.note}` : f.note;
+  const cites = law
+    ? f.cites.map((c, i) => (i === f.cites.length - 1 ? { ...c, states: law } : c))
+    : f.cites;
+  const note = openNote(f, value);
   return {
     // A row an earlier reading marked confirmed does not stay so once the text leaves it open.
     confidence: seeded.confidence === 'primary_confirmed' ? 'secondary_only' : seeded.confidence,

@@ -17,6 +17,7 @@ import {
   regimeSelectorDefinition,
   regimeSelectorKey,
   ruleVersionSchema,
+  stableStringify,
   versionShapeIssues,
   type FieldValue,
   type PackDefinition,
@@ -25,13 +26,19 @@ import {
   type RuleVersion,
   type Scope,
 } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import { ENTITY_TYPE } from './constants';
 import { RuleInvalidError, RuleRefusedError, type FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
 import { rulePacksResource, ruleVersionsResource } from './resources';
 import { basePack, getVersionDetail, userNames, type VersionDetail } from './read';
-import { mergeSources, noteBesideRecord, type SourceInput, type StoredSource } from './sources';
+import {
+  draftConfidence,
+  mergeSources,
+  noteBesideRecord,
+  type SourceInput,
+  type StoredSource,
+} from './sources';
 import {
   assertEndDateMoveAllowed,
   bumpRevision,
@@ -298,6 +305,9 @@ export async function createDraft(
 
 /** Copies source, confidence and sign-off of fields whose value is unchanged from the base version. */
 async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRow): Promise<void> {
+  // A copy for another place: what was confirmed or signed off for the first says nothing of it.
+  const elsewhere =
+    stableStringify(rowToVersion(from).scope) !== stableStringify(rowToVersion(to).scope);
   const base = await s.tx
     .select()
     .from(ruleFieldProvenance)
@@ -318,13 +328,17 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
       .update(ruleFieldProvenance)
       .set({
         sources: b.sources,
-        confidence: b.confidence,
+        confidence: elsewhere ? 'assumed' : b.confidence,
         review: b.review,
         note: b.note,
-        verification: b.verification,
-        verifiedBy: b.verifiedBy,
-        verifiedAt: b.verifiedAt,
-        verificationNote: b.verificationNote,
+        ...(elsewhere
+          ? {}
+          : {
+              verification: b.verification,
+              verifiedBy: b.verifiedBy,
+              verifiedAt: b.verifiedAt,
+              verificationNote: b.verificationNote,
+            }),
         // Unchanged values keep their original author: copying is not entering.
         enteredBy: b.enteredBy,
         enteredAt: b.enteredAt,
@@ -454,18 +468,27 @@ async function applyProvenance(
   const base = new Map(
     (row.basedOnId ? await rowsOf(row.basedOnId) : []).map((r) => [r.field, r.valueHash]),
   );
+  const values = row.values as Record<string, FieldValue>;
   for (const [field, update] of Object.entries(provenance)) {
-    const set: Partial<typeof ruleFieldProvenance.$inferInsert> = { updatedAt: new Date() };
     const current = stored.get(field);
+    const value = values[field];
+    if (!current || !value) continue;
+    const unchanged = current.valueHash === base.get(field);
+    const set: Partial<typeof ruleFieldProvenance.$inferInsert> = { updatedAt: new Date() };
     if (update.sources)
       set.sources = mergeSources(
-        (current?.sources ?? []) as StoredSource[],
+        current.sources as StoredSource[],
         update.sources,
-        !!current && current.valueHash === base.get(field),
+        (cited) => unchanged || statesValue(cited.states, value),
       );
-    if (update.confidence) set.confidence = update.confidence;
+    if (update.confidence)
+      set.confidence = draftConfidence(
+        update.confidence,
+        current.confidence as FieldProvenance['confidence'],
+        unchanged,
+      );
     // The record of what was cited before a value changed stays beside a new note.
-    if (update.note !== undefined) set.note = noteBesideRecord(update.note, current?.note ?? null);
+    if (update.note !== undefined) set.note = noteBesideRecord(update.note, current.note);
     await s.tx
       .update(ruleFieldProvenance)
       .set(set)

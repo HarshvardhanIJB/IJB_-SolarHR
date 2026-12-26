@@ -111,7 +111,7 @@ const patch = z.object({
               id: z.string().max(64).optional(),
               title: z.string().min(1).max(300),
               url: webUrl.optional(),
-              kind: z.enum(['primary', 'secondary', 'catalogue']).optional(),
+              kind: z.enum(['primary', 'official_summary', 'secondary', 'catalogue']).optional(),
               accessed: dateSchema.optional(),
               // The citation of a government source. Left out, what is stored is kept.
               issuer: z.string().max(200).optional(),

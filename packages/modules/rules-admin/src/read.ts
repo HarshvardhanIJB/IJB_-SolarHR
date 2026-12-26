@@ -8,7 +8,7 @@ import {
   type Regime,
   type Scope,
 } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import {
   getVersionRow,
   requirePermission,
@@ -32,7 +32,8 @@ export interface FieldState {
   label: string | null;
   kind: FieldValue['kind'];
   value: FieldValue;
-  sources: FieldProvenance['sources'];
+  /** `forValue`: the cited text states the figure the field holds now. */
+  sources: (FieldProvenance['sources'][number] & { forValue: boolean })[];
   confidence: FieldProvenance['confidence'];
   review: string;
   note: string | null;
@@ -163,7 +164,10 @@ export async function getVersionDetail(s: ScopedSession, id: string): Promise<Ve
         label: spec.label ?? null,
         kind: value.kind,
         value,
-        sources: (prov?.sources ?? []) as FieldProvenance['sources'],
+        sources: ((prov?.sources ?? []) as FieldProvenance['sources']).map((source) => ({
+          ...source,
+          forValue: statesValue(source.states, value),
+        })),
         confidence: (prov?.confidence ?? 'assumed') as FieldProvenance['confidence'],
         review: prov?.review ?? '',
         note: prov?.note ?? null,

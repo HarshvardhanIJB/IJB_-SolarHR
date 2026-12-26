@@ -84,10 +84,12 @@
     "opensNew": "(opens in a new tab)",
     "sourceKind": {
       "primary": "Primary document",
+      "official_summary": "Official summary",
       "secondary": "Secondary source",
       "catalogue": "Catalogue or assumption"
     },
     "accessed": "read {date}",
+    "citedForValue": "Cited for this value",
     "noSource": "No source recorded for this value.",
     "toConfirm": "To confirm:",
     "verifiedBy": "Verified by {name} on {date}",

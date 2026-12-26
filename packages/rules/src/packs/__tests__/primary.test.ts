@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { stableStringify } from '../../serialize';
+import { deductionMonths, statesValue } from '../provenance';
 import { hostOf, OFFICIAL_HOSTS, PRIMARY_FINDINGS } from '../primary';
 import { STATUTORY_SEEDS, STATUTORY_VERSIONS } from '../index';
 
@@ -19,7 +20,7 @@ describe('citations from primary sources', () => {
       const at = `${id}.${field}`;
       const complete = p.sources.filter(
         (s) =>
-          s.kind === 'primary' &&
+          (s.kind === 'primary' || s.kind === 'official_summary') &&
           !!s.issuer &&
           !!s.title &&
           !!s.number &&
@@ -116,6 +117,60 @@ describe('citations from primary sources', () => {
     for (const { id, field, p } of fields)
       if (open.has(`${id}|${field}`))
         expect(p.confidence, `${id}.${field}`).not.toBe('primary_confirmed');
+  });
+
+  it('calls nothing on a private site a primary document', () => {
+    for (const { id, field, p } of fields)
+      for (const s of p.sources)
+        if (s.url && (s.kind === 'primary' || s.kind === 'official_summary'))
+          expect(hostOf(s.url), `${id}.${field}`).toMatch(/\.gov\.in$/);
+  });
+
+  it('names an official summary as one, on the row', () => {
+    const summaryOnly = fields.filter(
+      (f) =>
+        f.p.confidence === 'primary_confirmed' &&
+        f.p.sources.every((s) => s.kind === 'official_summary'),
+    );
+    expect(summaryOnly.length).toBeGreaterThan(0);
+    for (const { id, field, p } of summaryOnly)
+      expect(p.review, `${id}.${field}`).toContain('official summary');
+    // The pages and releases, never an Act, Rules or gazette.
+    for (const { p } of fields)
+      for (const s of p.sources)
+        if (s.url?.includes('esic.gov.in/contribution') || s.url?.includes('PT_Press_Release'))
+          expect(s.kind).toBe('official_summary');
+  });
+
+  it('says of every open row whether it is central only or to be confirmed', () => {
+    const open = PRIMARY_FINDINGS.filter((f) => f.status === 'unsettled').flatMap((f) =>
+      f.ids.flatMap((id) => f.fields.map((field) => `${id}|${field}`)),
+    );
+    for (const { id, field, p } of fields)
+      if (open.includes(`${id}|${field}`))
+        expect(p.note, `${id}.${field}`).toMatch(/^(Central sphere only|To confirm): /);
+  });
+
+  it('records what a differing text states where it states a figure', () => {
+    const stated = (id: string, field: string) => {
+      const seed = STATUTORY_SEEDS.find((s) => s.version.id === id)!;
+      return seed.provenance[field]!.sources.flatMap((s) => (s.states ? [s] : []));
+    };
+    const mh = stated('working_hours.IN-MH.old_act.2025-04-01', 'daily_hours');
+    expect(mh.map((s) => [s.number, s.states])).toEqual([
+      ['Ordinance VIII of 2025', stableStringify({ kind: 'count', value: '10' })],
+    ]);
+    expect(stated('working_hours.IN.new_code.2025-11-21', 'overtime_limit_hours')[0]!.states).toBe(
+      stableStringify({ kind: 'count', value: '144' }),
+    );
+    const [due] = stated('professional_tax.IN-TN.2025-04-01', 'due');
+    expect(due!.states).toBe(deductionMonths([8, 1]));
+    const calendar = (months: number[]) => ({
+      kind: 'calendar' as const,
+      entries: [{ id: 'deduction', label: 'Deduct', months, day: 'last' as const, monthOffset: 0 }],
+    });
+    expect(statesValue(due!.states, calendar([1, 8]))).toBe(true);
+    expect(statesValue(due!.states, calendar([9, 3]))).toBe(false);
   });
 
   // The rules screen's input limits: provenance copied into a draft must still save.
