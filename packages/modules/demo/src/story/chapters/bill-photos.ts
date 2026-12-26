@@ -4,6 +4,7 @@ import {
   SAMPLE_MARK,
   addBill,
   askReaderOn,
+  storedUpload,
   completeBillPhoto,
   createClaim,
   createStandInReader,
@@ -83,13 +84,15 @@ async function photoBill(
     body: new Uint8Array(bytes),
   });
   if (!response.ok) throw new Error(`bill upload refused by the storage (${response.status})`);
-  await ctx.as(who, (s) =>
-    completeBillPhoto(
-      s,
-      { claimId, billId, intentId: ticket.intentId, position: photo.position },
-      {},
-      // The stand-in reads it: the key named here is never used.
-      { apiKey: 'stand-in', model: 'stand-in' },
+  storedUpload(
+    await ctx.as(who, (s) =>
+      completeBillPhoto(
+        s,
+        { claimId, billId, intentId: ticket.intentId, position: photo.position },
+        {},
+        // The stand-in reads it: the key named here is never used.
+        { apiKey: 'stand-in', model: 'stand-in' },
+      ),
     ),
   );
   await runBillReadSweep(ctx.db, {

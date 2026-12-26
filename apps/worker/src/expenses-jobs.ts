@@ -49,12 +49,23 @@ async function registerBillJobs(
         `[worker] bill reading done=${result.done} failed=${result.failed} timedOut=${result.timedOut} skipped=${result.skipped}`,
       );
     }
+    for (const p of result.problems) {
+      console.warn(
+        `[worker] bill not read capture=${p.captureId} code=${p.code} error=${p.errorClass} status=${p.status ?? '-'}`,
+      );
+    }
     return result;
   });
   await boss.createQueue(BILL_PLACES_QUEUE, { policy: 'stately', retryLimit: 1 });
   await boss.work(BILL_PLACES_QUEUE, async () => {
     const result = await runCoordinatePurge(deps.db, { now: deps.now });
     if (result.removed) console.info(`[worker] bill places removed=${result.removed}`);
+    for (const f of result.failures) {
+      console.warn(`[worker] bill places not removed org=${f.id} error=${f.errorClass}`);
+    }
+    if (result.failures.length) {
+      console.warn(`[worker] bill places failed=${result.failures.length}`);
+    }
     return result;
   });
   await boss.createQueue(BILL_UPLOADS_QUEUE, { policy: 'stately', retryLimit: 1 });
@@ -63,6 +74,12 @@ async function registerBillJobs(
       now: deps.now,
     });
     if (result.removed) console.info(`[worker] abandoned bill uploads removed=${result.removed}`);
+    for (const f of result.failures) {
+      console.warn(`[worker] abandoned bill upload not removed id=${f.id} error=${f.errorClass}`);
+    }
+    if (result.failures.length) {
+      console.warn(`[worker] abandoned bill uploads failed=${result.failures.length}`);
+    }
     return result;
   });
   stopBillReadTimer();

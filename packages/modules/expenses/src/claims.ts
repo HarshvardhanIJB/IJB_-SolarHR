@@ -26,7 +26,7 @@ import {
   type ClaimStatus,
   type DimensionKind,
 } from './constants';
-import { commitBillPhoto, NO_POSITION, type PositionInput } from './capture/capture';
+import { commitBillPhoto, NO_POSITION, type PositionInput, type Refused } from './capture/capture';
 import { photoViews, type BillPhotoView } from './capture/views';
 import {
   checkDuplicateReason,
@@ -717,7 +717,7 @@ export async function completeBillUpload(
   intentId: string,
   deps: DocumentDeps = {},
   position: PositionInput = NO_POSITION,
-): Promise<{ documentId: string }> {
+): Promise<{ documentId: string; rejected?: undefined } | Refused> {
   const bill = await ownBill(s, billId);
   const claim = await editableClaim(s, bill.claimId);
   await assertFileAllowed(s, claim);
@@ -738,6 +738,7 @@ export async function completeBillUpload(
     },
     deps,
   );
+  if (result.rejected !== undefined) return { rejected: result.rejected };
   const late = !EDITABLE.includes(claim.status as ClaimStatus);
   await s.tx
     .update(expenseBills)

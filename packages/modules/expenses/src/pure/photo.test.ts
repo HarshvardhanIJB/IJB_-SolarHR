@@ -1,7 +1,13 @@
 import { crc32 as zlibCrc32, deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { cameraJpeg, exifBlock, jpegSegment } from '../photo-fixtures';
-import { scrubPhotoLocation } from './photo';
+import {
+  MAX_CAMERA_BLOCKS,
+  MAX_DIRECTORY_ENTRIES,
+  MAX_XMP_PACKETS,
+  scrubPhotoLocation,
+  type ScrubWork,
+} from './photo';
 import { PNG_SIGNATURE, crc32, pngChunk, pngChunks, pngPixels, stampPng } from './png';
 
 const PLACE = { lat: 18.5204, lng: 73.8567 };
@@ -197,5 +203,147 @@ describe('a PDF as it is kept', () => {
   it('is left exactly as it was when there is nothing to take out', () => {
     const file = Buffer.from('%PDF-1.4 an invented bill');
     expect(scrubPhotoLocation(file)).toMatchObject({ changed: false, place: null, takenAt: null });
+  });
+});
+
+/** `count` camera headers that all point at one directory of `entries` empty entries. */
+function sharedDirectory(count: number, entries: number): Buffer {
+  const headers = Buffer.alloc(count * 14);
+  const directory = headers.length;
+  for (let i = 0; i < count; i += 1) {
+    headers.write('Exif\0\0II*\0', i * 14, 'latin1');
+    headers.writeUInt32LE(directory - (i * 14 + 6), i * 14 + 10);
+  }
+  const table = Buffer.alloc(2 + entries * 12 + 4);
+  table.writeUInt16LE(entries, 0);
+  return Buffer.concat([headers, table]);
+}
+
+const tally = (): ScrubWork => ({ blocks: 0, entries: 0, searched: 0 });
+const PDF = Buffer.from('%PDF-1.4 ');
+
+describe('a file built to be expensive to read', () => {
+  it('is refused before a huge directory is walked', () => {
+    // Few enough blocks to be let through, so it is the directory itself that is refused.
+    const few = tally();
+    expect(
+      scrubPhotoLocation(Buffer.concat([PDF, sharedDirectory(3, 65_535)]), few).bytes,
+    ).toBeNull();
+    expect(few.entries).toBe(0);
+    const work = tally();
+    const file = Buffer.concat([PDF, sharedDirectory(2_000, 65_535)]);
+    expect(scrubPhotoLocation(file, work).bytes).toBeNull();
+    expect(work.entries).toBeLessThanOrEqual(MAX_DIRECTORY_ENTRIES);
+    expect(work.blocks).toBeLessThanOrEqual(MAX_CAMERA_BLOCKS);
+    expect(work.searched).toBeLessThanOrEqual(2 * file.length);
+  });
+
+  it('reads a directory once, and refuses past the number of camera blocks a file can hold', () => {
+    const work = tally();
+    expect(scrubPhotoLocation(sharedDirectory(2_000, 100), work).bytes).toBeNull();
+    expect(work).toMatchObject({ blocks: MAX_CAMERA_BLOCKS });
+    // Refused while the blocks were still being counted, or after one reading of the directory.
+    expect(work.entries).toBeLessThanOrEqual(100);
+    const within = tally();
+    scrubPhotoLocation(sharedDirectory(MAX_CAMERA_BLOCKS, 100), within);
+    expect(within.entries).toBe(100);
+  });
+
+  it('is refused for more XMP packets than a file has, having searched each only to its end', () => {
+    const many = Buffer.concat([PDF, Buffer.from('<rdf:RDF></rdf:RDF>'.repeat(20_000))]);
+    const work = tally();
+    expect(scrubPhotoLocation(many, work).bytes).toBeNull();
+    expect(work.searched).toBeLessThanOrEqual(5 * many.length);
+    const allowed = Buffer.concat([
+      PDF,
+      Buffer.from('<rdf:RDF></rdf:RDF>'.repeat(MAX_XMP_PACKETS)),
+      Buffer.alloc(100_000),
+    ]);
+    const fine = tally();
+    expect(scrubPhotoLocation(allowed, fine)).toMatchObject({ changed: false });
+    // A search for GPS that ran to the end from every packet would be hundreds of times this.
+    expect(fine.searched).toBeLessThanOrEqual(5 * allowed.length);
+  });
+
+  it('is refused for GPS values laid over one another', () => {
+    const block = Buffer.alloc(26 + 2 + 100 * 12 + 4);
+    block.write('II*\0', 0, 'latin1');
+    block.writeUInt32LE(8, 4);
+    block.writeUInt16LE(1, 8);
+    block.writeUInt16LE(0x8825, 10);
+    block.writeUInt16LE(4, 12);
+    block.writeUInt32LE(1, 14);
+    block.writeUInt32LE(26, 18);
+    block.writeUInt16LE(100, 26);
+    for (let i = 0; i < 100; i += 1) {
+      const at = 28 + i * 12;
+      block.writeUInt16LE(99, at);
+      block.writeUInt16LE(1, at + 2);
+      block.writeUInt32LE(1_000, at + 4);
+    }
+    const marked = jpegSegment(0xe1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), block]));
+    const file = Buffer.concat([
+      cameraJpeg(PLACE).subarray(0, 2),
+      marked,
+      Buffer.from([0xff, 0xd9]),
+    ]);
+    expect(scrubPhotoLocation(file).bytes).toBeNull();
+  });
+});
+
+describe('a block with no end of its own', () => {
+  it('refuses a PDF whose GPS packet never closes, and leaves one without GPS alone', () => {
+    const open = Buffer.from('%PDF-1.4 <rdf:RDF> then GPS somewhere later');
+    expect(scrubPhotoLocation(open).bytes).toBeNull();
+    const harmless = Buffer.from('%PDF-1.4 <rdf:RDF> and nothing of a place');
+    expect(scrubPhotoLocation(harmless)).toMatchObject({ changed: false });
+  });
+
+  it('refuses a PDF with an unmarked camera block it cannot read, rather than blank to the end', () => {
+    const file = Buffer.from('%PDF-1.4 Exif\0\0II*\0\xff\xff\xff\xff the rest of it', 'latin1');
+    expect(scrubPhotoLocation(file).bytes).toBeNull();
+  });
+
+  it('keeps a picture that happens to hold such bytes, since it is rebuilt', () => {
+    const file = cameraJpeg(PLACE, 'Exif\0\0II*\0\xff\xff\xff\xff');
+    const done = scrubPhotoLocation(file);
+    expect(done.bytes).not.toBeNull();
+    expect(done.place).not.toBeNull();
+  });
+});
+
+describe('a PNG’s small chunks', () => {
+  it('keeps them only at the size their kind has, and always an empty end', () => {
+    const chunks = pngChunks(PICTURE)!;
+    const file = Buffer.concat([
+      PNG_SIGNATURE,
+      chunks[0]!.whole,
+      pngChunk('gAMA', Buffer.from('owner name')),
+      pngChunk('pHYs', Buffer.alloc(9)),
+      chunks[1]!.whole,
+      pngChunk('IEND', Buffer.from('a place')),
+    ]);
+    const done = scrubPhotoLocation(file);
+    const kept = pngChunks(done.bytes!)!;
+    expect(kept.map((c) => c.type)).toEqual(['IHDR', 'pHYs', 'IDAT', 'IEND']);
+    expect(kept.at(-1)!.data).toHaveLength(0);
+    expect(has(done.bytes, 'a place')).toBe(false);
+  });
+});
+
+describe('a WebP animation', () => {
+  it('drops what is in a frame besides its picture', () => {
+    const chunk = (type: string, data: Buffer) => webp([type, data]).subarray(12);
+    const header = Buffer.alloc(16);
+    const frame = Buffer.concat([
+      header,
+      chunk('VP8 ', Buffer.from('pixels')),
+      chunk('XMP ', Buffer.from('GPS')),
+    ]);
+    const done = scrubPhotoLocation(webp(['ANMF', frame]));
+    expect(has(done.bytes, 'GPS')).toBe(false);
+    expect(Buffer.from(done.bytes!)).toEqual(
+      webp(['ANMF', Buffer.concat([header, chunk('VP8 ', Buffer.from('pixels'))])]),
+    );
   });
 });

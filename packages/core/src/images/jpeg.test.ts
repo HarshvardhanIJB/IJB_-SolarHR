@@ -48,4 +48,25 @@ describe('stripJpegMetadata', () => {
     expect(stripJpegMetadata(Uint8Array.from([...SOI, ...table, ...scan]))).toBeNull();
     expect(stripJpegMetadata(Uint8Array.from([...SOI, 0xff, 0xe1, 0xff, 0xff]))).toBeNull();
   });
+
+  it('keeps the JFIF header and Adobe’s colour transform, and no other application segment', () => {
+    const adobe = segment(0xee, [...text('Adobe'), 0, 100, 0, 0, 0, 0, 2]);
+    const extras = [
+      ...segment(0xe0, text('JFXX\0 a thumbnail with its own Exif')),
+      ...segment(0xe0, [...text('JFIF\0'), 1, 2, 0, 0, 1, 0, 1, 0, 0, ...text('owner')]),
+      ...segment(0xee, text('not the colour transform')),
+      ...segment(0xf0, text('reserved')),
+      ...segment(0xfd, text('reserved')),
+      ...segment(0xc8, text('reserved')),
+    ];
+    const input = [...SOI, ...jfif, ...extras, ...adobe, ...table, ...scan, ...EOI];
+    expect([...stripJpegMetadata(Uint8Array.from(input))!]).toEqual([
+      ...SOI,
+      ...jfif,
+      ...adobe,
+      ...table,
+      ...scan,
+      ...EOI,
+    ]);
+  });
 });

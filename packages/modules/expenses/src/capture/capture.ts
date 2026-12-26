@@ -16,7 +16,11 @@ import {
   geofenceSchema,
   type ScopedSession,
 } from '@solarhr/core';
-import { completeUpload, type DocumentDeps } from '@solarhr/core/documents';
+import {
+  completeUpload,
+  contentMatchesMediaType,
+  type DocumentDeps,
+} from '@solarhr/core/documents';
 import { getObjectStore } from '@solarhr/core/storage';
 import { orgTimeZone, zonedMs } from '@solarhr/module-attendance';
 import { now as clockNow } from '../clock';
@@ -77,6 +81,25 @@ function takenInstant(taken: PhotoFacts['takenAt'], zone: string): Date | null {
 }
 
 /**
+ * An upload that was refused. It is returned, not thrown: the rejection and its audit entry are
+ * written in this transaction and have to commit. The route tells the person afterwards.
+ */
+export interface Refused {
+  rejected: string;
+}
+
+/**
+ * The upload that was stored, or the refusal as the error it is. Call it outside the transaction
+ * that finished the upload: thrown inside, it would take the record of the refusal with it.
+ */
+export function storedUpload<T extends object>(result: T): Exclude<T, Refused> {
+  if ('rejected' in result && typeof result.rejected === 'string') {
+    throw new ValidationError(result.rejected);
+  }
+  return result as Exclude<T, Refused>;
+}
+
+/**
  * Finishes a bill upload. The caller has checked that they may attach a file to `owner`;
  * `documents` is the session the document store is reached with. The photo's location is read,
  * then blanked in the stored bytes before the version is made, so no download ever carries it and
@@ -91,7 +114,7 @@ export async function commitBillPhoto(
     position: PositionInput;
   },
   deps: DocumentDeps = {},
-): Promise<{ documentId: string; capture: CaptureRow }> {
+): Promise<{ documentId: string; capture: CaptureRow; rejected?: undefined } | Refused> {
   const { owner, position } = input;
   checkPosition(position);
   if (!s.actor.userId) throw new NotFoundError();
@@ -115,14 +138,29 @@ export async function commitBillPhoto(
   const bytes = intent.status === 'pending' ? await store.get(intent.storageKey) : null;
   let facts: PhotoFacts = { place: null, takenAt: null };
   let sizeBytes = intent.declaredSizeBytes;
-  // A file that is not what it was said to be is left for the document store to refuse.
-  if (bytes && bytes.length === sizeBytes) {
+  // A file that is not what it was said to be is not read: the document store refuses it.
+  if (
+    bytes &&
+    bytes.length === sizeBytes &&
+    contentMatchesMediaType(bytes, intent.declaredMediaType)
+  ) {
     const scrubbed = scrubPhotoLocation(bytes);
     facts = scrubbed;
     if (!scrubbed.bytes) {
-      // Never stored as it came: the upload goes, and the person is told.
+      // Never stored as it came: the upload goes, on the record, and the person is told.
+      const code = 'errors.expenses.unreadablePhoto';
       await store.delete(intent.storageKey);
-      throw new ValidationError('errors.expenses.unreadablePhoto');
+      await s.tx
+        .update(documentUploadIntents)
+        .set({ status: 'rejected', rejectionCode: code })
+        .where(eq(documentUploadIntents.id, intent.id));
+      await s.audit({
+        action: 'expenses.bill.upload_refused',
+        entityType: 'expenses.bill_upload',
+        entityId: intent.id,
+        metadata: { code },
+      });
+      return { rejected: code };
     }
     if (scrubbed.changed) {
       await store.put(intent.storageKey, scrubbed.bytes, {
@@ -140,7 +178,7 @@ export async function commitBillPhoto(
     ...deps,
     completing: owner.ownerEntityType,
   });
-  if (result.status === 'rejected') throw new ValidationError(result.code);
+  if (result.status === 'rejected') return { rejected: result.code };
   const zone = await orgTimeZone(s);
   const [capture] = await s.tx
     .insert(billCaptures)

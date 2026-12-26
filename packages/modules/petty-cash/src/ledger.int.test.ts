@@ -31,6 +31,7 @@ import { completeUpload } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addBill,
+  storedUpload,
   completeBillUpload as completeClaimBill,
   getClaim,
   createClaim,
@@ -714,7 +715,9 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     );
     const ticket = await as(custodian, (s) => requestClaimBill(s, bill.id, file, deps()));
     await upload(ticket);
-    await as(custodian, (s) => completeClaimBill(s, bill.id, ticket.intentId, deps()));
+    storedUpload(
+      await as(custodian, (s) => completeClaimBill(s, bill.id, ticket.intentId, deps())),
+    );
     const submitted = await as(custodian, (s) => submitClaim(s, claim.id));
 
     // The same number and amount, typed differently.
@@ -790,7 +793,7 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     expect(
       await refusal(() => as(farhan, (s) => completeUpload(s, intent.intentId, deps()))),
     ).toMatch(/moduleOnly/);
-    await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps()));
+    storedUpload(await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps())));
     // A save is a confirmation of a reading only when its values were taken.
     const [capture] = await db()
       .select()
@@ -827,7 +830,7 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     // A better photo replaces it.
     const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(again);
-    await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps()));
+    storedUpload(await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps())));
     expect((await post(photo.id, farhan)).status).toBe('needs_reason');
     expect(await post(photo.id, farhan, 'The shop gave one receipt for two.')).toMatchObject({
       status: 'sent_for_approval',

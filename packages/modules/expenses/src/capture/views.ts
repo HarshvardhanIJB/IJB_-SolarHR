@@ -1,7 +1,7 @@
 import type { ScopedSession } from '@solarhr/core';
 import { CLAIM_ENTITY, EMERGENCY_ENTITY } from '../constants';
 import { corrections, type Correction, type Proposed } from '../pure/reading';
-import { proposedOf, readsOf, type ReadRow } from '../reader/service';
+import { isSetupProblem, proposedOf, readsOf, type ReadRow } from '../reader/service';
 import type { ClaimRow } from '../trail';
 import { maySeeLocation } from './access';
 import { capturesOf, locationView, type CaptureRow, type LocationView } from './capture';
@@ -37,7 +37,8 @@ export function readingView(
   const proposed = proposedOf(read);
   return {
     state: read.state,
-    errorCode: read.errorCode,
+    // A key or a setting that is wrong is HR's to hear of, in the reader's settings.
+    errorCode: isSetupProblem(read.errorCode) ? 'reader_error' : read.errorCode,
     proposed,
     confirmed: read.confirmedAt !== null,
     corrections: read.confirmed ? corrections(proposed, current ?? read.confirmed) : [],

@@ -389,6 +389,6 @@
     "notSigning": "This handover no longer takes signatures.",
     "alreadySigned": "You have already signed.",
     "duplicateReasonLength": "Give a reason between 5 and 300 characters.",
-    "unreadablePhoto": "This photo’s file is damaged or not a plain picture. Take it again."
+    "unreadablePhoto": "This file is damaged, or is not a plain photo or PDF, so it was not stored. Take the photo again or choose another file."
   }
 }

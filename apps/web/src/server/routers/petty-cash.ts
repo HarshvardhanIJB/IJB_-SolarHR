@@ -40,7 +40,7 @@ import {
   yearStartOn,
   floatOptions,
 } from '@solarhr/module-petty-cash';
-import { listDimensions } from '@solarhr/module-expenses';
+import { listDimensions, storedUpload } from '@solarhr/module-expenses';
 import { positionInput } from '../position-input';
 import { permissionProcedure, router } from '../trpc';
 
@@ -237,8 +237,12 @@ const vouchers = router({
     ),
   completeUpload: record
     .input(z.object({ draftId: id, intentId: id, position: positionInput.optional() }))
-    .mutation(({ ctx, input }) =>
-      ctx.scope((s) => completeBillUpload(s, input.draftId, input.intentId, {}, input.position)),
+    .mutation(async ({ ctx, input }) =>
+      storedUpload(
+        await ctx.scope((s) =>
+          completeBillUpload(s, input.draftId, input.intentId, {}, input.position),
+        ),
+      ),
     ),
   download: read
     .input(z.object({ voucherId: id.nullish(), draftId: id.nullish() }))

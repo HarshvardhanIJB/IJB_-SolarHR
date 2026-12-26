@@ -12,7 +12,13 @@ import { EDITABLE } from '../pure';
 import { readerConfigFrom, type ReaderConfig } from '../reader/reader';
 import { queueRead, readsOf } from '../reader/service';
 import type { ClaimRow } from '../trail';
-import { commitBillPhoto, NO_POSITION, type CaptureRow, type PositionInput } from './capture';
+import {
+  commitBillPhoto,
+  NO_POSITION,
+  type CaptureRow,
+  type PositionInput,
+  type Refused,
+} from './capture';
 import { photoView, type BillPhotoView } from './views';
 
 /*
@@ -94,7 +100,7 @@ export async function completeBillPhoto(
   input: { claimId: string; billId: string; intentId: string; position?: PositionInput },
   deps: DocumentDeps = {},
   config: ReaderConfig = readerConfigFrom(process.env),
-): Promise<PendingPhoto> {
+): Promise<(PendingPhoto & { rejected?: undefined }) | Refused> {
   const claim = await photoClaim(s, input.claimId, true);
   // A reserved id only: the file of an existing line is added through that line.
   const [taken] = await s.tx
@@ -102,7 +108,7 @@ export async function completeBillPhoto(
     .from(expenseBills)
     .where(eq(expenseBills.id, input.billId));
   if (taken) throw new NotFoundError();
-  const { capture } = await commitBillPhoto(
+  const stored = await commitBillPhoto(
     s,
     {
       intentId: input.intentId,
@@ -119,6 +125,8 @@ export async function completeBillPhoto(
     },
     deps,
   );
+  if (stored.rejected !== undefined) return { rejected: stored.rejected };
+  const { capture } = stored;
   const read = await queueRead(s, capture, config);
   return {
     billId: capture.ownerId,
@@ -170,8 +178,12 @@ export async function billPhotoDownload(
   return requestDownload(trustedSession(s), capture.documentId, {}, deps);
 }
 
-/** The person types instead of waiting: what the reader may still say is not used. */
-export async function stopReading(s: ScopedSession, captureId: string): Promise<void> {
+/**
+ * The person types instead of waiting: what the reader may still say is not used. Returns the photo
+ * as it now stands, because the reading may have finished first and then it is there to be checked,
+ * not to be confirmed by a form that never showed it.
+ */
+export async function stopReading(s: ScopedSession, captureId: string): Promise<PendingPhoto> {
   const capture = await ownPending(s, captureId);
   await s.tx
     .update(billReads)
@@ -183,6 +195,12 @@ export async function stopReading(s: ScopedSession, captureId: string): Promise<
         inArray(billReads.state, ['queued', 'running']),
       ),
     );
+  const claim = await editableClaim(s, capture.claimId!, false);
+  const reads = await readsOf(s, [capture.id]);
+  return {
+    billId: capture.ownerId,
+    ...(await photoView(s, claim, capture, reads.get(capture.id))),
+  };
 }
 
 /** Puts an unused photo aside. The file and its capture stay; no line is made from it. */

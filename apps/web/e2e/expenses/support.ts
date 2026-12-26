@@ -45,6 +45,7 @@ import {
   runBillReadSweep,
   switchReaderOff,
   completeBillUpload,
+  storedUpload,
   createClaim,
   decideLine,
   finishVerification,
@@ -330,7 +331,7 @@ export async function attach(
     body: new Uint8Array(bytes),
   });
   if (!response.ok) throw new Error(`Bill upload failed (${response.status}).`);
-  await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId));
+  storedUpload(await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId)));
 }
 
 const bill = (over: Partial<BillInput>): BillInput => ({

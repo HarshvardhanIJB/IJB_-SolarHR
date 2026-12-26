@@ -22,6 +22,7 @@ import {
   checkClaim,
   chooseRoute,
   completeBillUpload,
+  storedUpload,
   createClaim,
   decideLine,
   describeLimits,
@@ -155,15 +156,15 @@ const photos = router({
     ),
   complete: create
     .input(z.object({ claimId: id, billId: id, intentId: id, position: positionInput }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => completeBillPhoto(s, input))),
+    .mutation(async ({ ctx, input }) =>
+      storedUpload(await ctx.scope((s) => completeBillPhoto(s, input))),
+    ),
   pending: create
     .input(z.object({ claimId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => pendingPhotos(s, input.claimId))),
   stopReading: create
     .input(z.object({ captureId: id }))
-    .mutation(({ ctx, input }) =>
-      ctx.scope((s) => stopReading(s, input.captureId).then(() => ({ ok: true as const }))),
-    ),
+    .mutation(({ ctx, input }) => ctx.scope((s) => stopReading(s, input.captureId))),
   discard: create
     .input(z.object({ captureId: id }))
     .mutation(({ ctx, input }) =>
@@ -311,8 +312,12 @@ const bills = router({
       ),
     complete: create
       .input(z.object({ billId: id, intentId: id, position: positionInput.optional() }))
-      .mutation(({ ctx, input }) =>
-        ctx.scope((s) => completeBillUpload(s, input.billId, input.intentId, {}, input.position)),
+      .mutation(async ({ ctx, input }) =>
+        storedUpload(
+          await ctx.scope((s) =>
+            completeBillUpload(s, input.billId, input.intentId, {}, input.position),
+          ),
+        ),
       ),
   }),
   download: read.input(z.object({ billId: id })).mutation(({ ctx, input }) =>

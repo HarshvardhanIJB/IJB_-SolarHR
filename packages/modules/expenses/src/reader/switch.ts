@@ -3,6 +3,7 @@ import {
   billCaptures,
   billReaderRequests,
   billReaderSettings,
+  billReads,
   expenseClaims,
   users,
   type Database,
@@ -20,8 +21,15 @@ import {
 } from '@solarhr/core';
 import { now as clockNow } from '../clock';
 import { expensePermissions as p } from '../permissions';
+import { sweepFailure, type SweepFailure } from '../sweep';
 import { readerConfigFrom, type ReaderConfig } from './reader';
-import { abandonOpenReads, readerAvailability, type ReaderAvailability } from './service';
+import {
+  abandonOpenReads,
+  isSetupProblem,
+  readerAvailability,
+  type ReaderAvailability,
+  type SetupProblem,
+} from './service';
 
 /*
  * The company's switch for reading bill photos, and how long a bill's place is kept. Switching on
@@ -41,6 +49,8 @@ export interface ReaderSettingsView {
   availability: ReaderAvailability;
   model: string;
   statement: string;
+  /** The last reading failed for the key or the settings: nothing will be read until fixed. */
+  problem: SetupProblem | null;
   retentionDays: number | null;
   canManage: boolean;
   pending: {
@@ -85,11 +95,19 @@ export async function readerSettings(
     )
     .orderBy(desc(billReaderRequests.createdAt))
     .limit(1);
+  // The last bill the provider answered for: one read since clears the warning.
+  const [last] = await s.tx
+    .select({ errorCode: billReads.errorCode })
+    .from(billReads)
+    .where(and(eq(billReads.orgId, s.actor.orgId), inArray(billReads.state, ['done', 'failed'])))
+    .orderBy(desc(billReads.finishedAt), desc(billReads.requestedAt))
+    .limit(1);
   return {
     enabled: row?.enabled ?? false,
     availability: await readerAvailability(s.tx, s.actor.orgId, config),
     model: config.model,
     statement: READER_STATEMENT,
+    problem: last && isSetupProblem(last.errorCode) ? last.errorCode : null,
     retentionDays: row?.coordinateRetentionDays ?? null,
     canManage: hasPermission(s.actor, p['expenses.reader.manage']),
     pending: open
@@ -190,15 +208,17 @@ export async function setCoordinateRetention(s: ScopedSession, days: number | nu
 export async function runCoordinatePurge(
   db: Database,
   options: { now?: () => Date } = {},
-): Promise<{ removed: number }> {
+): Promise<{ removed: number; failures: SweepFailure[] }> {
   const now = options.now ?? clockNow;
   const orgs = await db
     .select({ orgId: billReaderSettings.orgId, days: billReaderSettings.coordinateRetentionDays })
     .from(billReaderSettings)
     .where(isNotNull(billReaderSettings.coordinateRetentionDays));
   let removed = 0;
-  for (const { orgId, days } of orgs) {
-    removed += await withScope(db, systemActor(orgId), async (s) => {
+  const failures: SweepFailure[] = [];
+  // One company that fails does not keep the places of the others past their time.
+  const purge = (orgId: string, days: number | null) =>
+    withScope(db, systemActor(orgId), async (s) => {
       const due = and(
         eq(billCaptures.orgId, orgId),
         isNull(billCaptures.coordinatesRemovedAt),
@@ -238,8 +258,14 @@ export async function runCoordinatePurge(
       }
       return count;
     });
+  for (const { orgId, days } of orgs) {
+    try {
+      removed += await purge(orgId, days);
+    } catch (error) {
+      failures.push(sweepFailure(orgId, error));
+    }
   }
-  return { removed };
+  return { removed, failures };
 }
 
 // ── the second person's decision ─────────────────────────────────────────────────────────────────

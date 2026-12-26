@@ -3,6 +3,7 @@
 import { Badge, Banner, Button, Card, DocumentViewer, FileUploader, toast } from '@solarhr/ui';
 import { ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { offered } from '@solarhr/module-expenses/client';
 import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import type { RouterOutputs } from './hooks';
@@ -90,7 +91,8 @@ export function PendingPhotoCard({
   onDiscarded,
 }: {
   photo: PendingPhoto;
-  onCheck: () => void;
+  /** With the photo as it stands now, which may be newer than the card's. */
+  onCheck: (photo: PendingPhoto) => void;
   onDiscarded: () => void;
 }) {
   const t = useTranslations('expenses.photo');
@@ -101,27 +103,35 @@ export function PendingPhotoCard({
   });
   const state = photo.reading?.state;
   const reading = isReading(photo);
+  // Read, and nothing sure enough to fill in: to the person that is not read.
+  const nothing = state === 'done' && Object.keys(offered(photo.reading!.proposed)).length === 0;
   const stop = trpc.expenses.photos.stopReading.useMutation({
-    onSuccess: onCheck,
+    // The reading may have finished before the press: then it opens with what was read.
+    onSuccess: (now) => onCheck(now),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Card padding="md" data-testid="pending-photo" data-state={state ?? 'none'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-headline">{t('waiting')}</p>
-        <Badge tone={state === 'done' ? 'positive' : reading ? 'accent' : 'warning'} icon={false}>
+        <Badge
+          tone={state === 'done' && !nothing ? 'positive' : reading ? 'accent' : 'warning'}
+          icon={false}
+        >
           <span role="status">
             {reading
               ? t('reading')
-              : state === 'done'
-                ? t('ready')
-                : state
-                  ? t(
-                      state === 'skipped'
-                        ? skippedWords(photo.reading?.errorCode ?? null)
-                        : (state as 'failed'),
-                    )
-                  : t('notRead')}
+              : nothing
+                ? t('failed')
+                : state === 'done'
+                  ? t('ready')
+                  : state
+                    ? t(
+                        state === 'skipped'
+                          ? skippedWords(photo.reading?.errorCode ?? null)
+                          : (state as 'failed'),
+                      )
+                    : t('notRead')}
           </span>
         </Badge>
       </div>
@@ -131,7 +141,7 @@ export function PendingPhotoCard({
           variant={reading ? 'ghost' : 'primary'}
           loading={stop.isPending}
           // Typing while it is still being read stops the reading.
-          onClick={() => (reading ? stop.mutate({ captureId: photo.captureId }) : onCheck())}
+          onClick={() => (reading ? stop.mutate({ captureId: photo.captureId }) : onCheck(photo))}
           data-testid="check-photo"
         >
           {reading ? t('typeNow') : t('check')}

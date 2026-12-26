@@ -36,6 +36,7 @@ import {
   type PendingPhoto,
 } from './photo-bills';
 import type { BillPosition } from './position';
+import { saveBillAndFile } from './save-bill';
 
 const STEPS = ['details', 'bills', 'review'] as const;
 
@@ -70,6 +71,8 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   /** The photo whose line is being written. */
   const [checking, setChecking] = useState<PendingPhoto | null>(null);
   const [uploading, setUploading] = useState(false);
+  /** A line that was saved while its file did not go up: the form is on it and says so. */
+  const [unattached, setUnattached] = useState<{ billId: string; why: string } | null>(null);
 
   const claim = trpc.expenses.claims.get.useQuery(
     { id: claimId! },
@@ -99,7 +102,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   );
 
   const reading = trpc.expenses.photos.reading.useQuery(undefined, { retry: false });
-  const pending = usePendingPhotos(claimId, step === 1);
+  const pending = usePendingPhotos(claimId, step >= 1);
 
   const refresh = () => {
     void utils.expenses.claims.get.invalidate({ id: claimId! });
@@ -183,19 +186,22 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
     };
     try {
       setUploading(true);
-      const saved =
-        editing && editing !== 'new'
-          ? await updateBill.mutateAsync({ billId: editing.id, bill })
-          : await addBill.mutateAsync({
-              claimId,
-              bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
-            });
-      if (file) await uploadFile(saved.id, file, position);
-      setEditing(null);
+      const { saved, attachError } = await saveBillAndFile({
+        editingId: editing && editing !== 'new' ? editing.id : null,
+        add: () =>
+          addBill.mutateAsync({
+            claimId,
+            bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
+          }),
+        update: (billId) => updateBill.mutateAsync({ billId, bill }),
+        attach: file ? (billId) => uploadFile(billId, file, position) : null,
+      });
       setChecking(null);
+      setEditing(attachError ? saved : null);
+      setUnattached(attachError ? { billId: saved.id, why: errorText(attachError.error) } : null);
       refresh();
-    } catch (error) {
-      fail(error);
+    } catch {
+      // The mutation's own handler said what went wrong; the form stays as it is.
       refresh();
     } finally {
       setUploading(false);
@@ -463,15 +469,16 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               </li>
             ))}
           </ul>
+          {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
           {waiting
             .filter((w) => w.captureId !== checking?.captureId)
             .map((w) => (
               <PendingPhotoCard
                 key={w.captureId}
                 photo={w}
-                onCheck={() => {
+                onCheck={(now) => {
                   setEditing(null);
-                  setChecking(w);
+                  setChecking(now);
                 }}
                 onDiscarded={refresh}
               />
@@ -518,6 +525,13 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               <h2 className="mb-3 text-headline">
                 {editing === 'new' ? t('newBill') : t('editBill', { n: editing.lineNo })}
               </h2>
+              {editing !== 'new' && unattached?.billId === editing.id && (
+                <div className="mb-3" data-testid="file-not-attached">
+                  <Banner tone="warning" title={t('fileNotAttached')}>
+                    {unattached.why}
+                  </Banner>
+                </div>
+              )}
               <BillForm
                 key={editing === 'new' ? 'new' : editing.id}
                 claimId={claimId!}
@@ -529,7 +543,10 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 hasFile={editing !== 'new' && editing.hasFile}
                 busy={uploading}
                 submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
-                onCancel={() => setEditing(null)}
+                onCancel={() => {
+                  setEditing(null);
+                  setUnattached(null);
+                }}
                 onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
               />
             </Card>
@@ -540,6 +557,12 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
       {step === 2 && data && (
         <div className="flex flex-col gap-4" data-testid="wizard-review">
           {check.isError && <LoadError query={check} title={errorText(check.error)} />}
+          {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
+          {waiting.length > 0 && (
+            <div data-testid="unused-photos">
+              <Banner tone="warning" title={tp('unused', { count: waiting.length })} />
+            </div>
+          )}
           {check.data && check.data.blocked > 0 && (
             <Banner tone="negative" title={t('blockedTitle', { count: check.data.blocked })}>
               {t('blockedText')}

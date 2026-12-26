@@ -47,6 +47,7 @@ import {
 } from '@solarhr/module-payroll-run/testing';
 import {
   addBill,
+  storedUpload,
   completeBillUpload,
   placeReference,
   createClaim,
@@ -225,7 +226,7 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       .from(documentUploadIntents)
       .where(eq(documentUploadIntents.id, ticket.intentId));
     await storage.store.put(intent!.storageKey, file, { contentType: 'image/png' });
-    await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
+    storedUpload(await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps())));
   };
   const lineOf = async (tripId: string) => {
     const [claim] = await db().select().from(expenseClaims).where(eq(expenseClaims.tripId, tripId));

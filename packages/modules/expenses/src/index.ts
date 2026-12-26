@@ -93,6 +93,7 @@ export { scrubPhotoLocation } from './pure/photo';
 export { pngPixels, stampPng } from './pure/png';
 export {
   commitBillPhoto,
+  storedUpload,
   capturesOf,
   locationView,
   placeReference,
@@ -101,6 +102,7 @@ export {
   type CaptureRow,
   type LocationView,
   type PositionInput,
+  type Refused,
 } from './capture/capture';
 export { isApproverOf, maySeeLocation } from './capture/access';
 export { sweepAbandonedBillUploads } from './capture/abandoned';

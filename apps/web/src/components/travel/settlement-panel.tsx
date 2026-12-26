@@ -35,6 +35,7 @@ import {
   usePendingPhotos,
   type PendingPhoto,
 } from '../expenses/photo-bills';
+import { saveBillAndFile } from '../expenses/save-bill';
 import type { BillPosition } from '../expenses/position';
 import { offered } from '@solarhr/module-expenses/client';
 import { useDay, useErrorText, useMoney } from './hooks';
@@ -82,6 +83,7 @@ export function SettlementPanel({
   const t = useTranslations('travel.settle');
   const resultWords = useTranslations('travel.result');
   const expenseWords = useTranslations('expenses.wizard');
+  const photoWords = useTranslations('expenses.photo');
   const kindWords = useTranslations('travel.kind');
   const claimWords = useTranslations('expenses.status');
   const modeWords = useTranslations('travel.modes');
@@ -114,6 +116,8 @@ export function SettlementPanel({
   const [facts, setFacts] = useState<FactsDraft>(blankFacts);
   const [uploading, setUploading] = useState(false);
   const [why, setWhy] = useState(data.trip.actualsReason ?? '');
+  /** A line that was saved while its file did not go up: the form is on it and says so. */
+  const [unattached, setUnattached] = useState<{ billId: string; why: string } | null>(null);
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const entitlement = trpc.travel.trips.entitlement.useQuery(
@@ -182,7 +186,9 @@ export function SettlementPanel({
   });
 
   // What the bill form could not read is said, with a way to ask again.
-  const failed = [entitlement, claim, categories, projects, centres].find((q) => q.isError);
+  const failed = [entitlement, claim, categories, projects, centres, pending].find(
+    (q) => q.isError,
+  );
   const fareCodes = ent?.fareCategories ?? [];
   const stayCodes = ent?.stayCategories ?? [];
   const categoryRows = (categories.data ?? []).filter((c) =>
@@ -288,38 +294,44 @@ export function SettlementPanel({
     };
     try {
       setUploading(true);
-      const saved =
-        editing && editing !== 'new'
-          ? await updateBill.mutateAsync({
-              tripId,
-              billId: editing,
-              bill,
-              facts: factsPayload(),
-            })
-          : await addBill.mutateAsync({
-              tripId,
-              bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
-              facts: factsPayload(),
-            });
-      if (file) {
-        const ticket = await requestUpload.mutateAsync({
-          billId: saved.id,
-          fileName: file.name,
-          mediaType: file.type,
-          sizeBytes: file.size,
-        });
-        await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
-        await completeUpload.mutateAsync({
-          billId: saved.id,
-          intentId: ticket.intentId,
-          ...(position ? { position: await position } : {}),
-        });
+      const { saved, attachError } = await saveBillAndFile({
+        editingId: editing && editing !== 'new' ? editing : null,
+        add: () =>
+          addBill.mutateAsync({
+            tripId,
+            bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
+            facts: factsPayload(),
+          }),
+        update: (billId) => updateBill.mutateAsync({ tripId, billId, bill, facts: factsPayload() }),
+        attach: file
+          ? async (billId) => {
+              const ticket = await requestUpload.mutateAsync({
+                billId,
+                fileName: file.name,
+                mediaType: file.type,
+                sizeBytes: file.size,
+              });
+              await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
+              await completeUpload.mutateAsync({
+                billId,
+                intentId: ticket.intentId,
+                ...(position ? { position: await position } : {}),
+              });
+            }
+          : null,
+      });
+      if (attachError) {
+        // The saved line is fetched first: the form must open on its values, never blank ones.
+        await claim.refetch();
+        setUnattached({ billId: saved.id, why: errorText(attachError.error) });
+      } else {
+        setUnattached(null);
       }
-      setEditing(null);
       setChecking(null);
+      setEditing(attachError ? saved.id : null);
       refreshBills();
-    } catch (error) {
-      fail(error);
+    } catch {
+      // The mutation's own handler said what went wrong; the form stays as it is.
       refresh();
     } finally {
       setUploading(false);
@@ -567,10 +579,16 @@ export function SettlementPanel({
             <PendingPhotoCard
               key={w.captureId}
               photo={w}
-              onCheck={() => checkPhoto(w)}
+              onCheck={checkPhoto}
               onDiscarded={refreshBills}
             />
           ))}
+
+      {editable && editing === null && can.submitActuals && waiting.length > 0 && (
+        <div data-testid="unused-photos">
+          <Banner tone="warning" title={photoWords('unused', { count: waiting.length })} />
+        </div>
+      )}
 
       {editable && editing === null && reading.data?.available === 'ready' && claimId && (
         <PhotoAdder claimId={claimId} onAdded={refreshBills} />
@@ -611,6 +629,13 @@ export function SettlementPanel({
       {editable && editing !== null && claimId && (
         <Card padding="md" data-testid="actual-form">
           <h2 className="mb-3 text-headline">{editing === 'new' ? t('newBill') : t('editBill')}</h2>
+          {unattached?.billId === editing && (
+            <div className="mb-3" data-testid="file-not-attached">
+              <Banner tone="warning" title={expenseWords('fileNotAttached')}>
+                {unattached.why}
+              </Banner>
+            </div>
+          )}
           <div className="mb-4 flex flex-col gap-4">
             <Field label={t('whatIsIt')}>
               <SegmentedControl
@@ -700,7 +725,7 @@ export function SettlementPanel({
           </div>
           <BillForm
             // The first values are read once: the form starts again when the fare and hotel categories arrive.
-            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checking?.captureId ?? ''}`}
+            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checking?.captureId ?? ''}-${editingBill ? 'line' : ''}`}
             claimId={claimId}
             today={today}
             categories={categoryRows}
@@ -748,6 +773,7 @@ export function SettlementPanel({
             onCancel={() => {
               setEditing(null);
               setChecking(null);
+              setUnattached(null);
             }}
             onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
           />

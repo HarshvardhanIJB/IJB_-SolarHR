@@ -121,6 +121,39 @@ export interface ReadSweepResult {
   failed: number;
   timedOut: number;
   skipped: number;
+  /** Why readings did not happen, for the worker's log: nothing of a bill, a person or the key. */
+  problems: ReadProblem[];
+}
+
+export interface ReadProblem {
+  captureId: string;
+  code: string;
+  errorClass: string;
+  /** The provider's HTTP status, when it answered. */
+  status: number | null;
+}
+
+/** The provider refused the key (`reader_auth`) or the request (`reader_config`): HR's to fix. */
+export const SETUP_PROBLEMS = ['reader_auth', 'reader_config'] as const;
+export type SetupProblem = (typeof SETUP_PROBLEMS)[number];
+export const isSetupProblem = (code: string | null): code is SetupProblem =>
+  (SETUP_PROBLEMS as readonly (string | null)[]).includes(code);
+
+/** `asked`: the bill had been handed to the reader, so a status is the provider's answer. */
+function problemOf(captureId: string, error: unknown, asked: boolean): ReadProblem {
+  const errorClass = error instanceof Error ? error.constructor.name : typeof error;
+  if (error instanceof ReadFailure) {
+    return { captureId, code: error.code, errorClass, status: null };
+  }
+  const given = (error as { status?: unknown } | null)?.status;
+  const status = asked && typeof given === 'number' ? given : null;
+  const code =
+    status === 401 || status === 403
+      ? 'reader_auth'
+      : status === 400 || status === 404
+        ? 'reader_config'
+        : 'reader_error';
+  return { captureId, code, errorClass, status };
 }
 
 export interface ReadSweepOptions {
@@ -157,7 +190,13 @@ export async function runBillReadSweep(
 ): Promise<ReadSweepResult> {
   const now = options.now ?? clockNow;
   const timeoutMs = options.timeoutMs ?? READ_TIMEOUT_MS;
-  const result: ReadSweepResult = { done: 0, failed: 0, timedOut: 0, skipped: 0 };
+  const result: ReadSweepResult = {
+    done: 0,
+    failed: 0,
+    timedOut: 0,
+    skipped: 0,
+    problems: [],
+  };
 
   // A reading left running by a worker that stopped is given up, so the screen stops waiting.
   const stale = await db
@@ -231,19 +270,14 @@ export async function runBillReadSweep(
           },
         });
       });
+    let asked = false;
+    const skip = async (reason: string) => {
+      await finish(reason === 'switched_off' ? 'abandoned' : 'skipped', { errorCode: reason });
+      result.skipped += 1;
+    };
     try {
       const work = await withScope(db, systemActor(read.orgId), async (s) => {
         if (!options.reader) return { skip: 'not_configured' } as const;
-        // Stopped, typed by hand or switched off since it was taken: the bill is not sent.
-        const [still] = await s.tx
-          .select({ state: billReads.state })
-          .from(billReads)
-          .where(eq(billReads.id, read.id));
-        if (still?.state !== 'running') return { skip: 'stopped' } as const;
-        // The stand-in serves tests and the demo story; a model is used only while switched on.
-        if (options.reader.provider === 'claude' && !(await readerSwitchedOn(s.tx, read.orgId))) {
-          return { skip: 'switched_off' } as const;
-        }
         const [capture] = await s.tx
           .select()
           .from(billCaptures)
@@ -279,21 +313,34 @@ export async function runBillReadSweep(
         } as const;
       });
       if ('skip' in work) {
-        await finish(work.skip === 'switched_off' ? 'abandoned' : 'skipped', {
-          errorCode: work.skip,
-        });
-        result.skipped += 1;
+        await skip(work.skip);
         continue;
       }
       const { input, today } = work;
       if (!readable(input.mediaType) || input.bytes.length > MAX_READ_BYTES) {
-        await finish('skipped', {
-          errorCode: readable(input.mediaType) ? 'too_large' : 'unsupported_type',
-        });
-        result.skipped += 1;
+        await skip(readable(input.mediaType) ? 'too_large' : 'unsupported_type');
         continue;
       }
       const mediaType = input.mediaType;
+      // The last thing before the bill leaves, after its file was fetched: stopped, typed by hand
+      // or switched off since it was taken, and it is not sent.
+      const held = await withScope(db, systemActor(read.orgId), async (s) => {
+        const [still] = await s.tx
+          .select({ state: billReads.state })
+          .from(billReads)
+          .where(eq(billReads.id, read.id));
+        if (still?.state !== 'running') return 'stopped';
+        // The stand-in serves tests and the demo story; a model is used only while switched on.
+        if (options.reader!.provider === 'claude' && !(await readerSwitchedOn(s.tx, read.orgId))) {
+          return 'switched_off';
+        }
+        return null;
+      });
+      if (held) {
+        await skip(held);
+        continue;
+      }
+      asked = true;
       const raw = await withDeadline(timeoutMs, (signal) =>
         options.reader!.read(
           { bytes: input.bytes, mediaType, categories: input.categories },
@@ -312,12 +359,13 @@ export async function runBillReadSweep(
         result.done += 1;
       }
     } catch (error) {
-      const code = error instanceof ReadFailure ? error.code : 'reader_error';
-      if (code === 'timed_out') {
-        await finish('timed_out', { errorCode: code });
+      const problem = problemOf(read.captureId, error, asked);
+      result.problems.push(problem);
+      if (problem.code === 'timed_out') {
+        await finish('timed_out', { errorCode: problem.code });
         result.timedOut += 1;
       } else {
-        await finish('failed', { errorCode: code });
+        await finish('failed', { errorCode: problem.code });
         result.failed += 1;
       }
     }

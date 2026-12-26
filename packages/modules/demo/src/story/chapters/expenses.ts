@@ -4,6 +4,7 @@ import { expenseBills, expenseClaims } from '@solarhr/db';
 import {
   addBill,
   chooseRoute,
+  storedUpload,
   completeBillUpload,
   createClaim,
   decideLine,
@@ -385,7 +386,7 @@ async function attach(ctx: StoryContext, who: string, billId: string, seed: numb
     body: new Uint8Array(bytes),
   });
   if (!response.ok) throw new Error(`receipt upload refused by the storage (${response.status})`);
-  await ctx.as(who, (s) => completeBillUpload(s, billId, ticket.intentId));
+  storedUpload(await ctx.as(who, (s) => completeBillUpload(s, billId, ticket.intentId)));
 }
 
 async function verifyAll(ctx: StoryContext, claimId: string, verifier: string, at: Date) {

@@ -1,6 +1,7 @@
 /*
  * Removes everything a JPEG carries about itself: EXIF (which can hold the GPS position), XMP,
- * maker notes and comments, and anything appended after the picture. A check-in photo or a bill
+ * maker notes and comments, and anything appended after the picture. Only the segments that make the
+ * picture stay, so a kind nobody has thought of is dropped too. A check-in photo or a bill
  * photo must not keep a position that the location switch or the retention sweep would not reach.
  */
 
@@ -8,8 +9,26 @@ const SOI = 0xd8;
 const EOI = 0xd9;
 const SOS = 0xda;
 const APP0 = 0xe0;
-const APP15 = 0xef;
-const COMMENT = 0xfe;
+const APP14 = 0xee;
+
+/** The frame headers (C0 to CF, less the reserved C8) and the tables a scan is decoded by. */
+const PICTURE = (marker: number): boolean =>
+  (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc8) || (marker >= 0xda && marker <= 0xdf);
+
+const startsWith = (body: Uint8Array, text: string): boolean =>
+  [...text].every((c, i) => body[i] === c.charCodeAt(0));
+
+/**
+ * The JFIF header (the picture's density, and at most the plain pixels of a thumbnail) and Adobe's
+ * colour transform, without which a CMYK scan is shown in wrong colours. Neither names anyone; a
+ * JFXX extension, which can carry a whole JPEG with its own EXIF, is not one of them.
+ */
+const kept = (marker: number, body: Uint8Array): boolean => {
+  if (marker === APP0) {
+    return startsWith(body, 'JFIF\0') && body.length <= 14 + 3 * (body[12] ?? 0) * (body[13] ?? 0);
+  }
+  return marker === APP14 && startsWith(body, 'Adobe') && body.length === 12;
+};
 
 /** A marker without a length: restart markers and TEM. */
 const standalone = (marker: number): boolean =>
@@ -38,9 +57,9 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
     const length = ((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0);
     const end = at + 2 + length;
     if (length < 2 || end > bytes.length) return null;
-    // APP0 (the JFIF header) stays: decoders read the picture's density from it.
-    const metadata = marker === COMMENT || (marker > APP0 && marker <= APP15);
-    if (!metadata) parts.push(bytes.subarray(at, end));
+    if (PICTURE(marker) || kept(marker, bytes.subarray(at + 4, end))) {
+      parts.push(bytes.subarray(at, end));
+    }
     at = end;
     if (marker === SOS) {
       // The compressed data runs to the next marker that is not a stuffed byte or a restart.

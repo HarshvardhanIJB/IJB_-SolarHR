@@ -25,6 +25,7 @@ import { putToSignedUrl } from '../documents/upload';
 import { askPosition } from '../expenses/position';
 import { LoadError } from '../load-error';
 import { useErrorText, useFail, useMoney } from './hooks';
+import { voucherValues } from './read-values';
 
 /**
  * A new voucher or a draft, short enough for a phone at a site: amount, who, what, the bill from
@@ -118,7 +119,11 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
     },
   );
   const reading = photoDraft.data?.photo?.reading ?? null;
-  const read = reading?.state === 'done' ? offered(reading.proposed) : null;
+  // Nothing sure enough to fill in is the same as not read.
+  const read =
+    reading?.state === 'done'
+      ? voucherValues(offered(reading.proposed), options.data?.categories.map((c) => c.code) ?? [])
+      : null;
 
   const applyRead = () => {
     if (!read) return;
@@ -127,9 +132,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
     if (read.vendor) setParty(read.vendor);
     if (read.billNumber) setBillNumber(read.billNumber);
     if (read.billDate) setDate(read.billDate);
-    // Only a category the list shows.
-    if (options.data?.categories.some((c) => c.code === read.categoryCode))
-      setCategory(read.categoryCode!);
+    if (read.categoryCode) setCategory(read.categoryCode);
   };
 
   const save = trpc.pettyCash.vouchers.save.useMutation({ onError: fail });
@@ -176,6 +179,8 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
         position: await position,
       });
       setHasBill(true);
+      // Another photo: what was taken from the one before says nothing about this one.
+      setUsedReading(false);
       void utils.pettyCash.vouchers.draft.invalidate({ id });
       toast({ title: t('billAttached'), tone: 'positive' });
     } catch (error) {
@@ -349,7 +354,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                 <p role="status" className="text-callout">
                   {reading.state === 'queued' || reading.state === 'running'
                     ? t('reading')
-                    : reading.state === 'done'
+                    : read
                       ? t('readTitle')
                       : reading.errorCode === 'not_configured'
                         ? t('readNoKey')

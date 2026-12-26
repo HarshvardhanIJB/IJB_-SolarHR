@@ -55,6 +55,7 @@ import {
   addBill,
   checkClaim,
   chooseRoute,
+  storedUpload,
   completeBillUpload,
   createClaim,
   decideLine,
@@ -180,7 +181,9 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       .from(documentUploadIntents)
       .where(eq(documentUploadIntents.id, ticket.intentId));
     await storage.store.put(intent!.storageKey, file, { contentType: 'image/png' });
-    return as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
+    return storedUpload(
+      await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps())),
+    );
   };
   const approvalOf = async (entityType: string, entityId: string) =>
     (

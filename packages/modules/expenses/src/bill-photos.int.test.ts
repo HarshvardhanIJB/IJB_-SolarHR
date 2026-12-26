@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  auditLog,
   billCaptures,
   billReaderSettings,
   billReads,
@@ -37,6 +38,7 @@ import {
   billPhotoDownload,
   completeBillPhoto,
   completeBillUpload,
+  storedUpload,
   discardBillPhoto,
   isApproverOf,
   maySeeLocation,
@@ -158,7 +160,8 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         config,
       ),
     );
-    return photo;
+    // As the route does it: the refusal has committed by the time it is thrown.
+    return storedUpload(photo);
   }
   const sweep = (reader: BillReader | null, timeoutMs?: number) =>
     runBillReadSweep(db(), {
@@ -220,6 +223,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         failed: 0,
         timedOut: 0,
         skipped: 0,
+        problems: [],
       });
       const line = await as(asha, (s) =>
         addBill(s, claimA, manual({ captureId: photo.captureId })),
@@ -361,6 +365,74 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(await sweep(createStandInReader())).toMatchObject({ done: 0, failed: 0 });
       expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('abandoned');
       await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+    });
+
+    it('hands back the reading when it finished before "type now" was pressed', async () => {
+      const photo = await upload(asha, claimA, sample('meal', 40));
+      expect(await sweep(createStandInReader())).toMatchObject({ done: 1 });
+      const now = await as(asha, (s) => stopReading(s, photo.captureId));
+      expect(now.reading).toMatchObject({ state: 'done' });
+      expect(offered(now.reading!.proposed).vendor).toBe('Annapurna Demo Kitchen');
+      await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+    });
+
+    it('does not send a bill stopped while its file was being fetched', async () => {
+      const photo = await upload(asha, claimA, sample('meal', 41));
+      let sent = 0;
+      const reader: BillReader = {
+        provider: 'stand_in',
+        model: null,
+        read: async () => {
+          sent += 1;
+          return { vendor: { value: 'Demo Cafe', confidence: 0.9 } };
+        },
+      };
+      // The person presses "Type now" after the worker took the reading, before the bill leaves.
+      const store = Object.assign(Object.create(storage.store) as typeof storage.store, {
+        get: async (key: string) => {
+          await as(asha, (s) => stopReading(s, photo.captureId));
+          return storage.store.get(key);
+        },
+      });
+      expect(
+        await runBillReadSweep(db(), { reader, documents: { store }, now: () => clock }),
+      ).toMatchObject({ done: 0, skipped: 1 });
+      expect(sent).toBe(0);
+      expect((await photoOf(asha, claimA, photo.captureId)).reading!.state).toBe('abandoned');
+      await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+    });
+
+    it('tells HR, not the claimant, that the key or the settings are wrong', async () => {
+      const refusing = (status: number): BillReader => ({
+        provider: 'stand_in',
+        model: null,
+        read: async () => {
+          throw Object.assign(new Error('a provider’s words, never stored'), { status });
+        },
+      });
+      for (const [status, code] of [
+        [401, 'reader_auth'],
+        [400, 'reader_config'],
+        [429, null],
+      ] as const) {
+        const photo = await upload(asha, claimA, sample('meal', 42 + status));
+        const swept = await sweep(refusing(status));
+        expect(swept.problems).toEqual([
+          {
+            captureId: photo.captureId,
+            code: code ?? 'reader_error',
+            errorClass: 'Error',
+            status,
+          },
+        ]);
+        // The claimant is told only that it could not be read.
+        expect((await photoOf(asha, claimA, photo.captureId)).reading).toMatchObject({
+          state: 'failed',
+          errorCode: 'reader_error',
+        });
+        expect((await as(hr, (s) => readerSettings(s, KEY))).problem).toBe(code);
+        await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+      }
     });
 
     it('does not send a bill stopped while the one before it was being read', async () => {
@@ -548,6 +620,32 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         .orderBy(desc(documentUploadIntents.createdAt))
         .limit(1);
       expect(await storage.store.get(intent!.storageKey)).toBeNull();
+      // And the refusal is on the record: it did not roll back with the upload.
+      expect(intent).toMatchObject({
+        status: 'rejected',
+        rejectionCode: 'errors.expenses.unreadablePhoto',
+      });
+      const trail = await db().select().from(auditLog).where(eq(auditLog.entityId, intent!.id));
+      expect(trail.map((row) => row.action)).toContain('expenses.bill.upload_refused');
+    });
+
+    it('records a refusal by the document store too', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo mismatch' }))).id;
+      // Said to be a PNG, and is not one.
+      expect(
+        await rejection(upload(asha, claim, Buffer.from('%PDF-1.4 not a picture'), HERE)),
+      ).toContain('errors.documents.contentMismatch');
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .orderBy(desc(documentUploadIntents.createdAt))
+        .limit(1);
+      expect(intent!.status).toBe('rejected');
+      const trail = await db()
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.entityId, intent!.newDocumentId));
+      expect(trail.map((row) => row.action)).toContain('document.upload.reject');
     });
 
     it('says a PDF was not searched for a place of its own', async () => {
@@ -640,7 +738,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         ),
       );
       await as(asha, (s) => submitClaim(s, open, { now: clock }));
-      expect(await runCoordinatePurge(db(), { now: later })).toEqual({ removed: 0 });
+      expect(await runCoordinatePurge(db(), { now: later })).toEqual({ removed: 0, failures: [] });
       await as(hr, (s) => setCoordinateRetention(s, 30));
       expect((await runCoordinatePurge(db(), { now: later })).removed).toBeGreaterThan(0);
       const view = await viewBill(asha, claimA, billId);
@@ -835,7 +933,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         .from(documentUploadIntents)
         .where(eq(documentUploadIntents.id, ticket.intentId));
       await storage.store.put(intent!.storageKey, bytes, { contentType: 'image/png' });
-      await as(asha, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
+      storedUpload(await as(asha, (s) => completeBillUpload(s, billId, ticket.intentId, deps())));
     };
 
     it('keeps the reason given when an emergency claim’s file arrives late', async () => {
@@ -956,6 +1054,61 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect((await sweepAt(new Date(Date.now() + 3_600_000))).removed).toBeGreaterThan(0);
       expect(await storage.store.get(storageKey)).toBeNull();
       expect((await intentRow()).status).toBe('expired');
+    });
+
+    it('carries on past a file it cannot remove, and leaves one that is being finished', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo stuck' }))).id;
+      const left: { id: string; key: string }[] = [];
+      for (const n of [51, 52, 53]) {
+        const file = sample('meal', n);
+        const { ticket } = await as(asha, (s) =>
+          requestBillPhoto(
+            s,
+            claim,
+            { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: file.length },
+            deps(),
+          ),
+        );
+        const [row] = await db()
+          .select()
+          .from(documentUploadIntents)
+          .where(eq(documentUploadIntents.id, ticket.intentId));
+        await storage.store.put(row!.storageKey, file, { contentType: 'image/png' });
+        left.push({ id: ticket.intentId, key: row!.storageKey });
+      }
+      const [stuck, held, free] = left as [(typeof left)[0], (typeof left)[0], (typeof left)[0]];
+      const store = Object.assign(Object.create(storage.store) as typeof storage.store, {
+        delete: async (key: string) => {
+          if (key === stuck.key) throw new TypeError('the store would not');
+          await storage.store.delete(key);
+        },
+      });
+      const later = new Date(Date.now() + 3_600_000);
+      let release!: () => void;
+      const holding = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const taken = new Promise<void>((resolve) => (locked = resolve));
+      // As an upload being finished holds its row.
+      const finishing = db().transaction(async (tx) => {
+        await tx
+          .select()
+          .from(documentUploadIntents)
+          .where(eq(documentUploadIntents.id, held.id))
+          .for('update');
+        locked();
+        await holding;
+      });
+      await taken;
+      const swept = await sweepAbandonedBillUploads(db(), ['expenses.bill'], {
+        now: () => later,
+        store,
+      });
+      release();
+      await finishing;
+      expect(swept.failures).toContainEqual({ id: stuck.id, errorClass: 'TypeError' });
+      expect(await storage.store.get(free.key)).toBeNull();
+      expect(await storage.store.get(held.key)).not.toBeNull();
+      expect(await storage.store.get(stuck.key)).not.toBeNull();
     });
 
     it('finds the same photo uploaded twice after its location was blanked', async () => {

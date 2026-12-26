@@ -1,5 +1,5 @@
 import { and, eq } from '@solarhr/db/orm';
-import { stampPng } from '@solarhr/module-expenses';
+import { stampPng, storedUpload } from '@solarhr/module-expenses';
 import { locations, pettyCashFloats, people } from '@solarhr/db';
 import {
   CANCEL_ENTITY,
@@ -105,7 +105,7 @@ async function draftOf(
       body: new Uint8Array(bytes),
     });
     if (!response.ok) throw new Error(`bill upload refused by the storage (${response.status})`);
-    await ctx.as(who, (s) => completeBillUpload(s, draft.id, ticket.intentId));
+    storedUpload(await ctx.as(who, (s) => completeBillUpload(s, draft.id, ticket.intentId)));
   }
   return draft.id;
 }

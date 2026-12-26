@@ -259,7 +259,7 @@ export async function completeBillUpload(
   deps: DocumentDeps = {},
   position: PositionInput = NO_POSITION,
   config?: ReaderConfig,
-): Promise<{ documentId: string }> {
+): Promise<{ documentId: string; rejected?: undefined } | { rejected: string }> {
   const { float, draft } = await ownDraft(s, draftId);
   if (draft.status !== 'draft') throw new ConflictError('errors.pettycash.notEditable');
   // Only an upload asked for this draft becomes its bill.
@@ -275,7 +275,7 @@ export async function completeBillUpload(
       ),
     );
   if (!intent) throw new NotFoundError('errors.pettycash.notFound');
-  const { documentId, capture } = await commitBillPhoto(
+  const stored = await commitBillPhoto(
     s,
     {
       intentId,
@@ -292,6 +292,8 @@ export async function completeBillUpload(
     },
     deps,
   );
+  if (stored.rejected !== undefined) return { rejected: stored.rejected };
+  const { documentId, capture } = stored;
   await queueRead(s, capture, config);
   await s.tx
     .update(pettyCashDrafts)

@@ -52,6 +52,11 @@ export function ReaderSettings() {
         <p className="mt-2 text-callout" data-testid="reader-statement">
           {t('statement')}
         </p>
+        {data.problem && (
+          <div className="mt-3" data-testid="reader-problem">
+            <Banner tone="negative" title={t(data.problem)} />
+          </div>
+        )}
         {data.availability === 'not_configured' && (
           <div className="mt-3">
             <Banner tone="info" title={t('noKey')} />
