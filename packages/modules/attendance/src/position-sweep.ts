@@ -125,8 +125,14 @@ export async function runLocationRetentionSweep(
       }
     }
     if (purged > 0) {
-      await withScope(db, systemActor(org.id), (s) => auditSweep(s, { photos: purged }));
       result.photos += purged;
+      // The photos are gone either way: a count that cannot be written must not stop the others.
+      try {
+        await withScope(db, systemActor(org.id), (s) => auditSweep(s, { photos: purged }));
+      } catch (error) {
+        result.errors += 1;
+        failed('the photo count', error);
+      }
     }
   }
   return result;
