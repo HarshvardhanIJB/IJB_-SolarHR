@@ -27,6 +27,7 @@ import {
   useStateLabel,
   useCompanyErrorText,
 } from './shared';
+import { RowLink } from '../org/row-link';
 
 type Entity = RouterOutputs['org']['entities']['list'][number];
 const helper = createDataTableColumns<Entity>();
@@ -60,7 +61,11 @@ export function EntitiesPage() {
         header: t('cols.code'),
         meta: { label: t('cols.code'), primary: true },
         enableHiding: false,
-        cell: (c) => <span className="num">{c.getValue()}</span>,
+        cell: (c) => (
+          <RowLink href={`/staff/settings/company/${c.row.original.id}`} className="num">
+            {c.getValue()}
+          </RowLink>
+        ),
       }),
       helper.accessor('legalName', { header: t('cols.name'), meta: { label: t('cols.name') } }),
       helper.accessor('panMasked', {

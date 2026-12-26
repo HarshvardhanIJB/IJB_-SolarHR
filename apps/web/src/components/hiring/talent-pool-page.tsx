@@ -22,7 +22,7 @@ import {
 import { Sun } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { stageKinds } from '@solarhr/module-recruitment/client';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from './no-access';
@@ -39,6 +39,8 @@ import type { AppRouter } from '../../server/routers/_app';
 type RouterInputs = inferRouterInputs<AppRouter>;
 import { HiringSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
+import { readParam, writeParams } from '../org/url-params';
 
 type Row = RouterOutputs['pipeline']['pool']['search']['items'][number];
 type Input_ = NonNullable<RouterInputs['pipeline']['pool']['search']>;
@@ -87,6 +89,33 @@ const toFilters = (d: Draft): Input_ => ({
   limit: 100,
 });
 
+const toAddress = (d: Draft): Record<string, string> => ({
+  search: d.search.trim(),
+  skills: d.skills.trim(),
+  minExperience: d.minExperience,
+  solar: d.solar === 'any' ? '' : d.solar,
+  location: d.location.trim(),
+  tagIds: d.tagIds.join(','),
+  lastStage: d.lastStageKind,
+  source: d.sourceTypeId,
+});
+
+const fromAddress = (): Draft => {
+  const value = (key: string) => readParam(key) ?? '';
+  const solar = value('solar');
+  const stage = value('lastStage');
+  return {
+    search: value('search'),
+    skills: value('skills'),
+    minExperience: value('minExperience').replace(/[^\d.]/g, ''),
+    solar: solar === 'yes' || solar === 'no' ? solar : 'any',
+    location: value('location'),
+    tagIds: value('tagIds').split(',').filter(Boolean),
+    lastStageKind: (stageKinds as readonly string[]).includes(stage) ? stage : '',
+    sourceTypeId: value('source'),
+  };
+};
+
 /** Hiring → Talent pool: search past candidates, keep searches as views, invite people to apply. */
 export function TalentPoolPage() {
   const t = useTranslations('pipeline.pool');
@@ -120,10 +149,20 @@ export function TalentPoolPage() {
   const [viewName, setViewName] = useState('');
   const [inviting, setInviting] = useState<string[] | null>(null);
 
+  // The applied search lives in the address, so back from a candidate keeps it.
+  const run = (next: Draft) => {
+    setApplied(next);
+    writeParams(toAddress(next));
+  };
   const apply = (next: Draft) => {
     setDraft(next);
-    setApplied(next);
+    run(next);
   };
+  useEffect(() => {
+    const found = fromAddress();
+    setDraft(found);
+    setApplied(found);
+  }, []);
   const filtersFromView = (f: Record<string, unknown>): Draft => ({
     search: String(f.search ?? ''),
     skills: Array.isArray(f.skills) ? (f.skills as string[]).join(', ') : '',
@@ -143,7 +182,9 @@ export function TalentPoolPage() {
         enableHiding: false,
         cell: (c) => (
           <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
+            <span className="block truncate font-medium">
+              <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)}>{c.getValue()}</RowLink>
+            </span>
             <span className="num block truncate text-callout text-text-2">
               {c.row.original.phone ?? ''}
             </span>
@@ -266,7 +307,7 @@ export function TalentPoolPage() {
               className="grid gap-3 rounded-card border border-border bg-surface p-4 md:grid-cols-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                setApplied(draft);
+                run(draft);
               }}
             >
               <Field label={t('f.search')}>

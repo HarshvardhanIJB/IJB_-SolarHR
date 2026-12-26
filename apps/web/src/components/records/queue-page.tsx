@@ -11,18 +11,18 @@ import {
   Skeleton,
 } from '@solarhr/ui';
 import Link from 'next/link';
-import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { changeTone } from './my-changes-page';
 import { day, Row, useErrorText, useNs } from './shared';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
 
 export function ChangeQueuePage() {
   const t = useNs('records.queue');
   const ts = useNs('records.section');
   const tst = useNs('records.status');
   const errorText = useErrorText();
-  const [view, setView] = useState<'open' | 'all'>('open');
+  const [view, setView] = useUrlParam<'open' | 'all'>('view', 'open', ['open', 'all']);
   const query = trpc.records.changes.list.useQuery({ open: view === 'open' }, { retry: false });
   return (
     <Page>

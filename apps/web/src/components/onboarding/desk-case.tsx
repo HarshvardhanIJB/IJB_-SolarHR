@@ -26,7 +26,7 @@ import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { KIT_PATHS } from './kit-shared';
 import { LoadError } from '../load-error';
-import { ReasonDialog } from './reason-dialog';
+import { ReasonDialog } from '../org/reason-dialog';
 import { StatusBadge } from './fields';
 import {
   caseTone,
@@ -332,7 +332,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('sendBack')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         destructive
         pending={decide.isPending}
         testId="reject"
@@ -354,7 +354,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('reopen')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         pending={reopen.isPending}
         testId="reopen"
         onConfirm={(reason) => {
@@ -381,7 +381,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('reveal')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         pending={reveal.isPending}
         testId="reveal"
         onConfirm={(reason) =>

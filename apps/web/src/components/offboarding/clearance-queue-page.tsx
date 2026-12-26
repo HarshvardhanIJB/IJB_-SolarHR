@@ -98,7 +98,6 @@ export function ClearanceQueuePage() {
         title={t('notClearTitle')}
         label={t('note')}
         confirm={t('notClear')}
-        minLength={3}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&

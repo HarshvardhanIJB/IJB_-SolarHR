@@ -740,6 +740,8 @@
     }
   },
   "careers": {
+    "notFoundTitle": "Not found",
+    "metaTitle": "Careers",
     "allOpenings": "All openings",
     "myApplications": "My applications",
     "list": {

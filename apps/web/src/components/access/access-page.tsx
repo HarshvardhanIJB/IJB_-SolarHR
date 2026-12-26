@@ -22,6 +22,8 @@ import { LoadError } from '../load-error';
 import { useAccessError, when, type AccessRow, type RouterOutputs } from './hooks';
 import { LinkDialog, type ShownLink } from './link-dialog';
 import { LoginStateBadge } from './state-badge';
+import { useUrlParam } from '../org/url-params';
+import { RowLink } from '../org/row-link';
 
 type WithoutLogin = RouterOutputs['access']['people']['withoutLogin'][number];
 type Created = RouterOutputs['access']['logins']['create'][number];
@@ -38,7 +40,7 @@ export function AccessPage() {
   const ts = useTranslations('access.skip');
   const errorText = useAccessError();
   const router = useRouter();
-  const [view, setView] = useState<'logins' | 'people'>('logins');
+  const [view, setView] = useUrlParam<'logins' | 'people'>('view', 'logins', ['logins', 'people']);
   const [links, setLinks] = useState<ShownLink[]>([]);
   const [skipped, setSkipped] = useState<{ name: string; reason: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +100,12 @@ export function AccessPage() {
               data-testid="access-row"
               data-id={info.row.original.userId}
             >
-              <span className="text-callout">{info.getValue()}</span>
+              <RowLink
+                href={`/staff/settings/access/${info.row.original.userId}`}
+                className="text-callout"
+              >
+                {info.getValue()}
+              </RowLink>
               <span className="text-caption text-text-2">{info.row.original.email}</span>
             </span>
           ),

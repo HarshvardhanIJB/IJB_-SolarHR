@@ -1,6 +1,7 @@
 import { getSessionCookie } from 'better-auth/cookies';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
+import { getTranslations } from 'next-intl/server';
 import { getCareerBrand } from '@solarhr/module-recruitment';
 import type { ReactNode } from 'react';
 import { CareersChrome } from '../../components/careers/careers-chrome';
@@ -11,8 +12,13 @@ import { getDb } from '../../server/db';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const brand = await getCareerBrand(getDb().db, await careersOrgId());
-  return { title: { default: `Careers · ${brand.name}`, template: `%s · ${brand.name}` } };
+  const [brand, t] = await Promise.all([
+    getCareerBrand(getDb().db, await careersOrgId()),
+    getTranslations('hiring.careers'),
+  ]);
+  return {
+    title: { default: `${t('metaTitle')} · ${brand.name}`, template: `%s · ${brand.name}` },
+  };
 }
 
 /** Everything under /careers: public, in the lighter chrome, branded with the organisation's name. */

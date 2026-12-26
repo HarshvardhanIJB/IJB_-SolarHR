@@ -350,7 +350,6 @@ function Exit({ data }: { data: Data }) {
         description={t('askHint')}
         label={t('reason')}
         confirm={t('ask')}
-        minLength={3}
         loading={change.isPending}
         extra={
           asking === 'change_date' ? (

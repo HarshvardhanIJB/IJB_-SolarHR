@@ -34,6 +34,7 @@ import {
   StatusBadge,
   TargetText,
 } from './parts';
+import { writeParams } from '../org/url-params';
 
 function useDebounced<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
@@ -491,7 +492,10 @@ export function QueuePage({ initialFilter }: { initialFilter?: string | undefine
             <SegmentedControl
               aria-label={t('filter')}
               value={filter}
-              onValueChange={setFilter}
+              onValueChange={(next) => {
+                setFilter(next);
+                writeParams({ filter: next === 'all' ? null : next });
+              }}
               options={(['all', 'mine', 'unassigned', 'breaching'] as const).map((f) => ({
                 value: f,
                 label: t(`filters.${f}` as never),

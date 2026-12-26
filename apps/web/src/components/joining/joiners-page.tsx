@@ -10,12 +10,14 @@ import {
   formatDate,
 } from '@solarhr/ui';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { JoiningSectionNav } from './nav';
 import { JOINING_PATHS, statusTone, useT, type JoinerRow } from './hooks';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
+import { RowLink } from '../org/row-link';
 
 const helper = createDataTableColumns<JoinerRow>();
 type Filter = 'preparing' | 'joined' | 'all';
@@ -27,7 +29,11 @@ export function JoinersPage() {
   const to = useT('owners');
   const tob = useT('onboardingStatus');
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>('preparing');
+  const [filter, setFilter] = useUrlParam<Filter>('status', 'preparing', [
+    'preparing',
+    'joined',
+    'all',
+  ]);
   const list = trpc.joining.list.useQuery(filter === 'all' ? {} : { status: [filter] }, {
     retry: false,
   });
@@ -44,7 +50,9 @@ export function JoinersPage() {
         header: t('cols.joiner'),
         cell: (c) => (
           <span className="flex flex-col">
-            <span className="font-medium">{c.getValue()}</span>
+            <span className="font-medium">
+              <RowLink href={JOINING_PATHS.joiner(c.row.original.id)}>{c.getValue()}</RowLink>
+            </span>
             <span className="text-caption text-text-2">{c.row.original.positionTitle}</span>
           </span>
         ),

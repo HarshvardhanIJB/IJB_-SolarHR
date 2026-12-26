@@ -229,6 +229,7 @@ function FileCard() {
           className="sr-only"
           aria-label={t('import')}
           tabIndex={-1}
+          aria-hidden="true"
           data-testid="kit-import"
           onChange={(e) => {
             void read(e.target.files?.[0]);

@@ -627,7 +627,7 @@ function ItemActions({
             <Input
               aria-label={t('phone')}
               inputMode="tel"
-              placeholder={t('phone')}
+              placeholder={t('phoneExample')}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />

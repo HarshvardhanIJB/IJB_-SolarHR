@@ -23,12 +23,13 @@ import {
 import { Hash, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../org/no-access';
 import { useCan, useErrorText, useLookups, type DirectoryRow } from './hooks';
 import { PeopleSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 type Completeness = 'complete' | 'incomplete' | 'unknown';
 
@@ -108,6 +109,17 @@ export function DirectoryPage() {
       row.status !== 'no_employment',
   ).length;
 
+  const open = useCallback(
+    (row: Row) =>
+      inspector.open({
+        key: row.personId,
+        title: row.fullName,
+        description: row.employeeCode ?? t('noCode'),
+        content: <PersonInspector row={row} />,
+      }),
+    [inspector, t],
+  );
+
   const columns = useMemo(
     () => [
       helper.accessor('fullName', {
@@ -120,7 +132,14 @@ export function DirectoryPage() {
               <Avatar name={c.getValue()} size="sm" decorative />
             </SharedElement>
             <span className="min-w-0">
-              <span className="block truncate font-medium">{c.getValue()}</span>
+              <span className="block truncate font-medium">
+                <RowLink
+                  href={`/staff/people/${c.row.original.personId}`}
+                  onPlainClick={() => open(c.row.original)}
+                >
+                  {c.getValue()}
+                </RowLink>
+              </span>
               <span className="num block truncate text-callout text-text-2">
                 {c.row.original.employeeCode ?? t('noCode')}
               </span>
@@ -216,16 +235,8 @@ export function DirectoryPage() {
         },
       }),
     ],
-    [t, lookups],
+    [t, lookups, open],
   );
-
-  const open = (row: Row) =>
-    inspector.open({
-      key: row.personId,
-      title: row.fullName,
-      description: row.employeeCode ?? t('noCode'),
-      content: <PersonInspector row={row} />,
-    });
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const empty = !list.isLoading && rows.length === 0;
@@ -323,20 +334,20 @@ function PersonCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
     <Card
       interactive
       padding="md"
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
+      className="relative has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent"
     >
       <div className="flex items-start gap-3">
         <Avatar name={row.fullName} size="lg" decorative />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-headline">{row.fullName}</p>
+          <p className="truncate text-headline">
+            <RowLink
+              href={`/staff/people/${row.personId}`}
+              onPlainClick={onOpen}
+              className="outline-none after:absolute after:inset-0"
+            >
+              {row.fullName}
+            </RowLink>
+          </p>
           <p className="truncate text-callout text-text-2">{row.title ?? '—'}</p>
           <p className="truncate text-callout text-text-2">{row.department ?? '—'}</p>
         </div>

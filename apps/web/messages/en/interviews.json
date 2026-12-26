@@ -5,6 +5,7 @@
     "interviewSettings": "Interview settings"
   },
   "common": {
+    "urlPlaceholder": "https://…",
     "cancel": "Cancel",
     "back": "Back",
     "optional": "Optional"

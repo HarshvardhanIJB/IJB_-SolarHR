@@ -282,7 +282,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
               e.stopPropagation();
               actions.hire(node.id);
             }}
-            className="absolute bottom-2 right-2 inline-flex h-6 items-center rounded-full bg-accent-fill px-2.5 text-caption text-on-accent outline-none transition-transform focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-95"
+            className="absolute bottom-2 right-2 inline-flex h-6 items-center rounded-full bg-accent-soft px-2.5 text-caption text-accent-ink outline-none transition-transform focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-95"
           >
             {t('hire')}
             <span className="sr-only"> {node.title}</span>

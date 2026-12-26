@@ -17,13 +17,14 @@ import {
 import { Plus, Upload } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useCan, useErrorText, useLookups, type PositionRow } from './hooks';
 import { NoAccess } from './no-access';
 import { OrgSectionNav } from './section-nav';
 import { PositionFormSheet } from './position-form';
 import { LoadError } from '../load-error';
+import { RowLink } from './row-link';
 
 type Occupancy = 'filled' | 'vacant' | 'frozen' | 'planned' | 'closed';
 
@@ -101,6 +102,17 @@ export function PositionsPage() {
     }));
   }, [positions.data, lookups]);
 
+  const openSeat = useCallback(
+    (p: Row) =>
+      inspector.open({
+        key: p.positionId,
+        title: p.title,
+        description: p.code,
+        content: <PositionInspector row={p} />,
+      }),
+    [inspector],
+  );
+
   const columns = useMemo(
     () => [
       helper.accessor('title', {
@@ -109,7 +121,14 @@ export function PositionsPage() {
         enableHiding: false,
         cell: (c) => (
           <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
+            <span className="block truncate font-medium">
+              <RowLink
+                href={`/staff/organisation/positions/${c.row.original.positionId}`}
+                onPlainClick={() => openSeat(c.row.original)}
+              >
+                {c.getValue()}
+              </RowLink>
+            </span>
             <span className="num block truncate text-callout text-text-2">
               {c.row.original.code}
             </span>
@@ -201,7 +220,7 @@ export function PositionsPage() {
         },
       }),
     ],
-    [t, lookups],
+    [t, lookups, openSeat],
   );
 
   if (positions.isError && positions.error.data?.code === 'FORBIDDEN') {
@@ -279,14 +298,7 @@ export function PositionsPage() {
               searchPlaceholder={t('search')}
               exportFileName="positions"
               selectable={false}
-              onRowOpen={(p) =>
-                inspector.open({
-                  key: p.positionId,
-                  title: p.title,
-                  description: p.code,
-                  content: <PositionInspector row={p} />,
-                })
-              }
+              onRowOpen={openSeat}
               renderMobileRow={(p) => (
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1">
