@@ -7,7 +7,7 @@ import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { formatClock, useClock, useErrorText } from './hooks';
 import { LocationNoticeDialog } from './location-notice';
-import { currentPosition, imageToJpegBase64 } from './selfie';
+import { currentPosition, imageToJpegBase64, POSITION_WAIT_SECONDS } from './selfie';
 
 /**
  * A check-in during a field day: a place or a note, the time and (when the policy checks location
@@ -26,6 +26,7 @@ export function CheckInCard() {
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const attempt = useRef<string | null>(null);
@@ -42,7 +43,12 @@ export function CheckInCard() {
     setFailure(null);
     attempt.current ??= `checkin-${crypto.randomUUID()}`;
     try {
-      const position = kept && share ? await currentPosition() : null;
+      let position = null;
+      if (kept && share) {
+        setLocating(true);
+        position = await currentPosition();
+        setLocating(false);
+      }
       const result = await save.mutateAsync({
         idempotencyKey: attempt.current,
         place: place.trim() || null,
@@ -54,9 +60,12 @@ export function CheckInCard() {
       setPlace('');
       setNote('');
       setPhoto(null);
+      // A check-in that should carry a location and got none is not a plain success.
+      const unrecorded = kept && position === null;
       toast({
-        tone: 'positive',
+        tone: unrecorded ? 'warning' : 'positive',
         title: t('done', { time: formatClock(result.at, clock.timeZone) }),
+        ...(unrecorded ? { description: tp('noPosition') } : {}),
       });
       await Promise.all([utils.attendance.me.invalidate(), utils.attendance.day.invalidate()]);
     } catch (error) {
@@ -80,6 +89,11 @@ export function CheckInCard() {
         <p className="mt-1 text-callout text-text-2">{t('text')}</p>
       </div>
       {failure && <Banner tone="negative" title={failure} />}
+      {locating && (
+        <p role="status" className="text-callout text-text-2">
+          {tp('waitingForLocation', { seconds: POSITION_WAIT_SECONDS })}
+        </p>
+      )}
       <form
         className="flex flex-col gap-4"
         onSubmit={(event) => {

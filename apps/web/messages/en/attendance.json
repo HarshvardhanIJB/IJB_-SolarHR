@@ -123,8 +123,8 @@
     "captureKeptAfter": "It is stored only once you accept the location notice.",
     "captureNotKept": "It is not stored; only the result is.",
     "captureHome": "Nothing about where you are is read for work from home.",
-    "waitingForLocation": "Waiting for your location. If your browser is asking, answer it. After {seconds} seconds the punch goes on without it.",
-    "noPosition": "No location was recorded with this punch.",
+    "waitingForLocation": "Waiting for your location. If your browser is asking, answer it. After {seconds} seconds this goes on without it.",
+    "noPosition": "No location was recorded.",
     "weakPosition": "Your location was too inaccurate to check."
   },
   "me": {
