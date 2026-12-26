@@ -3,6 +3,7 @@ import { absenceCases } from '@solarhr/db';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { simplePdf } from '@solarhr/module-joining';
 import {
+  ABSENCE_PAY_ENTITY,
   chooseAbsencePay,
   getAbsenceCase,
   openAbsenceCase,
@@ -13,13 +14,14 @@ import {
 import { addDays, atStoryTime, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { realTimeStore } from './joiners';
-import { HR, part, personByName, type Chapter } from './shared';
+import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
  * One person who has stopped coming without resigning, part-way through: the time chapter records
  * nothing for her from `ABSENT_DAYS` days before today, HR opens the case two weeks ago, the first
  * notice is delivered by hand, the second follows once her time to reply has passed and is still
- * running, and HR has chosen how this month is paid.
+ * running, and how this month is paid has been asked for by HR and approved by a second HR
+ * administrator, so nothing is left waiting in anyone's inbox.
  */
 
 /** Compliance officer: no other chapter gives her a part. */
@@ -114,17 +116,18 @@ async function story(ctx: StoryContext, tally: Tally): Promise<void> {
   }
   const view = await ctx.as(HR, (s) => getAbsenceCase(s, caseId));
   const month = view.payMonths.at(-1);
-  if (month)
-    await ctx.as(HR, (s) =>
-      chooseAbsencePay(s, {
-        caseId,
-        month: month.month,
-        choice: month.workedDays ? 'pay_worked' : 'leave_out',
-        reason: month.workedDays
-          ? 'Pay the days worked while we wait to hear from her.'
-          : 'No day worked this month: pay later.',
-      }),
-    );
+  if (!month) return;
+  const choice = await ctx.as(HR, (s) =>
+    chooseAbsencePay(s, {
+      caseId,
+      month: month.month,
+      choice: month.workedDays ? 'pay_worked' : 'leave_out',
+      reason: month.workedDays
+        ? 'Pay the days worked while we wait to hear from her.'
+        : 'No day worked this month: pay later.',
+    }),
+  );
+  await ctx.approveAll(ABSENCE_PAY_ENTITY, choice.id, [HR_CHECKER], ctx.clock.now);
 }
 
 export const absenceChapter: Chapter = {

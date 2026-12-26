@@ -130,6 +130,11 @@ export const exitCases = pgTable(
     releaseReason: text('release_reason'),
     /** True for an exit made from an absence case: no notice was served, whatever the dates say. */
     noticeUnserved: boolean('notice_unserved').notNull().default(false),
+    /**
+     * True for a resignation linked to an absence case: only days attended or on approved leave
+     * count as notice served.
+     */
+    noticeByAttendance: boolean('notice_by_attendance').notNull().default(false),
     /** The words of whoever raised it (the resignation note, the grounds of a termination). */
     note: text('note'),
     approvalRequestId: uuid('approval_request_id').references(() => approvalRequests.id),
@@ -392,6 +397,31 @@ export const ABSENCE_REPLY_WAYS = ['self', 'post', 'hand', 'email', 'phone'] as 
 export type AbsenceReplyWay = (typeof ABSENCE_REPLY_WAYS)[number];
 export const ABSENCE_PAY_CHOICES = ['pay_worked', 'leave_out'] as const;
 export type AbsencePayChoice = (typeof ABSENCE_PAY_CHOICES)[number];
+/** A pay choice takes effect on a second person's approval. */
+export const ABSENCE_PAY_STATUSES = [
+  'pending',
+  'approved',
+  'rejected',
+  'withdrawn',
+  'superseded',
+] as const;
+export type AbsencePayStatus = (typeof ABSENCE_PAY_STATUSES)[number];
+export const ABSENCE_DELIVERY_OUTCOMES = ['delivered', 'returned'] as const;
+export type AbsenceDeliveryOutcome = (typeof ABSENCE_DELIVERY_OUTCOMES)[number];
+
+/**
+ * The company's answers to the legal questions of a case, copied from the policy pack when it is
+ * opened so that a later change of policy moves nothing. Each is for the company's lawyer to
+ * confirm.
+ */
+export interface AbsenceTerms {
+  gratuityOnAbandonment: 'pay' | 'forfeit';
+  /** Which final-settlement deadline abandonment falls under, and the day it is counted from. */
+  deadlineAs: 'employer_ended' | 'resignation';
+  deadlineFrom: 'approval' | 'last_working_day';
+  replyClockFrom: 'posting' | 'delivery';
+  noticeRecovery: 'as_resignation' | 'recover' | 'waive';
+}
 
 /** The notices a case will send, copied from the policy pack when it is opened. */
 export interface AbsenceNoticeStep {
@@ -418,6 +448,12 @@ export const absenceCases = pgTable(
     absentFrom: date('absent_from').notNull(),
     noticePlan: jsonb('notice_plan').$type<AbsenceNoticeStep[]>().notNull(),
     policyVersionId: text('policy_version_id').notNull(),
+    terms: jsonb('terms').$type<AbsenceTerms>().notNull(),
+    /** The last working day the proposer confirmed, with a reason when not the one on record. */
+    confirmedLastDay: date('confirmed_last_day'),
+    lastDayReason: text('last_day_reason'),
+    /** The reply or uploaded letter a resignation rests on. */
+    resignationReplyId: uuid('resignation_reply_id'),
     /** The outcome proposed or decided, its date (returned on, resignation received on) and HR's note. */
     outcome: text('outcome'),
     outcomeOn: date('outcome_on'),
@@ -461,6 +497,9 @@ export const absenceNotices = pgTable(
     /** `preparing` until the worker has made the letter. */
     status: text('status').notNull().default('preparing'),
     documentId: uuid('document_id'),
+    versionId: uuid('version_id'),
+    /** The day the letter was made: it cannot have been sent before. */
+    madeOn: date('made_on'),
     /** Set by the first dispatch that counts: posted or handed over, never e-mail. */
     replyDueOn: date('reply_due_on'),
     createdBy: uuid('created_by'),
@@ -498,6 +537,8 @@ export const absenceDispatches = pgTable(
     trackingNumber: text('tracking_number'),
     witness: text('witness'),
     proofDocumentId: uuid('proof_document_id'),
+    /** The file as it was when the sending was recorded. */
+    proofVersionId: uuid('proof_version_id'),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -530,6 +571,7 @@ export const absenceReplies = pgTable(
     way: text('way').notNull(),
     textEnc: text('text_enc').notNull(),
     documentId: uuid('document_id'),
+    versionId: uuid('version_id'),
     recordedBy: uuid('recorded_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -555,13 +597,58 @@ export const absencePayChoices = pgTable(
     choice: text('choice').notNull(),
     reason: text('reason').notNull(),
     chosenBy: uuid('chosen_by'),
+    status: text('status').notNull().default('pending'),
+    approvalRequestId: uuid('approval_request_id').references(() => approvalRequests.id),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...scopeColumns(),
     ...timestamps(),
   },
   (t) => [
-    unique('absence_pay_choices_month_uq').on(t.caseId, t.month),
+    uniqueIndex('absence_pay_choices_pending_uq')
+      .on(t.caseId, t.month)
+      .where(sql`${t.status} = 'pending'`),
+    uniqueIndex('absence_pay_choices_approved_uq')
+      .on(t.caseId, t.month)
+      .where(sql`${t.status} = 'approved'`),
     check(
       'absence_pay_choices_choice_ck',
       sql`${t.choice} in (${sql.raw(list(ABSENCE_PAY_CHOICES))})`,
+    ),
+    check(
+      'absence_pay_choices_status_ck',
+      sql`${t.status} in (${sql.raw(list(ABSENCE_PAY_STATUSES))})`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * What became of a registered post: delivered, or returned undelivered, and on which day. One per
+ * dispatch, append-only.
+ */
+export const absenceDeliveries = pgTable(
+  'absence_deliveries',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => absenceCases.id),
+    dispatchId: uuid('dispatch_id')
+      .notNull()
+      .references(() => absenceDispatches.id),
+    personId: personRef(),
+    outcome: text('outcome').notNull(),
+    on: date('on_date').notNull(),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('absence_deliveries_dispatch_uq').on(t.dispatchId),
+    check(
+      'absence_deliveries_outcome_ck',
+      sql`${t.outcome} in (${sql.raw(list(ABSENCE_DELIVERY_OUTCOMES))})`,
     ),
     orgIsolation(t.orgId),
   ],
@@ -591,6 +678,7 @@ export const absenceEvents = pgTable(
 export type AbsenceCaseRow = typeof absenceCases.$inferSelect;
 export type AbsenceNoticeRow = typeof absenceNotices.$inferSelect;
 export type AbsenceDispatchRow = typeof absenceDispatches.$inferSelect;
+export type AbsenceDeliveryRow = typeof absenceDeliveries.$inferSelect;
 export type AbsenceReplyRow = typeof absenceReplies.$inferSelect;
 export type AbsencePayChoiceRow = typeof absencePayChoices.$inferSelect;
 export type AbsenceEventRow = typeof absenceEvents.$inferSelect;

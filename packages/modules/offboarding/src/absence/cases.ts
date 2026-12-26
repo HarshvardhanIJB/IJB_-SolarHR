@@ -72,6 +72,8 @@ export async function openAbsenceCase(
         absentFrom: spell.absentFrom,
         noticePlan: policy.plan,
         policyVersionId: policy.versionId,
+        // Copied here: a later change of policy moves nothing about this case.
+        terms: policy.terms,
         legalEntityId: job.legalEntityId,
         departmentId: job.departmentId,
         createdBy: userId,

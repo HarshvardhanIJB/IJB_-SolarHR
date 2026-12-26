@@ -414,6 +414,18 @@
   },
   "errors": {
     "generic": "That could not be done.",
+    "sentBeforeLetter": "A notice cannot have been sent before the day its letter was made.",
+    "cameBack": "The person has attended since the absence began, so their services cannot be ended for abandonment. Close the case as returned instead.",
+    "leaveSince": "Approved leave covers days since the absence began, so services cannot be ended for abandonment.",
+    "absenceRelease": "Notice after an absence follows the company’s absence policy. It cannot be waived here.",
+    "lastDayNeeded": "Confirm the last working day, today or earlier.",
+    "lastDayReason": "Say why the last working day is not the last day on record.",
+    "proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
+    "payMonthLocked": "A pay run for that month is already locked, so how it was paid cannot change.",
+    "payChoiceWaiting": "A choice for that month is already waiting for approval.",
+    "notPosted": "Only a registered post is marked delivered or returned.",
+    "badDeliveryDate": "The date must be from the day it was posted up to today.",
+    "deliveryRecorded": "What became of this post is already recorded.",
     "noEmailAddress": "An e-mail needs an address and a person with a sign-in.",
     "noNotice": "The notice period for this person’s grade could not be read, so nothing was assumed. Someone who manages policies sets it for the grade, then try again.",
     "noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio.",
@@ -510,7 +522,8 @@
     "noticesIncomplete": "Every notice must be served and the last time to reply must have passed.",
     "badPayMonth": "That month is not one of this absence.",
     "noDayWorked": "No day was worked in that month, so the person can only be left out.",
-    "absenceLastDay": "The dates of this exit come from the absence case and cannot be changed. Refuse or withdraw it instead."
+    "absenceLastDay": "The dates of this exit come from the absence case and cannot be changed. Refuse or withdraw it instead.",
+    "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Propose it again from the absence case."
   },
   "reopened": {
     "title": "Employment reopened",
@@ -568,14 +581,14 @@
     },
     "askText": {
       "returned": "Every absent day before the return must first be approved leave or loss of pay. A second person approves.",
-      "resigned": "The case becomes an ordinary exit dated the last day attended. Record the letter as a reply first. A second person approves.",
-      "abandoned": "An exit is raised dated the last day attended, for a second person to approve. It then goes through clearance and settlement."
+      "resigned": "The case becomes an ordinary exit. Choose the reply or letter the resignation rests on and confirm the last working day. A second person approves.",
+      "abandoned": "An exit is raised on the last working day you confirm, for a second person to approve. It then goes through clearance and settlement.",
+      "ownResignation": "The person has sent a resignation from their own sign-in. It is linked to this case and keeps its own dates."
     },
     "note": "Note (stays on the case; only HR reads it)",
     "propose": "Send for approval",
     "proposedDone": "Sent for approval",
     "returnedOn": "Back at work on",
-    "resignedOn": "Resignation received on",
     "proposed": {
       "returned": "Proposed: returned to work",
       "resigned": "Proposed: resigned",
@@ -592,7 +605,16 @@
       "resigned": "The person resigned.",
       "abandoned": "Services were ended for abandonment.",
       "superseded": "Another exit of the person was approved."
-    }
+    },
+    "sentBack": "Sent back by the approver",
+    "sendAgain": "Amend and send again",
+    "lastDayIs": "Last working day {date}",
+    "restsOn": "Rests on the reply received on {date}",
+    "ownLastDay": "Last working day asked for: {date}",
+    "whichReply": "Reply or letter it rests on",
+    "noReply": "Record the resignation letter as a reply first.",
+    "lastDay": "Last working day",
+    "lastDayWhy": "Why it differs from the last day attended"
   },
   "absenceNotices": {
     "title": "Notices",
@@ -630,7 +652,22 @@
     "witness": "Witness",
     "cancel": "Cancel",
     "save": "Record",
-    "recorded": "Sending recorded"
+    "recorded": "Sending recorded",
+    "delivery": {
+      "delivered": "delivered on {date}",
+      "returned": "came back undelivered on {date}"
+    },
+    "doesNotCount": "does not count",
+    "awaitingDelivery": "the time to reply starts when delivery is recorded",
+    "recordDelivery": "Record delivery",
+    "whatHappened": "What happened",
+    "outcomeName": {
+      "delivered": "Delivered",
+      "returned": "Came back undelivered"
+    },
+    "onDate": "On",
+    "deliveryRecorded": "Delivery recorded",
+    "replaced": "A later version of this file exists. The one recorded is shown."
   },
   "absenceReplies": {
     "title": "Replies",
@@ -655,7 +692,8 @@
     "what": "What it says",
     "document": "The document",
     "save": "Record reply",
-    "recorded": "Reply recorded"
+    "recorded": "Reply recorded",
+    "replaced": "A later version of this file exists. The one recorded is shown."
   },
   "absenceDays": {
     "title": "Absent days",
@@ -672,7 +710,7 @@
   },
   "absencePay": {
     "title": "Pay while the case is open",
-    "subtitle": "Chosen for each month before its pay run goes on. Nothing is forfeited either way.",
+    "subtitle": "Asked for each month and approved by a second person before its pay run goes on. Nothing is forfeited either way.",
     "choice": {
       "pay_worked": "Days worked paid",
       "leave_out": "Left out of the run"
@@ -691,8 +729,15 @@
       "leave_out": "Nothing is paid now. It is paid in a later run if the person returns or resigns, or in the settlement."
     },
     "why": "Reason",
-    "confirm": "Choose",
-    "chosen": "Recorded"
+    "confirm": "Send for approval",
+    "chosen": "Sent for approval",
+    "waiting": "Waiting for approval: {choice}. {reason}",
+    "sentBack": "Sent back: {choice}. {reason}. Withdraw it and ask again.",
+    "withdraw": "Withdraw",
+    "withdrawn": "Withdrawn",
+    "approve": "Approve",
+    "reject": "Refuse",
+    "decided": "Recorded"
   },
   "absenceTrail": {
     "title": "The case in order",
@@ -709,13 +754,19 @@
       "return_proposed": "Return to work proposed",
       "resigned_proposed": "Resignation proposed",
       "abandoned_proposed": "Ending for abandonment proposed",
-      "pay_pay_worked": "Pay: days worked",
-      "pay_leave_out": "Pay: left out",
+      "pay_pay_worked": "Pay approved: days worked",
+      "pay_leave_out": "Pay approved: left out",
       "returned": "Closed: returned to work",
       "resigned": "Closed: resigned",
       "abandoned": "Closed: ended for abandonment",
       "superseded": "Closed: another exit",
-      "reopened": "Reopened: the proposal was refused"
+      "reopened": "Reopened: the proposal was refused",
+      "notice_delivered": "Notice {step} delivered",
+      "notice_returned": "Notice {step} came back undelivered",
+      "return_sent_back": "Return to work sent back",
+      "return_resubmitted": "Return to work sent again",
+      "pay_pay_worked_asked": "Pay asked: days worked",
+      "pay_leave_out_asked": "Pay asked: left out"
     }
   },
   "myNotices": {
@@ -730,5 +781,18 @@
     "write": "Your reply",
     "send": "Send reply",
     "replied": "Reply sent"
+  },
+  "exitAbsence": {
+    "title": "Absence without notice",
+    "subtitle": "Last attended on {date}.",
+    "lastDayWhy": "Last working day differs from the last day attended: {reason}",
+    "notRecovered": "Notice of {days, plural, one {# day} other {# days}} was not served. It is not recovered, under the company’s absence policy.",
+    "recovered": "Notice of {days, plural, one {# day} other {# days}} was not served. {amount} is recovered in the settlement, under the company’s absence policy.",
+    "recoveredUnknown": "Notice of {days, plural, one {# day} other {# days}} was not served and is recovered in the settlement, under the company’s absence policy. The amount cannot be worked out yet.",
+    "gratuityForfeited": "Gratuity is not paid, under the company’s absence policy.",
+    "attended": "Resigned while absent. Only days attended or on approved leave count as notice: {served} served, {absent} absent, {toCome} still to come.",
+    "replies": "Replies",
+    "cited": "the resignation rests on this",
+    "openCase": "Open the absence case of {name}"
   }
 }

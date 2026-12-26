@@ -27,8 +27,11 @@ function Case({ data }: { data: MyAbsence }) {
   const link = trpc.offboarding.absence.document.useMutation();
   const reply = trpc.offboarding.absence.reply.useMutation();
   const [text, setText] = useState('');
-  const open = (documentId: string) =>
-    link.mutate({ caseId: data.id, documentId }, { onSuccess: openLink, onError: fail });
+  const open = (documentId: string, versionId: string | null) =>
+    link.mutate(
+      { caseId: data.id, documentId, ...(versionId ? { versionId } : {}) },
+      { onSuccess: openLink, onError: fail },
+    );
   return (
     <Card data-testid="my-notices">
       <CardHeader title={t('title')} subtitle={t('subtitle', { date: day(data.absentFrom) })} />
@@ -39,7 +42,7 @@ function Case({ data }: { data: MyAbsence }) {
             key={n.step}
             testId="my-notice"
             actions={
-              <Button size="sm" onClick={() => open(n.documentId)}>
+              <Button size="sm" onClick={() => open(n.documentId, n.versionId)}>
                 {t('read')}
               </Button>
             }
@@ -59,7 +62,7 @@ function Case({ data }: { data: MyAbsence }) {
             </p>
             {r.text && <p className="text-body whitespace-pre-wrap">{r.text}</p>}
             {r.documentId && (
-              <Button size="sm" variant="ghost" onClick={() => open(r.documentId!)}>
+              <Button size="sm" variant="ghost" onClick={() => open(r.documentId!, r.versionId)}>
                 {t('read')}
               </Button>
             )}

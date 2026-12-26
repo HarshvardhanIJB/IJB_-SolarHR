@@ -1,4 +1,5 @@
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import type { AbsenceTerms } from '@solarhr/db';
 import type { LookupValue, PackDefinition, RuleVersion } from '@solarhr/rules';
 import { ABSENCE_POLICY_PACK, COUNTRY } from '../constants';
 import { policyBook } from '../policy';
@@ -15,7 +16,7 @@ export const absencePolicyPack: PackDefinition = {
   key: ABSENCE_POLICY_PACK,
   label: 'Absence without notice',
   description:
-    'For a person who stops coming to work without resigning: the working days of unexplained absence before a case may be opened, the notices to send in order (per notice number: template first|reminder|final, reply_days), and how an unserved notice is treated when services end for abandonment.',
+    'For a person who stops coming to work without resigning: the working days of unexplained absence before a case may be opened, the notices to send in order (per notice number: template first|reminder|final, reply_days), and the company’s answers to the legal questions of ending service for abandonment. Confirm each answer with your lawyer; the usual starting point is in the field’s label.',
   regimeAware: false,
   fields: [
     {
@@ -34,7 +35,35 @@ export const absencePolicyPack: PackDefinition = {
       name: 'recover_notice_on_abandonment',
       kind: 'text',
       options: ['as_resignation', 'recover', 'waive'],
-      label: 'Unserved notice when services end for abandonment',
+      label:
+        'Unserved notice when services end for abandonment (start with as_resignation; confirm with your lawyer)',
+    },
+    {
+      name: 'gratuity_on_abandonment',
+      kind: 'text',
+      options: ['pay', 'forfeit'],
+      label:
+        'Gratuity when services end for abandonment (start with pay; confirm with your lawyer)',
+    },
+    {
+      name: 'settlement_deadline_as',
+      kind: 'text',
+      options: ['employer_ended', 'resignation'],
+      label:
+        'Final-settlement deadline abandonment falls under (start with employer_ended; confirm with your lawyer)',
+    },
+    {
+      name: 'settlement_deadline_from',
+      kind: 'text',
+      options: ['approval', 'last_working_day'],
+      label: 'Day that deadline is counted from (start with approval; confirm with your lawyer)',
+    },
+    {
+      name: 'reply_clock_from',
+      kind: 'text',
+      options: ['posting', 'delivery'],
+      label:
+        'Time to reply to a posted notice runs from (start with posting; confirm with your lawyer)',
     },
   ],
 };
@@ -43,6 +72,7 @@ export interface AbsencePolicy {
   versionId: string;
   openAfterDays: number;
   plan: NoticeStep[];
+  terms: AbsenceTerms;
 }
 
 /** The policy in force on `date`; a missing or malformed version is a refusal, never a default. */
@@ -53,10 +83,26 @@ export async function absencePolicyOn(s: ScopedSession, date: string): Promise<A
     const days = r.count('open_after_absent_days');
     const openAfterDays = Number(days.n / days.d);
     if (openAfterDays < 1) throw new Error('no threshold');
+    const one = <T extends string>(field: string, options: readonly T[]): T => {
+      const value = r.text(field) as T;
+      if (!options.includes(value)) throw new Error(field);
+      return value;
+    };
     return {
       versionId: r.versionId,
       openAfterDays,
       plan: parseNoticePlan(r.lookup('notices') as LookupValue),
+      terms: {
+        noticeRecovery: one('recover_notice_on_abandonment', [
+          'as_resignation',
+          'recover',
+          'waive',
+        ]),
+        gratuityOnAbandonment: one('gratuity_on_abandonment', ['pay', 'forfeit']),
+        deadlineAs: one('settlement_deadline_as', ['employer_ended', 'resignation']),
+        deadlineFrom: one('settlement_deadline_from', ['approval', 'last_working_day']),
+        replyClockFrom: one('reply_clock_from', ['posting', 'delivery']),
+      },
     };
   } catch {
     throw new ConflictError('errors.offboarding.noAbsencePolicy');
@@ -91,6 +137,10 @@ export function demoAbsencePolicy(effectiveFrom: string): RuleVersion {
         ],
       },
       recover_notice_on_abandonment: { kind: 'text', value: 'as_resignation' },
+      gratuity_on_abandonment: { kind: 'text', value: 'pay' },
+      settlement_deadline_as: { kind: 'text', value: 'employer_ended' },
+      settlement_deadline_from: { kind: 'text', value: 'approval' },
+      reply_clock_from: { kind: 'text', value: 'posting' },
     },
   } as RuleVersion;
 }

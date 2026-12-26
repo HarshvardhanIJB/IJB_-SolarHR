@@ -1,22 +1,30 @@
 import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
 import {
   absenceCases,
+  absenceDeliveries,
   absenceDispatches,
   absenceEvents,
   absenceNotices,
+  documents,
   exitCases,
   people,
   users,
   ABSENCE_LIVE_STAGES,
   type AbsenceCaseRow,
+  type AbsenceDeliveryOutcome,
+  type AbsencePayChoiceRow,
+  type AbsenceTerms,
 } from '@solarhr/db';
 import { AccessDeniedError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import { ABSENCE_ADDRESS_SEAL, ABSENCE_REPLY_SEAL } from '../constants';
 import { can, myPersonId, orgToday, requireUser, trustedSession, unsealJson } from '../context';
+import { caseRow, liveCaseOf } from '../load';
 import { offboardingPermissions as p } from '../permissions';
 import { monthOf, noticeProgress } from '../pure/absence';
 import { addDays, monthEnd } from '../pure/dates';
+import { isOwnResignation } from '../pure/stages';
+import { isSentBack } from './outcomes';
 import { payChoicesOf } from './pay';
 import { absenceResource, absenceRow, absentDays, noticesOf, repliesOf } from './shared';
 
@@ -97,37 +105,61 @@ export interface TrailEntry {
   documentId: string | null;
 }
 
+export interface DispatchView {
+  id: string;
+  channel: string;
+  sentOn: string;
+  address: string;
+  trackingNumber: string | null;
+  witness: string | null;
+  proofDocumentId: string | null;
+  /** The version filed when it was recorded, which is the one shown. */
+  proofVersionId: string | null;
+  /** The file has been replaced since. */
+  proofChanged: boolean;
+  delivery: { outcome: AbsenceDeliveryOutcome; on: string } | null;
+  /**
+   * False for the product's own e-mail (queued, not delivered) and, where the reply time runs from
+   * delivery, for a post that came back.
+   */
+  counts: boolean;
+}
+
 export interface NoticeView {
   id: string;
   step: number;
   template: string;
   status: string;
   documentId: string | null;
+  versionId: string | null;
+  madeOn: string | null;
   replyDueOn: string | null;
-  dispatches: {
-    channel: string;
-    sentOn: string;
-    address: string;
-    trackingNumber: string | null;
-    witness: string | null;
-    proofDocumentId: string | null;
-    /** False for the product's own e-mail: queued, not delivered, and it counts for nothing. */
-    counts: boolean;
-  }[];
+  dispatches: DispatchView[];
 }
 
 export interface ReplyView {
+  id: string;
   receivedOn: string;
   way: string;
   text: string;
   documentId: string | null;
+  versionId: string | null;
+  changed: boolean;
 }
 
 export interface PayMonthView {
   month: string;
+  /** The approved choice, which is the only one the pay run acts on. */
   choice: string | null;
   reason: string | null;
   workedDays: boolean;
+  waiting: {
+    id: string;
+    choice: string;
+    reason: string;
+    sentBack: boolean;
+    mine: boolean;
+  } | null;
 }
 
 export interface AbsenceView {
@@ -145,6 +177,15 @@ export interface AbsenceView {
   exitCaseId: string | null;
   exitStage: string | null;
   approvalRequestId: string | null;
+  /** The company's answers as they stood when the case opened. */
+  terms: AbsenceTerms;
+  confirmedLastDay: string | null;
+  lastDayReason: string | null;
+  resignationReplyId: string | null;
+  /** The last day of a resignation the person sent from their own sign-in, still standing. */
+  ownResignation: string | null;
+  /** A return the approver sent back, waiting to be amended. */
+  returnSentBack: boolean;
   plan: { step: number; template: string; replyDays: number }[];
   notices: NoticeView[];
   replies: ReplyView[];
@@ -159,35 +200,81 @@ export interface AbsenceView {
   };
   today: string;
   /** `lossOfPay`: may record it, which paying the days worked does. */
-  can: { notice: boolean; decide: boolean; approve: boolean; lossOfPay: boolean };
+  can: {
+    notice: boolean;
+    decide: boolean;
+    approve: boolean;
+    resubmit: boolean;
+    askPay: boolean;
+    approvePay: boolean;
+    lossOfPay: boolean;
+  };
 }
 
-async function noticeViews(s: ScopedSession, caseId: string): Promise<NoticeView[]> {
-  const notices = await noticesOf(s, caseId);
-  const sent = await trustedSession(s)
-    .tx.select()
+/** Which of these documents now has a later version than the one pinned. */
+async function replaced(
+  s: ScopedSession,
+  pinned: { documentId: string | null; versionId: string | null }[],
+): Promise<Set<string>> {
+  const ids = pinned.flatMap((x) => (x.documentId && x.versionId ? [x.documentId] : []));
+  if (ids.length === 0) return new Set();
+  const current = await trustedSession(s)
+    .tx.select({ id: documents.id, versionId: documents.currentVersionId })
+    .from(documents)
+    .where(and(eq(documents.orgId, s.actor.orgId), inArray(documents.id, ids)));
+  return new Set(
+    pinned.flatMap((x) =>
+      x.versionId && current.some((d) => d.id === x.documentId && d.versionId !== x.versionId)
+        ? [x.versionId]
+        : [],
+    ),
+  );
+}
+
+async function noticeViews(s: ScopedSession, row: AbsenceCaseRow): Promise<NoticeView[]> {
+  const notices = await noticesOf(s, row.id);
+  const t = trustedSession(s);
+  const sent = await t.tx
+    .select()
     .from(absenceDispatches)
-    .where(and(eq(absenceDispatches.orgId, s.actor.orgId), eq(absenceDispatches.caseId, caseId)))
+    .where(and(eq(absenceDispatches.orgId, s.actor.orgId), eq(absenceDispatches.caseId, row.id)))
     .orderBy(asc(absenceDispatches.createdAt));
+  const deliveries = await t.tx
+    .select()
+    .from(absenceDeliveries)
+    .where(and(eq(absenceDeliveries.orgId, s.actor.orgId), eq(absenceDeliveries.caseId, row.id)));
+  const changed = await replaced(
+    s,
+    sent.map((d) => ({ documentId: d.proofDocumentId, versionId: d.proofVersionId })),
+  );
   const out: NoticeView[] = [];
   for (const n of notices) {
-    const dispatches = [];
-    for (const d of sent.filter((x) => x.noticeId === n.id))
+    const dispatches: DispatchView[] = [];
+    for (const d of sent.filter((x) => x.noticeId === n.id)) {
+      const delivery = deliveries.find((x) => x.dispatchId === d.id);
+      const cameBack = delivery?.outcome === 'returned' && row.terms.replyClockFrom === 'delivery';
       dispatches.push({
+        id: d.id,
         channel: d.channel,
         sentOn: d.sentOn,
         address: await unsealJson<string>(s, ABSENCE_ADDRESS_SEAL, d.addressEnc),
         trackingNumber: d.trackingNumber,
         witness: d.witness,
         proofDocumentId: d.proofDocumentId,
-        counts: d.channel !== 'email',
+        proofVersionId: d.proofVersionId,
+        proofChanged: !!d.proofVersionId && changed.has(d.proofVersionId),
+        delivery: delivery ? { outcome: delivery.outcome, on: delivery.on } : null,
+        counts: d.channel !== 'email' && !cameBack,
       });
+    }
     out.push({
       id: n.id,
       step: n.step,
       template: n.template,
       status: n.status,
       documentId: n.documentId,
+      versionId: n.versionId,
+      madeOn: n.madeOn,
       replyDueOn: n.replyDueOn,
       dispatches,
     });
@@ -196,13 +283,18 @@ async function noticeViews(s: ScopedSession, caseId: string): Promise<NoticeView
 }
 
 async function replyViews(s: ScopedSession, caseId: string): Promise<ReplyView[]> {
+  const replies = await repliesOf(s, caseId);
+  const changed = await replaced(s, replies);
   const out: ReplyView[] = [];
-  for (const r of await repliesOf(s, caseId))
+  for (const r of replies)
     out.push({
+      id: r.id,
       receivedOn: r.receivedOn,
       way: r.way,
       text: await unsealJson<string>(s, ABSENCE_REPLY_SEAL, r.textEnc),
       documentId: r.documentId,
+      versionId: r.versionId,
+      changed: !!r.versionId && changed.has(r.versionId),
     });
   return out;
 }
@@ -238,7 +330,7 @@ async function trailOf(
       const index = taken.get(key) ?? 0;
       taken.set(key, index + 1);
       const notice = notices.find((n) => String(n.step) === e.comment);
-      const d = notice?.dispatches.filter((x) => x.counts === counts)[index];
+      const d = notice?.dispatches.filter((x) => (x.channel !== 'email') === counts)[index];
       detail['step'] = e.comment ?? '';
       if (d) {
         on = d.sentOn;
@@ -248,7 +340,12 @@ async function trailOf(
         if (d.witness) detail['witness'] = d.witness;
         if (counts && notice?.replyDueOn) detail['replyDueOn'] = notice.replyDueOn;
       }
-    } else if (e.action === 'notice_prepared') detail['step'] = e.comment ?? '';
+    } else if (
+      e.action === 'notice_prepared' ||
+      e.action === 'notice_delivered' ||
+      e.action === 'notice_returned'
+    )
+      detail['step'] = e.comment ?? '';
     else if (e.action === 'reply') {
       const reply = replies.find((r) => r.documentId === e.documentId);
       if (reply) {
@@ -267,7 +364,7 @@ async function trailOf(
   });
 }
 
-/** The pay months the case touches, up to the present one, with HR's choice for each. */
+/** The pay months the case touches, up to the present one, with what was approved and what waits. */
 async function payMonths(
   s: ScopedSession,
   row: AbsenceCaseRow,
@@ -277,12 +374,25 @@ async function payMonths(
   const until = row.closedOn ?? today;
   const out: PayMonthView[] = [];
   for (let month = monthOf(row.absentFrom); month <= until; month = addDays(monthEnd(month), 1)) {
-    const choice = choices.find((c) => c.month === month);
+    const of = (status: AbsencePayChoiceRow['status']) =>
+      choices.find((c) => c.month === month && c.status === status);
+    const approved = of('approved');
+    const pending = of('pending');
     out.push({
       month: month.slice(0, 7),
-      choice: choice?.choice ?? null,
-      reason: choice?.reason ?? null,
+      choice: approved?.choice ?? null,
+      reason: approved?.reason ?? null,
       workedDays: row.lastAttendedOn >= month,
+      waiting: pending
+        ? {
+            id: pending.id,
+            choice: pending.choice,
+            reason: pending.reason,
+            sentBack:
+              !!pending.approvalRequestId && (await isSentBack(s, pending.approvalRequestId)),
+            mine: pending.chosenBy === s.actor.userId,
+          }
+        : null,
     });
   }
   return out;
@@ -307,7 +417,12 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
     .where(eq(people.id, row.personId));
   // Nobody reads HR's side of a case about themself.
   if (person?.userId === s.actor.userId) throw new NotFoundError();
-  const notices = await noticeViews(s, row.id);
+  const notices = await noticeViews(s, row);
+  const returnSentBack =
+    row.stage === 'deciding' &&
+    row.outcome === 'returned' &&
+    !!row.approvalRequestId &&
+    (await isSentBack(s, row.approvalRequestId));
   const [exit] = row.exitCaseId
     ? await t.tx
         .select({ stage: exitCases.stage })
@@ -316,6 +431,8 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
     : [];
   const progress = noticeProgress(row.noticePlan, notices, today);
   const open = row.stage === 'open';
+  const standing = open ? await liveCaseOf(s, row.employmentId) : null;
+  const theirs = standing ? await caseRow(s, standing.id) : null;
   return {
     id: row.id,
     personId: row.personId,
@@ -331,6 +448,15 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
     exitCaseId: row.exitCaseId,
     exitStage: exit?.stage ?? null,
     approvalRequestId: row.approvalRequestId,
+    terms: row.terms,
+    confirmedLastDay: row.confirmedLastDay,
+    lastDayReason: row.lastDayReason,
+    resignationReplyId: row.resignationReplyId,
+    returnSentBack,
+    ownResignation:
+      theirs && isOwnResignation(theirs) && theirs.stage !== 'proposed'
+        ? theirs.proposedLastDay
+        : null,
     plan: row.noticePlan,
     notices,
     replies: await replyViews(s, row.id),
@@ -347,7 +473,11 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
     can: {
       notice: open && can(s, p['offboarding.absence.notice']),
       decide: open && can(s, p['offboarding.absence.decide']),
-      approve: row.stage === 'deciding' && can(s, p['offboarding.absence.approve']),
+      approve:
+        row.stage === 'deciding' && !returnSentBack && can(s, p['offboarding.absence.approve']),
+      resubmit: returnSentBack && row.proposedBy === s.actor.userId,
+      askPay: (open || row.stage === 'deciding') && can(s, p['offboarding.absence.decide']),
+      approvePay: can(s, p['offboarding.absence.approve']),
       lossOfPay: can(s, 'leave.lop.manage'),
     },
   };
@@ -360,6 +490,7 @@ export interface MyAbsence {
   notices: {
     step: number;
     documentId: string;
+    versionId: string | null;
     sentOn: string;
     replyDueOn: string | null;
   }[];
@@ -379,12 +510,13 @@ export async function myAbsence(s: ScopedSession): Promise<MyAbsence[]> {
     .orderBy(desc(absenceCases.openedOn));
   const out: MyAbsence[] = [];
   for (const row of rows) {
-    const notices = (await noticeViews(s, row.id)).flatMap((n) =>
+    const notices = (await noticeViews(s, row)).flatMap((n) =>
       n.documentId && n.dispatches.length > 0
         ? [
             {
               step: n.step,
               documentId: n.documentId,
+              versionId: n.versionId,
               sentOn: n.dispatches.find((d) => d.counts)?.sentOn ?? n.dispatches[0]!.sentOn,
               replyDueOn: n.replyDueOn,
             },
@@ -397,6 +529,7 @@ export async function myAbsence(s: ScopedSession): Promise<MyAbsence[]> {
       ...r,
       text: r.way === 'self' ? r.text : '',
       documentId: r.way === 'phone' ? null : r.documentId,
+      versionId: r.way === 'phone' ? null : r.versionId,
     }));
     if (notices.length === 0 && replies.length === 0) continue;
     out.push({
@@ -416,32 +549,38 @@ export async function myAbsence(s: ScopedSession): Promise<MyAbsence[]> {
  */
 export async function absenceDocumentLink(
   s: ScopedSession,
-  input: { caseId: string; documentId: string },
+  input: { caseId: string; documentId: string; versionId?: string | undefined },
   deps: DocumentDeps = {},
 ): Promise<{ url: string; fileName: string }> {
   requireUser(s);
   const mine = await myPersonId(s);
   const row = await absenceRow(s, input.caseId);
-  let allowed: string[];
+  // What may be opened, each at the version the case recorded.
+  const allowed: { documentId: string | null; versionId: string | null }[] = [];
   if (mine === row.personId) {
     const view = (await myAbsence(s)).find((c) => c.id === row.id);
-    allowed = [
-      ...(view?.notices.map((n) => n.documentId) ?? []),
-      ...(view?.replies.flatMap((r) => (r.documentId ? [r.documentId] : [])) ?? []),
-    ];
+    allowed.push(...(view?.notices ?? []), ...(view?.replies ?? []));
   } else {
     const view = await getAbsenceCase(s, row.id);
-    allowed = [
-      ...view.notices.flatMap((n) => [
-        ...(n.documentId ? [n.documentId] : []),
-        ...n.dispatches.flatMap((d) => (d.proofDocumentId ? [d.proofDocumentId] : [])),
-      ]),
-      ...view.replies.flatMap((r) => (r.documentId ? [r.documentId] : [])),
-      ...view.trail.flatMap((e) => (e.documentId ? [e.documentId] : [])),
-    ];
+    allowed.push(
+      ...view.notices,
+      ...view.notices.flatMap((n) =>
+        n.dispatches.map((d) => ({ documentId: d.proofDocumentId, versionId: d.proofVersionId })),
+      ),
+      ...view.replies,
+      // Records that only the trail names (decisions), which have one version.
+      ...view.trail.map((e) => ({ documentId: e.documentId, versionId: null })),
+    );
   }
-  if (!allowed.includes(input.documentId)) throw new NotFoundError();
-  const link = await requestDownload(trustedSession(s), input.documentId, {}, deps);
+  const of = allowed.filter((a) => a.documentId === input.documentId);
+  const found = input.versionId ? of.find((a) => a.versionId === input.versionId) : of[0];
+  if (!found) throw new NotFoundError();
+  const link = await requestDownload(
+    trustedSession(s),
+    input.documentId,
+    found.versionId ? { versionId: found.versionId } : {},
+    deps,
+  );
   await s.audit({
     action: 'offboarding.absence.document_opened',
     entityType: 'offboarding.absence_case',

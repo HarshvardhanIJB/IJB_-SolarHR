@@ -4,12 +4,15 @@ import {
   absenceEvents,
   absenceNotices,
   absenceReplies,
+  attendancePunches,
   leaveRequests,
+  orgs,
   people,
   type AbsenceCaseRow,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  businessDate,
   ConflictError,
   defineResource,
   NotFoundError,
@@ -133,8 +136,8 @@ export async function fileRecord(
   row: AbsenceCaseRow,
   input: { title: string; fileName: string; text: string; forPerson: boolean },
   deps: DocumentDeps = {},
-): Promise<string> {
-  const { document } = await storeDocument(
+): Promise<{ documentId: string; versionId: string }> {
+  const { document, version } = await storeDocument(
     trustedSession(s),
     {
       typeKey: ABSENCE_DOCUMENT_TYPE,
@@ -150,7 +153,7 @@ export async function fileRecord(
     },
     deps,
   );
-  return document.id;
+  return { documentId: document.id, versionId: version.id };
 }
 
 /** Where an uploaded file of a case belongs: the person's file, seen by them or by HR alone. */
@@ -179,6 +182,46 @@ export const uploader = (s: ScopedSession): ScopedSession =>
 export const LOOKBACK_DAYS = 120;
 
 const ATTENDED: readonly string[] = ['present', 'half_day', 'on_duty'];
+
+/**
+ * Refused when the person has been seen since the absence began: a day attended, a punch, or
+ * approved leave. Their services are not ended for abandonment then, whatever the notices say.
+ */
+export async function requireStillAway(
+  s: ScopedSession,
+  personId: string,
+  absentFrom: string,
+  today: string,
+): Promise<void> {
+  const t = trustedSession(s);
+  const records = await dailyRecords(t, {
+    personIds: [personId],
+    from: absentFrom < addDays(today, -365) ? addDays(today, -365) : absentFrom,
+    to: today,
+  });
+  if (records.some((r) => ATTENDED.includes(r.status)))
+    throw new ConflictError('errors.offboarding.cameBack');
+  const [org] = await t.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
+  // A punch whose day has not been worked out yet counts too.
+  const punches = await t.tx
+    .select({ at: attendancePunches.punchedAt })
+    .from(attendancePunches)
+    .where(
+      and(
+        eq(attendancePunches.orgId, s.actor.orgId),
+        eq(attendancePunches.personId, personId),
+        gte(attendancePunches.punchedAt, new Date(`${addDays(absentFrom, -1)}T00:00:00Z`)),
+      ),
+    );
+  if (punches.some((x) => businessDate(org?.timezone ?? 'Asia/Kolkata', x.at) >= absentFrom))
+    throw new ConflictError('errors.offboarding.cameBack');
+  const leave = await leaveAsked(s, personId, absentFrom, '9999-12-31');
+  if (leave.some((l) => l.status === 'approved'))
+    throw new ConflictError('errors.offboarding.leaveSince');
+}
 
 /** The leave a person asked for in a range, decided or waiting (both are contact). */
 export async function leaveAsked(

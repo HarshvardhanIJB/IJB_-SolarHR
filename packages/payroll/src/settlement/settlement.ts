@@ -78,6 +78,8 @@ export interface SettlementPolicy {
    * as for a resignation.
    */
   readonly recoverNoticeOnAbandonment?: boolean | undefined;
+  /** Pay no gratuity to a person whose services end for abandonment (the company's answer). */
+  readonly forfeitGratuityOnAbandonment?: boolean | undefined;
   /** Priority type of the notice recovery (ranked by the payroll policy's recovery order). */
   readonly noticeRecoveryType: string;
   /** Rate for the pro-rata bonus in a settlement, percent (the pack clamps it). */
@@ -659,7 +661,9 @@ function settle(
 
   // ---- gratuity
   let gratuity: GratuityOutcome | null = null;
-  if (!raw.gratuityPaid) {
+  const forfeited = raw.reason === 'abandonment' && policy.forfeitGratuityOnAbandonment === true;
+  if (forfeited) issues.push(settlementIssue('GRATUITY_FORFEITED', 'warning', {}));
+  if (!raw.gratuityPaid && !forfeited) {
     try {
       gratuity = computeGratuity(book, {
         scope,

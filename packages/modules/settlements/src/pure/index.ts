@@ -7,3 +7,4 @@ export * from './service';
 export * from './lists';
 export * from './payer';
 export * from './claims';
+export * from './served';

@@ -4,7 +4,10 @@ import {
   absenceDocumentLink,
   answerInput,
   caseOfChange,
+  caseOfPayChoice,
   chooseAbsencePay,
+  decideAbsencePay,
+  decidePayInput,
   decideReturn,
   decideReturnInput,
   dispatchInput,
@@ -19,8 +22,13 @@ import {
   proposeAbsenceExitInput,
   proposeReturn,
   proposeReturnInput,
+  deliveryInput,
+  recordDelivery,
   recordDispatch,
   recordReply,
+  resubmitReturn,
+  resubmitReturnInput,
+  withdrawAbsencePay,
   recordReplyInput,
   replyToAbsence,
   requestAbsenceUpload,
@@ -121,12 +129,20 @@ const absence = router({
   dispatch: authedProcedure
     .input(dispatchInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => recordDispatch(s, input))),
+  delivery: authedProcedure.input(deliveryInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => recordDelivery(s, input));
+    return ok;
+  }),
   recordReply: authedProcedure.input(recordReplyInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => recordReply(s, input));
     return ok;
   }),
   proposeReturn: authedProcedure.input(proposeReturnInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => proposeReturn(s, input));
+    return ok;
+  }),
+  resubmitReturn: authedProcedure.input(resubmitReturnInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => resubmitReturn(s, input));
     return ok;
   }),
   decideReturn: authedProcedure.input(decideReturnInput).mutation(async ({ ctx, input }) => {
@@ -139,8 +155,21 @@ const absence = router({
   choosePay: authedProcedure
     .input(payChoiceInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => chooseAbsencePay(s, input))),
+  decidePay: authedProcedure.input(decidePayInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => decideAbsencePay(s, input));
+    return ok;
+  }),
+  withdrawPay: authedProcedure
+    .input(z.object({ choiceId: id }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => withdrawAbsencePay(s, input));
+      return ok;
+    }),
+  caseOfPay: authedProcedure
+    .input(z.object({ choiceId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => caseOfPayChoice(s, input.choiceId))),
   document: authedProcedure
-    .input(z.object({ caseId: id, documentId: id }))
+    .input(z.object({ caseId: id, documentId: id, versionId: id.optional() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => absenceDocumentLink(s, input))),
   mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myAbsence(s))),
   reply: authedProcedure

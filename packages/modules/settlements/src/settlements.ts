@@ -63,7 +63,13 @@ import {
   unsealText,
   userNames,
 } from './context';
-import { deadlineOf, gatherFacts, hasAssetClearance, type AssetRecoveryRef } from './facts';
+import {
+  absenceExitOf,
+  deadlineOf,
+  gatherFacts,
+  hasAssetClearance,
+  type AssetRecoveryRef,
+} from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
@@ -273,6 +279,17 @@ export async function openSettlement(
       ),
     );
   if (clash) throw new ConflictError('errors.settlements.alreadyOpen');
+  // Abandonment is only ever the end of an absence case: never typed in from here.
+  const absence =
+    input.reason === 'abandonment'
+      ? await absenceExitOf(s, {
+          employmentId: input.employmentId,
+          lastWorkingDay: input.lastWorkingDay,
+        })
+      : null;
+  const terms = absence?.terms ?? null;
+  if (input.reason === 'abandonment' && !terms)
+    throw new ConflictError('errors.settlements.abandonmentNeedsCase');
 
   const book = await rulesBook(s);
   let required = input.noticeRequiredDays;
@@ -316,8 +333,12 @@ export async function openSettlement(
   try {
     due = await deadlineOf(s, book, {
       lastWorkingDay: input.lastWorkingDay,
-      reason: input.reason,
+      // For abandonment the case says which deadline it falls under and from which day.
+      reason: terms?.deadlineAs === 'resignation' ? 'resignation' : input.reason,
       legalEntityId: facts.legalEntityId,
+      ...(terms?.deadlineFrom === 'approval' && absence?.decidedAt
+        ? { countFrom: await orgToday(s, absence.decidedAt) }
+        : {}),
     });
   } catch (error) {
     // Only a missing rule leaves the deadline empty (shown as "no deadline set"); anything else fails.

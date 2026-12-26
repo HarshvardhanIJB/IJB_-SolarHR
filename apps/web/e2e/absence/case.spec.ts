@@ -1,13 +1,18 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, expectNoAxeViolations, hydrated, setTheme, test } from '../auth/fixtures';
 import { ready } from '../hiring/session';
-import { ABSENCE_HR_STATE, ABSENCE_PEOPLE, ABSENCE_PERSON_STATE } from './env';
+import {
+  ABSENCE_CHECKER_STATE,
+  ABSENCE_HR_STATE,
+  ABSENCE_PEOPLE,
+  ABSENCE_PERSON_STATE,
+} from './env';
 import { closeAbsenceDb, makeNotices } from './support';
 
 /*
  * The case screen of a person absent without notice: HR opens the case, prepares the first notice,
- * records that it was handed over, chooses how the month is paid, and reads the case as a dated
- * trail; the person reads the notice and replies from their own page. The screen is checked for
+ * records that it was handed over, asks how the month is paid, and reads the case as a dated
+ * trail; a second HR administrator approves the pay choice; the person reads the notice and replies from their own page. The screen is checked for
  * accessibility and sideways scroll at both widths and themes.
  */
 
@@ -45,7 +50,7 @@ async function sound(page: Page, name: string) {
   ).toBe(true);
 }
 
-test('HR opens a case, sends the first notice and chooses how the month is paid', async ({
+test('HR opens a case, sends the first notice and asks how the month is paid', async ({
   browser,
   baseURL,
 }) => {
@@ -73,13 +78,28 @@ test('HR opens a case, sends the first notice and chooses how the month is paid'
   await page.getByTestId('pay-months').locator('[data-testid^="leave-out-"]').last().click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill('Not heard from yet.');
-  await dialog.getByRole('button', { name: 'Choose' }).click();
-  await expect(page.getByTestId('pay-month').last()).toContainText('Left out of the run');
+  await dialog.getByRole('button', { name: 'Send for approval' }).click();
+  // Nothing takes effect until the second administrator agrees, and the asker cannot.
+  await expect(page.getByTestId('pay-month').last()).toContainText('Waiting for approval');
+  await expect(page.getByTestId('pay-month').last()).toContainText('Not chosen');
+  await expect(page.getByTestId('pay-months').locator('[data-testid^="pay-approve-"]')).toHaveCount(
+    0,
+  );
 
   const trail = page.getByTestId('trail');
   await expect(trail).toContainText('Case opened');
   await expect(trail).toContainText('Notice 1 sent');
   await expect(trail).toContainText('Lata Invented');
+  await page.context().close();
+});
+
+test('a second administrator approves how the month is paid', async ({ browser, baseURL }) => {
+  const page = await open(browser, baseURL!, ABSENCE_CHECKER_STATE);
+  await page.goto(caseUrl);
+  await hydrated(page);
+  await page.getByTestId('pay-months').locator('[data-testid^="pay-approve-"]').last().click();
+  await expect(page.getByTestId('pay-month').last()).toContainText('Left out of the run');
+  await expect(page.getByTestId('trail')).toContainText('Pay approved: left out');
   await page.context().close();
 });
 

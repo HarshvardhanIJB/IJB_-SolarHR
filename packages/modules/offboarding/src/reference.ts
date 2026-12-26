@@ -22,6 +22,7 @@ import { absencePolicyPack } from './absence/policy';
 import {
   ABSENCE_DOCUMENT_TYPE,
   ABSENCE_NOTICE_TEMPLATE_KEYS,
+  ABSENCE_PAY_ENTITY,
   ABSENCE_RETURN_ENTITY,
   CHANGE_ENTITY,
   LETTER_DOCUMENT_TYPE,
@@ -178,6 +179,13 @@ const WORKFLOWS = [
   {
     entityType: ABSENCE_RETURN_ENTITY,
     name: 'Return from absence without notice',
+    steps: [
+      { name: 'HR approves', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 48 },
+    ],
+  },
+  {
+    entityType: ABSENCE_PAY_ENTITY,
+    name: 'Pay during an absence',
     steps: [
       { name: 'HR approves', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 48 },
     ],

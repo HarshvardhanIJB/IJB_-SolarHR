@@ -2,10 +2,15 @@ import { randomBytes } from 'node:crypto';
 import { test as setup } from '@playwright/test';
 import { enrolTotpViaApi } from '../auth/flows';
 import { closeOrgDb, createOrgStaff } from '../org/db';
-import { ABSENCE_HR_STATE, ABSENCE_PEOPLE, ABSENCE_PERSON_STATE } from './env';
+import {
+  ABSENCE_CHECKER_STATE,
+  ABSENCE_HR_STATE,
+  ABSENCE_PEOPLE,
+  ABSENCE_PERSON_STATE,
+} from './env';
 import { closeAbsenceDb, makeAbsentPerson, restoreAbsenceData } from './support';
 
-/* Invented people of this package's own: an HR administrator and a person who stopped coming. */
+/* Invented people of this package's own: two HR administrators and a person who stopped coming. */
 
 const own = (baseURL: string) => {
   const [a, b, c] = randomBytes(3);
@@ -18,6 +23,7 @@ setup('make the people and their sign-ins', async ({ browser, baseURL }) => {
   let personUser = '';
   for (const [key, roles, state] of [
     ['hr', ['hr_admin'], ABSENCE_HR_STATE],
+    ['checker', ['hr_admin'], ABSENCE_CHECKER_STATE],
     ['person', ['employee'], ABSENCE_PERSON_STATE],
   ] as const) {
     const context = await browser.newContext(own(baseURL!));

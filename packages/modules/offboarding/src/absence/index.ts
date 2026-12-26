@@ -1,3 +1,4 @@
+export { type ExitAbsence } from './approval-view';
 export { absencePolicyPack, demoAbsencePolicy, absencePolicyOn } from './policy';
 export {
   absenceCandidates,
@@ -6,8 +7,10 @@ export {
   type AbsenceCandidate,
 } from './cases';
 export {
+  deliveryInput,
   dispatchInput,
   prepareNotice,
+  recordDelivery,
   recordDispatch,
   recordReply,
   recordReplyInput,
@@ -24,8 +27,17 @@ export {
   proposeAbsenceExitInput,
   proposeReturn,
   proposeReturnInput,
+  resubmitReturn,
+  resubmitReturnInput,
 } from './outcomes';
-export { chooseAbsencePay, payChoiceInput } from './pay';
+export {
+  caseOfPayChoice,
+  chooseAbsencePay,
+  decideAbsencePay,
+  decidePayInput,
+  payChoiceInput,
+  withdrawAbsencePay,
+} from './pay';
 export {
   absenceDocumentLink,
   getAbsenceCase,
@@ -33,6 +45,9 @@ export {
   myAbsence,
   type AbsenceListRow,
   type AbsenceView,
+  type DispatchView,
+  type PayMonthView,
+  type ReplyView,
   type MyAbsence,
   type NoticeView,
   type TrailEntry,

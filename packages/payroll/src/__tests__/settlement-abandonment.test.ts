@@ -105,6 +105,23 @@ describe('settlement on abandonment', () => {
     expect(r.items.some((i) => i.code.startsWith('notice_pay'))).toBe(false);
   });
 
+  it('pays gratuity on abandonment unless the company’s answer is to forfeit it', () => {
+    const flagged = (r: SettlementResult) => r.issues.some((i) => i.code === 'GRATUITY_FORFEITED');
+    const kept = leftOut(policy());
+    expect(kept.gratuity).not.toBeNull();
+    expect(flagged(kept)).toBe(false);
+    const forfeited = leftOut(policy({ forfeitGratuityOnAbandonment: true }));
+    expect(forfeited.gratuity).toBeNull();
+    expect(flagged(forfeited)).toBe(true);
+    // The answer is about abandonment only.
+    const resigned = computeSettlement(
+      book,
+      input(policy({ forfeitGratuityOnAbandonment: true }), { reason: 'resignation' }),
+    );
+    expect(resigned.gratuity).not.toBeNull();
+    expect(flagged(resigned)).toBe(false);
+  });
+
   it.each([
     ['notice recovered', policy()],
     ['notice waived', policy({ recoverNoticeOnAbandonment: false })],

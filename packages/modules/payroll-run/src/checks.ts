@@ -11,7 +11,7 @@ import {
   users,
 } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
-import { absenceFindings, type AbsenceCheckKey } from './absence-checks';
+import { absenceFindings, owedAfterReturn, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
@@ -68,8 +68,10 @@ export type CheckKey =
   | 'release_reaches_no_one'
   // Tax first year: months the person's pay group locked without them, counted as months of no pay.
   | 'tax_nil_months'
-  // Absent without notice: HR's choice of how this month is paid.
-  | AbsenceCheckKey;
+  // Absent without notice: how this month is paid, as approved.
+  | AbsenceCheckKey
+  // Back from an absence: days worked in a month that was run without them.
+  | 'absence_owed';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -174,6 +176,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     const absent = await absenceFindings(s, run, rows);
     for (const key of [
       'absence_pay_choice',
+      'absence_pay_waiting',
       'absence_days_undecided',
       'absence_leave_out',
       'absence_held',
@@ -190,6 +193,28 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
         },
       });
     }
+    const owed = await owedAfterReturn(s, run, rows);
+    const monthWords = new Intl.DateTimeFormat('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    out({
+      key: 'absence_owed',
+      severity: 'warning',
+      items: owed.map((o) =>
+        item(
+          o.personId,
+          names,
+          `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${o.days} days not paid`,
+        ),
+      ),
+      count: 0,
+      link: {
+        kind: 'absence',
+        cases: Object.fromEntries(owed.map((o) => [o.personId, o.caseId])),
+      },
+    });
   }
 
   // Attendance: closed, and not reopened since the last compute.

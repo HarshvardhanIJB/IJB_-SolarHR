@@ -92,59 +92,25 @@ function useDocument(caseId: string) {
   const fail = useExitFail();
   const link = trpc.offboarding.absence.document.useMutation();
   return {
-    open: (documentId: string) =>
-      link.mutate({ caseId, documentId }, { onSuccess: openLink, onError: fail }),
+    open: (documentId: string, versionId?: string | null) =>
+      link.mutate(
+        { caseId, documentId, ...(versionId ? { versionId } : {}) },
+        { onSuccess: openLink, onError: fail },
+      ),
     pending: link.isPending ? link.variables?.documentId : undefined,
   };
 }
+
+type Outcome = 'returned' | 'resigned' | 'abandoned';
 
 function Next({ view }: { view: AbsenceView }) {
   const t = useNs('offboarding.absence');
   const fail = useExitFail();
   const done = useDone();
   const prepare = trpc.offboarding.absence.prepareNotice.useMutation();
-  const proposeExit = trpc.offboarding.absence.proposeExit.useMutation();
-  const proposeReturn = trpc.offboarding.absence.proposeReturn.useMutation();
-  const decide = trpc.offboarding.absence.decideReturn.useMutation();
-  const [asking, setAsking] = useState<'returned' | 'resigned' | 'abandoned' | null>(null);
-  const [on, setOn] = useState(view.today);
+  const [asking, setAsking] = useState<Outcome | null>(null);
 
-  if (view.stage === 'deciding')
-    return (
-      <Card data-testid="deciding">
-        <CardHeader
-          title={t(`proposed.${view.outcome}`)}
-          subtitle={view.outcomeOn ? t('proposedOn', { date: day(view.outcomeOn) }) : ''}
-        />
-        {view.note && <p className="mb-3 text-body">{view.note}</p>}
-        {view.exitCaseId ? (
-          <Button asChild size="sm">
-            <Link href={`/staff/people/exits/${view.exitCaseId}`}>{t('openExit')}</Link>
-          </Button>
-        ) : view.can.approve ? (
-          <div className="flex gap-2">
-            {(['approve', 'reject'] as const).map((action) => (
-              <Button
-                key={action}
-                variant={action === 'approve' ? 'primary' : 'secondary'}
-                loading={decide.isPending && decide.variables?.action === action}
-                data-testid={`return-${action}`}
-                onClick={() =>
-                  decide.mutate(
-                    { caseId: view.id, action },
-                    { onSuccess: () => done(t('decided')), onError: fail },
-                  )
-                }
-              >
-                {t(action)}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-callout text-text-2">{t('waiting')}</p>
-        )}
-      </Card>
-    );
+  if (view.stage === 'deciding') return <Waiting view={view} />;
   if (view.stage !== 'open')
     return (
       <Banner tone="info" title={t(`closed.${view.stage}`)}>
@@ -205,46 +171,172 @@ function Next({ view }: { view: AbsenceView }) {
           </>
         )}
       </div>
-      <ReasonDialog
-        key={asking ?? 'none'}
-        open={asking !== null}
-        onOpenChange={(open) => !open && setAsking(null)}
-        title={asking ? t(`ask.${asking}`) : ''}
-        description={asking ? t(`askText.${asking}`) : ''}
-        label={t('note')}
-        confirm={t('propose')}
-        optional
-        loading={proposeExit.isPending || proposeReturn.isPending}
-        extra={
-          asking !== null && asking !== 'abandoned' ? (
-            <Field label={t(asking === 'returned' ? 'returnedOn' : 'resignedOn')}>
-              <ExitDate value={on} onChange={setOn} today={view.today} testId="outcome-date" />
-            </Field>
-          ) : undefined
-        }
-        onConfirm={(note) => {
-          const settled = {
-            onSuccess: () => {
-              setAsking(null);
-              done(t('proposedDone'));
-            },
-            onError: fail,
-          };
-          if (asking === 'returned')
-            proposeReturn.mutate({ caseId: view.id, returnedOn: on, note }, settled);
-          else if (asking)
-            proposeExit.mutate(
-              {
-                caseId: view.id,
-                outcome: asking,
-                note,
-                ...(asking === 'resigned' ? { resignedOn: on } : {}),
-              },
-              settled,
-            );
-        }}
-      />
+      {asking && <OutcomeDialog view={view} outcome={asking} onClose={() => setAsking(null)} />}
     </Card>
+  );
+}
+
+/** A proposal waiting for its second person, or a return sent back to be amended. */
+function Waiting({ view }: { view: AbsenceView }) {
+  const t = useNs('offboarding.absence');
+  const fail = useExitFail();
+  const done = useDone();
+  const decide = trpc.offboarding.absence.decideReturn.useMutation();
+  const [amending, setAmending] = useState(false);
+  const cited = view.replies.find((r) => r.id === view.resignationReplyId);
+  return (
+    <Card data-testid="deciding">
+      <CardHeader
+        title={t(`proposed.${view.outcome}`)}
+        subtitle={view.outcomeOn ? t('proposedOn', { date: day(view.outcomeOn) }) : ''}
+      />
+      {view.returnSentBack && <Banner tone="warning" title={t('sentBack')} />}
+      {view.confirmedLastDay && (
+        <p className="mb-3 text-body">
+          {t('lastDayIs', { date: day(view.confirmedLastDay) })}
+          {view.lastDayReason ? ` · ${view.lastDayReason}` : ''}
+        </p>
+      )}
+      {cited && <p className="mb-3 text-body">{t('restsOn', { date: day(cited.receivedOn) })}</p>}
+      {view.note && <p className="mb-3 text-body">{view.note}</p>}
+      {view.exitCaseId ? (
+        <Button asChild size="sm">
+          <Link href={`/staff/people/exits/${view.exitCaseId}`}>{t('openExit')}</Link>
+        </Button>
+      ) : view.can.approve ? (
+        <div className="flex gap-2">
+          {(['approve', 'reject'] as const).map((action) => (
+            <Button
+              key={action}
+              variant={action === 'approve' ? 'primary' : 'secondary'}
+              loading={decide.isPending && decide.variables?.action === action}
+              data-testid={`return-${action}`}
+              onClick={() =>
+                decide.mutate(
+                  { caseId: view.id, action },
+                  { onSuccess: () => done(t('decided')), onError: fail },
+                )
+              }
+            >
+              {t(action)}
+            </Button>
+          ))}
+        </div>
+      ) : view.can.resubmit ? (
+        <div>
+          <Button variant="primary" onClick={() => setAmending(true)}>
+            {t('sendAgain')}
+          </Button>
+        </div>
+      ) : (
+        <p className="text-callout text-text-2">{t('waiting')}</p>
+      )}
+      {amending && (
+        <OutcomeDialog view={view} outcome="returned" again onClose={() => setAmending(false)} />
+      )}
+    </Card>
+  );
+}
+
+function OutcomeDialog({
+  view,
+  outcome,
+  again = false,
+  onClose,
+}: {
+  view: AbsenceView;
+  outcome: Outcome;
+  again?: boolean;
+  onClose: () => void;
+}) {
+  const t = useNs('offboarding.absence');
+  const tr = useNs('offboarding.absenceReplies');
+  const fail = useExitFail();
+  const done = useDone();
+  const proposeExit = trpc.offboarding.absence.proposeExit.useMutation();
+  const proposeReturn = trpc.offboarding.absence.proposeReturn.useMutation();
+  const resubmit = trpc.offboarding.absence.resubmitReturn.useMutation();
+  // A resignation from the person's own sign-in carries its own dates and needs nothing cited.
+  const theirs = outcome === 'resigned' ? view.ownResignation : null;
+  const exit = outcome !== 'returned' && !theirs;
+  const citable = view.replies.filter((r) => r.receivedOn >= view.absentFrom);
+  const [returnedOn, setReturnedOn] = useState((again && view.outcomeOn) || view.today);
+  const [replyId, setReplyId] = useState('');
+  const [lastDay, setLastDay] = useState(view.lastAttendedOn);
+  const [why, setWhy] = useState('');
+  const settled = {
+    onSuccess: () => {
+      onClose();
+      done(t('proposedDone'));
+    },
+    onError: fail,
+  };
+  return (
+    <ReasonDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t(`ask.${outcome}`)}
+      description={t(theirs ? 'askText.ownResignation' : `askText.${outcome}`)}
+      label={t('note')}
+      confirm={t('propose')}
+      optional
+      loading={proposeExit.isPending || proposeReturn.isPending || resubmit.isPending}
+      extra={
+        outcome === 'returned' ? (
+          <Field label={t('returnedOn')}>
+            <ExitDate
+              value={returnedOn}
+              onChange={setReturnedOn}
+              today={view.today}
+              testId="outcome-date"
+            />
+          </Field>
+        ) : theirs ? (
+          <p className="text-body">{t('ownLastDay', { date: day(theirs) })}</p>
+        ) : (
+          <>
+            {outcome === 'resigned' &&
+              (citable.length === 0 ? (
+                <Banner tone="warning" title={t('noReply')} />
+              ) : (
+                <Field label={t('whichReply')}>
+                  <Select
+                    value={replyId}
+                    onValueChange={setReplyId}
+                    options={citable.map((r) => ({
+                      value: r.id,
+                      label: tr(`way.${r.way}`, { date: day(r.receivedOn) }),
+                    }))}
+                    aria-label={t('whichReply')}
+                  />
+                </Field>
+              ))}
+            <Field label={t('lastDay')}>
+              <ExitDate value={lastDay} onChange={setLastDay} today={view.today} />
+            </Field>
+            {lastDay !== view.lastAttendedOn && (
+              <Field label={t('lastDayWhy')}>
+                <Input value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} />
+              </Field>
+            )}
+          </>
+        )
+      }
+      onConfirm={(note) => {
+        if (outcome === 'returned')
+          (again ? resubmit : proposeReturn).mutate({ caseId: view.id, returnedOn, note }, settled);
+        else
+          proposeExit.mutate(
+            {
+              caseId: view.id,
+              outcome,
+              note,
+              ...(exit ? { lastDay, lastDayReason: why, replyId: replyId || null } : {}),
+            },
+            settled,
+          );
+      }}
+    />
   );
 }
 
@@ -252,6 +344,8 @@ function Notices({ view }: { view: AbsenceView }) {
   const t = useNs('offboarding.absenceNotices');
   const document = useDocument(view.id);
   const [sending, setSending] = useState<string | null>(null);
+  const [delivering, setDelivering] = useState<{ id: string; sentOn: string } | null>(null);
+  const fromDelivery = view.terms.replyClockFrom === 'delivery';
   return (
     <Card data-testid="notices">
       <CardHeader title={t('title')} subtitle={t('subtitle', { count: view.plan.length })} />
@@ -276,7 +370,7 @@ function Notices({ view }: { view: AbsenceView }) {
                     <Button
                       size="sm"
                       loading={document.pending === n.documentId}
-                      onClick={() => document.open(n.documentId!)}
+                      onClick={() => document.open(n.documentId!, n.versionId)}
                     >
                       {t('letter')}
                     </Button>
@@ -300,11 +394,19 @@ function Notices({ view }: { view: AbsenceView }) {
                 </p>
               )}
               <ul className="mt-1">
-                {n.dispatches.map((d, i) => (
-                  <li key={i} className="text-callout" data-testid="dispatch">
-                    {d.counts
-                      ? t(`sent.${d.channel}`, { date: day(d.sentOn) })
-                      : t('queued', { date: day(d.sentOn) })}
+                {n.dispatches.map((d) => (
+                  <li key={d.id} className="text-callout" data-testid="dispatch">
+                    {d.channel === 'email'
+                      ? t('queued', { date: day(d.sentOn) })
+                      : t(`sent.${d.channel}`, { date: day(d.sentOn) })}
+                    {d.delivery &&
+                      ` · ${t(`delivery.${d.delivery.outcome}`, { date: day(d.delivery.on) })}`}
+                    {!d.counts && d.channel !== 'email' && ` · ${t('doesNotCount')}`}
+                    {fromDelivery &&
+                      d.channel === 'registered_post' &&
+                      !d.delivery &&
+                      !n.replyDueOn &&
+                      ` · ${t('awaitingDelivery')}`}
                     <span className="text-text-2">
                       {' · '}
                       {[d.address, d.trackingNumber, d.witness].filter(Boolean).join(' · ')}
@@ -313,11 +415,17 @@ function Notices({ view }: { view: AbsenceView }) {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => document.open(d.proofDocumentId!)}
+                        onClick={() => document.open(d.proofDocumentId!, d.proofVersionId)}
                       >
                         {t('proof')}
                       </Button>
                     )}
+                    {view.can.notice && d.channel === 'registered_post' && !d.delivery && (
+                      <Button size="sm" variant="ghost" onClick={() => setDelivering(d)}>
+                        {t('recordDelivery')}
+                      </Button>
+                    )}
+                    {d.proofChanged && <span className="text-text-2"> {t('replaced')}</span>}
                   </li>
                 ))}
               </ul>
@@ -326,7 +434,77 @@ function Notices({ view }: { view: AbsenceView }) {
         </ul>
       )}
       {sending && <SendDialog view={view} noticeId={sending} onClose={() => setSending(null)} />}
+      {delivering && (
+        <DeliveryDialog view={view} sent={delivering} onClose={() => setDelivering(null)} />
+      )}
     </Card>
+  );
+}
+
+/** What became of a registered post. */
+function DeliveryDialog({
+  view,
+  sent,
+  onClose,
+}: {
+  view: AbsenceView;
+  sent: { id: string; sentOn: string };
+  onClose: () => void;
+}) {
+  const t = useNs('offboarding.absenceNotices');
+  const fail = useExitFail();
+  const done = useDone();
+  const record = trpc.offboarding.absence.delivery.useMutation();
+  const [outcome, setOutcome] = useState<'delivered' | 'returned'>('delivered');
+  const [on, setOn] = useState(view.today);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={t('recordDelivery')}
+        size="sm"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={!on}
+              loading={record.isPending}
+              onClick={() =>
+                record.mutate(
+                  { dispatchId: sent.id, outcome, on },
+                  {
+                    onSuccess: () => {
+                      done(t('deliveryRecorded'));
+                      onClose();
+                    },
+                    onError: fail,
+                  },
+                )
+              }
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('whatHappened')}>
+            <Select
+              value={outcome}
+              onValueChange={(v) => setOutcome(v as typeof outcome)}
+              options={(['delivered', 'returned'] as const).map((value) => ({
+                value,
+                label: t(`outcomeName.${value}`),
+              }))}
+              aria-label={t('whatHappened')}
+            />
+          </Field>
+          <Field label={t('onDate')}>
+            <ExitDate value={on} onChange={setOn} today={view.today} min={sent.sentOn} />
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -520,13 +698,13 @@ function Replies({ view }: { view: AbsenceView }) {
         <p className="text-callout text-text-2">{t('none')}</p>
       ) : (
         <ul>
-          {view.replies.map((r, i) => (
+          {view.replies.map((r) => (
             <Row
-              key={i}
+              key={r.id}
               testId="reply"
               actions={
                 r.documentId && (
-                  <Button size="sm" onClick={() => document.open(r.documentId!)}>
+                  <Button size="sm" onClick={() => document.open(r.documentId!, r.versionId)}>
                     {t('open')}
                   </Button>
                 )
@@ -536,6 +714,7 @@ function Replies({ view }: { view: AbsenceView }) {
                 {t(`way.${r.way}`, { date: day(r.receivedOn) })}
               </p>
               <p className="text-body whitespace-pre-wrap">{r.text}</p>
+              {r.changed && <p className="text-callout text-text-2">{t('replaced')}</p>}
             </Row>
           ))}
         </ul>
@@ -634,52 +813,99 @@ function PayMonths({ view }: { view: AbsenceView }) {
   const fail = useExitFail();
   const done = useDone();
   const choose = trpc.offboarding.absence.choosePay.useMutation();
+  const decide = trpc.offboarding.absence.decidePay.useMutation();
+  const withdraw = trpc.offboarding.absence.withdrawPay.useMutation();
   const [asking, setAsking] = useState<{
     month: string;
     choice: 'pay_worked' | 'leave_out';
   } | null>(null);
-  const open = view.stage === 'open' || view.stage === 'deciding';
   return (
     <Card data-testid="pay-months">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
       <ul>
-        {view.payMonths.map((m) => (
-          <Row
-            key={m.month}
-            testId="pay-month"
-            actions={
-              <>
-                <Badge tone={m.choice ? 'accent' : 'warning'}>
-                  {m.choice ? t(`choice.${m.choice}`) : t('notChosen')}
-                </Badge>
-                {open && view.can.decide && (
-                  <>
-                    {m.workedDays && view.can.lossOfPay && (
-                      <Button
-                        size="sm"
-                        data-testid={`pay-worked-${m.month}`}
-                        onClick={() => setAsking({ month: m.month, choice: 'pay_worked' })}
-                      >
-                        {t('payWorked')}
-                      </Button>
-                    )}
+        {view.payMonths.map((m) => {
+          const waiting = m.waiting;
+          return (
+            <Row
+              key={m.month}
+              testId="pay-month"
+              actions={
+                <>
+                  <Badge tone={m.choice ? 'accent' : 'warning'}>
+                    {m.choice ? t(`choice.${m.choice}`) : t('notChosen')}
+                  </Badge>
+                  {waiting?.mine && view.can.askPay && (
                     <Button
                       size="sm"
-                      data-testid={`leave-out-${m.month}`}
-                      onClick={() => setAsking({ month: m.month, choice: 'leave_out' })}
+                      loading={withdraw.isPending}
+                      onClick={() =>
+                        withdraw.mutate(
+                          { choiceId: waiting.id },
+                          { onSuccess: () => done(t('withdrawn')), onError: fail },
+                        )
+                      }
                     >
-                      {t('leaveOut')}
+                      {t('withdraw')}
                     </Button>
-                  </>
-                )}
-              </>
-            }
-          >
-            <p className="text-body">{t('month', { month: m.month })}</p>
-            {!m.workedDays && <p className="text-callout text-text-2">{t('noDays')}</p>}
-            {m.reason && <p className="text-callout text-text-2">{m.reason}</p>}
-          </Row>
-        ))}
+                  )}
+                  {waiting &&
+                    !waiting.mine &&
+                    !waiting.sentBack &&
+                    view.can.approvePay &&
+                    (['approve', 'reject'] as const).map((action) => (
+                      <Button
+                        key={action}
+                        size="sm"
+                        variant={action === 'approve' ? 'primary' : 'secondary'}
+                        data-testid={`pay-${action}-${m.month}`}
+                        loading={decide.isPending && decide.variables?.action === action}
+                        onClick={() =>
+                          decide.mutate(
+                            { choiceId: waiting.id, action },
+                            { onSuccess: () => done(t('decided')), onError: fail },
+                          )
+                        }
+                      >
+                        {t(action)}
+                      </Button>
+                    ))}
+                  {!waiting && view.can.askPay && (
+                    <>
+                      {m.workedDays && view.can.lossOfPay && (
+                        <Button
+                          size="sm"
+                          data-testid={`pay-worked-${m.month}`}
+                          onClick={() => setAsking({ month: m.month, choice: 'pay_worked' })}
+                        >
+                          {t('payWorked')}
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        data-testid={`leave-out-${m.month}`}
+                        onClick={() => setAsking({ month: m.month, choice: 'leave_out' })}
+                      >
+                        {t('leaveOut')}
+                      </Button>
+                    </>
+                  )}
+                </>
+              }
+            >
+              <p className="text-body">{t('month', { month: m.month })}</p>
+              {!m.workedDays && <p className="text-callout text-text-2">{t('noDays')}</p>}
+              {m.reason && <p className="text-callout text-text-2">{m.reason}</p>}
+              {waiting && (
+                <p className="text-callout">
+                  {t(waiting.sentBack ? 'sentBack' : 'waiting', {
+                    choice: t(`choice.${waiting.choice}`),
+                    reason: waiting.reason,
+                  })}
+                </p>
+              )}
+            </Row>
+          );
+        })}
       </ul>
       <ReasonDialog
         key={asking ? `${asking.month}-${asking.choice}` : 'none'}

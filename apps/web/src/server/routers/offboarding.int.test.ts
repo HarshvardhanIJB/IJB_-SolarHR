@@ -30,6 +30,8 @@ interface Ids {
   letterId: string;
   absenceId: string;
   noticeId: string;
+  dispatchId: string;
+  choiceId: string;
 }
 const NOWHERE: Ids = {
   caseId: ID,
@@ -39,6 +41,8 @@ const NOWHERE: Ids = {
   letterId: ID,
   absenceId: ID,
   noticeId: ID,
+  dispatchId: ID,
+  choiceId: ID,
 };
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test. */
@@ -97,6 +101,16 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
       choice: 'leave_out',
       reason: 'Away without notice',
     }),
+  'offboarding.absence.delivery': (c, i) =>
+    c.offboarding.absence.delivery({ dispatchId: i.dispatchId, outcome: 'delivered', on: DATE }),
+  'offboarding.absence.resubmitReturn': (c, i) =>
+    c.offboarding.absence.resubmitReturn({ caseId: i.absenceId, returnedOn: DATE }),
+  'offboarding.absence.decidePay': (c, i) =>
+    c.offboarding.absence.decidePay({ choiceId: i.choiceId, action: 'reject' }),
+  'offboarding.absence.withdrawPay': (c, i) =>
+    c.offboarding.absence.withdrawPay({ choiceId: i.choiceId }),
+  'offboarding.absence.caseOfPay': (c, i) =>
+    c.offboarding.absence.caseOfPay({ choiceId: i.choiceId }),
   'offboarding.absence.document': (c, i) =>
     c.offboarding.absence.document({ caseId: i.absenceId, documentId: ID }),
   'offboarding.absence.mine': (c) => c.offboarding.absence.mine(),
@@ -270,6 +284,8 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
       personId,
       absenceId: '',
       noticeId: '',
+      dispatchId: '',
+      choiceId: '',
       changeId: await insert(
         `insert into exit_case_changes (org_id, case_id, person_id, kind, reason, requested_by)
          values ($1, $2, $3, 'withdraw', 'Asked by someone else', $4)`,
@@ -291,15 +307,26 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
     real.absenceId = await insert(
       `insert into absence_cases
          (org_id, person_id, employment_id, source, opened_on, last_attended_on, absent_from,
-          notice_plan, policy_version_id)
+          notice_plan, policy_version_id, terms)
        select $1, $2, e.id, 'manual', $3, '2026-01-01', '2026-01-02',
-              '[{"step":1,"template":"final","replyDays":7}]'::jsonb, 'x'
+              '[{"step":1,"template":"final","replyDays":7}]'::jsonb, 'x', '{}'::jsonb
          from employments e where e.person_id = $2 limit 1`,
       [t.orgId, personId, today],
     );
     real.noticeId = await insert(
       `insert into absence_notices (org_id, case_id, person_id, step, template)
        values ($1, $2, $3, 1, 'final')`,
+      [t.orgId, real.absenceId, personId],
+    );
+    real.dispatchId = await insert(
+      `insert into absence_dispatches
+         (org_id, case_id, notice_id, person_id, channel, sent_on, address_enc)
+       values ($1, $2, $3, $4, 'registered_post', $5, 'x')`,
+      [t.orgId, real.absenceId, real.noticeId, personId, today],
+    );
+    real.choiceId = await insert(
+      `insert into absence_pay_choices (org_id, case_id, person_id, month, choice, reason)
+       values ($1, $2, $3, '2026-01-01', 'leave_out', 'Invented reason')`,
       [t.orgId, real.absenceId, personId],
     );
     // A staff login with no role at all, and nobody's record: never the person in question.

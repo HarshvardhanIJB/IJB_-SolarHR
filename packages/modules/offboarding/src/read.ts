@@ -24,6 +24,7 @@ import {
   lateAssetRecoveries,
   type DeadlineState,
 } from '@solarhr/module-settlements';
+import { exitAbsence, type ExitAbsence } from './absence/approval-view';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
@@ -325,6 +326,8 @@ export interface ExitView {
   accessProblem: string | null;
   /** The person is the organisation's only administrator: it cannot be approved as it stands. */
   onlyAdministrator: boolean;
+  /** The absence this exit came from, or during which the person resigned: what decides it. */
+  absence: ExitAbsence | null;
   /** This request stepped aside for the person's resignation: since when, and where that stands. */
   setAside: { on: string; byCaseId: string; resignationStage: string } | null;
   /** On a resignation: the requests set aside for it, which its last approval waits for. */
@@ -638,6 +641,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         ? { on: row.setAsideOn, byCaseId: resignation.id, resignationStage: resignation.stage }
         : null,
     heldBy,
+    absence: row.noticeUnserved || row.noticeByAttendance ? await exitAbsence(s, row) : null,
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),
@@ -646,9 +650,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     })),
     can: {
       decide,
-      setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
+      // After an absence the dates and the notice treatment are not the approver's to change.
+      setLastDay:
+        decide && !row.noticeUnserved && hasPermission(s.actor, p['offboarding.case.approve']),
       withdraw: (isRaiser && ['pending', 'sent_back'].includes(row.stage)) || handles,
-      resume: handles && open && liveUser !== userId,
+      resume: handles && open && !row.noticeUnserved && liveUser !== userId,
       openAssetClearance:
         full &&
         approvedish &&

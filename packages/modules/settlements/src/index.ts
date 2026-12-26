@@ -110,3 +110,5 @@ export {
 } from '@solarhr/module-payroll-run';
 export { FORMER_PAYMENT_CHECK } from './payroll';
 export { previewStatement } from './preview';
+
+export { absenceExitOf, attendedNotice, noticeAmount, type AbsenceExit } from './facts';

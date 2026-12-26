@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
   absenceCases,
+  approvalRequests,
   users,
   ABSENCE_LIVE_STAGES,
   type AbsenceCaseRow,
@@ -15,9 +16,11 @@ import {
   getFieldCipher,
   hasPermission,
   rejectRequest,
+  resubmitRequest,
   ScopedSession,
   submitForApproval,
   ValidationError,
+  withdrawRequestAsSystem,
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
@@ -25,10 +28,12 @@ import { ABSENCE_AUDIT, ABSENCE_RETURN_ENTITY } from '../constants';
 import { orgToday, require_, requireUser, trustedSession } from '../context';
 import { raiseAbsenceExit } from '../cases';
 import { longDate } from '../letters';
-import { caseRow, liveCaseOf } from '../load';
+import { caseRow, liveCaseOf, updateCase } from '../load';
 import { offboardingPermissions as p } from '../permissions';
 import { noticeProgress } from '../pure/absence';
+import { isOwnResignation } from '../pure/stages';
 import { addDays, isIsoDate } from '../pure/dates';
+import { withdrawPayChoices } from './pay';
 import {
   absenceEvent,
   absenceRow,
@@ -38,6 +43,7 @@ import {
   leaveAsked,
   noticesOf,
   repliesOf,
+  requireStillAway,
   updateAbsence,
 } from './shared';
 
@@ -134,6 +140,50 @@ export async function decideReturn(
   else await rejectRequest(s, row.approvalRequestId, { comment });
 }
 
+export const resubmitReturnInput = z.object({ caseId: z.uuid(), returnedOn: date, note });
+
+/** A return that was sent back is amended and sent again on the same request. */
+export async function resubmitReturn(
+  s: ScopedSession,
+  raw: z.input<typeof resubmitReturnInput>,
+): Promise<void> {
+  const input = resubmitReturnInput.parse(raw);
+  requireUser(s);
+  const row = await actOn(s, input.caseId, p['offboarding.absence.decide']);
+  if (row.stage !== 'deciding' || row.outcome !== 'returned' || !row.approvalRequestId)
+    throw new ConflictError('errors.offboarding.notSentBack');
+  if (!(await isSentBack(s, row.approvalRequestId)))
+    throw new ConflictError('errors.offboarding.notSentBack');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  if (input.returnedOn > today || input.returnedOn < row.absentFrom)
+    throw new ValidationError('errors.offboarding.badReturnDate');
+  await requireDaysDecided(s, row, input.returnedOn);
+  await updateAbsence(s, row, { outcomeOn: input.returnedOn, note: input.note?.trim() || null });
+  // Only its maker may send it again; the engine refuses anyone else.
+  await resubmitRequest(s, row.approvalRequestId, {
+    facts: {
+      subjectId: row.personId,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+    },
+  });
+  await absenceEvent(s, row, 'return_resubmitted', { comment: input.note?.trim() || null });
+  await s.audit({
+    action: 'offboarding.absence.return_resubmitted',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { returnedOn: input.returnedOn },
+  });
+}
+
+export async function isSentBack(s: ScopedSession, requestId: string): Promise<boolean> {
+  const [request] = await trustedSession(s)
+    .tx.select({ status: approvalRequests.status })
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, requestId)));
+  return request?.status === 'sent_back';
+}
+
 /** The written record of a decision, in the person's file for HR. */
 async function decisionRecord(
   s: ScopedSession,
@@ -154,7 +204,7 @@ async function decisionRecord(
       ),
     );
   const name = (id: string | null) => names.find((n) => n.id === id)?.name ?? '—';
-  return fileRecord(s, row, {
+  const file = await fileRecord(s, row, {
     title: 'Decision on an absence',
     fileName: `absence-decision-${on}.txt`,
     text: [
@@ -165,6 +215,7 @@ async function decisionRecord(
     ].join('\n'),
     forPerson: false,
   });
+  return file.documentId;
 }
 
 async function close(
@@ -177,6 +228,8 @@ async function close(
   const today = await orgToday(s.tx, s.actor.orgId);
   const documentId = await decisionRecord(s, row, what, today);
   await updateAbsence(s, row, { ...patch, stage, closedOn: today });
+  // Nothing about the case is left waiting for anyone.
+  await withdrawPayChoices(s, row);
   await absenceEvent(s, row, stage, { documentId });
   await s.audit({
     action: `offboarding.absence.${stage}`,
@@ -224,6 +277,13 @@ const returnRefused = async (context: ApprovalOutcomeContext): Promise<void> => 
   if (row.stage === 'deciding' && row.outcome === 'returned') await reopen(context.session, row);
 };
 
+/** Sent back, the request stays: the case waits for it to be amended and sent again. */
+const returnSentBack = async (context: ApprovalOutcomeContext): Promise<void> => {
+  const row = await absenceRow(context.trusted, context.request.entityId, { lock: true });
+  if (row.stage === 'deciding')
+    await absenceEvent(context.session, row, 'return_sent_back', { comment: context.comment });
+};
+
 let registered = false;
 export function registerAbsenceApproval(): void {
   if (registered) return;
@@ -233,9 +293,11 @@ export function registerAbsenceApproval(): void {
     subject: 'person',
     readPermission: p['offboarding.absence.read'],
     hiddenFromSubject: true,
+    // Closed by the system when another exit ends the case first.
+    systemWithdrawable: true,
     onApproved: returnApproved,
     onRejected: returnRefused,
-    onSentBack: returnRefused,
+    onSentBack: returnSentBack,
     onWithdrawn: returnRefused,
   });
 }
@@ -243,8 +305,11 @@ export function registerAbsenceApproval(): void {
 export const proposeAbsenceExitInput = z.object({
   caseId: z.uuid(),
   outcome: z.enum(['resigned', 'abandoned']),
-  /** The day the resignation was received. */
-  resignedOn: date.nullish(),
+  /** For a resignation not sent from the sign-in: the reply or letter it rests on. */
+  replyId: z.uuid().nullish(),
+  /** The last working day, confirmed by whoever proposes; with a reason when changed. */
+  lastDay: date.nullish(),
+  lastDayReason: z.string().trim().max(300).nullish(),
   note,
 });
 
@@ -261,34 +326,48 @@ export async function proposeAbsenceExit(
   const live = standing ? await caseRow(s, standing.id) : null;
   // A resignation the person sent from their own sign-in stands as it is: it is linked, not doubled.
   const theirs =
-    input.outcome === 'resigned' && live?.reason === 'resignation' && live.stage !== 'proposed'
+    input.outcome === 'resigned' && live && isOwnResignation(live) && live.stage !== 'proposed'
       ? live
       : null;
-  let resignedOn: string | null = null;
-  if (input.outcome === 'resigned') {
-    resignedOn = theirs?.raisedOn ?? input.resignedOn ?? null;
-    if (!resignedOn || resignedOn > today || resignedOn < row.absentFrom)
+  let cited: { id: string; receivedOn: string } | null = null;
+  if (input.outcome === 'resigned' && !theirs) {
+    const found = (await repliesOf(s, row.id)).find((r) => r.id === input.replyId);
+    if (!found) throw new ConflictError('errors.offboarding.resignationNotRecorded');
+    cited = found;
+    if (cited.receivedOn < row.absentFrom || cited.receivedOn > today)
       throw new ValidationError('errors.offboarding.badResignationDate');
-    if (!theirs && (await repliesOf(s, row.id)).length === 0)
-      throw new ConflictError('errors.offboarding.resignationNotRecorded');
-  } else {
+  }
+  if (input.outcome === 'abandoned') {
     const progress = noticeProgress(row.noticePlan, await noticesOf(s, row.id), today);
     if (!progress.complete) throw new ConflictError('errors.offboarding.noticesIncomplete');
+    await requireStillAway(s, row.personId, row.absentFrom, today);
+  }
+  // Their own resignation has its own dates; any other exit needs the day confirmed here.
+  const lastDay = theirs ? null : (input.lastDay ?? null);
+  const why = input.lastDayReason?.trim() || null;
+  if (!theirs) {
+    if (!lastDay || lastDay > today) throw new ValidationError('errors.offboarding.lastDayNeeded');
+    if (lastDay !== row.lastAttendedOn && (why?.length ?? 0) < 3)
+      throw new ValidationError('errors.offboarding.lastDayReason');
   }
   const exitCaseId =
     theirs?.id ??
     (await raiseAbsenceExit(s, {
       personId: row.personId,
       reason: input.outcome === 'resigned' ? 'resignation' : 'abandonment',
-      lastDay: row.lastAttendedOn,
+      lastDay: lastDay!,
     }));
+  if (theirs) await updateCase(s, theirs, { noticeByAttendance: true });
   const pending = await updateAbsence(s, row, {
     stage: 'deciding',
     outcome: input.outcome,
-    outcomeOn: resignedOn,
+    outcomeOn: theirs?.raisedOn ?? cited?.receivedOn ?? null,
     note: input.note?.trim() || null,
     proposedBy: userId,
     exitCaseId,
+    confirmedLastDay: lastDay,
+    lastDayReason: lastDay && lastDay !== row.lastAttendedOn ? why : null,
+    resignationReplyId: cited?.id ?? null,
   });
   await absenceEvent(s, row, `${input.outcome}_proposed`, { comment: pending.note });
   await s.audit({
@@ -296,7 +375,13 @@ export async function proposeAbsenceExit(
     entityType: ABSENCE_AUDIT,
     entityId: row.id,
     before: { stage: 'open' },
-    after: { stage: 'deciding', outcome: input.outcome, exitCaseId },
+    after: {
+      stage: 'deciding',
+      outcome: input.outcome,
+      exitCaseId,
+      lastDay: lastDay ?? undefined,
+      lastDayChanged: !!lastDay && lastDay !== row.lastAttendedOn,
+    },
   });
   // Their own resignation may have been approved already, by a second person then.
   if (theirs && (theirs.stage === 'approved' || theirs.stage === 'left'))
@@ -332,11 +417,36 @@ export async function absenceExitApproved(s: ScopedSession, exit: ExitCaseRow): 
           : `Resigned; last working day ${longDate(exit.approvedLastDay!)}.`,
         { exitCaseId: exit.id, outcome: abandoned ? 'abandoned' : 'resigned' },
       );
-    else
+    else {
       await close(s, row, 'superseded', 'Another exit of the person was approved.', {
         exitCaseId: exit.id,
       });
+      await withdrawReturn(s, row, exit.id);
+    }
+    if (abandoned || exit.reason === 'resignation') await withdrawReturn(s, row, exit.id);
   }
+}
+
+/** A return still waiting for approval on a case another exit has closed. */
+async function withdrawReturn(
+  s: ScopedSession,
+  row: AbsenceCaseRow,
+  exitCaseId: string,
+): Promise<void> {
+  if (row.outcome !== 'returned' || !row.approvalRequestId) return;
+  await withdrawRequestAsSystem(trustedSession(s), row.approvalRequestId, {
+    comment: 'Closed: another exit of the person was approved.',
+    causedBy: { entityType: 'offboarding.exit_case', entityId: exitCaseId },
+  });
+}
+
+/** The live case of an employment, if any: what an exit's approval must take into account. */
+export async function liveAbsenceOf(
+  s: ScopedSession,
+  employmentId: string,
+): Promise<AbsenceCaseRow | null> {
+  const [row] = await liveCases(s, employmentId);
+  return row ?? null;
 }
 
 /** An exit was refused or taken back before approval: a case waiting on it is open again. */

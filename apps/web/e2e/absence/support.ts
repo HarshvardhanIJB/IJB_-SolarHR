@@ -101,6 +101,7 @@ export async function restoreAbsenceData(): Promise<void> {
     await run(`delete from absence_events where case_id = any($1)`, [cases]);
     await run(`delete from absence_pay_choices where case_id = any($1)`, [cases]);
     await run(`delete from absence_replies where case_id = any($1)`, [cases]);
+    await run(`delete from absence_deliveries where case_id = any($1)`, [cases]);
     await run(`delete from absence_dispatches where case_id = any($1)`, [cases]);
     await run(`delete from absence_notices where case_id = any($1)`, [cases]);
     await run(`delete from absence_cases where id = any($1)`, [cases]);

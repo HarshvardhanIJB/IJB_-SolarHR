@@ -1,15 +1,19 @@
-import { and, eq, gt, inArray, or } from '@solarhr/db/orm';
+import { and, asc, eq, gt, inArray, or, gte, lte } from '@solarhr/db/orm';
 import {
+  absenceCases,
   bonusRunPeople,
   bonusRuns,
   employments,
   exitCases,
+  leaveRequests,
+  payrollPayGroups,
   settlementRecoveries,
+  type AbsenceTerms,
   type SettlementRow,
 } from '@solarhr/db';
-import type { ScopedSession } from '@solarhr/core';
+import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
-import { holidaysFor } from '@solarhr/module-attendance';
+import { dailyRecords, holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor, lossOfPay } from '@solarhr/module-leave';
 import {
   heldPayOf,
@@ -23,6 +27,7 @@ import {
 import {
   SEPARATION_REASONS,
   computeEmployee,
+  computeSettlement,
   minimumWageMonthly,
   salaryTaxCalculator,
   type BonusMonth,
@@ -31,15 +36,23 @@ import {
   type HeldSalary,
   type SettlementInput,
   type SettlementLeave,
+  type SettlementPolicy,
   type SettlementRecovery,
 } from '@solarhr/payroll';
 import { addDays, daysInMonth, parseDate, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
-import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
+import { delegated, keyedHash, orgToday, trustedSession, unsealJson, unsealText } from './context';
 import { gratuityPaidFor, serviceOf } from './service';
 import { claimRows, lockDueRows, lockForSettlement, releaseSettlementClaims } from './claims';
-import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
-import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
+import { readSettlementPolicy, rulesBook, type SettlementPolicySettings } from './policy';
+import {
+  accountingYearOf,
+  monthStart,
+  noticeDaysServed,
+  workingDaysAfter,
+  type NoticeServed,
+  type SettlementFingerprint,
+} from './pure';
 
 /*
  * The facts a settlement is computed from, gathered from the modules that own them: the final
@@ -55,25 +68,89 @@ export const READ_GRANTS = [
   'compensation.payroll_input.read',
 ] as const;
 
-/**
- * True when the employment's exit was made from an absence case (the person stopped coming), so the
- * leaving month may already have paid them for the days they worked.
- */
-async function leftWithoutNotice(s: ScopedSession, row: SettlementRow): Promise<boolean> {
-  const [found] = await trustedSession(s)
-    .tx.select({ id: exitCases.id })
+/** What an exit that came from an absence case means for its settlement. */
+export interface AbsenceExit {
+  exitId: string;
+  decidedAt: Date | null;
+  /** Raised from the case: no notice was served, and the leaving month may already be paid. */
+  unserved: boolean;
+  /** A resignation during the absence: only days attended or on leave were notice served. */
+  byAttendance: boolean;
+  noticeStart: string;
+  waived: boolean;
+  /** The company's answers recorded on the case when it was opened; null when no case is found. */
+  terms: AbsenceTerms | null;
+}
+
+export async function absenceExitOf(
+  s: ScopedSession,
+  row: { employmentId: string; lastWorkingDay: string },
+): Promise<AbsenceExit | null> {
+  const t = trustedSession(s);
+  const [exit] = await t.tx
+    .select()
     .from(exitCases)
     .where(
       and(
         eq(exitCases.orgId, s.actor.orgId),
         eq(exitCases.employmentId, row.employmentId),
-        eq(exitCases.noticeUnserved, true),
         eq(exitCases.approvedLastDay, row.lastWorkingDay),
         inArray(exitCases.stage, ['approved', 'left']),
+        or(eq(exitCases.noticeUnserved, true), eq(exitCases.noticeByAttendance, true)),
       ),
     )
     .limit(1);
-  return !!found;
+  if (!exit) return null;
+  const [found] = await t.tx
+    .select({ terms: absenceCases.terms })
+    .from(absenceCases)
+    .where(and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.exitCaseId, exit.id)))
+    .limit(1);
+  return {
+    exitId: exit.id,
+    decidedAt: exit.decidedAt,
+    unserved: exit.noticeUnserved,
+    byAttendance: exit.noticeByAttendance,
+    noticeStart: exit.noticeStart,
+    waived: exit.release === 'waiver',
+    terms: found?.terms ?? null,
+  };
+}
+
+/** The notice the person actually served in a notice period that ran during an absence. */
+export async function attendedNotice(
+  s: ScopedSession,
+  input: { personId: string; from: string; to: string },
+): Promise<NoticeServed> {
+  const today = await orgToday(s);
+  const passed = input.to < today ? input.to : addDays(today, -1);
+  const records =
+    passed < input.from
+      ? []
+      : await dailyRecords(delegated(s, ['attendance.record.read']), {
+          personIds: [input.personId],
+          from: input.from,
+          to: passed,
+        });
+  const leave = await trustedSession(s)
+    .tx.select({ from: leaveRequests.fromDate, to: leaveRequests.toDate })
+    .from(leaveRequests)
+    .where(
+      and(
+        eq(leaveRequests.orgId, s.actor.orgId),
+        eq(leaveRequests.personId, input.personId),
+        eq(leaveRequests.status, 'approved'),
+        gte(leaveRequests.toDate, input.from),
+        lte(leaveRequests.fromDate, input.to),
+      ),
+    );
+  return noticeDaysServed({
+    from: input.from,
+    to: input.to,
+    today,
+    days: records.map((r) => ({ date: r.workDate, status: r.status })),
+    leave,
+  });
 }
 
 /**
@@ -284,8 +361,36 @@ export async function gatherFacts(
   const problems: string[] = [];
   const warnings: string[] = [];
   if (!row.payGroupId) problems.push('NO_PAY_GROUP');
-  // Pay a person who stopped coming already got for the leaving month and any later one.
-  const unserved = await leftWithoutNotice(s, row);
+  // An exit that came from an absence case: its terms, and pay a person who stopped coming already
+  // got for the leaving month and any later one.
+  const absence = await absenceExitOf(s, row);
+  const unserved = absence?.unserved ?? false;
+  const terms = absence?.terms ?? null;
+  // Abandonment is settled only on the answers recorded on its case: said, never assumed.
+  if (row.reason === 'abandonment' && !terms) problems.push('ABSENCE_TERMS_MISSING');
+  const settled: SettlementPolicy = terms
+    ? {
+        ...policy.policy,
+        ...(terms.noticeRecovery === 'as_resignation'
+          ? {}
+          : { recoverNoticeOnAbandonment: terms.noticeRecovery === 'recover' }),
+        forfeitGratuityOnAbandonment: terms.gratuityOnAbandonment === 'forfeit',
+      }
+    : policy.policy;
+  let notice = { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays };
+  if (absence?.byAttendance) {
+    const { served } = await attendedNotice(s, {
+      personId: row.personId,
+      from: absence.noticeStart,
+      to: lwd,
+    });
+    notice = {
+      requiredDays: absence.waived
+        ? Math.min(row.noticeRequiredDays, served)
+        : row.noticeRequiredDays,
+      servedDays: Math.min(served, 365),
+    };
+  }
   const paid = unserved
     ? await paidMonthsFrom(d, { personId: row.personId, from: monthStart(lwd) })
     : [];
@@ -532,7 +637,12 @@ export async function gatherFacts(
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
     }),
     leave: keyedHash(orgId, leave),
-    policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
+    policy: keyedHash(orgId, {
+      policy: policy.versionIds,
+      rules: ruleVersions,
+      ...(terms ? { terms } : {}),
+      ...(absence?.byAttendance ? { served: notice.servedDays } : {}),
+    }),
     held: keyedHash(orgId, held),
     bonus: keyedHash(orgId, { bonusMonths, earlierBonus }),
     assets:
@@ -566,13 +676,13 @@ export async function gatherFacts(
         reason,
         lastWorkingDay: lwd,
         isFixedTerm: row.fixedTerm,
-        notice: { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays },
+        notice,
         leave,
         bonusMonths,
         ...(finalMonthPaid ? { finalMonthPaid } : {}),
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
         recoveries: recoveryList,
-        policy: policy.policy,
+        policy: settled,
         gratuityPaid,
         earlierBonus,
         ...(paidByRuns ? { paidByRuns } : {}),
@@ -599,10 +709,16 @@ export async function gatherFacts(
 export async function deadlineOf(
   s: ScopedSession,
   book: RuleBook,
-  input: { lastWorkingDay: string; reason: string; legalEntityId: string },
+  input: {
+    lastWorkingDay: string;
+    reason: string;
+    legalEntityId: string;
+    /** The day the deadline runs from, when not the last working day. */
+    countFrom?: string | undefined;
+  },
 ): Promise<{ dueOn: string; rule: string }> {
-  const lwd = input.lastWorkingDay;
-  const policy = readSettlementPolicy(book, lwd);
+  const lwd = input.countFrom ?? input.lastWorkingDay;
+  const policy = readSettlementPolicy(book, input.lastWorkingDay);
   const r = book.resolve('wage_payment', { date: lwd, scope: { country: COUNTRY } });
   const days = Number(
     r.count('final_settlement_working_days').n / r.count('final_settlement_working_days').d,
@@ -620,4 +736,58 @@ export async function deadlineOf(
     dueOn: workingDaysAfter(lwd, days, policy.weeklyOff, new Set(holidays.map((h) => h.date))),
     rule: 'wage_payment',
   };
+}
+
+/**
+ * What a notice shortfall of so many days would cost this person, worked by the settlement's own
+ * calculation and formula, before any settlement exists: what an approver is shown. Null when it
+ * cannot be worked out yet (no pay group, or no pay to work from). The caller checks its own right
+ * to show it and records that it did.
+ */
+export async function noticeAmount(
+  s: ScopedSession,
+  input: { personId: string; legalEntityId: string; lastWorkingDay: string; days: number },
+): Promise<bigint | null> {
+  const [group] = await trustedSession(s)
+    .tx.select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+        eq(payrollPayGroups.active, true),
+      ),
+    )
+    .orderBy(asc(payrollPayGroups.code))
+    .limit(1);
+  if (!group) return null;
+  let preview: PersonPayPreview;
+  try {
+    preview = await previewPersonPay(delegated(s, READ_GRANTS), {
+      payGroupId: group.id,
+      month: input.lastWorkingDay.slice(0, 7),
+      personId: input.personId,
+      skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+    });
+  } catch (error) {
+    if (error instanceof DomainError) return null;
+    throw error;
+  }
+  if (!preview.input) return null;
+  const book = await rulesBook(s);
+  const { policy } = readSettlementPolicy(book, input.lastWorkingDay);
+  const result = computeSettlement(book, {
+    base: preview.input,
+    reason: 'resignation',
+    lastWorkingDay: input.lastWorkingDay,
+    isFixedTerm: false,
+    notice: { requiredDays: input.days, servedDays: 0 },
+    leave: [],
+    bonusMonths: null,
+    gratuityPaid: true,
+    heldSalary: [],
+    recoveries: [],
+    policy: { ...policy, recoverNoticeShortfall: true },
+  });
+  return result.notice.treatment === 'recover' ? result.notice.amount : null;
 }

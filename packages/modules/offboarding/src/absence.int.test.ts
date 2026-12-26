@@ -3,6 +3,8 @@ import { and, desc, eq } from '@solarhr/db/orm';
 import {
   absenceCases,
   absenceDispatches,
+  absencePayChoices,
+  attendanceDailyRecords,
   approvalRequests,
   auditLog,
   documents,
@@ -13,7 +15,13 @@ import {
   people,
   settlements,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  approveRequest,
+  sendBackRequest,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -62,9 +70,11 @@ import {
 import {
   absenceDocumentLink,
   chooseAbsencePay,
+  decideAbsencePay,
   decideExit,
   decideReturn,
   getAbsenceCase,
+  getExit,
   listAbsenceCases,
   myAbsence,
   openAbsenceCase,
@@ -77,6 +87,8 @@ import {
   replyToAbsence,
   resign,
   requestAbsenceUpload,
+  resubmitExit,
+  resubmitReturn,
   runAbsenceNotices,
   setOffboardingClockOverride,
   withdrawExit,
@@ -86,7 +98,7 @@ import { seedOffboardingForTest } from './testing';
 /*
  * Absence without notice, told with the real day engine, pay run, settlement and approvals on three
  * invented people. Bala stops coming, is sent a notice and returns. Asha stops coming in October:
- * the run is blocked until HR chooses how she is paid, she is sent three notices and her services
+ * the run is blocked until a second person approves how she is paid, she is sent three notices and her services
  * are ended for abandonment; the settlement is paid by a supplementary run of the month already
  * locked, and the run reproduces its figures exactly. Dev sends a resignation from his sign-in.
  * Every date is fixed and the clocks are pinned.
@@ -182,8 +194,22 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     return notice.id;
   }
 
-  async function approveExit(exitCaseId: string): Promise<void> {
-    await as(hrAdmin, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }));
+  /** The person is marked present on a day, as if they had turned up; the returned call undoes it. */
+  async function seen(key: 'asha', date: string): Promise<() => Promise<void>> {
+    const [record] = await db()
+      .insert(attendanceDailyRecords)
+      .values({
+        orgId: t.orgId,
+        personId: person(key),
+        workDate: date,
+        status: 'present',
+        dayType: 'working',
+        inputHash: 'absence-test',
+      })
+      .returning({ id: attendanceDailyRecords.id });
+    return async () => {
+      await db().delete(attendanceDailyRecords).where(eq(attendanceDailyRecords.id, record!.id));
+    };
   }
 
   beforeAll(async () => {
@@ -377,6 +403,17 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(
       await refusal(as(hrAdmin, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }))),
     ).not.toBe('NOT REFUSED');
+    // Sent back, the request stays; only its maker sends it again, and then it can be approved.
+    const asked = await as(hrAdmin, (s) => getAbsenceCase(s, balaCase));
+    await as(st.approver, (s) =>
+      sendBackRequest(s, asked.approvalRequestId!, { comment: 'Say who saw them.' }),
+    );
+    expect(await as(hrAdmin, (s) => getAbsenceCase(s, balaCase))).toMatchObject({
+      stage: 'deciding',
+      returnSentBack: true,
+      can: { approve: false, resubmit: true },
+    });
+    await as(hrAdmin, (s) => resubmitReturn(s, { ...proposal, note: 'Seen by the site lead.' }));
     await as(st.approver, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }));
     const closed = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
     expect(closed).toMatchObject({ stage: 'returned', closedOn: '2026-09-16' });
@@ -394,8 +431,28 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await attendance('lead', '2026-08-26', '2026-09-15', '2026-09-04');
     const caseId = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('lead') }))).id;
     const theirs = await as(st.team.managers.lead, (s) => resign(s, { note: 'Moving away.' }));
-    const linked = await as(hrExec, (s) => proposeAbsenceExit(s, { caseId, outcome: 'resigned' }));
+    const linked = await as(hrAdmin, (s) => proposeAbsenceExit(s, { caseId, outcome: 'resigned' }));
     expect(linked.exitCaseId).toBe(theirs.id);
+    // Days still to come are not yet served by the calendar alone: the approver sees the count.
+    const [own] = await db().select().from(exitCases).where(eq(exitCases.id, theirs.id));
+    expect(own).toMatchObject({ noticeUnserved: false, noticeByAttendance: true });
+    expect(own!.proposedLastDay > '2026-09-16').toBe(true);
+    const seenByApprover = await as(st.approver, (s) => getExit(s, theirs.id));
+    expect(seenByApprover.absence).toMatchObject({
+      caseId,
+      unserved: null,
+      attended: { absent: 0 },
+    });
+    expect(seenByApprover.absence!.attended!.toCome).toBeGreaterThan(0);
+    // The manager accepts; whoever put it on the absence case cannot also approve it.
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, theirs.id));
+    await as(st.team.managers.head, (s) => approveRequest(s, request!.id, { comment: null }));
+    expect(
+      await refusal(as(hrAdmin, (s) => approveRequest(s, request!.id, { comment: null }))),
+    ).toBe('errors.offboarding.proposedAbsence');
     expect(await as(hrExec, (s) => getAbsenceCase(s, caseId))).toMatchObject({
       stage: 'deciding',
       outcome: 'resigned',
@@ -420,7 +477,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
   let ashaCase = '';
   let ashaRun = '';
   let ashaPaid = 0n;
-  it('blocks the pay run until HR chooses how the days worked are paid', async () => {
+  it('blocks the pay run until a second person approves how the days worked are paid', async () => {
     today('2026-10-15');
     await attendance('asha', '2026-09-26', '2026-10-14', '2026-10-06');
     ashaCase = (
@@ -457,37 +514,37 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await absenceChecks()).toEqual([['absence_held', 'blocking', 1]]);
     await as(st.preparer, (s) => liftHold(s, hold.id));
     // Paying the days worked records loss of pay, which needs the right to record it.
-    expect(
-      await refusal(
-        as(hrExec, (s) =>
-          chooseAbsencePay(s, {
-            caseId: ashaCase,
-            month: '2026-10',
-            choice: 'pay_worked',
-            reason: 'Pay what was worked.',
-          }),
-        ),
-      ),
-    ).toBe('errors.core.accessDenied');
-    await as(hrExec, (s) =>
-      chooseAbsencePay(s, {
-        caseId: ashaCase,
-        month: '2026-10',
-        choice: 'leave_out',
-        reason: 'Not yet heard from.',
-      }),
+    const ask = (actor: Actor, choice: 'pay_worked' | 'leave_out', reason: string) =>
+      as(actor, (s) => chooseAbsencePay(s, { caseId: ashaCase, month: '2026-10', choice, reason }));
+    const agree = (actor: Actor, choiceId: string) =>
+      as(actor, (s) => decideAbsencePay(s, { choiceId, action: 'approve' }));
+    expect(await refusal(ask(hrExec, 'pay_worked', 'Pay what was worked.'))).toBe(
+      'errors.core.accessDenied',
     );
+    // Asked is not decided: the run waits, and whoever asked cannot agree to it.
+    const out = await ask(hrExec, 'leave_out', 'Not yet heard from.');
+    expect(await absenceChecks()).toEqual([['absence_pay_waiting', 'blocking', 1]]);
+    await agree(st.approver, out.id);
     expect(await absenceChecks()).toEqual([['absence_leave_out', 'blocking', 1]]);
-    const chosen = await as(hrAdmin, (s) =>
-      chooseAbsencePay(s, {
-        caseId: ashaCase,
-        month: '2026-10',
-        choice: 'pay_worked',
-        reason: 'Pay what was worked.',
-      }),
-    );
-    expect(chosen.lossOfPayDays).toBeGreaterThan(10);
+    const worked = await ask(hrAdmin, 'pay_worked', 'Pay what was worked.');
+    expect(await refusal(agree(hrAdmin, worked.id))).not.toBe('NOT REFUSED');
+    const lossOfPayDays = async () =>
+      (
+        await db()
+          .select({ id: leaveLossOfPay.id })
+          .from(leaveLossOfPay)
+          .where(eq(leaveLossOfPay.personId, person('asha')))
+      ).length;
+    // Nothing is recorded until it is agreed.
+    expect(await lossOfPayDays()).toBe(0);
+    await agree(st.approver, worked.id);
+    expect(await lossOfPayDays()).toBeGreaterThan(10);
     expect(await absenceChecks()).toEqual([]);
+    const [superseded] = await db()
+      .select({ status: absencePayChoices.status })
+      .from(absencePayChoices)
+      .where(eq(absencePayChoices.id, out.id));
+    expect(superseded!.status).toBe('superseded');
     // A loss of pay taken back leaves a day undecided, and the run waits again.
     const [entry] = await db()
       .select()
@@ -498,14 +555,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       reverseLossOfPay(s, { entryId: entry!.id, reason: 'Recorded in error.' }),
     );
     expect(await absenceChecks()).toEqual([['absence_days_undecided', 'blocking', 1]]);
-    await as(hrAdmin, (s) =>
-      chooseAbsencePay(s, {
-        caseId: ashaCase,
-        month: '2026-10',
-        choice: 'pay_worked',
-        reason: 'Pay what was worked.',
-      }),
-    );
+    await agree(st.approver, (await ask(hrAdmin, 'pay_worked', 'Pay what was worked.')).id);
     expect(await absenceChecks()).toEqual([]);
 
     // Attendance is closed (the helper adds nobody's day for Asha) and the run is locked.
@@ -523,6 +573,19 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const rows = await as(st.preparer, (s) => listRunPeople(s, { runId: ashaRun }));
     ashaPaid = BigInt(rows.find((r) => r.personId === person('asha'))!.net!);
     expect(ashaPaid).toBeGreaterThan(0n);
+    // A month already run cannot have its choice changed under it.
+    expect(
+      await refusal(
+        as(hrAdmin, (s) =>
+          chooseAbsencePay(s, {
+            caseId: ashaCase,
+            month: '2026-10',
+            choice: 'leave_out',
+            reason: 'Changed our minds.',
+          }),
+        ),
+      ),
+    ).toBe('errors.offboarding.payMonthLocked');
   });
 
   /** Computes a run and takes it through checking and approval to locked. */
@@ -582,26 +645,85 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(
       await as(hrExec, (s) => recordDispatch(s, { ...early, sentOn: '2026-11-03' }, deps())),
     ).toEqual({ replyDueOn: '2026-11-10' });
-    expect((await send('2026-11-11', 'registered_post')).replyDueOn).toBe('2026-11-21');
-    today('2026-11-23');
-    const { exitCaseId } = await as(hrExec, (s) =>
-      proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' }),
-    );
+    // The third letter is made on the 12th: it cannot be said to have gone out on the 11th.
+    today('2026-11-12');
+    const third = await prepared(ashaCase);
+    const last = { ...early, noticeId: third };
     expect(
-      await refusal(as(hrExec, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }))),
+      await refusal(
+        as(hrExec, (s) => recordDispatch(s, { ...last, sentOn: '2026-11-11' }, deps())),
+      ),
+    ).toBe('errors.offboarding.sentBeforeLetter');
+    // Nor can the row be written round the service.
+    await expect(
+      db()
+        .insert(absenceDispatches)
+        .values({
+          orgId: t.orgId,
+          caseId: ashaCase,
+          noticeId: third,
+          personId: person('asha'),
+          channel: 'by_hand',
+          sentOn: '2026-11-11',
+          addressEnc: 'x',
+          witness: 'Lata Invented',
+        }),
+    ).rejects.toSatisfy((error) => {
+      // The guard's own words, however the driver wraps them.
+      const { message, cause } = error as Error & { cause?: Error };
+      return `${message} ${cause?.message ?? ''}`.includes('before its letter was made');
+    });
+    expect(
+      await as(hrExec, (s) => recordDispatch(s, { ...last, sentOn: '2026-11-12' }, deps())),
+    ).toEqual({ replyDueOn: '2026-11-22' });
+    today('2026-11-23');
+    const ending = {
+      caseId: ashaCase,
+      outcome: 'abandoned' as const,
+      lastDay: '2026-10-06',
+    };
+    // Seen since the absence began: their services are not ended.
+    const undo = await seen('asha', '2026-11-20');
+    expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
+      'errors.offboarding.cameBack',
+    );
+    await undo();
+    const { exitCaseId } = await as(hrAdmin, (s) => proposeAbsenceExit(s, ending));
+    // Who proposed it holds the right to approve exits, and still cannot approve this one.
+    expect(
+      await refusal(as(hrAdmin, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }))),
     ).not.toBe('NOT REFUSED');
     // The person sees nothing of the exit before it is decided.
     expect((await as(st.employees.asha, (s) => myAbsence(s)))[0]!.open).toBe(true);
     // Taken back before approval, the case is open again and may be proposed anew.
-    await as(hrExec, (s) => withdrawExit(s, exitCaseId));
+    await as(hrAdmin, (s) => withdrawExit(s, exitCaseId));
     expect(await as(hrExec, (s) => getAbsenceCase(s, ashaCase))).toMatchObject({
       stage: 'open',
       exitCaseId: null,
     });
-    const again = await as(hrExec, (s) =>
-      proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' }),
-    );
-    await approveExit(again.exitCaseId);
+    const again = await as(hrAdmin, (s) => proposeAbsenceExit(s, ending));
+    const decide = (input: Omit<Parameters<typeof decideExit>[1], 'caseId'>) =>
+      as(st.approver, (s) => decideExit(s, { caseId: again.exitCaseId, ...input }));
+    // Sent back, it is sent again on the same request and the case goes on waiting.
+    await decide({ action: 'send_back', comment: 'Check the last day.' });
+    expect(await as(hrExec, (s) => getAbsenceCase(s, ashaCase))).toMatchObject({
+      stage: 'deciding',
+      exitCaseId: again.exitCaseId,
+    });
+    await as(hrAdmin, (s) => resubmitExit(s, { caseId: again.exitCaseId }));
+    // Notice after an absence is the policy's: the approver is shown it and cannot waive it.
+    const shown = await as(st.approver, (s) => getExit(s, again.exitCaseId));
+    expect(shown.can.setLastDay).toBe(false);
+    expect(shown.absence!.unserved).toMatchObject({ recover: true, gratuityForfeited: false });
+    expect(BigInt(shown.absence!.unserved!.amount!)).toBeGreaterThan(0n);
+    expect(
+      await refusal(decide({ action: 'approve', release: 'waiver', releaseReason: 'Let it go.' })),
+    ).toBe('errors.offboarding.absenceRelease');
+    // Turning up between the proposal and the approval stops it too.
+    const gone = await seen('asha', '2026-11-20');
+    expect(await refusal(decide({ action: 'approve' }))).toBe('errors.offboarding.cameBack');
+    await gone();
+    await decide({ action: 'approve' });
 
     const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, again.exitCaseId));
     expect(exit).toMatchObject({
@@ -694,22 +816,16 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     today('2026-11-16');
     await attendance('dev', '2026-10-26', '2026-11-15', '2026-11-04');
     const devCase = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('dev') }))).id;
-    expect(
-      await refusal(
-        as(hrExec, (s) =>
-          proposeAbsenceExit(s, {
-            caseId: devCase,
-            outcome: 'resigned',
-            resignedOn: '2026-11-16',
-          }),
-        ),
-      ),
-    ).toBe('errors.offboarding.resignationNotRecorded');
+    const resigning = { caseId: devCase, outcome: 'resigned' as const, lastDay: '2026-11-04' };
+    expect(await refusal(as(hrExec, (s) => proposeAbsenceExit(s, resigning)))).toBe(
+      'errors.offboarding.resignationNotRecorded',
+    );
     await as(devLogin, (s) =>
       replyToAbsence(s, { caseId: devCase, text: 'I resign. I have taken another job.' }),
     );
+    const [reply] = (await as(hrExec, (s) => getAbsenceCase(s, devCase))).replies;
     const { exitCaseId } = await as(hrExec, (s) =>
-      proposeAbsenceExit(s, { caseId: devCase, outcome: 'resigned', resignedOn: '2026-11-16' }),
+      proposeAbsenceExit(s, { ...resigning, replyId: reply!.id }),
     );
     // The month closes, with loss of pay on the days after, before the exit is approved.
     today('2026-11-26');
@@ -740,7 +856,13 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const { result } = await as(st.preparer, (s) =>
       getSettlementFigures(s, { id: exit!.settlementId!, reason: 'Checking the figures.' }),
     );
-    expect(result!.lines.find((l) => l.code === 'earning.basic')?.amount ?? 0n).toBeGreaterThan(0n);
+    // Paid for 1 to 4 November: the days after the last day are neither paid nor taken as loss.
+    expect(result!.engine.facts.time).toMatchObject({
+      employedTo: '2026-11-04',
+      employedDays: '4',
+      lopDays: '0',
+      payableDays: '4',
+    });
     const [closed] = await db().select().from(absenceCases).where(eq(absenceCases.id, devCase));
     expect(closed).toMatchObject({ stage: 'resigned', outcomeOn: '2026-11-16' });
     expect(await as(director, (s) => listAbsenceCases(s, { open: true }))).toEqual([]);

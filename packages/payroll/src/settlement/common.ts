@@ -125,6 +125,7 @@ export type SettlementIssueCode =
   | 'BONUS_ABOVE_WAGE'
   | 'INVALID_INPUT'
   | 'PAID_MONTH_UNBALANCED'
+  | 'GRATUITY_FORFEITED'
   | 'GRATUITY_NOT_ELIGIBLE'
   | 'HELD_SALARY';
 

@@ -195,6 +195,11 @@
     "offboarding_changePending": "Another change of this exit is already waiting.",
     "offboarding_daysUndecided": "Some absent days are neither approved leave nor loss of pay yet. Decide them on the case, then approve.",
     "offboarding_leaveWaiting": "A leave request for these days is still waiting. Decide it first, then approve.",
+    "offboarding_cameBack": "The person has attended since the absence began. Reject this request and close the case as returned.",
+    "offboarding_leaveSince": "Approved leave covers days since the absence began. Reject this request.",
+    "offboarding_proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
+    "offboarding_payMonthLocked": "A pay run for that month is already locked. Reject this request.",
+    "offboarding_absenceNotOpen": "The absence case is closed. Reject this request.",
     "offboarding_noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio, then approve again.",
     "offboarding_commentRequired": "Say why you send it back.",
     "offboarding_releaseNeeded": "The last working day is before the notice ends: say whether it is an early release or a waiver.",
@@ -869,6 +874,10 @@
       "offboarding_change": {
         "name": "Exit change",
         "needs": "{count, plural, one {# exit change} other {# exit changes}} to decide"
+      },
+      "offboarding_absence_pay": {
+        "name": "Pay during an absence",
+        "needs": "{count, plural, one {# pay choice} other {# pay choices}} during an absence to decide"
       },
       "offboarding_absence_return": {
         "name": "Return from absence",

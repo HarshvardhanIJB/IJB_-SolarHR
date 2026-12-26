@@ -15,6 +15,7 @@ import {
   Textarea,
   Timeline,
   toast,
+  formatMoney,
 } from '@solarhr/ui';
 import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
 import type { Release } from '@solarhr/module-offboarding/pure';
@@ -90,6 +91,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
         {v.onlyAdministrator && <AccessProblem problem="blocks_approval" />}
         {v.setAside && <SetAside view={v} />}
         {v.heldBy.length > 0 && <Held view={v} />}
+        {v.absence && <AbsenceFacts view={v} absence={v.absence} />}
         {v.can.decide && <Decide view={v} />}
         {v.can.close && <CloseSentBack view={v} />}
         <Notice view={v} />
@@ -544,7 +546,7 @@ function Decide({ view }: { view: View }) {
             onClick={() => run('approve')}
             data-testid="approve-exit"
           >
-            {view.can.setLastDay ? t('approve') : t('accept')}
+            {view.can.setLastDay || view.absence?.unserved ? t('approve') : t('accept')}
           </Button>
           <Button
             disabled={!comment.trim()}
@@ -561,6 +563,75 @@ function Decide({ view }: { view: View }) {
             {t('reject')}
           </Button>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * What the approver reads before deciding an exit that came from an absence: notice is as the
+ * company's absence policy has it, with no release to give here.
+ */
+function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View['absence']> }) {
+  const t = useNs('offboarding.exitAbsence');
+  const tr = useNs('offboarding.absenceReplies');
+  const unserved = absence.unserved;
+  return (
+    <Card data-testid="exit-absence">
+      <CardHeader
+        title={t('title')}
+        subtitle={t('subtitle', { date: day(absence.lastAttendedOn) })}
+      />
+      <div className="flex flex-col gap-3">
+        {absence.lastDayReason && (
+          <p className="text-body">{t('lastDayWhy', { reason: absence.lastDayReason })}</p>
+        )}
+        {unserved && (
+          <p className="text-body" data-testid="notice-treatment">
+            {!unserved.recover
+              ? t('notRecovered', { days: unserved.days })
+              : unserved.amount === null
+                ? t('recoveredUnknown', { days: unserved.days })
+                : t('recovered', {
+                    days: unserved.days,
+                    amount: formatMoney(BigInt(unserved.amount)),
+                  })}
+          </p>
+        )}
+        {unserved?.gratuityForfeited && <p className="text-body">{t('gratuityForfeited')}</p>}
+        {absence.attended && (
+          <p className="text-body">
+            {t('attended', {
+              served: absence.attended.served,
+              absent: absence.attended.absent,
+              toCome: absence.attended.toCome,
+            })}
+          </p>
+        )}
+        <div>
+          <p className="text-headline">{t('replies')}</p>
+          {absence.replies.length === 0 ? (
+            <p className="text-callout text-text-2">{tr('none')}</p>
+          ) : (
+            <ul>
+              {absence.replies.map((r, i) => (
+                <Row key={i} testId="exit-reply">
+                  <p className="text-callout text-text-2">
+                    {tr(`way.${r.way}`, { date: day(r.receivedOn) })}
+                    {r.cited ? ` · ${t('cited')}` : ''}
+                  </p>
+                  <p className="text-body whitespace-pre-wrap">{r.text}</p>
+                </Row>
+              ))}
+            </ul>
+          )}
+        </div>
+        <Link
+          href={`/staff/people/exits/absence/${absence.caseId}`}
+          className="text-callout underline"
+        >
+          {t('openCase', { name: view.person.name })}
+        </Link>
       </div>
     </Card>
   );

@@ -23,7 +23,8 @@ import {
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
-import { absenceExitApproved, absenceExitRefused } from './absence/outcomes';
+import { absenceExitApproved, absenceExitRefused, liveAbsenceOf } from './absence/outcomes';
+import { requireStillAway } from './absence/shared';
 import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
@@ -179,6 +180,8 @@ async function closeSetAside(
 ): Promise<void> {
   const system = trustedSession(s);
   await updateCase(system, aside, { setAsideByCaseId: resignationId });
+  // An absence case waiting on the request that stepped aside is open again.
+  await absenceExitRefused(system, aside.id);
   if (aside.approvalRequestId)
     await withdrawRequestAsSystem(system, aside.approvalRequestId, {
       comment: 'Set aside: the person resigned.',
@@ -281,6 +284,9 @@ export async function resumeExit(
   const subjectUser = await personUser(s, row.personId);
   if (subjectUser === userId) throw new ConflictError('errors.offboarding.ownExit');
   if (row.stage !== 'set_aside') throw new ConflictError('errors.offboarding.notSetAside');
+  // An exit that came from an absence rests on the case's replies and on the person still being
+  // away: it is proposed from the case again, where both are looked at afresh.
+  if (row.noticeUnserved) throw new ConflictError('errors.offboarding.proposeFromCase');
   const reason = reasonGiven(input.reason);
   const today = await orgToday(s.tx, s.actor.orgId);
   const job = await liveJob(s, row.personId, today);
@@ -292,31 +298,20 @@ export async function resumeExit(
   await requireInScope(s, { ...row, ...seat }, p['offboarding.case.raise']);
   refuseFutureDeath(row.reason, input.lastDay, today);
   const noNotice = (NO_NOTICE_REASONS as readonly string[]).includes(row.reason);
-  // An exit from an absence case keeps the case's dates and has no notice to release, and the
-  // months paid since its last day are the settlement's to take into account.
-  const unserved = row.noticeUnserved;
-  if (unserved && (input.lastDay !== row.proposedLastDay || input.release !== 'none'))
-    throw new ValidationError('errors.offboarding.absenceLastDay');
   const noticeStart = noNotice ? input.lastDay : row.noticeStart;
-  const required = unserved
-    ? row.noticeRequiredDays
-    : noNotice
-      ? 0
-      : await gradeNoticeDays(s, job.gradeCode, noticeStart);
-  if (!unserved) {
-    checkRelease({
-      reason: row.reason,
-      noticeStart,
-      requiredDays: required,
-      lastDay: input.lastDay,
-      release: input.release,
-      releaseReason: input.releaseReason ?? null,
-    });
-    await refuseUnpaidInLieu(s, input.release, row.reason, input.lastDay);
-  }
+  const required = noNotice ? 0 : await gradeNoticeDays(s, job.gradeCode, noticeStart);
+  checkRelease({
+    reason: row.reason,
+    noticeStart,
+    requiredDays: required,
+    lastDay: input.lastDay,
+    release: input.release,
+    releaseReason: input.releaseReason ?? null,
+  });
+  await refuseUnpaidInLieu(s, input.release, row.reason, input.lastDay);
   if (noNotice && input.lastDay < job.startDate)
     throw new ValidationError('errors.offboarding.beforeSeat');
-  if (row.reason !== 'death' && !unserved && (await payrollClosed(s, row.personId, input.lastDay)))
+  if (row.reason !== 'death' && (await payrollClosed(s, row.personId, input.lastDay)))
     throw new ConflictError('errors.offboarding.lastDayPaid');
   // A proposal nobody raised gives way, as it does to a resignation; anything else stands.
   const standing = await liveCaseOf(s, row.employmentId);
@@ -887,6 +882,10 @@ export async function decideExit(
   }
   if (row.noticeUnserved && input.lastDay && input.lastDay !== row.proposedLastDay)
     throw new ValidationError('errors.offboarding.absenceLastDay');
+  // How notice is treated after an absence is the company's absence policy, never the approver's
+  // choice on the screen.
+  if (row.noticeUnserved && input.release && input.release !== 'none')
+    throw new ValidationError('errors.offboarding.absenceRelease');
   if (input.lastDay && !row.noticeUnserved) {
     if (!hasPermission(s.actor, p['offboarding.case.approve']))
       throw new AccessDeniedError('errors.offboarding.notApprover');
@@ -950,8 +949,27 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
     (await payrollClosed(session, row.personId, lastDay))
   )
     throw new ConflictError('errors.offboarding.lastDayPaid');
+  const inAbsence = await liveAbsenceOf(session, row.employmentId);
+  // A person seen again is not ended for abandonment, however complete the notices were.
+  if (row.reason === 'abandonment') {
+    if (!inAbsence || inAbsence.exitCaseId !== row.id)
+      throw new ConflictError('errors.offboarding.notPending');
+    await requireStillAway(
+      session,
+      row.personId,
+      inAbsence.absentFrom,
+      await orgToday(session.tx, session.actor.orgId),
+    );
+  }
+  // Whoever proposed how the absence ends is not its second person, even by another route.
+  if (inAbsence?.exitCaseId === row.id && inAbsence.proposedBy === session.actor.userId)
+    throw new ConflictError('errors.offboarding.proposedAbsence');
   await endFor(session, row, lastDay);
   let approved = await updateCase(session, row, {
+    // A resignation during an absence: only days attended or on leave were notice served.
+    ...(inAbsence && row.reason === 'resignation' && !row.noticeUnserved
+      ? { noticeByAttendance: true }
+      : {}),
     stage: 'approved',
     approvedLastDay: lastDay,
     approvedBy: session.actor.userId,

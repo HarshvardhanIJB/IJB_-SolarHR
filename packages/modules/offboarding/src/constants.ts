@@ -31,6 +31,8 @@ export const ASSETS_ITEM = 'assets';
 
 /* Absent without notice: a case for a person who stops coming to work without resigning. */
 export const ABSENCE_RETURN_ENTITY = 'offboarding.absence_return';
+/** How a month of an absence is paid: asked by one person, agreed by another. */
+export const ABSENCE_PAY_ENTITY = 'offboarding.absence_pay';
 export const ABSENCE_AUDIT = 'offboarding.absence_case';
 export const ABSENCE_POLICY_PACK = 'absence_policy';
 /** The document type of notices, proofs, replies and decisions. */

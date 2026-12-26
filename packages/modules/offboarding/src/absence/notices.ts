@@ -2,12 +2,14 @@ import { z } from 'zod';
 import { and, asc, eq, inArray } from '@solarhr/db/orm';
 import {
   absenceCases,
+  absenceDeliveries,
   absenceDispatches,
   absenceNotices,
   absenceReplies,
   legalEntities,
   people,
   ABSENCE_CHANNELS,
+  ABSENCE_DELIVERY_OUTCOMES,
   ABSENCE_REPLY_WAYS,
   type AbsenceCaseRow,
   type Database,
@@ -190,7 +192,12 @@ export async function runAbsenceNotices(
         );
         await s.tx
           .update(absenceNotices)
-          .set({ status: 'ready', documentId: generated.documentId })
+          .set({
+            status: 'ready',
+            documentId: generated.documentId,
+            versionId: generated.versionId,
+            madeOn: today,
+          })
           .where(eq(absenceNotices.id, id));
         return 'ready' as const;
       });
@@ -279,14 +286,14 @@ async function completed(
   uploadId: string,
   forPerson: boolean,
   deps: DocumentDeps,
-): Promise<string> {
+): Promise<{ documentId: string; versionId: string }> {
   const result = await completeUpload(uploader(s), uploadId, deps);
   if (result.status === 'rejected') throw new ValidationError(result.code);
   const theirs = result.document.subjectUserId !== null;
   const login = await personLogin(s, row.personId);
   if (result.document.ownerEntityId !== row.personId || theirs !== (forPerson && login !== null))
     throw new NotFoundError();
-  return result.document.id;
+  return { documentId: result.document.id, versionId: result.version.id };
 }
 
 export const dispatchInput = z.object({
@@ -325,15 +332,16 @@ export async function recordDispatch(
     throw new ValidationError('errors.offboarding.badSentDate');
   if (countsAsNotice(input.channel) && previous?.replyDueOn && input.sentOn <= previous.replyDueOn)
     throw new ValidationError('errors.offboarding.sentTooSoon');
+  // Nor before its letter existed: a date cannot be written back.
+  if (!notice.madeOn || input.sentOn < notice.madeOn)
+    throw new ValidationError('errors.offboarding.sentBeforeLetter');
   const tracking = input.trackingNumber?.trim() || null;
   const witness = input.witness?.trim() || null;
   if (input.channel === 'registered_post' && (!tracking || !input.uploadId))
     throw new ValidationError('errors.offboarding.postProof');
   if (input.channel === 'by_hand' && !witness)
     throw new ValidationError('errors.offboarding.witnessNeeded');
-  const proofDocumentId = input.uploadId
-    ? await completed(s, row, input.uploadId, false, deps)
-    : null;
+  const proof = input.uploadId ? await completed(s, row, input.uploadId, false, deps) : null;
 
   const login = await personLogin(s, row.personId);
   // The product's e-mail goes to the person's sign-in; without one there is nothing to queue.
@@ -341,7 +349,13 @@ export async function recordDispatch(
     throw new ValidationError('errors.offboarding.noEmailAddress');
   const counts = countsAsNotice(input.channel);
   const step = row.noticePlan.find((x) => x.step === notice.step)!;
-  const due = counts ? (notice.replyDueOn ?? replyDueOn(input.sentOn, step.replyDays)) : null;
+  // Where the case counts from delivery, a posted notice starts no clock until it is delivered.
+  const waitsForDelivery =
+    input.channel === 'registered_post' && row.terms.replyClockFrom === 'delivery';
+  const due =
+    counts && !waitsForDelivery
+      ? (notice.replyDueOn ?? replyDueOn(input.sentOn, step.replyDays))
+      : null;
   await trustedSession(s)
     .tx.insert(absenceDispatches)
     .values({
@@ -354,17 +368,18 @@ export async function recordDispatch(
       sentOn: input.sentOn,
       trackingNumber: tracking,
       witness,
-      proofDocumentId,
+      proofDocumentId: proof?.documentId ?? null,
+      proofVersionId: proof?.versionId ?? null,
       createdBy: userId,
     });
-  if (counts && !notice.replyDueOn)
+  if (due && !notice.replyDueOn)
     await trustedSession(s)
       .tx.update(absenceNotices)
       .set({ replyDueOn: due })
       .where(eq(absenceNotices.id, notice.id));
   await absenceEvent(s, row, counts ? 'notice_sent' : 'notice_email_queued', {
     comment: String(notice.step),
-    documentId: proofDocumentId,
+    documentId: proof?.documentId ?? null,
   });
   await s.audit({
     action: counts ? 'offboarding.absence.notice_sent' : 'offboarding.absence.notice_queued',
@@ -399,13 +414,13 @@ export async function replyToAbsence(
   if (row.stage !== 'open' && row.stage !== 'deciding')
     throw new ConflictError('errors.offboarding.absenceNotOpen');
   const today = await orgToday(s.tx, s.actor.orgId);
-  const documentId = await fileRecord(s, row, {
+  const file = await fileRecord(s, row, {
     title: 'Reply to an absence notice',
     fileName: `reply-${today}.txt`,
     text: `Reply written on screen on ${longDate(today)}\n\n${text}\n`,
     forPerson: true,
   });
-  await saveReply(s, row, { way: 'self', receivedOn: today, text, documentId, userId });
+  await saveReply(s, row, { way: 'self', receivedOn: today, text, ...file, userId });
   const [opened] = await trustedSession(s)
     .tx.select({ by: absenceCases.openedBy })
     .from(absenceCases)
@@ -441,13 +456,77 @@ export async function recordReply(
   const today = await orgToday(s.tx, s.actor.orgId);
   if (input.receivedOn > today || input.receivedOn < row.absentFrom)
     throw new ValidationError('errors.offboarding.badReplyDate');
-  const documentId = await completed(s, row, input.uploadId, input.way !== 'phone', deps);
+  const file = await completed(s, row, input.uploadId, input.way !== 'phone', deps);
   await saveReply(s, row, {
     way: input.way,
     receivedOn: input.receivedOn,
     text: input.text,
-    documentId,
+    ...file,
     userId,
+  });
+}
+
+export const deliveryInput = z.object({
+  dispatchId: z.uuid(),
+  outcome: z.enum(ABSENCE_DELIVERY_OUTCOMES),
+  on: date,
+});
+
+/**
+ * What became of a posted notice: delivered, or returned undelivered. Where the case counts the time
+ * to reply from delivery, delivery starts it and a returned post counts for nothing.
+ */
+export async function recordDelivery(
+  s: ScopedSession,
+  raw: z.input<typeof deliveryInput>,
+): Promise<void> {
+  const input = deliveryInput.parse(raw);
+  const userId = requireUser(s);
+  const [sent] = await trustedSession(s)
+    .tx.select()
+    .from(absenceDispatches)
+    .where(
+      and(eq(absenceDispatches.orgId, s.actor.orgId), eq(absenceDispatches.id, input.dispatchId)),
+    );
+  if (!sent) throw new NotFoundError();
+  const row = await actOn(s, sent.caseId, p['offboarding.absence.notice']);
+  notClosed(row);
+  if (sent.channel !== 'registered_post') throw new ConflictError('errors.offboarding.notPosted');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  if (input.on < sent.sentOn || input.on > today)
+    throw new ValidationError('errors.offboarding.badDeliveryDate');
+  const [known] = await trustedSession(s)
+    .tx.select({ id: absenceDeliveries.id })
+    .from(absenceDeliveries)
+    .where(eq(absenceDeliveries.dispatchId, sent.id));
+  if (known) throw new ConflictError('errors.offboarding.deliveryRecorded');
+  await trustedSession(s).tx.insert(absenceDeliveries).values({
+    orgId: s.actor.orgId,
+    caseId: row.id,
+    dispatchId: sent.id,
+    personId: row.personId,
+    outcome: input.outcome,
+    on: input.on,
+    createdBy: userId,
+  });
+  const notice = (await noticesOf(s, row.id)).find((n) => n.id === sent.noticeId)!;
+  if (
+    input.outcome === 'delivered' &&
+    row.terms.replyClockFrom === 'delivery' &&
+    !notice.replyDueOn
+  ) {
+    const step = row.noticePlan.find((x) => x.step === notice.step)!;
+    await trustedSession(s)
+      .tx.update(absenceNotices)
+      .set({ replyDueOn: replyDueOn(input.on, step.replyDays) })
+      .where(eq(absenceNotices.id, notice.id));
+  }
+  await absenceEvent(s, row, `notice_${input.outcome}`, { comment: String(notice.step) });
+  await s.audit({
+    action: `offboarding.absence.notice_${input.outcome}`,
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { step: notice.step, on: input.on },
   });
 }
 
@@ -459,6 +538,7 @@ async function saveReply(
     receivedOn: string;
     text: string;
     documentId: string;
+    versionId: string;
     userId: string;
   },
 ): Promise<void> {
@@ -472,6 +552,7 @@ async function saveReply(
       way: reply.way,
       textEnc: await sealJson(s, ABSENCE_REPLY_SEAL, reply.text),
       documentId: reply.documentId,
+      versionId: reply.versionId,
       recordedBy: reply.userId,
     });
   await absenceEvent(s, row, 'reply', { documentId: reply.documentId });

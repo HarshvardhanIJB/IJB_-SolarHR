@@ -371,6 +371,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'offboarding',
     screen: (id) => `/staff/people/exits/absence/${id}`,
   },
+  'offboarding.absence_pay': {
+    key: 'offboarding_absence_pay',
+    module: 'offboarding',
+    // Decided on its case; the screen finds the case from the choice.
+    screen: (id) => `/staff/people/exits/absence/pay/${id}`,
+  },
   'offboarding.change': {
     key: 'offboarding_change',
     module: 'offboarding',

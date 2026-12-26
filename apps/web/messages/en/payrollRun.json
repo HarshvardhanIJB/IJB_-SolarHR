@@ -262,6 +262,14 @@
         "title": "Absent without notice: choose how this month is paid",
         "text": "HR chooses, on the absence case: pay the days worked, with every absent day recorded as loss of pay, or leave the person out of this run and pay everything later. Nothing is forfeited either way."
       },
+      "absence_pay_waiting": {
+        "title": "Absent without notice: a pay choice waits for approval",
+        "text": "Someone else approves or refuses the choice on the absence case before this run goes on."
+      },
+      "absence_owed": {
+        "title": "Back from an absence: days still unpaid",
+        "text": "These people were left out of a month's run and have since returned. Pay the month in a supplementary run."
+      },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",
         "text": "The days worked are to be paid: every absent day of the month must be loss of pay or approved leave first. HR chooses the month again on the absence case."
