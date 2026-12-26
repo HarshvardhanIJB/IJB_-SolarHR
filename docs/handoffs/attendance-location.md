@@ -1,5 +1,7 @@
 # Attendance location: where punches and check-ins were made
 
+**For the owner:** punch selfies no longer appear in the document lists or downloads; HR opens one only with "View selfie" on the day sheet, which is logged.
+
 **Stored.** `attendance_positions` (coordinates, accuracy, the fence judged against), only when the grade's location check is not off, the punch is office or on duty (never work from home) and the person accepted the notice. Inside/outside/unavailable rules are unchanged. Older punches, regularised and automatic ones show "not recorded".
 **Tables** (one migration): `attendance_positions`, `attendance_check_ins` (append-only), `attendance_location_settings` (retention days; reference data ships an invented 90), `attendance_location_notices` (append-only).
 **Migration** 0061 (regenerate if another lands first): the statements after the generated SQL are hand-written guards; keep them word for word.
@@ -12,3 +14,4 @@
 **Behaviour change for the owner**: the home card's punch-out now sends a position, as the attendance page always did for in and out. Under "flag" a home punch-out used to be recorded "location unavailable" and is now judged inside or outside. Under "refuse" a home punch-out was refused before (no position); it now goes through at the site and is refused away from it.
 **Limits.** Database backups keep swept coordinates until they expire. A check-in's place name or note can itself say where, and is kept. A purged photo leaves its document row and a `document.purge` audit row. With location check off a check-in keeps place and time only.
 **Saved pictures** of the settings screen and HR's attendance tabs differ since this landed.
+**Selfies** stored twice by a double submit before the per-press lock stay until their retention date marks them due.
