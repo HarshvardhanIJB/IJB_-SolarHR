@@ -364,8 +364,13 @@ const CLAIMS: ClaimPlan[] = [
   },
 ];
 
-async function attach(ctx: StoryContext, who: string, billId: string, seed: number) {
-  const bytes = receiptPng(seed);
+/**
+ * `own` is what the receipt is of (claim, day, line). It goes into the file: `seed` starts again at
+ * every release, and the same file on two bills is a bill claimed twice. The one such bill the story
+ * means to show is in `bill-photos.ts`.
+ */
+async function attach(ctx: StoryContext, who: string, billId: string, seed: number, own: string) {
+  const bytes = Buffer.concat([receiptPng(seed), Buffer.from(own)]);
   const ticket = await ctx.as(who, (s) =>
     requestBillUpload(s, billId, {
       fileName: 'receipt.png',
@@ -441,9 +446,14 @@ export const expensesChapter: Chapter = {
       ctx.clock.pin(submitted);
       await part(tally, `the claim "${plan.purpose}"`, async () => {
         const claim = await ctx.as(plan.who, (s) => createClaim(s, { purpose: plan.purpose }));
-        for (const bill of plan.bills) {
-          const view = await ctx.as(plan.who, (s) => addBill(s, claim.id, { ...bill, billDate }));
-          await attach(ctx, plan.who, view.id, (seed += 1));
+        for (const [line, bill] of plan.bills.entries()) {
+          // The claim made every month has a bill number of its month.
+          const billNumber = plan.when === 'month' ? `DC-${ctx.clock.month}` : bill.billNumber;
+          const view = await ctx.as(plan.who, (s) =>
+            addBill(s, claim.id, { ...bill, billDate, ...(billNumber ? { billNumber } : {}) }),
+          );
+          const own = `${plan.purpose} ${billDate} ${line}`;
+          await attach(ctx, plan.who, view.id, (seed += 1), own);
         }
         tally.add('claims added');
         if (plan.stage === 'draft') return;

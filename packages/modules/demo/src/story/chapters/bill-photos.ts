@@ -137,6 +137,7 @@ async function claimOf(ctx: StoryContext, who: string, purpose: string) {
 
 export const billPhotosChapter: Chapter = {
   key: 'bill-photos',
+  statementBudget: 670,
   dependsOn: ['people', 'expenses'],
   order: ['bills read', 'claims kept'],
   async run(ctx, tally) {
