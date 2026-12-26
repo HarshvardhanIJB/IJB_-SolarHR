@@ -61,12 +61,45 @@ export const exitEvents = {
   }),
 };
 
+/* Absence cases: that something waits for the person or for HR, never what a case says. */
+export const absenceNotify = {
+  sent: defineNotificationEvent({
+    key: 'offboarding.absence.notice_sent',
+    variables: [],
+    defaultChannels: [...inApp],
+    english: {
+      title: 'The company has sent you a notice',
+      body: 'Open your exit page to read it and reply.',
+    },
+  }),
+  byEmail: defineNotificationEvent({
+    key: 'offboarding.absence.notice_email',
+    variables: [],
+    defaultChannels: ['in_app', 'email'],
+    english: {
+      title: 'A notice from the company is waiting',
+      body: 'Sign in and open your exit page to read it and reply.',
+    },
+  }),
+  replied: defineNotificationEvent({
+    key: 'offboarding.absence.replied',
+    variables: [],
+    defaultChannels: [...inApp],
+    english: {
+      title: 'A reply to an absence notice arrived',
+      body: 'Open the case to read it.',
+    },
+  }),
+};
+
 export async function notifyQuietly(
   s: ScopedSession,
   event: Parameters<typeof notify>[1]['event'],
   recipients: readonly (string | null | undefined)[],
   vars: Record<string, string>,
   path: string,
+  /** An e-mail address to queue to instead of the recipient's sign-in address. */
+  emailTo?: ReadonlyMap<string, string>,
 ): Promise<void> {
   const to = [...new Set(recipients.filter((id): id is string => Boolean(id)))].filter(
     (id) => id !== s.actor.userId,
@@ -79,6 +112,7 @@ export async function notifyQuietly(
         recipients: to,
         vars,
         link: { path },
+        ...(emailTo ? { emailTo } : {}),
       }),
     );
   } catch (error) {

@@ -26,6 +26,13 @@ export const offboardingPermissions = definePermissions({
   'offboarding.rehire.manage': 'Decide whether a former employee may be hired again',
   'offboarding.letter.issue': 'Prepare the relieving and experience letters of a leaver',
   'offboarding.letter.sign': 'Sign relieving and experience letters as an authorised signatory',
+  'offboarding.absence.read':
+    'See cases of people absent without notice: notices, replies and decisions',
+  'offboarding.absence.open': 'Open a case for a person who has stopped coming without notice',
+  'offboarding.absence.notice': 'Prepare and send absence notices and record replies received',
+  'offboarding.absence.decide':
+    'Propose how an absence case ends and choose how the person is paid meanwhile',
+  'offboarding.absence.approve': 'Approve a return from absence (never one you proposed)',
 });
 export type OffboardingPermission = keyof typeof offboardingPermissions;
 
@@ -44,12 +51,18 @@ export const ROLE_GRANTS: Record<string, Grant[]> = {
     'offboarding.clearance.hr',
     'offboarding.interview.record',
     'offboarding.letter.issue',
+    'offboarding.absence.read',
+    'offboarding.absence.open',
+    'offboarding.absence.notice',
+    'offboarding.absence.decide',
   ],
   director: [
     'offboarding.exit.own',
     'offboarding.case.read',
     'offboarding.case.approve',
     'offboarding.letter.sign',
+    'offboarding.absence.read',
+    'offboarding.absence.approve',
   ],
   payroll: ['offboarding.exit.own', 'offboarding.clearance.finance'],
   it_support: ['offboarding.exit.own', 'offboarding.clearance.it'],

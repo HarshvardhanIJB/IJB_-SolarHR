@@ -892,11 +892,13 @@ function Letters({ view }: { view: View }) {
   const link = trpc.offboarding.letters.link.useMutation();
   const [signer, setSigner] = useState('');
   const [signing, setSigning] = useState<string | null>(null);
+  // Two letters after abandonment are not the relieving pair the card otherwise describes.
+  const abandoned = l.offered.includes('termination');
   const missing = l.offered.filter((k) => !l.list.some((x) => x.kind === k));
   const blocked = missing.map((k) => l.blocks[k]).find(Boolean) ?? null;
   return (
     <Card data-testid="letters">
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <CardHeader title={t('title')} subtitle={t(abandoned ? 'subtitleAbandoned' : 'subtitle')} />
       {l.list.length > 0 && (
         <ul>
           {l.list.map((letter) => (

@@ -4,7 +4,9 @@
     "queue": "Clearance",
     "record": "Exit",
     "mine": "My exit",
-    "new": "Record an exit"
+    "new": "Record an exit",
+    "absences": "Absent without notice",
+    "absence": "Absence case"
   },
   "reason": {
     "resignation": "Resignation",
@@ -14,7 +16,8 @@
     "retirement": "Retirement",
     "end_of_contract": "End of contract",
     "death": "Death",
-    "disablement": "Disablement"
+    "disablement": "Disablement",
+    "abandonment": "Services ended for abandonment"
   },
   "stage": {
     "proposed": "Proposed",
@@ -55,7 +58,8 @@
     "emptyTitle": "Nobody is leaving",
     "emptyBody": "Resignations and exits HR records appear here.",
     "pendingItems": "{count, plural, one {# item to clear} other {# items to clear}}",
-    "lastDay": "Last working day {date}"
+    "lastDay": "Last working day {date}",
+    "absences": "Absent without notice"
   },
   "form": {
     "back": "Exits",
@@ -176,11 +180,13 @@
     "signatoryHint": "Never the person leaving.",
     "choose": "Choose…",
     "prepare": "Prepare the letters",
-    "prepared": "The letters are being made"
+    "prepared": "The letters are being made",
+    "subtitleAbandoned": "The letter ending the service and the experience letter, signed by an authorised signatory."
   },
   "letterKind": {
     "relieving": "Relieving letter",
-    "experience": "Experience letter"
+    "experience": "Experience letter",
+    "termination": "Termination of service letter"
   },
   "letterStatus": {
     "queued": "Being made",
@@ -408,6 +414,7 @@
   },
   "errors": {
     "generic": "That could not be done.",
+    "noEmailAddress": "An e-mail needs an address and a person with a sign-in.",
     "noNotice": "The notice period for this person’s grade could not be read, so nothing was assumed. Someone who manages policies sets it for the grade, then try again.",
     "noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio.",
     "noEmployment": "No current employment was found for this person.",
@@ -480,7 +487,30 @@
     "notDraft": "The settlement is beyond a draft.",
     "notReopened": "The employment is not open again, so there is no access to restore.",
     "exitFromCase": "This employment has an approved exit: its exit date changes only through the exit.",
-    "noTypedExit": "There is no typed exit date to clear."
+    "noTypedExit": "There is no typed exit date to clear.",
+    "ownAbsence": "You cannot act on a case about yourself.",
+    "notAbsentLongEnough": "This person has not been absent without leave for as many working days as the absence policy asks, or has a leave request for those days.",
+    "noAttendedDay": "No day of attendance is on record before the absence, so the case cannot be dated.",
+    "absenceOpen": "This person already has an open case.",
+    "noAbsencePolicy": "No absence policy is in force. Set it in Settings, under Rules.",
+    "absenceNotOpen": "This case is no longer open for that.",
+    "replyTimeRunning": "The person still has time to reply to the last notice.",
+    "noticeWaiting": "Send the notice already prepared, or all notices are done.",
+    "noticeNotReady": "The letter is still being made.",
+    "badSentDate": "The date must be from the day the case was opened up to today.",
+    "sentTooSoon": "This notice can be sent only after the time to reply to the one before has passed.",
+    "postProof": "Registered post needs the tracking number and a scan of the receipt.",
+    "witnessNeeded": "Delivery by hand needs the name of a witness.",
+    "badReplyDate": "The date received must be within the absence and not in the future.",
+    "badReturnDate": "The day of return must be within the absence and not in the future.",
+    "daysUndecided": "Some absent days are neither approved leave nor loss of pay yet.",
+    "leaveWaiting": "A leave request for these days is still waiting. Decide it first.",
+    "badResignationDate": "Give the day the resignation was received, within the absence.",
+    "resignationNotRecorded": "Record the resignation as a reply, with the letter, first.",
+    "noticesIncomplete": "Every notice must be served and the last time to reply must have passed.",
+    "badPayMonth": "That month is not one of this absence.",
+    "noDayWorked": "No day was worked in that month, so the person can only be left out.",
+    "absenceLastDay": "The dates of this exit come from the absence case and cannot be changed. Refuse or withdraw it instead."
   },
   "reopened": {
     "title": "Employment reopened",
@@ -491,5 +521,214 @@
     "restoreBody": "Gives back the roles the person held before the exit ended them, and an active login. Recorded with your reason.",
     "reason": "Reason",
     "restored": "Staff access restored"
+  },
+  "absenceList": {
+    "title": "Absent without notice",
+    "subtitle": "People who stopped coming without resigning: the notices sent, the replies and how each case ended.",
+    "show": "Show",
+    "open": "Open",
+    "closed": "Closed",
+    "emptyTitle": "No cases",
+    "emptyBody": "A case is opened here from the absence alert, or by finding the person.",
+    "absentFrom": "Absent since {date}",
+    "notices": "{sent} of {planned} notices served",
+    "openTitle": "Open a case",
+    "openSubtitle": "For a person absent without leave for at least the days the absence policy sets.",
+    "openCase": "Open case",
+    "alert": "{days} working days absent since {date}",
+    "findPerson": "Find a person",
+    "nobody": "Nobody by that name",
+    "opened": "Case opened"
+  },
+  "absenceStage": {
+    "open": "Notices going out",
+    "deciding": "Waiting for approval",
+    "returned": "Returned to work",
+    "resigned": "Resigned",
+    "abandoned": "Ended for abandonment",
+    "superseded": "Ended by another exit"
+  },
+  "absence": {
+    "title": "Absence case",
+    "subtitle": "Absent since {from}; last attended on {last}",
+    "next": "What happens next",
+    "noticesDone": "Every notice has been served and the last time to reply has passed.",
+    "waitUntil": "The person has until {date} to reply.",
+    "prepareNow": "The next notice may be prepared now.",
+    "recordSending": "Send the prepared notice and record how it was sent.",
+    "prepare": "Prepare notice {step}",
+    "prepared": "The letter is being made",
+    "returned": "Returned to work",
+    "resigned": "Resigned",
+    "abandoned": "End for abandonment",
+    "ask": {
+      "returned": "Returned to work",
+      "resigned": "Record a resignation",
+      "abandoned": "End services for abandonment"
+    },
+    "askText": {
+      "returned": "Every absent day before the return must first be approved leave or loss of pay. A second person approves.",
+      "resigned": "The case becomes an ordinary exit dated the last day attended. Record the letter as a reply first. A second person approves.",
+      "abandoned": "An exit is raised dated the last day attended, for a second person to approve. It then goes through clearance and settlement."
+    },
+    "note": "Note (stays on the case; only HR reads it)",
+    "propose": "Send for approval",
+    "proposedDone": "Sent for approval",
+    "returnedOn": "Back at work on",
+    "resignedOn": "Resignation received on",
+    "proposed": {
+      "returned": "Proposed: returned to work",
+      "resigned": "Proposed: resigned",
+      "abandoned": "Proposed: services ended for abandonment"
+    },
+    "proposedOn": "Dated {date}",
+    "openExit": "Open the exit",
+    "approve": "Approve",
+    "reject": "Refuse",
+    "decided": "Recorded",
+    "waiting": "Waiting for a second person to approve.",
+    "closed": {
+      "returned": "The person returned to work.",
+      "resigned": "The person resigned.",
+      "abandoned": "Services were ended for abandonment.",
+      "superseded": "Another exit of the person was approved."
+    }
+  },
+  "absenceNotices": {
+    "title": "Notices",
+    "subtitle": "The absence policy asks for {count, plural, one {# notice} other {# notices}} before services can be ended.",
+    "none": "No notice prepared yet.",
+    "served": "Served",
+    "toSend": "To send",
+    "preparing": "Being made",
+    "letter": "Letter",
+    "record": "Record sending",
+    "template": {
+      "first": "Notice {step}: first",
+      "reminder": "Notice {step}: reminder",
+      "final": "Notice {step}: final"
+    },
+    "replyBy": "Reply due by {date}",
+    "sent": {
+      "registered_post": "Posted by registered post on {date}",
+      "by_hand": "Delivered by hand on {date}"
+    },
+    "queued": "E-mail queued on {date}, not delivered: it does not count",
+    "proof": "Receipt",
+    "recordText": "Registered post and delivery by hand count as a notice. The time to reply starts on the date given here.",
+    "channel": "How it was sent",
+    "channelName": {
+      "registered_post": "Registered post",
+      "by_hand": "By hand, with a witness",
+      "email": "E-mail"
+    },
+    "emailCounts": "E-mail is only queued: no delivery service is connected. It does not count as a notice.",
+    "address": "Address it went to",
+    "sentOn": "Date posted or handed over",
+    "tracking": "Tracking number",
+    "receipt": "Scan of the postal receipt",
+    "witness": "Witness",
+    "cancel": "Cancel",
+    "save": "Record",
+    "recorded": "Sending recorded"
+  },
+  "absenceReplies": {
+    "title": "Replies",
+    "none": "No reply yet.",
+    "open": "Open",
+    "way": {
+      "self": "Written on screen on {date}",
+      "post": "Received by post on {date}",
+      "hand": "Received by hand on {date}",
+      "email": "Received by e-mail on {date}",
+      "phone": "Received by phone on {date}"
+    },
+    "recordTitle": "Record a reply received another way",
+    "how": "How it arrived",
+    "howName": {
+      "post": "By post",
+      "hand": "By hand",
+      "email": "By e-mail",
+      "phone": "By phone (attach your note)"
+    },
+    "receivedOn": "Received on",
+    "what": "What it says",
+    "document": "The document",
+    "save": "Record reply",
+    "recorded": "Reply recorded"
+  },
+  "absenceDays": {
+    "title": "Absent days",
+    "subtitle": "Each day is approved leave or loss of pay. The person applies for leave; loss of pay is recorded here.",
+    "state": {
+      "loss_of_pay": "Loss of pay",
+      "leave": "Approved leave",
+      "leave_pending": "Leave waiting",
+      "undecided": "Not decided"
+    },
+    "lossOfPay": "Record loss of pay",
+    "reason": "Absent without notice.",
+    "recorded": "Loss of pay recorded"
+  },
+  "absencePay": {
+    "title": "Pay while the case is open",
+    "subtitle": "Chosen for each month before its pay run goes on. Nothing is forfeited either way.",
+    "choice": {
+      "pay_worked": "Days worked paid",
+      "leave_out": "Left out of the run"
+    },
+    "notChosen": "Not chosen",
+    "payWorked": "Pay days worked",
+    "leaveOut": "Leave out",
+    "month": "Pay month {month}",
+    "noDays": "No day worked in this month.",
+    "ask": {
+      "pay_worked": "Pay the days worked",
+      "leave_out": "Leave out of the pay run"
+    },
+    "askText": {
+      "pay_worked": "Every absent day so far is recorded as loss of pay. If the person returns and leave is granted, it is reversed and the difference paid.",
+      "leave_out": "Nothing is paid now. It is paid in a later run if the person returns or resigns, or in the settlement."
+    },
+    "why": "Reason",
+    "confirm": "Choose",
+    "chosen": "Recorded"
+  },
+  "absenceTrail": {
+    "title": "The case in order",
+    "subtitle": "Every notice, proof, reply and decision, with its time.",
+    "open": "Open",
+    "at": "Recorded {at}",
+    "dated": "Dated {date}",
+    "kind": {
+      "opened": "Case opened",
+      "notice_prepared": "Notice {step} prepared",
+      "notice_sent": "Notice {step} sent",
+      "notice_email_queued": "Notice {step} queued by e-mail (not delivered)",
+      "reply": "Reply received",
+      "return_proposed": "Return to work proposed",
+      "resigned_proposed": "Resignation proposed",
+      "abandoned_proposed": "Ending for abandonment proposed",
+      "pay_pay_worked": "Pay: days worked",
+      "pay_leave_out": "Pay: left out",
+      "returned": "Closed: returned to work",
+      "resigned": "Closed: resigned",
+      "abandoned": "Closed: ended for abandonment",
+      "superseded": "Closed: another exit",
+      "reopened": "Reopened: the proposal was refused"
+    }
+  },
+  "myNotices": {
+    "title": "Notices to you",
+    "subtitle": "About your absence since {date}",
+    "please": "Please reply, or report to work. You can write here.",
+    "notice": "Notice {step}",
+    "read": "Read",
+    "replyBy": "Please reply by {date}",
+    "sent": "Sent on {date}",
+    "yourReply": "Your reply of {date}",
+    "write": "Your reply",
+    "send": "Send reply",
+    "replied": "Reply sent"
   }
 }

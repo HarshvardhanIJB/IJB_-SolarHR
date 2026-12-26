@@ -3,8 +3,9 @@ import { and, eq } from '@solarhr/db/orm';
 import { ruleVersions, type Database } from '@solarhr/db';
 import { createReferenceContext, systemActor, withScope } from '@solarhr/core';
 import { ruleRepository } from '@solarhr/module-rules';
-import { POLICY_PACK } from './constants';
-import { demoOffboardingPolicy } from './policy';
+import { demoAbsencePolicy } from './absence/policy';
+import { ABSENCE_POLICY_PACK, POLICY_PACK } from './constants';
+import { DEMO_EFFECTIVE_FROM, demoOffboardingPolicy } from './policy';
 import { applyOffboardingReference } from './reference';
 import { registerOffboardingModule } from './register';
 
@@ -42,13 +43,19 @@ export async function seedOffboarding(
 
   if (!demoData) return summary;
   await withScope(db, systemActor(orgId), async (s) => {
-    const versions = await s.tx
-      .select({ id: ruleVersions.id })
-      .from(ruleVersions)
-      .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, POLICY_PACK)));
-    if (versions.length === 0) {
-      await ruleRepository(s).saveVersionRow(demoOffboardingPolicy(), { origin: 'seed' });
-      summary.versions += 1;
+    const packs = [
+      [POLICY_PACK, demoOffboardingPolicy()],
+      [ABSENCE_POLICY_PACK, demoAbsencePolicy(DEMO_EFFECTIVE_FROM)],
+    ] as const;
+    for (const [pack, version] of packs) {
+      const versions = await s.tx
+        .select({ id: ruleVersions.id })
+        .from(ruleVersions)
+        .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.packKey, pack)));
+      if (versions.length === 0) {
+        await ruleRepository(s).saveVersionRow(version, { origin: 'seed' });
+        summary.versions += 1;
+      }
     }
   });
   return summary;

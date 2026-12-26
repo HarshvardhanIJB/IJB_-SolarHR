@@ -68,6 +68,7 @@ const REASONS: Record<string, string> = {
   end_of_contract: 'End of fixed-term contract',
   death: 'Death in service',
   disablement: 'Disablement',
+  abandonment: 'Services ended for abandonment',
 };
 
 /** What the statement prints, from the sealed result. */
@@ -157,6 +158,10 @@ function itemLabel(l: {
       return `Statutory bonus (pro rata) at ${q['rate']}%`;
     case 'settlement.item.exGratia':
       return 'Ex-gratia';
+    case 'settlement.item.paidAfterLeaving':
+      return 'Already paid for days after leaving';
+    case 'settlement.item.shortPaidBefore':
+      return 'Owed from the month already paid';
     case 'settlement.item.recovery':
       return `Recovery: ${q['what']}`;
     default:

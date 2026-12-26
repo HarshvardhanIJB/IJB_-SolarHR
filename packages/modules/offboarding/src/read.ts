@@ -44,7 +44,7 @@ import {
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
 import { ACCESS_NEEDS_ACTION } from './pure/access';
 import { noticeSummary, type Release } from './pure/notice';
-import { changeBlock, shownToPerson, visibilityOf } from './pure/stages';
+import { changeBlock, isOwnResignation, shownToPerson, visibilityOf } from './pure/stages';
 import { waitingOnClearance } from './pure/clearance';
 import { lettersOffered } from './pure/letters';
 
@@ -88,7 +88,7 @@ export async function levelOf(
   if (self && !shownToPerson(row)) return null;
   if (self) return null;
   if (await covers(s, row, p['offboarding.case.read'])) return 'full';
-  if (row.reason === 'resignation' && (await covers(s, row, p['offboarding.resignation.review'])))
+  if (isOwnResignation(row) && (await covers(s, row, p['offboarding.resignation.review'])))
     return 'review';
   for (const permission of CLEARANCE_PERMISSIONS)
     if (await covers(s, row, permission)) {
@@ -440,6 +440,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     requiredDays: row.noticeRequiredDays,
     lastDay,
     release: row.release as Release,
+    unserved: row.noticeUnserved,
   });
   let detail: Awaited<ReturnType<typeof getRequestDetail>> | null = null;
   if (row.approvalRequestId)
@@ -656,7 +657,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         liveUser !== userId &&
         can(s, assetsPermissions['assets.recovery.prepare']),
       close:
-        row.reason === 'resignation' &&
+        isOwnResignation(row) &&
         row.stage === 'sent_back' &&
         liveUser !== userId &&
         (await covers(s, row, p['offboarding.case.raise'])),
@@ -773,6 +774,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       requiredDays: current.noticeRequiredDays,
       lastDay,
       release: current.release as Release,
+      unserved: current.noticeUnserved,
     });
     const approvedish = ['approved', 'left'].includes(current.stage);
     const clearance = approvedish ? await clearanceOf(s, current) : null;
@@ -816,7 +818,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
         change && change.requestedBy === userId
           ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
           : null,
-      changeBlock: current.reason === 'resignation' ? block : 'notOwn',
+      changeBlock: isOwnResignation(current) ? block : 'notOwn',
       clearance: (own ? (clearance?.items ?? []) : []).map((i) => ({
         department: i.department,
         label: i.label,
@@ -831,7 +833,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       letters: letters.filter((l) => l.status === 'signed'),
       can: {
         withdraw: current.raisedBy === userId && ['pending', 'sent_back'].includes(current.stage),
-        requestChange: current.reason === 'resignation' && block === null,
+        requestChange: isOwnResignation(current) && block === null,
         answerInterview: approvedish && !answered,
       },
     };

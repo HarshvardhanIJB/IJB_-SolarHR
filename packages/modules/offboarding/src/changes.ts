@@ -45,7 +45,7 @@ import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
 import { isIsoDate } from './pure/dates';
 import { releaseProblem, type Release } from './pure/notice';
-import { changeBlock } from './pure/stages';
+import { changeBlock, isOwnResignation } from './pure/stages';
 
 /*
  * After approval and before the last working day, a withdrawal or a new last working day needs an
@@ -67,8 +67,7 @@ export const changeInput = z.object({
 async function mayAsk(s: ScopedSession, row: Awaited<ReturnType<typeof caseRow>>, userId: string) {
   const own = (await personUser(s, row.personId)) === userId;
   if (own) {
-    if (row.reason !== 'resignation' || !can(s, p['offboarding.exit.own']))
-      throw new NotFoundError();
+    if (!isOwnResignation(row) || !can(s, p['offboarding.exit.own'])) throw new NotFoundError();
     return;
   }
   await requireInScope(s, row, p['offboarding.case.raise']);
@@ -95,6 +94,8 @@ export async function requestChange(
   let newLastDay: string | null = null;
   let releaseKind: Release | null = null;
   if (input.kind === 'change_date') {
+    // The dates of an exit from an absence case are the case's: withdraw it instead.
+    if (row.noticeUnserved) throw new ValidationError('errors.offboarding.absenceLastDay');
     if (!input.newLastDay || input.newLastDay === row.approvedLastDay)
       throw new ValidationError('errors.offboarding.badDate');
     if (input.newLastDay < today) throw new ValidationError('errors.offboarding.lastDayPassed');

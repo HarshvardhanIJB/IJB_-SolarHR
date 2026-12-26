@@ -59,6 +59,8 @@ export function noticeSummary(input: {
   requiredDays: number;
   lastDay: string;
   release: Release;
+  /** The person stopped coming: no day of notice was served, whatever the dates say. */
+  unserved?: boolean;
 }): NoticeSummary {
   const ends = noticeEnds(input.noticeStart, input.requiredDays);
   if ((NO_NOTICE_REASONS as readonly string[]).includes(input.reason))
@@ -68,7 +70,9 @@ export function noticeSummary(input: {
       shortfallDays: 0,
       forSettlement: { noticeRequiredDays: 0, noticeServedDays: 0 },
     };
-  const served = Math.min(daysInclusive(input.noticeStart, input.lastDay), 365);
+  const served = input.unserved
+    ? 0
+    : Math.min(daysInclusive(input.noticeStart, input.lastDay), 365);
   const shortfall = Math.max(0, input.requiredDays - served);
   const required =
     input.release === 'waiver' ? Math.min(input.requiredDays, served) : input.requiredDays;

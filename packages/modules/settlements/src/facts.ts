@@ -3,22 +3,28 @@ import {
   bonusRunPeople,
   bonusRuns,
   employments,
+  exitCases,
   settlementRecoveries,
   type SettlementRow,
 } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
-import { balancesFor } from '@solarhr/module-leave';
+import { balancesFor, lossOfPay } from '@solarhr/module-leave';
 import {
   heldPayOf,
+  paidMonthsFrom,
   previewPersonPay,
   wageHistory,
+  withoutSalary,
+  type PaidMonth,
   type PersonPayPreview,
 } from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
+  computeEmployee,
   minimumWageMonthly,
+  salaryTaxCalculator,
   type BonusMonth,
   type BonusOutcome,
   type EarlierBonus,
@@ -48,6 +54,70 @@ export const READ_GRANTS = [
   'leave.balance.read',
   'compensation.payroll_input.read',
 ] as const;
+
+/**
+ * True when the employment's exit was made from an absence case (the person stopped coming), so the
+ * leaving month may already have paid them for the days they worked.
+ */
+async function leftWithoutNotice(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+  const [found] = await trustedSession(s)
+    .tx.select({ id: exitCases.id })
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.employmentId, row.employmentId),
+        eq(exitCases.noticeUnserved, true),
+        eq(exitCases.approvedLastDay, row.lastWorkingDay),
+        inArray(exitCases.stage, ['approved', 'left']),
+      ),
+    )
+    .limit(1);
+  return !!found;
+}
+
+/**
+ * The leaving month's run input as it would have been with the employment ended on the last working
+ * day: the exit date set, and the loss of pay recorded for later days taken out (proration already
+ * leaves them out).
+ */
+async function asEndedOn(
+  s: ScopedSession,
+  personId: string,
+  paid: PaidMonth,
+  lastDay: string,
+): Promise<PaidMonth['input']> {
+  let after = 0;
+  if (paid.attendanceTo && paid.attendanceTo > lastDay) {
+    const register = await lossOfPay(delegated(s, ['leave.export.read']), {
+      from: addDays(lastDay, 1),
+      to: paid.attendanceTo,
+      personIds: [personId],
+    });
+    const later = (date: string) => date > lastDay && date <= paid.attendanceTo!;
+    for (const d of register.days) if (later(d.workDate)) after += d.milliDays;
+    for (const r of register.reversalsOfDays) if (later(r.originalWorkDate)) after -= r.milliDays;
+  }
+  const { time, employment } = paid.input;
+  const less = (days: string) =>
+    milliText(Math.max(0, Math.round(Number(days) * 1000) - Math.max(0, after)));
+  return {
+    ...paid.input,
+    employment: { ...employment, exitDate: lastDay },
+    time: {
+      ...time,
+      lopDays: less(time.lopDays),
+      ...(time.workingDays
+        ? {
+            workingDays: {
+              inPeriod: time.workingDays.inPeriod,
+              employed: less(time.workingDays.employed),
+            },
+          }
+        : {}),
+    },
+  };
+}
 
 export interface Gathered {
   preview: PersonPayPreview;
@@ -208,12 +278,20 @@ export async function gatherFacts(
   const problems: string[] = [];
   const warnings: string[] = [];
   if (!row.payGroupId) problems.push('NO_PAY_GROUP');
+  // Pay a person who stopped coming already got for the leaving month and any later one.
+  const unserved = await leftWithoutNotice(s, row);
+  const paid = unserved
+    ? await paidMonthsFrom(d, { personId: row.personId, from: monthStart(lwd) })
+    : [];
+  const leavingPaid = paid.find((m) => m.periodFrom === monthStart(lwd));
   const preview: PersonPayPreview = row.payGroupId
     ? await previewPersonPay(d, {
         payGroupId: row.payGroupId,
         month: lwd.slice(0, 7),
         personId: row.personId,
         skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+        // Already paid: a supplementary run pays the settlement's items and no salary again.
+        ...(leavingPaid ? { mode: 'one_off' as const } : {}),
       })
     : {
         input: null,
@@ -229,13 +307,37 @@ export async function gatherFacts(
   // Tax worked without the person's declaration is not a figure a settlement may carry.
   if (preview.declarationWithheld) problems.push('DECLARATION_WITHHELD');
   if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
-  // The leaving month already computed in full by a locked run: the settlement cannot ride on it.
-  const lockedFinal = await wageHistory(d, {
-    personIds: [row.personId],
-    from: monthStart(lwd),
-    to: monthStart(lwd),
-  });
-  if (lockedFinal.length > 0) problems.push('FINAL_MONTH_LOCKED');
+  // The leaving month already computed in full by a locked run: the settlement cannot ride on it,
+  // unless the person stopped coming and was paid for the days worked, when the settlement takes
+  // that pay into account. Pay held there and not released has not reached them: release it first.
+  const lockedFinal = unserved
+    ? []
+    : await wageHistory(d, {
+        personIds: [row.personId],
+        from: monthStart(lwd),
+        to: monthStart(lwd),
+      });
+  if (lockedFinal.length > 0 || paid.some((m) => m.unreleasedHold))
+    problems.push('FINAL_MONTH_LOCKED');
+  // Of the leaving month, everything paid counts: the month is worked again as it should have been.
+  // Of a later month only the salary does: a claim or an award paid there is the person's to keep.
+  let paidSince = 0n;
+  for (const m of paid) {
+    if (m === leavingPaid) paidSince += m.net;
+    else {
+      const rest = computeEmployee(book, withoutSalary(m.input), {
+        taxCalculator: salaryTaxCalculator,
+      });
+      paidSince += m.net - rest.totals.net;
+    }
+  }
+  const finalMonthPaid =
+    paid.length > 0
+      ? {
+          net: paidSince,
+          ...(leavingPaid ? { asEnded: await asEndedOn(s, row.personId, leavingPaid, lwd) } : {}),
+        }
+      : undefined;
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
@@ -404,6 +506,7 @@ export async function gatherFacts(
       problems: problems.filter((p) => p !== 'ASSET_RECOVERY_TWICE'),
       serviceFrom,
       gratuityPaid,
+      ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
     }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, { policy: policy.versionIds, rules: ruleVersions }),
@@ -432,6 +535,7 @@ export async function gatherFacts(
         policy: policy.policy,
         gratuityPaid,
         earlierBonus,
+        ...(finalMonthPaid ? { finalMonthPaid } : {}),
       }
     : null;
   return {

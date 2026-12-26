@@ -1753,6 +1753,30 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // ── Absence without notice. `absence-setup` makes an HR administrator and a person whose day
+    // records stop, on a seat of their own; `absence` walks the case screen and the person's own page
+    // (words, accessibility and no sideways scroll at both widths and themes; no pictures).
+    // `absence-cleanup` (teardown) removes only this package's rows. E2E_ABSENCE_ONLY=true skips the
+    // projects before it (it uses none of their data).
+    {
+      name: 'absence-setup',
+      testMatch: /absence\/setup\.spec\.ts/,
+      teardown: 'absence-cleanup',
+      dependencies: process.env.E2E_ABSENCE_ONLY ? [] : ['off-keyboard'],
+    },
+    { name: 'absence-cleanup', testMatch: /absence\/cleanup\.spec\.ts/ },
+    {
+      name: 'absence',
+      testMatch: /absence\/case\.spec\.ts/,
+      dependencies: ['absence-setup'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        reducedMotion: 'reduce',
+        locale: 'en-GB',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Goals, reviews and feedback (WP-50). `goals-setup` makes its own legal entity, team and logins (an employee,
     // a second employee, a team lead, a head, a director, an HR administrator and an HR executive), the goals with
     // their check-ins, an annual cycle taken to calibration and a half-year cycle left open, feedback and a 1:1,

@@ -119,6 +119,7 @@ export function forSettlement(row: ExitCaseRow, lastDay: string, release: Releas
     requiredDays: row.noticeRequiredDays,
     lastDay,
     release,
+    unserved: row.noticeUnserved,
   }).forSettlement;
 }
 

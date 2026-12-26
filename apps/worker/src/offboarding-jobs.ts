@@ -1,11 +1,15 @@
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '@solarhr/db';
 import type { PdfRenderer } from '@solarhr/core/templates';
-import { runExitLetters, runOffboardingDaily } from '@solarhr/module-offboarding';
+import {
+  runAbsenceNotices,
+  runExitLetters,
+  runOffboardingDaily,
+} from '@solarhr/module-offboarding';
 
 /** Moves exits past their last working day to "left", ends access when due, proposes cases. */
 export const OFFBOARDING_DAILY_QUEUE = 'offboarding.daily';
-/** Makes relieving and experience letters and asks the signatory. */
+/** Makes exit letters and asks the signatory, and makes the letters of absence notices. */
 export const OFFBOARDING_LETTERS_QUEUE = 'offboarding.letters';
 
 /** Every sweep is idempotent and takes the time as an argument. Logs carry counts, never names. */
@@ -37,6 +41,12 @@ export async function registerOffboardingJobs(
       if (result.ready || result.failed) {
         console.info(
           `[worker] exit letters ready=${result.ready} waiting=${result.waiting} failed=${result.failed}`,
+        );
+      }
+      const notices = await runAbsenceNotices(deps.db, { renderer, now: deps.now });
+      if (notices.ready || notices.failed) {
+        console.info(
+          `[worker] absence notices ready=${notices.ready} waiting=${notices.waiting} failed=${notices.failed}`,
         );
       }
       return result;

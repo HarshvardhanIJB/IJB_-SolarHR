@@ -1,0 +1,740 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq } from '@solarhr/db/orm';
+import {
+  absenceCases,
+  absenceDispatches,
+  approvalRequests,
+  auditLog,
+  documents,
+  documentUploadIntents,
+  exitCases,
+  leaveLossOfPay,
+  notificationDeliveries,
+  people,
+  settlements,
+} from '@solarhr/db';
+import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { setObjectStore } from '@solarhr/core/storage';
+import { recomputeDays } from '@solarhr/module-attendance';
+import { simplePdf } from '@solarhr/module-joining';
+import { convertAbsenceToLossOfPay, reverseLossOfPay } from '@solarhr/module-leave';
+import {
+  addOneOffPeople,
+  approveRun,
+  createRun,
+  getVariance,
+  liftHold,
+  listRunPeople,
+  lockRun,
+  markReviewed,
+  queueCompute,
+  recordPayment,
+  requestHold,
+  runChecks,
+  runComputeSweep,
+  sendForVerification as sendRun,
+  verifyRun,
+} from '@solarhr/module-payroll-run';
+import { addEmployeeLogin, addWorkedDay, workingDays } from '@solarhr/module-period-close/testing';
+import {
+  approveSettlement,
+  getSettlementFigures,
+  recomputeSettlement,
+  sendForVerification,
+  verifySettlement,
+} from '@solarhr/module-settlements';
+import {
+  at,
+  closeAttendancePeriod,
+  pinAllClocks,
+  seedSettlementsForTest,
+  startStory,
+  type Story,
+} from '@solarhr/module-settlements/testing';
+import {
+  absenceDocumentLink,
+  chooseAbsencePay,
+  decideExit,
+  decideReturn,
+  getAbsenceCase,
+  listAbsenceCases,
+  myAbsence,
+  openAbsenceCase,
+  overrideClearance,
+  prepareNotice,
+  proposeAbsenceExit,
+  proposeReturn,
+  recordDispatch,
+  recordReply,
+  replyToAbsence,
+  resign,
+  requestAbsenceUpload,
+  runAbsenceNotices,
+  setOffboardingClockOverride,
+  withdrawExit,
+} from './index';
+import { seedOffboardingForTest } from './testing';
+
+/*
+ * Absence without notice, told with the real day engine, pay run, settlement and approvals on three
+ * invented people. Bala stops coming, is sent a notice and returns. Asha stops coming in October:
+ * the run is blocked until HR chooses how she is paid, she is sent three notices and her services
+ * are ended for abandonment; the settlement is paid by a supplementary run of the month already
+ * locked, and the run reproduces its figures exactly. Dev sends a resignation from his sign-in.
+ * Every date is fixed and the clocks are pinned.
+ */
+
+const gate = await databaseTestGate();
+const fakeRenderer = {
+  fontCss: '',
+  render: async () => Buffer.from(simplePdf('Invented notice', ['An invented notice.'])),
+};
+const refusal = async (promise: PromiseLike<unknown>) => {
+  try {
+    await promise;
+    return 'NOT REFUSED';
+  } catch (error) {
+    return (error as { code?: string }).code ?? (error as Error).message;
+  }
+};
+
+describe.skipIf(!gate.available)('absence without notice (database)', { timeout: 300_000 }, () => {
+  let t: SeededTestDatabase;
+  let store: TestObjectStore;
+  let st: Story;
+  let hrExec: Actor;
+  let hrAdmin: Actor;
+  let director: Actor;
+  let devLogin: Actor;
+  let clock = at('2026-09-16');
+  const db = () => t.client.db;
+  const as = <R>(actor: Actor, work: (s: ScopedSession) => Promise<R>) =>
+    withScope(db(), actor, work);
+  const deps = () => ({ store: store.store, now: () => clock });
+  const today = (date: string) => {
+    clock = at(date);
+    pinAllClocks(clock);
+    setOffboardingClockOverride(() => clock);
+  };
+  const person = (key: 'asha' | 'bala' | 'dev' | 'lead') => st.team.fx.persons[key];
+
+  /** Days the person worked, then the day records over the whole range: the rest are absences. */
+  async function attendance(
+    key: 'asha' | 'bala' | 'dev' | 'lead',
+    from: string,
+    to: string,
+    last: string,
+  ) {
+    for (const date of workingDays(from, last, ['2026-10-02']))
+      await addWorkedDay(db(), t.orgId, person(key), date, '09:00', '18:00');
+    await as(st.team.hr, (s) =>
+      recomputeDays(s, { personIds: [person(key)], from, to, now: clock }),
+    );
+  }
+
+  /** Uploads a scan as HR would: a signed URL, the bytes, then the completed upload's id. */
+  async function upload(
+    caseId: string,
+    purpose: 'proof' | 'reply' | 'note' = 'proof',
+  ): Promise<string> {
+    const bytes = simplePdf('Receipt', ['An invented postal receipt.']);
+    const ticket = await as(hrExec, (s) =>
+      requestAbsenceUpload(
+        s,
+        {
+          caseId,
+          purpose,
+          fileName: 'receipt.pdf',
+          mediaType: 'application/pdf',
+          sizeBytes: bytes.length,
+        },
+        deps(),
+      ),
+    );
+    if (store.kind === 's3') {
+      const response = await fetch(ticket.url, {
+        method: 'PUT',
+        body: new Uint8Array(bytes),
+        headers: ticket.headers,
+      });
+      expect(response.ok).toBe(true);
+    } else {
+      const [intent] = await db()
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await store.store.put(intent!.storageKey, bytes, { contentType: 'application/pdf' });
+    }
+    return ticket.intentId;
+  }
+
+  async function prepared(caseId: string): Promise<string> {
+    const notice = await as(hrExec, (s) => prepareNotice(s, { caseId }));
+    await runAbsenceNotices(db(), { renderer: fakeRenderer, ...deps() });
+    return notice.id;
+  }
+
+  async function approveExit(exitCaseId: string): Promise<void> {
+    await as(hrAdmin, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }));
+  }
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    store = await createTestObjectStore();
+    setObjectStore(store.store);
+    await seedSettlementsForTest(t);
+    await seedOffboardingForTest(t);
+    st = await startStory(t, { prefix: 'ABS', clock: at('2026-09-16') });
+    today('2026-09-16');
+    hrExec = await t.actor('hrexec');
+    hrAdmin = await t.actor('hradmin');
+    director = await t.actor('director');
+    devLogin = await addEmployeeLogin(t, { name: st.team.fx.names.dev, personId: person('dev') });
+  }, 900_000);
+
+  afterAll(async () => {
+    pinAllClocks(null);
+    setOffboardingClockOverride(null);
+    setObjectStore(undefined);
+    await store?.cleanup();
+    await t?.drop();
+  });
+
+  let balaCase = '';
+  it('opens a case only for a person absent long enough, once, and never for oneself', async () => {
+    await attendance('bala', '2026-08-26', '2026-09-15', '2026-09-04');
+    today('2026-09-09');
+    expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
+      'errors.offboarding.notAbsentLongEnough',
+    );
+    today('2026-09-16');
+    // Nobody opens a case about themself.
+    const [before] = await db()
+      .select({ userId: people.userId })
+      .from(people)
+      .where(eq(people.id, person('bala')));
+    await db()
+      .update(people)
+      .set({ userId: hrExec.userId })
+      .where(eq(people.id, person('bala')));
+    expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
+      'errors.offboarding.ownAbsence',
+    );
+    await db()
+      .update(people)
+      .set({ userId: before!.userId })
+      .where(eq(people.id, person('bala')));
+    balaCase = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') }))).id;
+    expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
+      'errors.offboarding.absenceOpen',
+    );
+    const view = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    expect(view).toMatchObject({
+      stage: 'open',
+      lastAttendedOn: '2026-09-04',
+      absentFrom: '2026-09-07',
+    });
+    // Who has no right to cases sees none, and the person not HR's side of their own.
+    expect(await refusal(as(st.employees.bala, (s) => getAbsenceCase(s, balaCase)))).toBe(
+      'errors.accessDenied',
+    );
+    expect(await refusal(as(st.preparer, (s) => listAbsenceCases(s, { open: true })))).toBe(
+      'errors.accessDenied',
+    );
+  });
+
+  it('never counts a queued e-mail, and needs proof for post and a witness by hand', async () => {
+    const noticeId = await prepared(balaCase);
+    const sent = {
+      noticeId,
+      address: '14 Invented Lane, Pune',
+      sentOn: '2026-09-16',
+    };
+    expect(
+      await as(hrExec, (s) =>
+        recordDispatch(s, { ...sent, address: 'bala@example.invalid', channel: 'email' }, deps()),
+      ),
+    ).toEqual({ replyDueOn: null });
+    expect(
+      await refusal(
+        as(hrExec, (s) => recordDispatch(s, { ...sent, channel: 'registered_post' }, deps())),
+      ),
+    ).toBe('errors.offboarding.postProof');
+    expect(
+      await refusal(as(hrExec, (s) => recordDispatch(s, { ...sent, channel: 'by_hand' }, deps()))),
+    ).toBe('errors.offboarding.witnessNeeded');
+    let view = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    expect(view.progress).toMatchObject({ nextStep: 1, canPrepare: false, complete: false });
+    expect(view.notices[0]!.dispatches.map((d) => d.counts)).toEqual([false]);
+    // The e-mail is queued for delivery, to nobody's surprise: nothing says it was sent.
+    expect(view.trail.map((e) => e.kind)).toContain('notice_email_queued');
+    expect(await db().select().from(notificationDeliveries)).not.toEqual([]);
+
+    const uploadId = await upload(balaCase);
+    expect(
+      await as(hrExec, (s) =>
+        recordDispatch(
+          s,
+          { ...sent, channel: 'registered_post', trackingNumber: 'RX123456789IN', uploadId },
+          deps(),
+        ),
+      ),
+    ).toEqual({ replyDueOn: '2026-09-23' });
+    expect(await refusal(as(hrExec, (s) => prepareNotice(s, { caseId: balaCase })))).toBe(
+      'errors.offboarding.replyTimeRunning',
+    );
+    view = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    expect(view.notices[0]!.dispatches[1]).toMatchObject({
+      address: '14 Invented Lane, Pune',
+      trackingNumber: 'RX123456789IN',
+      counts: true,
+    });
+    // The address is sealed where it is stored.
+    const [stored] = await db().select().from(absenceDispatches).limit(1);
+    expect(stored!.addressEnc).not.toContain('Invented Lane');
+  });
+
+  it('shows the person only the notices sent to them and their own replies', async () => {
+    await as(st.employees.bala, (s) =>
+      replyToAbsence(s, { caseId: balaCase, text: 'I was in hospital and am back tomorrow.' }),
+    );
+    const [mine] = await as(st.employees.bala, (s) => myAbsence(s));
+    expect(mine).toMatchObject({ id: balaCase, open: true, absentFrom: '2026-09-07' });
+    expect(mine!.notices.map((n) => n.step)).toEqual([1]);
+    expect(mine!.replies.map((r) => r.text)).toEqual(['I was in hospital and am back tomorrow.']);
+    expect(Object.keys(mine!)).not.toContain('note');
+    const link = await as(st.employees.bala, (s) =>
+      absenceDocumentLink(
+        s,
+        { caseId: balaCase, documentId: mine!.notices[0]!.documentId },
+        deps(),
+      ),
+    );
+    expect(link.url).toBeTruthy();
+    // The postal receipt is HR's.
+    const view = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    const proof = view.notices[0]!.dispatches[1]!.proofDocumentId!;
+    expect(
+      await refusal(
+        as(st.employees.bala, (s) =>
+          absenceDocumentLink(s, { caseId: balaCase, documentId: proof }, deps()),
+        ),
+      ),
+    ).toBe('errors.notFound');
+  });
+
+  it('keeps HR’s note of a call, and what HR typed about a reply, to HR', async () => {
+    const call = {
+      caseId: balaCase,
+      way: 'phone' as const,
+      receivedOn: '2026-09-16',
+      text: 'HR thinks the story does not add up.',
+    };
+    // A file asked for as the person’s own cannot be filed as HR’s note.
+    const asReply = await upload(balaCase, 'reply');
+    expect(
+      await refusal(as(hrExec, (s) => recordReply(s, { ...call, uploadId: asReply }, deps()))),
+    ).toBe('errors.notFound');
+    const note = await upload(balaCase, 'note');
+    await as(hrExec, (s) => recordReply(s, { ...call, uploadId: note }, deps()));
+    const [mine] = await as(st.employees.bala, (s) => myAbsence(s));
+    expect(mine!.replies.at(-1)).toMatchObject({ way: 'phone', text: '', documentId: null });
+    expect(JSON.stringify(mine)).not.toContain('does not add up');
+  });
+
+  it('closes as returned once every absent day is decided and a second person approves', async () => {
+    const proposal = { caseId: balaCase, returnedOn: '2026-09-16', note: 'Seen on site.' };
+    expect(await refusal(as(hrExec, (s) => proposeReturn(s, proposal)))).toBe(
+      'errors.offboarding.daysUndecided',
+    );
+    const view = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    for (const day of view.days)
+      await as(st.team.hr, (s) =>
+        convertAbsenceToLossOfPay(s, {
+          personId: person('bala'),
+          date: day.date,
+          reason: 'Absent without leave.',
+        }),
+      );
+    await as(hrAdmin, (s) => proposeReturn(s, proposal));
+    expect(
+      await refusal(as(hrExec, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }))),
+    ).toBe('errors.accessDenied');
+    // Who proposed it, although an approver by role, cannot approve it.
+    expect(
+      await refusal(as(hrAdmin, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }))),
+    ).not.toBe('NOT REFUSED');
+    await as(st.approver, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }));
+    const closed = await as(hrExec, (s) => getAbsenceCase(s, balaCase));
+    expect(closed).toMatchObject({ stage: 'returned', closedOn: '2026-09-16' });
+    expect(closed.trail.map((e) => e.kind)).toEqual(
+      expect.arrayContaining(['opened', 'notice_sent', 'reply', 'return_proposed', 'returned']),
+    );
+    const [decision] = await db()
+      .select()
+      .from(documents)
+      .where(eq(documents.title, 'Decision on an absence'));
+    expect(decision).toMatchObject({ ownerEntityId: person('bala'), subjectUserId: null });
+  });
+
+  it('links a resignation the person sent from their own sign-in, and reopens if taken back', async () => {
+    await attendance('lead', '2026-08-26', '2026-09-15', '2026-09-04');
+    const caseId = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('lead') }))).id;
+    const theirs = await as(st.team.managers.lead, (s) => resign(s, { note: 'Moving away.' }));
+    const linked = await as(hrExec, (s) => proposeAbsenceExit(s, { caseId, outcome: 'resigned' }));
+    expect(linked.exitCaseId).toBe(theirs.id);
+    expect(await as(hrExec, (s) => getAbsenceCase(s, caseId))).toMatchObject({
+      stage: 'deciding',
+      outcome: 'resigned',
+      outcomeOn: '2026-09-16',
+    });
+    await as(st.team.managers.lead, (s) => withdrawExit(s, theirs.id));
+    expect(await as(hrExec, (s) => getAbsenceCase(s, caseId))).toMatchObject({ stage: 'open' });
+    // They came back after all: the case is closed, so later pay runs are not held for it.
+    const view = await as(hrExec, (s) => getAbsenceCase(s, caseId));
+    for (const day of view.days)
+      await as(st.team.hr, (s) =>
+        convertAbsenceToLossOfPay(s, {
+          personId: person('lead'),
+          date: day.date,
+          reason: 'Absent without leave.',
+        }),
+      );
+    await as(hrExec, (s) => proposeReturn(s, { caseId, returnedOn: '2026-09-16' }));
+    await as(st.approver, (s) => decideReturn(s, { caseId, action: 'approve' }));
+  });
+
+  let ashaCase = '';
+  let ashaRun = '';
+  let ashaPaid = 0n;
+  it('blocks the pay run until HR chooses how the days worked are paid', async () => {
+    today('2026-10-15');
+    await attendance('asha', '2026-09-26', '2026-10-14', '2026-10-06');
+    ashaCase = (
+      await as(hrExec, (s) => openAbsenceCase(s, { personId: person('asha'), source: 'alert' }))
+    ).id;
+
+    today('2026-10-26');
+    await as(st.team.hr, (s) =>
+      recomputeDays(s, {
+        personIds: [person('asha')],
+        from: '2026-10-15',
+        to: '2026-10-25',
+        now: clock,
+      }),
+    );
+    const run = await as(st.preparer, (s) =>
+      createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-10' }),
+    );
+    ashaRun = run.id;
+    const absenceChecks = async () =>
+      (await as(st.preparer, (s) => runChecks(s, { runId: run.id }))).checks
+        .filter((c) => c.key.startsWith('absence_'))
+        .map((c) => [c.key, c.severity, c.items.length]);
+    expect(await absenceChecks()).toEqual([['absence_pay_choice', 'blocking', 1]]);
+    // Held pay would block the settlement later: the hold is lifted first.
+    const hold = await as(st.preparer, (s) =>
+      requestHold(s, { runId: run.id, personId: person('asha'), reason: 'Not coming to work.' }),
+    );
+    const [asked] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, hold.id));
+    await as(st.approver, (s) => approveRequest(s, asked!.id, { comment: null }));
+    expect(await absenceChecks()).toEqual([['absence_held', 'blocking', 1]]);
+    await as(st.preparer, (s) => liftHold(s, hold.id));
+    // Paying the days worked records loss of pay, which needs the right to record it.
+    expect(
+      await refusal(
+        as(hrExec, (s) =>
+          chooseAbsencePay(s, {
+            caseId: ashaCase,
+            month: '2026-10',
+            choice: 'pay_worked',
+            reason: 'Pay what was worked.',
+          }),
+        ),
+      ),
+    ).toBe('errors.accessDenied');
+    await as(hrExec, (s) =>
+      chooseAbsencePay(s, {
+        caseId: ashaCase,
+        month: '2026-10',
+        choice: 'leave_out',
+        reason: 'Not yet heard from.',
+      }),
+    );
+    expect(await absenceChecks()).toEqual([['absence_leave_out', 'blocking', 1]]);
+    const chosen = await as(hrAdmin, (s) =>
+      chooseAbsencePay(s, {
+        caseId: ashaCase,
+        month: '2026-10',
+        choice: 'pay_worked',
+        reason: 'Pay what was worked.',
+      }),
+    );
+    expect(chosen.lossOfPayDays).toBeGreaterThan(10);
+    expect(await absenceChecks()).toEqual([]);
+    // A loss of pay taken back leaves a day undecided, and the run waits again.
+    const [entry] = await db()
+      .select()
+      .from(leaveLossOfPay)
+      .where(eq(leaveLossOfPay.personId, person('asha')))
+      .limit(1);
+    await as(st.team.hr, (s) =>
+      reverseLossOfPay(s, { entryId: entry!.id, reason: 'Recorded in error.' }),
+    );
+    expect(await absenceChecks()).toEqual([['absence_days_undecided', 'blocking', 1]]);
+    await as(hrAdmin, (s) =>
+      chooseAbsencePay(s, {
+        caseId: ashaCase,
+        month: '2026-10',
+        choice: 'pay_worked',
+        reason: 'Pay what was worked.',
+      }),
+    );
+    expect(await absenceChecks()).toEqual([]);
+
+    // Attendance is closed (the helper adds nobody's day for Asha) and the run is locked.
+    await closeAttendancePeriod(t, st.team, {
+      from: '2026-09-26',
+      to: '2026-10-25',
+      absences: workingDays('2026-09-26', '2026-10-25', ['2026-10-02']).map((date) => ({
+        person: 'asha' as const,
+        date,
+      })),
+      holidays: ['2026-10-02'],
+      now: clock,
+    });
+    await lock(ashaRun);
+    const rows = await as(st.preparer, (s) => listRunPeople(s, { runId: ashaRun }));
+    ashaPaid = BigInt(rows.find((r) => r.personId === person('asha'))!.net!);
+    expect(ashaPaid).toBeGreaterThan(0n);
+  });
+
+  /** Computes a run and takes it through checking and approval to locked. */
+  async function lock(runId: string): Promise<void> {
+    await as(st.preparer, (s) => queueCompute(s, { runId }, { now: clock }));
+    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+    await as(st.preparer, (s) => sendRun(s, { runId }));
+    const variance = await as(st.verifier, (s) => getVariance(s, { runId }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length > 0)
+      await as(st.verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
+    await as(st.verifier, (s) => verifyRun(s, { runId }));
+    await as(st.approver, (s) => approveRun(s, { runId }));
+    await as(st.preparer, (s) => lockRun(s, { runId }));
+  }
+
+  it('ends services for abandonment only after every notice, approved by a second person', async () => {
+    const send = async (sentOn: string, channel: 'registered_post' | 'by_hand') => {
+      today(sentOn);
+      const noticeId = await prepared(ashaCase);
+      const uploadId = channel === 'registered_post' ? await upload(ashaCase) : null;
+      return as(hrExec, (s) =>
+        recordDispatch(
+          s,
+          {
+            noticeId,
+            channel,
+            address: '7 Invented Road, Pune',
+            sentOn,
+            uploadId,
+            trackingNumber: channel === 'registered_post' ? 'RX000000001IN' : null,
+            witness: channel === 'by_hand' ? 'Lata Invented' : null,
+          },
+          deps(),
+        ),
+      );
+    };
+    expect((await send('2026-10-26', 'registered_post')).replyDueOn).toBe('2026-11-02');
+    expect(
+      await refusal(
+        as(hrExec, (s) => proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' })),
+      ),
+    ).toBe('errors.offboarding.noticesIncomplete');
+    today('2026-11-03');
+    const second = await prepared(ashaCase);
+    const early = {
+      noticeId: second,
+      channel: 'by_hand' as const,
+      witness: 'Lata Invented',
+      address: '7 Invented Road, Pune',
+    };
+    expect(
+      await refusal(
+        as(hrExec, (s) => recordDispatch(s, { ...early, sentOn: '2026-11-02' }, deps())),
+      ),
+    ).toBe('errors.offboarding.sentTooSoon');
+    expect(
+      await as(hrExec, (s) => recordDispatch(s, { ...early, sentOn: '2026-11-03' }, deps())),
+    ).toEqual({ replyDueOn: '2026-11-10' });
+    expect((await send('2026-11-11', 'registered_post')).replyDueOn).toBe('2026-11-21');
+    today('2026-11-23');
+    const { exitCaseId } = await as(hrExec, (s) =>
+      proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' }),
+    );
+    expect(
+      await refusal(as(hrExec, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }))),
+    ).not.toBe('NOT REFUSED');
+    // The person sees nothing of the exit before it is decided.
+    expect((await as(st.employees.asha, (s) => myAbsence(s)))[0]!.open).toBe(true);
+    // Taken back before approval, the case is open again and may be proposed anew.
+    await as(hrExec, (s) => withdrawExit(s, exitCaseId));
+    expect(await as(hrExec, (s) => getAbsenceCase(s, ashaCase))).toMatchObject({
+      stage: 'open',
+      exitCaseId: null,
+    });
+    const again = await as(hrExec, (s) =>
+      proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' }),
+    );
+    await approveExit(again.exitCaseId);
+
+    const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, again.exitCaseId));
+    expect(exit).toMatchObject({
+      reason: 'abandonment',
+      stage: 'approved',
+      approvedLastDay: '2026-10-06',
+      noticeUnserved: true,
+    });
+    const view = await as(hrExec, (s) => getAbsenceCase(s, ashaCase));
+    expect(view).toMatchObject({ stage: 'abandoned', exitStage: 'approved' });
+    const actions = await db()
+      .select({ action: auditLog.action })
+      .from(auditLog)
+      .where(eq(auditLog.entityId, ashaCase));
+    expect(actions.map((a) => a.action)).toEqual(
+      expect.arrayContaining([
+        'offboarding.absence.opened',
+        'offboarding.absence.pay_chosen',
+        'offboarding.absence.notice_sent',
+        'offboarding.absence.exit_proposed',
+        'offboarding.absence.abandoned',
+      ]),
+    );
+  });
+
+  it('settles with the month already paid, and the supplementary run reproduces the figures', async () => {
+    const [exit] = await db()
+      .select()
+      .from(exitCases)
+      .where(
+        and(
+          eq(exitCases.personId, person('asha')),
+          eq(exitCases.reason, 'abandonment'),
+          eq(exitCases.stage, 'approved'),
+        ),
+      );
+    const settlementId = exit!.settlementId!;
+    expect(exit!.settlementProblem).toBeNull();
+    await as(st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
+    const figures = await as(st.preparer, (s) =>
+      getSettlementFigures(s, { id: settlementId, reason: 'Checking the figures.' }),
+    );
+    expect(figures.problems).toEqual([]);
+    const result = figures.result!;
+    expect(result.status).toBe('ok');
+    expect(result.notice).toMatchObject({ servedDays: 0, treatment: 'recover' });
+    // The days off after 6 October, which the run paid, come back.
+    const back = result.items.find((i) => i.code === 'paid_after_leaving')!;
+    expect(back.kind).toBe('recovery');
+    expect(back.amount).toBeGreaterThan(0n);
+    expect(back.amount).toBeLessThan(ashaPaid);
+
+    await as(hrAdmin, (s) =>
+      overrideClearance(s, { caseId: exit!.id, reason: 'Nothing was issued to her.' }),
+    );
+    await as(st.preparer, (s) => sendForVerification(s, { id: settlementId }));
+    await as(st.verifier, (s) => verifySettlement(s, { id: settlementId }));
+    await as(st.approver, (s) => approveSettlement(s, { id: settlementId }));
+
+    today('2026-11-25');
+    const supplementary = await as(st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: st.team.payGroupId,
+        kind: 'supplementary',
+        month: '2026-10',
+        label: 'Settlement after abandonment',
+        payDate: '2026-11-25',
+      }),
+    );
+    expect(
+      await as(st.preparer, (s) =>
+        addOneOffPeople(s, { runId: supplementary.id, personIds: [person('asha')] }),
+      ),
+    ).toBe(1);
+    // The lock refuses a run whose figures differ from the approved settlement.
+    await lock(supplementary.id);
+    await as(st.releaser, (s) =>
+      recordPayment(
+        s,
+        { runId: supplementary.id, paidOn: '2026-11-25', bankReference: 'INV-REF-1' },
+        { now: clock },
+      ),
+    );
+    const [row] = await db().select().from(settlements).where(eq(settlements.id, settlementId));
+    expect(row!.status).toBe('paid');
+    expect(row!.paidRunId).toBe(supplementary.id);
+  });
+
+  it('takes a resignation sent from the sign-in as an exit from the last day attended', async () => {
+    today('2026-11-16');
+    await attendance('dev', '2026-10-26', '2026-11-15', '2026-11-04');
+    const devCase = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('dev') }))).id;
+    expect(
+      await refusal(
+        as(hrExec, (s) =>
+          proposeAbsenceExit(s, {
+            caseId: devCase,
+            outcome: 'resigned',
+            resignedOn: '2026-11-16',
+          }),
+        ),
+      ),
+    ).toBe('errors.offboarding.resignationNotRecorded');
+    await as(devLogin, (s) =>
+      replyToAbsence(s, { caseId: devCase, text: 'I resign. I have taken another job.' }),
+    );
+    const { exitCaseId } = await as(hrExec, (s) =>
+      proposeAbsenceExit(s, { caseId: devCase, outcome: 'resigned', resignedOn: '2026-11-16' }),
+    );
+    // The month closes, with loss of pay on the days after, before the exit is approved.
+    today('2026-11-26');
+    await closeAttendancePeriod(t, st.team, {
+      from: '2026-10-26',
+      to: '2026-11-25',
+      absences: workingDays('2026-10-26', '2026-11-25').map((date) => ({
+        person: 'dev' as const,
+        date,
+      })),
+      now: clock,
+    });
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, exitCaseId))
+      .orderBy(desc(approvalRequests.createdAt));
+    await as(hrAdmin, (s) => approveRequest(s, request!.id, { comment: null }));
+    const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, exitCaseId));
+    expect(exit).toMatchObject({
+      reason: 'resignation',
+      approvedLastDay: '2026-11-04',
+      noticeUnserved: true,
+    });
+    // Loss of pay after the last day is not taken twice: the days worked in the month are paid.
+    await as(st.preparer, (s) => recomputeSettlement(s, { id: exit!.settlementId! }));
+    const { result } = await as(st.preparer, (s) =>
+      getSettlementFigures(s, { id: exit!.settlementId!, reason: 'Checking the figures.' }),
+    );
+    expect(result!.lines.find((l) => l.code === 'earning.basic')?.amount ?? 0n).toBeGreaterThan(0n);
+    const [closed] = await db().select().from(absenceCases).where(eq(absenceCases.id, devCase));
+    expect(closed).toMatchObject({ stage: 'resigned', outcomeOn: '2026-11-16' });
+    expect(await as(director, (s) => listAbsenceCases(s, { open: true }))).toEqual([]);
+  });
+});

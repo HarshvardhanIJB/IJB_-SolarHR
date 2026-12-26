@@ -42,6 +42,7 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
 function linkOf(check: CheckRow, personId: string | null): string | null {
   const l = check.link;
   if (l.kind === 'attendance_period') return `/staff/attendance/periods/${l.periodId}`;
+  if (l.kind === 'absence' && personId) return `/staff/people/exits/absence/${l.cases[personId]}`;
   if (l.kind === 'person' && personId)
     return `/staff/people/${personId}${l.section === 'pay' ? '?tab=pay' : ''}`;
   return null;

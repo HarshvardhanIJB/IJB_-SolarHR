@@ -227,6 +227,24 @@ function payingNothing(version: SalaryVersion): SalaryVersion {
   };
 }
 
+/**
+ * A month's input as a one-off row of it would be: everything put on it, no salary. What a run paid
+ * less what this gives is what it paid as salary.
+ */
+export function withoutSalary(input: EmployeeInput): EmployeeInput {
+  const days = String(
+    employedDaysIn(input.period, input.employment.joiningDate, input.employment.exitDate ?? null),
+  );
+  return {
+    ...input,
+    salary: input.salary.map(payingNothing),
+    time: {
+      lopDays: days,
+      ...(input.time.workingDays ? { workingDays: { inPeriod: days, employed: days } } : {}),
+    },
+  };
+}
+
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;
   const notes: AssemblyNotes = {

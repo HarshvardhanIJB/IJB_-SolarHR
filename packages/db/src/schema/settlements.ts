@@ -53,6 +53,7 @@ export const SETTLEMENT_REASON_VALUES = [
   'end_of_contract',
   'death',
   'disablement',
+  'abandonment',
 ] as const;
 export const BONUS_RUN_STATUS_VALUES = [
   'draft',

@@ -11,6 +11,7 @@ import {
   users,
 } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { absenceFindings, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
@@ -60,14 +61,18 @@ export type CheckKey =
   // Held pay released here to someone its payslip would not reach.
   | 'release_reaches_no_one'
   // Tax first year: months the person's pay group locked without them, counted as months of no pay.
-  | 'tax_nil_months';
+  | 'tax_nil_months'
+  // Absent without notice: HR's choice of how this month is paid.
+  | AbsenceCheckKey;
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
   | { kind: 'person'; section: 'record' | 'pay' }
   | { kind: 'adjustments' }
   | { kind: 'holds' }
-  | { kind: 'compute' };
+  | { kind: 'compute' }
+  /** Each person's absence case, by person id. */
+  | { kind: 'absence'; cases: Record<string, string> };
 
 export interface CheckItem {
   personId: string | null;
@@ -157,6 +162,28 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   };
   const live = rows.filter((r) => r.state === 'included' && r.mode !== 'release');
   const counted = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+
+  if (run.kind !== 'off_cycle') {
+    const absent = await absenceFindings(s, run, rows);
+    for (const key of [
+      'absence_pay_choice',
+      'absence_days_undecided',
+      'absence_leave_out',
+      'absence_held',
+    ] as const) {
+      const mine = absent.filter((a) => a.key === key);
+      out({
+        key,
+        severity: draft ? 'blocking' : 'info',
+        items: mine.map((a) => item(a.personId, names)),
+        count: 0,
+        link: {
+          kind: 'absence',
+          cases: Object.fromEntries(mine.map((a) => [a.personId, a.caseId])),
+        },
+      });
+    }
+  }
 
   // Attendance: closed, and not reopened since the last compute.
   if (run.kind !== 'off_cycle') {

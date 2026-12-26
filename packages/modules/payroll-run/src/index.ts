@@ -130,9 +130,11 @@ export { registerPayrollRunModule };
 registerPayrollRunModule();
 export {
   heldPayOf,
+  paidMonthsFrom,
   previewPersonPay,
   wageHistory,
   type HeldPay,
+  type PaidMonth,
   type PersonPayPreview,
   type WageMonth,
 } from './preview';

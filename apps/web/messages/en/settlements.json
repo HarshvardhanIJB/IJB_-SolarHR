@@ -51,7 +51,8 @@
     "retirement": "Retirement",
     "end_of_contract": "End of fixed-term contract",
     "death": "Death in service",
-    "disablement": "Disablement"
+    "disablement": "Disablement",
+    "abandonment": "Services ended for abandonment"
   },
   "status": {
     "draft": "Draft",
@@ -318,6 +319,8 @@
     "bonus": "Statutory bonus (pro rata) at {rate}%",
     "exGratia": "Ex-gratia (company policy)",
     "recovery": "Recovery: {what}",
+    "paidAfterLeaving": "Already paid for days after leaving",
+    "shortPaidBefore": "Owed from the month already paid",
     "earlierBonus": "Statutory bonus {year} at {rate}%",
     "earlierExGratia": "Ex-gratia {year} (company policy)"
   },
@@ -336,6 +339,7 @@
     "leave": "Leave balance",
     "notice": "Notice",
     "recovery": "Recovery",
+    "paidAlready": "Paid by an earlier pay run",
     "heirs": "Paid to the legal heirs",
     "exGratiaWages": "Wages counted for ex-gratia",
     "policy": "Company policy",

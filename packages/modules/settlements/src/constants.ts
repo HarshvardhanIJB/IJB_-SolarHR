@@ -2,6 +2,8 @@
  * Plain constants safe to import from browser code (no database, no server modules).
  */
 export const POLICY_PACK = 'settlement_policy';
+/** Offboarding's pack: how an unserved notice is treated when services end for abandonment. */
+export const ABSENCE_POLICY_PACK = 'absence_policy';
 export const COUNTRY = 'IN';
 
 /** Approval entity types: each stage is a one-step approval held as data. */

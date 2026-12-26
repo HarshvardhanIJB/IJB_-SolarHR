@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, ne, sql } from '@solarhr/db/orm';
 import {
+  exitCases,
   legalEntities,
   payrollPayGroups,
   payrollRunPeople,
@@ -13,6 +14,7 @@ import {
   type EmploymentFacts,
   type PayrollInputParts,
 } from '@solarhr/module-compensation';
+import { lossOfPay } from '@solarhr/module-leave';
 import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
 import {
   payableDays,
@@ -72,6 +74,7 @@ export type RunPersonRow = typeof payrollRunPeople.$inferSelect;
 export const READ_GRANTS = {
   comp: ['compensation.payroll_input.read'],
   period: ['period.period.read', 'period.snapshot.read'],
+  lop: ['leave.export.read'],
   tax: ['onboarding.case.read', 'sensitive.salary.reveal'],
 } as const;
 
@@ -264,6 +267,82 @@ export interface RunEnv {
   attendance: AttendanceEnv;
 }
 
+/**
+ * For a person whose services ended through an absence case: a month closed before that was recorded
+ * still counts them as employed to its end, with loss of pay for the days after their last day.
+ * Proration to the last working day already leaves those days out, so their loss of pay is taken out
+ * here: counted twice it would wipe out the days worked. Only exits an absence case raised: the same
+ * holds for any exit recorded late, but changing what those are paid waits for the owner.
+ */
+async function clipAfterLeaving(
+  s: ScopedSession,
+  payable: PayableDaysResult,
+): Promise<PayableDaysResult> {
+  if (payable.people.length === 0) return payable;
+  const exits = await s.tx
+    .select({ personId: exitCases.personId, lastDay: exitCases.approvedLastDay })
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.noticeUnserved, true),
+        inArray(exitCases.stage, ['approved', 'left']),
+        inArray(
+          exitCases.personId,
+          payable.people.map((p) => p.personId),
+        ),
+      ),
+    );
+  const left = new Map<string, { from: string; to: string }>();
+  for (const p of payable.people) {
+    const exit = exits.find(
+      (e) =>
+        e.personId === p.personId &&
+        e.lastDay !== null &&
+        e.lastDay >= p.employedFrom &&
+        e.lastDay < p.employedTo,
+    );
+    if (exit) left.set(p.personId, { from: exit.lastDay!, to: p.employedTo });
+  }
+  if (left.size === 0) return payable;
+  const spans = [...left.values()];
+  const register = await lossOfPay(delegated(s, READ_GRANTS.lop), {
+    from: spans.map((x) => x.from).sort()[0]!,
+    to: spans
+      .map((x) => x.to)
+      .sort()
+      .at(-1)!,
+    personIds: [...left.keys()],
+  });
+  const after = (personId: string, date: string) => {
+    const span = left.get(personId);
+    return !!span && date > span.from && date <= span.to;
+  };
+  const clip = new Map<string, number>();
+  const add = (personId: string, milli: number) =>
+    clip.set(personId, (clip.get(personId) ?? 0) + milli);
+  for (const d of register.days) if (after(d.personId, d.workDate)) add(d.personId, d.milliDays);
+  for (const r of register.reversalsOfDays)
+    if (after(r.personId, r.originalWorkDate)) add(r.personId, -r.milliDays);
+  return {
+    ...payable,
+    people: payable.people.map((p) => {
+      const milli = Math.min(Math.max(0, clip.get(p.personId) ?? 0), p.milli.lop);
+      return milli === 0
+        ? p
+        : {
+            ...p,
+            milli: {
+              ...p.milli,
+              lop: p.milli.lop - milli,
+              workingDaysEmployed: Math.max(0, p.milli.workingDaysEmployed - milli),
+              paidDays: p.milli.paidDays + milli,
+            },
+          };
+    }),
+  };
+}
+
 /** Reads the facts every person of the run shares: rules, policy, tax year, the attendance period and its snapshot. */
 export async function loadEnv(
   s: ScopedSession,
@@ -333,7 +412,7 @@ export async function loadEnv(
   }
   let payable: PayableDaysResult | null = null;
   if (options.withSnapshot && period && period.status === 'closed') {
-    payable = await payableDays(d, { periodId: period.id });
+    payable = await clipAfterLeaving(s, await payableDays(d, { periodId: period.id }));
   }
   const cache = new Map<string, string | null>();
   return {

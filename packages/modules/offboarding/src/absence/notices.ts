@@ -1,0 +1,484 @@
+import { z } from 'zod';
+import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import {
+  absenceCases,
+  absenceDispatches,
+  absenceNotices,
+  absenceReplies,
+  legalEntities,
+  people,
+  ABSENCE_CHANNELS,
+  ABSENCE_REPLY_WAYS,
+  type AbsenceCaseRow,
+  type Database,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  NotFoundError,
+  type ScopedSession,
+  systemActor,
+  ValidationError,
+  withScope,
+} from '@solarhr/core';
+import { completeUpload, requestUpload, type DocumentDeps } from '@solarhr/core/documents';
+import {
+  generateDocument,
+  getPublishedVersion,
+  parseFields,
+  type MergeData,
+  type PdfRenderer,
+} from '@solarhr/core/templates';
+import {
+  ABSENCE_ADDRESS_SEAL,
+  ABSENCE_AUDIT,
+  ABSENCE_DOCUMENT_TYPE,
+  ABSENCE_NOTICE_TEMPLATE_KEYS,
+  ABSENCE_REPLY_SEAL,
+} from '../constants';
+import { can, myPersonId, orgToday, requireUser, sealJson, trustedSession } from '../context';
+import { jobWords, longDate } from '../letters';
+import { absenceNotify, notifyQuietly } from '../notify';
+import { offboardingPermissions as p } from '../permissions';
+import { countsAsNotice, noticeProgress, replyDueOn, type NoticeTemplate } from '../pure/absence';
+import { isIsoDate } from '../pure/dates';
+import {
+  absenceEvent,
+  absenceRow,
+  actOn,
+  fileRecord,
+  noticesOf,
+  personLogin,
+  uploader,
+  uploadTarget,
+} from './shared';
+
+/*
+ * Notices and replies. HR prepares the next notice when the policy allows it, the worker makes the
+ * letter from the company's template, and HR records how it was sent. Only registered post (with
+ * the tracking number and a scan of the receipt) and delivery by hand (with a witness) count and
+ * start the time to reply; the product's own e-mail is only queued, is shown as not delivered and
+ * counts for nothing.
+ */
+
+const date = z.string().refine(isIsoDate);
+
+function stillOpen(row: AbsenceCaseRow): void {
+  if (row.stage !== 'open') throw new ConflictError('errors.offboarding.absenceNotOpen');
+}
+
+/** A reply can still arrive while an outcome waits for its approval. */
+function notClosed(row: AbsenceCaseRow): void {
+  if (row.stage !== 'open' && row.stage !== 'deciding')
+    throw new ConflictError('errors.offboarding.absenceNotOpen');
+}
+
+export async function prepareNotice(
+  s: ScopedSession,
+  input: { caseId: string },
+): Promise<{ id: string; step: number }> {
+  const userId = requireUser(s);
+  const row = await actOn(s, input.caseId, p['offboarding.absence.notice']);
+  stillOpen(row);
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const progress = noticeProgress(row.noticePlan, await noticesOf(s, row.id), today);
+  if (!progress.canPrepare || !progress.next)
+    throw new ConflictError(
+      progress.waitUntil
+        ? 'errors.offboarding.replyTimeRunning'
+        : 'errors.offboarding.noticeWaiting',
+    );
+  const [notice] = await trustedSession(s)
+    .tx.insert(absenceNotices)
+    .values({
+      orgId: s.actor.orgId,
+      caseId: row.id,
+      personId: row.personId,
+      step: progress.next.step,
+      template: progress.next.template,
+      createdBy: userId,
+      legalEntityId: row.legalEntityId,
+      departmentId: row.departmentId,
+    })
+    .returning();
+  await absenceEvent(s, row, 'notice_prepared', { comment: String(progress.next.step) });
+  await s.audit({
+    action: 'offboarding.absence.notice_prepared',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { step: progress.next.step, template: progress.next.template },
+  });
+  return { id: notice!.id, step: notice!.step };
+}
+
+export interface NoticeDeps extends DocumentDeps {
+  renderer: PdfRenderer;
+}
+
+/** The worker: makes the letters of notices waiting for one, from the published templates. */
+export async function runAbsenceNotices(
+  db: Database,
+  deps: NoticeDeps,
+): Promise<{ ready: number; waiting: number; failed: number }> {
+  const result = { ready: 0, waiting: 0, failed: 0 };
+  const pending = await db
+    .select({ id: absenceNotices.id, orgId: absenceNotices.orgId })
+    .from(absenceNotices)
+    .where(eq(absenceNotices.status, 'preparing'))
+    .orderBy(asc(absenceNotices.updatedAt))
+    .limit(50);
+  for (const { id, orgId } of pending) {
+    try {
+      const outcome = await withScope(db, systemActor(orgId), async (s) => {
+        const [notice] = await s.tx
+          .select()
+          .from(absenceNotices)
+          .where(eq(absenceNotices.id, id))
+          .for('update', { skipLocked: true });
+        if (!notice || notice.documentId) return 'skipped' as const;
+        const key = ABSENCE_NOTICE_TEMPLATE_KEYS[notice.template as NoticeTemplate];
+        const published = await getPublishedVersion(s, key).then(
+          (v) => v,
+          () => null,
+        );
+        if (!published) return 'waiting' as const;
+        const row = await absenceRow(s, notice.caseId);
+        const [person] = await s.tx.select().from(people).where(eq(people.id, notice.personId));
+        if (!person) throw new NotFoundError();
+        const today = await orgToday(s.tx, orgId, (deps.now ?? (() => new Date()))());
+        const job = await jobWords(s, row.employmentId, row.lastAttendedOn);
+        const step = row.noticePlan.find((x) => x.step === notice.step)!;
+        const data: MergeData = {
+          employeeName: person.fullName,
+          employeeCode: job.employeeCode ?? '—',
+          designation: job.designation,
+          department: job.department,
+          lastAttendedOn: longDate(row.lastAttendedOn),
+          absentFrom: longDate(row.absentFrom),
+          noticeNumber: String(notice.step),
+          replyDays: String(step.replyDays),
+          earlierNotices: await earlierWords(s, row.id, notice.step),
+        };
+        const known = new Set(parseFields(published.version.fields).map((f) => f.key));
+        for (const field of Object.keys(data)) if (!known.has(field)) delete data[field];
+        const legalEntityId =
+          row.legalEntityId ??
+          (
+            await s.tx
+              .select({ id: legalEntities.id })
+              .from(legalEntities)
+              .where(eq(legalEntities.orgId, orgId))
+              .orderBy(legalEntities.code)
+              .limit(1)
+          )[0]!.id;
+        const generated = await generateDocument(
+          s,
+          {
+            templateKey: key,
+            data,
+            legalEntityId,
+            departmentId: row.departmentId,
+            ownerEntityType: 'people.person',
+            ownerEntityId: row.personId,
+            // In the person's file for HR; the person reads it once it is sent (`absenceDocumentLink`).
+            subjectUserId: null,
+            title: `Absence notice ${notice.step}`,
+            documentTypeKey: ABSENCE_DOCUMENT_TYPE,
+            issueDate: today,
+          },
+          deps,
+        );
+        await s.tx
+          .update(absenceNotices)
+          .set({ status: 'ready', documentId: generated.documentId })
+          .where(eq(absenceNotices.id, id));
+        return 'ready' as const;
+      });
+      if (outcome === 'ready') result.ready += 1;
+      if (outcome === 'waiting') result.waiting += 1;
+    } catch (error) {
+      result.failed += 1;
+      console.warn(
+        `[offboarding] absence notice failed: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
+      );
+    }
+  }
+  return result;
+}
+
+/** "Notice 1 of 3 March 2027; notice 2 of …": the earlier notices a later one refers to. */
+async function earlierWords(s: ScopedSession, caseId: string, before: number): Promise<string> {
+  const notices = (await noticesOf(s, caseId)).filter((n) => n.step < before);
+  if (notices.length === 0) return '—';
+  const sent = await s.tx
+    .select({ noticeId: absenceDispatches.noticeId, sentOn: absenceDispatches.sentOn })
+    .from(absenceDispatches)
+    .where(
+      and(
+        eq(absenceDispatches.orgId, s.actor.orgId),
+        eq(absenceDispatches.caseId, caseId),
+        inArray(absenceDispatches.channel, ['registered_post', 'by_hand']),
+      ),
+    )
+    .orderBy(asc(absenceDispatches.sentOn));
+  return notices
+    .map((n) => {
+      const first = sent.find((x) => x.noticeId === n.id);
+      return first ? `notice ${n.step} of ${longDate(first.sentOn)}` : null;
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
+export const uploadInput = z.object({
+  caseId: z.uuid(),
+  /**
+   * A scan of the postal receipt, the reply the person sent, or HR's note of a call: only the
+   * person's own reply is a file they read.
+   */
+  purpose: z.enum(['proof', 'reply', 'note']),
+  fileName: z.string().min(1).max(200),
+  mediaType: z.string().max(120),
+  sizeBytes: z.number().int().positive(),
+});
+
+/** Step 1 of an upload for a case: a signed PUT URL into the person's file. */
+export async function requestAbsenceUpload(
+  s: ScopedSession,
+  raw: z.input<typeof uploadInput>,
+  deps: DocumentDeps = {},
+) {
+  const input = uploadInput.parse(raw);
+  requireUser(s);
+  const row = await actOn(s, input.caseId, p['offboarding.absence.notice']);
+  notClosed(row);
+  const target = await uploadTarget(s, row, {
+    title:
+      input.purpose === 'proof'
+        ? 'Proof of sending'
+        : input.purpose === 'reply'
+          ? 'Reply received'
+          : 'Note of a call',
+    fileName: input.fileName,
+    forPerson: input.purpose === 'reply',
+  });
+  return requestUpload(
+    uploader(s),
+    { ...target, mediaType: input.mediaType, sizeBytes: input.sizeBytes },
+    deps,
+  );
+}
+
+/**
+ * Step 2: the file is checked and becomes a document of this person; its id. `forPerson` says
+ * whether the person may read it, and the upload must have been asked for that way.
+ */
+async function completed(
+  s: ScopedSession,
+  row: AbsenceCaseRow,
+  uploadId: string,
+  forPerson: boolean,
+  deps: DocumentDeps,
+): Promise<string> {
+  const result = await completeUpload(uploader(s), uploadId, deps);
+  if (result.status === 'rejected') throw new ValidationError(result.code);
+  const theirs = result.document.subjectUserId !== null;
+  const login = await personLogin(s, row.personId);
+  if (result.document.ownerEntityId !== row.personId || theirs !== (forPerson && login !== null))
+    throw new NotFoundError();
+  return result.document.id;
+}
+
+export const dispatchInput = z.object({
+  noticeId: z.uuid(),
+  channel: z.enum(ABSENCE_CHANNELS),
+  address: z.string().trim().min(5).max(500),
+  sentOn: date,
+  trackingNumber: z.string().trim().max(60).nullish(),
+  witness: z.string().trim().max(120).nullish(),
+  /** The completed upload of the postal receipt's scan. */
+  uploadId: z.uuid().nullish(),
+});
+
+export async function recordDispatch(
+  s: ScopedSession,
+  raw: z.input<typeof dispatchInput>,
+  deps: DocumentDeps = {},
+): Promise<{ replyDueOn: string | null }> {
+  const input = dispatchInput.parse(raw);
+  const userId = requireUser(s);
+  const [found] = await trustedSession(s)
+    .tx.select({ caseId: absenceNotices.caseId })
+    .from(absenceNotices)
+    .where(and(eq(absenceNotices.orgId, s.actor.orgId), eq(absenceNotices.id, input.noticeId)));
+  if (!found) throw new NotFoundError();
+  const row = await actOn(s, found.caseId, p['offboarding.absence.notice']);
+  stillOpen(row);
+  const notices = await noticesOf(s, row.id);
+  const notice = notices.find((n) => n.id === input.noticeId)!;
+  if (notice.status !== 'ready' || !notice.documentId)
+    throw new ConflictError('errors.offboarding.noticeNotReady');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const previous = notices.find((n) => n.step === notice.step - 1);
+  // Not before the case, not in the future, and after the time to reply to the notice before.
+  if (input.sentOn > today || input.sentOn < row.openedOn)
+    throw new ValidationError('errors.offboarding.badSentDate');
+  if (countsAsNotice(input.channel) && previous?.replyDueOn && input.sentOn <= previous.replyDueOn)
+    throw new ValidationError('errors.offboarding.sentTooSoon');
+  const tracking = input.trackingNumber?.trim() || null;
+  const witness = input.witness?.trim() || null;
+  if (input.channel === 'registered_post' && (!tracking || !input.uploadId))
+    throw new ValidationError('errors.offboarding.postProof');
+  if (input.channel === 'by_hand' && !witness)
+    throw new ValidationError('errors.offboarding.witnessNeeded');
+  const proofDocumentId = input.uploadId
+    ? await completed(s, row, input.uploadId, false, deps)
+    : null;
+
+  const login = await personLogin(s, row.personId);
+  // The product's e-mail goes to the person's sign-in; without one there is nothing to queue.
+  if (input.channel === 'email' && (!login || !z.email().safeParse(input.address).success))
+    throw new ValidationError('errors.offboarding.noEmailAddress');
+  const counts = countsAsNotice(input.channel);
+  const step = row.noticePlan.find((x) => x.step === notice.step)!;
+  const due = counts ? (notice.replyDueOn ?? replyDueOn(input.sentOn, step.replyDays)) : null;
+  await trustedSession(s)
+    .tx.insert(absenceDispatches)
+    .values({
+      orgId: s.actor.orgId,
+      caseId: row.id,
+      noticeId: notice.id,
+      personId: row.personId,
+      channel: input.channel,
+      addressEnc: await sealJson(s, ABSENCE_ADDRESS_SEAL, input.address),
+      sentOn: input.sentOn,
+      trackingNumber: tracking,
+      witness,
+      proofDocumentId,
+      createdBy: userId,
+    });
+  if (counts && !notice.replyDueOn)
+    await trustedSession(s)
+      .tx.update(absenceNotices)
+      .set({ replyDueOn: due })
+      .where(eq(absenceNotices.id, notice.id));
+  await absenceEvent(s, row, counts ? 'notice_sent' : 'notice_email_queued', {
+    comment: String(notice.step),
+    documentId: proofDocumentId,
+  });
+  await s.audit({
+    action: counts ? 'offboarding.absence.notice_sent' : 'offboarding.absence.notice_queued',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { step: notice.step, channel: input.channel, sentOn: input.sentOn, replyDueOn: due },
+  });
+  await notifyQuietly(
+    s,
+    counts ? absenceNotify.sent : absenceNotify.byEmail,
+    [login],
+    {},
+    '/staff/me/exit',
+    counts || !login ? undefined : new Map([[login, input.address]]),
+  );
+  return { replyDueOn: due };
+}
+
+const replyText = z.string().trim().min(3).max(4000);
+
+/** The person replies from their own sign-in. */
+export async function replyToAbsence(
+  s: ScopedSession,
+  input: { caseId: string; text: string },
+): Promise<void> {
+  const userId = requireUser(s);
+  if (!can(s, p['offboarding.exit.own'])) throw new AccessDeniedError();
+  const text = replyText.parse(input.text);
+  const mine = await myPersonId(s);
+  const row = await absenceRow(s, input.caseId, { lock: true });
+  if (!mine || row.personId !== mine) throw new NotFoundError();
+  if (row.stage !== 'open' && row.stage !== 'deciding')
+    throw new ConflictError('errors.offboarding.absenceNotOpen');
+  const today = await orgToday(s.tx, s.actor.orgId);
+  const documentId = await fileRecord(s, row, {
+    title: 'Reply to an absence notice',
+    fileName: `reply-${today}.txt`,
+    text: `Reply written on screen on ${longDate(today)}\n\n${text}\n`,
+    forPerson: true,
+  });
+  await saveReply(s, row, { way: 'self', receivedOn: today, text, documentId, userId });
+  const [opened] = await trustedSession(s)
+    .tx.select({ by: absenceCases.openedBy })
+    .from(absenceCases)
+    .where(eq(absenceCases.id, row.id));
+  await notifyQuietly(
+    s,
+    absenceNotify.replied,
+    [opened?.by],
+    {},
+    `/staff/people/exits/absence/${row.id}`,
+  );
+}
+
+export const recordReplyInput = z.object({
+  caseId: z.uuid(),
+  way: z.enum(ABSENCE_REPLY_WAYS).exclude(['self']),
+  receivedOn: date,
+  text: replyText,
+  /** The completed upload of the document received. */
+  uploadId: z.uuid(),
+});
+
+/** HR records a reply received another way, with the document. */
+export async function recordReply(
+  s: ScopedSession,
+  raw: z.input<typeof recordReplyInput>,
+  deps: DocumentDeps = {},
+): Promise<void> {
+  const input = recordReplyInput.parse(raw);
+  const userId = requireUser(s);
+  const row = await actOn(s, input.caseId, p['offboarding.absence.notice']);
+  notClosed(row);
+  const today = await orgToday(s.tx, s.actor.orgId);
+  if (input.receivedOn > today || input.receivedOn < row.absentFrom)
+    throw new ValidationError('errors.offboarding.badReplyDate');
+  const documentId = await completed(s, row, input.uploadId, input.way !== 'phone', deps);
+  await saveReply(s, row, {
+    way: input.way,
+    receivedOn: input.receivedOn,
+    text: input.text,
+    documentId,
+    userId,
+  });
+}
+
+async function saveReply(
+  s: ScopedSession,
+  row: AbsenceCaseRow,
+  reply: {
+    way: string;
+    receivedOn: string;
+    text: string;
+    documentId: string;
+    userId: string;
+  },
+): Promise<void> {
+  await trustedSession(s)
+    .tx.insert(absenceReplies)
+    .values({
+      orgId: s.actor.orgId,
+      caseId: row.id,
+      personId: row.personId,
+      receivedOn: reply.receivedOn,
+      way: reply.way,
+      textEnc: await sealJson(s, ABSENCE_REPLY_SEAL, reply.text),
+      documentId: reply.documentId,
+      recordedBy: reply.userId,
+    });
+  await absenceEvent(s, row, 'reply', { documentId: reply.documentId });
+  await s.audit({
+    action: 'offboarding.absence.reply',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { way: reply.way, receivedOn: reply.receivedOn },
+  });
+}

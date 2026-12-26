@@ -1,7 +1,30 @@
 import { z } from 'zod';
 import {
+  absenceCandidates,
+  absenceDocumentLink,
   answerInput,
   caseOfChange,
+  chooseAbsencePay,
+  decideReturn,
+  decideReturnInput,
+  dispatchInput,
+  getAbsenceCase,
+  listAbsenceCases,
+  myAbsence,
+  openAbsenceCase,
+  openAbsenceInput,
+  payChoiceInput,
+  prepareNotice,
+  proposeAbsenceExit,
+  proposeAbsenceExitInput,
+  proposeReturn,
+  proposeReturnInput,
+  recordDispatch,
+  recordReply,
+  recordReplyInput,
+  replyToAbsence,
+  requestAbsenceUpload,
+  uploadInput,
   changeInput,
   clearTypedExitDate,
   clearanceQueue,
@@ -77,7 +100,59 @@ const mine = router({
     .mutation(({ ctx, input }) => ctx.scope((s) => letterLink(s, input.letterId))),
 });
 
+/** Absence without notice: HR's screens, and the person's own notices and replies. */
+const absence = router({
+  candidates: authedProcedure.query(({ ctx }) => ctx.scope((s) => absenceCandidates(s))),
+  list: authedProcedure
+    .input(z.object({ open: z.boolean() }))
+    .query(({ ctx, input }) => ctx.scope((s) => listAbsenceCases(s, input))),
+  get: authedProcedure
+    .input(caseId)
+    .query(({ ctx, input }) => ctx.scope((s) => getAbsenceCase(s, input.caseId))),
+  open: authedProcedure
+    .input(openAbsenceInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => openAbsenceCase(s, input))),
+  prepareNotice: authedProcedure
+    .input(caseId)
+    .mutation(({ ctx, input }) => ctx.scope((s) => prepareNotice(s, input))),
+  upload: authedProcedure
+    .input(uploadInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestAbsenceUpload(s, input))),
+  dispatch: authedProcedure
+    .input(dispatchInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => recordDispatch(s, input))),
+  recordReply: authedProcedure.input(recordReplyInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => recordReply(s, input));
+    return ok;
+  }),
+  proposeReturn: authedProcedure.input(proposeReturnInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => proposeReturn(s, input));
+    return ok;
+  }),
+  decideReturn: authedProcedure.input(decideReturnInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => decideReturn(s, input));
+    return ok;
+  }),
+  proposeExit: authedProcedure
+    .input(proposeAbsenceExitInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => proposeAbsenceExit(s, input))),
+  choosePay: authedProcedure
+    .input(payChoiceInput)
+    .mutation(({ ctx, input }) => ctx.scope((s) => chooseAbsencePay(s, input))),
+  document: authedProcedure
+    .input(z.object({ caseId: id, documentId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => absenceDocumentLink(s, input))),
+  mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myAbsence(s))),
+  reply: authedProcedure
+    .input(z.object({ caseId: id, text: z.string().trim().min(3).max(4000) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => replyToAbsence(s, input));
+      return ok;
+    }),
+});
+
 export const offboardingRouter = router({
+  absence,
   mine,
   list: authedProcedure
     .input(z.object({ show: z.enum(['open', 'all']).optional() }).optional())

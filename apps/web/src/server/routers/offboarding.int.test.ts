@@ -28,8 +28,18 @@ interface Ids {
   changeId: string;
   itemId: string;
   letterId: string;
+  absenceId: string;
+  noticeId: string;
 }
-const NOWHERE: Ids = { caseId: ID, personId: ID, changeId: ID, itemId: ID, letterId: ID };
+const NOWHERE: Ids = {
+  caseId: ID,
+  personId: ID,
+  changeId: ID,
+  itemId: ID,
+  letterId: ID,
+  absenceId: ID,
+  noticeId: ID,
+};
 
 /** One minimal, well-formed call per procedure. A new procedure without an entry fails the test. */
 const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
@@ -44,6 +54,54 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
   'offboarding.forPerson': (c, i) => c.offboarding.forPerson({ personId: i.personId }),
   'offboarding.options': (c, i) => c.offboarding.options({ personId: i.personId }),
   'offboarding.candidates': (c) => c.offboarding.candidates({ q: 'a' }),
+  'offboarding.absence.candidates': (c) => c.offboarding.absence.candidates(),
+  'offboarding.absence.list': (c) => c.offboarding.absence.list({ open: true }),
+  'offboarding.absence.get': (c, i) => c.offboarding.absence.get({ caseId: i.absenceId }),
+  'offboarding.absence.open': (c, i) => c.offboarding.absence.open({ personId: i.personId }),
+  'offboarding.absence.prepareNotice': (c, i) =>
+    c.offboarding.absence.prepareNotice({ caseId: i.absenceId }),
+  'offboarding.absence.upload': (c, i) =>
+    c.offboarding.absence.upload({
+      caseId: i.absenceId,
+      purpose: 'proof',
+      fileName: 'receipt.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 10,
+    }),
+  'offboarding.absence.dispatch': (c, i) =>
+    c.offboarding.absence.dispatch({
+      noticeId: i.noticeId,
+      channel: 'by_hand',
+      address: '1 Invented Road',
+      sentOn: DATE,
+      witness: 'A Witness',
+    }),
+  'offboarding.absence.recordReply': (c, i) =>
+    c.offboarding.absence.recordReply({
+      caseId: i.absenceId,
+      way: 'post',
+      receivedOn: DATE,
+      text: 'Invented reply',
+      uploadId: ID,
+    }),
+  'offboarding.absence.proposeReturn': (c, i) =>
+    c.offboarding.absence.proposeReturn({ caseId: i.absenceId, returnedOn: DATE }),
+  'offboarding.absence.decideReturn': (c, i) =>
+    c.offboarding.absence.decideReturn({ caseId: i.absenceId, action: 'reject' }),
+  'offboarding.absence.proposeExit': (c, i) =>
+    c.offboarding.absence.proposeExit({ caseId: i.absenceId, outcome: 'abandoned' }),
+  'offboarding.absence.choosePay': (c, i) =>
+    c.offboarding.absence.choosePay({
+      caseId: i.absenceId,
+      month: '2030-01',
+      choice: 'leave_out',
+      reason: 'Away without notice',
+    }),
+  'offboarding.absence.document': (c, i) =>
+    c.offboarding.absence.document({ caseId: i.absenceId, documentId: ID }),
+  'offboarding.absence.mine': (c) => c.offboarding.absence.mine(),
+  'offboarding.absence.reply': (c, i) =>
+    c.offboarding.absence.reply({ caseId: i.absenceId, text: 'Invented reply' }),
   'offboarding.noticeChoices': (c) =>
     c.offboarding.noticeChoices({ reason: 'termination', lastDay: DATE }),
   'offboarding.raise': (c, i) =>
@@ -90,7 +148,7 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
 };
 
 /** About the caller's own exit by design: no HR permission needed, and nothing of anyone else. */
-const OWN = ['offboarding.mine.get', 'offboarding.mine.resign'];
+const OWN = ['offboarding.mine.get', 'offboarding.mine.resign', 'offboarding.absence.mine'];
 
 const ROLES = ['admin', 'hradmin', 'hrexec', 'manager', 'interviewer', 'payroll', 'director'];
 
@@ -210,6 +268,8 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
     const real: Ids = {
       caseId,
       personId,
+      absenceId: '',
+      noticeId: '',
       changeId: await insert(
         `insert into exit_case_changes (org_id, case_id, person_id, kind, reason, requested_by)
          values ($1, $2, $3, 'withdraw', 'Asked by someone else', $4)`,
@@ -228,6 +288,20 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
         [t.orgId, caseId, personId, t.userId('director')],
       ),
     };
+    real.absenceId = await insert(
+      `insert into absence_cases
+         (org_id, person_id, employment_id, source, opened_on, last_attended_on, absent_from,
+          notice_plan, policy_version_id)
+       select $1, $2, e.id, 'manual', $3, '2026-01-01', '2026-01-02',
+              '[{"step":1,"template":"final","replyDays":7}]'::jsonb, 'x'
+         from employments e where e.person_id = $2 limit 1`,
+      [t.orgId, personId, today],
+    );
+    real.noticeId = await insert(
+      `insert into absence_notices (org_id, case_id, person_id, step, template)
+       values ($1, $2, $3, 1, 'final')`,
+      [t.orgId, real.absenceId, personId],
+    );
     // A staff login with no role at all, and nobody's record: never the person in question.
     await t.client.pool.query(`update people set user_id = null where user_id = $1`, [
       t.userId('interviewer'),

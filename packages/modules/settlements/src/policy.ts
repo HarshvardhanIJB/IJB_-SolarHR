@@ -2,7 +2,7 @@ import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
 import type { SettlementPolicy } from '@solarhr/payroll';
 import type { Resolution, RuleBook } from '@solarhr/rules';
-import { COUNTRY, POLICY_PACK } from './constants';
+import { ABSENCE_POLICY_PACK, COUNTRY, POLICY_PACK } from './constants';
 
 /*
  * Reading the settlement policy pack on a date (the last working day of a settlement, the year end
@@ -43,6 +43,24 @@ const percentOf = (r: Resolution, name: string): string => {
   return f.kind === 'rate' ? f.percent : '0';
 };
 
+/**
+ * Whether an unserved notice is recovered from a person whose services end for abandonment: the
+ * company's absence policy. `as_resignation`, or no version in force, leaves it to the settlement
+ * policy's answer for a resignation.
+ */
+function abandonmentRecovery(book: RuleBook, date: string) {
+  try {
+    const r = book.resolve(ABSENCE_POLICY_PACK, { date, scope: { country: COUNTRY } });
+    const choice = r.text('recover_notice_on_abandonment');
+    return {
+      recover: choice === 'recover' ? true : choice === 'waive' ? false : undefined,
+      versionIds: r.versionIds,
+    };
+  } catch {
+    return { recover: undefined, versionIds: [] as readonly string[] };
+  }
+}
+
 export function readSettlementPolicy(book: RuleBook, date: string): SettlementPolicySettings {
   let r: Resolution;
   try {
@@ -55,6 +73,7 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
   // reason to assume April (review).
   const startMonth = whole(r.count('bonus_year_start_month'));
   if (!(startMonth >= 1 && startMonth <= 12)) throw new PolicyMissingError();
+  const abandonment = abandonmentRecovery(book, date);
   const exGratia = r.boolean('pay_ex_gratia')
     ? { formula: r.formula('ex_gratia').source, monthlyCap: r.money('ex_gratia_monthly_cap') }
     : null;
@@ -64,6 +83,9 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
       noticeFormula: r.formula('notice_pay').source,
       recoverNoticeShortfall: r.boolean('recover_notice_shortfall'),
       payNoticeShortfall: r.boolean('pay_notice_shortfall'),
+      ...(abandonment.recover === undefined
+        ? {}
+        : { recoverNoticeOnAbandonment: abandonment.recover }),
       noticeRecoveryType: r.text('notice_recovery_type') || 'notice',
       bonusRatePercent: percentOf(r, 'bonus_rate'),
       exGratia,
@@ -93,6 +115,6 @@ export function readSettlementPolicy(book: RuleBook, date: string): SettlementPo
     resignationDays: whole(r.count('resignation_settlement_days')),
     accrueBeforeEligibility: r.boolean('gratuity_accrue_before_eligibility'),
     provisionFormula: r.formula('gratuity_provision').source,
-    versionIds: [...r.versionIds],
+    versionIds: [...r.versionIds, ...abandonment.versionIds],
   };
 }

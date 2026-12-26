@@ -258,6 +258,22 @@
         "title": "A one-off earning or deduction is waiting for approval",
         "text": "It does not count until someone else approves it. Approve, reject or withdraw it."
       },
+      "absence_pay_choice": {
+        "title": "Absent without notice: choose how this month is paid",
+        "text": "HR chooses, on the absence case: pay the days worked, with every absent day recorded as loss of pay, or leave the person out of this run and pay everything later. Nothing is forfeited either way."
+      },
+      "absence_days_undecided": {
+        "title": "Absent days not yet recorded",
+        "text": "The days worked are to be paid: every absent day of the month must be loss of pay or approved leave first. HR chooses the month again on the absence case."
+      },
+      "absence_leave_out": {
+        "title": "Absent without notice: leave out of this run",
+        "text": "Leave the person out of the run. Their pay for this month follows when they return or resign, or in their settlement."
+      },
+      "absence_held": {
+        "title": "Absent without notice: pay is held",
+        "text": "Lift the hold, then choose how the month is paid: a month left held would block their settlement."
+      },
       "pending_holds": {
         "title": "A hold is waiting for approval",
         "text": "The person is not held until someone else approves it."

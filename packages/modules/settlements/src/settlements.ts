@@ -1496,6 +1496,17 @@ export async function getSettlementFigures(
   };
 }
 
+/**
+ * True when the settlement was worked out for a leaving month already paid (a person who stopped
+ * coming and was paid for the days worked): the run that pays it adds them for one-off payments and
+ * pays no salary again, so its row, not a full one, is the one to match and to pay.
+ */
+export async function paidAsOneOff(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+  if (!row.inputEnc) return false;
+  const stored = await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc);
+  return !!stored.input?.finalMonthPaid?.asEnded;
+}
+
 /** The stored facts of a settlement (held rows, bonus rows), read as trusted code by the payroll seams. */
 export async function storedOf(
   s: ScopedSession,
@@ -1516,6 +1527,8 @@ export async function storedOf(
  */
 export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
   const t = trustedSession(s);
+  // The run that paid the month itself does not carry a settlement worked out after it.
+  const mode = (await paidAsOneOff(t, row)) ? 'one_off' : 'full';
   const [hit] = await t.tx
     .select({ id: payrollRunPeople.id })
     .from(payrollRunPeople)
@@ -1529,7 +1542,7 @@ export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): 
         lte(payrollRuns.periodFrom, row.lastWorkingDay),
         gte(payrollRuns.periodTo, row.lastWorkingDay),
         eq(payrollRunPeople.personId, row.personId),
-        eq(payrollRunPeople.mode, 'full'),
+        eq(payrollRunPeople.mode, mode),
         // Only a run that pays the final month carries the settlement (a held person's run does not).
         eq(payrollRunPeople.state, 'included'),
       ),

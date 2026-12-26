@@ -150,6 +150,10 @@ describe('stages', () => {
     expect(shownToPerson({ reason: 'termination', stage: 'approved' })).toBe(true);
     expect(shownToPerson({ reason: 'end_of_contract', stage: 'proposed' })).toBe(false);
     expect(shownToPerson({ reason: 'death', stage: 'approved' })).toBe(false);
+    // A resignation HR recorded for them is shown once approved, like any exit HR raised.
+    const recorded = { reason: 'resignation', origin: 'hr' };
+    expect(shownToPerson({ ...recorded, stage: 'pending' })).toBe(false);
+    expect(shownToPerson({ ...recorded, stage: 'approved' })).toBe(true);
   });
   it('allows a change only to an approved exit before its last day with a draft settlement', () => {
     const base = {

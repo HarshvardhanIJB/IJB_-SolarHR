@@ -1,3 +1,4 @@
+import { absenceChapter } from './absence';
 import { accessChapter } from './access';
 import { benefitsChapter } from './benefits';
 import { bonusChapter } from './bonus';
@@ -58,6 +59,8 @@ export const CHAPTERS: Chapter[] = [
   // After pay: the earlier cycle is paid by now, so the next ones can be opened.
   incentivesLateChapter,
   exitsLateChapter,
+  // After pay, so that the person who stopped coming is on the current draft run like anyone.
+  absenceChapter,
   statutoryChapter,
   // After time: the company's day codes and this cycle's muster.
   musterChapter,

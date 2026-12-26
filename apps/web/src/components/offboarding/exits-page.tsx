@@ -33,6 +33,7 @@ export function ExitsPage() {
   const clears = (['it', 'admin', 'finance', 'hr'] as const).some((d) =>
     can(`offboarding.clearance.${d}`),
   );
+  const absences = can('offboarding.absence.read');
 
   return (
     <Page>
@@ -47,12 +48,13 @@ export function ExitsPage() {
           )
         }
       />
-      {clears && (
+      {(clears || absences) && (
         <SectionLinks
           label={t('sections')}
           items={[
             { href: '/staff/people/exits', label: t('cases'), exact: true },
-            { href: '/staff/people/exits/clearance', label: t('queue') },
+            ...(clears ? [{ href: '/staff/people/exits/clearance', label: t('queue') }] : []),
+            ...(absences ? [{ href: '/staff/people/exits/absence', label: t('absences') }] : []),
           ]}
         />
       )}
