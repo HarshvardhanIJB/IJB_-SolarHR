@@ -40,7 +40,7 @@ type RouterInputs = inferRouterInputs<AppRouter>;
 import { HiringSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
 import { RowLink } from '../org/row-link';
-import { readParam, writeParams } from '../org/url-params';
+import { isId, readParam, writeParams } from '../org/url-params';
 
 type Row = RouterOutputs['pipeline']['pool']['search']['items'][number];
 type Input_ = NonNullable<RouterInputs['pipeline']['pool']['search']>;
@@ -89,8 +89,8 @@ const toFilters = (d: Draft): Input_ => ({
   limit: 100,
 });
 
+// The free-text search stays out of the address: it may be a candidate's name or phone number.
 const toAddress = (d: Draft): Record<string, string> => ({
-  search: d.search.trim(),
   skills: d.skills.trim(),
   minExperience: d.minExperience,
   solar: d.solar === 'any' ? '' : d.solar,
@@ -105,14 +105,14 @@ const fromAddress = (): Draft => {
   const solar = value('solar');
   const stage = value('lastStage');
   return {
-    search: value('search'),
+    search: '',
     skills: value('skills'),
-    minExperience: value('minExperience').replace(/[^\d.]/g, ''),
+    minExperience: /^\d+(\.\d*)?$/.test(value('minExperience')) ? value('minExperience') : '',
     solar: solar === 'yes' || solar === 'no' ? solar : 'any',
     location: value('location'),
-    tagIds: value('tagIds').split(',').filter(Boolean),
+    tagIds: value('tagIds').split(',').filter(isId),
     lastStageKind: (stageKinds as readonly string[]).includes(stage) ? stage : '',
-    sourceTypeId: value('source'),
+    sourceTypeId: isId(value('source')) ? value('source') : '',
   };
 };
 
@@ -149,7 +149,7 @@ export function TalentPoolPage() {
   const [viewName, setViewName] = useState('');
   const [inviting, setInviting] = useState<string[] | null>(null);
 
-  // The applied search lives in the address, so back from a candidate keeps it.
+  // The applied filters live in the address, so back from a candidate keeps them.
   const run = (next: Draft) => {
     setApplied(next);
     writeParams(toAddress(next));

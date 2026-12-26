@@ -23,7 +23,7 @@ import { AssetForm } from './asset-form';
 import { AssetsNav } from './nav';
 import { ASSET_STATUSES, type AssetStatus } from '@solarhr/module-assets/pure';
 import { LoadError } from '../load-error';
-import { useUrlParam } from '../org/url-params';
+import { isId, useUrlParam } from '../org/url-params';
 import { RowLink } from '../org/row-link';
 
 export const statusTone = {
@@ -42,10 +42,11 @@ export function RegisterPage() {
   const router = useRouter();
   const errorText = useErrorText();
   const fail = useFail();
-  const [q, setQ] = useUrlParam<string>('q', '');
+  // Kept out of the address: the search also matches the holder's name.
+  const [q, setQ] = useState('');
   const [status, setStatus] = useUrlParam<string>('status', ALL, [ALL, ...ASSET_STATUSES]);
-  const [typeId, setTypeId] = useUrlParam<string>('type', ALL);
-  const [departmentId, setDepartmentId] = useUrlParam<string>('department', ALL);
+  const [typeId, setTypeId] = useUrlParam<string>('type', ALL, isId);
+  const [departmentId, setDepartmentId] = useUrlParam<string>('department', ALL, isId);
   const [adding, setAdding] = useState(false);
   const filters = {
     ...(q.trim() ? { q: q.trim() } : {}),

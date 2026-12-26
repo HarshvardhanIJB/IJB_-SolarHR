@@ -12,7 +12,7 @@ import {
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCan, type RouterOutputs } from '../org/hooks';
@@ -55,6 +55,15 @@ export function EntitiesPage() {
     () => new Set(waiting.map((c) => c.targetId).filter(Boolean)),
     [waiting],
   );
+  const statusBadge = useCallback(
+    (row: { id: string; closedOn: string | null }) => {
+      if (row.closedOn)
+        return <Badge tone="neutral">{tc('closed', { date: formatDate(row.closedOn) })}</Badge>;
+      if (pendingTargets.has(row.id)) return <Badge tone="warning">{tc('pendingApproval')}</Badge>;
+      return <Badge tone="positive">{tc('active')}</Badge>;
+    },
+    [tc, pendingTargets],
+  );
   const columns = useMemo(
     () => [
       helper.accessor('code', {
@@ -82,17 +91,10 @@ export function EntitiesPage() {
         id: 'status',
         header: t('cols.status'),
         meta: { label: t('cols.status') },
-        cell: (c) => {
-          const row = c.row.original;
-          if (row.closedOn)
-            return <Badge tone="neutral">{tc('closed', { date: formatDate(row.closedOn) })}</Badge>;
-          if (pendingTargets.has(row.id))
-            return <Badge tone="warning">{tc('pendingApproval')}</Badge>;
-          return <Badge tone="positive">{tc('active')}</Badge>;
-        },
+        cell: (c) => statusBadge(c.row.original),
       }),
     ],
-    [t, tc, pendingTargets, stateLabel],
+    [t, statusBadge, stateLabel],
   );
 
   if (forbidden(list.error)) {
@@ -154,6 +156,16 @@ export function EntitiesPage() {
               selectable={false}
               searchPlaceholder={t('search')}
               onRowOpen={(row) => router.push(`/staff/settings/company/${row.id}`)}
+              // The phone row is one button, so it must not hold the table's link.
+              renderMobileRow={(row) => (
+                <span className="flex items-center gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body font-medium">{row.legalName}</span>
+                    <span className="num block truncate text-callout text-text-2">{row.code}</span>
+                  </span>
+                  {statusBadge(row)}
+                </span>
+              )}
             />
           )
         }

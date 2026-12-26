@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { SHORT_REASON_MIN } from '../org/reason-dialog';
 import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { openLink, Row, useNs } from '../records/shared';
@@ -179,6 +180,7 @@ function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: Reac
         title={tc('notClearTitle')}
         label={tc('note')}
         confirm={tc('notClear')}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&
@@ -306,6 +308,7 @@ function SetAside({ view }: { view: View }) {
         description={t('withdrawBody')}
         label={t('reason')}
         confirm={t('withdraw')}
+        minLength={SHORT_REASON_MIN}
         loading={withdraw.isPending}
         onConfirm={(reason) =>
           withdraw.mutate(
@@ -344,6 +347,7 @@ function ResumeDialog({ view, onClose }: { view: View; onClose: () => void }) {
       description={t('resumeBody')}
       label={t('reason')}
       confirm={t('resume')}
+      minLength={SHORT_REASON_MIN}
       loading={resume.isPending}
       extra={
         <>
@@ -436,6 +440,7 @@ function CloseSentBack({ view }: { view: View }) {
         description={t('body')}
         label={t('reason')}
         confirm={t('action')}
+        minLength={SHORT_REASON_MIN}
         loading={close.isPending}
         onConfirm={(reason) =>
           close.mutate(
@@ -656,6 +661,7 @@ function Proposal({ view }: { view: View }) {
         title={t('dismissTitle')}
         label={t('reason')}
         confirm={t('dismiss')}
+        minLength={SHORT_REASON_MIN}
         loading={dismiss.isPending}
         onConfirm={(reason) =>
           dismiss.mutate(
@@ -840,6 +846,7 @@ function Clearance({ view }: { view: View }) {
         title={t('notClearTitle')}
         label={t('note')}
         confirm={t('notClear')}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&

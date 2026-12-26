@@ -195,15 +195,24 @@ export function YesNoField({
  * does not hand its focus and state to the next. `drop` and `put` go with a removal and its undo.
  */
 export function useRowKeys(length: number) {
-  const [keys, setKeys] = useState<number[]>(() => Array.from({ length }, (_, i) => i));
-  if (keys.length !== length) {
-    const next = Math.max(-1, ...keys) + 1;
-    setKeys(Array.from({ length }, (_, i) => keys[i] ?? next + i - keys.length));
+  // `next` only goes up, so a removed row's key stays its own until Undo brings it back.
+  const [state, setState] = useState(() => ({
+    keys: Array.from({ length }, (_, i) => i),
+    next: length,
+  }));
+  if (state.keys.length !== length) {
+    const { keys, next } = state;
+    setState({
+      keys: Array.from({ length }, (_, i) => keys[i] ?? next + i - keys.length),
+      next: next + Math.max(0, length - keys.length),
+    });
   }
   return {
-    keys,
-    drop: (index: number) => setKeys((all) => all.filter((_, i) => i !== index)),
-    put: (index: number, key: number) => setKeys((all) => all.toSpliced(index, 0, key)),
+    keys: state.keys,
+    drop: (index: number) =>
+      setState((now) => ({ ...now, keys: now.keys.filter((_, i) => i !== index) })),
+    put: (index: number, key: number) =>
+      setState((now) => ({ ...now, keys: now.keys.toSpliced(index, 0, key) })),
   };
 }
 

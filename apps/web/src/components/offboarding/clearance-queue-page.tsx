@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { SHORT_REASON_MIN } from '../org/reason-dialog';
 import { LoadError } from '../load-error';
 import { Row, useNs } from '../records/shared';
 import { day, itemTone, useExitError, useExitFail } from './shared';
@@ -98,6 +99,7 @@ export function ClearanceQueuePage() {
         title={t('notClearTitle')}
         label={t('note')}
         confirm={t('notClear')}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&

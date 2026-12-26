@@ -4,10 +4,12 @@ import { Button, Dialog, DialogContent, Field, Textarea } from '@solarhr/ui';
 import { useState, type ReactNode } from 'react';
 
 /**
- * The fewest characters a written reason may have. A caller passes its own `min` only where the server
- * asks for more (or where the field is not a reason at all).
+ * The fewest characters the server takes for a written reason: most actions ask for `REASON_MIN`, the
+ * hiring and exit ones that pass `SHORT_REASON_MIN` for less. A caller passes another `min` only where
+ * its server asks for more, or where the field is not a reason at all.
  */
 export const REASON_MIN = 5;
+export const SHORT_REASON_MIN = 3;
 
 /** Asks for a written reason or note before an action that needs one. */
 export function ReasonDialog({
