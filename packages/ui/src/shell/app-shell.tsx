@@ -637,6 +637,8 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
   ) as NavItem[];
   const rest = nav.filter((n) => !primary.includes(n));
   const moreActive = rest.some((n) => isActive(pathname, n));
+  // The unsaved-changes guard takes over a link's click, so the sheet also closes on arrival.
+  useEffect(() => setMore(false), [pathname]);
   return (
     <>
       <nav

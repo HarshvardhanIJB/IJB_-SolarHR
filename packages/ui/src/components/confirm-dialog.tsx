@@ -18,6 +18,13 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
+  /**
+   * Give this when confirming starts a request. The dialog then stays open, so close it through
+   * `open` when the request succeeds; while true, nothing can be sent twice or dismissed.
+   */
+  confirmLoading?: boolean;
+  /** Figures to check before agreeing, or the reason the last try failed. */
+  children?: ReactNode;
 }
 
 /** Confirmation for consequential actions. Focus starts on Cancel. */
@@ -30,6 +37,8 @@ export function ConfirmDialog({
   cancelLabel,
   destructive,
   onConfirm,
+  confirmLoading,
+  children,
 }: ConfirmDialogProps) {
   const spring = usePreset('smooth');
   const fade = usePreset('fade');
@@ -49,7 +58,11 @@ export function ConfirmDialog({
               />
             </A.Overlay>
             <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center p-6">
-              <A.Content asChild forceMount>
+              <A.Content
+                asChild
+                forceMount
+                onEscapeKeyDown={(e) => confirmLoading && e.preventDefault()}
+              >
                 <m.div
                   className="pointer-events-auto w-full max-w-[400px] rounded-sheet border border-border bg-surface p-6 text-text shadow-modal outline-none"
                   initial={{ opacity: 0, scale: MODAL_SCALE }}
@@ -61,9 +74,12 @@ export function ConfirmDialog({
                   <A.Description className="mt-2 text-body text-text-2">
                     {description}
                   </A.Description>
+                  {children && <div className="mt-4">{children}</div>}
                   <div className="mt-6 flex justify-end gap-2">
                     <A.Cancel asChild>
-                      <Button variant="secondary">{cancelLabel ?? t('cancel')}</Button>
+                      <Button variant="secondary" disabled={confirmLoading}>
+                        {cancelLabel ?? t('cancel')}
+                      </Button>
                     </A.Cancel>
                     <A.Action asChild>
                       <Button
@@ -71,7 +87,12 @@ export function ConfirmDialog({
                         className={cn(
                           destructive && 'bg-negative-fill text-on-accent hover:bg-negative-fill',
                         )}
-                        onClick={onConfirm}
+                        loading={confirmLoading ?? false}
+                        onClick={(e) => {
+                          // Stops the dialog closing itself before the request has answered.
+                          if (confirmLoading !== undefined) e.preventDefault();
+                          onConfirm();
+                        }}
                       >
                         {confirmLabel}
                       </Button>

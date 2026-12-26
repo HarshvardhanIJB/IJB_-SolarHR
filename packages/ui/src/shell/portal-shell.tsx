@@ -1,7 +1,5 @@
 'use client';
 
-'use client';
-
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { useUiT } from '../i18n/use-ui-t';

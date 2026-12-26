@@ -131,6 +131,15 @@ function MonthView({
         moved.current = true;
         setFocused(next);
       }
+    } else if (e.key === 'Home' || e.key === 'End') {
+      // The ends of the focused week.
+      e.preventDefault();
+      const at = days.indexOf(focused);
+      const next = days[at - (at % 7) + (e.key === 'Home' ? 0 : 6)];
+      if (next) {
+        moved.current = true;
+        setFocused(next);
+      }
     } else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).dataset.day) {
       e.preventDefault();
       // With nothing to create, Enter steps into the day's entries (Tab does so in both cases).
@@ -334,6 +343,8 @@ function WeekView({
       ArrowRight: [1, 0],
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
+      Home: [-days.length, 0],
+      End: [days.length, 0],
     };
     const move = moves[e.key];
     if (!move) return;
