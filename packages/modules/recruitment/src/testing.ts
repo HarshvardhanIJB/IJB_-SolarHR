@@ -22,6 +22,58 @@ export interface TestStaff {
   actor: () => Promise<Actor>;
 }
 
+/**
+ * A copy of a published opening on a seat of its own (same title, grade, department and budget),
+ * named after the source with `-key` added so a clean-up can take the copies too. An offer that is
+ * with a candidate or accepted holds its seat, so a test that makes several offers gives each
+ * candidate one. Returns the copy's URL part.
+ */
+export async function openingOnOwnSeat(
+  pool: SeededTestDatabase['client']['pool'],
+  orgId: string,
+  slug: string,
+  key: string,
+): Promise<string> {
+  const { rows } = await pool.query<{ id: string; requisition_id: string; position_id: string }>(
+    `select id, requisition_id, position_id from job_openings where org_id = $1 and slug = $2`,
+    [orgId, slug],
+  );
+  const source = rows[0];
+  if (!source) throw new Error(`No opening ${slug}`);
+  const seatId = randomUUID();
+  const requisitionId = randomUUID();
+  await pool.query(
+    `insert into positions (id, org_id, code)
+     select $2::uuid, org_id, code || '-' || $3::text from positions where id = $1`,
+    [source.position_id, seatId, key],
+  );
+  await pool.query(
+    `insert into position_versions
+     select n.* from position_versions v,
+       jsonb_populate_record(v, jsonb_build_object('id', gen_random_uuid(), 'position_id', $2::uuid)) n
+      where v.position_id = $1`,
+    [source.position_id, seatId],
+  );
+  await pool.query(
+    `insert into requisitions
+     select n.* from requisitions r,
+       jsonb_populate_record(r, jsonb_build_object(
+         'id', $2::uuid, 'position_id', $3::uuid, 'number', r.number || '-' || $4::text)) n
+      where r.id = $1`,
+    [source.requisition_id, requisitionId, seatId, key],
+  );
+  await pool.query(
+    `insert into job_openings
+     select n.* from job_openings o,
+       jsonb_populate_record(o, jsonb_build_object(
+         'id', gen_random_uuid(), 'requisition_id', $2::uuid, 'position_id', $3::uuid,
+         'slug', $4::text)) n
+      where o.id = $1`,
+    [source.id, requisitionId, seatId, `${slug}-${key}`],
+  );
+  return `${slug}-${key}`;
+}
+
 /** A new staff login (invented person) holding `roleKey` at the given scope. */
 export async function createStaffWithRole(
   t: Pick<SeededTestDatabase, 'client' | 'orgId'>,

@@ -31,6 +31,7 @@ import {
   createStaffWithRole,
   seedRecruitmentForTest,
   type TestStaff,
+  openingOnOwnSeat,
 } from '@solarhr/module-recruitment/testing';
 import {
   OfferSubmitError,
@@ -140,7 +141,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     (await t.client.pool.query(sql, params)).rows as R[];
   const asCandidate = (key: string) => apps[key]!.candidate.actor();
 
-  const apply = async (key: string, name: string) => {
+  const apply = async (key: string, name: string, slug?: string) => {
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -160,7 +161,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       return document.id;
     });
     const result = await submitApplication(t.client.db, await candidate.actor(), {
-      slug: SLUG,
+      // Each candidate has a seat of their own: an offer with one holds it against the others.
+      slug: slug ?? (await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key)),
       fullName: name,
       email: `${key}@example.test`,
       totalExperienceYears: 4,
@@ -178,8 +180,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
   };
 
   /** An application in the offer stage with an approved hire decision, as the earlier packages leave it. */
-  const readyApp = async (key: string, name: string) => {
-    const id = await apply(key, name);
+  const readyApp = async (key: string, name: string, slug?: string) => {
+    const id = await apply(key, name, slug);
     await q(
       `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,
                                      decision, rationale, status, proposed_by, decided_at)
@@ -738,6 +740,38 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         ),
       ),
     ).toBe('errors.offers.notOpen');
+  });
+
+  it('lets one offer for a seat be with a candidate at a time, and none once it is accepted', async () => {
+    const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, 'shared');
+    await readyApp('first', 'Isha Demo-First', seat);
+    await readyApp('second', 'Jai Demo-Second', seat);
+    const thirdApp = await readyApp('third', 'Kiran Demo-Third', seat);
+    // Approved and not yet sent holds nothing: both go through.
+    const first = await approvedOffer('first');
+    const second = await approvedOffer('second');
+    await as(maker, (s) => saveProposal(s, thirdApp, input()));
+    const send = (id: string) => as(maker, (s) => sendOffer(s, id, deps()));
+    const submitThird = () => as(maker, (s) => submitProposal(s, thirdApp));
+
+    await send(first);
+    expect(await codeOf(send(second))).toBe('errors.offers.seatTaken.sent');
+    expect(await codeOf(submitThird())).toBe('errors.offers.seatTaken.sent');
+    // Withdrawing the first frees the seat for the second.
+    await as(maker, (s) => withdrawOffer(s, first, { reason: 'The candidate asked for time.' }));
+    await send(second);
+    await acceptOffer(
+      t.client.db,
+      await asCandidate('second'),
+      { offerId: second, method: 'typed', typedName: 'Jai Demo-Second', consentAccepted: true },
+      deps(),
+    );
+    expect(await codeOf(submitThird())).toBe('errors.offers.seatTaken.accepted');
+    const [left] = await q<{ state: string }>(
+      `select state from offers where application_id = $1`,
+      [thirdApp],
+    );
+    expect(left!.state).toBe('draft');
   });
 
   it('tells joining which statutory covers apply, without an amount, from the esi pack own line', async () => {

@@ -23,6 +23,7 @@ import {
   createStaffWithRole,
   seedRecruitmentForTest,
   type TestStaff,
+  openingOnOwnSeat,
 } from '@solarhr/module-recruitment/testing';
 import {
   acceptOffer,
@@ -122,7 +123,7 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     (await t.client.pool.query(sql, params)).rows as R[];
   const cand = (key: string) => apps[key]!.candidate.actor();
 
-  const apply = async (key: string, name: string) => {
+  const apply = async (key: string, name: string, slug?: string) => {
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -142,7 +143,8 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
       return document.id;
     });
     const result = await submitApplication(t.client.db, await candidate.actor(), {
-      slug: SLUG,
+      // Each candidate has a seat of their own: an offer with one holds it against the others.
+      slug: slug ?? (await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key)),
       fullName: name,
       email: `${key}@example.test`,
       totalExperienceYears: 4,
@@ -159,8 +161,8 @@ describe.skipIf(!gate.available)('onboarding (database)', () => {
     return result.id;
   };
 
-  const readyApp = async (key: string, name: string) => {
-    const id = await apply(key, name);
+  const readyApp = async (key: string, name: string, slug?: string) => {
+    const id = await apply(key, name, slug);
     await q(
       `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,
                                      decision, rationale, status, proposed_by, decided_at)

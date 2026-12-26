@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, ne } from '@solarhr/db/orm';
+import { and, desc, eq, inArray } from '@solarhr/db/orm';
 import { appointmentLetters, offerEvents, offers } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { requirePermission, requireStaff, sessionToday, userNames } from './context';
 import { closeExtensions } from './extensions';
 import { AUDIT, offersPermissions as p } from './permissions';
+import { lockSeat, otherOfferOnSeat } from './seat';
 import { nextState, type OfferState } from './state';
 import { addEvent, loadOfferByApplication } from './views';
 
@@ -94,28 +95,18 @@ export async function undoDidNotJoin(
   // Nothing was recorded on the offer (it had been withdrawn): there is nothing to put back.
   if (!offer || offer.state !== 'did_not_join') return;
   if (offer.didNotJoinBy === userId) throw new ConflictError('errors.offers.sameUser');
-  const [taken] = await s.tx
-    .select({ state: offers.state })
-    .from(offers)
-    .where(
-      and(
-        eq(offers.orgId, s.actor.orgId),
-        eq(offers.positionId, offer.positionId),
-        ne(offers.id, offer.id),
-        // Any that is or can still be sent to someone else: two live offers for one seat otherwise.
-        inArray(offers.state, [
-          'pending_approval',
-          'approved',
-          'sent',
-          'revision_requested',
-          'accepted',
-          'withdrawal_pending',
-        ]),
-      ),
-    )
-    .limit(1);
+  await lockSeat(s, offer.positionId);
+  // Any that is or can still be sent to someone else: two live offers for one seat otherwise.
+  const taken = await otherOfferOnSeat(s, offer, [
+    'pending_approval',
+    'approved',
+    'sent',
+    'revision_requested',
+    'accepted',
+    'withdrawal_pending',
+  ]);
   // The message names what the other offer is doing, so HR knows what to close first.
-  if (taken) throw new ConflictError(`errors.offers.seatTaken.${taken.state}`);
+  if (taken) throw new ConflictError(`errors.offers.seatTaken.${taken}`);
   const to = nextState(offer.state, 'undo_did_not_join')!;
   await s.tx
     .update(offers)

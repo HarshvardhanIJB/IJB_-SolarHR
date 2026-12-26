@@ -22,6 +22,7 @@ import {
   submitApplication,
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
+import { openingOnOwnSeat } from '@solarhr/module-recruitment/testing';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import {
   addDays,
@@ -101,7 +102,7 @@ export async function restoreOffersData(): Promise<void> {
   const c = await database().pool.connect();
   try {
     await c.query('begin');
-    const apps = `select id from applications where phone = any($1) or opening_id in (select id from job_openings where slug = $2)`;
+    const apps = `select id from applications where phone = any($1) or opening_id in (select id from job_openings where slug like $2 || '%')`;
     const people = `select id from candidates where phone = any($1)`;
     await c.query(
       `delete from candidate_messages where application_id in (${apps}) or candidate_id in (${people})`,
@@ -115,13 +116,14 @@ export async function restoreOffersData(): Promise<void> {
       [MY_PHONES],
     );
     await c.query(`delete from candidates where phone = any($1)`, [MY_PHONES]);
-    await c.query(`delete from job_openings where slug = $1`, [OFFERS_SLUG]);
-    await c.query(`delete from requisitions where number = $1`, [OFFERS_REQUISITION]);
+    // The opening and the copies made for each candidate's own seat (their names start alike).
+    await c.query(`delete from job_openings where slug like $1 || '%'`, [OFFERS_SLUG]);
+    await c.query(`delete from requisitions where number like $1 || '%'`, [OFFERS_REQUISITION]);
     await c.query(
-      `delete from position_versions where position_id in (select id from positions where code = $1)`,
+      `delete from position_versions where position_id in (select id from positions where code like $1 || '%')`,
       [OFFERS_SEAT],
     );
-    await c.query(`delete from positions where code = $1`, [OFFERS_SEAT]);
+    await c.query(`delete from positions where code like $1 || '%'`, [OFFERS_SEAT]);
     await c.query(`delete from notifications where event_key like 'offers.%'`);
     await c.query(
       `update offer_settings set validity_days = 7, reminder_days = '{3,1}' where org_id = (select id from orgs limit 1)`,
@@ -161,6 +163,7 @@ export async function createCandidateAccount(name: string, phone: string): Promi
 async function applyAs(
   name: string,
   phone: string,
+  slug: string,
 ): Promise<{ applicationId: string; userId: string }> {
   const { db } = database();
   const id = await orgId();
@@ -189,7 +192,7 @@ async function applyAs(
     return document.id;
   });
   const result = await submitApplication(db, actor, {
-    slug: OFFERS_SLUG,
+    slug,
     fullName: name,
     email: `cand-${phone}@example.test`,
     totalExperienceYears: 5,
@@ -210,7 +213,9 @@ export async function makeReadyCandidate(
   key: string,
 ): Promise<{ applicationId: string; userId: string }> {
   const person = CANDIDATES[key]!;
-  const made = await applyAs(person.name, person.phone);
+  // A seat of their own: an offer with one candidate holds it against the others.
+  const slug = await openingOnOwnSeat(database().pool, await orgId(), OFFERS_SLUG, key);
+  const made = await applyAs(person.name, person.phone, slug);
   const hr = await actorByEmail('hradmin@demo.solarhr.test');
   await query(
     `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,

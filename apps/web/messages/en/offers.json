@@ -83,7 +83,7 @@
       "approved": "Another offer for this seat is approved and not yet sent. Withdraw it first.",
       "sent": "Another offer for this seat is with a candidate. Withdraw it or wait for the answer.",
       "revision_requested": "Another offer for this seat is being revised for a candidate. Withdraw it first.",
-      "accepted": "Another offer for this seat has been accepted since.",
+      "accepted": "Another offer for this seat has been accepted.",
       "withdrawal_pending": "Another offer for this seat is waiting for its withdrawal to be decided."
     },
     "sameUser": "You recorded this yourself, so someone else has to undo it.",
