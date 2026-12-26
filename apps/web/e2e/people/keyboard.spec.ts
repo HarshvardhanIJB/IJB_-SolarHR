@@ -91,6 +91,10 @@ test('keyboard: open a person’s file, ask for an export and leave the hold dia
   await expect(page).toHaveURL(/\/staff\/vault\/people\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('checklist')).toBeVisible();
 
+  // The link just pressed is gone, and the browser's next Tab starts from where it was, not from the
+  // top. The skip link is the first Tab of a page as loaded, so load this one by its address.
+  await page.reload();
+  await expect(page.getByTestId('checklist')).toBeVisible();
   await skipToContent(page);
   await tabTo(page, (label) => label.startsWith('|Ask for an export|'));
   await page.keyboard.press('Enter');
