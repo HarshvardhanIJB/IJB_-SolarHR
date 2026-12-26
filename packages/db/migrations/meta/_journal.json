@@ -407,13 +407,6 @@
       "when": 1798175626941,
       "tag": "0057_leave_rules",
       "breakpoints": true
-    },
-    {
-      "idx": 58,
-      "version": "7",
-      "when": 1798192681541,
-      "tag": "0058_spicy_ogun",
-      "breakpoints": true
     }
   ]
 }
