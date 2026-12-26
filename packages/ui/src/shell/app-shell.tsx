@@ -125,6 +125,21 @@ function ShellFrame({
   const router = useRouter();
   const allItems = useMemo(() => nav.flatMap((s) => s.items), [nav]);
 
+  // After a page change that leaves focus nowhere (palette, shortcut, a closing sheet), start the
+  // tab order afresh, so the first Tab is "Skip to content" as it is on a loaded page.
+  const pathname = usePathname();
+  const tabStart = useRef<HTMLSpanElement>(null);
+  const shownPath = useRef(pathname);
+  useEffect(() => {
+    if (shownPath.current === pathname) return;
+    shownPath.current = pathname;
+    const at = document.activeElement;
+    // Focus the new page took for itself, or a link that stayed, is left where it is.
+    const lost =
+      !at || at === document.body || !!at.closest('[data-state="closed"][role="dialog"]');
+    if (lost) tabStart.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
   useHotkey('mod+k', () => shell.setPaletteOpen(!shell.paletteOpen), { allowInInputs: true });
   useHotkey('shift+?', () => shell.setShortcutsOpen(true));
   useHotkey('mod+\\', () => shell.setSidebarCollapsed(!shell.sidebarCollapsed));
@@ -150,6 +165,7 @@ function ShellFrame({
       {/* Hold first paint until the page header is parsed, so title and chrome appear together
           (one paint, no late LCP). React hoists this into <head>. */}
       <link rel="expect" href={`#${HEADER_END_ID}`} {...{ blocking: 'render' }} />
+      <span ref={tabStart} tabIndex={-1} className="sr-only outline-none" />
       <a
         href="#main"
         className="sr-only z-[100] rounded-control bg-surface px-3 py-2 shadow-popover focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
