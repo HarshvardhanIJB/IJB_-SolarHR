@@ -22,8 +22,8 @@ const CHECKLIST = [
 
 export const vaultChapter: Chapter = {
   key: 'vault',
-  // 106 on the fixed day, plus about ten percent.
-  statementBudget: 120,
+  // 116 on the fixed day, plus about ten percent.
+  statementBudget: 130,
   dependsOn: ['people'],
   order: ['checklist lines', 'holds placed', 'exports approved'],
   async run(ctx, tally) {

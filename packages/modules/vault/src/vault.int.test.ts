@@ -357,7 +357,7 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
           {
             typeKey: 'education_certificate',
             ownerEntityType: 'people.person',
-            ownerEntityId: t.id('person:POS-0008'),
+            ownerEntityId: t.id('person:POS-0012'),
             subjectUserId: t.userId('director'),
             title: 'About two people',
             fileName: 'two.pdf',
