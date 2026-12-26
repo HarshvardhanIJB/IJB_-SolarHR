@@ -432,8 +432,15 @@
     {
       "idx": 61,
       "version": "7",
-      "when": 1798270826348,
-      "tag": "0061_offer_wording",
+      "when": 1798267169829,
+      "tag": "0061_sturdy_lester",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798302215829,
+      "tag": "0062_offer_wording",
       "breakpoints": true
     }
   ]

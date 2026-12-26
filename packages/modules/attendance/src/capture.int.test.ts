@@ -2,11 +2,19 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
+  attendancePositions,
   attendancePunches,
   auditLog,
   documentVersions,
   documents,
 } from '@solarhr/db';
+import {
+  confirmPurge,
+  listDocuments,
+  listPurgeDue,
+  requestDownload,
+  runRetentionSweep,
+} from '@solarhr/core/documents';
 import { withScope, systemActor, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -33,7 +41,8 @@ import { SELFIE_CONSENT_TEXT, grantRole, seedAttendanceForTest } from './testing
 /*
  * Optional capture, switched by policy data: a selfie (own consent, retention from policy, viewing
  * needs a permission and is audited), the location check against a boundary (refused or flagged as
- * the policy says; position and accuracy never stored), and a rule change in the middle of a month.
+ * the policy says; no position stored without the location notice accepted, and none ever audited),
+ * and a rule change in the middle of a month.
  * The policy versions here are test fixtures.
  */
 
@@ -208,7 +217,7 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
       ).rejects.toMatchObject({ code: 'errors.attendance.locationUnavailable' });
     });
 
-    it('accepts a punch inside the boundary, keeps only the result, and never stores or audits the position', async () => {
+    it('accepts a punch inside the boundary, keeps only the result where no notice was accepted, and never audits the position', async () => {
       const result = await as(sameer, (s) =>
         punch(
           s,
@@ -228,7 +237,7 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
         .where(eq(attendancePunches.id, result.punchId));
       expect(row!.locationDistanceM).toBeLessThan(20);
       expect(row!.locationAccuracyM).toBe(12);
-      expect(Object.keys(row!)).not.toEqual(expect.arrayContaining(['latitude']));
+      expect(await t.client.db.select().from(attendancePositions)).toEqual([]);
       const audit = await t.client.db.select().from(auditLog);
       const text = JSON.stringify(audit, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
       expect(text).not.toContain('18.5205');
@@ -367,6 +376,80 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
       expect(
         JSON.stringify(last, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
       ).not.toMatch(/https?:/);
+    });
+
+    it('one press sent twice at once stores one punch and one selfie, and the day is judged as ever', async () => {
+      const day = '2026-11-12';
+      const press = key();
+      const send = () =>
+        as(sameer, (s) =>
+          punch(
+            s,
+            {
+              idempotencyKey: press,
+              source: 'phone',
+              selfie: { mediaType: 'image/png', base64: PNG },
+              position: { lat: 18.5204, lng: 73.8567, accuracyM: 10 },
+            },
+            { now: ist(day, '09:00') },
+          ),
+        );
+      const before = (await t.client.db.select().from(documents)).length;
+      const [first, second] = await Promise.all([send(), send()]);
+      expect(second.punchId).toBe(first.punchId);
+      expect([first.duplicate, second.duplicate].sort()).toEqual([false, true]);
+      expect((await t.client.db.select().from(documents)).length).toBe(before + 1);
+      await as(sameer, (s) =>
+        punch(
+          s,
+          {
+            idempotencyKey: key(),
+            source: 'phone',
+            selfie: { mediaType: 'image/png', base64: PNG },
+            position: { lat: 18.5204, lng: 73.8567, accuracyM: 10 },
+          },
+          { now: ist(day, '18:00') },
+        ),
+      );
+      const [record] = await t.client.db
+        .select()
+        .from(attendanceDailyRecords)
+        .where(
+          and(
+            eq(attendanceDailyRecords.personId, sameerId()),
+            eq(attendanceDailyRecords.workDate, day),
+          ),
+        );
+      expect(record).toMatchObject({
+        status: 'present',
+        workedMinutes: 480,
+        lateMinutes: 0,
+        earlyMinutes: 0,
+        flags: [],
+      });
+    });
+
+    it('is never offered by core’s document lists or downloads, even to HR, and is still purged', async () => {
+      const [punched] = await t.client.db
+        .select({ id: documents.id })
+        .from(documents)
+        .innerJoin(attendancePunches, eq(attendancePunches.selfieDocumentId, documents.id))
+        .where(eq(attendancePunches.personId, sameerId()))
+        .limit(1);
+      const listed = await as(kavita, (s) => listDocuments(s, { subjectUserId: sameerId() }));
+      expect(listed.map((row) => row.document.id)).not.toContain(punched!.id);
+      await expect(as(kavita, (s) => requestDownload(s, punched!.id))).rejects.toMatchObject({
+        code: 'errors.core.accessDenied',
+      });
+      // Past its retention date it is still listed for purging, and can be purged.
+      await runRetentionSweep(t.client.db, { now: ist('2026-12-01', '09:00') });
+      const due = await as(kavita, (s) => listPurgeDue(s));
+      expect(due.map((row) => row.id)).toContain(punched!.id);
+      await expect(
+        as(kavita, (s) =>
+          confirmPurge(s, { documentIds: [punched!.id], reason: 'Past its retention date' }),
+        ),
+      ).resolves.toEqual({ purged: 1 });
     });
   });
 });

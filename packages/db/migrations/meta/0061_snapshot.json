@@ -1,5 +1,5 @@
 {
-  "id": "528eabb7-c937-4838-bc4e-117732c171b1",
+  "id": "dc5e7cb1-ce83-4b4b-8efb-53710c5b8fd8",
   "prevId": "f969f125-17e1-42f6-b8bd-1f369c69b997",
   "version": "7",
   "dialect": "postgresql",
@@ -22184,6 +22184,208 @@
       },
       "isRLSEnabled": false
     },
+    "public.attendance_check_ins": {
+      "name": "attendance_check_ins",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "photo_document_id": {
+          "name": "photo_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "site_id": {
+          "name": "site_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attendance_check_ins_person_day_idx": {
+          "name": "attendance_check_ins_person_day_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_check_ins_day_idx": {
+          "name": "attendance_check_ins_day_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_check_ins_org_id_orgs_id_fk": {
+          "name": "attendance_check_ins_org_id_orgs_id_fk",
+          "tableFrom": "attendance_check_ins",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_check_ins_person_id_people_id_fk": {
+          "name": "attendance_check_ins_person_id_people_id_fk",
+          "tableFrom": "attendance_check_ins",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_check_ins_site_id_locations_id_fk": {
+          "name": "attendance_check_ins_site_id_locations_id_fk",
+          "tableFrom": "attendance_check_ins",
+          "tableTo": "locations",
+          "columnsFrom": [
+            "site_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "attendance_check_ins_idem_uq": {
+          "name": "attendance_check_ins_idem_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "person_id",
+            "idempotency_key"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"attendance_check_ins\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"attendance_check_ins\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "attendance_check_ins_said_ck": {
+          "name": "attendance_check_ins_said_ck",
+          "value": "\"attendance_check_ins\".\"place\" is not null or \"attendance_check_ins\".\"note\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.attendance_code_sets": {
       "name": "attendance_code_sets",
       "schema": "",
@@ -23196,6 +23398,241 @@
       },
       "isRLSEnabled": false
     },
+    "public.attendance_location_notices": {
+      "name": "attendance_location_notices",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text_version": {
+          "name": "text_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_days": {
+          "name": "retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text_sha256": {
+          "name": "text_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accepted_at": {
+          "name": "accepted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attendance_location_notices_person_idx": {
+          "name": "attendance_location_notices_person_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "accepted_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_location_notices_org_id_orgs_id_fk": {
+          "name": "attendance_location_notices_org_id_orgs_id_fk",
+          "tableFrom": "attendance_location_notices",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_location_notices_person_id_people_id_fk": {
+          "name": "attendance_location_notices_person_id_people_id_fk",
+          "tableFrom": "attendance_location_notices",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"attendance_location_notices\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"attendance_location_notices\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.attendance_location_settings": {
+      "name": "attendance_location_settings",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_days": {
+          "name": "retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pending_retention_days": {
+          "name": "pending_retention_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "attendance_location_settings_org_id_orgs_id_fk": {
+          "name": "attendance_location_settings_org_id_orgs_id_fk",
+          "tableFrom": "attendance_location_settings",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "attendance_location_settings_org_uq": {
+          "name": "attendance_location_settings_org_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"attendance_location_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"attendance_location_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "attendance_location_settings_days_ck": {
+          "name": "attendance_location_settings_days_ck",
+          "value": "\"attendance_location_settings\".\"retention_days\" between 1 and 3650"
+        },
+        "attendance_location_settings_pending_ck": {
+          "name": "attendance_location_settings_pending_ck",
+          "value": "\"attendance_location_settings\".\"pending_retention_days\" is null or \"attendance_location_settings\".\"pending_retention_days\" between 1 and 3650"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.attendance_locations": {
       "name": "attendance_locations",
       "schema": "",
@@ -23328,6 +23765,257 @@
         "attendance_locations_radius_ck": {
           "name": "attendance_locations_radius_ck",
           "value": "\"attendance_locations\".\"radius_m\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.attendance_positions": {
+      "name": "attendance_positions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "punch_id": {
+          "name": "punch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "check_in_id": {
+          "name": "check_in_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "site_id": {
+          "name": "site_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "latitude": {
+          "name": "latitude",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "longitude": {
+          "name": "longitude",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accuracy_m": {
+          "name": "accuracy_m",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fence": {
+          "name": "fence",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "captured_at": {
+          "name": "captured_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attendance_positions_person_day_idx": {
+          "name": "attendance_positions_person_day_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_positions_day_idx": {
+          "name": "attendance_positions_day_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_positions_org_id_orgs_id_fk": {
+          "name": "attendance_positions_org_id_orgs_id_fk",
+          "tableFrom": "attendance_positions",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_positions_person_id_people_id_fk": {
+          "name": "attendance_positions_person_id_people_id_fk",
+          "tableFrom": "attendance_positions",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_positions_punch_id_attendance_punches_id_fk": {
+          "name": "attendance_positions_punch_id_attendance_punches_id_fk",
+          "tableFrom": "attendance_positions",
+          "tableTo": "attendance_punches",
+          "columnsFrom": [
+            "punch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_positions_check_in_id_attendance_check_ins_id_fk": {
+          "name": "attendance_positions_check_in_id_attendance_check_ins_id_fk",
+          "tableFrom": "attendance_positions",
+          "tableTo": "attendance_check_ins",
+          "columnsFrom": [
+            "check_in_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_positions_site_id_locations_id_fk": {
+          "name": "attendance_positions_site_id_locations_id_fk",
+          "tableFrom": "attendance_positions",
+          "tableTo": "locations",
+          "columnsFrom": [
+            "site_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "attendance_positions_punch_uq": {
+          "name": "attendance_positions_punch_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "punch_id"
+          ]
+        },
+        "attendance_positions_check_in_uq": {
+          "name": "attendance_positions_check_in_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "check_in_id"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"attendance_positions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"attendance_positions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "attendance_positions_of_ck": {
+          "name": "attendance_positions_of_ck",
+          "value": "(\"attendance_positions\".\"punch_id\" is null) <> (\"attendance_positions\".\"check_in_id\" is null)"
+        },
+        "attendance_positions_lat_ck": {
+          "name": "attendance_positions_lat_ck",
+          "value": "\"attendance_positions\".\"latitude\" between -90 and 90"
+        },
+        "attendance_positions_lng_ck": {
+          "name": "attendance_positions_lng_ck",
+          "value": "\"attendance_positions\".\"longitude\" between -180 and 180"
+        },
+        "attendance_positions_accuracy_ck": {
+          "name": "attendance_positions_accuracy_ck",
+          "value": "\"attendance_positions\".\"accuracy_m\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -24681,7 +25369,7 @@
       "checkConstraints": {
         "appointment_letters_status_ck": {
           "name": "appointment_letters_status_ck",
-          "value": "\"appointment_letters\".\"status\" in ('queued', 'rendering', 'ready', 'failed', 'cancelled')"
+          "value": "\"appointment_letters\".\"status\" in ('queued', 'rendering', 'ready', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -24847,259 +25535,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.offer_extensions": {
-      "name": "offer_extensions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "offer_id": {
-          "name": "offer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_date": {
-          "name": "from_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_date": {
-          "name": "to_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "previous_document_id": {
-          "name": "previous_document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_signing_request_id": {
-          "name": "previous_signing_request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_sha256": {
-          "name": "previous_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "offer_extensions_offer_idx": {
-          "name": "offer_extensions_offer_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "offer_extensions_status_idx": {
-          "name": "offer_extensions_status_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "offer_extensions_open_uq": {
-          "name": "offer_extensions_open_uq",
-          "columns": [
-            {
-              "expression": "offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"offer_extensions\".\"status\" in ('pending', 'approved', 'rendering', 'failed')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "offer_extensions_org_id_orgs_id_fk": {
-          "name": "offer_extensions_org_id_orgs_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_offer_id_offers_id_fk": {
-          "name": "offer_extensions_offer_id_offers_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "offers",
-          "columnsFrom": [
-            "offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_version_id_offer_versions_id_fk": {
-          "name": "offer_extensions_version_id_offer_versions_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "offer_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_previous_document_id_documents_id_fk": {
-          "name": "offer_extensions_previous_document_id_documents_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "previous_document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_previous_signing_request_id_signing_requests_id_fk": {
-          "name": "offer_extensions_previous_signing_request_id_signing_requests_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "signing_requests",
-          "columnsFrom": [
-            "previous_signing_request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"offer_extensions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"offer_extensions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "offer_extensions_status_ck": {
-          "name": "offer_extensions_status_ck",
-          "value": "\"status\" in ('pending', 'approved', 'rendering', 'applied', 'rejected', 'cancelled', 'failed')"
-        },
-        "offer_extensions_date_ck": {
-          "name": "offer_extensions_date_ck",
-          "value": "\"offer_extensions\".\"to_date\" > \"offer_extensions\".\"from_date\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.offer_reminders": {
       "name": "offer_reminders",
       "schema": "",
@@ -25135,13 +25570,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "extension_no": {
-          "name": "extension_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "sent": {
           "name": "sent",
           "type": "boolean",
@@ -25175,12 +25603,6 @@
             },
             {
               "expression": "lead_days",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "extension_no",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -25273,12 +25695,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "max_validity_days": {
-          "name": "max_validity_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "reminder_days": {
           "name": "reminder_days",
           "type": "smallint[]",
@@ -25362,10 +25778,6 @@
         "offer_settings_validity_ck": {
           "name": "offer_settings_validity_ck",
           "value": "\"offer_settings\".\"validity_days\" between 1 and 90"
-        },
-        "offer_settings_max_validity_ck": {
-          "name": "offer_settings_max_validity_ck",
-          "value": "\"offer_settings\".\"max_validity_days\" is null or \"offer_settings\".\"max_validity_days\" between \"offer_settings\".\"validity_days\" and 90"
         }
       },
       "isRLSEnabled": false
@@ -25558,61 +25970,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "wording_enc": {
-          "name": "wording_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_template_version_id": {
-          "name": "wording_template_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_by": {
-          "name": "wording_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_at": {
-          "name": "wording_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_source_enc": {
-          "name": "letter_source_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_hash": {
-          "name": "letter_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_sha256": {
-          "name": "letter_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extended_until": {
-          "name": "extended_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extension_no": {
-          "name": "extension_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -25783,32 +26140,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "offer_versions_wording_template_version_id_document_template_versions_id_fk": {
-          "name": "offer_versions_wording_template_version_id_document_template_versions_id_fk",
-          "tableFrom": "offer_versions",
-          "tableTo": "document_template_versions",
-          "columnsFrom": [
-            "wording_template_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_versions_wording_by_users_id_fk": {
-          "name": "offer_versions_wording_by_users_id_fk",
-          "tableFrom": "offer_versions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "wording_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -25970,24 +26301,6 @@
         },
         "withdraw_reason": {
           "name": "withdraw_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_on": {
-          "name": "did_not_join_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_by": {
-          "name": "did_not_join_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_reason": {
-          "name": "did_not_join_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -26208,19 +26521,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "offers_did_not_join_by_users_id_fk": {
-          "name": "offers_did_not_join_by_users_id_fk",
-          "tableFrom": "offers",
-          "tableTo": "users",
-          "columnsFrom": [
-            "did_not_join_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -26240,7 +26540,7 @@
       "checkConstraints": {
         "offers_state_ck": {
           "name": "offers_state_ck",
-          "value": "\"state\" in ('draft', 'pending_approval', 'rejected', 'approved', 'sent', 'revision_requested', 'accepted', 'declined', 'expired', 'withdrawal_pending', 'withdrawn', 'did_not_join')"
+          "value": "\"state\" in ('draft', 'pending_approval', 'rejected', 'approved', 'sent', 'revision_requested', 'accepted', 'declined', 'expired', 'withdrawal_pending', 'withdrawn')"
         }
       },
       "isRLSEnabled": false
