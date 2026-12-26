@@ -222,7 +222,8 @@
       "verifyText": "You are saying you have looked at the changes.",
       "approveTitle": "Approve this run?",
       "approveText": "You are approving these figures for locking."
-    }
+    },
+    "moved": "The run changed while you were confirming, so nothing was done. Check the figures and try again."
   },
   "checks": {
     "title": "Before the run can go on",

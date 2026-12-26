@@ -24,6 +24,7 @@ import { putToSignedUrl } from '../documents/upload';
 import { useDayLabel, useErrorText, useMoney, useStatutoryAccess, type ChallanRow } from './hooks';
 import { LoadError } from '../load-error';
 import { useAsk } from '../payroll-run/use-ask';
+import { useLostRefusal } from '../payroll-run/use-lost-refusal';
 
 const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
 const PROOF_MAX = 25 * 1024 * 1024;
@@ -306,7 +307,9 @@ function RecordDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const request = trpc.statutory.proof.request.useMutation();
   const complete = trpc.statutory.proof.complete.useMutation();
+  const lost = useLostRefusal(errorText);
   const record = trpc.statutory.challan.record.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('recorded'), tone: 'positive' });
       onDone();
@@ -473,7 +476,9 @@ function RejectDialog({
   const t = useTranslations('statutory.filing');
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
+  const lost = useLostRefusal(errorText);
   const reject = trpc.statutory.challan.reject.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('rejected'), tone: 'positive' });
       onDone();

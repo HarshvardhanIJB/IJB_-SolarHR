@@ -30,6 +30,7 @@ import {
 } from './hooks';
 import { LoadError } from '../load-error';
 import { useAsk } from './use-ask';
+import { useLostRefusal } from './use-lost-refusal';
 
 /**
  * Change from last month, per person and in total, ranked by the size of the change, with the reasons
@@ -48,7 +49,9 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const variance = trpc.payrollRun.runs.variance.useQuery({ runId: run.id }, { retry: false });
   const [sort, setSort] = useState<'change' | 'name'>('change');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const lost = useLostRefusal(errorText);
   const mark = trpc.payrollRun.stages.markReviewed.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('marked'), tone: 'positive' });
       void utils.payrollRun.invalidate();
@@ -145,7 +148,9 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         )}
       </div>
       {canMark && data.unreviewed > 0 && <Banner tone="warning" title={t('mustReview')} />}
-      {mark.isError && <Banner tone="negative" title={errorText(mark.error)} />}
+      {mark.isError && mark.variables.personIds.length > 1 && (
+        <Banner tone="negative" title={errorText(mark.error)} />
+      )}
       <ConfirmDialog
         open={markAll.asked !== null}
         onOpenChange={markAll.onOpenChange}
@@ -237,6 +242,13 @@ export function VariancePanel({ run }: { run: RunDetail }) {
                 </Button>
               )}
             </span>
+            {mark.isError &&
+              mark.variables.personIds.length === 1 &&
+              mark.variables.personIds[0] === row.personId && (
+                <p role="alert" className="text-callout text-negative-ink sm:col-span-3">
+                  {errorText(mark.error)}
+                </p>
+              )}
           </li>
         ))}
       </ol>

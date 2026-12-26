@@ -22,6 +22,15 @@ async function press(page: Page, id: string, key = 'Enter') {
   await page.keyboard.press(key);
 }
 
+/** The confirmation starts on "Not yet": Tab to its action and press it. */
+async function confirmByKeyboard(page: Page, name: string) {
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('button', { name: 'Not yet' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name })).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
 test('a bank file is made and released by keyboard', async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const maker = await session(browser, baseURL!, MAKER_STATE);
@@ -53,6 +62,7 @@ test('a bank file is made and released by keyboard', async ({ browser, baseURL }
   await open(releaser.page, `/staff/payroll/runs/${sep()}/bank`);
   await expect(releaser.page.getByTestId('release-file')).toBeVisible();
   await press(releaser.page, 'release-file');
+  await confirmByKeyboard(releaser.page, 'Release');
   await expect(releaser.page.getByTestId('bank-file')).toHaveAttribute('data-status', 'released');
   await tabTo(releaser.page, focusTestId('download-file'));
   const [download] = await Promise.all([

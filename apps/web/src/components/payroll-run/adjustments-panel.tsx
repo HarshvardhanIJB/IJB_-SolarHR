@@ -35,6 +35,7 @@ import {
   type RunDetail,
 } from './hooks';
 import { useAsk } from './use-ask';
+import { useLostRefusal } from './use-lost-refusal';
 
 const TONE = {
   pending: 'warning',
@@ -189,7 +190,9 @@ function AdjustmentDialog({
   const person = personId || choices[0]?.personId || '';
   const type = typeId || usable[0]?.id || '';
   const paise = rupeesToPaise(amount);
+  const lost = useLostRefusal(errorText);
   const create = trpc.payrollRun.adjustments.request.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('sent'), tone: 'positive' });
       void utils.payrollRun.invalidate();
@@ -372,7 +375,9 @@ function HoldDialog({
   const [reason, setReason] = useState('');
   const person = personId || choices[0]?.personId || '';
   const name = choices.find((p) => p.personId === person)?.personName ?? '';
+  const lost = useLostRefusal(errorText);
   const request = trpc.payrollRun.holds.request.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('sent'), tone: 'positive' });
       void utils.payrollRun.invalidate();

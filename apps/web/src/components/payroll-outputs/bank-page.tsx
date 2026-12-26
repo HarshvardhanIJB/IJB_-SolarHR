@@ -28,6 +28,7 @@ import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { useRunTitle } from '../payroll-run/hooks';
 import { useAsk } from '../payroll-run/use-ask';
+import { useLostRefusal } from '../payroll-run/use-lost-refusal';
 import {
   saveLink,
   useDayLabel,
@@ -94,7 +95,9 @@ function Bank({ runId }: { runId: string }) {
     void utils.payrollOutputs.payments.invalidate();
     void utils.payrollRun.runs.get.invalidate({ runId });
   };
+  const lost = useLostRefusal(errorText);
   const markPaid = trpc.payrollOutputs.payments.recordRunPaid.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('runPaid'), tone: 'positive' });
       refresh();
@@ -401,7 +404,9 @@ function FileCard({
   const money = useMoney();
   const day = useDayLabel();
   const [rejecting, setRejecting] = useState(false);
+  const lost = useLostRefusal(errorText);
   const release = trpc.payrollOutputs.bank.release.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('released'), tone: 'positive' });
       onChanged();
@@ -535,7 +540,9 @@ function RejectDialog({
   const t = useTranslations('payrollOutputs.bank.rejectDialog');
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
+  const lost = useLostRefusal(errorText);
   const reject = trpc.payrollOutputs.bank.reject.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       onDone();
       onClose();
@@ -608,12 +615,27 @@ function MakeFileDialog({
   const usable = (layouts.data ?? []).filter((l) => l.active);
   const layout = layoutId || usable[0]?.id || '';
   const account = accountId || accounts.data?.[0]?.id || '';
+  const lost = useLostRefusal(errorText);
   const generate = trpc.payrollOutputs.bank.generate.useMutation({
+    onError: lost.onError,
     onSuccess: (result) => {
       if (result.ok) {
         toast({ title: t('made', { count: result.files.length }), tone: 'positive' });
         onMade();
-      } else if (result.reason === 'missing_accounts')
+        return;
+      }
+      if (lost.gone())
+        toast({
+          title: t(
+            result.reason === 'missing_accounts'
+              ? 'missingTitle'
+              : result.reason === 'file_problems'
+                ? 'problemsTitle'
+                : 'nothing',
+          ),
+          tone: 'negative',
+        });
+      if (result.reason === 'missing_accounts')
         setOutcome({ kind: 'missing', people: result.people });
       else if (result.reason === 'file_problems')
         setOutcome({ kind: 'problems', problems: result.problems });
@@ -735,7 +757,9 @@ function RecordDialog({
   const [status, setStatus] = useState<'paid' | 'failed' | 'returned'>('paid');
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(today);
+  const lost = useLostRefusal(errorText);
   const record = trpc.payrollOutputs.payments.record.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('saved'), tone: 'positive' });
       onDone();
@@ -829,8 +853,12 @@ function ImportDialog({
   const [layoutId, setLayoutId] = useState('');
   const [text, setText] = useState('');
   const layout = layoutId || usable[0]?.id || '';
+  const lost = useLostRefusal(errorText);
   const run = trpc.payrollOutputs.payments.importResponse.useMutation({
-    onSuccess: (result) => {
+    onError: lost.onError,
+    onSuccess: (result, input) => {
+      if (input.commit && !result.committed && lost.gone())
+        toast({ title: t('notSaved'), tone: 'negative' });
       if (result.committed) {
         toast({ title: t('done', { count: result.applied }), tone: 'positive' });
         onDone();

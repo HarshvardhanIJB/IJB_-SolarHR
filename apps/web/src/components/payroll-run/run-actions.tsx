@@ -22,10 +22,11 @@ import {
 } from '@solarhr/ui';
 import { Lock, Send, Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useDayLabel, useErrorText, useMoney, useRunAccess, type RunDetail } from './hooks';
+import { useLostRefusal } from './use-lost-refusal';
 
 /**
  * What to do next, for this person, at this stage: calculate and send for checking (the preparer);
@@ -57,13 +58,36 @@ export function RunActions({
   const [dialog, setDialogState] = useState<Asked | null>(null);
   // A dialog opened from a button gives focus back to that button when it closes (keyboard users keep their place).
   const returnTo = useRef<HTMLElement | null>(null);
+  /** What the run looked like when a confirmation was opened: its figures must still be these. */
+  const version = JSON.stringify([
+    run.status,
+    stale,
+    blocking > 0,
+    run.compute.state,
+    run.compute.at,
+    run.totals,
+  ]);
+  const [askedVersion, setAskedVersion] = useState(version);
+  /** A confirmation was closed because the run changed under it. */
+  const [moved, setMoved] = useState(false);
   const setDialog = (next: Asked | null) => {
+    if (next) {
+      setAskedVersion(version);
+      setMoved(false);
+    }
     if (next)
       returnTo.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDialogState(next);
     if (!next) requestAnimationFrame(() => requestAnimationFrame(() => returnTo.current?.focus()));
   };
+  const outdated =
+    (dialog === 'send' || dialog === 'verify' || dialog === 'approve') && askedVersion !== version;
+  useEffect(() => {
+    if (!outdated) return;
+    setDialogState(null);
+    setMoved(true);
+  }, [outdated]);
   const [bloom, setBloom] = useState(false);
   /** The hold was let go before it locked: said on screen and to screen readers. */
   const [early, setEarly] = useState(false);
@@ -80,10 +104,21 @@ export function RunActions({
     onError,
   });
   // A refused stage step stays on the card until the next try: a toast alone can be missed.
-  const send = trpc.payrollRun.stages.send.useMutation({ onSuccess: ok('sent') });
-  const verify = trpc.payrollRun.stages.verify.useMutation({ onSuccess: ok('verified') });
-  const approve = trpc.payrollRun.stages.approve.useMutation({ onSuccess: ok('approved') });
+  const lost = useLostRefusal(errorText);
+  const send = trpc.payrollRun.stages.send.useMutation({
+    onError: lost.onError,
+    onSuccess: ok('sent'),
+  });
+  const verify = trpc.payrollRun.stages.verify.useMutation({
+    onError: lost.onError,
+    onSuccess: ok('verified'),
+  });
+  const approve = trpc.payrollRun.stages.approve.useMutation({
+    onError: lost.onError,
+    onSuccess: ok('approved'),
+  });
   const lock = trpc.payrollRun.stages.lock.useMutation({
+    onError: lost.onError,
     onSuccess: ok('locked', () => setBloom(true)),
   });
   const stageError = send.error ?? verify.error ?? approve.error ?? lock.error;
@@ -305,6 +340,7 @@ export function RunActions({
       <CardHeader title={t('label')} />
       <div className="relative mt-3 flex flex-col gap-3">
         {stageError && <Banner tone="negative" title={errorText(stageError)} />}
+        {moved && <Banner tone="warning" title={t('moved')} />}
         {body}
       </div>
       {dialog === 'sendBack' && (
@@ -328,7 +364,7 @@ export function RunActions({
       {(['send', 'verify', 'approve'] as const).map((step) => (
         <ConfirmDialog
           key={step}
-          open={dialog === step}
+          open={dialog === step && !outdated}
           onOpenChange={(open) => !open && setDialog(null)}
           title={t(`confirm.${step}Title`)}
           description={`${figures} ${t(`confirm.${step}Text`)}`.trim()}
@@ -389,7 +425,9 @@ function SendBackDialog({
   const t = useTranslations('payrollRun.actions');
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
+  const lost = useLostRefusal(errorText);
   const back = trpc.payrollRun.stages.sendBack.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('done.sentBack'), tone: 'positive' });
       onDone();
@@ -454,7 +492,9 @@ function PayDialog({
   const [date, setDate] = useState<string | null | undefined>(undefined);
   const [reference, setReference] = useState('');
   const paidOn = date === undefined ? (today ?? null) : date;
+  const lost = useLostRefusal(errorText);
   const pay = trpc.payrollRun.stages.pay.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('done.paid'), tone: 'positive' });
       onDone();

@@ -359,7 +359,8 @@
         "failed": "Failed",
         "returned": "Returned",
         "sent": "Sent"
-      }
+      },
+      "notSaved": "The bank’s answer was not saved. Read the file again to see why."
     },
     "makeDialog": {
       "title": "Make a bank file",
