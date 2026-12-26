@@ -3,7 +3,7 @@
 Behaviour changes, not just presentation:
 
 - Setup form: the client requires every field but the phone; email and phone input types changed.
-- Punch ignores a press while locating or pending.
+- Home punch ignores presses and shows loading for the whole press (location, request, refresh).
 - Revoking a session (one or all others) now shows error toasts.
 - Phone suggestion rows gain a swipe action that marks a suggestion noted (a mutation).
 - OTP boxes are read-only, not disabled, while a request runs.

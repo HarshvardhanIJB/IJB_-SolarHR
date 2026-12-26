@@ -11,8 +11,9 @@ import { formatTimeOfDay, useHomeErrorText, type HomeData } from './hooks';
 
 /**
  * The punch control on the home: today's state and one button, through attendance's own procedures
- * (server time decides; the idempotency key is kept across a retry). When the policy asks for a
- * selfie or a location the button opens the attendance screen, which handles consent and capture.
+ * (server time decides; the idempotency key is kept across a retry). When the policy requires a
+ * selfie, or the location notice is still to be accepted, the button opens the attendance screen,
+ * which handles both. Where the policy checks location the position goes with every punch.
  */
 export function PunchCard({
   punch,
@@ -28,9 +29,8 @@ export function PunchCard({
   const mutation = trpc.attendance.me.punch.useMutation();
   const attempt = useRef<string | null>(null);
   const [done, setDone] = useState(false);
-  // Waiting for the location can take seconds, before the request itself starts.
-  const [locating, setLocating] = useState(false);
-  const busy = locating || mutation.isPending;
+  // The whole press, not only the request: waiting for the location can take seconds before it.
+  const [pressing, setPressing] = useState(false);
   // The check mark is for the punch just made, not for the life of the card.
   useEffect(() => {
     if (!done) return;
@@ -40,18 +40,11 @@ export function PunchCard({
   const inNow = punch.next === 'out';
 
   const press = async () => {
-    if (busy) return;
+    if (pressing) return;
+    setPressing(true);
     attempt.current ??= `home-${crypto.randomUUID()}`;
     try {
-      let position = null;
-      if (punch.location && punch.next === 'in') {
-        setLocating(true);
-        try {
-          position = await currentPosition();
-        } finally {
-          setLocating(false);
-        }
-      }
+      const position = punch.location ? await currentPosition() : null;
       const result = await mutation.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
@@ -77,6 +70,8 @@ export function PunchCard({
       attempt.current = null;
       toast({ tone: 'negative', title: errorText(error) });
       await utils.home.get.invalidate();
+    } finally {
+      setPressing(false);
     }
   };
 
@@ -98,7 +93,7 @@ export function PunchCard({
           </div>
           <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
         </div>
-        {punch.selfieRequired ? (
+        {punch.selfieRequired || punch.noticeRequired ? (
           <Button asChild variant="primary" size="lg" className="w-full" leading={<Fingerprint />}>
             <Link href="/staff/attendance" data-testid="home-punch-open">
               {t('openAttendance')}
@@ -109,7 +104,7 @@ export function PunchCard({
             variant="primary"
             size="lg"
             className="w-full"
-            loading={busy}
+            loading={pressing}
             onClick={() => void press()}
             leading={done ? <CheckDraw size={20} tone="accent" /> : inNow ? <LogOut /> : <LogIn />}
             data-testid="home-punch-button"
@@ -118,7 +113,11 @@ export function PunchCard({
           </Button>
         )}
         <p className="text-caption font-normal text-text-2">
-          {punch.selfieRequired ? t('captureHint') : t('hint')}
+          {punch.noticeRequired
+            ? t('noticeHint')
+            : punch.selfieRequired
+              ? t('captureHint')
+              : t('hint')}
         </p>
       </Card>
     </section>
