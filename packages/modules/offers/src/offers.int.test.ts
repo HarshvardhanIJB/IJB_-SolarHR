@@ -1299,6 +1299,15 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       name: 'Devi Demo-Deputy',
       roleKey: 'hr_executive',
     });
+    // Approvals are handed over between colleagues only. Staff hold the colleague read, which the
+    // people module's seed gives in a real organisation and this database has not run.
+    await q(
+      `insert into role_permissions (org_id, role_id, permission)
+       select $1, r.id, 'people.celebrations.read' from roles r
+        where r.org_id = $1 and r.key in ('hr_admin', 'hr_executive', 'hiring_manager')
+       on conflict do nothing`,
+      [t.orgId],
+    );
     for (const delegate of [reader, deputy]) {
       await as('admin', (s) =>
         createDelegation(s, {

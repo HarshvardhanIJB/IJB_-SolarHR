@@ -1237,6 +1237,16 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     const { position_id: ours } = await one(`select position_id from offers where id = $1`, [
       j.offerId,
     ]);
+    // These are about a hire who has not joined yet: that offer is what holds the seat.
+    const { status: was } = await one(`select status from joinings where id = $1`, [
+      other.joiningId,
+    ]);
+    const setOther = async (status: unknown) => {
+      await q('alter table joinings disable trigger joinings_guard');
+      await q(`update joinings set status = $2 where id = $1`, [other.joiningId, status]);
+      await q('alter table joinings enable trigger joinings_guard');
+    };
+    await setOther('preparing');
     await move(ours);
     expect(await code(undo(hr2))).toBe('errors.offers.seatTaken.accepted');
     expect(await openTasks()).toHaveLength(0);
@@ -1261,14 +1271,6 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     await seatOfJoining(theirs);
 
     // A hire who has since joined holds a seat by their employment: their old offer is in nobody's way.
-    const { status: was } = await one(`select status from joinings where id = $1`, [
-      other.joiningId,
-    ]);
-    const setOther = async (status: unknown) => {
-      await q('alter table joinings disable trigger joinings_guard');
-      await q(`update joinings set status = $2 where id = $1`, [other.joiningId, status]);
-      await q('alter table joinings enable trigger joinings_guard');
-    };
     await move(ours);
     await setOther('joined');
     await undo(hr2);
