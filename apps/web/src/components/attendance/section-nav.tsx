@@ -22,6 +22,12 @@ export function AttendanceSectionNav() {
       show: access.regularisations,
     },
     { id: 'claims', href: '/staff/attendance/holiday-work', exact: false, show: access.claims },
+    {
+      id: 'locations',
+      href: '/staff/attendance/locations',
+      exact: false,
+      show: access.locationView,
+    },
     { id: 'shifts', href: '/staff/attendance/shifts', exact: false, show: access.rosterRead },
     { id: 'rosters', href: '/staff/attendance/rosters', exact: false, show: access.rosterRead },
     {

@@ -7,6 +7,7 @@ import {
   compensationOf,
   loadEarlier,
   loadEnv,
+  openingArgs,
   loadMembers,
   taxFactsOf,
   taxMonthArgs,
@@ -16,6 +17,7 @@ import {
   type RunRow,
 } from './gather';
 import { settingsOn } from './groups';
+import { appliedRegime, openingMonthsOf, openingStandings } from './opening-facts';
 import { payrollRunPermissions as p } from './permissions';
 import { readPolicy } from './policy';
 import {
@@ -56,6 +58,11 @@ export interface TaxProjection {
   sheet: TaxSheet | null;
   /** Why no month could be computed (the run's own problem codes). */
   problems: string[];
+  /**
+   * Months of this year paid before this product have not been brought in (or may not be read by
+   * the signed-in user): the figures leave them out.
+   */
+  earlierMissing?: boolean;
   /**
    * Earlier months with rent declared and no pay on record. Above zero, the pay run blocks the
    * person, and the figures here leave those months' pay and rent out.
@@ -232,11 +239,26 @@ export async function projectTaxYear(
     return { months, sheet: lastSheet, problems: [...comp.problems], rentMonthsWithoutPay: 0 };
 
   const base: RunEnv = await loadEnv(s, first.slot.run, { withSnapshot: false });
+  // The months paid before this product paid them, as a run would count them. This is a what-if:
+  // where they are not in yet it says so and works without them (the run itself would not).
+  const standing = (
+    await openingStandings(s, {
+      personIds: [input.personId],
+      taxYear: base.taxYear,
+      runMonth: first.slot.month,
+    })
+  ).get(input.personId);
+  const earlierMissing =
+    !!standing && (standing.withheld || standing.standing.state !== 'complete');
+  const before = standing && !standing.withheld ? await openingMonthsOf(s, standing) : [];
   let firstSheet: TaxSheet | null = null;
   let rentMonthsWithoutPay = 0;
   for (const { slot, member } of todo) {
     const env: RunEnv = { ...base, policy: readPolicy(base.book, slot.payDate) };
-    const tax = await taxFactsOf(s, env, member, slot.run, { declaredBy: input.declaredBy });
+    const tax = await taxFactsOf(s, env, member, slot.run, {
+      declaredBy: input.declaredBy,
+      openingRegime: appliedRegime(before),
+    });
     const { run } = slot;
     const assembled = assembleInput({
       mode: 'full',
@@ -254,6 +276,8 @@ export async function projectTaxYear(
       taxYear: env.taxYear,
       esiPeriodNumber: env.esiPeriodNumber,
       earlier,
+      opening: openingArgs(env, before),
+      legalEntityId: run.legalEntityId,
       ...taxMonthArgs(taxMonths),
       oneOffEarnings: [],
       deductions: [],
@@ -298,5 +322,5 @@ export async function projectTaxYear(
     });
   }
   months.sort((a, b) => (a.month < b.month ? -1 : 1));
-  return { months, sheet: firstSheet, problems: [], rentMonthsWithoutPay };
+  return { months, sheet: firstSheet, problems: [], rentMonthsWithoutPay, earlierMissing };
 }

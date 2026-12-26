@@ -1,5 +1,5 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { people } from '@solarhr/db';
+import { people, users } from '@solarhr/db';
 import {
   AccessDeniedError,
   getFieldCipher,
@@ -66,6 +66,20 @@ export async function namesOf(
     .select({ id: people.id, name: people.fullName })
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...new Set(ids)])));
+  return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/** Sign-in names by user id (who proposed or approved something). */
+export async function namesOfUsers(
+  s: ScopedSession,
+  ids: readonly (string | null)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await s.tx
+    .select({ id: users.id, name: users.name })
+    .from(users)
+    .where(and(eq(users.orgId, s.actor.orgId), inArray(users.id, wanted)));
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 

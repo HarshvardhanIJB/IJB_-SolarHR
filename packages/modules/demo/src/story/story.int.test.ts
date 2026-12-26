@@ -9,6 +9,7 @@ import {
   listInbox,
   loadActor,
   myAccess,
+  systemActor,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -18,9 +19,15 @@ import {
   getRegister,
   listBankFiles,
   listPayments,
+  exportRegister,
   listRunPayslips,
   openPayslip,
+  readPayslipFile,
+  runOutputsSweep,
 } from '@solarhr/module-payroll-outputs';
+import { pdfPages } from '@solarhr/module-payroll-outputs/testing-pdf';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { leaveTaken, listLeaveTypes, periodBalances } from '@solarhr/module-leave';
 import { getSettlementFigures } from '@solarhr/module-settlements';
 import { addDays, eachDay, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
@@ -422,6 +429,43 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     }
   });
 
+  it('debits every approved day of leave that keeps a balance', async () => {
+    // The muster's "other changes" must never be hiding a request and a ledger that disagree.
+    const range = { from: '2026-04-01', to: '2027-03-31' };
+    const everyone = await one<{ id: string }>('select id from people');
+    const personIds = everyone.map((x) => x.id);
+    const [approved, statements, types] = await withScope(
+      t.client.db,
+      systemActor(orgId),
+      async (s) =>
+        [
+          await leaveTaken(s, { ...range, personIds }),
+          await periodBalances(s, { ...range, personIds }),
+          await listLeaveTypes(s, { asOf: TODAY }),
+        ] as const,
+    );
+    // Every type that keeps a balance: those that accrue, comp off, rotation, and any other the
+    // ledger has lines for.
+    const tracked = [
+      ...types
+        .filter((x) => x.version?.accrues || ['comp_off', 'rotation'].includes(x.category))
+        .map((x) => x.code),
+      ...statements.filter((x) => x.typeCode !== 'LOP').map((x) => x.typeCode),
+    ];
+    const want: Record<string, number> = {};
+    for (const d of approved.days)
+      if (tracked.includes(d.typeCode))
+        want[`${d.personId} ${d.typeCode}`] =
+          (want[`${d.personId} ${d.typeCode}`] ?? 0) + d.milliDays;
+    const got = Object.fromEntries(
+      statements
+        .filter((x) => tracked.includes(x.typeCode) && x.takenMilli !== 0)
+        .map((x) => [`${x.personId} ${x.typeCode}`, x.takenMilli]),
+    );
+    expect(Object.keys(want).length).toBeGreaterThan(0);
+    expect(got).toEqual(want);
+  });
+
   it('shows the late-arrival rule on four planned cases and no others', async () => {
     // With no casual leave left the half day is loss of pay, which the leave module records.
     const noLeaveLeft = {
@@ -499,6 +543,38 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     );
     expect(releases.length).toBeGreaterThan(0);
     for (const release of releases) expect(release.n).toBe(1);
+  });
+
+  it('the company payslip an employee first sees has real leave and a masked PF number', async () => {
+    const [run] = await one<{ id: string }>(
+      `select r.id from payroll_runs r
+         join payroll_pay_groups g on g.id = r.pay_group_id
+         join legal_entities e on e.id = g.legal_entity_id
+        where e.code = 'DHE' and r.kind = 'regular' and r.status = 'paid'
+        order by r.period_from desc limit 1`,
+    );
+    const payroll = await actor('payroll');
+    const slips = await withScope(t.client.db, payroll, async (s) => {
+      const out: { uan: string; strip: number[] }[] = [];
+      for (const slip of await listRunPayslips(s, { runId: run!.id })) {
+        const { paper } = await openPayslip(s, { slipId: slip.id });
+        expect(paper, 'this entity has a payslip of its own').toBeTruthy();
+        const strip = /<table class="leave">(.*?)<\/table>/s.exec(paper!)?.[1] ?? '';
+        out.push({
+          uan: /PF number \(UAN\)<\/td><td>([^<]*)<\/td>/.exec(paper!)?.[1] ?? '',
+          strip: [...strip.matchAll(/<td class="n">([^<]*)<\/td>/g)].map((m) => Number(m[1])),
+        });
+      }
+      return out;
+    });
+    // The strip reads: brought in, earned, used, casual, used, days off, used, carried out.
+    const took = slips.filter((x) => x.strip[2]! + x.strip[4]! + x.strip[6]! > 0);
+    expect(took.length, 'somebody took leave that month').toBeGreaterThan(0);
+    for (const x of took) {
+      expect(x.strip[0], 'brought in').toBeGreaterThan(0);
+      expect(x.strip[7], 'carried out').toBeGreaterThan(0);
+    }
+    expect(took.some((x) => /^X+\d{4}$/.test(x.uan))).toBe(true);
   });
 
   it("the leaver's month ties: payslip, register, bank file and settlement statement", async () => {
@@ -648,6 +724,68 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       expect(left.length).toBeGreaterThan(1);
       for (const row of left)
         expect(row.milli, `${row.person} ${row.code}`).toBeGreaterThanOrEqual(OUT_RESERVE_MILLI);
+    },
+  );
+
+  // Last: it draws the files of one month itself, as the worker would, and sets the others aside.
+  it(
+    'the latest paid month: each payslip is one page, and the company register one A3 sheet',
+    { timeout: 600_000 },
+    async () => {
+      const runs = await one<{ id: string; entity: string }>(
+        `select distinct on (e.code) r.id, e.code as entity
+         from payroll_runs r
+         join payroll_pay_groups g on g.id = r.pay_group_id
+         join legal_entities e on e.id = g.legal_entity_id
+        where r.kind = 'regular' and r.status = 'paid'
+        order by e.code, r.period_from desc`,
+      );
+      expect(runs.map((r) => r.entity)).toEqual(['DHE', 'DHP']);
+      const ids = runs.map((r) => `'${r.id}'`).join(', ');
+      await t.client.db.execute(
+        sql.raw(
+          `update payroll_payslips set status = 'failed' where status = 'queued' and run_id not in (${ids})`,
+        ),
+      );
+      const renderer = createChromiumPdfRenderer();
+      try {
+        for (;;) {
+          const pass = await runOutputsSweep(t.client.db, { deps: { renderer } });
+          expect(pass.failed).toBe(0);
+          if (pass.rendered === 0) break;
+        }
+      } finally {
+        await renderer.close();
+      }
+      const payroll = await actor('payroll');
+      const check = async (bytes: Uint8Array, what: string) => {
+        const pages = await pdfPages(bytes);
+        expect.soft(pages, `${what}: pages`).toHaveLength(1);
+        const { clear } = pages[0]!;
+        for (const side of ['left', 'right', 'top', 'bottom'] as const)
+          expect(clear[side], `${what}: ${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(
+            10,
+          );
+        return pages[0]!;
+      };
+      await withScope(t.client.db, payroll, async (s) => {
+        for (const run of runs) {
+          const slips = await listRunPayslips(s, { runId: run.id });
+          expect(slips.length).toBeGreaterThan(0);
+          for (const slip of slips)
+            await check(await readPayslipFile(s, { slipId: slip.id }), `${run.entity} payslip`);
+        }
+        const register = await exportRegister(s, { runId: runs[0]!.id, format: 'pdf' });
+        const page = await check(
+          Buffer.from(await (await fetch(register.url)).arrayBuffer()),
+          'DHE register',
+        );
+        // A3 on its side, in points.
+        expect(Math.abs(page.width - 1191)).toBeLessThanOrEqual(2);
+        // The type as printed, never under the layout's floor of 6 pt.
+        expect(page.type).toBeGreaterThanOrEqual(6);
+        console.info(`[layouts] the demo company's register fits one A3 sheet at ${page.type} pt`);
+      });
     },
   );
 });

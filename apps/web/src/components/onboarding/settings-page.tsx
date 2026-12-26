@@ -20,7 +20,8 @@ import {
   formatDate,
   toast,
 } from '@solarhr/ui';
-import { Plus } from 'lucide-react';
+import { FileText, Plus } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { FACTS } from '@solarhr/module-onboarding/client';
 import { trpc } from '../../trpc/client';
@@ -29,6 +30,7 @@ import { HiringSectionNav } from '../hiring/section-nav';
 import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { BOX } from './fields';
+import { KIT_PATHS } from './kit-shared';
 import { ONBOARDING_PATHS, useCan, useOnboardingError, useT, type Configuration } from './hooks';
 
 /*
@@ -65,6 +67,17 @@ export function SettingsPage() {
         title={t('title')}
         subtitle={t('subtitle')}
         back={{ href: ONBOARDING_PATHS.queue, label: t('back') }}
+        {...(can('onboarding.settings.manage')
+          ? {
+              actions: (
+                <Button asChild variant="secondary" leading={<FileText aria-hidden="true" />}>
+                  <Link href={KIT_PATHS.designer} data-testid="company-forms-designer">
+                    {t('companyForms')}
+                  </Link>
+                </Button>
+              ),
+            }
+          : {})}
       />
       <div className="mb-6">
         <HiringSectionNav />
@@ -105,6 +118,13 @@ function useSave() {
 
 // ------------------------------------------------------------------------------------ numbers
 
+const STATUTORY_FORMS = [
+  'pf_declaration',
+  'pf_nomination',
+  'gratuity_nomination',
+  'esi_declaration',
+] as const;
+
 function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: boolean }) {
   const t = useT('settings.numbers');
   const s = config.settings;
@@ -113,6 +133,7 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
   const [reminders, setReminders] = useState(s.reminderDays.join(', '));
   const [fy, setFy] = useState(String(s.fyStartMonth));
   const [minor, setMinor] = useState(String(s.minorAgeYears));
+  const [confirmed, setConfirmed] = useState<string[]>(s.confirmedForms);
   const update = trpc.onboarding.settings.update.useMutation();
   const { done, fail } = useSave();
   return (
@@ -165,6 +186,23 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
           />
         </Field>
       </div>
+      <fieldset className="flex flex-col gap-2" data-testid="settings-confirmed-forms">
+        <legend className="text-callout font-medium">{t('confirmed')}</legend>
+        <p className="text-caption text-text-2">{t('confirmedHint')}</p>
+        {STATUTORY_FORMS.map((kind) => (
+          <Checkbox
+            key={kind}
+            checked={confirmed.includes(kind)}
+            disabled={!canEdit}
+            onCheckedChange={(v) =>
+              setConfirmed((list) =>
+                v === true ? [...list, kind] : list.filter((k) => k !== kind),
+              )
+            }
+            label={t(`statutory.${kind}`)}
+          />
+        ))}
+      </fieldset>
       {canEdit && (
         <Button
           variant="primary"
@@ -173,6 +211,7 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
           onClick={() =>
             update
               .mutateAsync({
+                confirmedForms: confirmed as (typeof STATUTORY_FORMS)[number][],
                 toFollowDays: Number(toFollow),
                 dueDaysBeforeJoining: Number(due),
                 reminderDays: reminders
@@ -182,7 +221,11 @@ function NumbersCard({ config, canEdit }: { config: Configuration; canEdit: bool
                 fyStartMonth: Number(fy),
                 minorAgeYears: Number(minor),
               })
-              .then(() => done(t('saved')), fail)
+              .then((row) => {
+                // A new tick waits for a second person: the boxes show what is in force.
+                setConfirmed(row.confirmedForms);
+                done(t('saved'));
+              }, fail)
           }
           data-testid="save-numbers"
         >

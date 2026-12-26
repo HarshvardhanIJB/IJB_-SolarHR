@@ -9,6 +9,7 @@ import {
   signDocument,
   verifySignedDocument,
 } from '@solarhr/core/esign';
+import { signKitRequest } from '@solarhr/module-onboarding';
 import { authedProcedure, router } from '../trpc';
 
 /*
@@ -59,6 +60,14 @@ export const signing = router({
     )
     .mutation(({ ctx, input }) =>
       ctx.scope(async (s) => {
+        // A joining form's page is signed through the kit, which checks who holds the part today.
+        const onForm = await signKitRequest(s, input.requestId, {
+          method: input.method,
+          consentAccepted: true,
+          ...(input.typedName ? { typedName: input.typedName } : {}),
+          ...(input.drawnPngBase64 ? { drawnPng: input.drawnPngBase64 } : {}),
+        });
+        if (onForm) return { versionId: onForm.versionId, completed: true, status: 'completed' };
         const result = await signDocument(s, {
           requestId: input.requestId,
           method: input.method,

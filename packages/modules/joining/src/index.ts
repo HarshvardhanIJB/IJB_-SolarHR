@@ -4,6 +4,7 @@ export * from './permissions';
 export * from './logic';
 export * from './applicability';
 export * from './settings';
+export { registerHandoverSource, type HandoverReads } from './kit-sources';
 export { simplePdf } from './pdf';
 export { joiningEvents } from './notify';
 export {

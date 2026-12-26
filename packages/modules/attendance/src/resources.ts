@@ -1,6 +1,7 @@
 import {
   attendanceDailyRecords,
   attendanceHolidayClaims,
+  attendanceLocationSettings,
   attendanceLocations,
   attendanceRegularisations,
   attendanceRosterAssignments,
@@ -97,6 +98,19 @@ export const locationsBoundaryResource = defineResource({
   table: attendanceLocations,
   permissions: {
     read: rosterRead,
+    create: p['attendance.location.manage'],
+    update: p['attendance.location.manage'],
+    delete: p['attendance.location.manage'],
+  },
+  scope: {},
+  orgWideRead: true,
+});
+
+export const locationSettingsResource = defineResource({
+  type: AUDIT.locationSettings,
+  table: attendanceLocationSettings,
+  permissions: {
+    read: p['attendance.location.view'],
     create: p['attendance.location.manage'],
     update: p['attendance.location.manage'],
     delete: p['attendance.location.manage'],

@@ -68,7 +68,7 @@ function paidDaysWorked(p: SettlementPolicy): { paid: bigint; result: Settlement
     input(p, {
       // A one-off input: the 10 days employed, all taken off, so no salary is paid again.
       base: month('10'),
-      finalMonthPaid: { net: paid, asEnded: month('0') },
+      paidByRuns: { net: paid, asEnded: month('0') },
     }),
   );
   return { paid, result };
@@ -152,7 +152,7 @@ describe('settlement on abandonment', () => {
       book,
       input(policy(), {
         base: waiting(month('10')),
-        finalMonthPaid: { net: run.totals.net, asEnded: month('0') },
+        paidByRuns: { net: run.totals.net, asEnded: month('0') },
       }),
     );
     expect(result.status).toBe('ok');

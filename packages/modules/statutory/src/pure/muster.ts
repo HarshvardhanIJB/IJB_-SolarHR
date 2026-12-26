@@ -35,7 +35,10 @@ export const MUSTER_SOURCES = [
   'state_location',
   'reporting_manager',
   'leave_opening',
+  'leave_credited',
   'leave_taken',
+  'leave_encashment',
+  'leave_other',
   'leave_closing',
   'present',
   'absent_blank',
@@ -192,7 +195,13 @@ export interface MusterPerson {
   payableDays: number;
   /** Thousandths of a day by leave type code. */
   opening: Record<string, number>;
+  credited: Record<string, number>;
+  /** Leave used from a balance: leave taken and what late arrivals took. Types with a balance. */
   taken: Record<string, number>;
+  /** Days paid instead of taken that left the balance in the cycle; null: the reader may not see. */
+  encashed: Record<string, number> | null;
+  /** Signed: what else moved a balance, such as a year-end lapse or a manual change. */
+  other: Record<string, number>;
   closing: Record<string, number>;
   notes: Record<string, string>;
 }
@@ -222,6 +231,8 @@ export interface MusterDocument {
   headings: string[];
   kinds: MusterKind[];
   rows: (string | number)[][];
+  /** A row shows days paid out: the file is then only for readers who may see those. */
+  paidOut?: boolean;
 }
 
 const MONTHS = [
@@ -316,8 +327,14 @@ function cellOf(
       return person.reportingManager;
     case 'leave_opening':
       return sum(person.opening, column.leaveTypes);
+    case 'leave_credited':
+      return sum(person.credited, column.leaveTypes);
     case 'leave_taken':
       return sum(person.taken, column.leaveTypes);
+    case 'leave_encashment':
+      return person.encashed ? sum(person.encashed, column.leaveTypes) : '';
+    case 'leave_other':
+      return sum(person.other, column.leaveTypes);
     case 'leave_closing':
       return sum(person.closing, column.leaveTypes);
     case 'present':
@@ -420,5 +437,8 @@ export function buildMuster(layout: MusterLayout, data: MusterData): MusterDocum
     headings,
     kinds,
     rows,
+    paidOut:
+      layout.columns.some((c) => c.source === 'leave_encashment') &&
+      data.people.some((p) => p.encashed !== null),
   };
 }

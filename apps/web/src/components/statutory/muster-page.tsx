@@ -259,7 +259,7 @@ function Files({ entityId }: { entityId: string }) {
       enabled: entityId !== '',
       retry: false,
       refetchInterval: (query) =>
-        query.state.data?.some((f) => f.status === 'queued') ? 4000 : false,
+        query.state.data?.files.some((f) => f.status === 'queued') ? 4000 : false,
     },
   );
   const download = trpc.muster.download.useMutation({
@@ -272,11 +272,16 @@ function Files({ entityId }: { entityId: string }) {
         {t('files')}
       </h2>
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && (
+      {list.data && list.data.files.length === 0 && list.data.withheld === 0 && (
         <p className="text-callout text-text-2">{t('noFiles')}</p>
       )}
+      {list.data && list.data.withheld > 0 && (
+        <p className="text-callout text-text-2" data-testid="muster-withheld">
+          {t('withheld', { count: list.data.withheld })}
+        </p>
+      )}
       <ul className="flex flex-col gap-3" data-testid="muster-files">
-        {(list.data ?? []).map((f) => (
+        {(list.data?.files ?? []).map((f) => (
           <Card key={f.id} as="li" padding="md" data-testid="muster-file" data-status={f.status}>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="min-w-0 flex-1 basis-56">

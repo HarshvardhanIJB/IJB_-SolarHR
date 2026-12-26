@@ -153,7 +153,7 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
                   {tr(row.reason as 'resignation')} ·{' '}
                   {t('lastDay', { date: day(row.lastWorkingDay) })}
                 </span>
-                {row.nextAction && (
+                {row.nextAction && !(row.noPayRun && row.nextAction === 'pay') && (
                   <span className="block text-caption text-text-2">{tn(row.nextAction)}</span>
                 )}
               </span>
@@ -165,6 +165,7 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
               <Badge tone={DEADLINE_TONE[row.deadline]}>{td(row.deadline)}</Badge>
               {row.onHold && <Badge tone="warning">{t('onHold')}</Badge>}
               {row.recoverable && <Badge tone="warning">{t('recoverable')}</Badge>}
+              {row.noPayRun && <Badge tone="negative">{t('noPayRun')}</Badge>}
               <Badge tone={STATUS_TONE[row.status]}>{ts(row.status)}</Badge>
             </Link>
           </Card>

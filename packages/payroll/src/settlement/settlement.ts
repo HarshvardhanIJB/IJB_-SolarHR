@@ -145,6 +145,12 @@ export interface SettlementInput {
   readonly leave: readonly SettlementLeave[];
   /** Earlier months of the bonus accounting year (this period is added); null = no bonus due. */
   readonly bonusMonths: readonly BonusMonth[] | null;
+  /**
+   * The final period's bonus wage and days worked where the month was already paid outside this
+   * calculation, so that the base pays nothing for it: used for the bonus in place of the base's
+   * own. Paise, not negative; days from 0 to the days of the month, at most three decimals.
+   */
+  readonly finalMonthPaid?: { readonly bonusWage: bigint; readonly daysWorked: string } | undefined;
   /** Gratuity already settled for this service (e.g. paid earlier): skip it. */
   readonly gratuityPaid?: boolean;
   /**
@@ -160,7 +166,7 @@ export interface SettlementInput {
    * stopped coming was paid for the days worked. The settlement then comes to the same total as if
    * those runs had not been: what was paid beyond that is recovered.
    */
-  readonly finalMonthPaid?:
+  readonly paidByRuns?:
     | {
         /** Net paid by those runs, paise. */
         readonly net: bigint;
@@ -356,11 +362,11 @@ function splitItems(
 }
 
 export function computeSettlement(book: RuleBook, raw: SettlementInput): SettlementResult {
-  const { finalMonthPaid, ...plain } = raw;
-  if (!finalMonthPaid) return settle(book, plain);
+  const { paidByRuns, ...plain } = raw;
+  if (!paidByRuns) return settle(book, plain);
   // What the whole settlement would have come to with the leaving month unpaid. A claim, an award or
   // a recovery still waiting for the person is in it as it is in the one-off run that pays it.
-  const ended = finalMonthPaid.asEnded;
+  const ended = paidByRuns.asEnded;
   const whole = settle(book, {
     ...plain,
     base: ended
@@ -372,17 +378,17 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
       : plain.base,
   });
   const paidWith = (balance: bigint) =>
-    settle(book, plain, { bonusFrom: finalMonthPaid.asEnded, balance });
+    settle(book, plain, { bonusFrom: paidByRuns.asEnded, balance });
   const items = paidWith(0n);
-  let balance = finalMonthPaid.net + items.totals.net - whole.totals.net;
+  let balance = paidByRuns.net + items.totals.net - whole.totals.net;
   let result = paidWith(balance);
   // An amount paid can move a statutory wage by a little (the wage code's add-back), so settle again
   // until the total is exactly what it would have been.
-  for (let i = 0; i < 6 && result.totals.net + finalMonthPaid.net !== whole.totals.net; i += 1) {
-    balance += result.totals.net + finalMonthPaid.net - whole.totals.net;
+  for (let i = 0; i < 6 && result.totals.net + paidByRuns.net !== whole.totals.net; i += 1) {
+    balance += result.totals.net + paidByRuns.net - whole.totals.net;
     result = paidWith(balance);
   }
-  if (result.totals.net + finalMonthPaid.net === whole.totals.net) return result;
+  if (result.totals.net + paidByRuns.net === whole.totals.net) return result;
   // Never a figure that does not add up: the difference is named and the settlement does not go on.
   return {
     ...result,
@@ -390,7 +396,7 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
     issues: [
       ...result.issues,
       settlementIssue('PAID_MONTH_UNBALANCED', 'blocking', {
-        amount: String(whole.totals.net - finalMonthPaid.net - result.totals.net),
+        amount: String(whole.totals.net - paidByRuns.net - result.totals.net),
       }),
     ],
   };
@@ -736,10 +742,19 @@ function settle(
         : base,
       { taxCalculator: salaryTaxCalculator },
     );
+    const paid = raw.finalMonthPaid;
+    const usable =
+      paid !== undefined &&
+      typeof paid.bonusWage === 'bigint' &&
+      paid.bonusWage >= 0n &&
+      /^\d{1,2}(\.\d{1,3})?$/.test(paid.daysWorked) &&
+      Number(paid.daysWorked) <= monthDays;
+    if (paid !== undefined && !usable)
+      issues.push(settlementIssue('INVALID_INPUT', 'blocking', { path: 'finalMonthPaid' }));
     const finalMonth: BonusMonth = {
       periodFrom: base.period.from,
-      bonusWage: finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n,
-      daysWorked: finalPeriod.facts.time?.payableDays ?? '0',
+      bonusWage: usable ? paid.bonusWage : (finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n),
+      daysWorked: usable ? paid.daysWorked : (finalPeriod.facts.time?.payableDays ?? '0'),
       minimumWageMonthly:
         raw.bonusMonths.find((m) => m.periodFrom === base.period.from)?.minimumWageMonthly ?? 0n,
     };
