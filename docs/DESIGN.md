@@ -28,7 +28,7 @@ Owner: WP-03 builds everything here into `packages/ui`. Every later sub-chat ass
 | `border` | `rgba(0,0,0,.08)` | `rgba(255,255,255,.10)` | Hairlines |
 | `text` | `#1D1D1F` | `#F5F5F7` | Primary text |
 | `text-2` | `#6E6E73` | `#A1A1A6` | Secondary text |
-| `text-3` | `#86868B` | `#6E6E73` | Hints, placeholders |
+| `text-3` | `#86868B` | `#6E6E73` | Hints (placeholders use `text-2`) |
 | `accent` | `#0071E3` | `#2997FF` | Links, focus, selection, primary action |
 | `solar` | `#FF9F0A → #FF6A00` | same | Brand gradient: logo, hero moments, celebration only |
 | `positive` / `warning` / `negative` | `#1E8E3E` / `#B25E00` / `#D70015` | `#30D158` / `#FFD60A` / `#FF453A` | Status, always with icon or label |

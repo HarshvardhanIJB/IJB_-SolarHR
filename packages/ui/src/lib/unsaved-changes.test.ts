@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addLeaveGuard, inAppDestination, requestLeave } from './unsaved-changes';
+import {
+  addLeaveGuard,
+  announceLeaveAsked,
+  inAppDestination,
+  onLeaveAsked,
+  requestLeave,
+} from './unsaved-changes';
 
 const here = 'https://hr.example.test/staff/people/1?tab=pay';
 const click = {
@@ -52,5 +58,16 @@ describe('requestLeave', () => {
     dropFirst();
     requestLeave(go);
     expect(go).toHaveBeenCalledOnce();
+  });
+});
+
+describe('onLeaveAsked', () => {
+  it('tells listeners until they unsubscribe', () => {
+    const close = vi.fn();
+    const stop = onLeaveAsked(close);
+    announceLeaveAsked();
+    stop();
+    announceLeaveAsked();
+    expect(close).toHaveBeenCalledOnce();
   });
 });

@@ -2,7 +2,7 @@
 
 import { AnimatePresence, m } from 'motion/react';
 import { AlertDialog as A } from 'radix-ui';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
@@ -23,7 +23,10 @@ export interface ConfirmDialogProps {
    * `open` when the request succeeds; while true, nothing can be sent twice or dismissed.
    */
   confirmLoading?: boolean;
-  /** Figures to check before agreeing, or the reason the last try failed. */
+  /**
+   * Figures to check before agreeing, or the reason the last try failed. Give a failure message
+   * `role="alert"` so it is announced; the slot itself is silent.
+   */
   children?: ReactNode;
 }
 
@@ -43,6 +46,8 @@ export function ConfirmDialog({
   const spring = usePreset('smooth');
   const fade = usePreset('fade');
   const t = useUiT();
+  // There is no trigger for Radix to return to (the caller owns `open`), so remember who had focus.
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <A.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -62,6 +67,19 @@ export function ConfirmDialog({
                 asChild
                 forceMount
                 onEscapeKeyDown={(e) => confirmLoading && e.preventDefault()}
+                // Runs before the dialog moves focus to Cancel.
+                onOpenAutoFocus={() => {
+                  opener.current = document.activeElement as HTMLElement | null;
+                }}
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  const at = document.activeElement;
+                  // Focus sent somewhere else on purpose stays there.
+                  const lost =
+                    !at || at === document.body || (e.target as HTMLElement).contains(at);
+                  if (lost && opener.current?.isConnected) opener.current.focus();
+                  opener.current = null;
+                }}
               >
                 <m.div
                   className="pointer-events-auto w-full max-w-[400px] rounded-sheet border border-border bg-surface p-6 text-text shadow-modal outline-none"

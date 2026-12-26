@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useUiT } from '../i18n/use-ui-t';
-import { addLeaveGuard, inAppDestination } from '../lib/unsaved-changes';
+import { addLeaveGuard, announceLeaveAsked, inAppDestination } from '../lib/unsaved-changes';
 import { ConfirmDialog } from './confirm-dialog';
 
 export interface UnsavedChangesGuard {
@@ -42,7 +42,13 @@ export function useUnsavedChangesGuard(dirty: boolean): UnsavedChangesGuard {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  const ask = useCallback((proceed: () => void) => setPending(() => proceed), []);
+  // Set once the person agrees to leave, so a full page load does not ask a second time.
+  const leaving = useRef(false);
+
+  const ask = useCallback((proceed: () => void) => {
+    announceLeaveAsked();
+    setPending(() => proceed);
+  }, []);
   const confirmLeave = useCallback(
     (proceed: () => void) => (dirtyRef.current ? ask(proceed) : proceed()),
     [ask],
@@ -51,6 +57,7 @@ export function useUnsavedChangesGuard(dirty: boolean): UnsavedChangesGuard {
   useEffect(() => {
     if (!dirty) return;
     const onUnload = (e: BeforeUnloadEvent) => {
+      if (leaving.current) return;
       e.preventDefault();
       e.returnValue = '';
     };
@@ -68,11 +75,17 @@ export function useUnsavedChangesGuard(dirty: boolean): UnsavedChangesGuard {
       e.stopPropagation();
       ask(() => router.push(to));
     };
+    // Typing again means the person is still here: warn once more from now on.
+    const onInput = () => {
+      leaving.current = false;
+    };
     const remove = addLeaveGuard(ask);
+    window.addEventListener('input', onInput, true);
     window.addEventListener('beforeunload', onUnload);
     window.addEventListener('click', onClick, true);
     return () => {
       remove();
+      window.removeEventListener('input', onInput, true);
       window.removeEventListener('beforeunload', onUnload);
       window.removeEventListener('click', onClick, true);
     };
@@ -87,7 +100,10 @@ export function useUnsavedChangesGuard(dirty: boolean): UnsavedChangesGuard {
       confirmLabel={t('unsaved.leave')}
       cancelLabel={t('unsaved.stay')}
       destructive
-      onConfirm={() => pending?.()}
+      onConfirm={() => {
+        leaving.current = true;
+        pending?.();
+      }}
     />
   );
 

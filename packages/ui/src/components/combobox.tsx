@@ -79,11 +79,6 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
           aria-label={props['aria-label']}
           id={field?.id}
           aria-describedby={field?.describedBy}
-          onKeyDown={(e) => {
-            if (e.key === 'Backspace' || e.key === 'Delete') {
-              if (removeLast()) e.preventDefault();
-            }
-          }}
           data-invalid={field?.invalid ?? false}
           className={cn(
             controlClass,
@@ -108,11 +103,17 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                   className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
                 >
                   {o.label}
-                  {/* A pointer shortcut only (a button cannot hold a button). Keys: Backspace
-                      removes the last pick, and Enter on a picked option in the list removes it. */}
+                  {/* Not a tab stop. Keys remove picks from the open list: Enter on a picked
+                      option, or Backspace in the empty search box for the last one. */}
                   <span
-                    aria-hidden="true"
-                    title={t('removeItem', { item: o.label })}
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={t('removeItem', { item: o.label })}
+                    // A screen reader activates with a click and no pointer.
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (e.detail === 0) toggle(o.value);
+                    }}
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();

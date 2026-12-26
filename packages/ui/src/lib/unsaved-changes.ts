@@ -40,6 +40,18 @@ type LeaveGuard = (proceed: () => void) => void;
 
 const guards: LeaveGuard[] = [];
 
+const askListeners = new Set<() => void>();
+
+/** Hear that the person is about to be asked, to close a menu or sheet the link was in. */
+export function onLeaveAsked(listener: () => void): () => void {
+  askListeners.add(listener);
+  return () => void askListeners.delete(listener);
+}
+
+export function announceLeaveAsked(): void {
+  askListeners.forEach((l) => l());
+}
+
 /** Register a form that has unsaved changes. Returns the way to take it off again. */
 export function addLeaveGuard(guard: LeaveGuard): () => void {
   guards.push(guard);

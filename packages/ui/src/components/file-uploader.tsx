@@ -31,6 +31,11 @@ export interface FileUploaderProps {
   disabled?: boolean;
   className?: string | undefined;
   compact?: boolean;
+  /**
+   * Accessible name of the browse button where a page has several uploaders, e.g. "Choose file:
+   * employee list". Start it with the button's visible words so voice control still finds it.
+   */
+  browseLabel?: string | undefined;
 }
 
 /** Drop zone + browse + camera. Keyboard: the zone is a button; Enter opens the file picker. */
@@ -44,6 +49,7 @@ export function FileUploader({
   disabled,
   className,
   compact,
+  browseLabel,
 }: FileUploaderProps) {
   const t = useUiT();
   const inputId = useId();
@@ -73,8 +79,9 @@ export function FileUploader({
     <div className={cn('flex flex-col gap-2', className)}>
       <div
         onDragOver={(e) => {
+          // Also when disabled: a drop nobody takes makes the browser open the file.
           e.preventDefault();
-          setOver(true);
+          if (!disabled) setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
@@ -84,7 +91,7 @@ export function FileUploader({
           over
             ? 'scale-[1.01] border-accent bg-accent-soft'
             : 'border-border-strong bg-surface-2/40',
-          disabled && 'pointer-events-none opacity-50',
+          disabled && 'cursor-not-allowed opacity-50',
         )}
       >
         <span
@@ -105,6 +112,7 @@ export function FileUploader({
             variant="secondary"
             leading={<ImageUp />}
             disabled={disabled}
+            aria-label={browseLabel}
             onClick={() => input.current?.click()}
           >
             {t('upload.browse')}
@@ -125,7 +133,7 @@ export function FileUploader({
           ref={input}
           id={inputId}
           type="file"
-          aria-label={t('upload.browse')}
+          aria-label={browseLabel ?? t('upload.browse')}
           className="sr-only"
           tabIndex={-1}
           accept={accept}

@@ -20,7 +20,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { cn } from '../lib/cn';
 import { useIsPhone } from '../lib/use-media-query';
 import { useHotkey } from '../lib/use-hotkey';
-import { requestLeave } from '../lib/unsaved-changes';
+import { onLeaveAsked, requestLeave } from '../lib/unsaved-changes';
 import { usePreset } from '../motion/provider';
 import { useThemeOptional, type ThemePreference } from '../theme/theme-provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -332,6 +332,7 @@ function TopBar({
   const fade = usePreset('fade');
   const unread = notifications.filter((n) => n.unread).length;
   const [bellOpen, setBellOpen] = useState(false);
+  useEffect(() => onLeaveAsked(() => setBellOpen(false)), []);
 
   return (
     <header
@@ -472,7 +473,7 @@ function TopBar({
             {t('shell.shortcuts')}
           </MenuItem>
           {onSignOut && (
-            <MenuItem icon={<LogOut />} onSelect={onSignOut}>
+            <MenuItem icon={<LogOut />} onSelect={() => requestLeave(onSignOut)}>
               {t('shell.signOut')}
             </MenuItem>
           )}
@@ -637,8 +638,8 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
   ) as NavItem[];
   const rest = nav.filter((n) => !primary.includes(n));
   const moreActive = rest.some((n) => isActive(pathname, n));
-  // The unsaved-changes guard takes over a link's click, so the sheet also closes on arrival.
-  useEffect(() => setMore(false), [pathname]);
+  // The unsaved-changes guard takes over a link's click, so it says when to close the sheet.
+  useEffect(() => onLeaveAsked(() => setMore(false)), []);
   return (
     <>
       <nav
