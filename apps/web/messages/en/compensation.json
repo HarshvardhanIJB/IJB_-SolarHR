@@ -315,7 +315,9 @@
     "discardTitle": "Discard this draft",
     "discardBody": "A discarded draft is kept in the history as withdrawn.",
     "discard": "Discard draft",
-    "notFound": "That version could not be found."
+    "notFound": "That version could not be found.",
+    "discardConfirmTitle": "Discard this draft?",
+    "keepDraft": "Keep it"
   },
   "report": {
     "validTitle": "Valid",

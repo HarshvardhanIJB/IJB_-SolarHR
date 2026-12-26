@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  ConfirmDialog,
   EmptyState,
   Select,
   Skeleton,
@@ -28,6 +29,7 @@ import {
   type VarianceRow,
 } from './hooks';
 import { LoadError } from '../load-error';
+import { useAsk } from './use-ask';
 
 /**
  * Change from last month, per person and in total, ranked by the size of the change, with the reasons
@@ -51,8 +53,8 @@ export function VariancePanel({ run }: { run: RunDetail }) {
       toast({ title: t('marked'), tone: 'positive' });
       void utils.payrollRun.invalidate();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const markAll = useAsk<string[]>();
   const rows = useMemo(() => {
     const list = (variance.data?.people ?? []).filter((p) => !onlyFlagged || p.flagged);
     // The biggest change first; people with the same change keep a fixed order (by name), never by id.
@@ -134,9 +136,8 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         {canMark && unreviewed.length > 0 && (
           <Button
             size="sm"
-            variant="primary"
             loading={mark.isPending}
-            onClick={() => mark.mutate({ runId: run.id, personIds: unreviewed })}
+            onClick={() => markAll.ask(unreviewed)}
             data-testid="mark-all"
           >
             {t('markAll')}
@@ -144,6 +145,19 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         )}
       </div>
       {canMark && data.unreviewed > 0 && <Banner tone="warning" title={t('mustReview')} />}
+      {mark.isError && <Banner tone="negative" title={errorText(mark.error)} />}
+      <ConfirmDialog
+        open={markAll.asked !== null}
+        onOpenChange={markAll.onOpenChange}
+        title={t('markAllTitle', { count: markAll.asked?.length ?? 0 })}
+        description={t('markAllText', {
+          previous: money(data.totals.net.previous),
+          current: money(data.totals.net.current),
+        })}
+        confirmLabel={t('markAll')}
+        cancelLabel={t('notYet')}
+        onConfirm={() => markAll.asked && mark.mutate({ runId: run.id, personIds: markAll.asked })}
+      />
       <ol
         className="flex flex-col divide-y divide-border rounded-card border border-border bg-surface shadow-card"
         aria-label={t('tableLabel')}
@@ -152,7 +166,7 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         {rows.map((row, i) => (
           <li
             key={row.personId}
-            className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"
+            className="grid grid-cols-1 gap-3 px-4 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_5rem] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"
             data-testid="variance-row"
             data-flagged={row.flagged}
             data-reviewed={row.reviewed}

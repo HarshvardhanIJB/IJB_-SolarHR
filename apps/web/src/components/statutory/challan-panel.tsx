@@ -5,6 +5,7 @@ import {
   Banner,
   Button,
   Card,
+  ConfirmDialog,
   DatePicker,
   Dialog,
   DialogContent,
@@ -22,6 +23,7 @@ import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { useDayLabel, useErrorText, useMoney, useStatutoryAccess, type ChallanRow } from './hooks';
 import { LoadError } from '../load-error';
+import { useAsk } from '../payroll-run/use-ask';
 
 const PROOF_TYPES = ['application/pdf', 'image/png', 'image/jpeg'];
 const PROOF_MAX = 25 * 1024 * 1024;
@@ -87,7 +89,12 @@ export function ChallanPanel({
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const withdrawing = useAsk<ChallanRow>();
   const rows = list.data ?? [];
+  // One accent button: the first record waiting for this person's confirmation, else recording proof.
+  const toConfirm = access.confirm
+    ? rows.find((r) => r.status === 'pending' && !r.mine)?.id
+    : undefined;
   const live = (kind: 'filed' | 'paid') =>
     rows.some((r) => r.kind === kind && (r.status === 'pending' || r.status === 'confirmed'));
   const canRecord = !proofOnly ? filingStatus !== 'open' : true;
@@ -115,7 +122,7 @@ export function ChallanPanel({
             </Button>
           )}
           <Button
-            variant={proofOnly ? 'primary' : 'secondary'}
+            variant={proofOnly && !toConfirm ? 'primary' : 'secondary'}
             onClick={(e) => {
               opener.current = e.currentTarget;
               setRecording('paid');
@@ -180,7 +187,7 @@ export function ChallanPanel({
                 {access.confirm && !r.mine && (
                   <>
                     <Button
-                      variant="primary"
+                      variant={r.id === toConfirm ? 'primary' : 'secondary'}
                       size="sm"
                       leading={<Check />}
                       loading={confirm.isPending}
@@ -206,7 +213,7 @@ export function ChallanPanel({
                       <Button
                         size="sm"
                         loading={withdraw.isPending}
-                        onClick={() => withdraw.mutate({ challanId: r.id })}
+                        onClick={() => withdrawing.ask(r)}
                       >
                         {t('withdraw')}
                       </Button>
@@ -218,6 +225,30 @@ export function ChallanPanel({
           </Card>
         ))}
       </ul>
+      <ConfirmDialog
+        open={withdrawing.asked !== null}
+        onOpenChange={withdrawing.onOpenChange}
+        title={t('withdrawTitle')}
+        description={
+          withdrawing.asked
+            ? [
+                t('trailLine', {
+                  kind: t(`trailKind.${withdrawing.asked.kind}`),
+                  date: day(withdrawing.asked.eventDate),
+                  reference: withdrawing.asked.referenceNo,
+                }),
+                ...(withdrawing.asked.amount !== null
+                  ? [t('amountLineNoDue', { paid: money(withdrawing.asked.amount) })]
+                  : []),
+                t('withdrawText'),
+              ].join('. ')
+            : ''
+        }
+        confirmLabel={t('withdraw')}
+        cancelLabel={t('keepRecord')}
+        destructive
+        onConfirm={() => withdrawing.asked && withdraw.mutate({ challanId: withdrawing.asked.id })}
+      />
       {recording && (
         <RecordDialog
           obligationId={obligationId}
@@ -280,7 +311,6 @@ function RecordDialog({
       toast({ title: t('recorded'), tone: 'positive' });
       onDone();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const differs =
     kind === 'paid' && dueAmount !== null && amount !== null && amount !== BigInt(dueAmount);
@@ -347,6 +377,7 @@ function RecordDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {record.isError && <Banner tone="negative" title={errorText(record.error)} />}
           <Field label={t('date')}>
             <DatePicker
               aria-label={t('date')}
@@ -361,6 +392,8 @@ function RecordDialog({
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               maxLength={40}
+              spellCheck={false}
+              autoComplete="off"
               data-testid="record-reference"
             />
           </Field>
@@ -380,7 +413,13 @@ function RecordDialog({
                 />
               </Field>
               <Field label={t('bankReference')}>
-                <Input value={bank} onChange={(e) => setBank(e.target.value)} maxLength={40} />
+                <Input
+                  value={bank}
+                  onChange={(e) => setBank(e.target.value)}
+                  maxLength={40}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
               </Field>
             </>
           )}
@@ -439,7 +478,6 @@ function RejectDialog({
       toast({ title: t('rejected'), tone: 'positive' });
       onDone();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -461,15 +499,18 @@ function RejectDialog({
           </>
         }
       >
-        <Field label={t('rejectComment')}>
-          <Textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={3}
-            maxLength={300}
-            data-testid="reject-comment"
-          />
-        </Field>
+        <div className="flex flex-col gap-4">
+          {reject.isError && <Banner tone="negative" title={errorText(reject.error)} />}
+          <Field label={t('rejectComment')}>
+            <Textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              rows={3}
+              maxLength={300}
+              data-testid="reject-comment"
+            />
+          </Field>
+        </div>
       </DialogContent>
     </Dialog>
   );

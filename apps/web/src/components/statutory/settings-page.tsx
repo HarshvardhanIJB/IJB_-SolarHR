@@ -5,6 +5,8 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
+  ConfirmDialog,
   DatePicker,
   Dialog,
   DialogContent,
@@ -32,6 +34,7 @@ import {
   type TemplateRow,
 } from './hooks';
 import { LoadError } from '../load-error';
+import { useAsk } from '../payroll-run/use-ask';
 import { ComplianceNav } from './section-nav';
 
 /** Registrations (read from the entities), owners, reminders, file layouts, register formats and the questions for the consultant. */
@@ -171,6 +174,7 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const entityName = (id: string) => entities.find(([i]) => i === id)?.[1] ?? '';
+  const clearing = useAsk<SettingsView['owners'][number]>();
   return (
     <Section id="owners" title={t('title')} text={t('text')}>
       <ul className="flex flex-col gap-2" data-testid="owners">
@@ -191,12 +195,7 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
                 · {o.kind ? tk(o.kind) : t('allKinds')} · {o.label}
               </p>
               {canManage && (
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    set.mutate({ legalEntityId: o.legalEntityId, kind: o.kind, owner: null })
-                  }
-                >
+                <Button size="sm" onClick={() => clearing.ask(o)}>
                   {t('clear')}
                 </Button>
               )}
@@ -204,6 +203,28 @@ function Owners({ data, canManage }: { data: SettingsView; canManage: boolean })
           </Card>
         ))}
       </ul>
+      <ConfirmDialog
+        open={clearing.asked !== null}
+        onOpenChange={clearing.onOpenChange}
+        title={t('clearTitle')}
+        description={t('clearText', {
+          owner: clearing.asked?.label ?? '',
+          entity: clearing.asked ? entityName(clearing.asked.legalEntityId) : '',
+          kind: clearing.asked?.kind ? tk(clearing.asked.kind) : t('allKinds'),
+          role: data.roles.find((r) => r.key === data.settings.fallbackRoleKey)?.name ?? '',
+        })}
+        confirmLabel={t('clear')}
+        cancelLabel={t('keep')}
+        destructive
+        onConfirm={() =>
+          clearing.asked &&
+          set.mutate({
+            legalEntityId: clearing.asked.legalEntityId,
+            kind: clearing.asked.kind,
+            owner: null,
+          })
+        }
+      />
       {canManage && entities.length > 0 && (
         <Card padding="md">
           <div className="grid gap-4 md:grid-cols-2">
@@ -553,14 +574,11 @@ function VersionDialog({
             />
           </Field>
           {notJson && <Banner tone="negative" title={t('notJson')} />}
-          <label className="flex items-center gap-2 text-callout">
-            <input
-              type="checkbox"
-              checked={verified}
-              onChange={(e) => setVerified(e.target.checked)}
-            />
-            {t('confirmed')}
-          </label>
+          <Checkbox
+            checked={verified}
+            onCheckedChange={(v) => setVerified(v === true)}
+            label={t('confirmed')}
+          />
         </div>
       </DialogContent>
     </Dialog>

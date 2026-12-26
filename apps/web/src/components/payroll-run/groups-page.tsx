@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   DatePicker,
   Dialog,
   DialogContent,
@@ -24,6 +25,7 @@ import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { useDayLabel, useErrorText, useRunAccess, type GroupView } from './hooks';
 import { PayrollSectionNav } from './section-nav';
+import { useAsk } from './use-ask';
 
 type Version = NonNullable<GroupView['current']>;
 
@@ -107,6 +109,7 @@ function GroupCard({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const v = group.current;
+  const switching = useAsk<true>();
   return (
     <li>
       <Card padding="md" data-testid="group" data-code={group.code}>
@@ -126,12 +129,26 @@ function GroupCard({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => update.mutate({ payGroupId: group.id, active: !group.active })}
+                onClick={() =>
+                  group.active
+                    ? switching.ask(true)
+                    : update.mutate({ payGroupId: group.id, active: true })
+                }
               >
                 {group.active ? t('switchOff') : t('switchOn')}
               </Button>
             </>
           )}
+          <ConfirmDialog
+            open={switching.asked !== null}
+            onOpenChange={switching.onOpenChange}
+            title={t('switchOffTitle', { name: group.name })}
+            description={t('switchOffText')}
+            confirmLabel={t('switchOff')}
+            cancelLabel={t('keepOn')}
+            destructive
+            onConfirm={() => update.mutate({ payGroupId: group.id, active: false })}
+          />
         </div>
         {v && (
           <dl className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -272,7 +289,13 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
                 )}
               </Field>
               <Field label={t('code')}>
-                <Input value={code} onChange={(e) => setCode(e.target.value)} maxLength={30} />
+                <Input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  maxLength={30}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
               </Field>
               <Field label={t('name')}>
                 <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
@@ -320,7 +343,12 @@ function GroupDialog({ group, onClose }: { group: GroupView | null; onClose: () 
             />
           </Field>
           <Field label={t('form.grades')} hint={t('form.gradesHint')}>
-            <Input value={grades} onChange={(e) => setGrades(e.target.value)} />
+            <Input
+              value={grades}
+              onChange={(e) => setGrades(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+            />
           </Field>
         </div>
       </DialogContent>

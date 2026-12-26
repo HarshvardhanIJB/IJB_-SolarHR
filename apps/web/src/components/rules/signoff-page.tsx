@@ -234,7 +234,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
             />
           </Field>
           <details className="rounded-control border border-border px-3 py-2">
-            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent">
               {t('correctSource')}
             </summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">

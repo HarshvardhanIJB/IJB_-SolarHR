@@ -306,7 +306,10 @@
     "notFound": "This filing was not found.",
     "owner": "Owner",
     "ownerLine": "{name}",
-    "toInbox": "Back to approvals"
+    "toInbox": "Back to approvals",
+    "withdrawTitle": "Withdraw this record?",
+    "withdrawText": "It stays in the trail as withdrawn and can be recorded again.",
+    "keepRecord": "Keep it"
   },
   "registers": {
     "title": "Statutory registers",
@@ -382,7 +385,10 @@
       "role": "Role",
       "person": "Person",
       "saved": "Owner saved.",
-      "cleared": "Owner cleared."
+      "cleared": "Owner cleared.",
+      "clearTitle": "Clear this owner?",
+      "clearText": "This removes the rule that makes {owner} the owner for {entity} ({kind}). Where no other rule names an owner, the fallback role {role} owns it.",
+      "keep": "Keep it"
     },
     "reminders": {
       "title": "Reminders",

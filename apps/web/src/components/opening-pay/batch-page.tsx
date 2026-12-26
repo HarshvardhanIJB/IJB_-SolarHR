@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardHeader,
+  ConfirmDialog,
   MoneyInput,
   Page,
   PageHeader,
@@ -20,6 +21,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { monthText, useMoney } from '../loans/hooks';
 import { ApprovalPanel } from '../org/approval-panel';
+import { useAsk } from '../payroll-run/use-ask';
 import { STATUS_TONE, useOpeningError, type OpeningReview } from './hooks';
 import { MonthsTable } from './months-table';
 
@@ -63,6 +65,7 @@ function Review({ data }: { data: OpeningReview }) {
     },
     onError: failed,
   });
+  const dropping = useAsk<true>();
   const { batch } = data;
   const figures = batch.kind === 'figures';
   const unsent = batch.status === 'dry_run_clean' || batch.status === 'dry_run_errors';
@@ -94,6 +97,14 @@ function Review({ data }: { data: OpeningReview }) {
                     : tr('fileIssue', { message: issue.message })}
                 </li>
               ))}
+              {batch.issues.length > 40 && (
+                <li>
+                  {/* The server keeps 200 issues at most: a full list may have been cut. */}
+                  {tr(batch.issues.length >= 200 ? 'moreAtLeast' : 'more', {
+                    count: batch.issues.length - 40,
+                  })}
+                </li>
+              )}
             </ul>
           </Banner>
         )}
@@ -110,12 +121,19 @@ function Review({ data }: { data: OpeningReview }) {
                   {tr('send')}
                 </Button>
               )}
-              <Button
-                loading={discard.isPending}
-                onClick={() => discard.mutate({ batchId: batch.id })}
-              >
+              <Button loading={discard.isPending} onClick={() => dropping.ask(true)}>
                 {tr('drop')}
               </Button>
+              <ConfirmDialog
+                open={dropping.asked !== null}
+                onOpenChange={dropping.onOpenChange}
+                title={tr('dropTitle')}
+                description={tr('dropText')}
+                confirmLabel={tr('drop')}
+                cancelLabel={tr('keep')}
+                destructive
+                onConfirm={() => discard.mutate({ batchId: batch.id })}
+              />
             </div>
           </Card>
         )}

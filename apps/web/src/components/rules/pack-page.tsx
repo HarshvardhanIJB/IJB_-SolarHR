@@ -219,7 +219,7 @@ export function PackPage({
                       aria-current={v.id === versionId ? 'true' : undefined}
                       onClick={() => setChoice(v.id)}
                       className={
-                        'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent-soft ' +
+                        'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent ' +
                         (v.id === versionId
                           ? 'border-l-2 border-accent'
                           : 'border-l-2 border-transparent hover:border-border-strong')

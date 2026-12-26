@@ -2,9 +2,11 @@
 
 import {
   Badge,
+  Banner,
   Button,
   Card,
   CardHeader,
+  ConfirmDialog,
   Dialog,
   DialogContent,
   EmptyState,
@@ -32,6 +34,7 @@ import {
   type PersonRow,
   type RunDetail,
 } from './hooks';
+import { useAsk } from './use-ask';
 
 const TONE = {
   pending: 'warning',
@@ -65,6 +68,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   const utils = trpc.useUtils();
   const list = trpc.payrollRun.adjustments.list.useQuery({ runId: run.id }, { retry: false });
   const [adding, setAdding] = useState(false);
+  const withdrawing = useAsk<AdjustmentRow>();
   const withdraw = trpc.payrollRun.adjustments.withdraw.useMutation({
     onSuccess: () => void utils.payrollRun.invalidate(),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
@@ -122,11 +126,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                   {t(`status_${a.status}` as never)}
                 </Badge>
                 {a.status === 'pending' && canAdd && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => withdraw.mutate({ adjustmentId: a.id })}
-                  >
+                  <Button size="sm" variant="ghost" onClick={() => withdrawing.ask(a)}>
                     {t('withdraw')}
                   </Button>
                 )}
@@ -145,6 +145,22 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
           </li>
         ))}
       </ul>
+      <ConfirmDialog
+        open={withdrawing.asked !== null}
+        onOpenChange={withdrawing.onOpenChange}
+        title={t('withdrawTitle')}
+        description={t('withdrawText', {
+          type: withdrawing.asked?.typeLabel ?? '',
+          name: withdrawing.asked?.personName ?? '',
+          amount: money(withdrawing.asked?.amount),
+        })}
+        confirmLabel={t('withdraw')}
+        cancelLabel={t('keep')}
+        destructive
+        onConfirm={() =>
+          withdrawing.asked && withdraw.mutate({ adjustmentId: withdrawing.asked.id })
+        }
+      />
       {adding && <AdjustmentDialog run={run} people={people} onClose={() => setAdding(false)} />}
     </section>
   );
@@ -179,7 +195,6 @@ function AdjustmentDialog({
       void utils.payrollRun.invalidate();
       onClose();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -211,6 +226,7 @@ function AdjustmentDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {create.isError && <Banner tone="negative" title={errorText(create.error)} />}
           <Field label={t('person')}>
             <Select
               value={person}
@@ -230,7 +246,11 @@ function AdjustmentDialog({
               aria-label={t('type')}
             />
           </Field>
-          <Field label={t('amount')} hint={t('amountHint')}>
+          <Field
+            label={t('amount')}
+            hint={t('amountHint')}
+            error={amount.trim() && !paise ? t('amountInvalid') : undefined}
+          >
             <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </Field>
           <Field label={t('reason')}>
@@ -254,6 +274,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   const utils = trpc.useUtils();
   const list = trpc.payrollRun.holds.list.useQuery({ runId: run.id }, { retry: false });
   const [holding, setHolding] = useState(false);
+  const lifting = useAsk<HoldRow>();
   const lift = trpc.payrollRun.holds.lift.useMutation({
     onSuccess: () => {
       toast({ title: t('lifted') });
@@ -299,7 +320,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                   {t(`status_${h.status}` as never)}
                 </Badge>
                 {canHold && (h.status === 'pending' || h.status === 'approved') && (
-                  <Button size="sm" variant="ghost" onClick={() => lift.mutate({ holdId: h.id })}>
+                  <Button size="sm" variant="ghost" onClick={() => lifting.ask(h)}>
                     {t('lift')}
                   </Button>
                 )}
@@ -318,6 +339,16 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
           </li>
         ))}
       </ul>
+      <ConfirmDialog
+        open={lifting.asked !== null}
+        onOpenChange={lifting.onOpenChange}
+        title={t('liftTitle', { name: lifting.asked?.personName ?? '' })}
+        description={t('liftText')}
+        confirmLabel={t('lift')}
+        cancelLabel={t('keep')}
+        destructive
+        onConfirm={() => lifting.asked && lift.mutate({ holdId: lifting.asked.id })}
+      />
       {holding && <HoldDialog run={run} people={people} onClose={() => setHolding(false)} />}
     </section>
   );
@@ -347,7 +378,6 @@ function HoldDialog({
       void utils.payrollRun.invalidate();
       onClose();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -372,6 +402,7 @@ function HoldDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {request.isError && <Banner tone="negative" title={errorText(request.error)} />}
           <Field label="">
             <Select
               value={person}
@@ -410,6 +441,7 @@ function Releases({ run }: { run: RunDetail }) {
   const done = () => void utils.payrollRun.invalidate();
   const select = trpc.payrollRun.holds.select.useMutation({ onSuccess: done, onError });
   const unselect = trpc.payrollRun.holds.unselect.useMutation({ onSuccess: done, onError });
+  const dropping = useAsk<{ personId: string; personName: string }>();
   const list = releasable.data ?? [];
   if (list.length === 0 && chosen.size === 0 && !releasable.isError) return null;
   return (
@@ -434,7 +466,6 @@ function Releases({ run }: { run: RunDetail }) {
                 </div>
                 <Button
                   size="sm"
-                  variant="primary"
                   loading={select.isPending}
                   onClick={() => select.mutate({ runId: run.id, holdId: h.id })}
                   data-testid="release"
@@ -455,11 +486,7 @@ function Releases({ run }: { run: RunDetail }) {
                     {p.personName}
                   </p>
                   <Badge tone="positive">{t('chosen')}</Badge>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => unselect.mutate({ runId: run.id, personId: p.personId })}
-                  >
+                  <Button size="sm" variant="ghost" onClick={() => dropping.ask(p)}>
                     {t('undo')}
                   </Button>
                 </div>
@@ -467,6 +494,17 @@ function Releases({ run }: { run: RunDetail }) {
             </li>
           ))}
       </ul>
+      <ConfirmDialog
+        open={dropping.asked !== null}
+        onOpenChange={dropping.onOpenChange}
+        title={t('undoTitle', { name: dropping.asked?.personName ?? '' })}
+        description={t('undoText')}
+        confirmLabel={t('undo')}
+        cancelLabel={t('keep')}
+        onConfirm={() =>
+          dropping.asked && unselect.mutate({ runId: run.id, personId: dropping.asked.personId })
+        }
+      />
     </section>
   );
 }

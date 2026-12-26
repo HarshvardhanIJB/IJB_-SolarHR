@@ -206,7 +206,23 @@
       "cancelled": "The run is cancelled."
     },
     "reviewFirst": "Mark every person who needs a look as looked at before you pass the run on.",
-    "toVariance": "Open the changes"
+    "toVariance": "Open the changes",
+    "keepHolding": "Keep holding.",
+    "releasedEarly": "Let go too soon: the run is not locked. Hold until the bar is full.",
+    "figures": {
+      "net": "Net pay {amount} for {people, plural, one {# person} other {# people}}.",
+      "payNet": "This run pays {amount}.",
+      "flagged": "{count, plural, one {# change was marked to look at.} other {# changes were marked to look at.}}"
+    },
+    "confirm": {
+      "notYet": "Not yet",
+      "sendTitle": "Send this run for checking?",
+      "sendText": "A second person checks the changes next.",
+      "verifyTitle": "Pass this run to approval?",
+      "verifyText": "You are saying you have looked at the changes.",
+      "approveTitle": "Approve this run?",
+      "approveText": "You are approving these figures for locking."
+    }
   },
   "checks": {
     "title": "Before the run can go on",
@@ -450,7 +466,10 @@
       "held": "Held",
       "blocked": "Cannot be calculated"
     },
-    "ruleChanged": "{rule} rule changed on {date}"
+    "ruleChanged": "{rule} rule changed on {date}",
+    "markAllTitle": "{count, plural, one {Mark # change as looked at?} other {Mark # changes as looked at?}}",
+    "markAllText": "Net pay for the whole run goes from {previous} last month to {current}. Marking them lets the run be passed on.",
+    "notYet": "Not yet"
   },
   "adjustments": {
     "title": "One-off earnings and deductions",
@@ -483,7 +502,11 @@
       "sendBackTitle": "Send this one-off back",
       "sendBackBody": "It returns to whoever asked for it, with your comment."
     },
-    "noFigures": "The amount is shown only to people who may see pay."
+    "noFigures": "The amount is shown only to people who may see pay.",
+    "withdrawTitle": "Withdraw this one-off?",
+    "withdrawText": "{type} for {name} {amount} will not count in this run.",
+    "keep": "Keep it",
+    "amountInvalid": "Enter an amount above zero in rupees, with at most two decimals."
   },
   "holds": {
     "title": "Held pay",
@@ -516,7 +539,12 @@
       "rejectBody": "The person is paid in the run as usual.",
       "sendBackTitle": "Send this hold back",
       "sendBackBody": "It returns to whoever asked for it, with your comment."
-    }
+    },
+    "liftTitle": "Lift the hold on {name}’s pay?",
+    "liftText": "They are paid in this run as usual. To hold again, a new request needs approval.",
+    "keep": "Keep it",
+    "undoTitle": "Take {name}’s held pay out of this run?",
+    "undoText": "It stays held and can be chosen again."
   },
   "sheet": {
     "back": "Back to the run",
@@ -675,7 +703,10 @@
       "cancel": "Cancel",
       "saved": "Saved."
     },
-    "noEntity": "Every legal entity you can manage already has a pay group."
+    "noEntity": "Every legal entity you can manage already has a pay group.",
+    "switchOffTitle": "Switch off {name}?",
+    "switchOffText": "It is no longer an active pay group, so it cannot be chosen when a new run is opened. You can switch it on again.",
+    "keepOn": "Keep it on"
   },
   "settings": {
     "title": "Payroll settings",
