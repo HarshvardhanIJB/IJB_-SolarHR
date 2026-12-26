@@ -81,6 +81,7 @@ test('the maker makes the August file, a second person releases it, the bank ans
 
   // The maker cannot release their own file.
   await maker.page.getByTestId('release-file').click();
+  await maker.page.getByRole('alertdialog').getByRole('button', { name: 'Release' }).click();
   await expect(
     maker.page.getByText('You made this request, so someone else has to approve it.'),
   ).toBeVisible();
@@ -89,6 +90,7 @@ test('the maker makes the August file, a second person releases it, the bank ans
   // A second person releases it, then it can be downloaded.
   await open(releaser.page, bank(run));
   await releaser.page.getByTestId('release-file').click();
+  await releaser.page.getByRole('alertdialog').getByRole('button', { name: 'Release' }).click();
   await expect(releaser.page.getByTestId('bank-file')).toHaveAttribute('data-status', 'released');
   const file = await downloaded(releaser.page, () =>
     releaser.page.getByTestId('download-file').click(),
@@ -144,6 +146,7 @@ test('the maker makes the August file, a second person releases it, the bank ans
     .locator('[data-testid=bank-file][data-kind=reissue]')
     .getByTestId('release-file')
     .click();
+  await releaser.page.getByRole('alertdialog').getByRole('button', { name: 'Release' }).click();
   await expect(releaser.page.locator('[data-testid=bank-file][data-kind=reissue]')).toHaveAttribute(
     'data-status',
     'released',
@@ -304,6 +307,7 @@ test('the supplementary run pays the released person and the worker makes their 
   await expect(maker.page.getByTestId('file-count')).toHaveText('2');
   await open(releaser.page, bank(supp));
   await releaser.page.getByTestId('release-file').click();
+  await releaser.page.getByRole('alertdialog').getByRole('button', { name: 'Release' }).click();
   await expect(releaser.page.getByTestId('bank-file')).toHaveAttribute('data-status', 'released');
   for (let i = 0; i < 2; i += 1) {
     const sent = releaser.page.locator('[data-testid=payment-row][data-status=sent]');

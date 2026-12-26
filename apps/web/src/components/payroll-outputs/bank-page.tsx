@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   Checkbox,
+  ConfirmDialog,
   DatePicker,
   Dialog,
   DialogContent,
@@ -26,6 +27,8 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useOrgToday } from '../org-today';
 import { useRunTitle } from '../payroll-run/hooks';
+import { useAsk } from '../payroll-run/use-ask';
+import { useLostRefusal } from '../payroll-run/use-lost-refusal';
 import {
   saveLink,
   useDayLabel,
@@ -92,22 +95,35 @@ function Bank({ runId }: { runId: string }) {
     void utils.payrollOutputs.payments.invalidate();
     void utils.payrollRun.runs.get.invalidate({ runId });
   };
+  const lost = useLostRefusal(errorText);
   const markPaid = trpc.payrollOutputs.payments.recordRunPaid.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('runPaid'), tone: 'positive' });
       refresh();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const paying = useAsk<true>();
+  // The run's own total of what it pays, as the server worked it out; shown only to those who may see it.
+  const run = trpc.payrollRun.runs.get.useQuery({ runId }, { retry: false });
+  const paidTotal = run.data?.totals?.payNet;
   const s = state.data;
   const latest = (payments.data ?? []).filter((p) => p.latest);
   const reissuable = latest.filter((p) => p.status === 'failed' || p.status === 'returned');
+  const released = (files.data ?? []).filter((f) => f.status === 'released');
+  // One accent button on the page: recording the run, else the next file to release, else making one.
+  const canRecordRun = !!s && s.run.status !== 'paid' && s.allPaid && access.pay;
+  const nextRelease =
+    !canRecordRun && access.release
+      ? (files.data ?? []).find((f) => f.status === 'generated')?.id
+      : undefined;
   return (
     <div className="flex flex-col gap-6">
       {state.isError && <LoadError query={state} title={errorText(state.error)} />}
       {s && (
         <Card padding="md" data-testid="settlement">
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <p className="basis-full text-caption text-text-2">{t('settlementCounts')}</p>
             <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-2 text-callout sm:grid-cols-3 lg:grid-cols-6">
               {(['payable', 'paid', 'sent', 'failed', 'returned', 'notInAFile'] as const).map(
                 (k) => (
@@ -130,9 +146,9 @@ function Bank({ runId }: { runId: string }) {
               <Button
                 variant="primary"
                 leading={<CheckCircle2 />}
-                disabled={!s.run.canRecord}
+                disabled={!s.run.canRecord || run.isLoading || !files.data}
                 loading={markPaid.isPending}
-                onClick={() => markPaid.mutate({ runId })}
+                onClick={() => paying.ask(true)}
                 data-testid="record-run-paid"
               >
                 {t('recordPaid')}
@@ -142,6 +158,25 @@ function Bank({ runId }: { runId: string }) {
           {s.allPaid && s.run.status !== 'paid' && !s.run.canRecord && (
             <p className="mt-3 text-callout text-text-2">{t('recordPaidWho')}</p>
           )}
+          {markPaid.isError && (
+            <Banner tone="negative" title={errorText(markPaid.error)} className="mt-3" />
+          )}
+          <ConfirmDialog
+            open={paying.asked !== null}
+            onOpenChange={paying.onOpenChange}
+            title={t('paidConfirm.title')}
+            description={[
+              t('paidConfirm.text', {
+                people: s.paid,
+                files: new Set(released.map((f) => f.batchNo)).size,
+              }),
+              ...(paidTotal ? [t('paidConfirm.amount', { amount: money(paidTotal) })] : []),
+              t('paidConfirm.final'),
+            ].join(' ')}
+            confirmLabel={t('recordPaid')}
+            cancelLabel={t('paidConfirm.notYet')}
+            onConfirm={() => markPaid.mutate({ runId })}
+          />
         </Card>
       )}
 
@@ -154,7 +189,7 @@ function Bank({ runId }: { runId: string }) {
             {access.generate && (
               <Button
                 ref={makeButton}
-                variant="primary"
+                variant={canRecordRun || nextRelease ? 'secondary' : 'primary'}
                 leading={<Send />}
                 onClick={() => setMaking([])}
                 data-testid="make-file"
@@ -176,7 +211,7 @@ function Bank({ runId }: { runId: string }) {
         )}
         <ul className="flex flex-col gap-3" data-testid="bank-files">
           {(files.data ?? []).map((f) => (
-            <FileCard key={f.id} file={f} onChanged={refresh} />
+            <FileCard key={f.id} file={f} primary={f.id === nextRelease} onChanged={refresh} />
           ))}
         </ul>
       </section>
@@ -354,20 +389,30 @@ function PaymentLine({
   );
 }
 
-function FileCard({ file, onChanged }: { file: BankFile; onChanged: () => void }) {
+function FileCard({
+  file,
+  primary,
+  onChanged,
+}: {
+  file: BankFile;
+  primary: boolean;
+  onChanged: () => void;
+}) {
   const t = useTranslations('payrollOutputs.bank');
   const errorText = useErrorText();
   const access = useOutputsAccess();
   const money = useMoney();
   const day = useDayLabel();
   const [rejecting, setRejecting] = useState(false);
+  const lost = useLostRefusal(errorText);
   const release = trpc.payrollOutputs.bank.release.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('released'), tone: 'positive' });
       onChanged();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const releasing = useAsk<true>();
   const download = trpc.payrollOutputs.bank.download.useMutation({
     onSuccess: (link) => {
       saveLink(link.url, link.fileName);
@@ -430,10 +475,10 @@ function FileCard({ file, onChanged }: { file: BankFile; onChanged: () => void }
           {file.status === 'generated' && access.release && (
             <>
               <Button
-                variant="primary"
+                variant={primary ? 'primary' : 'secondary'}
                 size="sm"
                 loading={release.isPending}
-                onClick={() => release.mutate({ fileId: file.id })}
+                onClick={() => releasing.ask(true)}
                 data-testid="release-file"
               >
                 {t('release')}
@@ -459,6 +504,23 @@ function FileCard({ file, onChanged }: { file: BankFile; onChanged: () => void }
       {file.status === 'generated' && (
         <p className="mt-3 text-callout text-text-2">{t('waitingRelease')}</p>
       )}
+      {release.isError && file.status === 'generated' && (
+        <Banner tone="negative" title={errorText(release.error)} className="mt-3" />
+      )}
+      <ConfirmDialog
+        open={releasing.asked !== null}
+        onOpenChange={releasing.onOpenChange}
+        title={t('releaseConfirm.title', { batch: file.batchNo })}
+        description={t('releaseConfirm.text', {
+          amount: money(file.total),
+          people: file.people,
+          date: day(file.valueDate),
+          hash: file.controlHash,
+        })}
+        confirmLabel={t('release')}
+        cancelLabel={t('releaseConfirm.notYet')}
+        onConfirm={() => release.mutate({ fileId: file.id })}
+      />
       {rejecting && (
         <RejectDialog fileId={file.id} onClose={() => setRejecting(false)} onDone={onChanged} />
       )}
@@ -478,12 +540,13 @@ function RejectDialog({
   const t = useTranslations('payrollOutputs.bank.rejectDialog');
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
+  const lost = useLostRefusal(errorText);
   const reject = trpc.payrollOutputs.bank.reject.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       onDone();
       onClose();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -505,9 +568,16 @@ function RejectDialog({
           </>
         }
       >
-        <Field label={t('comment')}>
-          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={300} />
-        </Field>
+        <div className="flex flex-col gap-4">
+          {reject.isError && <Banner tone="negative" title={errorText(reject.error)} />}
+          <Field label={t('comment')}>
+            <Textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              maxLength={300}
+            />
+          </Field>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -545,18 +615,32 @@ function MakeFileDialog({
   const usable = (layouts.data ?? []).filter((l) => l.active);
   const layout = layoutId || usable[0]?.id || '';
   const account = accountId || accounts.data?.[0]?.id || '';
+  const lost = useLostRefusal(errorText);
   const generate = trpc.payrollOutputs.bank.generate.useMutation({
+    onError: lost.onError,
     onSuccess: (result) => {
       if (result.ok) {
         toast({ title: t('made', { count: result.files.length }), tone: 'positive' });
         onMade();
-      } else if (result.reason === 'missing_accounts')
+        return;
+      }
+      if (lost.gone())
+        toast({
+          title: t(
+            result.reason === 'missing_accounts'
+              ? 'missingTitle'
+              : result.reason === 'file_problems'
+                ? 'problemsTitle'
+                : 'nothing',
+          ),
+          tone: 'negative',
+        });
+      if (result.reason === 'missing_accounts')
         setOutcome({ kind: 'missing', people: result.people });
       else if (result.reason === 'file_problems')
         setOutcome({ kind: 'problems', problems: result.problems });
       else setOutcome({ kind: 'nothing' });
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const ready = !!layout && !!account && /^\d{4}-\d{2}-\d{2}$/.test(valueDate);
   return (
@@ -594,6 +678,7 @@ function MakeFileDialog({
         <div className="flex flex-col gap-4">
           {/* A layout or account list that did not load is said so, with a retry: an empty list
               would read as "no layout" or "no company bank account". */}
+          {generate.isError && <Banner tone="negative" title={errorText(generate.error)} />}
           {layouts.isError && <LoadError query={layouts} />}
           {accounts.isError && <LoadError query={accounts} />}
           <Field label={t('layout')}>
@@ -672,13 +757,14 @@ function RecordDialog({
   const [status, setStatus] = useState<'paid' | 'failed' | 'returned'>('paid');
   const [reason, setReason] = useState('');
   const [date, setDate] = useState(today);
+  const lost = useLostRefusal(errorText);
   const record = trpc.payrollOutputs.payments.record.useMutation({
+    onError: lost.onError,
     onSuccess: () => {
       toast({ title: t('saved'), tone: 'positive' });
       onDone();
       onClose();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const needsReason = status !== 'paid';
   return (
@@ -710,6 +796,7 @@ function RecordDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {record.isError && <Banner tone="negative" title={errorText(record.error)} />}
           <Field label={t('status')}>
             <Select
               aria-label={t('status')}
@@ -735,6 +822,8 @@ function RecordDialog({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 maxLength={200}
+                spellCheck={false}
+                autoComplete="off"
                 data-testid="record-reason"
               />
             </Field>
@@ -764,9 +853,12 @@ function ImportDialog({
   const [layoutId, setLayoutId] = useState('');
   const [text, setText] = useState('');
   const layout = layoutId || usable[0]?.id || '';
+  const lost = useLostRefusal(errorText);
   const run = trpc.payrollOutputs.payments.importResponse.useMutation({
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-    onSuccess: (result) => {
+    onError: lost.onError,
+    onSuccess: (result, input) => {
+      if (input.commit && !result.committed && lost.gone())
+        toast({ title: t('notSaved'), tone: 'negative' });
       if (result.committed) {
         toast({ title: t('done', { count: result.applied }), tone: 'positive' });
         onDone();
@@ -807,6 +899,7 @@ function ImportDialog({
         }
       >
         <div className="flex flex-col gap-4">
+          {run.isError && <Banner tone="negative" title={errorText(run.error)} />}
           <Field label={t('layout')}>
             <Select
               aria-label={t('layout')}

@@ -128,6 +128,7 @@ export function RunPage({ runId }: { runId: string }) {
                 run={data}
                 blocking={checks.data?.blocking ?? 0}
                 unreviewed={variance.data?.unreviewed ?? 0}
+                flagged={variance.data?.flagged ?? 0}
                 onTab={choose}
               />
             </TabPanel>
@@ -160,11 +161,13 @@ function Overview({
   run,
   blocking,
   unreviewed,
+  flagged,
   onTab,
 }: {
   run: RunDetail;
   blocking: number;
   unreviewed: number;
+  flagged: number;
   onTab: (tab: string) => void;
 }) {
   const t = useTranslations('payrollRun.run');
@@ -220,6 +223,7 @@ function Overview({
         stale={run.stale.length > 0}
         blocking={blocking}
         unreviewed={unreviewed}
+        flagged={flagged}
         onTab={onTab}
       />
       {run.status === 'locked' && (

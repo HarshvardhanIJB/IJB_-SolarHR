@@ -164,7 +164,7 @@ export function RowList<T>({
                   else setOpen(i);
                 }}
                 onKeyDown={(e) => onHeaderKey(e, i)}
-                className="flex w-full items-center gap-2 rounded-card p-3 text-left text-body outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+                className="flex w-full items-center gap-2 rounded-card p-3 text-left text-body outline-none focus-visible:ring-3 focus-visible:ring-accent"
               >
                 {expanded ? (
                   <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-text-2" />
