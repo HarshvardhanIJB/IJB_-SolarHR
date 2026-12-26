@@ -19,7 +19,9 @@ import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { CheckInPhotoButton } from './check-in-photo';
 import { formatClock, useClock, useErrorText, type PunchStatus } from './hooks';
+import { LocationNoticeDialog } from './location-notice';
 import { currentPosition, imageToJpegBase64 } from './selfie';
 
 type Kind = 'office' | 'wfh' | 'on_duty';
@@ -27,10 +29,13 @@ type Kind = 'office' | 'wfh' | 'on_duty';
 /**
  * The one large action: punch in or out. Server time decides; this screen sends the device clock
  * beside it, one idempotency key per press (kept across retries), and says plainly what is
- * captured and why. The optional selfie and location are asked for only when the policy says so.
+ * captured and why. The optional selfie and location are asked for only when the policy says so,
+ * and the location notice is shown before the browser is first asked where the person is.
  */
 export function PunchCard() {
   const t = useTranslations('attendance.punch');
+  const tn = useTranslations('attendance.locationNotice');
+  const tc = useTranslations('attendance.checkIn');
   const utils = trpc.useUtils();
   const isPhone = useIsPhone();
   const clock = useClock();
@@ -43,7 +48,10 @@ export function PunchCard() {
   const [failure, setFailure] = useState<string | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [selfieOpen, setSelfieOpen] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState<'punch' | 'read' | null>(null);
   const attempt = useRef<string | null>(null);
+  /** False after "Not now": this punch goes without a position. */
+  const share = useRef(true);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // Replaces the card only when the first load failed; a refresh that fails keeps the card on screen.
@@ -67,14 +75,20 @@ export function PunchCard() {
   const tz = clock.timeZone;
   const next = data.next;
   const lastIn = [...data.punches].reverse().find((p) => p.direction === 'in');
+  // A check-out is of the same kind as the check-in it closes.
+  const lastKind = data.punches.at(-1)?.kind as Kind | undefined;
+  const sending: Kind = next === 'out' && lastKind ? lastKind : kind;
+  const { location } = data.capture;
+  const reads = location !== 'off' && sending !== 'wfh';
+  const notice = data.capture.notice;
+  const unread = notice !== null && notice.retentionDays !== null && !notice.accepted;
 
   const send = async (selfie: { mediaType: 'image/jpeg'; base64: string } | null) => {
     setBusy(true);
     setFailure(null);
     attempt.current ??= `web-${crypto.randomUUID()}`;
     try {
-      const position =
-        data.capture.location !== 'off' && kind === 'office' ? await currentPosition() : null;
+      const position = reads && share.current ? await currentPosition() : null;
       const result = await punch.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
@@ -107,7 +121,7 @@ export function PunchCard() {
     }
   };
 
-  const onPress = () => {
+  const capture = () => {
     if (data.capture.selfie !== 'off') {
       if (!data.capture.consent) setConsentOpen(true);
       else setSelfieOpen(true);
@@ -116,16 +130,51 @@ export function PunchCard() {
     void send(null);
   };
 
-  const items: TimelineItem[] = data.punches.map((p) => ({
-    id: p.id,
-    title: t(p.direction === 'in' ? 'timelineIn' : 'timelineOut'),
-    time: formatClock(p.at, tz),
-    dateTime: p.at,
-    tone: p.direction === 'in' ? 'positive' : 'neutral',
-    body: [t(`kind.${p.kind as Kind}`), p.source === 'system' ? t('byServer') : null]
-      .filter(Boolean)
-      .join(' · '),
-  }));
+  const onPress = () => {
+    share.current = true;
+    if (reads && unread) setNoticeOpen('punch');
+    else capture();
+  };
+
+  const decline = () => {
+    const asked = noticeOpen;
+    setNoticeOpen(null);
+    if (asked !== 'punch') return;
+    // Where the policy refuses a punch without a location, there is nothing to send.
+    if (location === 'refuse' && sending === 'office') {
+      setFailure(tn('refused'));
+      return;
+    }
+    share.current = false;
+    capture();
+  };
+
+  // Punches and check-ins of the day in one line, in the order they happened.
+  const items: TimelineItem[] = [
+    ...data.punches.map((p): TimelineItem => ({
+      id: p.id,
+      title: t(p.direction === 'in' ? 'timelineIn' : 'timelineOut'),
+      time: formatClock(p.at, tz),
+      dateTime: p.at,
+      tone: p.direction === 'in' ? 'positive' : 'neutral',
+      body: [t(`kind.${p.kind as Kind}`), p.source === 'system' ? t('byServer') : null]
+        .filter(Boolean)
+        .join(' · '),
+    })),
+    ...data.checkIns.map((c): TimelineItem => ({
+      id: c.id,
+      title: c.place ?? tc('item'),
+      time: formatClock(c.at, tz),
+      dateTime: c.at,
+      tone: 'neutral',
+      body: (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="break-words">{[tc('item'), c.note].filter(Boolean).join(' · ')}</span>
+          {c.hasPhoto && <CheckInPhotoButton checkInId={c.id} />}
+        </span>
+      ),
+    })),
+  ].sort((a, b) => (a.dateTime ?? '').localeCompare(b.dateTime ?? ''));
 
   return (
     <Card padding="lg" className="flex flex-col gap-5" aria-labelledby="punch-title">
@@ -160,6 +209,17 @@ export function PunchCard() {
 
       {status.isError && <LoadError query={status} title={errorText(status.error)} />}
       {failure && <Banner tone="negative" title={failure} />}
+      {unread && location === 'refuse' && (
+        <Banner
+          tone="warning"
+          title={tn('refused')}
+          action={
+            <Button size="sm" onClick={() => setNoticeOpen('read')} data-testid="notice-read">
+              {tn('read')}
+            </Button>
+          }
+        />
+      )}
 
       <Button
         variant="primary"
@@ -180,8 +240,16 @@ export function PunchCard() {
         </p>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-callout text-text-2">
           <li>{t('captureTime')}</li>
-          {data.capture.location !== 'off' && (
-            <li>{t(data.capture.boundary ? 'captureLocation' : 'captureLocationNone')}</li>
+          {location !== 'off' && sending === 'wfh' && <li>{t('captureHome')}</li>}
+          {reads && (
+            <li>
+              {t(data.capture.boundary ? 'captureLocation' : 'captureLocationNone')}{' '}
+              {notice?.retentionDays == null
+                ? t('captureNotKept')
+                : notice.accepted
+                  ? t('captureKept', { days: notice.retentionDays })
+                  : t('captureKeptAfter')}
+            </li>
           )}
           {data.capture.selfie !== 'off' && <li>{t(`captureSelfie.${data.capture.selfie}`)}</li>}
         </ul>
@@ -192,6 +260,20 @@ export function PunchCard() {
           <h3 className="mb-2 text-headline">{t('today')}</h3>
           <Timeline items={items} />
         </div>
+      )}
+
+      {noticeOpen && notice?.retentionDays != null && location !== 'off' && (
+        <LocationNoticeDialog
+          days={notice.retentionDays}
+          mode={location}
+          onDismiss={() => setNoticeOpen(null)}
+          onDecline={decline}
+          onAccepted={() => {
+            const asked = noticeOpen;
+            setNoticeOpen(null);
+            if (asked === 'punch') capture();
+          }}
+        />
       )}
 
       <Dialog open={consentOpen} onOpenChange={setConsentOpen}>

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
+  attendancePositions,
   attendancePunches,
   auditLog,
   documentVersions,
@@ -33,7 +34,8 @@ import { SELFIE_CONSENT_TEXT, grantRole, seedAttendanceForTest } from './testing
 /*
  * Optional capture, switched by policy data: a selfie (own consent, retention from policy, viewing
  * needs a permission and is audited), the location check against a boundary (refused or flagged as
- * the policy says; position and accuracy never stored), and a rule change in the middle of a month.
+ * the policy says; no position stored without the location notice accepted, and none ever audited),
+ * and a rule change in the middle of a month.
  * The policy versions here are test fixtures.
  */
 
@@ -208,7 +210,7 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
       ).rejects.toMatchObject({ code: 'errors.attendance.locationUnavailable' });
     });
 
-    it('accepts a punch inside the boundary, keeps only the result, and never stores or audits the position', async () => {
+    it('accepts a punch inside the boundary, keeps only the result where no notice was accepted, and never audits the position', async () => {
       const result = await as(sameer, (s) =>
         punch(
           s,
@@ -228,7 +230,7 @@ describe.skipIf(!gate.available)('capture rules (database)', () => {
         .where(eq(attendancePunches.id, result.punchId));
       expect(row!.locationDistanceM).toBeLessThan(20);
       expect(row!.locationAccuracyM).toBe(12);
-      expect(Object.keys(row!)).not.toEqual(expect.arrayContaining(['latitude']));
+      expect(await t.client.db.select().from(attendancePositions)).toEqual([]);
       const audit = await t.client.db.select().from(auditLog);
       const text = JSON.stringify(audit, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
       expect(text).not.toContain('18.5205');

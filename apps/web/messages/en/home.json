@@ -267,7 +267,8 @@
     "doneIn": "Punched in at {time}",
     "doneOut": "Punched out at {time}",
     "hint": "Your time is taken from the server clock.",
-    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes.",
+    "noticeHint": "Read the location notice on the attendance screen first."
   },
   "needs": {
     "title": "What needs you today",
@@ -603,6 +604,10 @@
       "attendance_holiday_work": {
         "name": "Holiday work claim",
         "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
+      },
+      "attendance_location_retention": {
+        "name": "Location retention change",
+        "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
       },
       "period_close_close": {
         "name": "Attendance period close",

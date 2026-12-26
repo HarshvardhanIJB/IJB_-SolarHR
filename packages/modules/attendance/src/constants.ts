@@ -28,7 +28,33 @@ export const AUDIT = {
   selfie: 'attendance.selfie',
   codeSet: 'attendance.code_set',
   late: 'attendance.late_deduction',
+  checkIn: 'attendance.check_in',
+  locationView: 'attendance.location_view',
+  locationSettings: 'attendance.location_settings',
+  locationNotice: 'attendance.location_notice',
+  locationSweep: 'attendance.location_sweep',
 } as const;
+
+/*
+ * The wording of the location notice is default wording invented for the demo: a company's lawyer
+ * is to replace it (messages `attendance.locationNotice`). Raise this whenever that wording changes,
+ * so that everyone is asked again; a test pins the text to the version.
+ */
+export const LOCATION_NOTICE_VERSION = 'v1';
+
+export const CHECK_IN_PHOTO_DOCUMENT_TYPE = 'attendance_checkin_photo';
+export const CHECK_IN_OWNER_TYPE = 'attendance.check_in';
+/*
+ * The read permission of the check-in photo document type. It is deliberately no permission key, so
+ * no role holds it: core's document lists and downloads never offer the photo, and the only way to
+ * it is `viewCheckInPhoto`, which checks the location permission and writes the location audit.
+ */
+export const CHECK_IN_PHOTO_SEALED = 'sealed.checkin_photo';
+/** Approval entity: a shorter retention period, which a second person approves. */
+export const LOCATION_RETENTION_ENTITY = 'attendance.location_retention';
+export const CHECK_IN_PLACE_MAX = 120;
+export const CHECK_IN_NOTE_MAX = 500;
+export const MAX_LOCATION_RETENTION_DAYS = 3650;
 
 export const SELFIE_DOCUMENT_TYPE = 'attendance_selfie';
 export const SELFIE_OWNER_TYPE = 'attendance.punch';
