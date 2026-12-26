@@ -144,6 +144,13 @@ describe('figures typed into the letter', () => {
     expect(read(text)).toEqual(expected);
   });
 
+  it('keeps two paragraphs typed alike as two places in the letter', () => {
+    const same = 'A bonus of ₹50,000 applies.';
+    expect(scanFigures([same, 'Nothing typed.', same], facts).map((f) => f.paragraphNo)).toEqual([
+      0, 2,
+    ]);
+  });
+
   it('sets an amount beside the yearly or the monthly pay, and says when it agrees', () => {
     expect(read('Your annual salary is ₹7,00,000.')).toEqual([
       ['money', '₹7,00,000', 'annualPay', false],

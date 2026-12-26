@@ -78,7 +78,14 @@
     "figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
     "invalidWording": "The wording could not be read. Reload and try again.",
     "withdrawalPending": "A withdrawal of the offer is waiting for its decision. Decide it first.",
-    "seatTaken": "Another offer for this seat has been accepted since.",
+    "seatTaken": {
+      "pending_approval": "Another offer for this seat is waiting for approval. Close it first.",
+      "approved": "Another offer for this seat is approved and not yet sent. Withdraw it first.",
+      "sent": "Another offer for this seat is with a candidate. Withdraw it or wait for the answer.",
+      "revision_requested": "Another offer for this seat is being revised for a candidate. Withdraw it first.",
+      "accepted": "Another offer for this seat has been accepted since.",
+      "withdrawal_pending": "Another offer for this seat is waiting for its withdrawal to be decided."
+    },
     "sameUser": "You recorded this yourself, so someone else has to undo it.",
     "extension": {
       "notLater": "Choose a date after the one the offer has now.",
@@ -98,13 +105,15 @@
       "undeclaredField": "One of the merge fields is not one this letter knows.",
       "badPlaceholder": "A merge field is not closed properly.",
       "badMarkup": "The wording holds characters that cannot be printed as typed."
-    }
+    },
+    "figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it."
   },
   "workspace": {
     "subtitle": "{opening} · {number}",
     "back": "All offers",
     "readFiguresFirst": "Read the typed figures and tick that you have, then approve.",
-    "nothing": "There is no offer for this application yet."
+    "nothing": "There is no offer for this application yet.",
+    "needsPayReader": "This offer needs an approver who may read its pay figures: you cannot approve it."
   },
   "builder": {
     "notEligible": {

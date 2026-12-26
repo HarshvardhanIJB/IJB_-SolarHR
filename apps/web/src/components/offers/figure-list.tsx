@@ -46,15 +46,16 @@ function Marked({ paragraph, figures }: { paragraph: string; figures: readonly F
 export function FigureList({ figures }: { figures: readonly Figure[] }) {
   const t = loose(useTranslations('offers.figures'));
   if (figures.length === 0) return null;
-  const paragraphs = [...new Set(figures.map((f) => f.paragraph))];
+  // By position, not by words: two paragraphs typed alike are two places in the letter.
+  const paragraphs = [...new Set(figures.map((f) => f.paragraphNo))];
   return (
     <section aria-label={t('title')} className="flex flex-col gap-2" data-testid="typed-figures">
       <h4 className="text-callout font-medium">{t('count', { count: figures.length })}</h4>
-      {paragraphs.map((paragraph) => {
-        const here = figures.filter((f) => f.paragraph === paragraph);
+      {paragraphs.map((paragraphNo) => {
+        const here = figures.filter((f) => f.paragraphNo === paragraphNo);
         return (
-          <div key={paragraph} className="rounded-control border border-border px-3 py-2">
-            <Marked paragraph={paragraph} figures={here} />
+          <div key={paragraphNo} className="rounded-control border border-border px-3 py-2">
+            <Marked paragraph={here[0]!.paragraph} figures={here} />
             <ul className="mt-2 flex flex-col gap-1">
               {here.map((f, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2 text-caption text-text-2">

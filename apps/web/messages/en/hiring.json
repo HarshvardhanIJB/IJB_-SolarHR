@@ -115,7 +115,8 @@
     "offers": {
       "figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
       "expired": "This offer ran out while it waited, so the new date cannot be approved.",
-      "notOpen": "This offer is no longer open for a longer validity."
+      "notOpen": "This offer is no longer open for a longer validity.",
+      "figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it."
     }
   },
   "requisitions": {

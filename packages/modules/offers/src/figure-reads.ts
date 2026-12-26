@@ -1,11 +1,29 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { approvalRequests, approvalRequestSteps, offerEvents, offerExtensions } from '@solarhr/db';
-import { ConflictError, getFieldCipher, type ScopedSession } from '@solarhr/core';
+import {
+  approvalRequests,
+  approvalRequestSteps,
+  offerEvents,
+  offerExtensions,
+  offers,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  getFieldCipher,
+  revealPermission,
+  type ScopedSession,
+} from '@solarhr/core';
 import { openBreakdown } from './compute';
 import type { Figure, FigureFacts } from './figures';
-import { AUDIT, OFFER_APPROVAL, OFFER_EXTENSION_APPROVAL, WORDING_PURPOSE } from './permissions';
+import {
+  AUDIT,
+  OFFER_APPROVAL,
+  OFFER_EXTENSION_APPROVAL,
+  offersPermissions as p,
+  WORDING_PURPOSE,
+} from './permissions';
 import { figureFacts, versionFigures } from './source';
-import { addEvent, openPay, type VersionRow } from './views';
+import { addEvent, canActOn, openPay, type OfferRow, type VersionRow } from './views';
 
 /*
  * The record that an approver read the figures typed into a letter, and the check their approval
@@ -121,13 +139,27 @@ export async function recordFiguresRead(
 }
 
 /**
+ * Who may read an offer's letter, its wording and the figures in it: someone who may see the offer
+ * and either builds offers or may reveal pay, for this offer's place. Standing in for an approver
+ * does not give it.
+ */
+export async function mayReadFigures(who: ScopedSession, offer: OfferRow): Promise<boolean> {
+  if (!(await canActOn(who, p['offers.offer.read'], offer))) return false;
+  return (
+    (await canActOn(who, p['offers.offer.manage'], offer)) ||
+    (await canActOn(who, revealPermission('salary'), offer))
+  );
+}
+
+/**
  * Refuses an approval by someone who has not ticked that they read the typed figures. `validUntil`
  * and `extensionId` are an extension's: the figures are then read against the new date.
  */
 export async function requireFiguresRead(
   s: ScopedSession,
   version: VersionRow,
-  userId: string | null,
+  /** The person deciding, with their own permissions. */
+  decider: ScopedSession,
   extension: { id: string; toDate: string } | null = null,
 ): Promise<void> {
   const figures = await versionFigures(
@@ -136,8 +168,12 @@ export async function requireFiguresRead(
     extension ? await factsFor(s, version, extension.toDate) : undefined,
   );
   if (figures.length === 0) return;
+  // Someone who may not read them is never asked to tick: the request waits for one who may.
+  const [offer] = await s.tx.select().from(offers).where(eq(offers.id, version.offerId));
+  if (!offer || !(await mayReadFigures(decider, offer)))
+    throw new AccessDeniedError('errors.offers.figuresNoAccess');
   const step = await waitingStep(s, version.id, extension?.id ?? null);
   const reads = await figureReads(s, version.id);
-  if (!reads.some((r) => r.by === userId && r.stepId === step))
+  if (!reads.some((r) => r.by === decider.actor.userId && r.stepId === step))
     throw new ConflictError('errors.offers.figuresUnread');
 }

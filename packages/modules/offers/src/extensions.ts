@@ -260,7 +260,7 @@ defineApprovalEntity({
   // The approved words print again with the new date: typed figures are read against it.
   beforeApprove: async (c) => {
     const { extension, version } = await context(c);
-    await requireFiguresRead(c.trusted, version, c.session.actor.userId, {
+    await requireFiguresRead(c.trusted, version, c.session, {
       id: extension.id,
       toDate: extension.toDate,
     });

@@ -128,6 +128,8 @@ export interface OfferView {
   } | null;
   /** A pending approval of a letter with typed figures this viewer has not ticked as read. */
   figuresToRead: boolean;
+  /** The same, for a viewer who may not read them and so cannot approve it. */
+  figuresNoAccess: boolean;
   can: {
     edit: boolean;
     submit: boolean;
@@ -289,6 +291,34 @@ async function approvalsFor(s: ScopedSession, offerId: string, recordIds: readon
   return byEntity;
 }
 
+/**
+ * What of an event's detail a screen may see, kind by kind. Everything else stays on the record:
+ * the sealed list of figures, the seal and file keys of a printing, approval step ids.
+ */
+const SHOWN_DETAIL: Record<string, readonly string[]> = {
+  version_created: ['versionNo', 'from'],
+  submitted: ['versionNo', 'bandException', 'budgetException'],
+  approved: ['versionNo'],
+  sent: ['versionNo', 'signingReference'],
+  message_refused: ['channel', 'reason'],
+  accepted: ['method'],
+  reminder_sent: ['leadDays'],
+  withdrawn: ['approved'],
+  withdrawal_declined: ['outcome'],
+  extension_requested: ['from', 'to'],
+  extension_approved: ['from', 'to'],
+  extended: ['from', 'to'],
+  extension_failed: ['to'],
+  did_not_join: ['on', 'appointmentsCancelled'],
+  did_not_join_undone: ['reopened', 'markedBy'],
+  figures_read: ['count', 'differing'],
+};
+
+const shownDetail = (kind: string, detail: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    (SHOWN_DETAIL[kind] ?? []).filter((key) => key in detail).map((key) => [key, detail[key]]),
+  );
+
 export async function canActOn(
   s: ScopedSession,
   permission: string,
@@ -340,12 +370,16 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
     ...events.map((e) => e.actorId),
     offer.didNotJoinBy,
   ]);
-  const [extension] = await s.tx
-    .select()
-    .from(offerExtensions)
-    .where(and(eq(offerExtensions.orgId, orgId), eq(offerExtensions.offerId, offer.id)))
-    .orderBy(desc(offerExtensions.createdAt))
-    .limit(1);
+  // Only the current version's: one that failed on an earlier letter says nothing about this one.
+  const currentId = versions.find((v) => v.versionNo === offer.currentVersionNo)?.id;
+  const [extension] = currentId
+    ? await s.tx
+        .select()
+        .from(offerExtensions)
+        .where(and(eq(offerExtensions.orgId, orgId), eq(offerExtensions.versionId, currentId)))
+        .orderBy(desc(offerExtensions.createdAt))
+        .limit(1)
+    : [];
   const approvals = await approvalsFor(s, offer.id, [
     ...versions.map((v) => v.id),
     ...(extension ? [extension.id] : []),
@@ -446,11 +480,11 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       actorName: e.actorId ? (names.get(e.actorId) ?? null) : null,
       actorKind: e.actorKind,
       note: e.note,
-      detail: e.detail,
+      detail: shownDetail(e.kind, e.detail),
       at: e.createdAt.toISOString(),
     })),
     approval,
-    figuresToRead: await figuresToRead(s, approval, current, extension),
+    ...(await figureGate(s, approval, current, extension)),
     can: {
       edit: manage && EDITABLE_STATES.includes(state),
       submit: manage && state === 'draft' && current?.status === 'draft',
@@ -475,20 +509,24 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
 }
 
 /** Only a yes or no: what the figures are is read through `getOfferWording`, which is logged. */
-async function figuresToRead(
+async function figureGate(
   s: ScopedSession,
   approval: OfferView['approval'],
   current: VersionRow | undefined,
   extension: { id: string; toDate: string } | undefined,
-): Promise<boolean> {
-  if (approval?.status !== 'pending' || approval.kind === 'withdrawal' || !current) return false;
-  if (!current.wordingEnc) return false;
+): Promise<{ figuresToRead: boolean; figuresNoAccess: boolean }> {
+  const clear = { figuresToRead: false, figuresNoAccess: false };
+  if (approval?.status !== 'pending' || approval.kind === 'withdrawal' || !current) return clear;
+  if (!current.wordingEnc) return clear;
   const waiting = approval.kind === 'extension' ? (extension ?? null) : null;
   try {
-    await requireFiguresRead(s, current, s.actor.userId, waiting);
-    return false;
+    await requireFiguresRead(s, current, s, waiting);
+    return clear;
   } catch (error) {
-    if (error instanceof ConflictError && error.code === 'errors.offers.figuresUnread') return true;
+    if (error instanceof ConflictError && error.code === 'errors.offers.figuresUnread')
+      return { ...clear, figuresToRead: true };
+    if (error instanceof AccessDeniedError && error.code === 'errors.offers.figuresNoAccess')
+      return { ...clear, figuresNoAccess: true };
     throw error;
   }
 }

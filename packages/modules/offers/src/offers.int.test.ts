@@ -5,6 +5,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import {
   approveRequest,
   businessDate,
+  createDelegation,
   rejectRequest,
   systemActor,
   sendBackRequest,
@@ -78,6 +79,7 @@ import { seedOffersForTest } from './testing';
 import { LINE_NAMES, lineKeyOf, lineName } from './line-names';
 import { BREAKDOWN_PURPOSE } from './permissions';
 import { pdfText } from './pdf-text';
+import { openSource, sealSource } from './source';
 
 registerOrgModule();
 
@@ -294,6 +296,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         'dated',
         'answered',
         'racing',
+        'tampered',
       ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`)),
     );
   });
@@ -1237,7 +1240,44 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       q(`update offer_versions set wording_enc = null where offer_id = $1`, [wordingOffer]),
     ).rejects.toThrow();
 
-    await as(approver, (s) =>
+    // Standing in for an approver passes on the decision, not the right to read pay figures.
+    const deputy = await createStaffWithRole(t, {
+      name: 'Devi Demo-Deputy',
+      roleKey: 'hr_executive',
+    });
+    for (const delegate of [reader, deputy]) {
+      await as('admin', (s) =>
+        createDelegation(s, {
+          delegatorId: approver.id,
+          delegateId: delegate.id,
+          startsOn: TODAY,
+          endsOn: addDays(TODAY, 1),
+        }),
+      );
+    }
+    const actions = () =>
+      q(`select action from approval_actions where request_id = $1 and action = 'approve'`, [
+        first.approvalRequestId,
+      ]);
+    expect(await codeOf(as(reader, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresNoAccess',
+    );
+    expect(await actions()).toEqual([]);
+    expect(await as(reader, (s) => getOfferById(s, wordingOffer))).toMatchObject({
+      figuresNoAccess: true,
+      figuresToRead: false,
+    });
+    // One who may read them is asked to tick, like anyone.
+    expect(await as(deputy, (s) => getOfferById(s, wordingOffer))).toMatchObject({
+      figuresNoAccess: false,
+      figuresToRead: true,
+    });
+    expect(await codeOf(as(deputy, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+
+    // Sending it back needs neither the figures nor a tick.
+    await as(reader, (s) =>
       sendBackRequest(s, first.approvalRequestId, { comment: 'Raise the pay a little.' }),
     );
     const next = await as(maker, (s) => saveProposal(s, id, input(rupees(720_000))));
@@ -1335,6 +1375,19 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       [row.id],
     );
     expect(signature!.base).toBe(row.letter_sha256);
+
+    // The history a hiring manager reads names no sealed list, seal or stored file.
+    const seen = await as(reader, (s) => getOfferById(s, wordingOffer));
+    const kinds = seen.events.map((e) => e.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['figures_read', 'letter_ready']));
+    expect(seen.events.find((e) => e.kind === 'letter_ready')!.detail).toEqual({});
+    expect(Object.keys(seen.events.find((e) => e.kind === 'figures_read')!.detail).sort()).toEqual([
+      'count',
+      'differing',
+    ]);
+    const sent = JSON.stringify(seen);
+    for (const hidden of ['printedAs', '"seal"', 'logoFileKey', 'letterheadFileKey', '"list"'])
+      expect(sent).not.toContain(hidden);
   });
 
   // ── validity ───────────────────────────────────────────────────────────────────────────────────
@@ -1522,6 +1575,47 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(await q(`select status from offer_extensions where offer_id = $1`, [offerId])).toEqual([
       { status: 'cancelled' },
     ]);
+  });
+
+  it('prints nothing from an altered source, says so, and drops the notice with that version', async () => {
+    const offerId = await approvedOffer('tampered');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    await approveFully(asked.approvalRequestId);
+    const row = await versionRow(offerId);
+    const source = await openSource(t.orgId, String(row.letter_source_enc));
+    const altered = await sealSource(t.orgId, {
+      ...source,
+      data: { ...source.data, candidateName: 'Someone Else' },
+    });
+    const setSource = (envelope: unknown) =>
+      tampered(`update offer_versions set letter_source_enc = $2 where id = $1`, [
+        row.id,
+        envelope,
+      ]);
+    const printed = () =>
+      q(`select id from document_versions where document_id = $1`, [row.letter_document_id]);
+    const before = await printed();
+    await setSource(altered);
+    expect((await sweep()).failed).toBe(1);
+    await setSource(row.letter_source_enc);
+    expect(await printed()).toHaveLength(before.length);
+    const failed = await as(maker, (s) => getOfferById(s, offerId));
+    expect(failed.extension?.status).toBe('failed');
+    expect(failed.events.map((e) => e.kind)).toContain('extension_failed');
+    expect(failed.versions[0]!.validUntil).toBe(VALID);
+    expect(failed.state).toBe('sent');
+
+    // The old date passes; the next version's screen says nothing of the failure.
+    await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) });
+    expect((await as(maker, (s) => getOfferById(s, offerId))).state).toBe('expired');
+    await as(maker, (s) => saveProposal(s, apps.tampered!.id, input()));
+    expect((await as(maker, (s) => getOfferById(s, offerId))).extension).toBeNull();
   });
 
   // ── did not join ───────────────────────────────────────────────────────────────────────────────

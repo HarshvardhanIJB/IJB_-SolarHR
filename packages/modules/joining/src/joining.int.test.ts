@@ -1238,13 +1238,16 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       j.offerId,
     ]);
     await move(ours);
-    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken');
+    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken.accepted');
     expect(await openTasks()).toHaveLength(0);
     // One only sent to someone else is a live offer too.
     const setState = (state: string) =>
       q(`update offers set state = $2 where id = $1`, [other.offerId, state]);
-    await setState('sent');
-    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken');
+    // So is one that can still become one: in approval, or approved and not yet sent.
+    for (const state of ['pending_approval', 'approved', 'sent']) {
+      await setState(state);
+      expect(await code(undo(hr2))).toBe(`errors.offers.seatTaken.${state}`);
+    }
     await setState('accepted');
     await move(theirs);
     // Someone else's joining on the seat stands in the way on its own.

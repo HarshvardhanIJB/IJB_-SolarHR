@@ -71,8 +71,13 @@
     "undoTooLate": "This can be undone only on the day it was recorded or the next working day.",
     "seatTaken": "The seat has gone to someone else since.",
     "offers_sameUser": "You recorded this yourself, so someone else has to undo it.",
-    "offers_seatTaken": "Another offer for this seat has been accepted since.",
-    "offers_withdrawalPending": "A withdrawal of the offer is waiting for its decision. Decide it first."
+    "offers_withdrawalPending": "A withdrawal of the offer is waiting for its decision. Decide it first.",
+    "offers_seatTaken_pending_approval": "Another offer for this seat is waiting for approval. Close it first.",
+    "offers_seatTaken_approved": "Another offer for this seat is approved and not yet sent. Withdraw it first.",
+    "offers_seatTaken_sent": "Another offer for this seat is with a candidate. Withdraw it or wait for the answer.",
+    "offers_seatTaken_revision_requested": "Another offer for this seat is being revised for a candidate. Withdraw it first.",
+    "offers_seatTaken_accepted": "Another offer for this seat has been accepted since.",
+    "offers_seatTaken_withdrawal_pending": "Another offer for this seat is waiting for its withdrawal to be decided."
   },
   "dialog": {
     "cancel": "Cancel",

@@ -93,7 +93,7 @@ defineApprovalEntity({
   // Every approver of a letter with typed figures has ticked that they read them.
   beforeApprove: async (c) => {
     const { version } = await context(c);
-    await requireFiguresRead(c.trusted, version, c.session.actor.userId);
+    await requireFiguresRead(c.trusted, version, c.session);
   },
   onApproved: async (c) => {
     const { version, offer, candidateName, openingTitle } = await context(c);

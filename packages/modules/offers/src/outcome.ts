@@ -95,19 +95,27 @@ export async function undoDidNotJoin(
   if (!offer || offer.state !== 'did_not_join') return;
   if (offer.didNotJoinBy === userId) throw new ConflictError('errors.offers.sameUser');
   const [taken] = await s.tx
-    .select({ id: offers.id })
+    .select({ state: offers.state })
     .from(offers)
     .where(
       and(
         eq(offers.orgId, s.actor.orgId),
         eq(offers.positionId, offer.positionId),
         ne(offers.id, offer.id),
-        // One already with another candidate counts: two live offers for one seat otherwise.
-        inArray(offers.state, ['sent', 'revision_requested', 'accepted', 'withdrawal_pending']),
+        // Any that is or can still be sent to someone else: two live offers for one seat otherwise.
+        inArray(offers.state, [
+          'pending_approval',
+          'approved',
+          'sent',
+          'revision_requested',
+          'accepted',
+          'withdrawal_pending',
+        ]),
       ),
     )
     .limit(1);
-  if (taken) throw new ConflictError('errors.offers.seatTaken');
+  // The message names what the other offer is doing, so HR knows what to close first.
+  if (taken) throw new ConflictError(`errors.offers.seatTaken.${taken.state}`);
   const to = nextState(offer.state, 'undo_did_not_join')!;
   await s.tx
     .update(offers)

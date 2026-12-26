@@ -17,8 +17,9 @@ export interface Figure {
   kind: FigureKind;
   /** The figure as typed. */
   text: string;
-  /** The paragraph it stands in, and where (offsets), so it can be marked in place. */
+  /** The paragraph it stands in (and which one, counted from 0), and where, to mark it in place. */
   paragraph: string;
+  paragraphNo: number;
   start: number;
   end: number;
   /**
@@ -199,7 +200,7 @@ function sentenceAt(text: string, at: number): string {
 const near = (a: bigint, b: bigint) => a - b < 100n && b - a < 100n;
 const dayNumber = (year: number, month: number, day: number) => Date.UTC(year, month - 1, day);
 
-function scanParagraph(paragraph: string, facts: FigureFacts): Figure[] {
+function scanParagraph(paragraph: string, paragraphNo: number, facts: FigureFacts): Figure[] {
   const out: Figure[] = [];
   // Merge fields and bold marks are not typed figures; blanked at the same length, places hold.
   let rest = paragraph.replace(/\{\{[^}]*\}\}|\*\*/g, (part) => ' '.repeat(part.length));
@@ -213,7 +214,8 @@ function scanParagraph(paragraph: string, facts: FigureFacts): Figure[] {
     const raw = rest.slice(at, at + length);
     const start = at + (raw.length - raw.trimStart().length);
     const end = at + raw.trimEnd().length;
-    out.push({ kind, text: paragraph.slice(start, end), paragraph, start, end, proposal, differs });
+    const text = paragraph.slice(start, end);
+    out.push({ kind, text, paragraph, paragraphNo, start, end, proposal, differs });
     // What has been read is blanked, so one figure is not read again as another kind.
     rest = rest.slice(0, at) + ' '.repeat(length) + rest.slice(at + length);
   };
@@ -321,5 +323,5 @@ function scanParagraph(paragraph: string, facts: FigureFacts): Figure[] {
 
 /** Every figure typed into the given paragraphs, in reading order. */
 export function scanFigures(paragraphs: readonly string[], facts: FigureFacts): Figure[] {
-  return paragraphs.flatMap((paragraph) => scanParagraph(paragraph, facts));
+  return paragraphs.flatMap((paragraph, n) => scanParagraph(paragraph, n, facts));
 }
