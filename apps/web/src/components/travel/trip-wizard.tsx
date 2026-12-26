@@ -219,6 +219,28 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
   const routeOk = allComplete && (p?.issues.length ?? 1) === 0 && legs.some((l) => l.isReturn);
   const advanceOk = !p || (advance ?? 0n) <= BigInt(p.advanceLimitPaise);
   const detailsReady = purpose.trim().length >= 3;
+  // What keeps the step's main button off, said in words under the step.
+  const why =
+    step === 0
+      ? detailsReady
+        ? null
+        : t('need.purpose')
+      : step === 1
+        ? !allComplete
+          ? t('need.legs')
+          : !legs.some((l) => l.isReturn)
+            ? t('need.returnLeg')
+            : (p?.issues.length ?? 0) > 0
+              ? t('need.issues')
+              : null
+        : !detailsReady || !allComplete || !legs.some((l) => l.isReturn)
+          ? t('need.back')
+          : !reasonOk
+            ? t('need.reason')
+            : !advanceOk
+              ? t('need.advance')
+              : null;
+  const describedBy = why ? 'why-blocked' : undefined;
 
   const classOptions = (mode: string) =>
     (TRAVEL_MODES[mode as keyof typeof TRAVEL_MODES] ?? []).map((cls) => {
@@ -357,6 +379,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                 trailing={<ArrowRight />}
                 // The route step's date pickers start from today, so it waits for the date.
                 disabled={!detailsReady || !today}
+                aria-describedby={describedBy}
                 onClick={() => {
                   if (legs.length === 0) {
                     setLegs([blankLeg('', today)]);
@@ -372,6 +395,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                 variant="primary"
                 trailing={<ArrowRight />}
                 disabled={!routeOk}
+                aria-describedby={describedBy}
                 onClick={() => go(2)}
                 data-testid="to-review"
               >
@@ -383,6 +407,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                 variant="primary"
                 leading={<Check />}
                 disabled={!routeOk || !detailsReady || !reasonOk || !advanceOk}
+                aria-describedby={describedBy}
                 loading={submit.isPending}
                 onClick={() => void finish()}
                 data-testid="submit-trip"
@@ -638,6 +663,11 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
             </>
           )}
         </div>
+      )}
+      {why && (
+        <p id="why-blocked" className="mt-4 text-callout text-text-2" data-testid="why-blocked">
+          {why}
+        </p>
       )}
     </WizardPage>
   );

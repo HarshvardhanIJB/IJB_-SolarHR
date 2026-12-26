@@ -1,6 +1,14 @@
 'use client';
 
-import { Banner, Button, DocumentViewer, Sheet, SheetContent, formatDate } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  DocumentViewer,
+  Sheet,
+  SheetContent,
+  formatDate,
+  Skeleton,
+} from '@solarhr/ui';
 import { Download } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
@@ -100,7 +108,10 @@ export function DocumentViewerPanel({
           <div className="flex flex-col gap-5">
             <div className="min-h-64">
               {loading ? (
-                <p className="text-text-2">{t('loading')}</p>
+                <div role="status">
+                  <span className="sr-only">{t('loading')}</span>
+                  <Skeleton className="h-96 w-full" />
+                </div>
               ) : shown.url && isImage ? (
                 <DocumentViewer src={shown.url} alt={document.title} className="h-96" />
               ) : shown.url && isPdf ? (
@@ -136,7 +147,7 @@ export function DocumentViewerPanel({
                       onClick={() => void open(document.id, shown.versions, version.id)}
                       className="flex w-full items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-callout outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft aria-[current=true]:bg-accent-soft disabled:opacity-50"
                     >
-                      <span>
+                      <span className="min-w-0 break-all">
                         {t('version', { number: version.versionNo })} · {version.fileName}
                       </span>
                       <span className="num text-text-2">

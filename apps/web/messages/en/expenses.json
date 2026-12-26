@@ -192,7 +192,16 @@
     "exceptionTitle": "{count, plural, one {# line is over its limit} other {# lines are over their limit}}",
     "exceptionText": "You can submit the claim. HR will be asked to approve the exception.",
     "loading": "Loading the claim",
-    "summaryNeedingFile": "Bills needing a file"
+    "summaryNeedingFile": "Bills needing a file",
+    "removeTitle": "Remove this bill?",
+    "removeText": "The bill and its file are removed from this claim.",
+    "need": {
+      "purpose": "Say what the claim is for (at least 3 letters) to continue.",
+      "note": "Say what happened (at least 5 letters) to continue.",
+      "bill": "Add at least one bill to continue.",
+      "openBill": "Save or close the open bill to continue.",
+      "blocked": "Go back and fix the lines that cannot be submitted."
+    }
   },
   "me": {
     "title": "My claims",

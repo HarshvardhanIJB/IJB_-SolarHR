@@ -14,6 +14,7 @@ import {
   SegmentedControl,
   Select,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { Camera } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -54,6 +55,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const [billNumber, setBillNumber] = useState('');
   const [hasBill, setHasBill] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
 
   const loaded = existing.data?.draft;
   useEffect(() => {
@@ -253,7 +255,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
             </Field>
             <div className="flex flex-col gap-1">
               <span className="text-caption text-text-2">{t('billHint')}</span>
-              <label className="inline-flex">
+              <label className="inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
                 <input
                   type="file"
                   className="sr-only"
@@ -309,7 +311,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                   type="button"
                   variant="ghost"
                   loading={discard.isPending}
-                  onClick={() => discard.mutate({ draftId: savedId }, { onSuccess: done })}
+                  onClick={() => setDiscarding(true)}
                 >
                   {t('discard')}
                 </Button>
@@ -318,6 +320,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
           </form>
         </Card>
       )}
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title={t('discardTitle')}
+        description={t('discardText')}
+        confirmLabel={t('discard')}
+        destructive
+        onConfirm={() => savedId && discard.mutate({ draftId: savedId }, { onSuccess: done })}
+      />
     </Page>
   );
 }

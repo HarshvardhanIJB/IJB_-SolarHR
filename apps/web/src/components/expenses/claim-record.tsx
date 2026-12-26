@@ -337,7 +337,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           </Badge>
         )}
         {data.can.attach && (
-          <label className="ml-2 inline-flex">
+          <label className="ml-2 inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
             <input
               type="file"
               className="sr-only"

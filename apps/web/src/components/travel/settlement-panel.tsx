@@ -11,6 +11,7 @@ import {
   Select,
   Textarea,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { MODES, TRAVEL_MODES, addDays } from '@solarhr/module-travel/client';
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -77,6 +78,7 @@ export function SettlementPanel({
   const can = data.can;
   const today = data.today;
   const [editing, setEditing] = useState<string | 'new' | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>('fare');
   // The nights of a hotel bill come from its dates, inside the days travelled, in a city of the route.
   const travelled = {
@@ -468,7 +470,7 @@ export function SettlementPanel({
                     variant="destructive"
                     leading={<Trash2 />}
                     loading={removeBill.isPending && removeBill.variables?.billId === line.billId}
-                    onClick={() => removeBill.mutate({ tripId, billId: line.billId! })}
+                    onClick={() => setRemoving(line.billId!)}
                   >
                     {t('remove')}
                   </Button>
@@ -741,6 +743,15 @@ export function SettlementPanel({
           </ul>
         </Card>
       )}
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={t('removeTitle')}
+        description={t('removeText')}
+        confirmLabel={t('remove')}
+        destructive
+        onConfirm={() => removeBill.mutate({ tripId, billId: removing! })}
+      />
     </div>
   );
 }

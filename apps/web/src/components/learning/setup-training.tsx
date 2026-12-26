@@ -11,6 +11,8 @@ import {
   PageSkeleton,
   Select,
   toast,
+  ConfirmDialog,
+  FileUploader,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -99,18 +101,16 @@ function ItemFile({ item }: { item: Item }) {
     }
   };
   return (
-    <Field label={t('videoFile')} hint={t('videoHint')}>
-      <input
-        type="file"
-        accept="video/mp4,video/webm"
-        disabled={busy}
-        aria-label={t('videoFile')}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void upload(file);
-        }}
-      />
-    </Field>
+    <FileUploader
+      compact
+      accept="video/mp4,video/webm"
+      title={t('videoFile')}
+      hint={t('videoHint')}
+      disabled={busy}
+      onFiles={([file]) => {
+        if (file) void upload(file);
+      }}
+    />
   );
 }
 
@@ -338,6 +338,7 @@ export function TrainingSetupPage({ trainingId }: { trainingId: string }) {
   const [questionSheet, setQuestionSheet] = useState<{ id: string | null } | null>(null);
   const saved = useSaved(() => undefined);
   const remove = trpc.learning.setup.removeItem.useMutation({ onSuccess: saved });
+  const [removing, setRemoving] = useState<{ id: string; title: string } | null>(null);
   if (course.isLoading || assessment.isLoading) {
     return <PageSkeleton kind="record" label={t('loading')} />;
   }
@@ -383,7 +384,9 @@ export function TrainingSetupPage({ trainingId }: { trainingId: string }) {
                   actions={
                     <>
                       <Button onClick={() => setItemSheet({ id: item.id })}>{t('edit')}</Button>
-                      <Button onClick={() => remove.mutate({ id: item.id })}>{t('remove')}</Button>
+                      <Button onClick={() => setRemoving({ id: item.id, title: item.title })}>
+                        {t('remove')}
+                      </Button>
                     </>
                   }
                 />
@@ -436,6 +439,15 @@ export function TrainingSetupPage({ trainingId }: { trainingId: string }) {
           )}
         </Section>
       </div>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={t('removeTitle', { title: removing?.title ?? '' })}
+        description={t('removeText')}
+        confirmLabel={t('remove')}
+        destructive
+        onConfirm={() => remove.mutate({ id: removing!.id })}
+      />
       <ItemForm
         open={itemSheet !== null}
         onClose={() => setItemSheet(null)}

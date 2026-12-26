@@ -9,6 +9,7 @@ import {
   PageHeader,
   PageSkeleton,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { BookOpen, CalendarDays, Paperclip, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -86,65 +87,77 @@ export function CertificationList({
     onSuccess: () => void refresh(),
     onError: fail,
   });
+  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
   return (
-    <ul className="flex flex-col gap-3">
-      {rows.map((row) => (
-        <li key={row.id} data-testid="certification-row" data-name={row.name}>
-          <Card className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-body font-medium text-text">{row.name}</span>
-              <span className="flex flex-wrap items-center gap-2">
-                {row.safetyCritical && <Badge tone="neutral">{t('safety')}</Badge>}
-                {row.status === 'confirmed' ? (
-                  <CertificateBadge state={row.state} />
-                ) : (
-                  <RecordBadge status={row.status} />
+    <>
+      <ul className="flex flex-col gap-3">
+        {rows.map((row) => (
+          <li key={row.id} data-testid="certification-row" data-name={row.name}>
+            <Card className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-body font-medium text-text">{row.name}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                  {row.safetyCritical && <Badge tone="neutral">{t('safety')}</Badge>}
+                  {row.status === 'confirmed' ? (
+                    <CertificateBadge state={row.state} />
+                  ) : (
+                    <RecordBadge status={row.status} />
+                  )}
+                </span>
+              </div>
+              <Note>
+                {row.issuer}
+                {row.certificateNumber ? ` · ${row.certificateNumber}` : ''} ·{' '}
+                {t('issued', { date: dayFirst(row.issuedOn) })}
+                {row.expiresOn ? ` · ${t('validUntil', { date: dayFirst(row.expiresOn) })}` : ''}
+              </Note>
+              {row.status === 'proposed' && row.requiresDocument && !row.hasDocument && (
+                <Note>{t('needsFile')}</Note>
+              )}
+              {row.status === 'rejected' && <Note>{row.decisionNote}</Note>}
+              <div className="flex flex-wrap gap-2">
+                {onCorrect && row.canCorrect && (
+                  <Button onClick={() => onCorrect(row)} data-testid="certificate-correct">
+                    {t('correct')}
+                  </Button>
                 )}
-              </span>
-            </div>
-            <Note>
-              {row.issuer}
-              {row.certificateNumber ? ` · ${row.certificateNumber}` : ''} ·{' '}
-              {t('issued', { date: dayFirst(row.issuedOn) })}
-              {row.expiresOn ? ` · ${t('validUntil', { date: dayFirst(row.expiresOn) })}` : ''}
-            </Note>
-            {row.status === 'proposed' && row.requiresDocument && !row.hasDocument && (
-              <Note>{t('needsFile')}</Note>
-            )}
-            {row.status === 'rejected' && <Note>{row.decisionNote}</Note>}
-            <div className="flex flex-wrap gap-2">
-              {onCorrect && row.canCorrect && (
-                <Button onClick={() => onCorrect(row)} data-testid="certificate-correct">
-                  {t('correct')}
-                </Button>
-              )}
-              {row.hasDocument && (
-                <Button
-                  onClick={() => download.mutate({ certificationId: row.id })}
-                  data-testid="certificate-open"
-                >
-                  {t('openFile')}
-                </Button>
-              )}
-              {onAttach && row.canUpload && (
-                <Button
-                  leading={<Paperclip />}
-                  onClick={() => onAttach(row.id)}
-                  data-testid="certificate-attach"
-                >
-                  {row.hasDocument ? t('replaceFile') : t('attach')}
-                </Button>
-              )}
-              {row.canWithdraw && (
-                <Button onClick={() => withdraw.mutate({ kind: 'certification', id: row.id })}>
-                  {t('withdraw')}
-                </Button>
-              )}
-            </div>
-          </Card>
-        </li>
-      ))}
-    </ul>
+                {row.hasDocument && (
+                  <Button
+                    onClick={() => download.mutate({ certificationId: row.id })}
+                    data-testid="certificate-open"
+                  >
+                    {t('openFile')}
+                  </Button>
+                )}
+                {onAttach && row.canUpload && (
+                  <Button
+                    leading={<Paperclip />}
+                    onClick={() => onAttach(row.id)}
+                    data-testid="certificate-attach"
+                  >
+                    {row.hasDocument ? t('replaceFile') : t('attach')}
+                  </Button>
+                )}
+                {row.canWithdraw && (
+                  <Button onClick={() => setWithdrawing({ id: row.id, name: row.name })}>
+                    {t('withdraw')}
+                  </Button>
+                )}
+              </div>
+            </Card>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={withdrawing !== null}
+        onOpenChange={(open) => !open && setWithdrawing(null)}
+        title={t('withdrawTitle', { name: withdrawing?.name ?? '' })}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        destructive
+        onConfirm={() => withdraw.mutate({ kind: 'certification', id: withdrawing!.id })}
+      />
+    </>
   );
 }
 
@@ -156,28 +169,40 @@ export function SkillList({ rows }: { rows: SkillRecord[] }) {
     onSuccess: () => void refresh(),
     onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
   });
+  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
   return (
-    <ul className="flex flex-col gap-3">
-      {rows.map((row) => (
-        <li key={row.id} data-testid="skill-row" data-name={row.name}>
-          <Card className="flex flex-wrap items-center justify-between gap-2">
-            <span className="flex flex-col">
-              <span className="text-body font-medium text-text">{row.name}</span>
-              <Note>{row.levelName}</Note>
-              {row.status === 'rejected' && <Note>{row.decisionNote}</Note>}
-            </span>
-            <span className="flex flex-wrap items-center gap-2">
-              <RecordBadge status={row.status} />
-              {row.canWithdraw && (
-                <Button onClick={() => withdraw.mutate({ kind: 'skill', id: row.id })}>
-                  {t('withdraw')}
-                </Button>
-              )}
-            </span>
-          </Card>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="flex flex-col gap-3">
+        {rows.map((row) => (
+          <li key={row.id} data-testid="skill-row" data-name={row.name}>
+            <Card className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex flex-col">
+                <span className="text-body font-medium text-text">{row.name}</span>
+                <Note>{row.levelName}</Note>
+                {row.status === 'rejected' && <Note>{row.decisionNote}</Note>}
+              </span>
+              <span className="flex flex-wrap items-center gap-2">
+                <RecordBadge status={row.status} />
+                {row.canWithdraw && (
+                  <Button onClick={() => setWithdrawing({ id: row.id, name: row.name })}>
+                    {t('withdraw')}
+                  </Button>
+                )}
+              </span>
+            </Card>
+          </li>
+        ))}
+      </ul>
+      <ConfirmDialog
+        open={withdrawing !== null}
+        onOpenChange={(open) => !open && setWithdrawing(null)}
+        title={t('withdrawTitle', { name: withdrawing?.name ?? '' })}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        destructive
+        onConfirm={() => withdraw.mutate({ kind: 'skill', id: withdrawing!.id })}
+      />
+    </>
   );
 }
 

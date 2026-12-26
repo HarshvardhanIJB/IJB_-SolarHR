@@ -229,7 +229,10 @@
     "noNominees": "No insurance nominee is on your record. Ask HR to add one.",
     "heldText": "HR is checking whether ESI covers you before cover starts.",
     "esiChecked": "Payroll answer as of {date}.",
-    "esiLater": "Whether ESI covers you is checked when you enrol."
+    "esiLater": "Whether ESI covers you is checked when you enrol.",
+    "withdrawTitle": "Withdraw this enrolment?",
+    "withdrawText": "HR will not check it, and the cover you asked for does not start.",
+    "keep": "Keep it"
   },
   "wizard": {
     "title": "Enrol in insurance",
@@ -263,7 +266,11 @@
     "confirmNote": "{month} a month is taken from your pay from {date}, once HR approves.",
     "esiUnknown": "Whether ESI covers you is not known yet. HR will check before approving.",
     "esiCovered": "This policy is not offered to staff covered by ESI.",
-    "esiFailed": "Whether ESI covers you could not be checked just now. HR will check before approving."
+    "esiFailed": "Whether ESI covers you could not be checked just now. HR will check before approving.",
+    "need": {
+      "problems": "Fix the problems shown to continue.",
+      "esi": "ESI covers you, so this enrolment cannot go on."
+    }
   },
   "dependant": {
     "fromFamily": "From your family list",

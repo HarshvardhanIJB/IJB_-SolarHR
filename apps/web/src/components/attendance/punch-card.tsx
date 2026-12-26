@@ -255,6 +255,7 @@ export function PunchCard() {
             accept="image/*"
             capture="user"
             className="sr-only"
+            tabIndex={-1}
             aria-label={t('selfieTake')}
             data-testid="selfie-input"
             onChange={async (event) => {

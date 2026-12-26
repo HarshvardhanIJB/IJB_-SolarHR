@@ -1,6 +1,15 @@
 'use client';
 
-import { Badge, Banner, Button, Skeleton, SearchField, toast, type Tone } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  Skeleton,
+  SearchField,
+  toast,
+  type Tone,
+  ConfirmDialog,
+} from '@solarhr/ui';
 import { UserPlus, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -23,6 +32,7 @@ export function NominationsSection({ review }: { review: ReviewView }) {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [q, setQ] = useState('');
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const settled = useDebounced(q.trim(), 300);
   const search = trpc.performance.colleagues.search.useQuery(
     { q: settled, limit: 8 },
@@ -94,7 +104,7 @@ export function NominationsSection({ review }: { review: ReviewView }) {
                     size="sm"
                     leading={<X />}
                     loading={withdraw.isPending && withdraw.variables?.nominationId === n.id}
-                    onClick={() => withdraw.mutate({ nominationId: n.id })}
+                    onClick={() => setRemoving({ id: n.id, name: n.peerName })}
                     aria-label={t('withdrawLabel', { name: n.peerName })}
                     data-testid="withdraw-nomination"
                   >
@@ -176,6 +186,15 @@ export function NominationsSection({ review }: { review: ReviewView }) {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={t('withdrawTitle', { name: removing?.name ?? '' })}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        destructive
+        onConfirm={() => withdraw.mutate({ nominationId: removing!.id })}
+      />
     </div>
   );
 }

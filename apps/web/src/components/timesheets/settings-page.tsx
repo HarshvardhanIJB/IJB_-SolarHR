@@ -90,6 +90,7 @@ function SettingsForm({ data }: { data: SettingsData }) {
     <Field label={label}>
       <Input
         inputMode="decimal"
+        autoComplete="off"
         value={form[key]}
         onChange={(e) => set({ [key]: e.target.value })}
       />

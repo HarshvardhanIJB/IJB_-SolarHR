@@ -14,6 +14,7 @@ import {
   Skeleton,
   Textarea,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { formatHours } from '@solarhr/module-timesheets/pure';
 import { useTranslations } from 'next-intl';
@@ -77,6 +78,7 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
   const [draft, setDraft] = useState<Draft>(() => toDraft(week));
   const [problem, setProblem] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const [reason, setReason] = useState('');
 
   const show = (next: WeekView) => {
@@ -176,13 +178,7 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
           title={t('correctionTitle')}
           action={
             (week.status === 'draft' || week.status === 'sent_back') && week.weekId ? (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() =>
-                  discard.mutate({ weekId: week.weekId! }, { onSuccess: (next) => show(next) })
-                }
-              >
+              <Button size="sm" disabled={busy} onClick={() => setDropping(true)}>
                 {t('discard')}
               </Button>
             ) : undefined
@@ -191,6 +187,18 @@ function Week({ week, onGo }: { week: WeekView; onGo: (weekOf: string) => void }
           {t('correctionText', { reason: week.correctionReason })}
         </Banner>
       ) : null}
+
+      <ConfirmDialog
+        open={dropping}
+        onOpenChange={setDropping}
+        title={t('discardTitle')}
+        description={t('discardText')}
+        confirmLabel={t('discard')}
+        destructive
+        onConfirm={() =>
+          discard.mutate({ weekId: week.weekId! }, { onSuccess: (next) => show(next) })
+        }
+      />
 
       <WeekGrid week={week} draft={draft} onChange={week.canEdit ? setDraft : undefined} />
 

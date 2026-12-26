@@ -10,6 +10,7 @@ import {
   PageHeader,
   Skeleton,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { HeartPulse, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -121,6 +122,7 @@ function PolicyCard({
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
   });
+  const [withdrawing, setWithdrawing] = useState(false);
   const enrolHref = `/staff/me/benefits/enrol?policy=${policy.id}`;
   const waiting = policy.enrolment?.status === 'pending';
   const sentBack = policy.enrolment?.status === 'sent_back';
@@ -144,16 +146,22 @@ function PolicyCard({
       {waiting && (
         <Banner tone="info" title={t('waitingTitle')}>
           {policy.held ? t('heldText') : t('waitingText')}{' '}
-          <Button
-            size="sm"
-            loading={withdraw.isPending}
-            onClick={() => withdraw.mutate({ enrolmentId: policy.enrolment!.id })}
-          >
+          <Button size="sm" loading={withdraw.isPending} onClick={() => setWithdrawing(true)}>
             {t('withdraw')}
           </Button>
         </Banner>
       )}
       {sentBack && <Banner tone="warning" title={t('sentBackTitle')} />}
+      <ConfirmDialog
+        open={withdrawing}
+        onOpenChange={setWithdrawing}
+        title={t('withdrawTitle')}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        cancelLabel={t('keep')}
+        destructive
+        onConfirm={() => withdraw.mutate({ enrolmentId: policy.enrolment!.id })}
+      />
       {policy.window && !waiting && (
         <Banner tone="info" title={t('windowTitle', { date: dayText(policy.window.to) })}>
           <Link

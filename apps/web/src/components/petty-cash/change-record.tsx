@@ -1,7 +1,8 @@
 'use client';
 
-import { Button, Card, toast } from '@solarhr/ui';
+import { Button, Card, toast, ConfirmDialog } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
+import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useFail, useMoney, type ChangeDetail } from './hooks';
 import { ApprovalPanel, Fact, Facts, StatusBadge } from './parts';
@@ -28,6 +29,7 @@ export function ChangeRecord({ changeId }: { changeId: string }) {
   const withdraw = trpc.pettyCash.handovers.cancel.useMutation(done(t('withdrawn')));
   const receive = trpc.pettyCash.floats.receive.useMutation(done(t('receive')));
   const kind = query.data?.change.kind;
+  const [withdrawing, setWithdrawing] = useState(false);
   return (
     <RecordShell
       query={query}
@@ -91,12 +93,21 @@ export function ChangeRecord({ changeId }: { changeId: string }) {
               </Button>
             )}
             {d.canWithdraw && (
-              <Button loading={withdraw.isPending} onClick={() => withdraw.mutate({ changeId })}>
+              <Button loading={withdraw.isPending} onClick={() => setWithdrawing(true)}>
                 {t('withdraw')}
               </Button>
             )}
           </div>
           <ApprovalPanel approval={d.approval} onDecided={refresh} />
+          <ConfirmDialog
+            open={withdrawing}
+            onOpenChange={setWithdrawing}
+            title={t('withdrawTitle')}
+            description={t('withdrawText')}
+            confirmLabel={t('withdraw')}
+            destructive
+            onConfirm={() => withdraw.mutate({ changeId })}
+          />
         </>
       )}
     </RecordShell>
