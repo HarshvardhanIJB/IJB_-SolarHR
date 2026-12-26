@@ -951,10 +951,13 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
       );
       // The wage register is declared landscape: wide tables need the width.
       expect(wage!.definition.orientation).toBe('landscape');
+      // The logo and letterhead are a choice on the template, and off unless chosen.
+      expect(wage!.definition.letterhead).toBeFalsy();
       const asked: unknown[] = [];
       const watching = {
         fontCss: renderer.fontCss,
         render: (input: Parameters<typeof renderer.render>[0]) => {
+          expect(input.html).not.toContain('<img');
           asked.push(input.page ?? null);
           return renderer.render(input);
         },

@@ -3,17 +3,21 @@ import { and, eq, like, ne, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   departments,
+  documentVersions,
   employmentDetails,
   employments,
   orgs,
+  people,
   settlementRecoveries,
   settlements,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
+  approveRequest,
   getRequestDetail,
   loadActor,
+  proposeBrandingChange,
   reassignApproval,
   sendBackRequest,
   systemActor,
@@ -26,6 +30,15 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
+import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { proposeLayout } from '@solarhr/module-payroll-outputs';
+import {
+  inWords,
+  money,
+  sheetExample,
+  type SettlementLayout,
+} from '@solarhr/module-payroll-outputs/pure';
+import { pdfImages, pdfPages, pdfText, testPng } from '@solarhr/module-payroll-outputs/testing-pdf';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   approveRun,
@@ -56,6 +69,10 @@ import {
   createBonusRun,
   downloadStatement,
   exportBonusRegister,
+  fullStatement,
+  fullStatementOffered,
+  readStatementFile,
+  requestStatement,
   getBonusRun,
   getSettlement,
   getSettlementFigures,
@@ -83,6 +100,7 @@ import {
   closeAttendancePeriod,
   createCompStaff,
   creditLeave,
+  decide,
   grantDepartmentRole,
   lockAugust,
   pinAllClocks,
@@ -527,18 +545,68 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
   });
 
   it('reopens an approved settlement with a reason, for a fresh check and approval (review 1)', async () => {
+    // A statement drawn of the approved figures goes with them.
+    await as(st, st.preparer, (s) => requestStatement(s, { id: settlementId }));
+    expect(
+      await renderQueuedStatements(db(), t.orgId, { renderer: fakeRenderer, store: store.store }),
+    ).toEqual({ rendered: 1, failed: 0 });
     expect(
       await refusal(
         as(st, st.preparer, (s) => reopenSettlement(s, { id: settlementId, reason: '' })),
       ),
     ).toMatch(/reasonRequired/);
-    const reopened = await as(st, st.preparer, (s) =>
-      reopenSettlement(s, { id: settlementId, reason: 'Attendance corrected after approval.' }),
-    );
+    // The race: the settlement is reopened while the statement is being drawn again. The drawing
+    // finishes afterwards and must write nothing.
+    const stored = async () =>
+      (await db().select().from(settlements).where(eq(settlements.id, settlementId)))[0]!;
+    const versions = async () =>
+      (
+        await db()
+          .select({ id: documentVersions.id })
+          .from(documentVersions)
+          .where(eq(documentVersions.documentId, (await stored()).statementDocumentId!))
+      ).length;
+    const drawnBefore = await versions();
+    await as(st, st.preparer, (s) => requestStatement(s, { id: settlementId }));
+    let reopenedMidway: Awaited<ReturnType<typeof reopenSettlement>> | undefined;
+    const interrupted = {
+      fontCss: '',
+      render: async () => {
+        reopenedMidway = await as(st, st.preparer, (s) =>
+          reopenSettlement(s, { id: settlementId, reason: 'Attendance corrected after approval.' }),
+        );
+        return fakeRenderer.render();
+      },
+    };
+    expect(
+      await renderQueuedStatements(db(), t.orgId, { renderer: interrupted, store: store.store }),
+    ).toEqual({ rendered: 0, failed: 0 });
+    const reopened = reopenedMidway!;
+    expect(await versions()).toBe(drawnBefore);
+    // Nothing is queued or ready, and staff get no file of the figures reopened.
+    expect((await stored()).statementState).toBe('none');
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          downloadStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
+        ),
+      ),
+    ).toMatch(/statementNotReady/);
     expect(reopened.status).toBe('draft');
     expect(reopened.approvedBy).toBeNull();
     expect(reopened.verifiedBy).toBeNull();
     expect(reopened.approvedDigest).toBeNull();
+    // The statement drawn before is no longer of the figures: no full copy of a draft.
+    expect(
+      await refusal(
+        as(st, st.preparer, (s) =>
+          fullStatement(s, { id: settlementId, reason: 'Checking' }, { store: store.store }),
+        ),
+      ),
+    ).toMatch(/statementNotReady/);
+    expect(await as(st, st.preparer, (s) => fullStatementOffered(s, { id: settlementId }))).toBe(
+      false,
+    );
     const view = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(view.trail.map((e) => e.action)).toContain('reopened');
     // The usual three different people again.
@@ -746,6 +814,228 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         ),
       );
     expect(downloads.length).toBe(1);
+  });
+
+  describe('in a company’s own settlement sheet', () => {
+    const renderer = createChromiumPdfRenderer();
+    afterAll(() => renderer.close());
+    // Every page handed to the renderer: a stored file is drawn from one of them and nothing else.
+    const drawn: string[] = [];
+    const spy = {
+      fontCss: renderer.fontCss,
+      render: (input: Parameters<typeof renderer.render>[0]) => {
+        drawn.push(input.html);
+        return renderer.render(input);
+      },
+    };
+    const PAN = /ZZZY[A-Z]\d{4}[A-Z]/;
+    const flat = (pages: string[]) => pages.join(' ').replace(/\s+/g, ' ');
+    const inOrder = (text: string, words: string[]) => {
+      let at = 0;
+      for (const word of words) {
+        const found = text.indexOf(word, at);
+        expect(found, `"${word}" after position ${at}`).toBeGreaterThanOrEqual(0);
+        at = found + word.length;
+      }
+    };
+    /** A settlement layout sent by the maker, approved by another, and the statement drawn in it. */
+    const drawIn = async (layout: SettlementLayout) => {
+      const { id } = await as(st, st.preparer, (s) =>
+        proposeLayout(s, {
+          document: 'settlement',
+          legalEntityId: null,
+          effectiveFrom: '2026-08-01',
+          layout,
+        }),
+      );
+      await decide(st, st.approver, 'payroll.document_layout_change', id);
+      await as(st, st.preparer, (s) => requestStatement(s, { id: settlementId }));
+      expect(
+        await renderQueuedStatements(db(), t.orgId, { renderer: spy, store: store.store }),
+      ).toEqual({ rendered: 1, failed: 0 });
+      return as(st, st.employees.chetan, (s) =>
+        readStatementFile(s, { id: settlementId }, { store: store.store }),
+      );
+    };
+    const staff = async (name: string, roleKey: string) =>
+      (await createCompStaff(t, { name, roleKey })).actor();
+
+    it('prints the fields, rows, totals and signatures of the real settlement, under the logo', async () => {
+      const hr = await staff('Hema Branding Fnf', 'hr_admin');
+      const admin = await staff('Adi Branding Fnf', 'admin');
+      const sent = await as(st, hr, (s) =>
+        proposeBrandingChange(
+          s,
+          {
+            entityId: st.team.fx.entityId,
+            logo: { fileName: 'logo.png', mediaType: 'image/png', bytes: testPng(120, 40) },
+          },
+          { store: store.store },
+        ),
+      );
+      await as(st, admin, (s) =>
+        approveRequest(s, sent.approvalRequestId, { comment: null }, { now: st.clock }),
+      );
+
+      const sheet = sheetExample();
+      const bytes = await drawIn({
+        ...sheet,
+        header: [
+          ...sheet.header,
+          [{ source: 'finalPeriodDays', label: 'Days in the final period', empty: '' }],
+        ],
+      });
+      const { result } = await as(st, st.preparer, (s) =>
+        getSettlementFigures(s, { id: settlementId, reason: 'Checking the sheet' }),
+      );
+      const net = result!.totals.gross - result!.totals.deductions;
+      // The days the settlement itself worked the last month on, never a count of its own.
+      const time = result!.engine.facts.time!;
+      expect(Number(time.payableDays)).toBeGreaterThan(0);
+      inOrder(flat(await pdfText(bytes)), [
+        'SETTLEMENT ON LEAVING',
+        'Name',
+        'Home address',
+        'Joined',
+        'Role',
+        'Left',
+        '18 Sep 2026',
+        'Staff code',
+        'Why',
+        `Days paid in the last month ${Number(time.payableDays)}`,
+        'Notice recovered',
+        'Earned leave left',
+        `Days in the final period ${Number(time.employedDays)}`,
+        'Owed to you',
+        'Owed by you',
+        'Basic pay',
+        'Provident fund',
+        'Gratuity',
+        `Earned (A) ${money(result!.totals.gross, 0, false)}`,
+        `Taken (B) ${money(result!.totals.deductions, 0, false)}`,
+        `To be paid (A less B) ${money(net, 0, false)}`,
+        `Amount in words: ${inWords(net, 'rupees_last', 0)}`,
+        // Something is owed, so what payroll pays is said under the table.
+        `Paid to you by payroll ${money(result!.totals.payable, 0, false)}`,
+        `Due from you separately (not deducted) ${money(result!.totals.recoverable, 0, false)}`,
+        'Made by',
+        'Checked by',
+        'Received by',
+      ]);
+      // One page, and no text of the sheet's within 10 mm of an edge.
+      const pages = await pdfPages(bytes);
+      expect(pages).toHaveLength(1);
+      const { clear } = pages[0]!;
+      for (const side of ['left', 'right', 'top', 'bottom'] as const)
+        expect(clear[side], `${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(10);
+      // The logo, top left, and no other picture.
+      const [first] = await pdfImages(bytes);
+      expect(first!.images).toHaveLength(1);
+      const [logo] = first!.images;
+      expect(logo!.left).toBeLessThan(90);
+      expect(logo!.top).toBeLessThan(90);
+      expect(logo!.width / logo!.height).toBeCloseTo(3, 0);
+    });
+
+    it('draws identifiers in full only on request, for whoever may see them', async () => {
+      const sheet = sheetExample();
+      const layout: SettlementLayout = {
+        ...sheet,
+        header: [...sheet.header, [{ source: 'pan', label: 'Tax number', empty: '' }]],
+        fullIdentifiers: ['pan'],
+      };
+      drawn.length = 0;
+      const stored = flat(await pdfText(await drawIn(layout)));
+      expect(stored).toContain('Tax number');
+      expect(stored).not.toMatch(PAN);
+      expect(drawn.join(' ')).not.toMatch(PAN);
+
+      const chetan = st.employees.chetan;
+      const id = settlementId;
+      expect(await as(st, chetan, (s) => fullStatementOffered(s, { id }))).toBe(true);
+      const own = await as(st, chetan, (s) => fullStatement(s, { id }, { store: store.store }));
+      expect(own.html).toMatch(PAN);
+      expect(own.html).toContain("font-family: 'Inter'");
+      expect(own.html).toContain('personal details shown are today’s');
+      const payroll = await as(st, st.preparer, (s) =>
+        fullStatement(s, { id, reason: 'The bank asked for it' }, { store: store.store }),
+      );
+      expect(payroll.html).toMatch(PAN);
+      // The system administrator may open the settlement, but holds no right to reveal a PAN.
+      const admin = await staff('Ari Files Fnf', 'admin');
+      expect(await as(st, admin, (s) => fullStatementOffered(s, { id }))).toBe(false);
+      expect(
+        await refusal(
+          as(st, admin, (s) =>
+            fullStatement(s, { id, reason: 'Only looking' }, { store: store.store }),
+          ),
+        ),
+      ).toMatch(/AccessDenied|accessDenied|errors\.core/i);
+      // Nor anybody who is neither the leaver nor allowed the figures.
+      expect(
+        await refusal(
+          as(st, st.employees.asha, (s) => fullStatement(s, { id }, { store: store.store })),
+        ),
+      ).toMatch(/AccessDenied|accessDenied|NotFound|notFound|errors\.core/i);
+
+      // A statement drawn of another approval's figures gets no full copy until it is drawn again.
+      const drawnOf = (statementDigest: string | null) =>
+        db().update(settlements).set({ statementDigest }).where(eq(settlements.id, id));
+      const [row] = await db().select().from(settlements).where(eq(settlements.id, id));
+      expect(row!.statementDigest).toBe(row!.approvedDigest);
+      await drawnOf('another approval');
+      expect(
+        await refusal(as(st, chetan, (s) => fullStatement(s, { id }, { store: store.store }))),
+      ).toMatch(/statementNotReady/);
+      // Nor the stored file: it shows other figures than the ones approved.
+      expect(
+        await refusal(as(st, chetan, (s) => downloadStatement(s, { id }, { store: store.store }))),
+      ).toMatch(/statementNotReady/);
+      await drawnOf(row!.statementDigest);
+
+      const audits = await db()
+        .select()
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.entityId, id),
+            eq(auditLog.action, 'settlements.statement.downloaded_in_full'),
+          ),
+        );
+      expect(audits).toHaveLength(2);
+      // Who opened it, and whose it is.
+      expect(audits.map((a) => a.actorUserId).sort()).toEqual(
+        [chetan.userId, st.preparer.userId].sort(),
+      );
+      expect(audits.map((a) => (a.metadata as { personId?: string }).personId)).toEqual([
+        chetanId,
+        chetanId,
+      ]);
+      expect(JSON.stringify(audits.map((a) => a.metadata))).not.toMatch(PAN);
+    });
+  });
+
+  it('gives a sign-in no longer linked to the leaver nothing of their statement', async () => {
+    const chetan = st.employees.chetan;
+    const link = (userId: string | null) =>
+      db().update(people).set({ userId }).where(eq(people.id, chetanId));
+    expect(await as(st, chetan, (s) => myStatements(s))).toHaveLength(1);
+    await link(null);
+    try {
+      // The settlement still names the old sign-in; the person's record does not.
+      expect(await as(st, chetan, (s) => myStatements(s))).toEqual([]);
+      for (const open of [
+        () => as(st, chetan, (s) => fullStatement(s, { id: settlementId }, { store: store.store })),
+        () =>
+          as(st, chetan, (s) => downloadStatement(s, { id: settlementId }, { store: store.store })),
+        () => as(st, chetan, (s) => fullStatementOffered(s, { id: settlementId })),
+      ])
+        expect(await refusal(open())).toMatch(
+          /AccessDenied|accessDenied|NotFound|notFound|errors\.core/i,
+        );
+    } finally {
+      await link(chetan.userId);
+    }
   });
 
   it('never writes an amount into the audit trail', async () => {

@@ -27,7 +27,7 @@ import {
   type SettlementLeave,
   type SettlementRecovery,
 } from '@solarhr/payroll';
-import { addDays, type RuleBook } from '@solarhr/rules';
+import { addDays, daysInMonth, parseDate, type RuleBook } from '@solarhr/rules';
 import { BONUS_SOURCE, COUNTRY, SEAL, SETTLEMENT_SOURCE, recoverySeal } from './constants';
 import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './context';
 import { gratuityPaidFor, serviceOf } from './service';
@@ -179,9 +179,15 @@ export function minimumWageOf(
     periodFrom: string;
     state: string | null;
     minimumWage: { zone: string; skill: string } | null;
+    /** A month paid before this product whose minimum wage cannot be said. */
+    minimumWageUnknown?: boolean;
   },
   warnings: string[],
 ): bigint {
+  if (month.minimumWageUnknown) {
+    if (!warnings.includes('MINIMUM_WAGE_UNKNOWN')) warnings.push('MINIMUM_WAGE_UNKNOWN');
+    return 0n;
+  }
   const mw = minimumWageMonthly(book, {
     country: COUNTRY,
     date: month.periodFrom,
@@ -228,6 +234,8 @@ export async function gatherFacts(
   problems.push(...preview.problems);
   // Tax worked without the person's declaration is not a figure a settlement may carry.
   if (preview.declarationWithheld) problems.push('DECLARATION_WITHHELD');
+  // Said, never blocking: payroll types a recovery for what the earlier payroll tool did not take.
+  if (preview.leftOut) warnings.push('MONTHLY_DEDUCTIONS_LEFT_OUT');
   if (preview.member && preview.member.exitDate !== lwd) problems.push('EMPLOYMENT_NOT_ENDED');
   // The leaving month already computed in full by a locked run: the settlement cannot ride on it.
   const lockedFinal = await wageHistory(d, {
@@ -235,7 +243,18 @@ export async function gatherFacts(
     from: monthStart(lwd),
     to: monthStart(lwd),
   });
-  if (lockedFinal.length > 0) problems.push('FINAL_MONTH_LOCKED');
+  // A month brought in from before this product has no run: its salary is left out of the figures
+  // here (the preview does that) and everything else the settlement owes still goes ahead.
+  if (lockedFinal.some((m) => m.runIds.length > 0)) problems.push('FINAL_MONTH_LOCKED');
+  // Only what this settlement's own company paid stands for its leaving month: someone who moved
+  // in that month may have had the other company's part brought in, and is paid here for this one.
+  const ownFinal = await wageHistory(d, {
+    legalEntityId: row.legalEntityId,
+    personIds: [row.personId],
+    from: monthStart(lwd),
+    to: monthStart(lwd),
+  });
+  const finalBroughtIn = ownFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds);
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
@@ -275,7 +294,9 @@ export async function gatherFacts(
       const months = await wageHistory(d, {
         personIds: [row.personId],
         from: year.from,
-        to: addDays(monthStart(lwd), -1),
+        // The calculation adds the final month from its own salary; one brought in pays none
+        // here, so its wages come from the figures.
+        to: finalBroughtIn ? lwd : addDays(monthStart(lwd), -1),
       });
       bonusMonths = months.map((m) => ({
         periodFrom: m.periodFrom,
@@ -417,6 +438,22 @@ export async function gatherFacts(
           })
         : undefined,
   };
+  // The leaving month brought in with pay: the calculation pays none of it, so the bonus takes its
+  // wage and days from the figures. A register may count more days than the month has (thirty for
+  // February): held to the month.
+  let finalMonthPaid: SettlementInput['finalMonthPaid'];
+  if (ownFinal.some((m) => m.runIds.length === 0 && m.openingVersionIds && m.gross > 0n)) {
+    const paid = bonusMonths?.find((m) => m.periodFrom === monthStart(lwd));
+    if (paid) {
+      const { year, month } = parseDate(lwd);
+      const days = daysInMonth(year, month);
+      finalMonthPaid = {
+        bonusWage: paid.bonusWage,
+        daysWorked: Number(paid.daysWorked) > days ? String(days) : paid.daysWorked,
+      };
+    }
+  }
+
   const input: SettlementInput | null = preview.input
     ? {
         base: preview.input,
@@ -427,6 +464,7 @@ export async function gatherFacts(
         notice: { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays },
         leave,
         bonusMonths,
+        ...(finalMonthPaid ? { finalMonthPaid } : {}),
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
         recoveries: recoveryList,
         policy: policy.policy,

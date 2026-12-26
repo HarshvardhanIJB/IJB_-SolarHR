@@ -509,7 +509,11 @@ A nightly dump protects against loss and mistakes with up to a day of data at ri
 
 How it works for leave balances and pay: download the template, fill it, upload it. The dry run reports every problem by row and column (and an annotated copy to download). A clean file is held as sealed rows (the file itself is never stored); the uploader sends it; **a second person approves it on the same screen** (or in the inbox), and only then do the rows go in, all or nothing. The same file is the same batch: uploading it again changes nothing. When a batch is committed, rejected or dropped, its sealed rows are blanked, and a file uploaded and never sent is blanked after 14 days by a daily sweep. The totals card beside the steps (headcount by department, people whose seat has no reporting line, leave days by type, total monthly gross) is to be compared with your earlier records before going live; the pay total shows only to someone who may see pay.
 
-Not covered: year-to-date pay and tax from the earlier payroll tool (plan the pay go-live for the start of a tax year), and the company's own employee codes (codes are issued from the number sequence; imports find people by work email or code).
+**Pay and tax so far this year**, for a company that starts part-way through a tax year: payroll brings them in (Payroll → Opening pay, also shown on the go-live checklist) and a second person approves. Until a person is accounted for, their tax is not worked out.
+
+**Check when loans and benefit policies are brought in:** enter only what is still owed after the earlier payroll tool's last deduction. A pay run here takes no instalment or premium for a month that was brought in, but it stays due and the next run takes it. For example, a ₹60,000 advance at ₹5,000 a month, of which the earlier tool took April, May and June, is entered as ₹45,000 owed with the first instalment in July. Entered with June still due, June's ₹5,000 is taken a second time.
+
+Not covered: the company's own employee codes (codes are issued from the number sequence; imports find people by work email or code).
 
 ## 11. A real site (real staff, `DEMO_MODE` off)
 

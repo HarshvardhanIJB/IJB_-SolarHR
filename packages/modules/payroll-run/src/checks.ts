@@ -25,11 +25,12 @@ import {
   loadRun,
 } from './gather';
 import { taxDeclarationSource } from './declarations';
+import { openingStandings } from './opening-facts';
 import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
 import { runsResource } from './resources';
-import { staleFindings, type Fingerprint } from './pure';
+import { monthOf, staleFindings, type Fingerprint } from './pure';
 
 /*
  * Pre-run checks, listed in plain words with the people concerned and where each is fixed. A
@@ -52,6 +53,11 @@ export type CheckKey =
   | 'joiners'
   | 'leavers'
   | 'old_tax_declaration'
+  // Pay and tax of months paid before this product paid them.
+  | 'opening_pay_missing'
+  | 'opening_pay_gap'
+  | 'opening_pay_month_paid'
+  | 'opening_pay_confirm'
   | 'not_in_attendance'
   // WP-39: people paid after they left.
   | 'after_exit'
@@ -67,6 +73,7 @@ export type CheckLink =
   | { kind: 'person'; section: 'record' | 'pay' }
   | { kind: 'adjustments' }
   | { kind: 'holds' }
+  | { kind: 'opening_pay' }
   | { kind: 'compute' };
 
 export interface CheckItem {
@@ -398,6 +405,69 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     });
   }
 
+  // Months paid before this product paid them (approved opening figures): tax is never worked out
+  // on part of a year. Holding a person does not lift it (a hold is released later, and no tax was
+  // worked for that row). A person the product has already taxed this year is named, not stopped.
+  if (draft && runYear) {
+    const ask = { taxYear: runYear, runMonth: monthOf(run.periodFrom) };
+    const standings = new Map([
+      ...(await openingStandings(s, {
+        ...ask,
+        personIds: counted.filter((r) => !r.afterExit).map((r) => r.personId),
+      })),
+      ...(await openingStandings(s, {
+        ...ask,
+        personIds: former.map((r) => r.personId),
+        ownEntity: run.legalEntityId,
+      })),
+    ]);
+    for (const [key, state, severity] of [
+      ['opening_pay_missing', 'missing', 'blocking'],
+      ['opening_pay_gap', 'gap', 'warning'],
+    ] as const)
+      out({
+        key,
+        severity,
+        items: counted.flatMap((r) => {
+          const found = standings.get(r.personId);
+          if (!found || found.withheld || found.standing.state !== state) return [];
+          return [item(r.personId, names, found.standing.missing.join(','))];
+        }),
+        count: 0,
+        link: { kind: 'opening_pay' },
+      });
+    // Months a locked run left them out of before this product first paid them: counted as
+    // nothing paid, and named so that whoever prepares the run can confirm it.
+    out({
+      key: 'opening_pay_confirm',
+      severity: 'warning',
+      items: counted.flatMap((r) => {
+        const found = standings.get(r.personId);
+        const confirm = found && !found.withheld ? found.standing.confirm : undefined;
+        return confirm ? [item(r.personId, names, confirm.join(','))] : [];
+      }),
+      count: 0,
+      link: { kind: 'opening_pay' },
+    });
+    // Figures were brought in for this very month: where they show pay, it is not paid again.
+    out({
+      key: 'opening_pay_month_paid',
+      severity: 'warning',
+      items: counted.flatMap((r) => {
+        const found = r.afterExit ? undefined : standings.get(r.personId);
+        const here = found?.covers.some(
+          (c) =>
+            c.kind === 'figures' &&
+            c.legalEntityId === run.legalEntityId &&
+            c.months.includes(monthOf(run.periodFrom)),
+        );
+        return here ? [item(r.personId, names)] : [];
+      }),
+      count: 0,
+      link: { kind: 'opening_pay' },
+    });
+  }
+
   // Compute state.
   if (draft) {
     if (run.computeState === 'failed')
@@ -439,7 +509,8 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     for (const r of counted.filter((x) => x.resultStatus === 'blocked')) {
       // Held pay is left out here, except where the tax declaration was refused: a hold is released
       // later, and no tax was ever worked out for it.
-      if (r.state === 'held' && !r.issueCodes.includes('DECLARATION_WITHHELD')) continue;
+      const refused = ['DECLARATION_WITHHELD', 'OPENING_PAY_WITHHELD'];
+      if (r.state === 'held' && !r.issueCodes.some((c) => refused.includes(c))) continue;
       let code = r.issueCodes[0] ?? 'INTERNAL_ERROR';
       if (r.resultEnc) {
         const result = fromJson<EmployeeResult>(
@@ -452,7 +523,10 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     // A person who has no input at all has already been named by the checks above.
     const named = new Set(
       checks
-        .filter((c) => c.key === 'no_pay' || c.key === 'incomplete_people')
+        .filter(
+          (c) =>
+            c.key === 'no_pay' || c.key === 'incomplete_people' || c.key === 'opening_pay_missing',
+        )
         .flatMap((c) => c.items.map((i) => i.personId)),
     );
     out({

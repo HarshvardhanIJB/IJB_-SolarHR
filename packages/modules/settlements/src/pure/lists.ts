@@ -67,9 +67,19 @@ export function aggregateShown(
  * (it did, and the run showed as stale at random).
  */
 export function fingerprintMonths(
-  months: readonly { personId: string; periodFrom: string; runIds: readonly string[] }[],
+  months: readonly {
+    personId: string;
+    periodFrom: string;
+    runIds: readonly string[];
+    /** Versions of figures brought in for the month: a correction changes the fingerprint too. */
+    openingVersionIds?: readonly string[];
+  }[],
 ): [string, string, string[]][] {
   return months
-    .map((m): [string, string, string[]] => [m.personId, m.periodFrom, [...m.runIds].sort()])
+    .map((m): [string, string, string[]] => [
+      m.personId,
+      m.periodFrom,
+      [...m.runIds, ...(m.openingVersionIds ?? [])].sort(),
+    ])
     .sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
 }
