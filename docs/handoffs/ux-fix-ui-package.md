@@ -13,4 +13,4 @@ The guard does not hold browser Back/Forward, and does not cover the portal's ow
 Saved pictures will differ (not updated): home, showcase, shell, screens with switches, calendars, sortable and
 editable tables, phone tab bar, small avatars, vacant org seats, placeholders.
 Left open: sticky table header, row virtualisation, kanban card nesting, touch-target sizes, input autocomplete.
-- Shell: after a route change that leaves focus nowhere, the next Tab starts at "Skip to content". Calendar entries are 24 px tall.
+- Shell: after a palette or shell-navigation page change, the next Tab starts at "Skip to content". Calendar entries are 24 px tall.
