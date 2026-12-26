@@ -140,3 +140,51 @@ test('the notice, a punch outside, a field day with a check-in, and the managerâ
   await fits(view);
   await manager.close();
 });
+
+test('a punch or check-in without a location says so, also when the prompt is never answered', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  setServerClockIst('2026-11-24', '09:00');
+  // No permission is given, so the browser refuses the position at once.
+  const employee = await browser.newContext({
+    baseURL: baseURL!,
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    storageState: EMPLOYEE_STATE,
+  });
+  const page = await employee.newPage();
+  await open(page, '/staff/attendance');
+  await page.getByRole('radio', { name: 'On duty' }).click();
+  await page.getByTestId('punch-button').click();
+  // The notice was accepted in the test above; where it was not, it is accepted here.
+  const notice = page.getByTestId('notice-accept');
+  const done = page.getByText('No location was recorded.');
+  await expect(notice.or(done)).toBeVisible();
+  if (await notice.isVisible()) await notice.click();
+  await expect(done).toBeVisible();
+  await expect(page.getByText('Punched in at 09:00')).toBeVisible();
+
+  // A check-in refused a position says the same. A fresh page, so that no earlier message is left.
+  setServerClockIst('2026-11-24', '09:30');
+  await open(page, '/staff/attendance');
+  await page.getByLabel('Place', { exact: true }).fill('Demo records office');
+  await page.getByTestId('check-in-button').click();
+  await expect(page.getByText('Checked in at 09:30')).toBeVisible();
+  await expect(page.getByText('No location was recorded.')).toBeVisible();
+
+  // A browser that asks and is ignored never calls back.
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = () => undefined;
+  });
+  setServerClockIst('2026-11-24', '18:00');
+  await open(page, '/staff/attendance');
+  await page.getByTestId('punch-button').click();
+  await expect(page.getByText('Waiting for your location')).toBeVisible();
+  await fits(page);
+  await expect(page.getByText('Punched out at 18:00')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText('No location was recorded.')).toBeVisible();
+  await employee.close();
+});

@@ -22,7 +22,7 @@ import { LoadError } from '../load-error';
 import { CheckInPhotoButton } from './check-in-photo';
 import { formatClock, useClock, useErrorText, type PunchStatus } from './hooks';
 import { LocationNoticeDialog } from './location-notice';
-import { currentPosition, imageToJpegBase64 } from './selfie';
+import { currentPosition, imageToJpegBase64, POSITION_WAIT_SECONDS } from './selfie';
 
 type Kind = 'office' | 'wfh' | 'on_duty';
 
@@ -45,6 +45,7 @@ export function PunchCard() {
   const consent = trpc.attendance.me.consent.useMutation();
   const [kind, setKind] = useState<Kind>('office');
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [selfieOpen, setSelfieOpen] = useState(false);
@@ -88,7 +89,12 @@ export function PunchCard() {
     setFailure(null);
     attempt.current ??= `web-${crypto.randomUUID()}`;
     try {
-      const position = reads && share.current ? await currentPosition() : null;
+      let position = null;
+      if (reads && share.current) {
+        setLocating(true);
+        position = await currentPosition();
+        setLocating(false);
+      }
       const result = await punch.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
@@ -100,11 +106,20 @@ export function PunchCard() {
       });
       attempt.current = null;
       setSelfieOpen(false);
+      // A punch that went through without the location it should carry is not a plain success.
+      const unrecorded = !reads
+        ? null
+        : position === null
+          ? t('noPosition')
+          : result.locationStatus === 'unavailable'
+            ? t('weakPosition')
+            : null;
       toast({
-        tone: 'positive',
+        tone: unrecorded ? 'warning' : 'positive',
         title: t(result.direction === 'in' ? 'doneIn' : 'doneOut', {
           time: formatClock(result.at, tz),
         }),
+        ...(unrecorded ? { description: unrecorded } : {}),
       });
       await Promise.all([
         utils.attendance.me.invalidate(),
@@ -232,6 +247,11 @@ export function PunchCard() {
       >
         {next === 'in' ? t('in') : t('out')}
       </Button>
+      {locating && (
+        <p role="status" className="text-callout text-text-2">
+          {t('waitingForLocation', { seconds: POSITION_WAIT_SECONDS })}
+        </p>
+      )}
 
       <div className="rounded-card bg-surface-2 p-4" data-testid="capture-notice">
         <p className="flex items-center gap-2 text-callout font-medium">
@@ -351,6 +371,11 @@ export function PunchCard() {
             }}
           />
           <p className="text-callout text-text-2">{t('selfieWhy')}</p>
+          {locating && (
+            <p role="status" className="text-callout text-text-2">
+              {t('waitingForLocation', { seconds: POSITION_WAIT_SECONDS })}
+            </p>
+          )}
         </DialogContent>
       </Dialog>
     </Card>
