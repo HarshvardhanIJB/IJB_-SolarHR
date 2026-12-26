@@ -24,16 +24,29 @@ export async function imageToJpegBase64(
   return btoa(binary);
 }
 
+/**
+ * How long a press waits for the device before it goes on without a position. A browser's own
+ * timeout does not run while its permission prompt is unanswered, so an ignored prompt would
+ * otherwise leave the button working until the page is reloaded.
+ */
+export const POSITION_WAIT_SECONDS = 20;
+
 /** The device position at this moment, or null when it is refused, unavailable or too slow. Never stored on the client. */
 export function currentPosition(
   timeoutMs = 10_000,
 ): Promise<{ lat: number; lng: number; accuracyM: number } | null> {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null);
+    // A later answer from the browser changes nothing: a promise settles once.
+    const giveUp = setTimeout(() => resolve(null), POSITION_WAIT_SECONDS * 1000);
+    const answer = (position: { lat: number; lng: number; accuracyM: number } | null) => {
+      clearTimeout(giveUp);
+      resolve(position);
+    };
     navigator.geolocation.getCurrentPosition(
       (p) =>
-        resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy }),
-      () => resolve(null),
+        answer({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy }),
+      () => answer(null),
       { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
     );
   });

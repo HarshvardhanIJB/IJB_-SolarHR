@@ -140,3 +140,42 @@ test('the notice, a punch outside, a field day with a check-in, and the managerâ
   await fits(view);
   await manager.close();
 });
+
+test('a punch without a location says so, also when the location prompt is never answered', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  setServerClockIst('2026-11-24', '09:00');
+  // No permission is given, so the browser refuses the position at once.
+  const employee = await browser.newContext({
+    baseURL: baseURL!,
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    storageState: EMPLOYEE_STATE,
+  });
+  const page = await employee.newPage();
+  await open(page, '/staff/attendance');
+  await page.getByTestId('punch-button').click();
+  // The notice was accepted in the test above; where it was not, it is accepted here.
+  const notice = page.getByTestId('notice-accept');
+  const done = page.getByText('No location was recorded with this punch.');
+  await expect(notice.or(done)).toBeVisible();
+  if (await notice.isVisible()) await notice.click();
+  await expect(done).toBeVisible();
+  await expect(page.getByText('Punched in at 09:00')).toBeVisible();
+
+  // A browser that asks and is ignored never calls back.
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = () => undefined;
+  });
+  setServerClockIst('2026-11-24', '18:00');
+  await open(page, '/staff/attendance');
+  await page.getByTestId('punch-button').click();
+  await expect(page.getByText('Waiting for your location')).toBeVisible();
+  await fits(page);
+  await expect(page.getByText('Punched out at 18:00')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText('No location was recorded with this punch.')).toBeVisible();
+  await employee.close();
+});

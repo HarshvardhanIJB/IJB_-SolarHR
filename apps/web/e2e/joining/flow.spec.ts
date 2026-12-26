@@ -378,7 +378,10 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   ).toBeVisible();
   await page.goto('/staff/attendance');
   await page.getByTestId('punch-button').click();
-  // The first punch asks for the selfie notice; a photo is optional for this grade.
+  // This grade's punches are location checked: the first one shows the location notice, and only
+  // then the selfie notice. A photo is optional for this grade.
+  await expect(page.getByRole('dialog', { name: 'Before your location is stored' })).toBeVisible();
+  await page.getByTestId('notice-accept').click();
   await page.getByRole('button', { name: 'I agree' }).click();
   await page.getByRole('button', { name: 'Punch without a photo' }).click();
   await expect(page.getByText(/Punched in at/).first()).toBeVisible();

@@ -16,3 +16,4 @@
 **Saved pictures** of the settings screen and HR's attendance tabs differ since this landed.
 **Selfies** stored twice by a double submit before the per-press lock stay until their retention date marks them due.
 **No test** covers the sweep carrying on when writing its photo count fails: nothing found that makes that one write fail.
+**Since landing:** the attendance punch card says when a punch has no location, and a press waits at most 20 seconds for the device (the home card shares that wait; its words are still to come). A location-checked person now sees the location notice before the selfie notice.
