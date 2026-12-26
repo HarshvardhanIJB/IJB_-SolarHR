@@ -11,3 +11,4 @@
 **Notice** is default wording, to be replaced by a lawyer (`attendance.locationNotice`); changing it needs `LOCATION_NOTICE_VERSION` raised (a test pins it). A new retention period asks everyone again.
 **Behaviour change for the owner**: the home card's punch-out now sends a position, as the attendance page always did for in and out. Under "flag" a home punch-out used to be recorded "location unavailable" and is now judged inside or outside. Under "refuse" a home punch-out was refused before (no position); it now goes through at the site and is refused away from it.
 **Limits.** Database backups keep swept coordinates until they expire. A check-in's place name or note can itself say where, and is kept. A purged photo leaves its document row and a `document.purge` audit row. With location check off a check-in keeps place and time only.
+**Saved pictures** of the settings screen and HR's attendance tabs differ since this landed.
