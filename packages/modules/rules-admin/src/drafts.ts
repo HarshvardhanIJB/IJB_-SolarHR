@@ -303,11 +303,50 @@ export async function createDraft(
   return getVersionDetail(s, row.id);
 }
 
-/** Copies source, confidence and sign-off of fields whose value is unchanged from the base version. */
+// A version's confirmation and sign-off belong to its place and its dates.
+const placeOf = (v: RuleVersion) => stableStringify([v.scope, v.regime ?? null]);
+const datesOf = (v: RuleVersion) => `${v.effectiveFrom}|${v.effectiveTo ?? ''}`;
+/** Whether every day of `v` is a day `base` already covered. */
+const within = (v: RuleVersion, base: RuleVersion) =>
+  v.effectiveFrom >= base.effectiveFrom &&
+  (base.effectiveTo === undefined ||
+    (v.effectiveTo !== undefined && v.effectiveTo <= base.effectiveTo));
+
+/**
+ * A version moved to another place or other dates: nothing on it stays confirmed or signed off,
+ * and whoever moved it has entered it, so somebody else has to verify it.
+ */
+async function resetForMove(s: ScopedSession, versionId: string): Promise<void> {
+  const now = new Date();
+  await s.tx
+    .update(ruleFieldProvenance)
+    .set({
+      confidence: 'assumed',
+      verification: 'unverified',
+      verifiedBy: null,
+      verifiedAt: null,
+      verificationNote: null,
+      firstVerifiedBy: null,
+      firstVerifiedAt: null,
+      enteredBy: s.actor.userId,
+      enteredAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(ruleFieldProvenance.orgId, s.actor.orgId),
+        eq(ruleFieldProvenance.versionId, versionId),
+      ),
+    );
+}
+
+/**
+ * Copies source, confidence and sign-off of fields whose value is unchanged from the base version.
+ * A copy for another place, or for days the base did not cover, takes the sources only.
+ */
 async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRow): Promise<void> {
-  // A copy for another place: what was confirmed or signed off for the first says nothing of it.
-  const elsewhere =
-    stableStringify(rowToVersion(from).scope) !== stableStringify(rowToVersion(to).scope);
+  const [first, copy] = [rowToVersion(from), rowToVersion(to)];
+  const moved = placeOf(first) !== placeOf(copy) || !within(copy, first);
   const base = await s.tx
     .select()
     .from(ruleFieldProvenance)
@@ -328,20 +367,21 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
       .update(ruleFieldProvenance)
       .set({
         sources: b.sources,
-        confidence: elsewhere ? 'assumed' : b.confidence,
         review: b.review,
         note: b.note,
-        ...(elsewhere
+        // Moved: the rows keep what a new row has, assumed, unverified and entered by the actor.
+        ...(moved
           ? {}
           : {
+              confidence: b.confidence,
               verification: b.verification,
               verifiedBy: b.verifiedBy,
               verifiedAt: b.verifiedAt,
               verificationNote: b.verificationNote,
+              // Unchanged values keep their original author: copying is not entering.
+              enteredBy: b.enteredBy,
+              enteredAt: b.enteredAt,
             }),
-        // Unchanged values keep their original author: copying is not entering.
-        enteredBy: b.enteredBy,
-        enteredAt: b.enteredAt,
       })
       .where(eq(ruleFieldProvenance.id, row.id));
   }
@@ -436,6 +476,9 @@ export async function saveDraft(
   if (found.length > 0) return { ok: false, issues: found };
   const repo = ruleRepository(s);
   const { row: saved } = await repo.saveVersionRow(version);
+  const before = rowToVersion(row);
+  if (placeOf(before) !== placeOf(version) || datesOf(before) !== datesOf(version))
+    await resetForMove(s, saved.id);
   if (patch.provenance) await applyProvenance(s, saved, patch.provenance);
   return { ok: true, version: await getVersionDetail(s, saved.id) };
 }

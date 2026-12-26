@@ -14,11 +14,11 @@
  */
 import type { FieldValue } from '../model';
 import { stableStringify } from '../serialize';
-import { deductionMonths, type FieldProvenance, type SourceRef } from './provenance';
+import { deductionMonths, type CitedFor, type FieldProvenance, type SourceRef } from './provenance';
 
 const READ = '2026-12-25';
 
-type Doc = Required<Omit<SourceRef, 'section' | 'states'>>;
+type Doc = Required<Omit<SourceRef, 'section' | 'states' | 'says' | 'applies'>>;
 
 const doc = (
   id: string,
@@ -1258,6 +1258,9 @@ function short(value: FieldValue): string {
   }
 }
 
+/** Texts that took effect before the day they are dated. */
+const IN_FORCE: Readonly<Record<string, string>> = { gj_shops_act_2026: '2025-12-16' };
+
 /** The note of a row that is not confirmed: it opens with what kind of open row it is. */
 function openNote(f: Finding, value: FieldValue): string | undefined {
   if (f.status === 'differs') return `DIFFERS: seeded ${short(value)}; ${f.note}`;
@@ -1284,6 +1287,7 @@ export function withPrimary(
   field: string,
   value: FieldValue,
   seeded: FieldProvenance,
+  applies: CitedFor,
 ): FieldProvenance {
   const f = BY_FIELD.get(`${versionId}|${field}`);
   if (!f) return seeded;
@@ -1291,16 +1295,24 @@ export function withPrimary(
     const states = stableStringify(value);
     return {
       confidence: 'primary_confirmed',
-      sources: f.cites.map((c) => ({ ...c, states })),
+      sources: f.cites.map((c) => ({ ...c, states, applies })),
       review: readText(f.cites),
       ...(f.note !== undefined ? { note: f.note } : {}),
     };
   }
-  // Where two texts are cited, the last is the later one, which states the new figure.
+  // Where two texts are cited, the last is the later one, which says what differs.
   const law = f.law?.[field];
-  const cites = law
-    ? f.cites.map((c, i) => (i === f.cites.length - 1 ? { ...c, states: law } : c))
-    : f.cites;
+  const cites = f.cites.map((c, i): SourceRef => {
+    if (i !== f.cites.length - 1) return { ...c, applies };
+    // It applies from when it took effect, where that is after the version's first day.
+    const since = IN_FORCE[c.id] ?? c.date ?? applies.from;
+    return {
+      ...c,
+      applies: since > applies.from ? { ...applies, from: since } : applies,
+      ...(law ? { states: law } : {}),
+      ...(f.status === 'differs' && f.note ? { says: f.note } : {}),
+    };
+  });
   const note = openNote(f, value);
   return {
     // A row an earlier reading marked confirmed does not stay so once the text leaves it open.

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en/rules.json';
 import { ProvenanceBlock } from './field-card';
 import type { FieldState } from './hooks';
+import { ConfidenceBadge } from './status';
 
 const field = {
   sources: [
@@ -36,5 +37,26 @@ describe('the sources of a field', () => {
     expect(html).toContain('A note');
     expect(html).not.toContain('javascript:');
     expect(html).not.toContain('<a ');
+  });
+});
+
+describe('the confidence badge', () => {
+  const badge = (kind: string) =>
+    renderToStaticMarkup(
+      createElement(NextIntlClientProvider, {
+        locale: 'en',
+        messages: { rules: en },
+        timeZone: 'Asia/Kolkata',
+        children: createElement(ConfidenceBadge, {
+          confidence: 'primary_confirmed',
+          sources: [{ kind }],
+        }),
+      }),
+    );
+
+  it('does not call a summary page the primary source', () => {
+    expect(badge('primary')).toContain('Primary source confirmed');
+    expect(badge('official_summary')).toContain('Confirmed on an official summary');
+    expect(badge('official_summary')).not.toContain('Primary source');
   });
 });

@@ -51,6 +51,37 @@ export interface SourceRef {
    * seeded one; when a draft's value changes, only a citation stating the new value stays.
    */
   readonly states?: string;
+  /** What the cited text said of the shipped value, where it differs from it. */
+  readonly says?: string;
+  /** The place (`IN`, `IN-KA`) and the days of the versions the citation was read for. */
+  readonly applies?: CitedFor;
+}
+
+export interface CitedFor {
+  readonly place: string;
+  readonly from: string;
+  readonly to?: string;
+}
+
+/** The place a scope is in: the state where it names one, else the country. */
+export const placeName = (scope: { country: string; state?: string | undefined }): string =>
+  scope.state ? `${scope.country}-${scope.state}` : scope.country;
+
+/** Whether a citation was read for this place and for every day of these dates. */
+export function citationFits(
+  applies: CitedFor | undefined,
+  version: {
+    scope: { country: string; state?: string | undefined };
+    effectiveFrom: string;
+    effectiveTo?: string | undefined;
+  },
+): boolean {
+  if (!applies || applies.place !== placeName(version.scope)) return false;
+  if (version.effectiveFrom < applies.from) return false;
+  return (
+    applies.to === undefined ||
+    (version.effectiveTo !== undefined && version.effectiveTo <= applies.to)
+  );
 }
 
 /** `states` for a text that gives the months of deduction but not the whole calendar. */

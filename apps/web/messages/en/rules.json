@@ -64,6 +64,7 @@
   "confidence": {
     "primary_confirmed": "Primary source confirmed",
     "secondary_only": "Secondary source only",
+    "official_summary": "Confirmed on an official summary",
     "assumed": "Assumed"
   },
   "field": {

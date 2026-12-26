@@ -37,7 +37,7 @@ const CITATION = ['issuer', 'number', 'date', 'section'] as const;
 const KEPT_WHEN_ABSENT = ['url', 'accessed', ...CITATION] as const;
 
 export const CHANGED_REVIEW = 'The value was changed in a draft. Check it against its source.';
-export const PREVIOUSLY_CITED = 'Previously cited for the old value:';
+export const PREVIOUSLY_CITED = 'Previously cited:';
 
 /** A source that cites a document. */
 export const isCited = (s: { issuer?: string; number?: string; section?: string }): boolean =>
@@ -72,27 +72,26 @@ export function mergeSources(
     const free = stored.filter(
       (s) => !matched.has(s) && (src.url && s.url ? s.url === src.url : sameName(s)),
     );
-    const old =
-      free.find((s) => isCited(s) && sameCitation(src, s)) ?? free.find((s) => !isCited(s));
+    const exact = free.find((s) => isCited(s) && sameCitation(src, s));
+    const old = exact ?? free.find((s) => !isCited(s));
     if (old) matched.add(old);
     const altered =
-      !old && stored.some((s) => isCited(s) && (sameName(s) || (!!src.url && s.url === src.url)));
-    const merged: Record<string, string> = {
-      id: (altered ? undefined : (src.id ?? old?.id)) ?? `entered_${i + 1}`,
+      !exact && stored.some((s) => isCited(s) && (sameName(s) || (!!src.url && s.url === src.url)));
+    // A source stored without a citation does not gain one by being sent again with one.
+    const uncited = altered || (!!old && !isCited(old));
+    const merged: Record<string, unknown> = {
+      id: (altered ? old?.id : (src.id ?? old?.id)) ?? `entered_${i + 1}`,
       title: src.title.slice(0, 300),
-      // A cited source stays what it was: the screen sends every typed source as secondary.
-      kind: altered
-        ? 'secondary'
-        : old && isCited(old)
-          ? old.kind
-          : (src.kind ?? old?.kind ?? 'secondary'),
+      // A stored source stays the kind it was: the screen sends every typed source as secondary.
+      kind: old ? old.kind : altered ? 'secondary' : (src.kind ?? 'secondary'),
     };
     for (const key of KEPT_WHEN_ABSENT) {
-      if (altered && key !== 'url' && key !== 'accessed') continue;
-      const value = src[key] || old?.[key];
+      const sent = uncited && key !== 'url' && key !== 'accessed' ? undefined : src[key];
+      const value = sent || old?.[key];
       if (value) merged[key] = key === 'url' ? value.slice(0, 500) : value;
     }
-    if (old?.states) merged.states = old.states;
+    for (const key of ['states', 'says', 'applies'] as const)
+      if (old?.[key] !== undefined) merged[key] = old[key];
     return merged as unknown as StoredSource;
   });
   next.push(...stored.filter((s) => isCited(s) && !matched.has(s) && keep(s)));
@@ -134,7 +133,13 @@ function withRecord(
   cited: readonly StoredSource[],
 ): string | null {
   const fresh = cited
-    .map((s) => [s.issuer, s.number, s.date, s.section].filter(Boolean).join(', '))
+    .map((s) => {
+      const ref = [s.issuer, s.number, s.date, s.section].filter(Boolean).join(', ');
+      // A citation read against the old value is recorded with what it said of it.
+      return s.says
+        ? `${ref}, which said of the old value: ${s.says.replace(/\.$/, '')}`
+        : `${ref}, for the old value`;
+    })
     .join('; ');
   const older = recordIn(current);
   const record = fresh
@@ -185,7 +190,7 @@ export function provenanceAfterChange(
     confidence: 'assumed',
     review:
       stating.length > 0
-        ? `Cited for this value: ${stating
+        ? `A cited text states this figure: ${stating
             .map((s) => [s.number, s.section].filter(Boolean).join(', '))
             .join('; ')}. Check that it applies here and for these dates, then verify.`.slice(
             0,

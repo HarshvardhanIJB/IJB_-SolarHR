@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
-import { orgs, ruleVersions } from '@solarhr/db';
+import { orgs, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -109,6 +109,21 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     expect(rewritten!.section).toBeUndefined();
     expect(rewritten!.kind).toBe('secondary');
     expect(stored).toEqual(cited);
+
+    // Sending it again changes nothing: it stays uncited.
+    await hr().save({
+      id: draft.id,
+      patch: {
+        provenance: {
+          wage_ceiling: {
+            sources: [{ title: cited.title, url: cited.url!, section: 'para 2', kind: 'primary' }],
+          },
+        },
+      },
+    });
+    const again = (await ceiling(draft.id)).sources[0]!;
+    expect(again.section).toBeUndefined();
+    expect(again.kind).toBe('secondary');
 
     // Citation fields of a new source are stored and returned.
     const later = {
@@ -239,22 +254,63 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     expect((await overtime(draft.id)).confidence).toBe('assumed');
   });
 
-  it('carries no confirmation to a copy for another state', async () => {
-    const draft = await hr().create({
+  const maharashtra = { country: 'IN' as const, state: 'MH' };
+  const copyKarnataka = (effectiveFrom: string, scope?: typeof maharashtra) =>
+    hr().create({
       mode: 'new_effective',
       baseVersionId: karnatakaId,
-      effectiveFrom: '2031-04-01',
-      scope: { country: 'IN', state: 'MH' },
+      effectiveFrom,
+      ...(scope ? { scope } : {}),
       changeNote: 'Test',
     });
-    for (const f of (await hr().get({ id: draft.id })).fields) {
-      expect(f.confidence, f.field).not.toBe('primary_confirmed');
+  /** Signs the Karnataka version off, so that a sign-off carried by mistake would show. */
+  const signOff = () =>
+    t.client.db
+      .update(ruleFieldProvenance)
+      .set({ verification: 'verified', verifiedBy: t.userId('admin'), verifiedAt: new Date() })
+      .where(eq(ruleFieldProvenance.versionId, karnatakaId));
+  const expectNothingCarried = async (id: string) => {
+    for (const f of (await hr().get({ id })).fields) {
+      expect(f.confidence, f.field).toBe('assumed');
       expect(f.verification, f.field).toBe('unverified');
+      // Whoever made or moved the copy entered it, so cannot verify it.
+      expect(f.enteredBy, f.field).toBe(t.userId('hradmin'));
+      expect(
+        f.sources.some((s) => s.forValue),
+        f.field,
+      ).toBe(false);
     }
-    expect(
-      (await hr().save({ id: draft.id, patch: { values: { overtime_limit_hours: fifty } } })).ok,
-    ).toBe(true);
-    expect((await overtime(draft.id)).confidence).toBe('assumed');
+  };
+  const expectCarried = async (id: string) => {
+    const { fields } = await hr().get({ id });
+    expect(fields.every((f) => f.verification === 'verified')).toBe(true);
+    expect(fields.some((f) => f.confidence === 'primary_confirmed')).toBe(true);
+  };
+
+  it('carries confirmation and sign-off to later days of the same place only', async () => {
+    await signOff();
+    await expectCarried((await copyKarnataka('2031-04-01')).id);
+    await expectNothingCarried((await copyKarnataka('2032-04-01', maharashtra)).id);
+  });
+
+  it('drops them when a copy is moved to another state by a later save', async () => {
+    await signOff();
+    const draft = await copyKarnataka('2033-04-01');
+    await expectCarried(draft.id);
+    const saved = await hr().save({ id: draft.id, patch: { scope: maharashtra } });
+    expect(saved.ok).toBe(true);
+    await expectNothingCarried(draft.id);
+  });
+
+  it('drops them when a save changes the dates', async () => {
+    await signOff();
+    const draft = await copyKarnataka('2034-04-01');
+    await expectCarried(draft.id);
+    const saved = await hr().save({ id: draft.id, patch: { effectiveFrom: '2035-04-01' } });
+    expect(saved.ok).toBe(true);
+    const { fields } = await hr().get({ id: draft.id });
+    expect(fields.every((f) => f.verification === 'unverified')).toBe(true);
+    expect(fields.some((f) => f.confidence === 'primary_confirmed')).toBe(false);
   });
 
   it('gives a value changed back its citation, unconfirmed', async () => {

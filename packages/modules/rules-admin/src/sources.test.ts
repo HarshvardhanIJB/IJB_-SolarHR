@@ -47,7 +47,7 @@ describe('a changed value', () => {
     expect(next.sources).toEqual([act]);
     expect(next.confidence).toBe('assumed');
     expect(next.note).toBeNull();
-    expect(next.review).toContain('Cited for this value: 8 of 1961, s.7');
+    expect(next.review).toContain('A cited text states this figure: 8 of 1961, s.7');
   });
 
   it('loses a citation for another figure, and no longer reviews the old one', () => {
@@ -55,7 +55,9 @@ describe('a changed value', () => {
     expect(next.sources).toEqual([summary]);
     expect(next.confidence).toBe('assumed');
     expect(next.review).toBe(CHANGED_REVIEW);
-    expect(next.note).toBe(`${PREVIOUSLY_CITED} Legislature, 8 of 1961, 1961-01-01, s.7.`);
+    expect(next.note).toBe(
+      `${PREVIOUSLY_CITED} Legislature, 8 of 1961, 1961-01-01, s.7, for the old value.`,
+    );
   });
 
   it('gets its citations back, unconfirmed, when changed back in the same draft', () => {
@@ -70,6 +72,16 @@ describe('a changed value', () => {
 
   it('finds the citation again after passing through another figure', () => {
     expect(change('50', change('40')).sources).toEqual([act]);
+  });
+
+  it('records a citation that argued against the old value in its own words', () => {
+    const against: StoredSource = { ...act, says: 'the formula rounds; the Act pays pro rata.' };
+    delete (against as { states?: string }).states;
+    const next = change('40', { ...base, sources: [against, summary] });
+    expect(next.note).toContain(
+      's.7, which said of the old value: the formula rounds; the Act pays pro rata.',
+    );
+    expect(next.note).not.toContain('for the old value.');
   });
 
   it('cannot be asked to be confirmed, and an unchanged one cannot be raised to it', () => {
@@ -153,6 +165,20 @@ describe('a save', () => {
       expect(next[0]).not.toHaveProperty('states');
     }
     expect(mergeSources([act], [{ title: 'The Act', url: act.url }], all)).toEqual([act]);
+  });
+
+  it('keeps a rewritten citation uncited however many times it is sent', () => {
+    const rewritten = { title: 'The Act', url: act.url, section: 's.8', kind: 'primary' as const };
+    const once = mergeSources([act], [rewritten], all);
+    expect(mergeSources(once, [rewritten], all)).toEqual(once);
+    // Also after the stored citation has gone with the old value.
+    expect(mergeSources([once[0]!], [rewritten], all)).toEqual([once[0]]);
+    expect(once[0]).toEqual({
+      id: 'entered_1',
+      title: 'The Act',
+      url: act.url,
+      kind: 'secondary',
+    });
   });
 
   it('refuses an eleventh source rather than dropping a cited one', () => {

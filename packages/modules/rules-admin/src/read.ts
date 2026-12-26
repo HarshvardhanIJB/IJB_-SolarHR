@@ -8,7 +8,7 @@ import {
   type Regime,
   type Scope,
 } from '@solarhr/rules';
-import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
+import { citationFits, statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import {
   getVersionRow,
   requirePermission,
@@ -32,7 +32,7 @@ export interface FieldState {
   label: string | null;
   kind: FieldValue['kind'];
   value: FieldValue;
-  /** `forValue`: the cited text states the figure the field holds now. */
+  /** `forValue`: the cited text states the figure held now, for this place and these dates. */
   sources: (FieldProvenance['sources'][number] & { forValue: boolean })[];
   confidence: FieldProvenance['confidence'];
   review: string;
@@ -166,7 +166,7 @@ export async function getVersionDetail(s: ScopedSession, id: string): Promise<Ve
         value,
         sources: ((prov?.sources ?? []) as FieldProvenance['sources']).map((source) => ({
           ...source,
-          forValue: statesValue(source.states, value),
+          forValue: statesValue(source.states, value) && citationFits(source.applies, version),
         })),
         confidence: (prov?.confidence ?? 'assumed') as FieldProvenance['confidence'],
         review: prov?.review ?? '',

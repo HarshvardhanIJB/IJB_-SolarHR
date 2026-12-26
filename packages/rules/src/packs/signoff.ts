@@ -381,7 +381,7 @@ export function renderSignoff({ packs, seeds, book, asOf }: SignoffInput): strin
         if (!value || !p) continue;
         const confirm = p.note ? `${p.review} _Note: ${p.note}_` : p.review;
         push(
-          `| ${spec.name} | ${scopeText(v.scope)} | ${v.regime ?? ''} | ${dates(v.effectiveFrom, v.effectiveTo)} | ${cell(formatSeeded(value))} | ${sourceLinks(p)} | ${CONFIDENCE_LABEL[p.confidence]}${onSummaryOnly(p) ? ' (official summary)' : ''} | ${cell(confirm)} |`,
+          `| ${spec.name} | ${scopeText(v.scope)} | ${v.regime ?? ''} | ${dates(v.effectiveFrom, v.effectiveTo)} | ${cell(formatSeeded(value))} | ${sourceLinks(p)} | ${onSummaryOnly(p) ? 'official summary only' : CONFIDENCE_LABEL[p.confidence]} | ${cell(confirm)} |`,
         );
         const text =
           value.kind === 'formula'

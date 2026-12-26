@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { stableStringify } from '../../serialize';
-import { deductionMonths, statesValue } from '../provenance';
+import { citationFits, deductionMonths, statesValue } from '../provenance';
 import { hostOf, OFFICIAL_HOSTS, PRIMARY_FINDINGS } from '../primary';
 import { STATUTORY_SEEDS, STATUTORY_VERSIONS } from '../index';
 
@@ -171,6 +171,30 @@ describe('citations from primary sources', () => {
     });
     expect(statesValue(due!.states, calendar([1, 8]))).toBe(true);
     expect(statesValue(due!.states, calendar([9, 3]))).toBe(false);
+  });
+
+  it('records the place and the days each citation was read for', () => {
+    for (const { id, field, p } of fields)
+      if (p.confidence === 'primary_confirmed')
+        for (const s of p.sources) expect(s.applies, `${id}.${field}`).toBeDefined();
+    const seed = STATUTORY_SEEDS.find((s) => s.version.id.startsWith('working_hours.IN-MH'))!;
+    const ordinance = seed.provenance.daily_hours!.sources.find((s) => s.states)!;
+    const version = (state: string, effectiveFrom: string) => ({
+      scope: { country: 'IN', state },
+      effectiveFrom,
+    });
+    expect(ordinance.applies).toEqual({ place: 'IN-MH', from: '2025-10-01' });
+    expect(citationFits(ordinance.applies, version('MH', '2026-04-01'))).toBe(true);
+    // Before the Ordinance, or somewhere else, it does not speak.
+    expect(citationFits(ordinance.applies, version('MH', '2025-04-01'))).toBe(false);
+    expect(citationFits(ordinance.applies, version('KA', '2026-04-01'))).toBe(false);
+  });
+
+  it('keeps what a differing text said beside its citation', () => {
+    const seed = STATUTORY_SEEDS.find((s) => s.version.id === 'gratuity.IN.new_code.2025-11-21')!;
+    const said = seed.provenance.amount!.sources.find((s) => s.says)!;
+    expect(said.says).toContain('deceased');
+    expect(said.states).toBeUndefined();
   });
 
   // The rules screen's input limits: provenance copied into a draft must still save.

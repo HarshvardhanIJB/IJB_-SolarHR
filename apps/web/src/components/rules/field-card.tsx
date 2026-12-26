@@ -24,7 +24,7 @@ export function FieldCard({ field, actions }: { field: FieldState; actions?: Rea
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ConfidenceBadge confidence={field.confidence} />
+          <ConfidenceBadge confidence={field.confidence} sources={field.sources} />
           <VerificationBadge state={field.verification} />
           {actions}
         </div>

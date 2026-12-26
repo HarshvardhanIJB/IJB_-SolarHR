@@ -12,7 +12,7 @@ import type {
   SlabRow,
 } from '../model';
 import { withPrimary } from './primary';
-import { CONFIDENCE_LABEL, lowestConfidence, type FieldProvenance } from './provenance';
+import { CONFIDENCE_LABEL, lowestConfidence, placeName, type FieldProvenance } from './provenance';
 
 /** First day of the seeded history. Values unchanged since before it start here; this is a data
  * baseline for re-running past periods, NOT the legal commencement date of the rule. */
@@ -153,7 +153,11 @@ export function seed(input: SeedInput): Seeded {
   const provenance: Record<string, FieldProvenance> = {};
   for (const [name, [value, p]] of Object.entries(input.fields)) {
     values[name] = value;
-    provenance[name] = withPrimary(id, name, value, p);
+    provenance[name] = withPrimary(id, name, value, p, {
+      place: placeName(input.scope),
+      from: input.effectiveFrom,
+      ...(input.effectiveTo !== undefined ? { to: input.effectiveTo } : {}),
+    });
   }
   const version: RuleVersion = {
     id,

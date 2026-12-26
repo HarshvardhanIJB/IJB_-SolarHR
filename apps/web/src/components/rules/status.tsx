@@ -37,8 +37,22 @@ export function VerificationBadge({ state }: { state: FieldState['verification']
   );
 }
 
-export function ConfidenceBadge({ confidence }: { confidence: FieldState['confidence'] }) {
+export function ConfidenceBadge({
+  confidence,
+  sources,
+}: Pick<FieldState, 'confidence'> & { sources: readonly { kind: string }[] }) {
   const t = useTranslations('rules.confidence');
+  // Confirmed on a department's page or release only is not confirmed on the law's own text.
+  if (
+    confidence === 'primary_confirmed' &&
+    sources.length > 0 &&
+    sources.every((s) => s.kind === 'official_summary')
+  )
+    return (
+      <Badge tone="accent" icon={false}>
+        {t('official_summary')}
+      </Badge>
+    );
   const tone =
     confidence === 'primary_confirmed'
       ? 'positive'

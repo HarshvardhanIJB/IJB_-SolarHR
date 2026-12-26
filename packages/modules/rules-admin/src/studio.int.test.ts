@@ -329,10 +329,12 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     for (const field of Object.values(
       edited.provenance['lwf.IN-MH.2025-04-01'] as Record<
         string,
-        { verification: { state: string } }
+        { confidence: string; verification: { state: string } }
       >,
-    ))
+    )) {
       field.verification.state = 'verified';
+      field.confidence = 'primary_confirmed';
+    }
     const dry = await as('hradmin', (s) =>
       importPackFile(s, { json: JSON.stringify(edited), commit: false }),
     );
@@ -352,6 +354,8 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     // The change shows against what it corrects.
     const field = draft.fields.find((f) => f.field === 'employer_amount')!;
     expect(field.value).toEqual({ kind: 'money', paise: '7700' });
+    // A file cannot confirm a value it changes.
+    expect(field.confidence).toBe('assumed');
     // It is live only after approval: nothing changed in force.
     expect((await inForce('lwf', MH, '2026-06-15')).id).not.toBe(draft.id);
     // A user without the manage permission cannot import.
