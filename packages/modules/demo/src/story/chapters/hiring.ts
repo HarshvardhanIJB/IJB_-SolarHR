@@ -775,7 +775,8 @@ async function hiringCosts(ctx: StoryContext, tally: Tally) {
 
 export const hiringChapter: Chapter = {
   key: 'hiring',
-  statementBudget: 2180,
+  // 2167 counted with the second round of an offer (sent back, reworded, sent again).
+  statementBudget: 2390,
   dependsOn: ['people'],
   order: [
     'candidates added',

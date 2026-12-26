@@ -2303,7 +2303,8 @@ async function didNotTurnUp(run: Run, applicationId: string) {
 
 export const joinersChapter: Chapter = {
   key: 'joiners',
-  statementBudget: 19_190,
+  // 18755 counted with the joiner who accepts and does not turn up.
+  statementBudget: 20_640,
   dependsOn: ['people'],
   order: ['joiners converted', 'candidates applied', 'offers accepted'],
   async run(ctx, tally) {
