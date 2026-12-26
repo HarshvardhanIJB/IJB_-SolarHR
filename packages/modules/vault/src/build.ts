@@ -59,6 +59,8 @@ interface Gathered {
   files: BundleFile[];
   summary: [string, string][];
   omitted: Record<string, number>;
+  /** Listed files that were gone or made again before the bundle was made. */
+  gone: number;
   signatures: number;
 }
 
@@ -111,6 +113,11 @@ async function identifierLines(
   return lines;
 }
 
+/** The stored content of a listed version is no longer there. */
+const isGone = (error: unknown) =>
+  error instanceof NotFoundError &&
+  ['errors.documents.purged', 'errors.documents.noVersion'].includes(error.code);
+
 async function gatherPerson(
   s: ScopedSession,
   row: ExportRow,
@@ -149,6 +156,7 @@ async function gatherPerson(
   const name = pathNamer();
   const listedAt = new Date(plan.at);
   let signatureCount = 0;
+  let gone = 0;
   const heldNow = new Map(
     (await collect(s, [personId])).documents.map((held) => [held.document.id, held]),
   );
@@ -158,7 +166,11 @@ async function gatherPerson(
       omitted[group] = (omitted[group] ?? 0) + 1;
     };
     const held = heldNow.get(planned.documentId);
-    if (!held || !(await mayOpen(s, personId, held))) {
+    if (!held) {
+      gone += 1;
+      continue;
+    }
+    if (!(await mayOpen(s, personId, held))) {
       leftOut();
       continue;
     }
@@ -172,7 +184,7 @@ async function gatherPerson(
         const approved = planned.versions[0]!;
         // Made again since it was listed: not what was approved.
         if (sha256Hex(file.bytes) !== approved.sha256) {
-          leftOut();
+          gone += 1;
           continue;
         }
         read.push({ ...file, version: approved.versionNo, created: held.document.createdAt });
@@ -194,7 +206,8 @@ async function gatherPerson(
     } catch (error) {
       // The module's own check says no now: counted as left out, not a failed export.
       if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
-      leftOut();
+      if (isGone(error)) gone += 1;
+      else leftOut();
       continue;
     }
     const lines = evidence.map(signatureLine);
@@ -234,7 +247,7 @@ async function gatherPerson(
       });
     }
   }
-  return { files, summary, omitted, signatures: signatureCount };
+  return { files, summary, omitted, gone, signatures: signatureCount };
 }
 
 async function gatherPeriod(
@@ -256,6 +269,7 @@ async function gatherPeriod(
       })
     ).map((record) => [record.documentId, record]),
   );
+  let gone = 0;
   for (const planned of plan.files) {
     const leftOut = () => {
       omitted[planned.group] = (omitted[planned.group] ?? 0) + 1;
@@ -267,7 +281,7 @@ async function gatherPeriod(
       .innerJoin(documentTypes, eq(documentTypes.id, documents.documentTypeId))
       .where(and(eq(documents.orgId, s.actor.orgId), eq(documents.id, planned.documentId)));
     if (!record || !found || found.document.status === 'purged') {
-      leftOut();
+      gone += 1;
       continue;
     }
     try {
@@ -304,7 +318,8 @@ async function gatherPeriod(
       });
     } catch (error) {
       if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
-      leftOut();
+      if (isGone(error)) gone += 1;
+      else leftOut();
     }
   }
   return {
@@ -315,6 +330,7 @@ async function gatherPeriod(
       ['To', row.periodTo!],
     ],
     omitted,
+    gone,
     signatures: 0,
   };
 }
@@ -399,6 +415,7 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
       summary: found.summary,
       omitted: found.omitted,
       withheld: row.plan.withheld,
+      gone: found.gone,
     };
     return { gathered: found, info: header };
   });
@@ -442,6 +459,7 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
         manifest: {
           files: bundle.entries,
           omitted: gathered.omitted,
+          gone: gathered.gone,
           signatures: gathered.signatures,
           rights: rightsOf(actor),
         },
@@ -456,6 +474,7 @@ async function make(db: Database, row: ExportRow, deps: VaultSweepDeps, now: Dat
       metadata: {
         identifiers: row.inFull ? 'in full' : 'masked',
         omitted: gathered.omitted,
+        gone: gathered.gone,
         withheld: row.plan.withheld.length,
         parts: stored.map((part) => part.sha256),
         files: bundle.entries.map((entry) => ({

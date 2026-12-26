@@ -124,7 +124,8 @@
     "download": "Download",
     "downloadPart": "Download part {part}",
     "listed": "{count, plural, one {# record} other {# records}} listed: {list}",
-    "withheld": "{count, plural, one {# file is} other {# files are}} left out of this masked export because it may hold identity or account numbers in full. The index names each one."
+    "withheld": "{count, plural, one {# file is} other {# files are}} left out of this masked export because it may hold identity or account numbers in full. The index names each one.",
+    "gone": "{count, plural, one {# listed file was} other {# listed files were}} removed or made again before the bundle was made, so {count, plural, one {it is} other {they are}} not in it."
   },
   "exportStatus": {
     "pending": "Waiting for approval",
@@ -189,7 +190,10 @@
     "needOnline": "Keep typed or drawn on: offers and letters can only be signed on screen.",
     "reason": "Why is this changing?",
     "propose": "Ask for approval",
-    "noPaper": "With paper off no scan can be filed, so a joining-form box that is signed on paper only cannot be filled."
+    "noPaper": "With paper off, HR cannot file an exit return scan at all, and a line that cannot be signed on screen stays open.",
+    "affected": "Joining forms this affects today:",
+    "paperOnly": "has a box signed on paper only",
+    "exitReturn": "has a line returned at exit"
   },
   "checklist": {
     "title": "What a file should contain",

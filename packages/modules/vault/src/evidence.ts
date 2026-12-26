@@ -59,14 +59,17 @@ async function paperEvidence(
     );
   const out: SignatureEvidence[] = [];
   for (const row of rows) {
-    const checked = row.itemStatus === 'accepted';
+    const signedAt = row.form.signedAt ?? row.form.createdAt;
+    // A check made before this sheet was filed says nothing about it.
+    const checked =
+      row.itemStatus === 'accepted' && row.decidedAt !== null && row.decidedAt >= signedAt;
     out.push({
       reference: null,
       documentTitle: held.document.title,
       signerName: personName,
       roleLabel: null,
       method: 'paper',
-      signedAt: row.form.signedAt ?? row.form.createdAt,
+      signedAt,
       filedByName: await nameOf(s, row.form.paperRecordedBy),
       scanSha256: version?.sha256 ?? null,
       verifiedByName: checked ? await nameOf(s, row.decidedBy) : null,
@@ -96,6 +99,9 @@ async function paperEvidence(
     )
     .orderBy(asc(onboardingKitRenders.createdAt));
   for (const scan of scans) {
+    const signedAt = scan.render.signedAt ?? scan.render.createdAt;
+    // An exit return is filed after the form was checked: that tick never saw it.
+    const checked = scan.verifiedAt !== null && scan.verifiedAt >= signedAt;
     out.push({
       reference: null,
       documentTitle: scan.render.title,
@@ -103,11 +109,11 @@ async function paperEvidence(
       signerName: scan.render.signedName || 'As named on the sheet',
       roleLabel: null,
       method: 'paper',
-      signedAt: scan.render.signedAt ?? scan.render.createdAt,
+      signedAt,
       filedByName: await nameOf(s, scan.render.recordedBy),
       scanSha256: version?.sha256 ?? null,
-      verifiedByName: scan.verifiedAt ? await nameOf(s, scan.verifiedBy) : null,
-      verifiedAt: scan.verifiedAt,
+      verifiedByName: checked ? await nameOf(s, scan.verifiedBy) : null,
+      verifiedAt: checked ? scan.verifiedAt : null,
     });
   }
   return out;

@@ -60,6 +60,22 @@ describe('signed PDF', () => {
     expect(pdf.pageTexts[0]).not.toContain('Signed electronically');
   });
 
+  it('breaks the certificate over pages when many long names would run off one', async () => {
+    const long = 'अनन्या सुब्रमण्यम '.repeat(4);
+    const signed = await buildSignedPdf(await samplePdf('x'), {
+      reference: 'ESG-TEST000000000004',
+      title: 'Letter',
+      originalSha256: 'e'.repeat(64),
+      consentText: 'I agree.',
+      placement: 'last_page',
+      entries: [1, 2, 3, 4, 5, 6].map((n) => entry(n, { signerName: long, typedName: long })),
+    });
+    const pdf = await inspectPdf(signed);
+    expect(pdf.pages).toBeGreaterThan(2);
+    // The last signer's hashes and the consent are on a page, not below one.
+    expect(pdf.pageTexts.at(-1)).toContain('Consent shown to each signer');
+  });
+
   it('prints what the font cannot draw as code points, never as a question mark', async () => {
     const signed = await buildSignedPdf(await samplePdf('x'), {
       reference: 'ESG-TEST000000000003',

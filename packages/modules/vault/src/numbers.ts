@@ -26,13 +26,14 @@ const WITHOUT_NUMBERS = new Set([
   'professional_licence',
   'learning_certificate',
   'learning_pass_certificate',
-  'leave_supporting_document',
-  'leave_fitness_certificate',
 ]);
 
-/** `kit`: a page of the company's joining kit, which prints numbers masked unless filed apart. */
-export function holdsNumbers(typeKey: string, kit: boolean): boolean {
+/**
+ * `kit`: a page of the company's joining kit, which prints numbers masked unless filed apart. A
+ * scan of one is another matter: the sheet may have been filled in by hand.
+ */
+export function holdsNumbers(typeKey: string, kit: boolean, onPaper: boolean): boolean {
   if (typeKey === 'onboarding_identity_form') return true;
-  if (kit) return false;
+  if (kit) return onPaper;
   return !WITHOUT_NUMBERS.has(typeKey);
 }

@@ -7,9 +7,10 @@ import {
 import { readSignaturePolicy, type SignaturePolicy } from '@solarhr/core/esign';
 import { and, eq } from '@solarhr/db/orm';
 import { signaturePolicyChanges, users } from '@solarhr/db';
+import { loadKit, signatureSlots } from '@solarhr/module-onboarding';
 import { z } from 'zod';
 import { POLICY_ENTITY } from './constants';
-import { can, need, needOrgWide, userOf } from './context';
+import { can, need, needOrgWide, orgToday, userOf } from './context';
 
 /*
  * Which signature methods the company counts. One user proposes, another approves. Offers, letters
@@ -34,6 +35,21 @@ export interface PolicyView {
       })
     | null;
   mayPropose: boolean;
+  /** The company's joining forms that switching paper off would affect, as they stand today. */
+  paperForms: { code: string; title: string; paperOnly: boolean; exitReturn: boolean }[];
+}
+
+/** Forms with a box signed on paper only, or a line returned at exit, whose scan HR files. */
+async function formsNeedingPaper(s: ScopedSession): Promise<PolicyView['paperForms']> {
+  const kit = await loadKit(s.tx, s.actor.orgId, await orgToday(s));
+  return (kit?.forms ?? []).flatMap((form) => {
+    const slots = signatureSlots(form);
+    const paperOnly = slots.some((slot) => slot.how === 'paper');
+    const exitReturn = slots.some((slot) => slot.atExit);
+    return paperOnly || exitReturn
+      ? [{ code: form.code, title: form.title, paperOnly, exitReturn }]
+      : [];
+  });
 }
 
 export async function getSignaturePolicy(s: ScopedSession): Promise<PolicyView> {
@@ -59,6 +75,7 @@ export async function getSignaturePolicy(s: ScopedSession): Promise<PolicyView> 
     current: await readSignaturePolicy(s),
     pending: pending ?? null,
     mayPropose: can(s, 'vault.policy.manage'),
+    paperForms: await formsNeedingPaper(s),
   };
 }
 

@@ -259,7 +259,7 @@ export async function planPerson(
         removed: held.document.status === 'deleted',
         versions,
       },
-      !inFull && holdsNumbers(held.type.key, held.kit),
+      !inFull && holdsNumbers(held.type.key, held.kit, held.onPaper),
     );
   }
   return plan;

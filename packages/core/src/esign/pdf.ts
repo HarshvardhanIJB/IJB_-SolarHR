@@ -221,14 +221,21 @@ export async function buildSignedPdf(original: Uint8Array, input: StampInput): P
   }
 
   // Certificate page.
-  const cert = pdf.addPage(A4);
+  let cert = pdf.addPage(A4);
   let y = A4[1] - 64;
   const left = 48;
   const textWidth = A4[0] - 2 * left;
   let replaced = false;
+  /** A new page when what comes next would run off this one. */
+  const room = (height: number) => {
+    if (y - height >= 48) return;
+    cert = pdf.addPage(A4);
+    y = A4[1] - 64;
+  };
   const line = (text: string, size: number, font: PDFFont, color = INK, gap = 6) => {
     if (!printableText(font, text).lossless) replaced = true;
     for (const part of wrapLines(font, text, size, textWidth)) {
+      room(size + gap);
       cert.drawText(part, { x: left, y, size, font, color });
       y -= size + gap;
     }
@@ -255,6 +262,8 @@ export async function buildSignedPdf(original: Uint8Array, input: StampInput): P
       MUTED,
       2,
     );
+    // The two hashes stay together.
+    room(40);
     cert.drawText(`Document hash before signing: ${entry.docSha256Before}`, {
       x: left,
       y,

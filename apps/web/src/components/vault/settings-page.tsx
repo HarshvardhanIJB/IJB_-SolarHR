@@ -20,11 +20,12 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
-import { useCan } from '../org/hooks';
+import { useCan, type RouterOutputs } from '../org/hooks';
 import { useNs } from '../records/shared';
 import { useVaultFail, VaultLinks } from './shared';
 
 type Methods = { typed: boolean; drawn: boolean; paper: boolean };
+type PaperForm = RouterOutputs['vault']['policy']['get']['paperForms'][number];
 
 /** The choices a company usually wants, each one click. */
 const PRESETS: { key: string; methods: Methods }[] = [
@@ -49,6 +50,34 @@ export function VaultSettingsPage() {
   );
 }
 
+/** What switching paper off stops, said wherever the switch is set or approved. */
+function PaperWarning({ forms }: { forms: PaperForm[] }) {
+  const t = useNs('vault.policy');
+  return (
+    <div className="text-callout text-text-2" data-testid="paper-warning">
+      <p>{t('noPaper')}</p>
+      {forms.length > 0 && (
+        <>
+          <p className="mt-1">{t('affected')}</p>
+          <ul className="list-disc pl-5">
+            {forms.map((form) => (
+              <li key={form.code}>
+                {[
+                  `${form.code} ${form.title}`,
+                  form.paperOnly ? t('paperOnly') : null,
+                  form.exitReturn ? t('exitReturn') : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Policy() {
   const t = useNs('vault.policy');
   const fail = useVaultFail();
@@ -67,7 +96,7 @@ function Policy() {
   });
   if (view.isError) return <LoadError query={view} />;
   if (!view.data) return <Skeleton className="h-48 w-full" rounded="card" />;
-  const { current, pending, mayPropose } = view.data;
+  const { current, pending, mayPropose, paperForms } = view.data;
   const shown = draft ?? current;
   const same = (a: Methods, b: Methods) =>
     a.typed === b.typed && a.drawn === b.drawn && a.paper === b.paper;
@@ -84,6 +113,11 @@ function Policy() {
         <Banner tone="info" title={t('waiting', { methods: words(pending) })} className="mb-3">
           {t('waitingBy', { name: pending.proposedBy, reason: pending.reason })}
         </Banner>
+      )}
+      {pending && !pending.paper && (
+        <div className="mb-3">
+          <PaperWarning forms={paperForms} />
+        </div>
       )}
       {pending?.approvalRequestId && (
         <div className="mb-3">
@@ -120,7 +154,7 @@ function Policy() {
               />
             ))}
           </fieldset>
-          {!shown.paper && <p className="text-callout text-text-2">{t('noPaper')}</p>}
+          <PaperWarning forms={paperForms} />
           {!shown.typed && !shown.drawn && (
             <p className="text-callout text-negative" role="alert">
               {t('needOnline')}

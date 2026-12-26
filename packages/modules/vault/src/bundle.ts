@@ -35,6 +35,8 @@ export interface BundleInfo {
   summary: [string, string][];
   /** Records held that the requester could not open, counted by group. */
   omitted: Record<string, number>;
+  /** Approved files that were gone or made again before the bundle was made. */
+  gone: number;
   /** Listed but not included: each carries an identity or account number in full. */
   withheld: { title: string; typeName: string; group: string; sha256: string[] }[];
 }

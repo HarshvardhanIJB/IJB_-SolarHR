@@ -163,6 +163,8 @@ export interface VaultExportManifest {
   files: VaultExportFile[];
   /** Records held that the requester could not open, counted by group. Never titles. */
   omitted: Record<string, number>;
+  /** Approved files that were gone or made again before the bundle was made. */
+  gone: number;
   signatures: number;
   /** The requester's rights when it was made: a change to them retires the bundle. */
   rights: string;

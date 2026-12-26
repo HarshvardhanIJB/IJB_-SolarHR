@@ -1125,10 +1125,30 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
        returning id`,
       [caseId],
     );
+    const [intent] = await q<{ storage_key: string }>(
+      `select storage_key from document_upload_intents where id = $1`,
+      [ticket.intentId],
+    );
     try {
+      // No ticket is given while paper is off, so no bytes are sent at all.
+      expect(
+        await codeOf(
+          as(hr, (s) =>
+            requestCaseKitScan(
+              s,
+              caseId,
+              F08,
+              { fileName: 'no.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+              deps(),
+            ),
+          ),
+        ),
+      ).toBe('errors.esign.paperRefused');
       expect(
         await codeOf(as(hr, (s) => completeCaseKitScan(s, caseId, F08, ticket.intentId, deps()))),
       ).toBe('errors.esign.paperRefused');
+      // What had already been uploaded under the earlier ticket is gone.
+      expect(await storage.store.head(intent!.storage_key)).toBeNull();
       expect(
         await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'))),
       ).toBe('errors.esign.paperRefused');

@@ -29,6 +29,7 @@ import {
   verifySignedDocument,
 } from '@solarhr/core/esign';
 import { sha256Hex } from '@solarhr/core/storage';
+import { inspectPdf } from '@solarhr/core/testing/pdf';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -664,6 +665,9 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
         (one) => one.id === masked.exportId,
       );
       expect(listed!.withheld).toBeGreaterThanOrEqual(1);
+      // Kinds, never titles.
+      expect(listed!.listed.identity!.kinds).toContain('Education certificate');
+      expect(JSON.stringify(listed!.listed)).not.toContain('Kept certificate');
       // Filed after the request: not what the second user is approving.
       const late = await file(person, { title: 'Added later' });
       await approve('director', masked.approvalRequestId);
@@ -684,6 +688,25 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect((await indexOfExport(full.exportId)).files.map((one) => one.documentId)).toContain(
         numbered.document.id,
       );
+    });
+
+    it('counts a listed file that is gone as gone, not as one the requester may not open', async () => {
+      const person = t.id('person:POS-0004');
+      const going = await file(person, { title: 'Soon purged' });
+      const asked = await askPerson(person, true);
+      await approve('director', asked.approvalRequestId);
+      await t.client.db
+        .update(documents)
+        .set({ status: 'purged', purgedAt: new Date() })
+        .where(eq(documents.id, going.document.id));
+      await runVaultSweep(t.client.db, { deps });
+      const [made] = await t.client.db
+        .select()
+        .from(vaultExports)
+        .where(eq(vaultExports.id, asked.exportId));
+      expect(made!.status).toBe('ready');
+      expect(made!.manifest!.gone).toBe(1);
+      expect(made!.manifest!.omitted).toEqual({});
     });
 
     it('shows a kit form signed on paper as signed, with its evidence', async () => {
@@ -729,6 +752,45 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       );
       const page = await as('hradmin', (s) => fileEvidencePdf(s, { ...ids, index: 0 }));
       expect(page.bytes.length).toBeGreaterThan(500);
+
+      // HR checked the form, then an exit return scan was filed against it.
+      await forced(
+        `insert into onboarding_kit_states (org_id, case_id, form_code, verified_at, verified_by)
+         values ($1, $2, 'F08', now() + interval '1 hour', $3)`,
+        [t.orgId, caseId, t.userId('director')],
+      );
+      const returned = await as('hradmin', async (s) =>
+        storeDocument(
+          s,
+          {
+            typeKey: 'education_certificate',
+            ownerEntityType: 'onboarding.case',
+            ownerEntityId: caseId,
+            title: 'F08 exit return',
+            fileName: 'return.pdf',
+            mediaType: 'application/pdf',
+            bytes: await samplePdf('Return'),
+            source: 'upload',
+          },
+          deps,
+        ),
+      );
+      await forced(
+        `insert into onboarding_kit_renders (org_id, case_id, form_code, slot, purpose, data_hash,
+           title, render_state, document_id, sign_state, signed_at, recorded_by)
+         values ($1, $2, 'F08', 'returned', 'paper', 'y', 'F08 exit return', 'ready', $3, 'paper',
+           now() + interval '2 hours', $4)`,
+        [t.orgId, caseId, returned.document.id, t.userId('hradmin')],
+      );
+      const words = async (documentId: string) => {
+        const made = await as('hradmin', (s) =>
+          fileEvidencePdf(s, { personId: person, documentId, index: 0 }),
+        );
+        return (await inspectPdf(made.bytes)).pageTexts.join(' ');
+      };
+      // The first scan was there when HR checked; the return was not.
+      expect(await words(made.document.id)).toContain('Ananya Demo-Sen');
+      expect(await words(returned.document.id)).toContain('not yet checked');
 
       const asked = await askPerson(person, true);
       await approve('director', asked.approvalRequestId);

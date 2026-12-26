@@ -20,7 +20,12 @@ import {
   NotFoundError,
   ValidationError,
 } from '@solarhr/core';
-import { completeUpload, requestDownload, requestUpload } from '@solarhr/core/documents';
+import {
+  completeUpload,
+  requestDownload,
+  requestUpload,
+  dropPendingUpload,
+} from '@solarhr/core/documents';
 import type { DocumentDeps } from '@solarhr/core/documents';
 import {
   assertSignatureMethodAccepted,
@@ -903,6 +908,8 @@ export async function requestScanUpload(
   deps: DocumentDeps = {},
 ) {
   stillOpen(access);
+  // Refused before any byte is sent: a scan is a signature on paper.
+  await assertSignatureMethodAccepted(access.s, 'paper');
   const standing = standingOf(await mustKit(access), code);
   if (!returnSlot(access, standing)) notChecked(standing);
   const ticket = await requestUpload(
@@ -937,8 +944,13 @@ export async function completeScanUpload(
   chosen?: string,
 ): Promise<void> {
   stillOpen(access);
-  // A scan is a signature on paper: refused where the company does not count one.
-  await assertSignatureMethodAccepted(access.s, 'paper');
+  // Switched off since the ticket was given: refused, and what was sent does not stay.
+  try {
+    await assertSignatureMethodAccepted(access.s, 'paper');
+  } catch (error) {
+    await dropPendingUpload(access.writer, intentId, deps);
+    throw error;
+  }
   const kit = await mustKit(access);
   const standing = standingOf(kit, code);
   const line = returnSlot(access, standing, chosen);

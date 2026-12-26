@@ -13,6 +13,7 @@ const info: BundleInfo = {
   identifiers: 'masked',
   summary: [['Name', 'Asha Demo']],
   omitted: {},
+  gone: 0,
   withheld: [
     { title: 'PAN card', typeName: 'Identity proof', group: 'identity', sha256: ['f'.repeat(64)] },
   ],

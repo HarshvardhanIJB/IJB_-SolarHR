@@ -221,9 +221,21 @@ export interface ExportView {
   parts: { part: number; fileName: string; sha256: string; sizeBytes: number }[];
   files: number;
   omitted: Record<string, number>;
-  /** What the second user approves: the files by group, and how many are withheld. */
-  listed: Record<string, number>;
+  /** What the second user approves: per group the count and kinds (never titles). */
+  listed: Record<string, { count: number; kinds: string[] }>;
   withheld: number;
+  /** Approved files that were gone or made again before the bundle was made. */
+  gone: number;
+}
+
+function listedOf(files: readonly { group: string; typeName: string }[]): ExportView['listed'] {
+  const out: ExportView['listed'] = {};
+  for (const file of files) {
+    const group = (out[file.group] ??= { count: 0, kinds: [] });
+    group.count += 1;
+    if (!group.kinds.includes(file.typeName)) group.kinds.push(file.typeName);
+  }
+  return out;
 }
 
 /** Own requests, and for an approver everyone's; never one about the viewer themselves. */
@@ -283,11 +295,9 @@ export async function listExports(
       })),
       files: row.manifest?.files.length ?? 0,
       omitted: row.manifest?.omitted ?? row.plan.omitted,
-      listed: row.plan.files.reduce<Record<string, number>>(
-        (by, file) => ({ ...by, [file.group]: (by[file.group] ?? 0) + 1 }),
-        {},
-      ),
+      listed: listedOf(row.plan.files),
       withheld: row.plan.withheld.length,
+      gone: row.manifest?.gone ?? 0,
     };
   });
 }

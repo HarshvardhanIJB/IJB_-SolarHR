@@ -1067,6 +1067,25 @@ export async function completeUpload(
   return { status: 'completed', ...result };
 }
 
+/**
+ * A rule outside the store refused the file before it was completed: the stored object of the
+ * caller's own pending upload goes. It is not undone by the refusal's rollback.
+ */
+export async function dropPendingUpload(
+  s: ScopedSession,
+  intentId: string,
+  deps: DocumentDeps = {},
+): Promise<void> {
+  const [intent] = await s.tx
+    .select()
+    .from(documentUploadIntents)
+    .where(
+      and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)),
+    );
+  if (!intent || intent.requestedBy !== s.actor.userId || intent.status !== 'pending') return;
+  await storeOf(deps).delete(intent.storageKey);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Delete, correction, retention
 
