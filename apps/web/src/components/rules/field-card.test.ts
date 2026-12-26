@@ -26,11 +26,12 @@ const field = {
 describe('the sources of a field', () => {
   it('renders a date that is not one, and links only web addresses', () => {
     const html = renderToStaticMarkup(
-      createElement(
-        NextIntlClientProvider,
-        { locale: 'en', messages: { rules: en }, timeZone: 'Asia/Kolkata' },
-        createElement(ProvenanceBlock, { field }),
-      ),
+      createElement(NextIntlClientProvider, {
+        locale: 'en',
+        messages: { rules: en },
+        timeZone: 'Asia/Kolkata',
+        children: createElement(ProvenanceBlock, { field }),
+      }),
     );
     expect(html).toContain('A note');
     expect(html).not.toContain('javascript:');
