@@ -36,6 +36,7 @@ import {
   SessionCard,
   StateBadge,
 } from './parts';
+import { useAsk } from '../use-ask';
 
 function AssignmentCard({ row }: { row: AssignmentView }) {
   const t = useTranslations('learning.mine');
@@ -87,7 +88,7 @@ export function CertificationList({
     onSuccess: () => void refresh(),
     onError: fail,
   });
-  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
+  const withdrawing = useAsk<{ id: string; name: string }>();
   return (
     <>
       <ul className="flex flex-col gap-3">
@@ -139,7 +140,7 @@ export function CertificationList({
                   </Button>
                 )}
                 {row.canWithdraw && (
-                  <Button onClick={() => setWithdrawing({ id: row.id, name: row.name })}>
+                  <Button onClick={() => withdrawing.ask({ id: row.id, name: row.name })}>
                     {t('withdraw')}
                   </Button>
                 )}
@@ -149,13 +150,13 @@ export function CertificationList({
         ))}
       </ul>
       <ConfirmDialog
-        open={withdrawing !== null}
-        onOpenChange={(open) => !open && setWithdrawing(null)}
-        title={t('withdrawTitle', { name: withdrawing?.name ?? '' })}
+        open={withdrawing.asked !== null}
+        onOpenChange={withdrawing.onOpenChange}
+        title={t('withdrawTitle', { name: withdrawing.asked?.name ?? '' })}
         description={t('withdrawText')}
         confirmLabel={t('withdraw')}
         destructive
-        onConfirm={() => withdraw.mutate({ kind: 'certification', id: withdrawing!.id })}
+        onConfirm={() => withdraw.mutate({ kind: 'certification', id: withdrawing.asked!.id })}
       />
     </>
   );
@@ -169,7 +170,7 @@ export function SkillList({ rows }: { rows: SkillRecord[] }) {
     onSuccess: () => void refresh(),
     onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
   });
-  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
+  const withdrawing = useAsk<{ id: string; name: string }>();
   return (
     <>
       <ul className="flex flex-col gap-3">
@@ -184,7 +185,7 @@ export function SkillList({ rows }: { rows: SkillRecord[] }) {
               <span className="flex flex-wrap items-center gap-2">
                 <RecordBadge status={row.status} />
                 {row.canWithdraw && (
-                  <Button onClick={() => setWithdrawing({ id: row.id, name: row.name })}>
+                  <Button onClick={() => withdrawing.ask({ id: row.id, name: row.name })}>
                     {t('withdraw')}
                   </Button>
                 )}
@@ -194,13 +195,13 @@ export function SkillList({ rows }: { rows: SkillRecord[] }) {
         ))}
       </ul>
       <ConfirmDialog
-        open={withdrawing !== null}
-        onOpenChange={(open) => !open && setWithdrawing(null)}
-        title={t('withdrawTitle', { name: withdrawing?.name ?? '' })}
+        open={withdrawing.asked !== null}
+        onOpenChange={withdrawing.onOpenChange}
+        title={t('withdrawTitle', { name: withdrawing.asked?.name ?? '' })}
         description={t('withdrawText')}
         confirmLabel={t('withdraw')}
         destructive
-        onConfirm={() => withdraw.mutate({ kind: 'skill', id: withdrawing!.id })}
+        onConfirm={() => withdraw.mutate({ kind: 'skill', id: withdrawing.asked!.id })}
       />
     </>
   );

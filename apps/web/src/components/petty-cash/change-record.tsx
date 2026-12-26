@@ -2,11 +2,11 @@
 
 import { Button, Card, toast, ConfirmDialog } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useFail, useMoney, type ChangeDetail } from './hooks';
 import { ApprovalPanel, Fact, Facts, StatusBadge } from './parts';
 import { RecordShell } from './record-shell';
+import { useAsk } from '../use-ask';
 
 /** A change to a float or the limits: before and after, the count of a handover, the decision. */
 export function ChangeRecord({ changeId }: { changeId: string }) {
@@ -29,7 +29,7 @@ export function ChangeRecord({ changeId }: { changeId: string }) {
   const withdraw = trpc.pettyCash.handovers.cancel.useMutation(done(t('withdrawn')));
   const receive = trpc.pettyCash.floats.receive.useMutation(done(t('receive')));
   const kind = query.data?.change.kind;
-  const [withdrawing, setWithdrawing] = useState(false);
+  const withdrawing = useAsk<true>();
   return (
     <RecordShell
       query={query}
@@ -93,15 +93,15 @@ export function ChangeRecord({ changeId }: { changeId: string }) {
               </Button>
             )}
             {d.canWithdraw && (
-              <Button loading={withdraw.isPending} onClick={() => setWithdrawing(true)}>
+              <Button loading={withdraw.isPending} onClick={() => withdrawing.ask(true)}>
                 {t('withdraw')}
               </Button>
             )}
           </div>
           <ApprovalPanel approval={d.approval} onDecided={refresh} />
           <ConfirmDialog
-            open={withdrawing}
-            onOpenChange={setWithdrawing}
+            open={withdrawing.asked !== null}
+            onOpenChange={withdrawing.onOpenChange}
             title={t('withdrawTitle')}
             description={t('withdrawText')}
             confirmLabel={t('withdraw')}

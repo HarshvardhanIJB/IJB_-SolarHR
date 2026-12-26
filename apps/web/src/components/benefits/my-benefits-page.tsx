@@ -23,6 +23,7 @@ import { ClaimStepSheet, RecordClaimSheet } from './claim-sheets';
 import { dayText, useBenefitError, useMoney, type ClaimRow, type MyPolicy } from './hooks';
 import { LifeEventSheet } from './life-event-sheet';
 import { EnrolmentBadge } from './status';
+import { useAsk } from '../use-ask';
 
 /** What the signed-in person has: each policy, who it covers, their share, cards and claims. */
 export function MyBenefitsPage() {
@@ -122,7 +123,7 @@ function PolicyCard({
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
   });
-  const [withdrawing, setWithdrawing] = useState(false);
+  const withdrawing = useAsk<true>();
   const enrolHref = `/staff/me/benefits/enrol?policy=${policy.id}`;
   const waiting = policy.enrolment?.status === 'pending';
   const sentBack = policy.enrolment?.status === 'sent_back';
@@ -146,15 +147,15 @@ function PolicyCard({
       {waiting && (
         <Banner tone="info" title={t('waitingTitle')}>
           {policy.held ? t('heldText') : t('waitingText')}{' '}
-          <Button size="sm" loading={withdraw.isPending} onClick={() => setWithdrawing(true)}>
+          <Button size="sm" loading={withdraw.isPending} onClick={() => withdrawing.ask(true)}>
             {t('withdraw')}
           </Button>
         </Banner>
       )}
       {sentBack && <Banner tone="warning" title={t('sentBackTitle')} />}
       <ConfirmDialog
-        open={withdrawing}
-        onOpenChange={setWithdrawing}
+        open={withdrawing.asked !== null}
+        onOpenChange={withdrawing.onOpenChange}
         title={t('withdrawTitle')}
         description={t('withdrawText')}
         confirmLabel={t('withdraw')}

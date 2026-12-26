@@ -18,6 +18,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { countedMinutes, DayCheck, DayKind, hoursOrDash } from './day-summary';
 import { dayTotal, lineKey, type Cell, type Draft, type Line } from './draft';
 import { useDayLabel, type WeekDay, type WeekView } from './hooks';
+import { useAsk } from '../use-ask';
 
 /*
  * The week: a grid of days by project on a wide screen, one day at a time on a phone. Up and down
@@ -41,7 +42,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
     [...week.days].reverse().find((d) => d.editable)?.date ??
     (week.days.find((d) => d.date === week.today) ?? week.days[0]!).date;
   const [shown, setShown] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<{ key: string; project: string } | null>(null);
+  const removing = useAsk<{ key: string; project: string }>();
   const active = shown && week.days.some((d) => d.date === shown) ? shown : firstOpen;
 
   const projectName = (line: Line) => {
@@ -71,18 +72,18 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
   // A line with nothing typed on it goes at once; one with hours or notes is asked about first.
   const askRemove = (line: Line) => {
     if (Object.values(line.cells).some((c) => c.text.trim() || c.note.trim()))
-      setRemoving({ key: line.key, project: projectName(line) });
+      removing.ask({ key: line.key, project: projectName(line) });
     else remove(line.key);
   };
   const confirmRemove = (
     <ConfirmDialog
-      open={removing !== null}
-      onOpenChange={(open) => !open && setRemoving(null)}
-      title={t('removeTitle', { project: removing?.project ?? '' })}
+      open={removing.asked !== null}
+      onOpenChange={removing.onOpenChange}
+      title={t('removeTitle', { project: removing.asked?.project ?? '' })}
       description={t('removeText')}
       confirmLabel={t('remove')}
       destructive
-      onConfirm={() => remove(removing!.key)}
+      onConfirm={() => remove(removing.asked!.key)}
     />
   );
 

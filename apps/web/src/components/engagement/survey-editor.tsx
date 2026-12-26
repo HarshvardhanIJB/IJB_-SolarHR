@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { AudiencePicker } from './audience-picker';
 import { NOBODY, useErrorText, type SurveyDraft } from './hooks';
+import { useAsk } from '../use-ask';
 
 type Kind = SurveyDraft['questions'][number]['kind'];
 type Repeats = 'none' | 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
@@ -72,8 +73,8 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
       : [{ key: 0, kind: 'scale', prompt: '', options: '', required: true }],
   );
   const [confirming, setConfirming] = useState(false);
-  const [replacing, setReplacing] = useState(false);
-  const [removing, setRemoving] = useState<{ key: number; number: number } | null>(null);
+  const replacing = useAsk<true>();
+  const removing = useAsk<{ key: number; number: number }>();
 
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const create = trpc.engagement.surveys.create.useMutation({ onError: fail });
@@ -198,7 +199,7 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => (questions.some(typed) ? setReplacing(true) : applyPulse())}
+              onClick={() => (questions.some(typed) ? replacing.ask(true) : applyPulse())}
             >
               {t('pulse')}
             </Button>
@@ -246,7 +247,7 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
                   label={t('remove', { number: i + 1 })}
                   icon={<Trash2 />}
                   onClick={() =>
-                    typed(q) ? setRemoving({ key: q.key, number: i + 1 }) : drop(q.key)
+                    typed(q) ? removing.ask({ key: q.key, number: i + 1 }) : drop(q.key)
                   }
                 />
               )}
@@ -278,8 +279,8 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
         </Button>
       </div>
       <ConfirmDialog
-        open={replacing}
-        onOpenChange={setReplacing}
+        open={replacing.asked !== null}
+        onOpenChange={replacing.onOpenChange}
         title={t('pulseTitle')}
         description={t('pulseText')}
         confirmLabel={t('pulseConfirm')}
@@ -287,13 +288,13 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
         onConfirm={applyPulse}
       />
       <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
-        title={t('removeTitle', { number: removing?.number ?? 0 })}
+        open={removing.asked !== null}
+        onOpenChange={removing.onOpenChange}
+        title={t('removeTitle', { number: removing.asked?.number ?? 0 })}
         description={t('removeText')}
         confirmLabel={t('removeConfirm')}
         destructive
-        onConfirm={() => drop(removing!.key)}
+        onConfirm={() => drop(removing.asked!.key)}
       />
       <ConfirmDialog
         open={confirming}

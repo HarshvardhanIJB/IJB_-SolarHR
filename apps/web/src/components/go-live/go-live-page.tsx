@@ -17,7 +17,7 @@ import {
 } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
@@ -91,6 +91,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [review, setReview] = useState<RouterOutputs['goLive']['rows'] | null>(null);
   const [reason, setReason] = useState('');
+  const sending = useRef(false);
   const template = trpc.goLive.template.useMutation({
     onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64),
     onError: (e) => setFailure(errorText(e)),
@@ -214,7 +215,12 @@ function StepCard({ step, number }: { step: Step; number: number }) {
               >
                 {t('row.template')}
               </Button>
-              <div className="w-full" data-testid={`file-${step.key}`}>
+              <div
+                role="group"
+                aria-label={t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
+                className="w-full"
+                data-testid={`file-${step.key}`}
+              >
                 <FileUploader
                   compact
                   accept=".xlsx"
@@ -222,13 +228,28 @@ function StepCard({ step, number }: { step: Step; number: number }) {
                   hint={t('row.fileHint')}
                   disabled={upload.isPending}
                   onFiles={async ([file]) => {
-                    if (!file) return;
+                    // The uploader's `disabled` stops the pointer only, so keys are stopped here.
+                    if (!file || sending.current) return;
+                    // A dropped file is not held to `accept`.
+                    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+                      setFailure(t('row.fileHint'));
+                      return;
+                    }
+                    sending.current = true;
                     setFailure(null);
-                    upload.mutate({
-                      specKey: step.specKey as 'leave.opening',
-                      fileName: file.name,
-                      contentBase64: await readFileBase64(file),
-                    });
+                    try {
+                      upload.mutate(
+                        {
+                          specKey: step.specKey as 'leave.opening',
+                          fileName: file.name,
+                          contentBase64: await readFileBase64(file),
+                        },
+                        { onSettled: () => (sending.current = false) },
+                      );
+                    } catch (error) {
+                      sending.current = false;
+                      throw error;
+                    }
                   }}
                 />
               </div>

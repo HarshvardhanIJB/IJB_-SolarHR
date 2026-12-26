@@ -28,6 +28,7 @@ import { BillForm, blankDraft, draftFromBill, type BillDraft } from './bill-form
 import { BillFlags } from './flags';
 import { useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { BillView } from './hooks';
+import { useAsk } from '../use-ask';
 
 const STEPS = ['details', 'bills', 'review'] as const;
 
@@ -58,7 +59,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const [note, setNote] = useState('');
   const [personId, setPersonId] = useState(params.get('person') ?? '');
   const [editing, setEditing] = useState<BillView | 'new' | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const removing = useAsk<string>();
   const [uploading, setUploading] = useState(false);
 
   const claim = trpc.expenses.claims.get.useQuery(
@@ -434,7 +435,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                       variant="destructive"
                       leading={<Trash2 />}
                       loading={removeBill.isPending && removeBill.variables?.billId === bill.id}
-                      onClick={() => setRemoving(bill.id)}
+                      onClick={() => removing.ask(bill.id)}
                     >
                       {t('remove')}
                     </Button>
@@ -518,13 +519,13 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
         </p>
       )}
       <ConfirmDialog
-        open={removing !== null}
-        onOpenChange={(open) => !open && setRemoving(null)}
+        open={removing.asked !== null}
+        onOpenChange={removing.onOpenChange}
         title={t('removeTitle')}
         description={t('removeText')}
         confirmLabel={t('remove')}
         destructive
-        onConfirm={() => removeBill.mutate({ billId: removing! })}
+        onConfirm={() => removeBill.mutate({ billId: removing.asked! })}
       />
     </WizardPage>
   );

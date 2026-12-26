@@ -24,6 +24,7 @@ import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
 import { useErrorText, useFail, useMoney } from './hooks';
+import { useAsk } from '../use-ask';
 
 /**
  * A new voucher or a draft, short enough for a phone at a site: amount, who, what, the bill from
@@ -55,7 +56,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const [billNumber, setBillNumber] = useState('');
   const [hasBill, setHasBill] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
+  const discarding = useAsk<true>();
 
   const loaded = existing.data?.draft;
   useEffect(() => {
@@ -311,7 +312,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                   type="button"
                   variant="ghost"
                   loading={discard.isPending}
-                  onClick={() => setDiscarding(true)}
+                  onClick={() => discarding.ask(true)}
                 >
                   {t('discard')}
                 </Button>
@@ -321,8 +322,8 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
         </Card>
       )}
       <ConfirmDialog
-        open={discarding}
-        onOpenChange={setDiscarding}
+        open={discarding.asked !== null}
+        onOpenChange={discarding.onOpenChange}
         title={t('discardTitle')}
         description={t('discardText')}
         confirmLabel={t('discard')}
