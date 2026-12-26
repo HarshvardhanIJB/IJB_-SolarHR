@@ -154,6 +154,7 @@ export async function getVersionDetail(s: ScopedSession, id: string): Promise<Ve
     ? [{ name: 'regime', label: 'Regime' }]
     : pack.fields.map((f) => ({ name: f.name, label: f.label ?? null }));
   const values = row.values as Record<string, FieldValue>;
+  const version = rowToVersion(row);
   const fields: FieldState[] = specs
     .filter((spec) => values[spec.name] !== undefined)
     .map((spec) => {
