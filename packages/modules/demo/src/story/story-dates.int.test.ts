@@ -176,7 +176,7 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
         group by p.full_name`,
     );
     // Three releases later there is still the one field day.
-    expect(checkIns).toEqual([{ name: 'Bharat Demo-Vaghela', n: 3, placed: 3 }]);
+    expect(checkIns).toEqual([{ name: 'Jignesh Demo-Parmar', n: 3, placed: 3 }]);
     const [timed] = await rows<{ ok: boolean }>(
       `select bool_and(x.captured_at = a.punched_at) as ok
          from attendance_positions x join attendance_punches a on a.id = x.punch_id`,

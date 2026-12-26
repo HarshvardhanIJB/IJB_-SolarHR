@@ -57,7 +57,7 @@ import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
-import { FIELD_PEOPLE, fieldDayTold, tellFieldDay } from './field-day';
+import { FIELD_PEOPLE, fieldDayTold, punchedDays, tellFieldDay } from './field-day';
 import { saveDemoCodes } from './muster';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 import { logWeeks } from './timesheets';
@@ -1329,13 +1329,19 @@ export const timeChapter: Chapter = {
       const [duty, outside] = FIELD_PEOPLE.map((name) => team.find((t) => t.fullName === name));
       let told: string | undefined;
       if (isCurrent && duty && outside && !(await fieldDayTold(ctx))) {
+        const punched = await punchedDays(ctx, [duty.personId, outside.personId], from);
         told = [...days]
           .reverse()
           .find(
             (d) =>
               isWorkingDay(d, holidays) &&
               [duty, outside].every(
-                (p) => !taken.has(`${p.personId}:${d}`) && !special.days.has(`${p.personId}:${d}`),
+                (p) =>
+                  d >= p.startDate &&
+                  (!p.endDate || d <= p.endDate) &&
+                  !punched.has(`${p.personId}:${d}`) &&
+                  !taken.has(`${p.personId}:${d}`) &&
+                  !special.days.has(`${p.personId}:${d}`),
               ),
           );
         if (told)

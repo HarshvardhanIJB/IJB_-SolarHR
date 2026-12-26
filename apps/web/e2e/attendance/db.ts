@@ -72,6 +72,7 @@ export async function resetAttendanceData(): Promise<void> {
       await c.query(
         `update rule_versions set effective_to = null where version_key = 'attendance_policy:demo:1'`,
       );
+      await c.query(MOVE_RULE_REVISION);
     }
     await c.query(`delete from notifications where created_at > now() - interval '30 days'`);
     await c.query('commit');
@@ -91,6 +92,11 @@ export async function resetAttendanceData(): Promise<void> {
 
 const LOCATION_TEST_VERSION = 'attendance_policy:e2e:location';
 
+/** The web server keeps its rule book until this counter moves: a change made in SQL must move it. */
+const MOVE_RULE_REVISION = `insert into rule_revisions (org_id, revision)
+  select org_id, 1 from rule_versions where version_key = 'attendance_policy:demo:1'
+  on conflict (org_id) do update set revision = rule_revisions.revision + 1, updated_at = now()`;
+
 /**
  * From 20 November every grade's punches are location checked and flagged when outside (the demo
  * version, which checks only site grades, ends the day before). The next reset takes it away.
@@ -108,7 +114,7 @@ export async function flagLocationFromTwentieth(): Promise<void> {
   try {
     await c.query('begin');
     await c.query('set local session_replication_role = replica');
-    await c.query(
+    const added = await c.query(
       `insert into rule_versions (org_id, version_key, pack_key, effective_from, scope_country,
          status, source, change_note, values, origin)
        select org_id, $1, pack_key, '2026-11-20', scope_country, status, 'e2e',
@@ -119,6 +125,8 @@ export async function flagLocationFromTwentieth(): Promise<void> {
     await c.query(
       `update rule_versions set effective_to = '2026-11-19' where version_key = 'attendance_policy:demo:1'`,
     );
+    if (added.rowCount !== 1) throw new Error('the demo attendance policy to copy was not found');
+    await c.query(MOVE_RULE_REVISION);
     await c.query('commit');
   } catch (error) {
     await c.query('rollback');

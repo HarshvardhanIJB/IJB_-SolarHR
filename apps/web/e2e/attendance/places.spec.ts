@@ -13,7 +13,7 @@ import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
 
 /** A 2 by 2 PNG; the screen turns whatever is chosen into a JPEG. */
 const PICTURE = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHgEDXbaTWgAAAABJRU5ErkJggg==',
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGOwyp4DRAwQCgAhogUFucVKvQAAAABJRU5ErkJggg==',
   'base64',
 );
 /** About 11 km from the office: outside its boundary. */

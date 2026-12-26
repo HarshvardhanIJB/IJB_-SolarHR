@@ -7,19 +7,21 @@ import {
   attendancePunches,
   locations,
 } from '@solarhr/db';
-import { and, eq, inArray, like } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, like } from '@solarhr/db/orm';
+import { businessDate } from '@solarhr/core';
 import { LOCATION_NOTICE_VERSION } from '@solarhr/module-attendance';
 import { type StoryContext, type Tally } from '../context';
 import { PUNCH_KEY } from '../timeline';
 
 /*
- * Where attendance happened, for the story's latest working day: a site supervisor away from their
- * site on field duty, with three check-ins, and another whose morning punch fell outside their site's
- * boundary. Raw inserts, as the story's punches are: no service stamps a past time for someone
+ * Where attendance happened, for the story's latest working day: an O&M technician away from their
+ * site on field duty, with three check-ins, and a site supervisor whose morning punch fell outside
+ * their site's boundary. Raw inserts, as the story's punches are: no service stamps a past time for someone
  * without a login. Every place, note and coordinate is invented.
  */
 
-export const FIELD_DUTY = 'Bharat Demo-Vaghela';
+/* Both stay with the company through the story: someone who leaves is not at work on a later day. */
+export const FIELD_DUTY = 'Jignesh Demo-Parmar';
 export const OUTSIDE_PUNCH = 'Ramesh Demo-Meena';
 export const FIELD_PEOPLE = [FIELD_DUTY, OUTSIDE_PUNCH];
 
@@ -65,6 +67,29 @@ export async function fieldDayTold(ctx: StoryContext): Promise<boolean> {
     )
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * `person:date` for every day since `from` on which one of them already has a punch. A site released
+ * before has ordinary punches up to then, and a punch is never rewritten: the field day waits for a
+ * day still empty.
+ */
+export async function punchedDays(
+  ctx: StoryContext,
+  personIds: string[],
+  from: string,
+): Promise<Set<string>> {
+  const rows = await ctx.db
+    .select({ personId: attendancePunches.personId, at: attendancePunches.punchedAt })
+    .from(attendancePunches)
+    .where(
+      and(
+        eq(attendancePunches.orgId, ctx.orgId),
+        inArray(attendancePunches.personId, personIds),
+        gte(attendancePunches.punchedAt, ctx.clock.at(from, '00:00')),
+      ),
+    );
+  return new Set(rows.map((r) => `${r.personId}:${businessDate(ctx.clock.timeZone, r.at)}`));
 }
 
 export async function tellFieldDay(
