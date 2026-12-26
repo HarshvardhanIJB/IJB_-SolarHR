@@ -118,6 +118,14 @@ const isGone = (error: unknown) =>
   error instanceof NotFoundError &&
   ['errors.documents.purged', 'errors.documents.noVersion'].includes(error.code);
 
+/**
+ * What leaves one record out of a bundle: a refusal, or a version that was purged. A stored file
+ * that is lost is neither: the bundle would be wrong without saying so, so the export fails.
+ */
+const isExcused = (error: unknown): error is AccessDeniedError | NotFoundError =>
+  error instanceof AccessDeniedError ||
+  (error instanceof NotFoundError && error.code !== 'errors.documents.missingObject');
+
 async function gatherPerson(
   s: ScopedSession,
   row: ExportRow,
@@ -205,7 +213,7 @@ async function gatherPerson(
       }
     } catch (error) {
       // The module's own check says no now: counted as left out, not a failed export.
-      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+      if (!isExcused(error)) throw error;
       if (isGone(error)) gone += 1;
       else leftOut();
       continue;
@@ -317,7 +325,7 @@ async function gatherPeriod(
         note: planned.removed ? 'removed from the file, still held' : '',
       });
     } catch (error) {
-      if (!(error instanceof AccessDeniedError || error instanceof NotFoundError)) throw error;
+      if (!isExcused(error)) throw error;
       if (isGone(error)) gone += 1;
       else leftOut();
     }

@@ -709,6 +709,23 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(made!.manifest!.omitted).toEqual({});
     });
 
+    it('fails when a stored file is lost, rather than calling it one they may not open', async () => {
+      const person = t.id('person:POS-0003');
+      const lost = await file(person, { title: 'Lost from storage' });
+      const asked = await askPerson(person, true);
+      await approve('director', asked.approvalRequestId);
+      await storage.store.delete(lost.version.storageKey);
+      await runVaultSweep(t.client.db, { deps });
+      const [made] = await t.client.db
+        .select()
+        .from(vaultExports)
+        .where(eq(vaultExports.id, asked.exportId));
+      expect(made).toMatchObject({
+        status: 'failed',
+        errorCode: 'errors.documents.missingObject',
+      });
+    });
+
     it('shows a kit form signed on paper as signed, with its evidence', async () => {
       const person = t.id('person:POS-0005');
       const caseId = randomUUID();
@@ -936,6 +953,17 @@ describe.skipIf(!gate.available)('records vault (database)', () => {
       expect(withRight.manifest!.files).toHaveLength(1);
       expect(withRight.manifest!.files[0]!.sha256).toBe(stored.version.sha256);
       expect(withRight.manifest!.omitted).toEqual({});
+
+      // The register's stored file is lost: the period's bundle fails too.
+      const kept = (await storage.store.get(stored.version.storageKey))!;
+      await storage.store.delete(stored.version.storageKey);
+      expect(await build()).toMatchObject({
+        status: 'failed',
+        errorCode: 'errors.documents.missingObject',
+      });
+      await storage.store.put(stored.version.storageKey, kept, {
+        contentType: 'application/pdf',
+      });
 
       // A challan proof is read with the requester's own rights, nothing added.
       await as('hradmin', (s) =>
