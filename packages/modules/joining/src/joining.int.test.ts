@@ -1171,7 +1171,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
   });
 
   it('closes the offer with a no-show, and lets a second person undo a mistake', async () => {
-    const j = await make('absent', 'Arun Demo-Absent', '9000180091');
+    const j = await make('noshow', 'Arun Demo-Noshow', '9000180091');
     await as('hradmin', (s) => issueAppointmentLetter(s, { applicationId: j.applicationId }));
     const openTasks = () =>
       q(`select id from joining_tasks where joining_id = $1 and status = 'open'`, [j.joiningId]);
@@ -1185,7 +1185,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     const undertaking = (await as(hr, (s) => getJoiningView(s, j.joiningId))).policies.find(
       (x) => x.kind === 'undertaking' && x.status !== 'signed',
     )!;
-    await asCandidate('absent', (s) =>
+    await asCandidate('noshow', (s) =>
       prepareUndertaking(s, { ackId: undertaking.id, disclosure: 'Nothing to disclose.' }),
     );
     const mark = () => as(hr, (s) => markDidNotJoin(s, j.joiningId, { reason: 'Did not report.' }));

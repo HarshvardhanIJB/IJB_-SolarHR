@@ -428,6 +428,13 @@
       "when": 1798195011405,
       "tag": "0060_opening_pay",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798270826348,
+      "tag": "0061_offer_wording",
+      "breakpoints": true
     }
   ]
 }
