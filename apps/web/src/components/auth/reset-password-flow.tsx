@@ -15,6 +15,7 @@ import { AuthFrame } from './auth-frame';
 import { OtpInput } from './otp-input';
 import { PasswordField } from './password-field';
 import { useCountdown } from './use-countdown';
+import { useFinePointerFocus } from './use-fine-pointer-focus';
 
 const RESEND_SECONDS = 30;
 type Step = 'phone' | 'code' | 'done';
@@ -35,6 +36,8 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [confirmError, setConfirmError] = useState<string | undefined>();
+  const [lengthError, setLengthError] = useState<string | undefined>();
+  const codeRef = useRef<HTMLDivElement>(null);
   const [serverError, setServerError] = useState<AuthErrorKey | null>(null);
   const [pending, setPending] = useState(false);
   const phoneRef = useRef<HTMLInputElement>(null);
@@ -45,6 +48,7 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
 
   const lengthOk = password.length >= minLength;
   const matchOk = password.length > 0 && password === confirm;
+  useFinePointerFocus(phoneRef, step);
 
   async function requestCode(target: string, resend = false) {
     setPending(true);
@@ -93,9 +97,13 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
     if (pending) return;
     setServerError(null);
     setConfirmError(undefined);
-    if (code.length !== 6) return setServerError('invalidCode');
+    setLengthError(undefined);
+    if (code.length !== 6) {
+      setServerError('invalidCode');
+      return codeRef.current?.querySelector('input')?.focus();
+    }
     if (!lengthOk) {
-      setServerError('passwordPolicy');
+      setLengthError(t('lengthError', { min: minLength }));
       return passwordRef.current?.focus();
     }
     if (!matchOk) {
@@ -162,7 +170,6 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
               inputMode="tel"
               autoComplete="tel"
               placeholder={t('phonePlaceholder')}
-              autoFocus
               value={phoneInput}
               onChange={(event) => setPhoneInput(event.target.value)}
             />
@@ -222,17 +229,21 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
       <form onSubmit={onSubmitReset} noValidate className="flex flex-col gap-5">
         <AuthError error={serverError} />
         <DemoCodeNotice code={demoCode} />
-        <OtpInput
-          key={boxes}
-          label={t('code')}
-          autoFocus
-          invalid={serverError === 'invalidCode' || serverError === 'expiredCode'}
-          onChange={setCode}
-        />
+        <div ref={codeRef}>
+          <OtpInput
+            key={boxes}
+            label={t('code')}
+            autoFocus
+            invalid={serverError === 'invalidCode' || serverError === 'expiredCode'}
+            busy={pending}
+            onChange={setCode}
+          />
+        </div>
         <PasswordField
           label={t('newPassword')}
           value={password}
           onChange={setPassword}
+          error={lengthError}
           autoComplete="new-password"
           name="new-password"
           inputRef={passwordRef}
@@ -248,7 +259,7 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
         />
         <div className="rounded-control bg-surface-2 px-4 py-3">
           <p className="text-callout font-medium">{t('rulesTitle')}</p>
-          <ul className="mt-2 flex flex-col gap-1.5">
+          <ul aria-live="polite" className="mt-2 flex flex-col gap-1.5">
             {rules.map((rule) => (
               <li
                 key={rule.id}

@@ -57,7 +57,9 @@ export function HomePage() {
       </Page>
     );
   }
-  if (!query.data) return <PageSkeleton kind="dashboard" label={t('loading')} />;
+  // Waiting for the second request too keeps the list from re-sorting under the person's finger.
+  if (!query.data || engagement.isLoading)
+    return <PageSkeleton kind="dashboard" label={t('loading')} />;
   const data = query.data;
   // The same rows as the server groups, typed as they arrive from it.
   const needs = withTimesheet(
@@ -203,7 +205,7 @@ function PayslipCard({ payslip }: { payslip: NonNullable<HomeData['payslip']> })
           {t('paidOn', { date: dayLabel(payslip.payDate) })}
         </p>
       </div>
-      <Button asChild variant="primary" trailing={<ChevronRight />}>
+      <Button asChild trailing={<ChevronRight />}>
         <Link href={payslip.link}>{t('open')}</Link>
       </Button>
     </Card>
@@ -223,7 +225,7 @@ function WelcomeCard({ welcome }: { welcome: NonNullable<HomeData['welcome']> })
           {welcome.managerName ? t('bodyWithManager', { manager: welcome.managerName }) : t('body')}
         </p>
       </div>
-      <Button asChild variant="primary" trailing={<ChevronRight />}>
+      <Button asChild trailing={<ChevronRight />}>
         <Link href="/staff/welcome">{t('open')}</Link>
       </Button>
     </Card>

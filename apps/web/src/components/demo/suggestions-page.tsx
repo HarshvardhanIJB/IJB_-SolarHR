@@ -189,8 +189,25 @@ export function SuggestionsPage() {
             getRowId={(r) => r.id}
             loading={list.isLoading}
             selectable={false}
+            mobileActions={(r) =>
+              r.notedAt
+                ? []
+                : [
+                    {
+                      label: t('markNoted'),
+                      icon: <Check aria-hidden="true" />,
+                      tone: 'positive',
+                      onAction: () => void markNoted(r),
+                    },
+                  ]
+            }
             renderMobileRow={(r) => (
               <span className="flex flex-col gap-1">
+                <span>
+                  <Badge tone={r.notedAt ? 'positive' : 'neutral'}>
+                    {r.notedAt ? t('noted') : t('statusNew')}
+                  </Badge>
+                </span>
                 <span className="whitespace-pre-wrap text-body">{r.text}</span>
                 <span className="break-all text-callout text-text-2">
                   {r.pagePath} · {roleLabel(r.roleKey)} · {when(r.createdAt)}

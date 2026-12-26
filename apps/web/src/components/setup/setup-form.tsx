@@ -3,7 +3,7 @@
 import { Banner, Button, Field, Input } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AuthFrame } from '../auth/auth-frame';
 import { PasswordField } from '../auth/password-field';
 
@@ -42,6 +42,12 @@ const EMPTY: Values = {
   confirm: '',
 };
 
+/** Every field must be filled except these; `confirm` is checked against the password. */
+const OPTIONAL: FieldName[] = ['administrator.phoneNumber', 'confirm'];
+
+/** The input's `name` where it differs from the field's. */
+const INPUT_NAME: Partial<Record<FieldName, string>> = { 'administrator.password': 'password' };
+
 /** Field errors arrive as translation keys under `errors.*`; this screen words the ones it can. */
 type FieldError =
   | 'required'
@@ -79,11 +85,30 @@ export function SetupForm({ minLength }: { minLength: number }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  // The form is long: a problem shown at its top must be brought into view.
+  useEffect(() => {
+    if (problem) bannerRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
+
+  /** Focuses the first field, in screen order, that has an error. */
+  function focusFirst(found: Partial<Record<FieldName, string>>) {
+    const names = new Set(Object.keys(found).map((n) => INPUT_NAME[n as FieldName] ?? n));
+    const inputs = [...(formRef.current?.querySelectorAll('input') ?? [])];
+    inputs.find((input) => names.has(input.name))?.focus();
+  }
 
   const set = (name: FieldName) => (value: string) => setValues((v) => ({ ...v, [name]: value }));
   const text = (
     name: FieldName,
-    props: { autoComplete?: string; inputMode?: 'email' | 'tel' | 'text' } = {},
+    props: {
+      type?: 'email' | 'tel';
+      autoComplete?: string;
+      inputMode?: 'email' | 'tel' | 'numeric';
+      autoCapitalize?: 'characters';
+      spellCheck?: false;
+    } = {},
   ) => (
     <Field
       label={t(`fields.${name}`)}
@@ -93,8 +118,8 @@ export function SetupForm({ minLength }: { minLength: number }) {
       <Input
         name={name}
         value={values[name]}
+        {...props}
         autoComplete={props.autoComplete ?? 'off'}
-        inputMode={props.inputMode}
         onChange={(event) => set(name)(event.target.value)}
       />
     </Field>
@@ -104,12 +129,14 @@ export function SetupForm({ minLength }: { minLength: number }) {
     event.preventDefault();
     setProblem(null);
     const local: Partial<Record<FieldName, string>> = {};
-    if (values['administrator.password'].length < minLength)
+    for (const name of Object.keys(EMPTY) as FieldName[]) {
+      if (!OPTIONAL.includes(name) && !values[name].trim()) local[name] = t('errors.required');
+    }
+    if (values['administrator.password'] && values['administrator.password'].length < minLength)
       local['administrator.password'] = t('errors.passwordLength', { min: minLength });
     if (values.confirm !== values['administrator.password']) local.confirm = t('errors.confirm');
-    if (!values.code.trim()) local.code = t('errors.required');
     setErrors(local);
-    if (Object.keys(local).length > 0) return;
+    if (Object.keys(local).length > 0) return focusFirst(local);
     setPending(true);
     try {
       const response = await fetch('/api/setup', {
@@ -154,6 +181,7 @@ export function SetupForm({ minLength }: { minLength: number }) {
               : t(`errors.${reason}`);
         }
         setErrors(next);
+        focusFirst(next);
       } else setProblem('generic');
     } catch {
       setProblem('network');
@@ -174,14 +202,19 @@ export function SetupForm({ minLength }: { minLength: number }) {
 
   return (
     <AuthFrame title={t('title')} subtitle={t('subtitle')} stepKey="form">
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        {problem && <Banner tone="negative" title={t(`problems.${problem}`)} />}
+      <form ref={formRef} onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+        {problem && (
+          <div ref={bannerRef}>
+            <Banner tone="negative" title={t(`problems.${problem}`)} />
+          </div>
+        )}
         <Field label={t('fields.code')} hint={t('codeHint')} error={errors.code} required>
           <Input
             name="code"
             type="password"
             autoComplete="off"
             autoFocus
+            spellCheck={false}
             value={values.code}
             onChange={(event) => set('code')(event.target.value)}
           />
@@ -190,16 +223,21 @@ export function SetupForm({ minLength }: { minLength: number }) {
         {text('organisationName', { autoComplete: 'organization' })}
         <h2 className="text-headline">{t('sections.entity')}</h2>
         {text('entity.legalName')}
-        {text('entity.code')}
-        {text('entity.pan')}
+        {text('entity.code', { autoCapitalize: 'characters', spellCheck: false })}
+        {text('entity.pan', { autoCapitalize: 'characters', spellCheck: false })}
         {text('entity.addressLine1', { autoComplete: 'street-address' })}
         {text('entity.city')}
-        {text('entity.stateCode')}
-        {text('entity.pincode', { inputMode: 'text' })}
+        {text('entity.stateCode', { autoCapitalize: 'characters', spellCheck: false })}
+        {text('entity.pincode', { inputMode: 'numeric' })}
         <h2 className="text-headline">{t('sections.administrator')}</h2>
         {text('administrator.name', { autoComplete: 'name' })}
-        {text('administrator.email', { autoComplete: 'email', inputMode: 'email' })}
-        {text('administrator.phoneNumber', { autoComplete: 'tel', inputMode: 'tel' })}
+        {text('administrator.email', {
+          type: 'email',
+          autoComplete: 'email',
+          inputMode: 'email',
+          spellCheck: false,
+        })}
+        {text('administrator.phoneNumber', { type: 'tel', autoComplete: 'tel', inputMode: 'tel' })}
         <PasswordField
           label={t('fields.administrator.password')}
           hint={t('passwordHint', { min: minLength })}

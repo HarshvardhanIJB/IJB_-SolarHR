@@ -45,7 +45,12 @@ export function AuthFrame({
           {children}
         </Card>
       )}
-      {footer && <div className="flex flex-col gap-2 text-callout">{footer}</div>}
+      {footer && (
+        // Footer links are the ways out on a phone: each is at least 44 px tall.
+        <div className="flex flex-col gap-2 text-callout [&_a]:min-h-11 [&_button]:min-h-11">
+          {footer}
+        </div>
+      )}
     </FadeRise>
   );
 }

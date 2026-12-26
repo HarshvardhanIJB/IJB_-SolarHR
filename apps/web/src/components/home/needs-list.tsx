@@ -166,6 +166,8 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
         {ICONS[row.kind]}
       </span>
       <span className="min-w-0 flex-1">
+        {/* The icon's colour is not the only thing that says this one is for now. */}
+        {urgent && !row.overdue && <span className="sr-only">{t('now')} </span>}
         <span className="block text-body font-medium">{title}</span>
         {when && (
           <span
